@@ -17,6 +17,11 @@
 | [`people/son.png`](people/son.png) | 큰아들 |
 | [`people/daughter.png`](people/daughter.png) | 딸 |
 | [`people/child.png`](people/child.png) | 어린아이 |
+| [`animals/pig.png`](animals/pig.png) | 돼지 |
+| [`animals/sheep.png`](animals/sheep.png) | 양 |
+| [`animals/lamb.png`](animals/lamb.png) | 새끼 양 |
+| [`animals/hen.png`](animals/hen.png) | 닭 |
+| [`animals/dog.png`](animals/dog.png) | 개 |
 
 롱하우스의 긴 벽은 가로로 쌓은 통나무로 나왔다. 참고 그림의 긴 벽은 세로 판자다. 어느 쪽을 기준으로 삼을지는 아직 정하지 않았다.
 
@@ -105,6 +110,12 @@
 | 새끼 양 | 흰 털의 새끼 양. |
 | 닭 | 갈색 깃털의 암탉. 두 다리로 서 있고 날개는 접음. |
 | 개 | 잿빛과 흰색 털에 꼬리가 말린 스피츠 계통의 개. 입은 다물고. |
+
+생성한 결과에서 확인할 것:
+
+- 양은 고개를 옆으로 돌린 채로 그려졌다. 모델도 고개를 돌린 형태로 만들어지면, 걸을 때 어색하므로 고개를 정면으로 둔 그림으로 다시 만든다.
+- 돼지와 양의 털, 닭의 깃털, 개의 말린 꼬리가 형태로 뭉개지지 않고 텍스처로 표현되는지 본다.
+- 생성 도구가 네발짐승과 닭에 뼈대와 걷는 동작을 넣을 수 있는지 본다.
 
 ## 자연
 
