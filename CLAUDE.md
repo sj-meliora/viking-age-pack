@@ -10,6 +10,7 @@
 
 - [`README.md`](README.md): 목적, 화풍의 기준, 계획, 아직 정하지 않은 것. 사용자가 확정한 내용과 Claude가 제안만 한 내용을 구분해서 적는다.
 - [`references/`](references): 화풍의 기준으로 삼는 참고 그림. 사용자가 골라서 넣는다. 규칙은 [`references/README.md`](references/README.md)에 있다.
+- [`inputs/`](inputs): 3D 모델을 생성하는 도구에 넣는 입력 그림과, 그 그림을 만드는 프롬프트. 내용은 [`inputs/README.md`](inputs/README.md)에 있다.
 
 폴더를 새로 만들면 이 목록에 추가한다.
 
