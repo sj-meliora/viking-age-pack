@@ -18,4 +18,15 @@
 | [`farm-autumn.jpg`](farm-autumn.jpg) | 가을 |
 | [`farm-winter.jpg`](farm-winter.jpg) | 겨울 |
 
-이 그림에서 읽은 기준은 [`../README.md`](../README.md)의 "화풍의 기준"에 정리했다.
+## 농장의 일
+
+농장에서 하는 일을 가까이에서 담은 네 장이다. 사람의 복식과 자세, 짐승, 도구의 기준으로 삼는다. 생성 도구로 만든 그림이다.
+
+| 파일 | 내용 |
+|---|---|
+| [`work-farming.jpg`](work-farming.jpg) | 밭일. 괭이질과 씨뿌리기, 바구니와 고리짝 |
+| [`work-livestock.jpg`](work-livestock.jpg) | 가축 돌보기. 돼지와 양, 개, 여물통 |
+| [`work-fishing.jpg`](work-fishing.jpg) | 어업. 작은 배와 선착장, 그물, 통발, 덕장 |
+| [`work-training.jpg`](work-training.jpg) | 무술 수련. 방패와 도끼, 활과 과녁 |
+
+"농장의 사계절" 그림에서 읽은 기준은 [`../README.md`](../README.md)의 "화풍의 기준"에 정리했다.
