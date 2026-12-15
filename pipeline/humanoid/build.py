@@ -236,7 +236,8 @@ def torso_relief(u, dx, back, z, TL, sf=1.0):
         z_gl = z_cr + 0.13 * T
         o += M * 0.016 * gauss(au - 0.48, 0.30) * gauss(z - z_gl, 0.085)
         o -= 0.020 * gauss(u, 0.065) * sstep((z_cleft - z) / 0.06)
-        o -= 0.006 * gauss(z - (z_cr - 0.012 + 0.05 * max(0.0, au - 0.45)), 0.012) * gauss(au - 0.45, 0.4)
+        zf = z_cr + cfg.get("glute_fold_z", 0.03) + 0.16 * max(0.0, au - 0.3) ** 1.5
+        o -= 0.006 * gauss(z - zf, 0.018) * gauss(au - 0.35, 0.3)
     return o * sf + o_wrap * sf2
 
 
@@ -587,6 +588,9 @@ def build_hand(sd, y_arm):
     tube(pts, radii, side)
 
 
+LEG_TOP = {}
+
+
 def build_leg(sd, y_leg):
     leg = F["legs"][sd]
     sg = 1 if sd == "L" else -1
@@ -610,6 +614,7 @@ def build_leg(sd, y_leg):
     bare = not F["hems"]  # 옷자락이 없으면 골반이 드러난다.
     # 맨몸에서는 다리를 골반 안쪽까지 올려서 몸통과 겹친다. 같은 높이에서 각각 닫으면 줄이 남는다.
     top = rows[0][0] - 0.08 * H * S if bare else front.row(Z_HIP - 0.05 * H)
+    LEG_TOP[sd] = front.z(top)
     crotch_row = rows[0][0]
     r = rows[0][0] - (step / 4 if bare else step)
     while r > top:
@@ -652,7 +657,10 @@ def build_leg(sd, y_leg):
                 sn = math.sin(an)
                 # 허벅지는 가랑이 위에서부터 한쪽씩 둥글어지기 시작한다. 몸통 단면의 절반을 그대로 쓰면
                 # 앞면과 뒷면이 넓고 평평해서, 사타구니 둘레의 허벅지가 앞뒤로 눌린 것처럼 보인다. (사용자의 판정)
-                q = cfg.get("thigh_round", 0.5) * sstep((r - (crotch_row - 0.08 * H * S)) / (0.08 * H * S))
+                # 몸통이 줄어들기 시작한 높이보다 조금 아래에서 시작한다. 더 위에서 시작하면 들어간 자리로
+                # 몸통의 겉면이 비어져 나와서 엉덩이의 가운데 높이에 띠가 생긴다.
+                r0 = F["crotch"] - 0.055 * H * S
+                q = cfg.get("thigh_round", 0.5) * sstep((r - r0) / max(1.0, crotch_row - r0))
                 q *= 1.0 if sn > 0 else cfg.get("thigh_round_back", 0.6)
                 d = (1 - q) * d + q * tb_ * abs(sn)
                 py = ty - max(-1.0, min(1.0, sn / 0.5)) * d  # 바깥쪽은 몸통의 단면과 정확히 겹친다.
@@ -736,6 +744,11 @@ if cfg.get("blend_seams"):
     if F["crotch"] and not F["hems"]:
         zc = front.z(F["crotch"])
         band = np.clip(1.5 * (1 - abs(co[:, 2] - zc) / (0.05 * H)), 0, 1)
+        # 허벅지가 둥글어지기 시작하는 높이와 다리의 꼭대기가 옆구리에 가는 가로 흠으로 드러난다.
+        # 그 높이의 옆구리만 좁게 다듬는다. 앞과 뒤는 건드리지 않는다.
+        side = (np.abs(co[:, 0]) > 0.07 * H) & (np.abs(co[:, 0]) < 0.14 * H) & (np.abs(co[:, 1]) < 0.06 * H)
+        for zt in [zc + 0.055 * H] + list(LEG_TOP.values()):
+            wgt = np.maximum(wgt, side * np.clip(1.5 * (1 - abs(co[:, 2] - zt) / (0.025 * H)), 0, 1))
         # 엉덩이의 골은 다듬지 않는다. 다듬으면 골이 메워진다.
         # 엉덩이 쪽은 다듬지 않는다. 볼록한 면을 다듬으면 납작해져서, 다듬는 구간의 가장자리가 가로 띠로 남는다.
         # 다리의 겉면이 몸통을 그대로 대신하므로 엉덩이에는 다듬을 이음매가 없다.
