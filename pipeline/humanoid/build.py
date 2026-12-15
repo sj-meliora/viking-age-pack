@@ -605,6 +605,59 @@ def build_hand(sd, y_arm):
 LEG_TOP = {}
 
 
+def build_foot_detail(heel, toe, fwd, sidev, sg, L, ft):
+    """맨발. 발꿈치, 발등, 발바닥의 장심, 발볼, 다섯 발가락을 따로 만든다. 치수는 발의 길이 L에 대한 비율이다.
+
+    - 발꿈치는 발목보다 뒤로 나오고, 뒤와 아래가 둥글다.
+    - 발등은 발목 앞에서 가장 높고 발가락 쪽으로 낮아진다. 등마루는 가운데가 아니라 안쪽(엄지 쪽)에 치우쳐 있어서,
+      안쪽은 가파르고 바깥쪽은 완만하게 내려간다.
+    - 발바닥은 평평하지 않다. 안쪽 가운데가 떠 있고(장심), 바깥쪽 가장자리는 바닥에 닿는다.
+    - 발볼은 발가락이 시작하는 자리에서 가장 넓다. 발가락의 끝을 이은 선은 엄지에서 새끼로 가면서 뒤로 물러난다.
+    """
+    ms = 1 if sidev.x * sg < 0 else -1  # sidev가 안쪽(다른 발 쪽)을 가리키면 1
+    # (발꿈치에서 잰 자리, 반폭, 높이, 장심이 뜨는 정도)
+    # 발꿈치를 발목보다 높거나 넓게 만들면 굽이 달린 신발처럼 보인다. 발꿈치의 높이는 복사뼈 아래까지만 온다.
+    prof = [(0.00, 0.050, 0.10, 0.0), (0.04, 0.088, 0.165, 0.0), (0.12, 0.110, 0.215, 0.0), (0.26, 0.118, 0.25, 0.25),
+            (0.40, 0.135, 0.245, 1.0), (0.54, 0.158, 0.195, 0.8), (0.66, 0.183, 0.145, 0.2), (0.75, 0.190, 0.115, 0.0),
+            (0.82, 0.182, 0.098, 0.0)]
+    n = 24
+    rings = []
+    for t, hw, hh, arch in prof:
+        cc = heel.lerp(toe, t)
+        ring = add_ring(cc + Vector((0, 0, hh * L / 2)), sidev, UP, hw * L, hh * L / 2, {ft: 1}, n)
+        for k, v in enumerate(ring):
+            th = 2 * math.pi * k / n
+            c_, s_ = math.cos(th), math.sin(th)
+            med = ms * c_  # 안쪽이면 양수
+            if s_ >= 0:  # 발등: 등마루를 안쪽으로 옮긴다.
+                z = hh * L / 2 * (1 + s_)
+                x = hw * L * c_ + ms * 0.24 * hw * L * s_ * s_
+            else:  # 발바닥: 납작하게 누르고, 안쪽 가운데를 띄운다.
+                z = hh * L / 2 * (1 - abs(s_) ** 0.45)
+                z += arch * 0.055 * L * clamp01(0.5 + med) * abs(s_) ** 0.6
+                x = hw * L * c_ * (1 - 0.10 * arch * clamp01(med) * abs(s_))
+            v.co = cc + sidev * x + Vector((0, 0, z))
+        rings.append(ring)
+    skin(rings)
+    # 발가락: (안쪽으로 치우친 정도, 시작하는 자리, 길이, 굵기, 벌어지는 각도)
+    toes = ((0.60, 0.795, 0.205, 0.064, 3), (0.14, 0.800, 0.205, 0.043, 0), (-0.17, 0.785, 0.180, 0.040, -3),
+            (-0.45, 0.760, 0.158, 0.037, -6), (-0.70, 0.730, 0.135, 0.034, -10))
+    hw_ball = 0.188 * L
+    for mfrac, t0, ln, r, fan in toes:
+        f = math.radians(fan)
+        d = (fwd * math.cos(f) + sidev * (ms * math.sin(f))).normalized()
+        a = Vector((d.y, -d.x, 0))
+        root = heel.lerp(toe, t0) + sidev * (ms * mfrac * hw_ball)
+        rg = []
+        # (길이에서의 자리, 폭, 높이, 들린 정도): 마디에서 조금 들리고, 끝의 살은 둥글게 부푼다.
+        for q, kw, kh, lift in ((-0.25, 1.0, 1.0, 0.25), (0.15, 0.98, 0.95, 0.30), (0.45, 0.92, 0.86, 0.22),
+                                (0.75, 1.04, 0.90, 0.0), (0.93, 0.88, 0.74, 0.0), (1.0, 0.50, 0.45, 0.05)):
+            rv = 0.92 * r * L * kh
+            cz = rv + lift * r * L
+            rg.append(add_ring(root + d * (q * ln * L) + Vector((0, 0, cz)), a, UP, r * L * kw, rv, {ft: 1}, 10))
+        skin(rg)
+
+
 def ang_gauss(a, a0, s):
     """각도(도)의 차이에 대한 종 모양. 360도를 넘어가는 자리를 잇는다."""
     d = (a - a0 + 180) % 360 - 180
@@ -657,8 +710,6 @@ def leg_relief(a, z, zc, zk, za):
         o -= M * 0.003 * g(a, -52, 20) * gauss(t - 0.45, 0.30)
         o += M * 0.004 * g(a, 38, 22) * gauss(t - 0.66, 0.20)
         # 복사뼈: 안쪽이 더 높고 바깥쪽이 더 낮다.
-        o += 0.006 * g(a, -90, 22) * gauss(z - (za - 0.040 * H), 0.012 * H)
-        o += 0.006 * g(a, 98, 22) * gauss(z - (za - 0.048 * H), 0.012 * H)
     # 무릎: 앞에는 무릎뼈가 나오고 그 양옆은 꺼진다. 뒤에는 오금이 꺼지고 양옆에 힘줄이 선다.
     o += 0.008 * g(a, 0, 32) * gauss(z - zk, 0.024 * H)
     o -= 0.002 * (g(a, 55, 16) + g(a, -55, 16)) * gauss(z - (zk - 0.005 * H), 0.020 * H)
@@ -666,6 +717,16 @@ def leg_relief(a, z, zc, zk, za):
     o -= 0.007 * g(a, 180, 24) * gauss(z - zk, 0.022 * H)
     o += 0.003 * (g(a, 140, 12) + g(a, -140, 12)) * gauss(z - (zk + 0.010 * H), 0.020 * H)
     return o
+
+
+def malleoli(a, z):
+    """복사뼈가 겉면을 미는 양(m). 안쪽이 더 높고 조금 앞에, 바깥쪽이 더 낮고 조금 뒤에 있다.
+
+    높이는 바닥에서 잰다. 발을 키에 대한 비율로 만들기 때문이다. 복사뼈는 발목의 폭을 넓히는 뼈라서,
+    앞모습의 폭을 넘지 않게 하는 제약을 받지 않는다. 제약을 받으면 튀어나오지 않고 둘레만 가늘어진다.
+    """
+    return (0.008 * ang_gauss(a, -84, 26) * gauss(z - 0.049 * H, 0.011 * H)
+            + 0.007 * ang_gauss(a, 100, 26) * gauss(z - 0.042 * H, 0.011 * H))
 
 
 def apply_leg_relief(ring, cx, cy, ra, rb, z, sg, zc, zk, za, k):
@@ -693,6 +754,13 @@ def apply_leg_relief(ring, cx, cy, ra, rb, z, sg, zc, zk, za, k):
             v.co.y += (ext0[2] - ext1[2]) * wy
         if y0 >= cy and ext1[3] > ext0[3]:
             v.co.y -= (ext1[3] - ext0[3]) * wy
+    if cfg.get("foot_detail") and z < 0.09 * H:
+        for v in ring:
+            dx, dy = p0[v][0] - cx, p0[v][1] - cy
+            o = malleoli(math.degrees(math.atan2(sg * dx / ra, -dy / rb)), z)
+            nrm = Vector((dx / (ra * ra), dy / (rb * rb), 0))
+            if nrm.length > 1e-9:
+                v.co += nrm.normalized() * o
 
 
 def build_leg(sd, y_leg):
@@ -730,8 +798,11 @@ def build_leg(sd, y_leg):
         # 골반에서는 고리를 촘촘하게 둔다. 성기면 엉덩이 아래로 말려 들어가는 곡면이 고리마다 꺾여서 가로 띠로 보인다.
         r -= step / 4 if bare else step
     r, c, h = rows[-1]
-    for z, k in ((0.055 * H, 0.95), (0.03 * H, 0.9)):
-        rows.append((front.row(z), c, h * k))
+    # 맨발에서는 발목의 고리를 촘촘하게 둔다. 성기면 복사뼈가 들어갈 자리가 없다.
+    low = ((0.068, 1.0), (0.058, 1.0), (0.048, 0.99), (0.039, 0.96), (0.03, 0.9)) if cfg.get("foot_detail") \
+        else ((0.055, 0.95), (0.03, 0.9))
+    for z, k in low:
+        rows.append((front.row(z * H), c, h * k))
     # 근육을 놓을 기준 높이를 앞모습의 폭에서 찾는다. 무릎 아래의 가장 가는 자리와 발목 위의 가장 가는 자리.
     zw = np.array([(front.z(r), h) for r, c, h in rows])
     def narrowest(lo, hi):
@@ -785,7 +856,7 @@ def build_leg(sd, y_leg):
             fade = 1 - sstep((r - crotch_row) / (cfg.get("glute_fade", 0.075) * H * S))
             if cfg.get("relief") and fade > 0:
                 apply_relief(ring, tx, ty, ta, tb0, front.z(r), TORSO_TL, fade)
-        if cfg.get("leg_relief") and kl > 0 and front.z(r) > 0.04 * H:
+        if cfg.get("leg_relief") and kl > 0 and front.z(r) > 0.028 * H:
             apply_leg_relief(ring, X(c), y, h / S, rb, front.z(r), sg, z_crotch, z_knee, z_ank, kl)
         rings.append(ring)
     skin(rings)
@@ -800,6 +871,9 @@ def build_leg(sd, y_leg):
     toe = Vector((ax + splay, y_leg - 0.72 * Lf, 0))
     fwd = (toe - heel).normalized()
     sidev = Vector((fwd.y, -fwd.x, 0))
+    if cfg.get("foot_detail"):
+        build_foot_detail(heel, toe, fwd, sidev, sg, Lf, ft)
+        return heel, toe
     prof_f = [(0.00, 0.12, 0.26), (0.06, 0.17, 0.40), (0.16, 0.19, 0.45), (0.32, 0.21, 0.46),
               (0.50, 0.22, 0.38), (0.68, 0.215, 0.30), (0.84, 0.20, 0.25), (0.94, 0.165, 0.21),
               (1.00, 0.11, 0.15)]
@@ -857,6 +931,14 @@ if cfg.get("blend_seams"):
         p = np.array([X(c[0]), y_arm, front.z(c[1])])
         R = 1.45 * arm["radii"][0] / S
         wgt = np.maximum(wgt, np.clip(1.6 * (1 - np.linalg.norm(co - p, axis=1) / R), 0, 1))
+    if cfg.get("foot_detail"):
+        # 정강이의 관이 발의 덩어리에 꽂힌 자리에 턱이 생긴다. 발목 둘레를 다듬어서 아킬레스힘줄에서 발꿈치로,
+        # 정강이에서 발등으로 이어지게 한다. 복사뼈가 뭉개지지 않도록 세기는 낮춘다.
+        for sd in feet:
+            heel, toe = feet[sd]
+            p = np.array(heel.lerp(toe, 0.27)) + np.array([0, 0, 0.040 * H])
+            dd = (co - p) * np.array([1.0, 0.75, 1.0])  # 앞뒤로 길게 다듬는다.
+            wgt = np.maximum(wgt, 0.7 * np.clip(1.5 * (1 - np.linalg.norm(dd, axis=1) / (0.05 * H)), 0, 1))
     if F["crotch"] and not F["hems"]:
         zc = front.z(F["crotch"])
         band = np.clip(1.5 * (1 - abs(co[:, 2] - zc) / (0.05 * H)), 0, 1)
