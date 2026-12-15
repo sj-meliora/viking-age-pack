@@ -504,6 +504,9 @@ def build_head(y_torso_top):
                 er.append(add_ring((X(c) + sgn * (h / S + 0.001 * H), ye + 0.004 * H * t, zc + hz * t), XAX, FRONT,
                                    0.0065 * H * k, 0.0105 * H * k, {"head": 1}, 12))
             skin(er)
+    if cfg.get("neck_views") and "left" in sides:
+        build_neck()
+        return
     y_head = (prof["head_front"][-1] + prof["head_back"][-1]) / 2
     zb = front.z(F["head_bot"])
     rings = []
@@ -513,6 +516,95 @@ def build_head(y_torso_top):
         w = {"neck": 1} if t < 0.6 else {"neck": 0.5, "chest": 0.5}
         rings.append(add_ring((0, y, z), XAX, FRONT, 0.034 * H, 0.036 * H, w, 12))
     skin(rings)
+
+
+
+def neck_relief(a, t):
+    """목의 근육과 뼈가 겉면을 미는 양(m). a: 둘레의 각도(0은 앞, 180은 뒤). t: 0은 턱 밑, 1은 목의 밑동."""
+    g = ang_gauss
+    o = 0.0
+    # 목빗근: 귀 뒤에서 시작해서 앞으로 비스듬히 내려와 가슴뼈의 위 끝에서 모인다. 목의 옆과 앞을 나눈다.
+    a_scm = 78 - 62 * t
+    k = sstep(t / 0.15) * sstep((1.0 - t) / 0.12)
+    o += 0.0045 * k * (g(a, a_scm, 13) + g(a, -a_scm, 13))
+    # 목빗근의 앞쪽과 뒤쪽은 조금 꺼진다. 뒤쪽의 꺼진 자리가 목과 승모근 사이의 세모꼴이다.
+    o -= 0.0025 * k * (g(a, a_scm + 30, 16) + g(a, -a_scm - 30, 16)) * sstep((t - 0.3) / 0.4)
+    # 목젖(방패연골).
+    o += 0.004 * g(a, 0, 16) * gauss(t - 0.42, 0.10)
+    # 목덜미: 가운데의 얕은 고랑과 그 양옆의 근육 기둥. 밑동에는 일곱째 목뼈가 조금 나온다.
+    o -= 0.003 * g(a, 180, 11) * sstep((0.75 - t) / 0.3)
+    o += 0.003 * (g(a, 160, 13) + g(a, -160, 13)) * sstep((0.85 - t) / 0.3)
+    o += 0.003 * g(a, 180, 16) * gauss(t - 0.86, 0.07)
+    return o
+
+
+def build_neck():
+    """목: 머리카락과 수염을 민 그림에서 폭과 앞뒤의 선을 잰다. 수염이 있는 그림에서는 목이 보이지 않는다.
+
+    민 머리의 그림은 몸의 그림과 틀이 같아야 한다(같은 그림에서 머리만 고친 것). 그래서 배율과
+    기준은 몸의 그림의 것을 쓴다.
+    """
+    nv = cfg["neck_views"]
+    bf = A.View(os.path.join(ROOT, nv["front"]), H)
+    bs = A.View(os.path.join(ROOT, nv["left"]), H)
+    sv, sp = sides["left"]
+    ys = lambda px: (px + sp["f0"]) / sv.S if sp["sign"] < 0 else -(px - sp["f0"]) / sv.S
+
+    def half_w(z):
+        segs = [q for q in bf.segs(front.row(z)) if q[0] <= CX <= q[1]]
+        return (segs[0][1] - segs[0][0]) / 2 / S if segs else None
+
+    def side(z):
+        segs = bs.segs(sv.row(z), 1)
+        a, b = max(segs, key=lambda q: q[1] - q[0])
+        f, k = (ys(a), ys(b)) if sp["sign"] < 0 else (ys(b), ys(a))
+        return f, k
+
+    zb = front.z(F["head_bot"])
+    zz = np.arange(zb + 0.07 * H, zb - 0.045 * H, -0.004 * H)
+    w = np.array([half_w(z) or 0 for z in zz])
+    # 목의 가장 가는 자리. 그 위는 턱, 그 아래는 승모근의 비탈이다.
+    lo = (zz < zb + 0.06 * H) & (zz > zb - 0.01 * H)
+    i_min = int(np.where(lo)[0][np.argmin(w[lo])])
+    w_min = float(w[i_min])
+    fb = np.array([side(z) for z in zz])
+    th = fb[:, 1] - fb[:, 0]
+    # 옆모습에서 목만 보이는 구간: 두께가 가장 얇은 자리의 둘레. 위는 턱이, 아래는 어깨와 팔이 가린다.
+    j_min = int(np.argmin(np.where(zz > zb - 0.02 * H, th, 9)))
+    ok = (th < th[j_min] * 1.12) & (np.arange(len(zz)) >= j_min - 12) & (np.arange(len(zz)) <= j_min + 12)
+    j0, j1 = np.where(ok)[0][[0, -1]]
+    # 구간의 밖은 구간의 끝에서 잰 기울기로 곧게 잇는다. 위로는 머리 속으로, 아래로는 몸통 속으로 들어간다.
+    def line(col, sl_up, sl_dn):
+        v = fb[:, col].copy()
+        v[:j0] = v[j0] + sl_up * (zz[:j0] - zz[j0])
+        v[j1 + 1:] = v[j1] + sl_dn * (zz[j1 + 1:] - zz[j1])
+        return A._smooth(v, 5)
+    yf = line(0, 0.0, 0.0)                       # 앞: 턱 밑과 가슴뼈 위로는 곧게
+    sl = (fb[j1, 1] - fb[j0, 1]) / min(-1e-6, zz[j1] - zz[j0])
+    yb = line(1, -0.25, -min(max(sl, 0.0), 1.2))  # 뒤: 목덜미는 아래로 갈수록 뒤로 나가서 승모근이 된다
+    rings = []
+    n = len(zz)
+    for i, z in enumerate(zz):
+        t = clamp01((zz[max(0, j0 - 4)] - z) / max(1e-6, zz[max(0, j0 - 4)] - zz[-1]))
+        hw = w_min * 1.02 if i <= i_min else min(w[i], w_min * (1 + 0.9 * sstep((i - i_min) / max(1, n - 1 - i_min))))
+        hd = max((yb[i] - yf[i]) / 2, 0.8 * w_min)
+        yc = (yb[i] + yf[i]) / 2
+        wt = {"neck": 1} if z > zb - 0.005 * H else {"neck": 0.5, "chest": 0.5}
+        ring = add_ring((0, yc, z), XAX, FRONT, hw, hd, wt, 40)
+        if cfg.get("neck_relief", True):
+            km = cfg.get("muscle", 1.0)
+            for v in ring:
+                dx, dy = v.co.x, v.co.y - yc
+                a = math.degrees(math.atan2(dx / hw, -dy / hd))
+                nrm = Vector((dx / (hw * hw), dy / (hd * hd), 0))
+                if nrm.length > 1e-9:
+                    v.co += nrm.normalized() * (km * neck_relief(a, t))
+        rings.append(ring)
+    skin(rings)
+    if os.environ.get("DBG"):
+        print("NECK zb", round(zb, 3), "w_min", round(w_min, 4), "z_min", round(float(zz[i_min]), 3), "side", round(float(zz[j0]), 3), round(float(zz[j1]), 3))
+        for i in range(0, n, 3):
+            print("NECK", round(float(zz[i]), 3), "w", round(float(w[i]), 3), "raw", fb[i].round(3), "yf", round(float(yf[i]), 3), "yb", round(float(yb[i]), 3))
 
 
 def arm_relief(a, s):
