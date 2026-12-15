@@ -605,6 +605,96 @@ def build_hand(sd, y_arm):
 LEG_TOP = {}
 
 
+def ang_gauss(a, a0, s):
+    """각도(도)의 차이에 대한 종 모양. 360도를 넘어가는 자리를 잇는다."""
+    d = (a - a0 + 180) % 360 - 180
+    return math.exp(-(d / s) ** 2)
+
+
+def leg_relief(a, z, zc, zk, za):
+    """다리의 근육과 뼈가 겉면을 안팎으로 미는 양(m).
+
+    a: 다리 둘레의 각도(도). 0은 앞, 90은 바깥, 180은 뒤, -90은 안쪽(다른 다리 쪽).
+    zc, zk, za: 가랑이, 무릎뼈의 가운데, 발목 위의 가장 가는 자리의 높이.
+    윤곽은 다리의 폭과 두께만 준다. 어느 근육이 둘레의 어느 쪽을 채우는지는 해부학의 구조로 넣는다.
+    """
+    M = cfg.get("muscle", 1.0)
+    g = ang_gauss
+    o = 0.0
+    if z > zk:  # 넓적다리
+        t = (z - zk) / (zc - zk)  # 0은 무릎, 1은 가랑이
+        up = sstep((t - 0.10) / 0.15)
+        # 대퇴사두근. 대퇴직근은 앞의 가운데를 길게 지나고, 외측광근은 바깥 앞을 채우며 가운데 높이에서 가장 굵다.
+        # 내측광근은 무릎 바로 위 안쪽에 물방울 모양으로 맺힌다.
+        o += M * 0.011 * g(a, 8, 30) * gauss(t - 0.58, 0.36)
+        o += M * 0.012 * g(a, 62, 30) * gauss(t - 0.42, 0.30)
+        o += M * 0.013 * g(a, -48, 24) * gauss(t - 0.16, 0.14)
+        o -= M * 0.003 * g(a, 34, 12) * gauss(t - 0.40, 0.28)   # 대퇴직근과 외측광근 사이의 얕은 골
+        # 넙다리빗근: 바깥 위에서 안쪽 무릎으로 비스듬히 내려가는 얕은 골. 사두근과 모음근을 나눈다.
+        o -= M * 0.003 * g(a, -78 + 62 * t, 10) * up * sstep((0.95 - t) / 0.2)
+        # 모음근: 안쪽 위를 채운다.
+        o += M * 0.006 * g(a, -100, 34) * gauss(t - 0.82, 0.26)
+        # 엉덩정강띠: 바깥 옆은 납작하다.
+        o -= M * 0.003 * g(a, 95, 14) * gauss(t - 0.40, 0.35)
+        # 뒤: 대퇴이두근은 바깥 뒤, 반힘줄근과 반막근은 안쪽 뒤. 가운데 높이에서 가장 굵고,
+        # 무릎으로 내려가면서 양옆으로 갈라져서 오금을 만든다.
+        o += M * 0.012 * g(a, 150 + 14 * (1 - t), 26) * gauss(t - 0.50, 0.30)
+        o += M * 0.012 * g(a, -152 - 12 * (1 - t), 26) * gauss(t - 0.54, 0.30)
+        o -= M * 0.004 * g(a, 180, 12) * gauss(t - 0.30, 0.30)
+    else:  # 정강이
+        t = (z - za) / (zk - za)  # 0은 발목, 1은 무릎
+        # 장딴지근: 안쪽 갈래가 더 크고 더 아래까지 내려온다. 두 갈래 사이에 얕은 골이 있다.
+        o += M * 0.010 * g(a, -150, 30) * gauss(t - 0.66, 0.17)
+        o += M * 0.008 * g(a, 150, 28) * gauss(t - 0.73, 0.15)
+        o -= M * 0.003 * g(a, 180, 9) * gauss(t - 0.70, 0.15)
+        # 가자미근: 장딴지근의 아래 양옆으로 비어져 나온다.
+        o += M * 0.003 * (g(a, 105, 24) + g(a, -105, 24)) * gauss(t - 0.48, 0.20)
+        # 아킬레스힘줄: 뒤의 가운데에 서고, 양옆은 꺼진다.
+        o += M * 0.004 * g(a, 180, 14) * gauss(t - 0.10, 0.16)
+        o -= M * 0.005 * (g(a, 125, 18) + g(a, -125, 18)) * gauss(t - 0.08, 0.12)
+        # 정강뼈: 앞 안쪽에 모서리가 서고, 그 안쪽 면은 살이 없어서 납작하다. 앞정강근은 모서리의 바깥을 채운다.
+        o += M * 0.003 * g(a, -12, 10) * sstep((t - 0.1) / 0.15) * sstep((0.9 - t) / 0.15)
+        o -= M * 0.003 * g(a, -52, 20) * gauss(t - 0.45, 0.30)
+        o += M * 0.004 * g(a, 38, 22) * gauss(t - 0.66, 0.20)
+        # 복사뼈: 안쪽이 더 높고 바깥쪽이 더 낮다.
+        o += 0.006 * g(a, -90, 22) * gauss(z - (za - 0.040 * H), 0.012 * H)
+        o += 0.006 * g(a, 98, 22) * gauss(z - (za - 0.048 * H), 0.012 * H)
+    # 무릎: 앞에는 무릎뼈가 나오고 그 양옆은 꺼진다. 뒤에는 오금이 꺼지고 양옆에 힘줄이 선다.
+    o += 0.008 * g(a, 0, 32) * gauss(z - zk, 0.024 * H)
+    o -= 0.002 * (g(a, 55, 16) + g(a, -55, 16)) * gauss(z - (zk - 0.005 * H), 0.020 * H)
+    o += 0.003 * g(a, 0, 14) * gauss(z - (zk - 0.035 * H), 0.012 * H)  # 무릎뼈 아래의 정강뼈 거친면
+    o -= 0.007 * g(a, 180, 24) * gauss(z - zk, 0.022 * H)
+    o += 0.003 * (g(a, 140, 12) + g(a, -140, 12)) * gauss(z - (zk + 0.010 * H), 0.020 * H)
+    return o
+
+
+def apply_leg_relief(ring, cx, cy, ra, rb, z, sg, zc, zk, za, k):
+    ext0 = (min(v.co.x for v in ring), max(v.co.x for v in ring), min(v.co.y for v in ring), max(v.co.y for v in ring))
+    p0 = {v: (v.co.x, v.co.y) for v in ring}
+    for v in ring:
+        dx, dy = v.co.x - cx, v.co.y - cy
+        a = math.degrees(math.atan2(sg * dx / ra, -dy / rb))
+        o = k * leg_relief(a, z, zc, zk, za)
+        nrm = Vector((dx / (ra * ra), dy / (rb * rb), 0))
+        if nrm.length > 1e-9:
+            nrm.normalize()
+            v.co.x += nrm.x * o
+            v.co.y += nrm.y * o
+    # 굴곡을 더한 뒤에도 앞모습의 폭과 옆모습의 두께는 잰 값을 넘지 않는다. 넘은 만큼 그쪽 면을 물린다.
+    ext1 = (min(v.co.x for v in ring), max(v.co.x for v in ring), min(v.co.y for v in ring), max(v.co.y for v in ring))
+    for v in ring:
+        x0, y0 = p0[v]
+        wx, wy = sstep(abs(x0 - cx) / (0.5 * ra)), sstep(abs(y0 - cy) / (0.5 * rb))
+        if x0 < cx and ext1[0] < ext0[0]:
+            v.co.x += (ext0[0] - ext1[0]) * wx
+        if x0 >= cx and ext1[1] > ext0[1]:
+            v.co.x -= (ext1[1] - ext0[1]) * wx
+        if y0 < cy and ext1[2] < ext0[2]:
+            v.co.y += (ext0[2] - ext1[2]) * wy
+        if y0 >= cy and ext1[3] > ext0[3]:
+            v.co.y -= (ext1[3] - ext0[3]) * wy
+
+
 def build_leg(sd, y_leg):
     leg = F["legs"][sd]
     sg = 1 if sd == "L" else -1
@@ -642,9 +732,18 @@ def build_leg(sd, y_leg):
     r, c, h = rows[-1]
     for z, k in ((0.055 * H, 0.95), (0.03 * H, 0.9)):
         rows.append((front.row(z), c, h * k))
+    # 근육을 놓을 기준 높이를 앞모습의 폭에서 찾는다. 무릎 아래의 가장 가는 자리와 발목 위의 가장 가는 자리.
+    zw = np.array([(front.z(r), h) for r, c, h in rows])
+    def narrowest(lo, hi):
+        m = (zw[:, 0] > lo) & (zw[:, 0] < hi)
+        return float(zw[m][np.argmin(zw[m][:, 1]), 0]) if m.any() else (lo + hi) / 2
+    z_knee = narrowest(0.21 * H, 0.31 * H) + 0.025 * H  # 무릎뼈의 가운데는 가장 가는 자리보다 조금 위다.
+    z_ank = narrowest(0.06 * H, 0.14 * H)
+    z_crotch = front.z(crotch_row)
     rings = []
     for r, c, h in rows:
         y, rb = y_leg, h / S * kd
+        kl = 1.0
         if side_at:
             y, rb = side_at(front.z(min(max(r, leg["rings"][0][0]), leg["rings"][-1][0])))
             rb = min(max(rb, 0.8 * h / S), 1.35 * h / S)
@@ -657,6 +756,7 @@ def build_leg(sd, y_leg):
             tb0 = tb
             t = clamp01((r - crotch_row) / (0.075 * H * S))
             t = t * t * (3 - 2 * t)
+            kl = t  # 골반에서는 다리의 근육을 넣지 않는다.
             for k, v in enumerate(ring):
                 an = 2 * math.pi * k / SEG
                 # 몸통과 겹치는 구간에서는 다리를 몸통보다 조금 작게 시작해서 가랑이 위에서 같은 크기가 된다.
@@ -685,6 +785,8 @@ def build_leg(sd, y_leg):
             fade = 1 - sstep((r - crotch_row) / (cfg.get("glute_fade", 0.075) * H * S))
             if cfg.get("relief") and fade > 0:
                 apply_relief(ring, tx, ty, ta, tb0, front.z(r), TORSO_TL, fade)
+        if cfg.get("leg_relief") and kl > 0 and front.z(r) > 0.04 * H:
+            apply_leg_relief(ring, X(c), y, h / S, rb, front.z(r), sg, z_crotch, z_knee, z_ank, kl)
         rings.append(ring)
     skin(rings)
     if side_at:
@@ -779,6 +881,10 @@ if cfg.get("blend_seams"):
     m.factor, m.iterations, m.vertex_group = 0.5, cfg.get("blend_iterations", 80), "blend"
 m = obj.modifiers.new("decimate", "DECIMATE")
 m.ratio = cfg.get("target_tris", 4000) / ntri_dense
+if cfg.get("post_smooth", 0):
+    # 면의 수를 줄일 때 생기는 가늘고 뒤틀린 세모꼴이 흰 점 같은 흠으로 보인다. 줄인 뒤에 아주 약하게 한 번 더 다듬는다.
+    m = obj.modifiers.new("post", "SMOOTH")
+    m.factor, m.iterations = 0.5, int(cfg["post_smooth"])
 dg = bpy.context.evaluated_depsgraph_get()
 mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(dg))
 mesh.name = NAME
