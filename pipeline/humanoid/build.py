@@ -508,7 +508,7 @@ def hair_lines(ang, LM):
         zb_ = lo + sstep((ang - 22) / 68) ** 1.3 * (LM["ear_top"] - 0.012 * H - lo)
     if has("hair"):
         # 뒤로 넘겨 묶은 머리: 이마의 머리선은 높고, 관자놀이를 지나 귀의 앞에서 귀의 위쪽으로 내려온다.
-        fore = LM["top"] - 0.17 * LM["hh"]
+        fore = LM["top"] - 0.24 * LM["hh"]
         temple = LM["ear_top"] + 0.004 * H
         zh_ = fore + sstep((ang - 62) / 28) * (temple - fore)
         if ang > 92:
@@ -516,6 +516,29 @@ def hair_lines(ang, LM):
     else:
         zh_ = -1e9
     return zb_, zh_
+
+
+def bald_section(BL, i):
+    """민 머리의 i번째 높이의 단면: 가운데, 바탕면의 앞, 윤곽과 바탕면의 차이, 뒤, 반폭."""
+    zz, yf, yb, LM = BL["zz"], BL["yf"], BL["yb"], BL["LM"]
+    line = lambda z, z0, y0, z1, y1: y0 + (y1 - y0) * (z - z0) / (z1 - z0)
+    z = float(zz[i])
+    z_occ = LM["sub"] - 0.004 * H              # 이 아래에서 뒤통수는 목이 된다
+    i_occ = int(np.argmin(abs(zz - z_occ)))
+    z_fore = LM["nasion"] + 0.030 * H           # 눈썹뼈 위의 이마
+    y_fore = float(yf[int(np.argmin(abs(zz - z_fore)))])
+    if z >= z_fore or z < LM["pog"]:
+        base = float(yf[i])
+    elif z >= LM["sub"]:
+        base = line(z, z_fore, y_fore, LM["sub"], LM["y_sub"])
+    else:
+        base = line(z, LM["sub"], LM["y_sub"], LM["pog"], LM["y_pog"])
+    bump = float(yf[i]) - base
+    back = float(yb[i])
+    if z < z_occ:  # 턱: 뒤쪽은 귀 밑에서 턱끝 쪽으로 당겨진다. 그 뒤는 목이 채운다.
+        t = (z_occ - z) / max(1e-6, z_occ - zz[BL["i_end"]])
+        back = float(yb[i_occ]) + (base + 0.085 - float(yb[i_occ])) * t ** 1.3
+    return float(BL["cx"][i]), base, bump, back, float(BL["w"][i])
 
 
 def shell_ring(ring, cx, yc, z, LM, BL):
@@ -527,14 +550,44 @@ def shell_ring(ring, cx, yc, z, LM, BL):
     머리카락은 모자처럼, 수염은 천처럼 보인다. 머리카락과 수염은 경계에서 두께가 0에서 시작한다.
     """
     L2 = BL["LM"]
+    zz = BL["zz"]
+    ib = int(np.argmin(abs(zz - z)))
+    first = int(np.argmax(BL["w"] >= 0.3 * BL["w"].max()))
+    inside = ib <= BL["i_end"] and z > float(zz[BL["i_end"]]) - 0.004 * H and z < L2["top"]
+    if inside:
+        cb, base, _, back, hw = bald_section(BL, max(ib, first))
+        ycb, hd = (base + back) / 2, max((back - base) / 2, 0.02)
+        if z > float(zz[first]):  # 정수리의 반구
+            cs = math.sqrt(max(1e-4, 1 - clamp01((z - float(zz[first])) / max(1e-6, L2["top"] - float(zz[first]))) ** 2))
+            hw, hd = hw * cs, hd * cs
     for v in ring:
         dx, dy = v.co.x - cx, v.co.y - yc
         ang = math.degrees(math.atan2(abs(dx), -dy))
         zb_, zh_ = hair_lines(ang, L2)
-        rh = (0.030 - 0.018 * sstep((ang - 55) / 35)) * H   # 이마에서는 넓게, 옆에서는 좁게
-        rb = (0.010 + 0.008 * sstep((ang - 25) / 40)) * H   # 콧수염은 좁게, 볼에서는 넓게
+        rh = 0.016 * H   # 이 구간은 정수리의 반구가 시작하기 전에 끝나야 한다. 반구의 고리는 밀어 넣지 않는다.
+        rb = (0.014 + 0.014 * sstep((ang - 20) / 40)) * H   # 콧수염은 좁게, 볼에서는 넓게
         covered = max(sstep((zb_ - z) / rb), sstep((z - zh_) / rh), sstep((ang - 108) / 10))
-        k = 1 - 0.30 * (1 - covered)
+        # 민 머리의 겉면까지의 거리 tb (껍질의 점은 1). 가운데에서 같은 방향으로 쏜 반직선과 민 머리의
+        # 타원이 만나는 자리다.
+        tb, tr = 0.70, 0.0
+        if inside:
+            px, py = (cx - cb) / hw, (yc - ycb) / hd
+            qx, qy = dx / hw, dy / hd
+            a_, b_, c_ = qx * qx + qy * qy, 2 * (px * qx + py * qy), px * px + py * py - 1
+            disc = b_ * b_ - 4 * a_ * c_
+            if a_ > 1e-12 and disc > 0:
+                tr = (-b_ + math.sqrt(disc)) / (2 * a_)
+                tb = min(1.0, tr)
+        eps = 0.002 / max(1e-6, math.hypot(dx, dy))
+        # 드러나는 얼굴의 안쪽에서는 깊이 넣고, 경계의 바깥쪽 절반에서는 민 머리의 겉면 바로 밑을 따라가다가,
+        # 안쪽 절반에서 두께가 0에서부터 자란다. 한 번에 튀어나오면 경계에 턱이 져서 끈이나 띠로 보인다.
+        if covered < 0.5:
+            k = 0.72 * tb + (tb - eps - 0.72 * tb) * sstep(covered * 2)
+        else:
+            # 민 그림의 머리가 머리카락이 있는 그림의 윤곽보다 큰 자리에서는 민 머리가 껍질을 뚫고 나와서
+            # 이마에 차양 같은 턱이 진다. 껍질은 민 머리의 겉면보다 적어도 2 mm 밖에 있게 한다.
+            full = max(1.0, tr + eps)
+            k = (tb - eps) + (full - (tb - eps)) * sstep((covered - 0.5) * 2)
         v.co.x, v.co.y = cx + dx * k, yc + dy * k
 
 
@@ -556,17 +609,7 @@ def build_bald_head(BL):
         # 얼굴의 바탕면. 옆모습의 윤곽은 얼굴의 가운데 선이다. 그대로 고리의 앞으로 쓰면 미간의 오목한
         # 자리가 얼굴의 폭 전체에 가로 홈으로 파여서 눈가리개처럼 보인다. 이마의 한 점에서 코밑까지,
         # 코밑에서 턱끝까지를 곧게 이은 면을 바탕으로 두고, 윤곽과의 차이는 가운데에만 더한다.
-        if z >= z_fore or z < LM["pog"]:
-            base = float(yf[i])
-        elif z >= LM["sub"]:
-            base = line(z, z_fore, y_fore, LM["sub"], LM["y_sub"])
-        else:
-            base = line(z, LM["sub"], LM["y_sub"], LM["pog"], LM["y_pog"])
-        bump = float(yf[i]) - base
-        back = float(yb[i])
-        if z < z_occ:  # 턱: 뒤쪽은 귀 밑에서 턱끝 쪽으로 당겨진다. 그 뒤는 목이 채운다.
-            t = (z_occ - z) / max(1e-6, z_occ - zz[i_end])
-            back = float(yb[i_occ]) + (base + 0.085 - float(yb[i_occ])) * t ** 1.3
+        _, base, bump, back, _ = bald_section(BL, i)
         hw = float(w[i])
         yc, hd = (base + back) / 2, max((back - base) / 2, 0.02)
         ring = add_ring((c, yc, z), XAX, FRONT, hw, hd, {"head": 1}, n=96)
@@ -577,7 +620,7 @@ def build_bald_head(BL):
         # 얼굴의 굴곡
         t_nose = clamp01((LM["nasion"] - z) / max(1e-6, LM["nasion"] - LM["tip"]))
         if z >= LM["nasion"]:
-            sig = 0.014 * H                                     # 미간과 눈썹뼈의 가운데
+            sig = 0.010 * H                                     # 미간과 눈썹뼈의 가운데
         elif z >= LM["sub"]:
             sig = (0.006 + 0.007 * t_nose ** 1.5) * H          # 코: 뿌리에서 좁고 콧방울에서 넓다
         elif z >= LM["pog"] + 0.3 * (LM["sub"] - LM["pog"]):
@@ -592,11 +635,11 @@ def build_bald_head(BL):
             fw = sstep(-dy / (0.35 * hd))  # 옆으로 갈수록 얼굴의 굴곡을 줄인다
             v.co.y += bump * math.exp(-(dx / sig) ** 2) * fw
             # 눈두덩: 미간의 양옆이 깊이 들어간다. 안쪽 위가 가장 깊다.
-            g = math.exp(-((adx - 0.0195 * H) / (0.0115 * H)) ** 2) * math.exp(-((z - z_eye) / (0.0070 * H)) ** 2)
-            v.co.y += 0.0105 * H * g * fw
+            g = math.exp(-((adx - 0.0185 * H) / (0.0088 * H)) ** 2) * math.exp(-((z - z_eye) / (0.0056 * H)) ** 2)
+            v.co.y += 0.0085 * H * g * fw
             # 눈알과 눈꺼풀: 눈두덩 속에서 둥글게 나온다.
-            g = math.exp(-((adx - 0.0195 * H) / (0.0065 * H)) ** 2) * math.exp(-((z - (z_eye - 0.001 * H)) / (0.0040 * H)) ** 2)
-            v.co.y -= 0.0060 * H * g * fw
+            g = math.exp(-((adx - 0.0185 * H) / (0.0060 * H)) ** 2) * math.exp(-((z - (z_eye - 0.001 * H)) / (0.0036 * H)) ** 2)
+            v.co.y -= 0.0068 * H * g * fw
             # 눈썹뼈: 눈두덩 위에서 앞으로 나오고, 바깥으로 갈수록 낮아진다.
             g = math.exp(-((adx - 0.019 * H) / (0.019 * H)) ** 2) * math.exp(-((z - z_brow + 0.10 * adx) / (0.0055 * H)) ** 2)
             v.co.y -= 0.0030 * H * g * fw
