@@ -234,10 +234,10 @@ def torso_relief(u, dx, back, z, TL, sf=1.0):
         o -= 0.003 * gauss(z - (z_fl + 0.055), 0.02) * sstep((au - 0.45) / 0.3)
         # 엉덩이: 둥근 두 덩어리. 가운데에 골이 있고, 아래쪽 경계는 바깥으로 갈수록 올라가는 활 모양이다.
         z_gl = z_cr + 0.13 * T
-        o += M * 0.016 * gauss(au - 0.48, 0.30) * gauss(z - z_gl, 0.085)
+        # 덩어리의 아래쪽은 위쪽보다 빨리 줄어서 허벅지 쪽으로 말려 들어간다. 엉덩이와 허벅지의 경계는
+        # 이 말려 들어가는 면으로 만든다. 골을 파서 만들면 골의 위아래가 부풀어서 맞은 자국처럼 보인다. (사용자의 판정)
+        o += M * 0.016 * gauss(au - 0.48, 0.30) * gauss(z - z_gl, 0.085 if z > z_gl else cfg.get("glute_under", 0.055))
         o -= 0.020 * gauss(u, 0.065) * sstep((z_cleft - z) / 0.06)
-        zf = z_cr + cfg.get("glute_fold_z", 0.03) + 0.16 * max(0.0, au - 0.3) ** 1.5
-        o -= 0.006 * gauss(z - zf, 0.018) * gauss(au - 0.35, 0.3)
     return o * sf + o_wrap * sf2
 
 
@@ -749,10 +749,14 @@ if cfg.get("blend_seams"):
         side = (np.abs(co[:, 0]) > 0.07 * H) & (np.abs(co[:, 0]) < 0.14 * H) & (np.abs(co[:, 1]) < 0.06 * H)
         for zt in [zc + 0.055 * H] + list(LEG_TOP.values()):
             wgt = np.maximum(wgt, side * np.clip(1.5 * (1 - abs(co[:, 2] - zt) / (0.025 * H)), 0, 1))
+        # 엉덩이 쪽: 옆모습의 윤곽을 그대로 따르면 엉덩이 아래로 말려 들어가는 면이 평평한 비탈이 되고,
+        # 비탈이 시작하고 끝나는 두 높이가 꺾여서 가로 띠로 보인다. 꺾이는 두 높이를 모두 덮는 넓은 구간을
+        # 다듬어서 둥근 곡면으로 만든다. 구간이 좁아서 꺾이는 자리에 닿지 않으면 띠가 그대로 남는다.
         # 엉덩이의 골은 다듬지 않는다. 다듬으면 골이 메워진다.
-        # 엉덩이 쪽은 다듬지 않는다. 볼록한 면을 다듬으면 납작해져서, 다듬는 구간의 가장자리가 가로 띠로 남는다.
-        # 다리의 겉면이 몸통을 그대로 대신하므로 엉덩이에는 다듬을 이음매가 없다.
-        band *= np.where(co[:, 1] > 0.02, cfg.get("blend_back", 0.0), 1.0)
+        back = np.clip(1.6 * (1 - abs(co[:, 2] - (zc + 0.035 * H)) / (0.085 * H)), 0, 1)
+        back *= 1 - np.exp(-(co[:, 0] / (0.02 * H)) ** 2)
+        back *= cfg.get("blend_back", 1.0)
+        band = np.where(co[:, 1] > 0.02, back, band)
         wgt = np.maximum(wgt, band)
     vg = obj.vertex_groups.new(name="blend")
     for i in np.nonzero(wgt > 0.01)[0]:
