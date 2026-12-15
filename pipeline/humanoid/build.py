@@ -217,18 +217,19 @@ def torso_relief(u, dx, back, z, TL, sf=1.0):
         z_scap = z_ap + 0.35 * D
         # 척추의 고랑: 등 위쪽에서는 얕고 좁으며, 허리에서 깊고 넓다. 양옆에 척추를 세우는 근육이 기둥처럼 선다.
         lum = gauss(z - z_lum, 0.10)
-        o -= (0.005 + 0.009 * lum) * gauss(u, 0.085 + 0.04 * lum) * win(z_cleft - 0.03, z_clav, 0.07)
-        o += M * 0.008 * gauss(au - 0.25, 0.13) * win(z_cleft + 0.03, z_ap - 0.03, 0.08)
+        o -= (0.0035 + 0.0065 * lum) * gauss(u, 0.085 + 0.04 * lum) * win(z_cleft + 0.02, z_clav, 0.07)
+        o += M * 0.0055 * gauss(au - 0.25, 0.13) * win(z_cleft + 0.03, z_ap - 0.03, 0.08)
         # 승모근: 목덜미에서 어깨뼈 사이로 내려오는 마름모. 등 위쪽의 가운데를 채운다.
-        o += M * 0.008 * gauss(au - 0.24, 0.22) * gauss(z - (z_ap + 0.62 * D), 0.10)
+        o += M * 0.008 * gauss(au - 0.24, 0.22) * gauss(z - (z_ap + 0.62 * D), 0.07)
         # 어깨뼈: 안쪽 가장자리에 골이 있고, 아래쪽 끝 밑은 조금 꺼진다.
-        o += M * 0.020 * gauss(au - 0.52, 0.17) * gauss(z - z_scap, 0.085)
-        o -= M * 0.005 * gauss(au - 0.29, 0.08) * gauss(z - z_scap, 0.09)
+        o += M * 0.015 * gauss(au - 0.52, 0.20) * gauss(z - z_scap, 0.055)
+        o -= M * 0.003 * gauss(au - 0.30, 0.08) * gauss(z - z_scap, 0.07)
+        o -= M * 0.003 * gauss(au - 0.5, 0.3) * gauss(z - (z_scap - 0.085), 0.035)
         # 광배근: 겨드랑이의 뒷벽에서 허리로 좁아지는 넓은 날개. 안쪽 경계와 아래쪽 경계에 얕은 골이 있다.
         zl = z_ap - 0.09
-        o_wrap += M * 0.030 * gauss(au - 0.66, 0.24) * gauss(z - zl, 0.12 if z < zl else 0.06)
+        o_wrap += M * 0.020 * gauss(au - 0.74, 0.24) * gauss(z - zl, 0.11 if z < zl else 0.06)
         o -= M * 0.002 * gauss(au - 0.42, 0.10) * win(z_lum, z_ap - 0.03, 0.06)
-        o -= M * 0.007 * gauss(z - (z_lum + 0.02 + 0.16 * au), 0.026) * sstep((au - 0.2) / 0.3) * sstep((0.9 - au) / 0.2)
+        o -= M * 0.0035 * gauss(z - (z_lum + 0.02 + 0.16 * au), 0.026) * sstep((au - 0.2) / 0.3) * sstep((0.9 - au) / 0.2)
         # 옆구리의 접힌 살: 광배근의 아래와 골반 위의 살 사이에 가로로 얕게 접힌다. (맨몸의 뒷모습 사진)
         o -= 0.003 * gauss(z - (z_fl + 0.055), 0.02) * sstep((au - 0.45) / 0.3)
         # 엉덩이: 둥근 두 덩어리. 가운데에 골이 있고, 아래쪽 경계는 바깥으로 갈수록 올라가는 활 모양이다.
@@ -239,13 +240,13 @@ def torso_relief(u, dx, back, z, TL, sf=1.0):
     return o * sf + o_wrap * sf2
 
 
-def apply_relief(ring, x, y, ra, rb, z, TL):
+def apply_relief(ring, x, y, ra, rb, z, TL, k=1.0):
     y_front0, y_back0 = min(v.co.y for v in ring), max(v.co.y for v in ring)
     y0 = {v: v.co.y for v in ring}
     for v in ring:
         dx, dy = v.co.x - x, v.co.y - y
         side = sstep(abs(dy) / (0.3 * rb))  # 옆구리에서는 앞의 굴곡과 등의 굴곡을 모두 줄인다.
-        o = torso_relief(dx / ra, dx, dy > 0, z, TL, side)
+        o = k * torso_relief(dx / ra, dx, dy > 0, z, TL, side)
         nrm = Vector((dx / (ra * ra), dy / (rb * rb), 0))
         if nrm.length > 1e-9:
             nrm.normalize()
@@ -607,15 +608,16 @@ def build_leg(sd, y_leg):
     bare = not F["hems"]  # 옷자락이 없으면 골반이 드러난다.
     # 맨몸에서는 다리를 골반 안쪽까지 올려서 몸통과 겹친다. 같은 높이에서 각각 닫으면 줄이 남는다.
     top = rows[0][0] - 0.08 * H * S if bare else front.row(Z_HIP - 0.05 * H)
-    r = rows[0][0] - step
     crotch_row = rows[0][0]
+    r = rows[0][0] - (step / 4 if bare else step)
     while r > top:
         if bare:  # 다리의 윗부분이 골반의 절반을 채우게 해서 몸통과 턱 없이 잇는다.
             x, _, ra, _ = torso_at(r)
             rows.insert(0, (r, CX + (x + sg * ra * 0.5) * S, ra * 0.5 * S))
         else:  # 옷에 가려진 부분은 드러난 부분의 굵기를 그대로 쓴다.
             rows.insert(0, (r, rows[0][1], rows[0][2] * 0.99))
-        r -= step
+        # 골반에서는 고리를 촘촘하게 둔다. 성기면 엉덩이 아래로 말려 들어가는 곡면이 고리마다 꺾여서 가로 띠로 보인다.
+        r -= step / 4 if bare else step
     r, c, h = rows[-1]
     for z, k in ((0.055 * H, 0.95), (0.03 * H, 0.9)):
         rows.append((front.row(z), c, h * k))
@@ -637,16 +639,23 @@ def build_leg(sd, y_leg):
             for k, v in enumerate(ring):
                 an = 2 * math.pi * k / SEG
                 # 몸통과 겹치는 구간에서는 다리를 몸통보다 조금 작게 시작해서 가랑이 위에서 같은 크기가 된다.
-                kq = 0.96 + 0.04 * clamp01((r - top) / max(1.0, crotch_row - 0.02 * H * S - top))
-                ta_, tb = ta * kq, tb * kq
+                # 골반에서는 다리의 겉면이 몸통의 겉면을 그대로 대신한다. 다리를 몸통보다 아주 조금(리메시의 한 칸보다
+                # 작게) 크게 해서, 겹치는 구간 전체에서 다리의 겉면만 남게 한다. 다리가 중간 높이에서 몸통 밖으로
+                # 나오게 하면 그 높이에 가로 띠가 생기고, 두 겉면이 똑같이 겹치면 얇은 흠이 생긴다.
+                kq = 1.003
+                # 꼭짓점마다 tb에 다시 곱하면 고리를 한 바퀴 도는 동안 계속 줄어든다. 따로 둔다.
+                ta_, tb_ = ta * kq, tb0 * kq
                 px = tx + ta_ * (0.5 * sg + 0.5 * math.cos(an))
-                d = tb * math.sqrt(max(0.0, 1 - ((px - tx) / ta) ** 2))
+                d = tb_ * math.sqrt(max(0.0, 1 - ((px - tx) / ta) ** 2))
                 sn = math.sin(an)
                 py = ty - max(-1.0, min(1.0, sn / 0.5)) * d  # 바깥쪽은 몸통의 단면과 정확히 겹친다.
                 v.co.x += (px - v.co.x) * (1 - t)
                 v.co.y += (py - v.co.y) * (1 - t)
-            if cfg.get("relief") and r <= crotch_row + 0.03 * H * S:  # 엉덩이의 골은 다리의 윗부분까지 이어진다.
-                apply_relief(ring, tx, ty, ta, tb0, front.z(r), TORSO_TL)
+            # 엉덩이의 굴곡은 다리의 윗부분까지 이어지고, 가랑이 아래에서 조금씩 줄어서 없어진다.
+            # 어느 높이에서 한 번에 끊으면 그 자리에 턱이 생겨서 엉덩이 아래에 곧은 가로 띠가 남는다.
+            fade = 1 - sstep((r - crotch_row) / (cfg.get("glute_fade", 0.075) * H * S))
+            if cfg.get("relief") and fade > 0:
+                apply_relief(ring, tx, ty, ta, tb0, front.z(r), TORSO_TL, fade)
         rings.append(ring)
     skin(rings)
     if side_at:
@@ -721,9 +730,9 @@ if cfg.get("blend_seams"):
         zc = front.z(F["crotch"])
         band = np.clip(1.5 * (1 - abs(co[:, 2] - zc) / (0.05 * H)), 0, 1)
         # 엉덩이의 골은 다듬지 않는다. 다듬으면 골이 메워진다.
-        band *= 1 - np.exp(-(co[:, 0] / (0.02 * H)) ** 2) * (co[:, 1] > 0)
-        # 엉덩이 쪽은 약하게만 다듬는다. 세게 다듬으면 둥근 아래쪽 경계가 곧은 가로 띠가 된다.
-        band *= np.where(co[:, 1] > 0, cfg.get("blend_back", 0.75), 1.0)
+        # 엉덩이 쪽은 다듬지 않는다. 볼록한 면을 다듬으면 납작해져서, 다듬는 구간의 가장자리가 가로 띠로 남는다.
+        # 다리의 겉면이 몸통을 그대로 대신하므로 엉덩이에는 다듬을 이음매가 없다.
+        band *= np.where(co[:, 1] > 0.02, cfg.get("blend_back", 0.0), 1.0)
         wgt = np.maximum(wgt, band)
     vg = obj.vertex_groups.new(name="blend")
     for i in np.nonzero(wgt > 0.01)[0]:
