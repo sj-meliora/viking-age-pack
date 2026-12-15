@@ -32,11 +32,11 @@ has = lambda kind: bool(A.parts_of(cfg, kind))
 os.makedirs(OUT, exist_ok=True)
 H = cfg["height"]
 NAME = cfg["name"]
-SEG = 24
+SEG = 48
 
 # ---------------------------------------------------------------- 그림 분석
 front = A.View(os.path.join(ROOT, cfg["views"]["front"]), H)
-F = A.analyze_front(front, find_hems=has("tunic"))
+F = A.analyze_front(front, find_hems=has("tunic"), head_step=cfg.get("head_step", 0.8))
 CX, S = F["cx"], front.S
 
 
@@ -56,16 +56,6 @@ for facing in ("left", "right"):
         sides[facing] = (v, A.analyze_side(v, facing, zs_head, zs_torso, zs_leg))
 keys = ["head_front", "head_back", "torso_front", "torso_back"] + (["leg_front", "leg_back"] if zs_leg else [])
 prof = {k: np.mean([p[k] for _, p in sides.values()], axis=0) for k in keys}
-if not has("tunic") and F["crotch"]:
-    # 맨몸의 골반: 가랑이 바로 위에서는 앞뒤 윤곽을 그 위의 값으로 고정한다. 옆모습에서
-    # 속옷의 앞섶과 엉덩이의 아래쪽이 급하게 꺾이는데, 그대로 따르면 가랑이에 가로 줄이 생긴다.
-    zt = np.array(zs_torso)
-    hold = zt < front.z(F["crotch"]) + 0.05 * H
-    if hold.any() and not hold.all():
-        i0 = int(np.argmax(hold)) - 1
-        for k in ("torso_front", "torso_back"):
-            prof[k] = np.array(prof[k], float)
-            prof[k][hold] = prof[k][i0]
 if zs_leg:
     # 다리의 앞뒤 윤곽은 고르게 다듬는다. 속옷의 단이 끝나는 자리가 다리에 턱으로 남지 않게 한다.
     ker = np.array([1, 2, 3, 4, 3, 2, 1], float)
@@ -158,7 +148,7 @@ def torso_w(co):
 def build_torso():
     global torso_at
     k = cfg.get("torso_depth_scale", 1.0)
-    rows, rings = [], []
+    rows, rings, kqs = [], [], []
     # 어깨의 꼭대기: 목에서 내려오는 비탈이 끝나고 폭이 다 벌어지는 줄.
     sh_top = next((r for r, c, h in F["torso_rings"] if h >= 0.95 * F["half_armpit"]), F["armpit"])
     taper = cfg.get("shoulder_depth_taper", 0.42)
@@ -169,9 +159,28 @@ def build_torso():
         # 줄이지 않으면 몸통의 윗부분이 팔의 앞뒤로 튀어나와서 상자처럼 보인다.
         if row < F["armpit"]:
             kk *= 1 - taper * clamp01((F["armpit"] - row) / max(1.0, F["armpit"] - sh_top)) ** 1.5
+        # 어깨의 모서리를 둥글린다. 그대로 두면 팔의 반구 위로 몸통의 모서리가 튀어나온다.
+        if row >= sh_top:
+            h = h * (1 - cfg.get("shoulder_round", 0.0) * clamp01(1 - (row - sh_top) / (0.04 * H * S)) ** 2)
         rows.append((row, X(c), (yf + yb) / 2, h / S, (yb - yf) / 2 * kk))
-        rings.append(add_ring((X(c), (yf + yb) / 2, front.z(row)), XAX, FRONT, h / S,
-                              (yb - yf) / 2 * kk, torso_w))
+        # 맨몸에서는 몸통의 아래쪽 끝을 조금씩 줄여서 다리 안쪽으로 넣는다.
+        # 같은 크기로 끝내면 몸통의 끝이 다리의 겉에 줄로 남는다.
+        kq = 1.0
+        if not F["hems"] and F["crotch"]:
+            kq = 1 - 0.08 * clamp01(1 - (F["crotch"] - row) / (0.05 * H * S))
+        kqs.append(kq)
+    T = np.column_stack([np.array(rows), kqs])
+    sub = cfg.get("torso_subdiv", 1)
+    if sub > 1:
+        # 고리 사이를 곧게 이으면 몸통에 가로 줄무늬가 생긴다. 고리를 촘촘하게 나누고 고르게 다듬는다.
+        for i in (2, 3, 4):
+            T[2:-2, i] = A._smooth(T[:, i], 3)[2:-2]
+        rr = np.linspace(T[0, 0], T[-1, 0], (len(T) - 1) * sub + 1)
+        T = np.column_stack([rr] + [np.interp(rr, T[:, 0], T[:, i]) for i in range(1, 6)])
+        for i in (2, 3, 4):
+            T[sub:-sub, i] = A._smooth(T[:, i], 2 * sub + 1)[sub:-sub]
+    for row, x, y, ra, rb, kq in T:
+        rings.append(add_ring((x, y, front.z(row)), XAX, FRONT, ra * kq, rb * kq, torso_w))
     skin(rings, round_end=not F["hems"])
     rows = np.array(rows)
     at = lambda row: [float(np.interp(row, rows[:, 0], rows[:, i])) for i in (1, 2, 3, 4)]
@@ -202,22 +211,132 @@ def build_torso():
     return (prof["torso_front"][0] + prof["torso_back"][0]) / 2
 
 
+def face_landmarks():
+    """옆모습의 앞쪽 윤곽에서 코끝, 미간(코의 뿌리), 코밑을 찾는다."""
+    z, y = np.array(zs_head), np.array(prof["head_front"], float)
+    zt, zb = z.max(), z.min()
+    hh = zt - zb
+    band = lambda lo, hi: [i for i in range(len(z)) if lo <= z[i] <= hi]
+    i_tip = min(band(zb + 0.30 * hh, zb + 0.55 * hh), key=lambda i: y[i])
+    i_nas = max(band(z[i_tip] + 0.03 * hh, z[i_tip] + 0.25 * hh), key=lambda i: y[i])
+    i_sub = max(band(z[i_tip] - 0.12 * hh, z[i_tip] - 0.02 * hh), key=lambda i: y[i])
+    return dict(tip=z[i_tip], nasion=z[i_nas], sub=z[i_sub], y_nas=y[i_nas], y_sub=y[i_sub],
+                top=zt, bot=zb, hh=hh)
+
+
+def sstep(t):
+    t = clamp01(t)
+    return t * t * (3 - 2 * t)
+
+
+def detail_head_ring(ring, cx, yc, z, y_front, y_base, LM):
+    """머리의 고리 하나에 얼굴의 굴곡을 넣는다.
+
+    코는 얼굴의 가운데에만 있으므로 옆모습의 윤곽을 고리 전체에 쓰지 않고 가운데에만 더한다.
+    눈두덩은 미간의 양옆을 눌러서 만든다. 수염과 머리카락은 경계에서 단이 지게 살짝 띄운다.
+    """
+    t_nose = clamp01((LM["nasion"] - z) / max(1e-6, LM["nasion"] - LM["tip"]))
+    sig = (0.007 + 0.006 * t_nose) * H
+    bump = min(0.0, y_front - y_base)
+    z_eye = LM["nasion"] - 0.007 * H
+    z_brow = LM["nasion"] + 0.009 * H
+    for v in ring:
+        dx, dy = v.co.x - cx, v.co.y - yc
+        ang = math.degrees(math.atan2(abs(dx), -dy))  # 0: 정면, 90: 옆, 180: 뒤
+        rad = Vector((dx, dy, 0))
+        rad = rad.normalized() if rad.length > 1e-6 else Vector((0, -1, 0))
+        off = 0.0
+        if has("beard") and ang < 125:
+            # 콧수염은 코밑에서 시작하고, 볼의 수염은 귀 쪽으로 가면서 코끝의 높이까지 올라간다.
+            zl = (LM["sub"] - 0.002 * H) + sstep((ang - 30) / 65) * (LM["tip"] + 0.004 * H - (LM["sub"] - 0.002 * H))
+            off = max(off, 0.003 * H * sstep((zl - z) / (0.004 * H)) * sstep((125 - ang) / 12))
+        if has("hair"):
+            if ang < 50:
+                zl = LM["top"] - 0.17 * LM["hh"]
+            elif ang < 88:
+                zl = LM["top"] - 0.17 * LM["hh"] + sstep((ang - 50) / 38) * (LM["nasion"] + 0.012 * H - (LM["top"] - 0.17 * LM["hh"]))
+            else:
+                zl = LM["nasion"] + 0.012 * H + sstep((ang - 88) / 25) * (LM["bot"] + 0.22 * LM["hh"] - (LM["nasion"] + 0.012 * H))
+            # 이마의 머리선에는 단을 두지 않는다. 얼굴 둘레에 단이 이어지면 두건을 쓴 것처럼 보인다.
+            off = max(off, 0.0022 * H * sstep((z - zl) / (0.004 * H)) * sstep((ang - 45) / 30))
+        if dy < 0:
+            v.co.y += bump * math.exp(-(dx / sig) ** 2)
+            g = math.exp(-((abs(dx) - 0.019 * H) / (0.012 * H)) ** 2) * math.exp(-((z - z_eye) / (0.008 * H)) ** 2)
+            v.co.y += 0.009 * H * g
+            # 눈썹뼈: 눈두덩 위에서 앞으로 조금 나온다.
+            g = math.exp(-((abs(dx) - 0.020 * H) / (0.018 * H)) ** 2) * math.exp(-((z - z_brow) / (0.006 * H)) ** 2)
+            v.co.y -= 0.0035 * H * g
+        v.co.x += rad.x * off
+        v.co.y += rad.y * off
+
+
 def build_head(y_torso_top):
+    detail = cfg.get("face_detail", False)
+    LM = face_landmarks() if detail else None
+    head_rings = F["head_rings"]
+    hfront, hback = prof["head_front"], prof["head_back"]
+    if detail:
+        # 줄을 촘촘하게 재면 머리카락의 가닥 때문에 폭이 줄마다 흔들린다. 고르게 다듬는다.
+        hr = np.array(head_rings, float)
+        hr[:, 1], hr[:, 2] = A._smooth(hr[:, 1], 7), A._smooth(hr[:, 2], 5)
+        # 수염의 끝은 평평하게 끊지 않고 둥글게 모은다.
+        m = len(hr)
+        for i in range(m):
+            hr[i, 2] *= 1 - 0.35 * sstep((i / (m - 1) - 0.9) / 0.1)
+        # 귀는 머리의 폭에 넣지 않는다. 넣으면 귀의 높이에서 머리 전체가 넓어져서 투구처럼 보인다.
+        zr = np.array([front.z(r) for r in hr[:, 0]])
+        ear_top, ear_bot = LM["nasion"] + 0.010 * H, LM["sub"] - 0.004 * H
+        band = (zr < ear_top) & (zr > ear_bot)
+        if band.any() and band[0] == False and band[-1] == False:
+            i0, i1 = np.where(band)[0][[0, -1]]
+            hr[i0:i1 + 1, 2] = np.minimum(hr[i0:i1 + 1, 2],
+                                          np.interp(zr[i0:i1 + 1], [zr[i1 + 1], zr[i0 - 1]], [hr[i1 + 1, 2], hr[i0 - 1, 2]]))
+        keep = hr[:, 2] >= 0.3 * hr[:, 2].max()  # 꼭대기의 아주 작은 고리는 버리고 둥글게 닫는다.
+        first = int(np.argmax(keep))
+        hfront, hback = A._smooth(hfront, 3)[first:], A._smooth(hback, 7)[first:]
+        head_rings = hr[first:].tolist()
     # 머리의 아래쪽은 앞(턱과 수염)이 넓고 뒤(목덜미)가 좁은 달걀꼴로 만든다.
     # 맨 아래에서는 뒤쪽 끝을 앞으로 당겨서, 턱과 수염이 목 앞으로 나오게 한다.
     rings = []
-    n = len(F["head_rings"])
+    n = len(head_rings)
     neck_r = 0.034 * H
-    for i, ((row, c, h), yf, yb) in enumerate(zip(F["head_rings"], prof["head_front"], prof["head_back"])):
+    for i, ((row, c, h), yf, yb) in enumerate(zip(head_rings, hfront, hback)):
         f = i / (n - 1)
         t = clamp01((f - 0.55) / 0.35)
         back = h / S + (min(h / S, neck_r * 1.15) - h / S) * t
         yb = yb - clamp01((f - 0.8) / 0.2) * 0.45 * (yb - yf)
         if has("beard"):  # 수염의 끝은 아래로 갈수록 좁아진다.
             h = h * (1 - 0.3 * clamp01((f - 0.78) / 0.22))
-        rings.append(add_ring((X(c), (yf + yb) / 2, front.z(row)), XAX, FRONT, h / S,
-                              max((yb - yf) / 2, 0.004 * H), {"head": 1}, ra_back=back))
+        z = front.z(row)
+        yf0 = yf
+        if detail and LM["sub"] <= z <= LM["nasion"]:  # 코를 뺀 얼굴의 면
+            yf = LM["y_sub"] + (LM["y_nas"] - LM["y_sub"]) * (z - LM["sub"]) / max(1e-6, LM["nasion"] - LM["sub"])
+            yf = max(yf, yf0)
+        yc = (yf + yb) / 2
+        ring = add_ring((X(c), yc, z), XAX, FRONT, h / S, max((yb - yf) / 2, 0.004 * H), {"head": 1},
+                        n=96 if detail else SEG, ra_back=back)
+        if detail:
+            detail_head_ring(ring, X(c), yc, z, yf0, yf, LM)
+        if detail and i == 0:  # 정수리: 반구로 닫는다.
+            z_top = front.z(front.top)
+            for a in (72, 48, 24):
+                sn, cs = math.sin(math.radians(a)), math.cos(math.radians(a))
+                rings.append(add_ring((X(c), yc, z + (z_top - z) * sn), XAX, FRONT, h / S * cs,
+                                      max((yb - yf) / 2, 0.004 * H) * cs, {"head": 1}, n=96))
+        rings.append(ring)
     skin(rings)
+    if detail:  # 귀: 머리의 옆에 붙는 납작한 타원체.
+        zc, hz = (ear_top + ear_bot) / 2 + 0.002 * H, (ear_top - ear_bot) / 2
+        j = int(np.argmin(abs(zr[first:] - zc)))
+        row, c, h = head_rings[j]
+        ye = (hfront[j] + hback[j]) / 2 + 0.006 * H
+        for sgn in (-1, 1):
+            er = []
+            for t in (-0.9, -0.6, -0.2, 0.2, 0.6, 0.9):
+                k = math.sqrt(1 - t * t)
+                er.append(add_ring((X(c) + sgn * (h / S + 0.001 * H), ye + 0.004 * H * t, zc + hz * t), XAX, FRONT,
+                                   0.0065 * H * k, 0.0105 * H * k, {"head": 1}, 12))
+            skin(er)
     y_head = (prof["head_front"][-1] + prof["head_back"][-1]) / 2
     zb = front.z(F["head_bot"])
     rings = []
@@ -235,7 +354,10 @@ def build_arm(sd, y_arm):
     sh, el, wr = arm["shoulder"], arm["elbow"], arm["wrist"]
     n = len(arm["centers"])
     rings = []
+    hand = cfg.get("hand_detail", False)
     for i, (c, r, nm) in enumerate(zip(arm["centers"], arm["radii"], arm["normals"])):
+        if hand and i > wr:  # 손은 따로 만든다.
+            break
         if i <= el:
             t = clamp01((i - sh) / max(1, el - sh))
             w = {"chest": 0.5 * (1 - clamp01(t * 3)), up: 1}
@@ -267,6 +389,76 @@ def build_arm(sd, y_arm):
                 rings.append(add_ring(c0 - ax * (r / S * sn), a, FRONT, r / S * cs, rb * cs, w))
         rings.append(add_ring((X(c[0]), y_arm, front.z(c[1])), a, FRONT, r / S, rb, w))
     skin(rings)
+    if hand:
+        build_hand(sd, y_arm)
+
+
+def build_hand(sd, y_arm):
+    """손: 손바닥, 네 손가락, 엄지를 따로 만든다. 치수는 키에 대한 비율로 정한다.
+
+    손은 사람마다 거의 같으므로 윤곽에서 재지 않는다. 윤곽에서는 손목의 위치와 팔의 방향,
+    손목의 굵기만 가져온다. 손바닥은 몸 쪽을 보고, 엄지는 앞을 향한다.
+    """
+    arm = F["arms"][sd]
+    sg = 1 if sd == "L" else -1
+    wr = arm["wrist"]
+    P3 = lambda c: Vector((X(c[0]), y_arm, front.z(c[1])))
+    cw = P3(arm["centers"][wr])
+    u = (cw - P3(arm["centers"][max(0, wr - 3)])).normalized()
+    wv = Vector((0, -1, 0))  # 엄지 쪽
+    npalm = u.cross(wv).normalized()
+    if npalm.x * sg > 0:
+        npalm = -npalm
+    L = cfg.get("hand_length", 0.108 * H)
+    rw = arm["radii"][wr] / S
+    wt = {"hand." + sd: 1}
+    at = lambda s, a, b: cw + u * (s * L) + wv * (a * L) + npalm * (b * L)
+
+    # 손바닥: 폭은 앞뒤(엄지에서 새끼손가락)로, 두께는 손바닥의 법선으로 둔다.
+    rings = [add_ring(at(-0.02, 0, 0), wv, npalm, rw * 0.95, rw, wt, 20),
+             add_ring(at(0.05, 0, 0), wv, npalm, (rw * 0.95 + 0.185 * L) / 2, (rw + 0.085 * L) / 2, wt, 20)]
+    for s, hw, ht in ((0.12, 0.195, 0.085), (0.26, 0.235, 0.088), (0.42, 0.240, 0.078), (0.53, 0.230, 0.062)):
+        rings.append(add_ring(at(s, 0, 0), wv, npalm, hw * L, ht * L, wt, 20))
+    skin(rings)
+
+    def tube(pts, radii, side):
+        rg = []
+        for i, (p, r) in enumerate(zip(pts, radii)):
+            d = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized()
+            b = d.cross(side).normalized()
+            a = b.cross(d).normalized()
+            rg.append(add_ring(p, a, b, r, r * 0.92, wt, 10))
+        skin(rg)
+
+    # 네 손가락: 조금 벌어지고, 손바닥 쪽으로 조금씩 굽는다.
+    fingers = ((0.170, 0.40, 0.056, 7, 0.52), (0.057, 0.44, 0.058, 2, 0.53),
+               (-0.057, 0.41, 0.054, -4, 0.52), (-0.168, 0.33, 0.048, -11, 0.49))
+    for a0, ln, r, fan, s0 in fingers:
+        f = math.radians(fan)
+        d0 = (u * math.cos(f) + wv * math.sin(f)).normalized()
+        side = (wv * math.cos(f) - u * math.sin(f)).normalized()
+        p = at(s0 - 0.05, a0, 0)
+        pts, radii = [p], [r * L]
+        p = p + d0 * (0.05 * L)
+        pts.append(p)
+        radii.append(r * L)
+        for frac, bend, rk in ((0.45, 14, 0.95), (0.30, 34, 0.88), (0.25, 54, 0.78)):
+            bd = math.radians(bend)
+            d = (d0 * math.cos(bd) + npalm * math.sin(bd)).normalized()
+            p = p + d * (frac * ln * L)
+            pts.append(p)
+            radii.append(r * L * rk)
+        tube(pts, radii, side)
+
+    # 엄지: 손목 가까이의 앞쪽에서 비스듬히 나온다. 뿌리에는 두툼한 살이 있다.
+    d0 = (u * 0.82 + wv * 0.48 + npalm * 0.30).normalized()
+    side = d0.cross(npalm).normalized()
+    p = at(0.08, 0.10, 0.02)
+    pts, radii = [], []
+    for k, r in ((0.0, 0.095), (0.14, 0.085), (0.28, 0.068), (0.40, 0.058)):
+        pts.append(p + d0 * (k * L) + u * (0.5 * k * k * L))
+        radii.append(r * L)
+    tube(pts, radii, side)
 
 
 def build_leg(sd, y_leg):
@@ -321,7 +513,9 @@ def build_leg(sd, y_leg):
             t = t * t * (3 - 2 * t)
             for k, v in enumerate(ring):
                 an = 2 * math.pi * k / SEG
-                ta_, tb = ta * 0.985, tb * (0.985 if r < crotch_row else 1.0)
+                # 몸통과 겹치는 구간에서는 다리를 몸통보다 조금 작게 시작해서 가랑이 위에서 같은 크기가 된다.
+                kq = 0.96 + 0.04 * clamp01((r - top) / max(1.0, crotch_row - 0.02 * H * S - top))
+                ta_, tb = ta * kq, tb * kq
                 px = tx + ta_ * (0.5 * sg + 0.5 * math.cos(an))
                 d = tb * math.sqrt(max(0.0, 1 - ((px - tx) / ta) ** 2))
                 sn = math.sin(an)
@@ -363,7 +557,7 @@ for sd in "LR":
     if F["legs"]:
         feet[sd] = build_leg(sd, y_leg)
 for part in A.parts_of(cfg, "ponytail"):
-    skin([add_ring((x, y, z), XAX, FRONT, r, r * 0.9, {"head": 1}, 12) for x, y, z, r in part["tube"]])
+    skin([add_ring((x, y, z), XAX, FRONT, r, r * 0.9, {"head": 1}, 24) for x, y, z, r in part["tube"]])
 
 bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 bm.verts.ensure_lookup_table()

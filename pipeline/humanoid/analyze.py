@@ -94,7 +94,7 @@ def _resample(pts, step):
     return np.stack([np.interp(s, d, pts[:, 0]), np.interp(s, d, pts[:, 1])], 1)
 
 
-def analyze_front(v, find_hems=True):
+def analyze_front(v, find_hems=True, head_step=0.8):
     """앞모습에서 몸의 중심선, 머리와 몸통과 다리의 경계, 팔과 다리의 고리를 찾는다.
 
     find_hems: 옷자락이 있는 복장(튜닉, 치마)일 때에만 밑단을 찾는다.
@@ -133,7 +133,7 @@ def analyze_front(v, find_hems=True):
     L.update(cx=cx, head_bot=head_bot, armpit=armpit, crotch=crotch, head_width=whead)
 
     # 머리: 가로 주사선마다 (줄, 중심 x, 반폭)
-    rows = np.arange(v.top + 2, head_bot, step * 0.8)
+    rows = np.arange(v.top + 2, head_bot, step * head_step)
     hr = []
     lim_row = head_bot - 0.02 * hp
     lim = (central(lim_row)[1] - central(lim_row)[0]) / 2
@@ -293,7 +293,12 @@ def _robust_fit(z, f, sign, thr, deg=5):
         c = np.polyfit(z[keep], f[keep], deg)
         res = (f - np.polyval(c, z)) * sign
         keep = res < thr
-    return np.polyval(c, z)
+    # 곡선은 튀어나온 것을 가려내는 데에만 쓴다. 남은 점은 잰 값을 그대로 두고,
+    # 버린 구간만 양옆의 값으로 잇는다. 곡선 자체를 쓰면 배와 골반의 굴곡이 뭉개지고,
+    # 몸통의 아래쪽 끝에서 곡선이 흔들려서 다리와 앞뒤로 어긋난다.
+    order = np.argsort(z)
+    out = np.interp(z, z[order][keep[order]], f[order][keep[order]])
+    return _smooth(out, 3)
 
 
 def analyze_side(v, facing, zs_head, zs_torso, zs_leg=None):

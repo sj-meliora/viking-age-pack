@@ -73,14 +73,23 @@ if "clay" in flags:  # 형태가 드러나도록 비스듬한 빛을 하나 둔�
     sun.data.angle = math.radians(25)
     sc.collection.objects.link(sun)
 target = Vector((0, 0, height * 0.5))
+azimuths = (0, 40, 90, 180, 230)
+# 가까이에서 보기: FOCUS="x,y,z,범위(m)", AZ="각도,각도,..."
+if os.environ.get("FOCUS"):
+    fx, fy, fz, fs = (float(t) for t in os.environ["FOCUS"].split(","))
+    target = Vector((fx, fy, fz))
+    cam.data.ortho_scale = fs
+    sc.render.resolution_y = RES
+if os.environ.get("AZ"):
+    azimuths = tuple(float(t) for t in os.environ["AZ"].split(","))
 tiles = []
-for i, az in enumerate((0, 40, 90, 180, 230)):
+for i, az in enumerate(azimuths):
     a = math.radians(az)
     cam.location = target + Vector((math.sin(a) * 6, -math.cos(a) * 6, 0))
     cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
     if sun:
         b = a - math.radians(35)
-        d = Vector((math.sin(b), -math.cos(b), 0.9))
+        d = Vector((math.sin(b), -math.cos(b), float(os.environ.get("SUN_Z", "0.9"))))
         sun.rotation_euler = d.to_track_quat("Z", "Y").to_euler()
     sc.render.filepath = out + f".{i}.png"
     bpy.ops.render.render(write_still=True)
