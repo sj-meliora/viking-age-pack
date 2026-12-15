@@ -59,7 +59,7 @@
         "comment": "이마가 넓게 드러나고 옆과 뒤는 뒤로 넘겨서 묶었다. 머리카락의 경계에서 단이 지게 한다."
       }
     ],
-    "target_tris": 40000,
+    "target_tris": 90000,
     "legs_from_side": true,
     "voxel_size": 0.00228,
     "head_step": 0.3,
@@ -79,6 +79,10 @@
     "arm_scale": 1.175,
     "arm_subdiv": 3,
     "neck_views": {
+      "front": "inputs/people/father-bald.png",
+      "left": "inputs/people/father-bald-left.png"
+    },
+    "head_views": {
       "front": "inputs/people/father-bald.png",
       "left": "inputs/people/father-bald-left.png"
     }
