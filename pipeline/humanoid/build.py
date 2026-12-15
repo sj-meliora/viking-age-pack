@@ -211,9 +211,14 @@ def build_arm(sd, y_arm):
                 w = {fo: 0.6 if i == wr else 0.85, ha: 0.4 if i == wr else 0.15}
         else:
             w = {ha: 1}
-        ratio = 0.95 if i <= wr else max(0.42, 0.95 - 0.25 * (i - wr))
+        # 손의 두께는 폭에 비례시키지 않고 손목의 굵기에서 정한다.
+        # 폭에 비례시키면 손끝이 얇아져서 옆에서 주걱처럼 보인다.
+        rb = r / S * 0.95
+        if i > wr:
+            t = (i - wr) / max(1, n - 1 - wr)
+            rb = arm["radii"][wr] / S * (0.9 - 0.3 * t) * cfg.get("hand_thickness", 1.0)
         a = Vector((nm[0], 0, -nm[1]))
-        rings.append(add_ring((X(c[0]), y_arm, front.z(c[1])), a, FRONT, r / S, r / S * ratio, w))
+        rings.append(add_ring((X(c[0]), y_arm, front.z(c[1])), a, FRONT, r / S, rb, w))
     skin(rings)
 
 
