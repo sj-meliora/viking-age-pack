@@ -39,6 +39,24 @@ front = A.View(os.path.join(ROOT, cfg["views"]["front"]), H)
 F = A.analyze_front(front, find_hems=has("tunic"), head_step=cfg.get("head_step", 0.8))
 # 팔의 길이: 앞모습의 그림에서 팔이 조금 앞으로 나와 있으면 짧게 재어진다. 어깨에서 손목까지를
 # 설정의 배율로 늘인다. 배율은 팔을 앞으로 뻗은 옆모습의 그림에서 잰 팔의 길이에 맞춘다.
+if cfg.get("arm_subdiv", 1) > 1:
+    # 팔의 고리를 촘촘하게 나눈다. 성기면 팔꿈치처럼 좁은 굴곡이 고리 사이로 빠진다.
+    _q = cfg["arm_subdiv"]
+    for _a in F["arms"].values():
+        for _key in ("centers", "radii", "normals"):
+            _v = _a[_key]
+            _out = []
+            for _i in range(len(_v) - 1):
+                for _j in range(_q):
+                    _t = _j / _q
+                    if isinstance(_v[_i], (list, tuple)):
+                        _out.append([p_ + (q_ - p_) * _t for p_, q_ in zip(_v[_i], _v[_i + 1])])
+                    else:
+                        _out.append(_v[_i] + (_v[_i + 1] - _v[_i]) * _t)
+            _out.append(_v[-1])
+            _a[_key] = _out
+        for _key in ("shoulder", "elbow", "wrist"):
+            _a[_key] *= _q
 if cfg.get("arm_scale", 1.0) != 1.0:
     for _a in F["arms"].values():
         _c0 = _a["centers"][_a["shoulder"]]
@@ -507,29 +525,33 @@ def arm_relief(a, s):
     g = ang_gauss
     o = 0.0
     if s < 1.1:
-        # 삼각근: 어깨를 덮고, 위팔의 가운데 바깥쪽 한 점으로 모인다. 앞 갈래와 뒤 갈래가 앞뒤를 채운다.
-        d = sstep((0.50 - s) / 0.40)
-        o += 0.007 * (g(a, 38, 40) + g(a, 142, 40)) * d
-        o -= 0.003 * g(a, 90, 34) * gauss(s - 0.53, 0.08)   # 삼각근이 닿는 자리 아래의 얕은 골
-        # 이두근: 앞에서 조금 안쪽. 위팔의 가운데 아래에서 가장 두껍다.
-        o += 0.009 * g(a, -8, 48) * gauss(s - 0.60, 0.24)
-        # 삼두근: 바깥 갈래는 바깥 뒤의 위쪽, 긴 갈래는 안쪽 뒤. 팔꿈치 쪽은 납작한 힘줄이다.
-        o += 0.007 * g(a, 150, 40) * gauss(s - 0.40, 0.20)
-        o += 0.008 * g(a, -150, 42) * gauss(s - 0.44, 0.24)
-        o -= 0.003 * g(a, 180, 34) * gauss(s - 0.85, 0.10)
+        # 삼각근: 어깨를 덮는 한 덩어리. 아래쪽 경계는 V자다: 바깥쪽에서 가장 아래(위팔의 가운데)까지
+        # 내려오고, 앞과 뒤로 갈수록 위로 올라간다. 경계의 아래에 얕은 골이 진다.
+        da = (a - 90 + 180) % 360 - 180
+        s_end = 0.52 - 0.24 * min(1.0, abs(da) / 80) ** 1.5
+        wd = sstep((115 - abs(da)) / 40)
+        o += 0.009 * wd * sstep((s_end - s) / 0.20)
+        o -= 0.004 * wd * gauss(s - s_end - 0.035, 0.05)
+        # 이두근: 앞에서 조금 안쪽. 삼각근의 아래에서 시작해서 팔꿈치 위에서 끝나는 방추형.
+        o += 0.013 * g(a, -8, 40) * gauss(s - 0.62, 0.19)
+        # 삼두근: 바깥 갈래는 바깥 뒤의 위쪽, 긴 갈래는 안쪽 뒤. 둘이 말굽처럼 팔꿈치 위의 납작한 힘줄을 감싼다.
+        o += 0.011 * g(a, 142, 34) * gauss(s - 0.42, 0.17)
+        o += 0.011 * g(a, -150, 38) * gauss(s - 0.46, 0.20)
+        o -= 0.005 * g(a, 178, 26) * gauss(s - 0.80, 0.11)
         # 이두근과 삼두근 사이의 골: 바깥쪽과 안쪽.
-        o -= 0.003 * g(a, 92, 22) * gauss(s - 0.72, 0.15)
-        o -= 0.003 * g(a, -90, 24) * gauss(s - 0.55, 0.25)
-    # 팔꿈치: 뒤의 팔꿈치머리, 안쪽과 바깥쪽의 위관절융기, 앞의 오목한 자리.
-    o += 0.006 * g(a, 180, 28) * gauss(s - 1.00, 0.06)
-    o += 0.004 * g(a, -95, 25) * gauss(s - 0.98, 0.05)
-    o += 0.0025 * g(a, 100, 25) * gauss(s - 1.00, 0.05)
-    o -= 0.003 * g(a, 0, 34) * gauss(s - 1.03, 0.06)
+        o -= 0.005 * g(a, 88, 20) * gauss(s - 0.76, 0.15)
+        o -= 0.005 * g(a, -88, 22) * gauss(s - 0.58, 0.24)
+    # 팔꿈치: 뒤의 팔꿈치머리는 좁고 뚜렷한 뼈다. 안쪽 위관절융기가 바깥쪽보다 크다. 앞은 오목하다.
+    o += 0.010 * g(a, 180, 22) * gauss(s - 1.00, 0.045)
+    o -= 0.003 * (g(a, 140, 14) + g(a, -140, 14)) * gauss(s - 1.00, 0.05)
+    o += 0.006 * g(a, -95, 20) * gauss(s - 0.98, 0.04)
+    o += 0.004 * g(a, 100, 20) * gauss(s - 1.00, 0.04)
+    o -= 0.005 * g(a, 0, 30) * gauss(s - 1.02, 0.055)
     if s > 0.75:
         # 아래팔: 위팔노근과 폄근은 팔꿈치 위의 바깥 앞에서 시작해서 앞쪽을 채우고, 굽힘근은 안쪽 뒤를 채운다.
-        o += 0.007 * g(a, 40, 45) * gauss(s - 1.22, 0.20)
-        o += 0.004 * g(a, 120, 40) * gauss(s - 1.25, 0.20)
-        o += 0.007 * g(a, -125, 50) * gauss(s - 1.25, 0.20)
+        o += 0.009 * g(a, 40, 42) * gauss(s - 1.22, 0.19)
+        o += 0.005 * g(a, 120, 38) * gauss(s - 1.25, 0.19)
+        o += 0.009 * g(a, -125, 46) * gauss(s - 1.25, 0.19)
         # 손목: 앞뒤로 넓고 납작하다. 새끼손가락 쪽 뒤에 자뼈의 머리가 나온다.
         o += 0.003 * (g(a, 0, 40) + g(a, 180, 40)) * sstep((s - 1.60) / 0.35)
         o += 0.003 * g(a, 150, 25) * gauss(s - 1.93, 0.04)
@@ -561,20 +583,22 @@ def build_arm(sd, y_arm):
     n = len(arm["centers"])
     rings = []
     hand = cfg.get("hand_detail", False)
+    AQ = cfg.get("arm_subdiv", 1)
     for i, (c, r, nm) in enumerate(zip(arm["centers"], arm["radii"], arm["normals"])):
         if hand and i > wr:  # 손은 따로 만든다.
             break
         if i <= el:
             t = clamp01((i - sh) / max(1, el - sh))
             w = {"chest": 0.5 * (1 - clamp01(t * 3)), up: 1}
-            if el - i <= 2:
-                b = 0.5 - 0.25 * (el - i)
+            if el - i <= 2 * AQ:
+                b = 0.5 - 0.25 * (el - i) / AQ
                 w = {up: 1 - b, fo: b}
         elif i <= wr:
-            b = clamp01(0.5 - 0.25 * (i - el)) if i - el <= 2 else 0
+            b = clamp01(0.5 - 0.25 * (i - el) / AQ) if i - el <= 2 * AQ else 0
             w = {up: b, fo: 1 - b}
-            if wr - i <= 1:
-                w = {fo: 0.6 if i == wr else 0.85, ha: 0.4 if i == wr else 0.15}
+            if wr - i <= AQ:
+                hw_ = 0.4 - 0.25 * (wr - i) / AQ
+                w = {fo: 1 - hw_, ha: hw_}
         else:
             w = {ha: 1}
         # 손의 두께는 폭에 비례시키지 않고 손목의 굵기에서 정한다.
@@ -590,7 +614,7 @@ def build_arm(sd, y_arm):
             c1 = arm["centers"][1]
             ax = Vector((X(c1[0]) - X(c[0]), 0, front.z(c1[1]) - front.z(c[1]))).normalized()
             c0 = Vector((X(c[0]), y_arm, front.z(c[1])))
-            for ang in (70, 45, 22):
+            for ang in ((78, 66, 54, 42, 30, 20, 10) if AQ > 1 else (70, 45, 22)):
                 sn, cs = math.sin(math.radians(ang)), math.cos(math.radians(ang))
                 rings.append(add_ring(c0 - ax * (r / S * sn), a, FRONT, r / S * cs, rb * cs, w))
         ring = add_ring((X(c[0]), y_arm, front.z(c[1])), a, FRONT, r / S, rb, w)
@@ -617,7 +641,7 @@ def build_hand(sd, y_arm):
     wr = arm["wrist"]
     P3 = lambda c: Vector((X(c[0]), y_arm, front.z(c[1])))
     cw = P3(arm["centers"][wr])
-    u = (cw - P3(arm["centers"][max(0, wr - 3)])).normalized()
+    u = (cw - P3(arm["centers"][max(0, wr - 3 * cfg.get("arm_subdiv", 1))])).normalized()
     wv = Vector((0, -1, 0))  # 엄지 쪽
     npalm = u.cross(wv).normalized()
     if npalm.x * sg > 0:

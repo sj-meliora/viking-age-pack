@@ -76,7 +76,8 @@
     "post_smooth": 2,
     "foot_detail": true,
     "arm_relief": true,
-    "arm_scale": 1.175
+    "arm_scale": 1.175,
+    "arm_subdiv": 3
   },
   "outfits": {
     "summer": {
