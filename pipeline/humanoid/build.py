@@ -66,11 +66,16 @@ XAX = Vector((1, 0, 0))
 UP = Vector((0, 0, 1))
 
 
-def add_ring(c, a, b, ra, rb, w, n=SEG):
+def add_ring(c, a, b, ra, rb, w, n=SEG, ra_back=None):
+    """ra_back: b의 반대쪽(몸의 뒤쪽) 절반에서 쓰는 폭. 달걀꼴의 단면을 만든다."""
     vs = []
     for k in range(n):
         t = 2 * math.pi * k / n
-        v = bm.verts.new(Vector(c) + a * (ra * math.cos(t)) + b * (rb * math.sin(t)))
+        r = ra
+        if ra_back is not None and math.sin(t) < 0:
+            u = -math.sin(t)
+            r = ra + (ra_back - ra) * (u * u * (3 - 2 * u))
+        v = bm.verts.new(Vector(c) + a * (r * math.cos(t)) + b * (rb * math.sin(t)))
         weights[v] = w(v.co) if callable(w) else dict(w)
         vs.append(v)
     return vs
@@ -129,19 +134,51 @@ def torso_w(co):
 
 def build_torso():
     k = cfg.get("torso_depth_scale", 1.0)
-    rings = []
+    rows, rings = [], []
     for (row, c, h), yf, yb in zip(F["torso_rings"], prof["torso_front"], prof["torso_back"]):
+        rows.append((row, X(c), (yf + yb) / 2, h / S, (yb - yf) / 2 * k))
         rings.append(add_ring((X(c), (yf + yb) / 2, front.z(row)), XAX, FRONT, h / S,
                               (yb - yf) / 2 * k, torso_w))
     skin(rings, round_end=not F["hems"])
+    rows = np.array(rows)
+    at = lambda row: [float(np.interp(row, rows[:, 0], rows[:, i])) for i in (1, 2, 3, 4)]
+
+    # 허리띠: 조인 자리에 모서리가 선 띠를 두른다. 띠가 없으면 조인 자리가 살이 접힌 것처럼 보인다.
+    if F["belt_row"] and cfg.get("belt", True):
+        t = cfg.get("belt_thickness", 0.004 * H)
+        half = cfg.get("belt_width", 0.022 * H) / 2 * S
+        band = []
+        for row in (F["belt_row"] - half, F["belt_row"] + half):
+            x, y, ra, rb = at(row)
+            band.append(add_ring((x, y, front.z(row)), XAX, FRONT, ra + t, rb + t, torso_w))
+        skin(band, False, False)
+
+    # 허리에 매단 물건: 몸통의 앞쪽 옆에 붙인다.
+    for acc in F["accessories"]:
+        rg = []
+        for row, h, ex in acc["rings"]:
+            x, y, ra, rb = at(row)
+            e = ex / S
+            rg.append(add_ring((x + acc["side"] * (h / S - 0.2 * e), y - 0.5 * rb, front.z(row)), XAX, FRONT,
+                               1.2 * e, max(0.45 * rb, 1.2 * e), torso_w))
+        skin(rg)
     return (prof["torso_front"][0] + prof["torso_back"][0]) / 2
 
 
 def build_head(y_torso_top):
+    # 머리의 아래쪽은 앞(턱과 수염)이 넓고 뒤(목덜미)가 좁은 달걀꼴로 만든다.
+    # 맨 아래에서는 뒤쪽 끝을 앞으로 당겨서, 턱과 수염이 목 앞으로 나오게 한다.
     rings = []
-    for (row, c, h), yf, yb in zip(F["head_rings"], prof["head_front"], prof["head_back"]):
+    n = len(F["head_rings"])
+    neck_r = 0.034 * H
+    for i, ((row, c, h), yf, yb) in enumerate(zip(F["head_rings"], prof["head_front"], prof["head_back"])):
+        f = i / (n - 1)
+        t = clamp01((f - 0.55) / 0.35)
+        back = h / S + (min(h / S, neck_r * 1.15) - h / S) * t
+        yb = yb - clamp01((f - 0.8) / 0.2) * 0.45 * (yb - yf)
+        h = h * (1 - 0.3 * clamp01((f - 0.78) / 0.22))  # 턱과 수염의 끝은 아래로 갈수록 좁아진다.
         rings.append(add_ring((X(c), (yf + yb) / 2, front.z(row)), XAX, FRONT, h / S,
-                              max((yb - yf) / 2, 0.004 * H), {"head": 1}))
+                              max((yb - yf) / 2, 0.004 * H), {"head": 1}, ra_back=back))
     skin(rings)
     y_head = (prof["head_front"][-1] + prof["head_back"][-1]) / 2
     zb = front.z(F["head_bot"])

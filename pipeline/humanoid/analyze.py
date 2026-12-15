@@ -131,13 +131,39 @@ def analyze_front(v):
             if all(abs(r - h) > 0.5 * step for h in hems)]
     for h in hems:  # 밑단의 위아래에 고리를 바짝 붙여 두어 단이 뭉개지지 않게 한다.
         rows += [h - 3] + ([h + 3] if h != hems[-1] else [])
+    # 몸통은 좌우 대칭으로 보고 좁은 쪽의 폭을 따른다. 한쪽으로만 튀어나온 것은
+    # 허리에 매단 물건으로 보고 따로 적는다.
+    extra = {-1: [], 1: []}
     for r in sorted(rows):
         a, b = central(r)
         if r < armpit + 3:
             lim = half_armpit + 0.05 * (armpit - r)
             a, b = max(a, cx - lim), min(b, cx + lim)
-        tr.append((float(r), (a + b) / 2, (b - a) / 2))
+        h = min(cx - a, b - cx)
+        tr.append((float(r), cx, float(h)))
+        extra[-1].append((cx - a) - h)
+        extra[1].append((b - cx) - h)
     L["torso_rings"] = tr
+    acc = []
+    for sg, ex in extra.items():
+        run = []
+        for i, e in enumerate(ex + [0]):
+            if e > 0.012 * hp and tr[i][0] > armpit + 3:
+                run.append(i)
+                continue
+            if run and tr[run[-1]][0] - tr[run[0]][0] > 0.03 * hp:
+                acc.append(dict(side=sg, rings=[(tr[j][0], tr[j][2], float(ex[j])) for j in run]))
+            run = []
+    L["accessories"] = acc
+    # 허리띠: 겨드랑이와 밑단 사이에서 폭이 가장 좁은 높이. 그 아래가 다시 넓어질 때에만 있다고 본다.
+    end = hems[0] if hems else bottom
+    mid = [t for t in tr if armpit + 0.08 * hp < t[0] < end - 0.02 * hp]
+    L["belt_row"] = None
+    if mid:
+        waist = min(mid, key=lambda t: t[2])
+        below = [t[2] for t in mid if t[0] > waist[0]]
+        if below and max(below) > 1.06 * waist[2]:
+            L["belt_row"] = waist[0]
 
     L["arms"] = {sd: _arm(v, cx, central, armpit, hp, step, sg) for sd, sg in (("R", -1), ("L", 1))}
     L["legs"] = {sd: _leg(v, cx, crotch, hp, step, sg) for sd, sg in (("R", -1), ("L", 1))} if crotch else None
