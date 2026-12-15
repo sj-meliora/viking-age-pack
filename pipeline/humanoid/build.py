@@ -1,6 +1,9 @@
 """입력 그림에서 사람의 모델을 만든다. (1단계: 형태와 뼈대)
 
-실행: python3 pipeline/humanoid/build.py pipeline/characters/father.json <출력 폴더>
+실행: python3 pipeline/humanoid/build.py pipeline/characters/father.json <출력 폴더> [복장]
+
+무엇을 만들지는 설정의 부품 목록(parts)을 따른다. 윤곽에서는 치수만 잰다.
+부품별 지침은 pipeline/parts.md에 있다.
 
 순서:
 1. analyze.py로 앞모습과 옆모습의 윤곽을 재서 몸의 각 부분을 고리 모양의 관으로 만든다.
@@ -23,8 +26,9 @@ ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
 import analyze as A  # noqa: E402
 
-cfg = json.load(open(sys.argv[1]))
+cfg = A.load_config(sys.argv[1], sys.argv[3] if len(sys.argv) > 3 else None)
 OUT = sys.argv[2]
+has = lambda kind: bool(A.parts_of(cfg, kind))
 os.makedirs(OUT, exist_ok=True)
 H = cfg["height"]
 NAME = cfg["name"]
@@ -32,7 +36,7 @@ SEG = 24
 
 # ---------------------------------------------------------------- 그림 분석
 front = A.View(os.path.join(ROOT, cfg["views"]["front"]), H)
-F = A.analyze_front(front)
+F = A.analyze_front(front, find_hems=has("tunic"))
 CX, S = F["cx"], front.S
 
 
@@ -144,7 +148,7 @@ def build_torso():
     at = lambda row: [float(np.interp(row, rows[:, 0], rows[:, i])) for i in (1, 2, 3, 4)]
 
     # 허리띠: 조인 자리에 모서리가 선 띠를 두른다. 띠가 없으면 조인 자리가 살이 접힌 것처럼 보인다.
-    if F["belt_row"] and cfg.get("belt", True):
+    if F["belt_row"] and has("belt"):
         t = cfg.get("belt_thickness", 0.004 * H)
         half = cfg.get("belt_width", 0.022 * H) / 2 * S
         band = []
@@ -154,7 +158,10 @@ def build_torso():
         skin(band, False, False)
 
     # 허리에 매단 물건: 몸통의 앞쪽 옆에 붙인다.
+    sides_hung = {-1 if p["side"] == "R" else 1 for p in A.parts_of(cfg, "hung_item")}
     for acc in F["accessories"]:
+        if acc["side"] not in sides_hung:
+            continue
         rg = []
         for row, h, ex in acc["rings"]:
             x, y, ra, rb = at(row)
@@ -176,7 +183,8 @@ def build_head(y_torso_top):
         t = clamp01((f - 0.55) / 0.35)
         back = h / S + (min(h / S, neck_r * 1.15) - h / S) * t
         yb = yb - clamp01((f - 0.8) / 0.2) * 0.45 * (yb - yf)
-        h = h * (1 - 0.3 * clamp01((f - 0.78) / 0.22))  # 턱과 수염의 끝은 아래로 갈수록 좁아진다.
+        if has("beard"):  # 수염의 끝은 아래로 갈수록 좁아진다.
+            h = h * (1 - 0.3 * clamp01((f - 0.78) / 0.22))
         rings.append(add_ring((X(c), (yf + yb) / 2, front.z(row)), XAX, FRONT, h / S,
                               max((yb - yf) / 2, 0.004 * H), {"head": 1}, ra_back=back))
     skin(rings)
@@ -275,8 +283,8 @@ for sd in "LR":
     build_arm(sd, y_arm)
     if F["legs"]:
         feet[sd] = build_leg(sd, y_leg)
-for ex in cfg.get("extras", []):
-    skin([add_ring((x, y, z), XAX, FRONT, r, r * 0.9, {ex["bone"]: 1}, 12) for x, y, z, r in ex["tube"]])
+for part in A.parts_of(cfg, "ponytail"):
+    skin([add_ring((x, y, z), XAX, FRONT, r, r * 0.9, {"head": 1}, 12) for x, y, z, r in part["tube"]])
 
 bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 bm.verts.ensure_lookup_table()

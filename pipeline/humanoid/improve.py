@@ -16,7 +16,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 args = [a for a in sys.argv[1:] if a != "--write"]
 write = "--write" in sys.argv
 cfg_path, out = args[0], args[1]
-cfg = json.load(open(cfg_path))
+sys.path.insert(0, HERE)
+import analyze as A  # noqa: E402
+
+cfg = A.load_config(cfg_path)  # 첫 번째 복장을 본다.
 tmp = os.path.join(out, "_try.json")
 os.makedirs(out, exist_ok=True)
 
@@ -50,8 +53,11 @@ for spec in args[2:]:
 print(f"끝: {score(cfg)}")
 os.remove(tmp)
 json.dump(log, open(os.path.join(out, "improve.json"), "w"), indent=1)
-if write:
+if write:  # 인물의 설정에서 첫 번째 복장의 수치만 고쳐 적는다.
+    full = json.load(open(cfg_path))
+    o = next(iter(full["outfits"].values()))
+    o.update({k: v for k, v in cfg.items() if k not in ("name", "height", "views", "parts")})
     with open(cfg_path, "w") as f:
-        json.dump(cfg, f, indent=2, ensure_ascii=False)
+        json.dump(full, f, indent=2, ensure_ascii=False)
         f.write("\n")
     print("설정 파일에 적었다:", cfg_path)

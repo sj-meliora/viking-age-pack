@@ -5,8 +5,30 @@
 
 좌표: x는 인물의 왼쪽이 +, y는 인물의 뒤쪽이 +, z는 위쪽이 +이고 단위는 m다.
 """
+import json
+
 import numpy as np
 from PIL import Image
+
+
+def load_config(path, outfit=None):
+    """인물의 설정에서 복장 하나를 골라, 스크립트가 쓰는 한 겹의 설정으로 편다.
+
+    돌려주는 값: name(인물-복장), height, views, parts(몸의 부품 + 복장의 부품), 그 밖의 수치.
+    """
+    cfg = json.load(open(path))
+    if "outfits" not in cfg:  # 이미 편 설정(improve.py가 만든 임시 파일)
+        return cfg
+    outfit = outfit or next(iter(cfg["outfits"]))
+    o = cfg["outfits"][outfit]
+    flat = {k: v for k, v in o.items() if k not in ("comment", "parts")}
+    flat.update(name=f'{cfg["name"]}-{outfit}', height=cfg["height"],
+                parts=cfg.get("body", {}).get("parts", []) + o.get("parts", []))
+    return flat
+
+
+def parts_of(cfg, kind):
+    return [p for p in cfg.get("parts", []) if p["type"] == kind]
 
 
 class View:
@@ -60,8 +82,11 @@ def _resample(pts, step):
     return np.stack([np.interp(s, d, pts[:, 0]), np.interp(s, d, pts[:, 1])], 1)
 
 
-def analyze_front(v):
-    """앞모습에서 몸의 중심선, 머리와 몸통과 다리의 경계, 팔과 다리의 고리를 찾는다."""
+def analyze_front(v, find_hems=True):
+    """앞모습에서 몸의 중심선, 머리와 몸통과 다리의 경계, 팔과 다리의 고리를 찾는다.
+
+    find_hems: 옷자락이 있는 복장(튜닉, 치마)일 때에만 밑단을 찾는다.
+    """
     hp = v.bot - v.top
     step = 0.011 * hp
     L = {}
@@ -115,7 +140,7 @@ def analyze_front(v):
     lo, hi = armpit + int(0.15 * hp), (crotch or v.bot - int(0.03 * hp))
     d = max(3, int(0.006 * hp))
     hems, r = [], lo
-    while r < hi - d:
+    while find_hems and r < hi - d:
         if width(r + d) - width(r - d) < -0.015 * hp:
             r = min(range(r - d, min(r + 2 * d, hi - 4)), key=lambda q: width(q + 3) - width(q - 3))
             hems.append(int(r))

@@ -4,6 +4,7 @@
 
 이 폴더의 구조와 방법은 모두 Claude가 정한 결정이다. 사용자가 정한 조건은 두 가지다.
 
+- **복장을 바꿀 수 있어야 한다.** 계절에 따라 옷이 다르고, 전투에 나갈 때에는 갑옷을 입는다. 그래서 몸과 복장을 나누어 다룬다.
 - **단계마다 평가한다.** 형태, 텍스처, 뼈대의 순서로 만들고, 단계마다 사용자가 그림을 보고 판정한다.
 - **나중에는 사용자의 피드백 없이 Claude가 스스로 개선할 수 있어야 하고, 결과물은 다른 복장과 다른 인물에 다시 쓸 수 있어야 한다.**
 
@@ -19,11 +20,11 @@
 
 텍스처 없이 회색으로 구운 모습이다. 앞, 비스듬한 앞, 옆, 뒤, 비스듬한 뒤의 순서다.
 
-![회색으로 구운 형태](results/father/stage1-clay.jpg)
+![회색으로 구운 형태](results/father-summer/stage1-clay.jpg)
 
 입력 그림 위에 모델의 윤곽선(하늘색)을 겹친 모습이다. 앞, 뒤, 왼쪽, 오른쪽의 순서다.
 
-![입력 그림과 겹친 윤곽](results/father/stage1-overlay.jpg)
+![입력 그림과 겹친 윤곽](results/father-summer/stage1-overlay.jpg)
 
 | 항목 | 값 |
 |---|---|
@@ -36,18 +37,18 @@
 
 - **"옷을 입은 것으로 보이지 않고, 기저귀를 찬 것 같다."** 튜닉의 치맛자락을 가랑이까지 이어서 아래를 둥글게 오므려 닫은 것이 원인이었다. 앞모습의 윤곽에서 폭이 갑자기 줄어드는 높이를 옷의 밑단으로 찾아서, 옷자락이 밑단에서 평평하게 끊기고 그 안쪽에서 다리가 나오게 고쳤다. 아래 그림의 윗줄이 고치기 전이고 아랫줄이 고친 뒤다. 윤곽의 점수는 거의 같았다. 점수가 잡아내지 못하는 종류의 문제였다.
 
-![밑단을 고치기 전과 뒤](results/father/stage1-hem-before-after.jpg)
+![밑단을 고치기 전과 뒤](results/father-summer/stage1-hem-before-after.jpg)
 
 - **"살집과 수염은?"** 아래 그림의 윗줄이 고치기 전이고 아랫줄이 고친 뒤다.
   - 살집: 허리띠가 형태로 없어서 띠가 조인 자리가 살이 접힌 골처럼 보였다. 몸통의 폭이 가장 좁은 높이를 허리띠로 찾아서, 모서리가 선 띠를 둘렀다. 주머니는 몸통의 폭에 섞여서 한쪽 엉덩이의 혹이 됐었다. 몸통을 좌우 대칭으로 보고 좁은 쪽의 폭을 따르게 하고, 한쪽으로만 튀어나온 부분은 허리에 매단 물건으로 따로 만들었다.
   - 수염: 머리의 아래쪽을 수염의 앞끝부터 목덜미까지 채운 타원으로 만들어서 항아리처럼 보였다. 아래쪽은 앞이 넓고 뒤가 좁은 달걀꼴로 바꾸고, 맨 아래에서는 뒤쪽 끝을 앞으로 당겨서 수염이 목 앞으로 나오게 했다.
   - 이 수정으로 윤곽의 종합 점수는 0.948에서 0.940으로 내렸다. 주머니와 수염의 형태를 윤곽 그대로 따르지 않고 물건과 수염으로 읽히게 만들었기 때문이다. 점수보다 사용자의 판정을 따랐다.
 
-![허리띠와 수염을 고치기 전과 뒤](results/father/stage1-belt-beard-before-after.jpg)
+![허리띠와 수염을 고치기 전과 뒤](results/father-summer/stage1-belt-beard-before-after.jpg)
 
 - **"옆에서 본 손이 주걱처럼 납작하다."** 손의 두께를 폭에 비례시켰기 때문에 손끝으로 갈수록 얇아졌다. 두께를 손목의 굵기에서 정하도록 고쳤다. 아래 그림의 왼쪽이 고치기 전이고 오른쪽이 고친 뒤다.
 
-![손을 고치기 전과 뒤](results/father/stage1-hand-before-after.jpg)
+![손을 고치기 전과 뒤](results/father-summer/stage1-hand-before-after.jpg)
 
 - **"그림에 대한 이해(옷, 수염, 허리띠, 머리 모양, 신발)가 있어야 하지 않나. 그것이 스크립트로 되나."** 스크립트만으로는 되지 않는다. 아래의 "그림을 이해하는 일"에 적었다.
 
@@ -73,7 +74,7 @@ Claude가 본 것:
 
 스크립트는 그림을 이해하지 못한다. 스크립트가 아는 것은 윤곽의 폭과 두께뿐이다. 지금까지는 "폭이 갑자기 줄면 밑단", "가장 좁은 곳은 허리띠", "한쪽만 튀어나오면 매단 물건"과 같은 규칙으로 이해를 흉내 냈다. 이 규칙들은 아버지의 그림에서는 맞았지만, 다른 인물에서는 틀릴 수 있다. 허리가 잘록한 옷을 입은 인물에게는 허리띠가 없어도 띠를 두르게 된다.
 
-그림을 이해하는 일은 Claude가 그림을 직접 보고 한다. (제안. 아직 만들지 않았다.)
+그림을 이해하는 일은 Claude가 그림을 직접 보고 한다. 그때 쓰는 기준은 [`parts.md`](parts.md)에 부위와 소품별로 적었다. 허리띠와 매단 물건, 수염, 밑단은 이제 규칙으로 짐작하지 않고 설정의 부품 목록에 적힌 것만 만든다. 나머지 부품은 아직 목록에 적기만 하고 형태를 바꾸지 않는다.
 
 1. **읽기**: Claude가 입력 그림 네 장을 보고, 인물이 무엇을 입고 걸치고 있는지를 설정 파일에 부품의 목록으로 적는다. 예: 수염, 뒤로 묶은 머리, 두 겹의 튜닉, 허리띠, 오른쪽 앞의 주머니, 정강이에 감은 천, 발목까지 오는 가죽신.
 2. **만들기**: 스크립트는 부품의 종류마다 만드는 방법을 가지고 있고, 치수만 윤곽에서 잰다. 무엇이 있는지는 규칙으로 짐작하지 않고 목록을 따른다.
@@ -87,8 +88,8 @@ Claude가 본 것:
 pip install bpy pillow numpy
 python3 pipeline/humanoid/build.py    pipeline/characters/father.json out   # 모델을 만든다
 python3 pipeline/humanoid/evaluate.py pipeline/characters/father.json out   # 점수와 겹친 그림을 낸다
-python3 pipeline/humanoid/render.py   out/father.blend out/clay.png clay    # 회색으로 굽는다
-python3 pipeline/humanoid/render.py   out/father.blend out/pose.png clay pose   # 걷는 자세로 굽는다
+python3 pipeline/humanoid/render.py   out/father-summer.blend out/clay.png clay    # 회색으로 굽는다
+python3 pipeline/humanoid/render.py   out/father-summer.blend out/pose.png clay pose   # 걷는 자세로 굽는다
 ```
 
 | 파일 | 하는 일 |
@@ -98,7 +99,8 @@ python3 pipeline/humanoid/render.py   out/father.blend out/pose.png clay pose   
 | [`humanoid/evaluate.py`](humanoid/evaluate.py) | 모델의 윤곽을 입력 그림의 윤곽과 견주어 점수를 낸다. |
 | [`humanoid/improve.py`](humanoid/improve.py) | 설정의 수치를 바꿔 가며 만들고 평가해서, 점수가 가장 높은 값을 고른다. |
 | [`humanoid/render.py`](humanoid/render.py) | 다섯 각도에서 굽는다. |
-| [`characters/`](characters) | 인물별 설정. |
+| [`parts.md`](parts.md) | 부위와 소품별 지침. Claude가 그림을 읽고 결과를 점검할 때 쓴다. |
+| [`characters/`](characters) | 인물별 설정. 몸(`body`)과 복장(`outfits`)으로 나뉜다. |
 | [`results/`](results) | 인물별, 단계별 결과 그림과 점수. |
 
 ## 스스로 개선하는 방법
@@ -138,13 +140,14 @@ python3 pipeline/humanoid/improve.py pipeline/characters/father.json out smooth_
 | 설정 | 뜻 | 아버지의 값 |
 |---|---|---|
 | `height` | 키 (m) | 1.75 |
-| `views` | 입력 그림 네 장의 경로 | |
+| `body.views` | 옷을 입지 않은 몸의 그림 | 아직 없다 |
+| `body.parts` | 몸에 속한 부품 | 수염, 뒤로 묶은 머리 |
+| `outfits.<이름>.views` | 그 복장을 입은 그림 네 장의 경로 | `summer` 하나 |
+| `outfits.<이름>.parts` | 복장의 부품 | 튜닉, 허리띠, 오른쪽에 매단 물건, 바지, 정강이의 천, 신발 |
 | `target_tris` | 삼각형의 수 | 4000 |
 | `torso_depth_scale` | 옆모습에서 잰 몸통의 두께에 곱하는 값. 옆모습에서는 내린 팔이 등의 윤곽에 섞이므로 줄인다. | 0.88 |
-| `belt` | 허리띠를 두를지. 적지 않으면 윤곽에서 찾았을 때 두른다. | (적지 않음) |
-| `extras` | 윤곽에서 찾을 수 없는 부분을 직접 적은 관 | 뒤로 묶은 머리 |
 
-- **같은 인물에 복장만 바꾸는 경우**: 새 복장의 그림 네 장을 만들고 `views`의 경로만 바꾼다. 그림의 자세와 크기가 같으면 뼈의 위치도 거의 같게 나온다.
+- **같은 인물에 복장만 바꾸는 경우**: 새 복장의 그림 네 장을 만들고, `outfits`에 복장을 하나 더 적는다. 지금은 복장마다 인물 전체를 다시 만들기 때문에, 복장에 따라 뼈의 위치와 체형이 조금씩 달라질 수 있다. 옷을 입지 않은 몸의 그림으로 몸을 먼저 만들면 뼈대와 체형을 복장들이 함께 쓸 수 있다. (아직 만들지 않았다.)
 - **다른 인물(큰아들처럼 바지를 입은 경우)**: 그림 네 장과 설정 파일 하나를 만든다. `height`만 바꾸면 되는지는 아직 해 보지 않았다.
 - **긴 치마를 입은 인물(어머니, 딸)**: 지금은 만들 수 없다. 앞모습에서 두 다리가 갈라지는 높이를 찾지 못하면 다리를 만들지 않도록 해 두었지만, 치마 안의 다리뼈와 발을 넣는 부분은 아직 없다.
 - **어린아이**: 머리가 크고 팔다리가 짧다. 무릎과 골반의 높이를 키에 대한 어른의 비율로 정하고 있어서, 그 비율을 설정에서 바꿀 수 있게 해야 한다.

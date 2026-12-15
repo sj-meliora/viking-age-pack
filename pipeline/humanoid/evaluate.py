@@ -1,6 +1,6 @@
 """만든 모델의 윤곽을 입력 그림의 윤곽과 견주어 점수를 낸다.
 
-실행: python3 pipeline/humanoid/evaluate.py pipeline/characters/father.json <출력 폴더>
+실행: python3 pipeline/humanoid/evaluate.py pipeline/characters/father.json <출력 폴더> [복장]
 
 사람이 보지 않아도 고친 결과가 나아졌는지 알 수 있게 하려는 것이다.
 점수는 IoU(두 윤곽이 겹친 넓이 ÷ 두 윤곽을 합친 넓이)이며 1에 가까울수록 좋다.
@@ -22,7 +22,7 @@ ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
 import analyze as A  # noqa: E402
 
-cfg = json.load(open(sys.argv[1]))
+cfg = A.load_config(sys.argv[1], sys.argv[3] if len(sys.argv) > 3 else None)
 OUT = sys.argv[2]
 info = json.load(open(os.path.join(OUT, "analysis.json")))
 bpy.ops.wm.open_mainfile(filepath=os.path.join(OUT, cfg["name"] + ".blend"))

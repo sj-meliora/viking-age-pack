@@ -1,22 +1,40 @@
 {
   "name": "father",
   "height": 1.75,
-  "views": {
-    "front": "inputs/people/father.png",
-    "back": "inputs/people/father-back.png",
-    "left": "inputs/people/father-left.png",
-    "right": "inputs/people/father-right.png"
+  "body": {
+    "comment": "옷을 입지 않은 몸의 그림. 아직 없다. 생기면 몸을 먼저 만들고 그 위에 복장을 입힌다.",
+    "views": null,
+    "parts": [
+      {"type": "beard"},
+      {
+        "type": "ponytail",
+        "comment": "Claude가 옆모습 그림에서 읽은 위치다: [x, y, z, 반지름] (m)",
+        "tube": [
+          [0, 0.060, 1.615, 0.018], [0, 0.085, 1.575, 0.034], [0, 0.095, 1.51, 0.036],
+          [0, 0.104, 1.45, 0.034], [0, 0.112, 1.41, 0.026], [0, 0.118, 1.385, 0.012]
+        ]
+      }
+    ]
   },
-  "target_tris": 4000,
-  "torso_depth_scale": 0.88,
-  "extras": [
-    {
-      "comment": "뒤로 묶은 머리. 옆모습에서 잰 위치다: [x, y, z, 반지름] (m)",
-      "bone": "head",
-      "tube": [
-        [0, 0.060, 1.615, 0.018], [0, 0.085, 1.575, 0.034], [0, 0.095, 1.51, 0.036],
-        [0, 0.104, 1.45, 0.034], [0, 0.112, 1.41, 0.026], [0, 0.118, 1.385, 0.012]
-      ]
+  "outfits": {
+    "summer": {
+      "comment": "여름의 평상복. 부품의 목록은 Claude가 그림 네 장을 보고 적었다.",
+      "views": {
+        "front": "inputs/people/father.png",
+        "back": "inputs/people/father-back.png",
+        "left": "inputs/people/father-left.png",
+        "right": "inputs/people/father-right.png"
+      },
+      "parts": [
+        {"type": "tunic", "comment": "무릎 위까지 오는 붉은 모직 튜닉. 아래로 속옷의 밑단이 한 겹 더 보인다. 소매는 팔꿈치까지 걷었다."},
+        {"type": "belt", "comment": "가죽 허리띠. 버클은 앞 가운데에 있고 끈의 끝이 앞으로 늘어진다."},
+        {"type": "hung_item", "side": "R", "comment": "오른쪽 골반 앞의 가죽 주머니."},
+        {"type": "trousers", "comment": "통이 넓은 갈색 바지. 무릎 아래에서 천에 감겨 부푼다."},
+        {"type": "leg_wraps", "comment": "정강이에 감은 천과 가죽끈. 형태는 다리의 윤곽에 들어 있고 무늬는 텍스처로 표현한다."},
+        {"type": "shoes", "style": "ankle_boot", "comment": "발목까지 오는 가죽신. 끈으로 묶는다."}
+      ],
+      "target_tris": 4000,
+      "torso_depth_scale": 0.88
     }
-  ]
+  }
 }
