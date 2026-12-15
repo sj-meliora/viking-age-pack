@@ -5,6 +5,7 @@
 사람이 보지 않아도 고친 결과가 나아졌는지 알 수 있게 하려는 것이다.
 점수는 IoU(두 윤곽이 겹친 넓이 ÷ 두 윤곽을 합친 넓이)이며 1에 가까울수록 좋다.
 결과는 <출력 폴더>/scores.json과 overlay.png에 적는다.
+texture.py로 텍스처를 입힌 모델이면 색의 차이(tex_*)와, 그림과 나란히 놓은 texture-compare.png도 낸다.
 
 옆모습의 그림은 팔을 내리고 다리를 앞뒤로 벌린 자세라서 모델(A 자세)과 다르다.
 그래서 옆모습은 머리만 따로 잰 점수를 함께 낸다.
@@ -66,6 +67,64 @@ for name, reg in info["views"].items():
     ys, xs = np.where(sil | v.mask)
     box = (max(0, xs.min() - 30), max(0, ys.min() - 30), xs.max() + 30, ys.max() + 30)
     panels.append(Image.fromarray(rgb).crop(box))
+
+tinfo = os.path.join(OUT, "texture.json")
+if cfg.get("texture") and os.path.exists(tinfo) and obj.data.materials and obj.data.uv_layers:
+    # 2단계의 점수: 텍스처를 입힌 모델을 그림과 같은 방향에서 굽고, 그림과의 색의 차이를 잰다.
+    # 값은 모델과 그림의 윤곽이 겹치는 곳에서 잰 RGB 차이의 평균(0~255)이며 작을수록 좋다.
+    # 그림의 팔과 모델의 팔은 자세가 달라서, 겹치는 곳에는 팔의 일부만 들어간다.
+    from mathutils import Vector
+    K = 2  # 그림의 절반 크기로 굽는다
+    sc = bpy.context.scene
+    mat = obj.data.materials[0]
+    nt = mat.node_tree
+    tex = next(n for n in nt.nodes if n.type == "TEX_IMAGE")
+    out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+    em = nt.nodes.new("ShaderNodeEmission")  # 빛의 영향을 빼고 텍스처의 색만 굽는다
+    nt.links.new(tex.outputs["Color"], em.inputs["Color"])
+    nt.links.new(em.outputs["Emission"], out.inputs["Surface"])
+    sc.render.engine = "CYCLES"
+    sc.cycles.samples = 4
+    sc.cycles.use_denoising = False
+    sc.view_settings.view_transform = "Standard"
+    sc.render.film_transparent = True
+    cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
+    sc.collection.objects.link(cam)
+    sc.camera = cam
+    cam.data.type = "ORTHO"
+    tex_panels = []
+    for name, reg in json.load(open(tinfo))["views"].items():
+        v = A.View(os.path.join(ROOT, cfg["texture"]["views"][name]), cfg["height"])
+        h, w = v.mask.shape
+        sc.render.resolution_x, sc.render.resolution_y = w // K, h // K
+        cam.data.ortho_scale = max(w, h) / reg["S"]
+        back = Vector((0, -reg["sign"], 0)) if reg["axis"] == "x" else Vector((reg["sign"], 0, 0))
+        right = Vector((0, 0, 1)).cross(back)
+        cam.location = right * ((w / 2 - reg["c"]) / reg["S"]) + Vector((0, 0, (reg["bot"] - h / 2) / reg["S"])) + back * 10
+        cam.rotation_euler = (-back).to_track_quat("-Z", "Y").to_euler()
+        sc.render.filepath = os.path.join(OUT, f"texture-{name}.png")
+        bpy.ops.render.render(write_still=True)
+        shot = np.asarray(Image.open(sc.render.filepath).convert("RGBA")).astype(np.int32)
+        pic = np.asarray(Image.fromarray(v.rgb.astype(np.uint8)).resize((w // K, h // K), Image.LANCZOS)).astype(np.int32)
+        both = (shot[:, :, 3] > 250) & np.asarray(Image.fromarray(v.mask).resize((w // K, h // K)))
+        both = np.asarray(Image.fromarray(both).filter(ImageFilter.MinFilter(5)))  # 윤곽의 가장자리는 뺀다
+        scores["tex_" + name] = round(float(np.abs(shot[:, :, :3] - pic)[both].mean()), 2)
+        ys, xs = np.where(both)
+        box = (max(0, xs.min() - 20), max(0, ys.min() - 20), xs.max() + 20, ys.max() + 20)
+        white = np.full_like(pic, 255)
+        white[shot[:, :, 3] > 0] = shot[:, :, :3][shot[:, :, 3] > 0]
+        pair = np.concatenate([pic, white], 1).astype(np.uint8)
+        tex_panels.append(Image.fromarray(pair).crop((box[0], box[1], box[2] + w // K, box[3])))
+        os.remove(sc.render.filepath)
+    scores["tex_total"] = round(float(np.mean([scores[k] for k in scores if k.startswith("tex_")])), 2)
+    hh = 900
+    tex_panels = [p.resize((int(p.width * hh / p.height), hh), Image.LANCZOS) for p in tex_panels]
+    sheet = Image.new("RGB", (sum(p.width for p in tex_panels), hh), "white")
+    x = 0
+    for p in tex_panels:
+        sheet.paste(p, (x, 0))
+        x += p.width
+    sheet.save(os.path.join(OUT, "texture-compare.png"))
 
 key = [scores[k] for k in ("front", "back") if k in scores] + [scores[k] for k in scores if k.endswith("_head")]
 scores["total"] = round(float(np.mean(key)), 4)

@@ -100,6 +100,10 @@ Z_KNEE, Z_ANKLE = 0.27 * H, 0.05 * H
 # ---------------------------------------------------------------- 관 조립
 bm = bmesh.new()
 weights = {}
+# 텍스처를 입힐 때 쓰는 표시: 머리카락과 수염, 묶은 머리의 관에 1을 적는다. 맨몸의 뒷모습 그림은
+# 민 머리뿐이어서, 텍스처를 입히는 스크립트(texture.py)가 머리카락인 곳을 알아야 한다.
+tags = {}
+TAG = [0.0]
 FRONT = Vector((0, -1, 0))
 XAX = Vector((1, 0, 0))
 UP = Vector((0, 0, 1))
@@ -116,6 +120,7 @@ def add_ring(c, a, b, ra, rb, w, n=SEG, ra_back=None):
             r = ra + (ra_back - ra) * (u * u * (3 - 2 * u))
         v = bm.verts.new(Vector(c) + a * (r * math.cos(t)) + b * (rb * math.sin(t)))
         weights[v] = w(v.co) if callable(w) else dict(w)
+        tags[v] = TAG[0]
         vs.append(v)
     return vs
 
@@ -138,6 +143,7 @@ def skin(rings, round_start=True, round_end=True):
         for v in ring:
             q = bm.verts.new(c + (v.co - c) * 0.6 + d * (0.4 * rmin))
             weights[q] = dict(weights[v])
+            tags[q] = tags[v]
             cap.append(q)
         if end == 0:
             rings.insert(0, cap)
@@ -803,6 +809,7 @@ def build_head(y_torso_top):
             yf = LM["y_sub"] + (LM["y_nas"] - LM["y_sub"]) * (z - LM["sub"]) / max(1e-6, LM["nasion"] - LM["sub"])
             yf = max(yf, yf0)
         yc = (yf + yb) / 2
+        TAG[0] = 1.0 if shell else 0.0  # 껍질 방식에서는 이 관이 머리카락과 수염이고, 얼굴은 민 머리의 관이다.
         ring = add_ring((X(c), yc, z), XAX, FRONT, h / S, max((yb - yf) / 2, 0.004 * H), {"head": 1},
                         n=96 if detail else SEG, ra_back=back)
         if shell:
@@ -830,6 +837,7 @@ def build_head(y_torso_top):
                 sn, cs = math.sin(math.radians(a)), math.cos(math.radians(a))
                 rings.append(add_ring((X(c), yc, zc_ - cap * sn), XAX, FRONT, ra_ * cs, rb_ * cs, {"head": 1}, n=96))
     skin(rings)
+    TAG[0] = 0.0
     if shell:
         build_bald_head(BL)
     if detail and not shell:  # 귀: 머리의 옆에 붙는 납작한 타원체.
@@ -1480,6 +1488,7 @@ for sd in "LR":
     build_arm(sd, y_arm)
     if F["legs"]:
         feet[sd] = build_leg(sd, y_leg)
+TAG[0] = 1.0
 for part in A.parts_of(cfg, "ponytail"):
     if part.get("auto") and cfg.get("head_views") and "left" in sides:
         build_ponytail_auto(part)
@@ -1572,12 +1581,14 @@ ntri = sum(len(p.vertices) - 2 for p in mesh.polygons)
 tree = BVHTree.FromBMesh(bm)
 names = sorted({k for w in weights.values() for k in w})
 W = np.zeros((len(mesh.vertices), len(names)))
+HAIR = np.zeros(len(mesh.vertices))
 for v in mesh.vertices:
     loc, _, fi, _ = tree.find_nearest(v.co)
     fv = bm.faces[fi].verts
     d = np.array([(loc - q.co).length for q in fv]) + 1e-5
     k = (1 / d) / (1 / d).sum()
     for q, kk in zip(fv, k):
+        HAIR[v.index] += kk * tags[q]
         for nme, val in weights[q].items():
             W[v.index, names.index(nme)] += kk * val
 nb = [[] for _ in mesh.vertices]
@@ -1634,6 +1645,7 @@ for i in range(len(W)):
     for j, nme in enumerate(names):
         if W[i, j] > 0 and nme in obj.vertex_groups:
             obj.vertex_groups[nme].add([i], float(W[i, j]), "REPLACE")
+mesh.attributes.new("hair", "FLOAT", "POINT").data.foreach_set("value", HAIR)
 obj.parent = rig
 obj.modifiers.new("Armature", "ARMATURE").object = rig
 

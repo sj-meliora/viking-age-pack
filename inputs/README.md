@@ -13,13 +13,13 @@
 |---|---|
 | [`structures/longhouse.png`](structures/longhouse.png) | 롱하우스 |
 | [`people/father.png`](people/father.png) | 아버지 |
-| [`people/father-back.png`](people/father-back.png) | 아버지의 뒷모습. [Blender 시험](../tests/blender-scratch/README.md)에서 뒷면의 텍스처로 쓰려고 만들었다. |
+| [`people/father-back.png`](people/father-back.png) | 아버지의 뒷모습. [Blender 시험](../tests/blender-scratch/README.md)에서 뒷면의 텍스처로 쓰려고 만들었다. 맨몸의 텍스처에서도 머리카락과 묶은 머리의 뒷면에 쓴다. 머리카락이 있는 맨몸의 뒷모습 그림이 없기 때문이다. |
 | [`people/father-left.png`](people/father-left.png) | 아버지의 왼쪽 옆모습. 뒷모습과 같은 용도로 만들었다. |
 | [`people/father-right.png`](people/father-right.png) | 아버지의 오른쪽 옆모습. 뒷모습과 같은 용도로 만들었다. |
 | [`people/father-body.png`](people/father-body.png) | 달라붙는 속옷만 입은 아버지의 몸, 앞모습. 사용자가 제미나이로 만들었다. 복장을 바꿔 입히는 바탕이 되는 몸의 치수를 재는 데 쓴다. |
 | [`people/father-body-left.png`](people/father-body-left.png) | 같은 몸의 왼쪽 옆모습. 두 팔을 앞으로 뻗어서 몸통의 앞뒤 윤곽이 가려지지 않는다. |
 | [`people/father-bald.png`](people/father-bald.png) | 머리카락과 수염을 민 아버지의 몸, 앞모습. 사용자가 제미나이로 `father-body.png`에서 머리만 바꿔서 만들었다. 두개골과 턱의 실제 윤곽을 재는 데 쓴다. 이 윤곽과 `father-body.png`의 윤곽의 차이가 머리카락과 수염의 부피다. 목 아래는 `father-body.png`와 같고, 정수리는 머리카락의 두께만큼(22픽셀, 약 1.8 cm) 낮다. 그래서 그림의 배율은 이 그림의 키가 아니라 `father-body.png`의 배율을 써야 한다. |
-| [`people/father-bald-back.png`](people/father-bald-back.png) | 같은 민 머리의 몸을 뒤에서 본 모습. 사용자가 제미나이로 만들었다. 등과 엉덩이, 다리 뒤쪽의 근육을 확인하는 데 쓴다. 맨몸의 뒷모습은 이 그림 하나뿐이다. |
+| [`people/father-bald-back.png`](people/father-bald-back.png) | 같은 민 머리의 몸을 뒤에서 본 모습. 사용자가 제미나이로 만들었다. 등과 엉덩이, 다리 뒤쪽의 근육을 확인하는 데 쓴다. 맨몸의 뒷모습은 이 그림 하나뿐이다. 맨몸의 텍스처에서 머리카락을 뺀 뒷면에 쓴다. |
 | [`people/father-bald-left.png`](people/father-bald-left.png) | 같은 민 머리의 왼쪽 옆모습. `father-body-left.png`에서 머리만 바꿔서 만들었다. |
 | [`people/mother.png`](people/mother.png) | 어머니 |
 | [`people/son.png`](people/son.png) | 큰아들 |
