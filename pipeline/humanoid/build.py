@@ -37,6 +37,14 @@ SEG = 48
 # ---------------------------------------------------------------- 그림 분석
 front = A.View(os.path.join(ROOT, cfg["views"]["front"]), H)
 F = A.analyze_front(front, find_hems=has("tunic"), head_step=cfg.get("head_step", 0.8))
+# 팔의 길이: 앞모습의 그림에서 팔이 조금 앞으로 나와 있으면 짧게 재어진다. 어깨에서 손목까지를
+# 설정의 배율로 늘인다. 배율은 팔을 앞으로 뻗은 옆모습의 그림에서 잰 팔의 길이에 맞춘다.
+if cfg.get("arm_scale", 1.0) != 1.0:
+    for _a in F["arms"].values():
+        _c0 = _a["centers"][_a["shoulder"]]
+        _k = cfg["arm_scale"]
+        _a["centers"] = [c if i <= _a["shoulder"] else [_c0[0] + (c[0] - _c0[0]) * _k, _c0[1] + (c[1] - _c0[1]) * _k] + list(c[2:])
+                         for i, c in enumerate(_a["centers"])]
 CX, S = F["cx"], front.S
 
 
