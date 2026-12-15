@@ -836,6 +836,26 @@ def build_leg(sd, y_leg):
             tc = sstep((z_hi + 0.04 * H - z) / (0.09 * H)) * sstep((z - z_ank - 0.02 * H) / (0.05 * H))
             bk = bk - tc * max(0.0, bk - cap)
             return (fr + bk) / 2, (bk - fr) / 2
+    if side_at and bare and cfg.get("shin_straight", True):
+        # 종아리의 뒷선을 높이 방향으로 고르게 한다. 잰 값을 그대로 쓰면 뒷선이 잘게 꺾인다. (사용자의 판정)
+        base = side_at
+        zs = np.linspace(z_ank - 0.03 * H, z_knee + 0.02 * H, 120)
+        fb = np.array([(base(z)[0] - base(z)[1], base(z)[0] + base(z)[1]) for z in zs])
+        sg_ = cfg.get("calf_smooth", 0.022) * H / (zs[1] - zs[0])
+        kx = np.arange(-int(3 * sg_), int(3 * sg_) + 1)
+        ker = np.exp(-(kx / sg_) ** 2 / 2); ker /= ker.sum()
+        pad = np.pad(fb[:, 1], len(kx) // 2, mode="edge")
+        sm = np.convolve(pad, ker, mode="valid")
+        # 양 끝에서는 원래의 값으로 돌아가서 무릎과 발목에 턱이 생기지 않게 한다.
+        e = np.minimum(1, np.minimum(zs - zs[0], zs[-1] - zs) / (0.035 * H))
+        e = e * e * (3 - 2 * e)
+        bks = fb[:, 1] * (1 - e) + sm * e
+        def side_at(z):
+            if z <= zs[0] or z >= zs[-1]:
+                return base(z)
+            fr = base(z)[0] - base(z)[1]
+            bk = float(np.interp(z, zs, bks))
+            return (fr + bk) / 2, (bk - fr) / 2
     rings = []
     for r, c, h in rows:
         y, rb = y_leg, h / S * kd
