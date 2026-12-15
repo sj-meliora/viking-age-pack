@@ -396,6 +396,9 @@ def facing(direction, power=2.0, floor=0.02):
     return f ** power
 
 
+hand_t = np.clip(2 * (interp(HAND["L"] + HAND["R"]) - 0.25), 0, 1)
+
+
 # 앞모습
 vis = interp(visibility((0, -1, 0)))
 q = np.stack([reg_f["c"] + pos[:, 0] * reg_f["S"], reg_f["bot"] - pos[:, 2] * reg_f["S"]], 1)
@@ -565,48 +568,78 @@ if T.get("match_colors", True):
         acc_rgb = acc_rgb + rgb * w[:, None]
     layers = fixed
 
-W = np.stack([w for _, w, _ in layers], 1)
-# 가장 잘 보이는 그림에 무게를 더 실어서, 어긋난 두 그림이 겹쳐 흐려지는 폭을 줄인다.
-W = W ** T.get("blend_sharpness", 3.0)
-tot = W.sum(1)
-col = sum(rgb * W[:, i:i + 1] for i, (_, _, rgb) in enumerate(layers)) / np.maximum(tot, 1e-6)[:, None]
-seen = tot > T.get("seen_threshold", 0.0015)
-print(f"어느 그림에서도 보이지 않는 칸: {100 * (~seen).mean():.1f}%")
-# 보이지 않는 칸(정수리, 턱 밑, 겨드랑이, 가랑이, 발바닥, 손가락 사이)은 가까운 칸의 색으로 채운다.
-# 머리카락과 살이 서로 넘어가지 않도록 머리카락의 표시를 거리에 더한다.
 feat = np.concatenate([pos, 0.15 * hair_t[:, None]], 1)
-tree = cKDTree(feat[seen])
-kk = int(T.get("fill_neighbors", 24))
-dist, idx = tree.query(feat[~seen], k=kk)
-wk = 1 / (dist + 0.004) ** 2
-col[~seen] = (col[seen][idx] * wk[:, :, None]).sum(1) / wk.sum(1, keepdims=True)
-# 경계가 드러나지 않도록, 겨우 보이는 칸은 채운 색과 섞는다.
-weak = seen & (tot < 4 * T.get("seen_threshold", 0.0015))
-if weak.any():
-    dist, idx = tree.query(feat[weak], k=kk)
+THR = T.get("seen_threshold", 0.0015)
+
+
+def compose(layers):
+    """그림들의 색을 가중치로 섞고, 보이지 않는 칸을 채운다. 돌려주는 값: 색, 가중치의 합."""
+    W = np.stack([w for _, w, _ in layers], 1)
+    # 가장 잘 보이는 그림에 무게를 더 실어서, 어긋난 두 그림이 겹쳐 흐려지는 폭을 줄인다.
+    W = W ** T.get("blend_sharpness", 3.0)
+    tot = W.sum(1)
+    col = sum(rgb * W[:, i:i + 1] for i, (_, _, rgb) in enumerate(layers)) / np.maximum(tot, 1e-6)[:, None]
+    seen = tot > THR
+    # 보이지 않는 칸(정수리, 턱 밑, 겨드랑이, 가랑이, 발바닥, 손가락 사이)은 가까운 칸의 색으로 채운다.
+    # 머리카락과 살이 서로 넘어가지 않도록 머리카락의 표시를 거리에 더한다.
+    tree = cKDTree(feat[seen])
+    kk = int(T.get("fill_neighbors", 24))
+    dist, idx = tree.query(feat[~seen], k=kk)
     wk = 1 / (dist + 0.004) ** 2
-    fill = (col[seen][idx] * wk[:, :, None]).sum(1) / wk.sum(1, keepdims=True)
-    t = ((tot[weak] / T.get("seen_threshold", 0.0015)) - 1) / 3
-    col[weak] = fill * (1 - t[:, None]) + col[weak] * t[:, None]
+    col[~seen] = (col[seen][idx] * wk[:, :, None]).sum(1) / wk.sum(1, keepdims=True)
+    # 경계가 드러나지 않도록, 겨우 보이는 칸은 채운 색과 섞는다.
+    weak = seen & (tot < 4 * THR)
+    if weak.any():
+        dist, idx = tree.query(feat[weak], k=kk)
+        wk = 1 / (dist + 0.004) ** 2
+        fill = (col[seen][idx] * wk[:, :, None]).sum(1) / wk.sum(1, keepdims=True)
+        t = ((tot[weak] / THR) - 1) / 3
+        col[weak] = fill * (1 - t[:, None]) + col[weak] * t[:, None]
+    return col, tot
+
+
+def low(rgb, w, n):
+    """표면을 따라 넓게 고른 색. w가 0인 칸은 빼고 고른다."""
+    num, den = np.zeros((nv, 3)), np.zeros(nv)
+    for k in range(3):
+        np.add.at(num, vid[:, k], rgb * (w * bw[:, k])[:, None])
+        np.add.at(den, vid[:, k], w * bw[:, k])
+    return interp(smooth_verts(num, n)) / np.maximum(interp(smooth_verts(den, n)), 1e-9)[:, None]
+
+
+arm_names = [n for n, _, _ in layers if n.endswith("_arm")]
+if arm_names:
+    # 팔의 바깥쪽 면: 옆모습의 뻗은 팔은 빛을 받는 방향이 달라서 앞모습, 뒷모습의 팔과 색조와 밝기가 다르다.
+    # 그대로 섞으면 팔의 바깥쪽이 얼룩져 보인다. (사용자의 판정) 넓은 범위의 색은 앞모습과 뒷모습만으로
+    # 입힌 결과에서 가져오고, 옆모습에서는 잔무늬(핏줄, 털, 주름)만 가져온다.
+    # 손에는 옆모습을 쓰지 않는다. 그림의 손은 손바닥을 아래로 뒤집고 있어서 모델의 손의 옆면과 맞지 않는다.
+    base, _ = compose([l for l in layers if l[0] not in arm_names])
+    n_low = int(T.get("arm_tone_smooth", 60))
+    # 바탕의 색은 앞이나 뒤에서 잘 보이는 칸에서만 가져온다. 비스듬히 보이는 칸은 그림의 윤곽 가장자리의
+    # 밝은 색을 받아서, 섞으면 팔의 바깥쪽에 밝은 줄이 남는다.
+    well = np.maximum(L["front"][0], L["back"][0] if "back" in L else 0)
+    base_low = low(base, well + 1e-4, n_low)
+    layers = [(n, w * (1 - hand_t), np.clip(rgb - low(rgb, w + 1e-4, n_low) + base_low, 0, 255))
+              if n in arm_names else (n, w, rgb) for n, w, rgb in layers]
+col, tot = compose(layers)
+print(f"어느 그림에서도 보이지 않는 칸: {100 * (tot <= THR).mean():.1f}%")
 
 # 가려서 보이지 않던 칸(목과 묶은 머리 사이)은 그늘진 자리다. 가까운 칸의 색을 그대로
 # 채우면 밝은 머리카락의 색이 틈 속에 들어가서 흰 얼룩으로 보인다. 그런 칸은 어둡게 한다.
-unseen_k = 1 - np.clip(tot / (4 * T.get("seen_threshold", 0.0015)), 0, 1)
+unseen_k = 1 - np.clip(tot / (4 * THR), 0, 1)
 # 머리카락에만 한다. 살에도 하면 묶은 머리 밑의 등에 모서리가 거친 그림자가 생긴다.
 col *= (1 - T.get("crevice_shade", 0.45) * np.clip(hidden * 1.5, 0, 1) * unseen_k * hair_t)[:, None]
 
-# 손: 그림의 손과 모델의 손은 손가락의 자리가 맞지 않아서, 그림의 손가락이 모델의 손가락을 가로질러 그려진다.
-# 손에서는 그림의 잔무늬를 버리고 고르게 다듬은 살색만 남긴다. 손가락의 모양은 형태가 보여 준다.
+# 손: 앞과 뒤에서 본 면은 그림이 그대로 잘 맞는다. 손의 옆면(모델에서는 바깥을 향하는 손등과 허벅지를 향하는
+# 손바닥)은 앞모습과 뒷모습의 그림에서 비스듬히만 보여서, 그림의 색이 길게 늘어나거나 손가락을 가로지른다.
+# (사용자의 판정: 앞뒤는 괜찮고 옆이 문제) 옆면에서만 그림의 잔무늬를 버리고 고르게 다듬은 살색을 쓴다.
+# 임시 방편이다. 팔을 내린 옆모습의 그림이 생기면 그 그림을 입힌다.
 if T.get("smooth_hands", True):
-    hand_t = np.clip(2 * (interp(HAND["L"] + HAND["R"]) - 0.25), 0, 1)
-    acc = np.zeros((nv, 3))
-    cnt = np.zeros(nv)
-    for k in range(3):
-        np.add.at(acc, vid[:, k], col * bw[:, k:k + 1])
-        np.add.at(cnt, vid[:, k], bw[:, k])
-    vcol = acc / np.maximum(cnt, 1e-9)[:, None]
-    soft = interp(smooth_verts(vcol, int(T.get("hand_smooth", 40))))
-    col = col * (1 - hand_t[:, None]) + soft * hand_t[:, None]
+    fb = np.maximum(L["front"][0], L["back"][0] if "back" in L else 0)
+    t = np.clip((fb - 0.05) / 0.25, 0, 1)
+    k = (hand_t * (1 - t * t * (3 - 2 * t)))[:, None]
+    soft = low(col, fb + 1e-4, int(T.get("hand_smooth", 40)))
+    col = col * (1 - k) + soft * k
 
 # ---------------------------------------------------------------- 저장
 tex = np.zeros((SIZE, SIZE, 3), np.float32)
@@ -632,7 +665,7 @@ if "Specular IOR Level" in bsdf.inputs:
     bsdf.inputs["Specular IOR Level"].default_value = 0.0
 bpy.ops.wm.save_as_mainfile(filepath=blend)
 json.dump(dict(size=SIZE, texels=int(n_tex), fill=round(float(filled.mean()), 3), views=REGS,
-               unseen=round(float((~seen).mean()), 4),
+               unseen=round(float((tot <= THR).mean()), 4),
                cover={n: round(float((w > 0.05).mean()), 3) for n, w, _ in layers}),
           open(os.path.join(OUT, "texture.json"), "w"), indent=1)
 print(f"텍스처 {SIZE} × {SIZE}, 칸의 {100 * filled.mean():.0f}%를 씀")
