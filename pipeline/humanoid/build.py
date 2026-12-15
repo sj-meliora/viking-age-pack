@@ -46,13 +46,16 @@ def X(px):
 
 zs_head = [front.z(r[0]) for r in F["head_rings"]]
 zs_torso = [front.z(r[0]) for r in F["torso_rings"]]
+zs_leg = None
+if cfg.get("legs_from_side") and F["legs"]:
+    zs_leg = [front.z(r[0]) for r in F["legs"]["L"]["rings"]]
 sides = {}
 for facing in ("left", "right"):
     if facing in cfg["views"]:
         v = A.View(os.path.join(ROOT, cfg["views"][facing]), H)
-        sides[facing] = (v, A.analyze_side(v, facing, zs_head, zs_torso))
-prof = {k: np.mean([p[k] for _, p in sides.values()], axis=0)
-        for k in ("head_front", "head_back", "torso_front", "torso_back")}
+        sides[facing] = (v, A.analyze_side(v, facing, zs_head, zs_torso, zs_leg))
+keys = ["head_front", "head_back", "torso_front", "torso_back"] + (["leg_front", "leg_back"] if zs_leg else [])
+prof = {k: np.mean([p[k] for _, p in sides.values()], axis=0) for k in keys}
 
 # 뼈의 높이. 윤곽에서 찾은 경계와 키에 대한 비율로 정한다.
 Z_NECK = front.z(F["head_bot"]) - 0.010 * H
@@ -140,9 +143,11 @@ def build_torso():
     k = cfg.get("torso_depth_scale", 1.0)
     rows, rings = [], []
     for (row, c, h), yf, yb in zip(F["torso_rings"], prof["torso_front"], prof["torso_back"]):
-        rows.append((row, X(c), (yf + yb) / 2, h / S, (yb - yf) / 2 * k))
+        # 어깨보다 위(목으로 올라가는 비탈)에서는 폭이 주는 만큼 두께도 줄인다.
+        kk = k * min(1.0, h / F["half_armpit"]) ** 0.6
+        rows.append((row, X(c), (yf + yb) / 2, h / S, (yb - yf) / 2 * kk))
         rings.append(add_ring((X(c), (yf + yb) / 2, front.z(row)), XAX, FRONT, h / S,
-                              (yb - yf) / 2 * k, torso_w))
+                              (yb - yf) / 2 * kk, torso_w))
     skin(rings, round_end=not F["hems"])
     rows = np.array(rows)
     at = lambda row: [float(np.interp(row, rows[:, 0], rows[:, i])) for i in (1, 2, 3, 4)]
@@ -242,6 +247,13 @@ def build_leg(sd, y_leg):
         return {th: k * (1 - f), sh: (1 - k) * (1 - f), ft: f}
 
     rows = list(leg["rings"])
+    # 옆모습에서 잰 다리의 앞뒤 위치와 두께: 줄 → (중심 y, 반두께)
+    side_at = None
+    if "leg_front" in prof:
+        zr = np.array([front.z(r[0]) for r in rows])[::-1]
+        yc = ((prof["leg_front"] + prof["leg_back"]) / 2)[::-1]
+        hb = ((prof["leg_back"] - prof["leg_front"]) / 2)[::-1]
+        side_at = lambda z: (float(np.interp(z, zr, yc)), float(np.interp(z, zr, hb)))
     step = rows[1][0] - rows[0][0]
     top = front.row(Z_HIP - 0.05 * H)
     r = rows[0][0] - step
@@ -251,8 +263,16 @@ def build_leg(sd, y_leg):
     r, c, h = rows[-1]
     for z, k in ((0.055 * H, 0.95), (0.03 * H, 0.9)):
         rows.append((front.row(z), c, h * k))
-    rings = [add_ring((X(c), y_leg, front.z(r)), XAX, FRONT, h / S, h / S * kd, w) for r, c, h in rows]
+    rings = []
+    for r, c, h in rows:
+        y, rb = y_leg, h / S * kd
+        if side_at:
+            y, rb = side_at(front.z(r))
+            rb = min(max(rb, 0.8 * h / S), 1.35 * h / S)
+        rings.append(add_ring((X(c), y, front.z(r)), XAX, FRONT, h / S, rb, w))
     skin(rings)
+    if side_at:
+        y_leg = side_at(Z_ANKLE)[0]
 
     # 발: 앞쪽 바깥으로 뻗는 관. 치수는 키에 대한 비율로 정한다.
     Lf = cfg.get("foot_length", 0.15 * H)

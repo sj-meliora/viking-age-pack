@@ -8,7 +8,7 @@
 import json
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 
 def load_config(path, outfit=None):
@@ -20,10 +20,11 @@ def load_config(path, outfit=None):
     if "outfits" not in cfg:  # 이미 편 설정(improve.py가 만든 임시 파일)
         return cfg
     outfit = outfit or next(iter(cfg["outfits"]))
-    o = cfg["outfits"][outfit]
+    body = cfg.get("body", {})
+    o = body if outfit == "body" else cfg["outfits"][outfit]  # "body"는 옷을 입지 않은 몸
     flat = {k: v for k, v in o.items() if k not in ("comment", "parts")}
-    flat.update(name=f'{cfg["name"]}-{outfit}', height=cfg["height"],
-                parts=cfg.get("body", {}).get("parts", []) + o.get("parts", []))
+    parts = body.get("parts", []) + ([] if outfit == "body" else o.get("parts", []))
+    flat.update(name=f'{cfg["name"]}-{outfit}', height=cfg["height"], parts=parts)
     return flat
 
 
@@ -37,7 +38,18 @@ class View:
     def __init__(self, path, height):
         self.path = path
         self.rgb = np.asarray(Image.open(path).convert("RGB")).astype(np.int32)
-        self.mask = (255 - self.rgb.min(axis=2)) > 28
+        dark = (255 - self.rgb.min(axis=2)) > 28
+        # 밝은 천에는 배경과 같은 밝기의 점이 섞여 있다. 그림의 가장자리와 이어진 흰 곳만
+        # 배경으로 보고, 인물의 안쪽에 갇힌 흰 곳은 인물로 채운다.
+        # 빠르게 하려고 4분의 1 크기에서 배경을 채운다.
+        k = 4
+        h, w = (dark.shape[0] // k) * k, (dark.shape[1] // k) * k
+        solid = dark[:h, :w].reshape(h // k, k, w // k, k).all(axis=(1, 3))
+        im = Image.fromarray(np.where(solid, 255, 0).astype(np.uint8)).copy()
+        ImageDraw.floodfill(im, (0, 0), 128)
+        hole = np.kron(np.asarray(im) == 0, np.ones((k, k), bool))
+        self.mask = dark.copy()
+        self.mask[:h, :w] |= hole
         rows = np.where(self.mask.any(1))[0]
         self.top, self.bot = int(rows[0]), int(rows[-1])
         self.S = (self.bot - self.top) / height  # 1 m에 해당하는 픽셀 수
@@ -190,12 +202,13 @@ def analyze_front(v, find_hems=True):
         if below and max(below) > 1.06 * waist[2]:
             L["belt_row"] = waist[0]
 
-    L["arms"] = {sd: _arm(v, cx, central, armpit, hp, step, sg) for sd, sg in (("R", -1), ("L", 1))}
+    L["half_armpit"] = float(half_armpit)
+    L["arms"] = {sd: _arm(v, cx, central, armpit, hp, step, sg, half_armpit) for sd, sg in (("R", -1), ("L", 1))}
     L["legs"] = {sd: _leg(v, cx, crotch, hp, step, sg) for sd, sg in (("R", -1), ("L", 1))} if crotch else None
     return L
 
 
-def _arm(v, cx, central, armpit, hp, step, sg):
+def _arm(v, cx, central, armpit, hp, step, sg, half_armpit):
     pts = []
     for r in range(armpit + 2, v.bot):
         c = central(r)
@@ -240,16 +253,18 @@ def _arm(v, cx, central, armpit, hp, step, sg):
     for k in range(1, int(0.25 * hp / step)):
         q = P[0] - t0 * step * k
         do = v.walk(q, n0, 3 * r0)
-        if do is None or do < 0.55 * r0:
+        # 팔의 축이 몸통의 기둥 안으로 들어가면 어깨의 끝으로 본다.
+        if do is None or do < 0.55 * r0 or abs(q[0] - cx) < half_armpit - 0.3 * r0:
             break
-        ext_c.append(q + n0 * (do - r0) if do < r0 else q)
-        ext_r.append(r0)
+        # 어깨의 근육은 팔보다 굵다. 굵기는 바깥쪽 윤곽까지의 거리를 따른다.
+        ext_c.append(q)
+        ext_r.append(min(max(do, 0.7 * r0), 1.7 * r0))
     n_ext = len(ext_c)
     cen = np.array(ext_c[::-1] + list(cen))
     rad = np.array(ext_r[::-1] + list(rad))
     nrm = np.array([n0] * n_ext + list(N))
     wrist += n_ext
-    shoulder = min(n_ext, int(round(r0 * 0.9 / step)))
+    shoulder = min(n_ext, 1)
     # 팔이 거의 곧게 뻗어 있으면 윤곽에서 팔꿈치를 찾을 수 없으므로 비율로 정한다.
     elbow = shoulder + int(round(0.53 * (wrist - shoulder)))
     return dict(centers=cen.tolist(), radii=rad.tolist(), normals=nrm.tolist(),
@@ -281,7 +296,7 @@ def _robust_fit(z, f, sign, thr, deg=5):
     return np.polyval(c, z)
 
 
-def analyze_side(v, facing, zs_head, zs_torso):
+def analyze_side(v, facing, zs_head, zs_torso, zs_leg=None):
     """옆모습에서 머리와 몸통의 앞쪽 끝과 뒤쪽 끝을 잰다. 돌려주는 값은 y(m)다.
 
     facing: 얼굴이 향하는 쪽("left" 또는 "right").
@@ -312,5 +327,9 @@ def analyze_side(v, facing, zs_head, zs_torso):
     cap = np.where(zh >= zmid, skull_back, neck_back + (skull_back - neck_back) * (zh - zbot) / (zmid - zbot))
     hb = np.maximum(hb, cap)  # 묶은 머리는 머리의 고리에 넣지 않는다.
     y = lambda f: (-(f - f0) / v.S)
-    return dict(head_front=y(hf), head_back=y(hb), torso_front=y(tf), torso_back=y(tb),
+    extra = {}
+    if zs_leg is not None:  # 두 다리를 모으고 선 옆모습에서만 쓴다.
+        lf, lb = np.array([ext(z) for z in zs_leg]).T
+        extra = dict(leg_front=y(_smooth(lf, 5)), leg_back=y(_smooth(lb, 5)))
+    return dict(**extra, head_front=y(hf), head_back=y(hb), torso_front=y(tf), torso_back=y(tb),
                 f0=f0, sign=sg)
