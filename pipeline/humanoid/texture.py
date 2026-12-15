@@ -12,6 +12,8 @@
 3. 그림과 모델의 자세가 다른 곳은 따로 다룬다.
    - 팔: 모델의 팔은 그림보다 길고(arm_scale) 손은 그림에서 재지 않았다. 팔의 축을 따라 그림의 팔로 옮긴다.
    - 옆모습: 그림은 팔을 앞으로 뻗었다. 팔에는 옆모습을 쓰지 않고, 가려짐은 팔을 뺀 몸으로 따진다.
+   - 팔의 바깥쪽 면과 손등: 팔을 내린 옆모습의 그림(left_arms)이 있으면, 설정에 적은 팔의 축(left_arms_axis)을
+     따라 그 그림의 팔을 옮겨서 입힌다. 없으면 옆모습의 뻗은 팔에서 잔무늬만 옮겨 온다.
    - 머리카락: 맨몸의 뒷모습은 민 머리뿐이다. 머리카락인 곳(build.py가 적은 표시)의 뒷면은
      머리카락이 있는 다른 뒷모습 그림(back_hair)에서 가져온다.
 """
@@ -362,6 +364,61 @@ def warp_side_arm(sd, fr, reg):
     return p0 + np.outer(along, fr["u"]) + np.outer(across, nd), on_arm
 
 
+def hanging_arm(sd, pic, ax):
+    """모델의 팔(A 자세) 위의 점을, 팔을 내린 옆모습 그림의 팔 위의 점으로 옮긴다.
+
+    옆에서 보면 A 자세의 팔도 내린 팔도 아래로 뻗은 띠로 보인다. 팔의 축을 따라 간 비율(어깨 0, 손목 1,
+    손끝 2)과, 축에서 앞뒤로 벗어난 정도(팔의 굵기에 대한 비율)를 맞춘다.
+    ax: 그림에서 잰 팔의 축. 이름 -> [x, y, 반지름] (픽셀). 돌려주는 값: 그림의 좌표, 믿는 정도, 바깥을 향하는 방향.
+    """
+    rig = bpy.data.objects["rig"].data
+    sh = np.array(rig.bones["upper_arm." + sd].head_local)
+    el = np.array(rig.bones["forearm." + sd].head_local)
+    wr = np.array(rig.bones["hand." + sd].head_local)
+    u3 = (wr - sh) / np.linalg.norm(wr - sh)
+    lm = np.linalg.norm(wr - sh)
+    limb = (ARM[sd] + HAND[sd]) > 0.5
+    hm = ((co[limb] - sh) @ u3).max() - lm
+
+    def param(p):
+        a = (p - sh) @ u3
+        return np.where(a < lm, a / lm, 1 + (a - lm) / hm)
+
+    # 모델의 팔이 앞뒤(y)로 차지하는 범위를 축을 따라 잰다.
+    tb = np.linspace(-0.1, 2.0, 43)
+    tm, yv = param(co[limb]), co[limb][:, 1]
+    bi = np.digitize(tm, tb)
+    ok = [i for i in range(1, len(tb)) if (bi == i).sum() > 3]
+    tc = np.array([(tb[i - 1] + tb[i]) / 2 for i in ok])
+    y0 = ndimage.gaussian_filter1d(np.array([yv[bi == i].min() for i in ok]), 1.0, mode="nearest")
+    y1 = ndimage.gaussian_filter1d(np.array([yv[bi == i].max() for i in ok]), 1.0, mode="nearest")
+    # 그림의 축: 어깨, 팔꿈치, 손목, 손끝은 모델의 같은 곳에 맞추고, 그 사이의 점은 길이의 비율로 놓는다.
+    names = [n for n in ("shoulder", "upper", "elbow", "forearm", "wrist", "knuckle", "tip") if n in ax]
+    P = np.array([ax[n] for n in names], float)
+    arc = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P[:, :2], axis=0), axis=1))]
+    fixed = {"shoulder": 0.0, "elbow": float((el - sh) @ u3 / lm), "wrist": 1.0, "tip": 2.0}
+    kn = [i for i, n in enumerate(names) if n in fixed]
+    tp = np.interp(arc, arc[kn], [fixed[names[i]] for i in kn])
+    td = np.linspace(tp[0], tp[-1], 400)
+    D = np.stack([np.interp(td, tp, P[:, k]) for k in range(3)], 1)
+    D = ndimage.gaussian_filter1d(D, 8, axis=0, mode="nearest")
+    tan = np.gradient(D[:, :2], axis=0)
+    tan /= np.linalg.norm(tan, axis=1, keepdims=True)
+    back = np.stack([tan[:, 1], -tan[:, 0]], 1)  # 축에 수직인 방향 가운데 몸의 뒤쪽(화면의 오른쪽)
+    back *= np.sign(back[:, :1])
+    t = np.clip(param(pos), td[0], td[-1])
+    yc, yr = (np.interp(t, tc, y0) + np.interp(t, tc, y1)) / 2, (np.interp(t, tc, y1) - np.interp(t, tc, y0)) / 2
+    a = (pos[:, 1] - yc) / np.maximum(yr, 1e-4)
+    lim = T.get("arm_edge", 0.9)  # 팔의 가장자리 밖은 몸통이나 배경이므로 뽑지 않는다.
+    conf = np.clip((1.25 - np.abs(a)) / 0.25, 0, 1)
+    a = np.clip(a, -lim, lim)
+    q = np.stack([np.interp(t, td, D[:, k]) + a * np.interp(t, td, D[:, 2]) * np.interp(t, td, back[:, k])
+                  for k in range(2)], 1)
+    out = np.cross([0.0, 1.0, 0.0], u3)
+    out = out / np.linalg.norm(out) * np.sign(np.cross([0.0, 1.0, 0.0], u3)[0] * sh[0])
+    return q, conf, out
+
+
 reg_f = info["views"]["front"]
 front_pic = Picture(T["views"]["front"])
 Ff = A.analyze_front(front_pic.view, find_hems=False)
@@ -540,7 +597,17 @@ if "left" in T["views"]:
             shift = sf(pos[:, 2]) * (1 - t_back) + sb(pos[:, 2]) * t_back
         rgb, conf = pic.sample(px, py - shift * reg["S"])
         add_layer(name, w * conf, rgb)
-        if side_arm:
+        if "left_arms" in T["views"]:
+            # 팔의 바깥쪽 면과 손등: 팔을 내린 옆모습의 그림을 팔의 축을 따라 옮겨서 쓴다.
+            # 그림의 손은 속옷 앞에 있고 손가락이 모델보다 짧고 벌어져 있다. 살의 색인 곳에서만 뽑아서,
+            # 손가락 사이와 끝에 속옷의 어두운 색이 묻지 않게 한다. 살을 벗어난 칸은 가장 가까운 살의 색을 받는다.
+            arm_pic = Picture(T["views"]["left_arms"], keep=lambda c: (c.max(2) > 105) & (c[:, :, 0] - c[:, :, 2] > 18))
+            q, conf, out = hanging_arm(sd, arm_pic, T["left_arms_axis"])
+            rgb, _ = arm_pic.sample(q[:, 0], q[:, 1])
+            on_arm = arm_ramp(sd) if side_arm else 1
+            limb_w = np.clip(1.5 * (arm_w[sd] + interp(HAND[sd])), 0, 1)
+            add_layer(name + "_arm", facing(out) * interp(visibility(out)) * limb_w * on_arm * conf, rgb)
+        elif side_arm:
             # 팔의 바깥쪽 면: 옆모습의 그림에서 앞으로 뻗은 팔을 모델의 팔(A 자세)로 옮겨서 쓴다.
             q, on_arm = warp_side_arm(sd, side_arm, reg)
             rgb, conf = pic.sample(q[:, 0], q[:, 1])
@@ -608,7 +675,8 @@ def low(rgb, w, n):
 
 
 arm_names = [n for n, _, _ in layers if n.endswith("_arm")]
-if arm_names:
+ARM_DIRECT = "left_arms" in T["views"]  # 팔을 내린 그림이 있으면 그 그림을 그대로 입힌다.
+if arm_names and (not ARM_DIRECT or T.get("arm_tone", False)):
     # 팔의 바깥쪽 면: 옆모습의 뻗은 팔은 빛을 받는 방향이 달라서 앞모습, 뒷모습의 팔과 색조와 밝기가 다르다.
     # 그대로 섞으면 팔의 바깥쪽이 얼룩져 보인다. (사용자의 판정) 넓은 범위의 색은 앞모습과 뒷모습만으로
     # 입힌 결과에서 가져오고, 옆모습에서는 잔무늬(핏줄, 털, 주름)만 가져온다.
@@ -619,7 +687,8 @@ if arm_names:
     # 밝은 색을 받아서, 섞으면 팔의 바깥쪽에 밝은 줄이 남는다.
     well = np.maximum(L["front"][0], L["back"][0] if "back" in L else 0)
     base_low = low(base, well + 1e-4, n_low)
-    layers = [(n, w * (1 - hand_t), np.clip(rgb - low(rgb, w + 1e-4, n_low) + base_low, 0, 255))
+    keep_hand = 0 if ARM_DIRECT else 1  # 팔을 내린 그림은 손등에도 쓴다.
+    layers = [(n, w * (1 - hand_t * keep_hand), np.clip(rgb - low(rgb, w + 1e-4, n_low) + base_low, 0, 255))
               if n in arm_names else (n, w, rgb) for n, w, rgb in layers]
 col, tot = compose(layers)
 print(f"어느 그림에서도 보이지 않는 칸: {100 * (tot <= THR).mean():.1f}%")
@@ -633,9 +702,11 @@ col *= (1 - T.get("crevice_shade", 0.45) * np.clip(hidden * 1.5, 0, 1) * unseen_
 # 손: 앞과 뒤에서 본 면은 그림이 그대로 잘 맞는다. 손의 옆면(모델에서는 바깥을 향하는 손등과 허벅지를 향하는
 # 손바닥)은 앞모습과 뒷모습의 그림에서 비스듬히만 보여서, 그림의 색이 길게 늘어나거나 손가락을 가로지른다.
 # (사용자의 판정: 앞뒤는 괜찮고 옆이 문제) 옆면에서만 그림의 잔무늬를 버리고 고르게 다듬은 살색을 쓴다.
-# 임시 방편이다. 팔을 내린 옆모습의 그림이 생기면 그 그림을 입힌다.
+# 팔을 내린 옆모습의 그림이 있으면 손등은 그 그림이 덮으므로, 다듬는 곳은 손바닥과 손가락의 사이만 남는다.
 if T.get("smooth_hands", True):
     fb = np.maximum(L["front"][0], L["back"][0] if "back" in L else 0)
+    if ARM_DIRECT:
+        fb = np.maximum.reduce([fb] + [L[n][0] for n in arm_names])
     t = np.clip((fb - 0.05) / 0.25, 0, 1)
     k = (hand_t * (1 - t * t * (3 - 2 * t)))[:, None]
     soft = low(col, fb + 1e-4, int(T.get("hand_smooth", 40)))

@@ -93,10 +93,20 @@
       "views": {
         "front": "inputs/people/father-body.png",
         "left": "inputs/people/father-body-left.png",
+        "left_arms": "inputs/people/father-body-left-arms.png",
         "back": "inputs/people/father-bald-back.png",
         "back_hair": "inputs/people/father-back.png"
       },
-      "size": 2048
+      "size": 2048,
+      "left_arms_axis": {
+        "shoulder": [985, 610, 105],
+        "upper": [987, 750, 92],
+        "elbow": [975, 900, 62],
+        "forearm": [932, 1000, 52],
+        "wrist": [882, 1110, 38],
+        "knuckle": [850, 1250, 68],
+        "tip": [838, 1365, 55]
+      }
     }
   },
   "outfits": {
