@@ -18,6 +18,8 @@
 | [`people/father-right.png`](people/father-right.png) | 아버지의 오른쪽 옆모습. 뒷모습과 같은 용도로 만들었다. |
 | [`people/father-body.png`](people/father-body.png) | 달라붙는 속옷만 입은 아버지의 몸, 앞모습. 사용자가 제미나이로 만들었다. 복장을 바꿔 입히는 바탕이 되는 몸의 치수를 재는 데 쓴다. |
 | [`people/father-body-left.png`](people/father-body-left.png) | 같은 몸의 왼쪽 옆모습. 두 팔을 앞으로 뻗어서 몸통의 앞뒤 윤곽이 가려지지 않는다. |
+| [`people/father-bald.png`](people/father-bald.png) | 머리카락과 수염을 민 아버지의 몸, 앞모습. 사용자가 제미나이로 `father-body.png`에서 머리만 바꿔서 만들었다. 두개골과 턱의 실제 윤곽을 재는 데 쓴다. 이 윤곽과 `father-body.png`의 윤곽의 차이가 머리카락과 수염의 부피다. 목 아래는 `father-body.png`와 같고, 정수리는 머리카락의 두께만큼(22픽셀, 약 1.8 cm) 낮다. 그래서 그림의 배율은 이 그림의 키가 아니라 `father-body.png`의 배율을 써야 한다. |
+| [`people/father-bald-left.png`](people/father-bald-left.png) | 같은 민 머리의 왼쪽 옆모습. `father-body-left.png`에서 머리만 바꿔서 만들었다. |
 | [`people/mother.png`](people/mother.png) | 어머니 |
 | [`people/son.png`](people/son.png) | 큰아들 |
 | [`people/daughter.png`](people/daughter.png) | 딸 |
@@ -206,3 +208,13 @@
 | 바위 | 이끼가 조금 낀 잿빛 화강암 바위 하나. |
 
 나무는 생성 도구가 만들기 어려운 대상이다. 잎이 덩어리로 뭉개지면 다른 방법을 찾는다.
+
+머리카락과 수염을 민 머리 (몸의 그림을 첨부하고 앞모습과 옆모습에 각각 한 번씩 넣는다):
+
+```
+(몸의 그림 첨부) 이 그림에서 머리카락과 수염만 없애줘.
+머리는 완전히 민 대머리로, 수염과 콧수염도 깨끗이 밀어서 턱과 입술, 귀가 그대로 드러나게 해.
+눈썹은 그대로 둬.
+3D 모델링에 쓰는 인체 참고 그림이야.
+얼굴의 생김새와 표정, 몸, 속옷, 자세, 인물의 크기와 위치, 배경, 빛은 하나도 바꾸지 마.
+```
