@@ -504,13 +504,15 @@ def hair_lines(ang, LM):
     if has("beard"):
         # 콧수염은 코밑에서 시작한다. 볼의 수염은 입꼬리에서 귀 앞의 구레나룻까지 비스듬히 올라간다.
         # 윗선이 가로로 누우면 얼굴의 아래를 천으로 가린 것처럼 보인다.
-        lo = LM["sub"] - 0.002 * H
+        lo = LM["sub"] + 0.004 * H
         zb_ = lo + sstep((ang - 22) / 68) ** 1.3 * (LM["ear_top"] - 0.012 * H - lo)
     if has("hair"):
         # 뒤로 넘겨 묶은 머리: 이마의 머리선은 높고, 관자놀이를 지나 귀의 앞에서 귀의 위쪽으로 내려온다.
         fore = LM["top"] - 0.24 * LM["hh"]
         temple = LM["ear_top"] + 0.004 * H
-        zh_ = fore + sstep((ang - 62) / 28) * (temple - fore)
+        # 머리선은 곧은 가로선이 아니다. 이마의 가운데에서 가장 높고, 관자놀이로 가면서 둥글게 내려온다.
+        # 곧은 선이면 모자의 테로 보인다.
+        zh_ = fore + clamp01(ang / 88) ** 2.4 * (temple - fore)
         if ang > 92:
             zh_ = temple + sstep((ang - 92) / 22) * (LM["bot"] + 0.22 * LM["hh"] - temple)
     else:
@@ -565,7 +567,7 @@ def shell_ring(ring, cx, yc, z, LM, BL):
         ang = math.degrees(math.atan2(abs(dx), -dy))
         zb_, zh_ = hair_lines(ang, L2)
         rh = 0.016 * H   # 이 구간은 정수리의 반구가 시작하기 전에 끝나야 한다. 반구의 고리는 밀어 넣지 않는다.
-        rb = (0.014 + 0.014 * sstep((ang - 20) / 40)) * H   # 콧수염은 좁게, 볼에서는 넓게
+        rb = (0.010 + 0.018 * sstep((ang - 20) / 40)) * H   # 콧수염은 좁게, 볼에서는 넓게
         covered = max(sstep((zb_ - z) / rb), sstep((z - zh_) / rh), sstep((ang - 108) / 10))
         # 민 머리의 겉면까지의 거리 tb (껍질의 점은 1). 가운데에서 같은 방향으로 쏜 반직선과 민 머리의
         # 타원이 만나는 자리다.
@@ -588,7 +590,61 @@ def shell_ring(ring, cx, yc, z, LM, BL):
             # 이마에 차양 같은 턱이 진다. 껍질은 민 머리의 겉면보다 적어도 2 mm 밖에 있게 한다.
             full = max(1.0, tr + eps)
             k = (tb - eps) + (full - (tb - eps)) * sstep((covered - 0.5) * 2)
+        # 콧수염과 입: 콧수염은 코밑에서 입꼬리의 바깥까지 덮는 두 갈래의 덩어리이고, 입꼬리 쪽으로 처진다.
+        # 그 아래에 입의 틈이 가로 홈으로 지고, 아랫입술 밑이 조금 꺼진다. 이것이 없으면 코 아래가
+        # 얼룩 하나로 보이고 수염이 턱받이처럼 읽힌다.
+        if has("beard") and dy < 0 and covered > 0.5:
+            adx, fade = abs(dx), sstep((covered - 0.5) * 2)
+            zm = L2["sto"] + 0.0065 * H - 0.16 * max(0.0, adx - 0.006 * H)     # 콧수염의 등마루
+            g = math.exp(-((adx - 0.014 * H) / (0.013 * H)) ** 2) * math.exp(-((z - zm) / (0.0055 * H)) ** 2)
+            off = 0.0032 * H * g
+            g = sstep((0.019 * H - adx) / (0.006 * H)) * math.exp(-((z - (L2["sto"] - 0.0015 * H)) / (0.0022 * H)) ** 2)
+            off -= 0.0026 * H * g                                                # 입의 틈
+            g = math.exp(-(adx / (0.012 * H)) ** 2) * math.exp(-((z - (L2["sto"] - 0.0085 * H)) / (0.0035 * H)) ** 2)
+            off += 0.0020 * H * g                                                # 아랫입술
+            k += off * fade / max(1e-6, math.hypot(dx, dy))
         v.co.x, v.co.y = cx + dx * k, yc + dy * k
+
+
+def build_ponytail_auto(part):
+    """묶은 머리. 옆모습에서 머리카락이 있는 그림과 민 그림의 뒷선의 차이로 묶은 자리와 끝을 찾고,
+    바깥쪽 선은 머리카락이 있는 그림의 뒷선을 따른다. 굵기는 지침이다: 묶은 자리에서 조이고, 바로 아래에서
+    가장 굵고, 끝으로 가면서 가늘어진다. 단면은 좌우로 넓은 타원이고 겉에 가닥의 골이 진다."""
+    sv, sp = sides["left"]
+    bv = A.View(os.path.join(ROOT, cfg["head_views"]["left"]), H)
+    def back_y(view, z):
+        m = np.where(view.mask[int(view.row(z))])[0]
+        return max(side_y(m.max()), side_y(m.min())) if len(m) else None
+    zs = np.arange(L_top := front.z(front.top) - 0.05 * H, front.z(front.top) - 0.30 * H, -0.004 * H)
+    diff = np.array([(back_y(sv, z) or 0) - (back_y(bv, z) or 0) for z in zs])
+    yo = np.array([back_y(sv, z) or 0 for z in zs])
+    i_tie = int(np.argmax(diff > 0.022 * H))
+    after = np.where(diff[i_tie + 12:] < 0.016 * H)[0]
+    i_tip = i_tie + 12 + int(after[0]) if len(after) else len(zs) - 1
+    yo = np.convolve(np.pad(yo, 3, mode="edge"), np.ones(7) / 7, mode="valid")
+    if os.environ.get("DBG"):
+        print("PONY tie %.3f tip %.3f" % (zs[i_tie], zs[i_tip]))
+    uu = [0.0, 0.07, 0.28, 0.6, 0.85, 1.0]
+    dd = [0.022, 0.018, 0.036, 0.031, 0.020, 0.006]     # 앞뒤 두께 / H
+    ww = [0.028, 0.023, 0.050, 0.043, 0.026, 0.007]     # 좌우 폭 / H
+    rings = []
+    for i in range(max(0, i_tie - 3), i_tip + 1):
+        u = clamp01((i - i_tie) / max(1, i_tip - i_tie))
+        d, w_ = float(np.interp(u, uu, dd)) * H, float(np.interp(u, uu, ww)) * H
+        yb_ = float(yo[i]) if i >= i_tie else float(yo[i_tie]) - 0.004 * H * (i_tie - i)
+        c = (0.004 * H * math.sin(u * 6.0) * u, yb_ - d / 2, float(zs[i]))
+        ring = add_ring(c, XAX, FRONT, w_ / 2, d / 2, {"head": 1}, 32)
+        for v in ring:  # 가닥: 세 갈래가 내려가면서 조금 꼬인다. 묶은 자리에서는 골이 없다.
+            a = math.atan2((v.co.y - c[1]) / (d / 2), (v.co.x - c[0]) / (w_ / 2))
+            m = 1 + 0.085 * sstep(u / 0.15) * math.cos(3 * a + 7.0 * u)
+            v.co.x, v.co.y = c[0] + (v.co.x - c[0]) * m, c[1] + (v.co.y - c[1]) * m
+        rings.append(ring)
+    skin(rings)
+    # 묶은 끈: 조인 자리를 두르는 가는 고리.
+    j = i_tie + max(1, int(round(0.07 * (i_tip - i_tie))))
+    d, w_ = 0.018 * H + 0.004 * H, 0.023 * H + 0.004 * H
+    skin([add_ring((0, float(yo[j]) - 0.009 * H, float(zs[j]) + dz), XAX, FRONT, w_ / 2 * q, d / 2 * q, {"head": 1}, 24)
+          for dz, q in ((0.004 * H, 0.8), (0.002 * H, 1.0), (-0.002 * H, 1.0), (-0.004 * H, 0.8))])
 
 
 def build_bald_head(BL):
@@ -1374,6 +1430,9 @@ for sd in "LR":
     if F["legs"]:
         feet[sd] = build_leg(sd, y_leg)
 for part in A.parts_of(cfg, "ponytail"):
+    if part.get("auto") and cfg.get("head_views") and "left" in sides:
+        build_ponytail_auto(part)
+        continue
     skin([add_ring((x, y, z), XAX, FRONT, r, r * 0.9, {"head": 1}, 24) for x, y, z, r in part["tube"]])
 
 bmesh.ops.recalc_face_normals(bm, faces=bm.faces)

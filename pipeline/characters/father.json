@@ -13,7 +13,7 @@
       },
       {
         "type": "ponytail",
-        "comment": "Claude가 옆모습 그림에서 읽은 위치다: [x, y, z, 반지름] (m)",
+        "comment": "auto가 참이고 민 머리의 옆모습(head_views)이 있으면 묶은 자리와 끝, 바깥쪽 선을 옆모습에서 잰다. tube는 그렇지 않을 때에 쓰는 값이다: Claude가 옆모습 그림에서 읽은 [x, y, z, 반지름] (m)",
         "tube": [
           [
             0,
@@ -51,7 +51,8 @@
             1.385,
             0.012
           ]
-        ]
+        ],
+        "auto": true
       },
       {
         "type": "hair",
