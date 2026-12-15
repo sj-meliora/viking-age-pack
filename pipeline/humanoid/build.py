@@ -811,6 +811,27 @@ def build_leg(sd, y_leg):
     z_knee = narrowest(0.21 * H, 0.31 * H) + 0.025 * H  # 무릎뼈의 가운데는 가장 가는 자리보다 조금 위다.
     z_ank = narrowest(0.06 * H, 0.14 * H)
     z_crotch = front.z(crotch_row)
+    if side_at and bare and cfg.get("shin_straight", True):
+        # 정강이의 앞선은 무릎 아래에서 발목까지 곧다. 옆모습의 윤곽은 발목 가까이에서 건너편 다리와 발이
+        # 앞으로 비어져 나와서(원근), 그대로 따르면 정강이가 발목 위에서 앞으로 휜다. (사용자의 판정)
+        # 무릎 아래와 종아리 아래의 두 높이에서 잰 앞선을 발목까지 곧게 늘이고, 뒷선만 윤곽을 따른다.
+        raw = side_at
+        z_hi, z_lo = z_knee - 0.045 * H, z_ank + 0.06 * H
+        f_hi, f_lo = (raw(z_hi)[0] - raw(z_hi)[1]), (raw(z_lo)[0] - raw(z_lo)[1])
+        slope = min(max((f_lo - f_hi) / (z_hi - z_lo), 0.0), cfg.get("shin_slope_max", 0.13))
+        f_lo = f_hi + slope * (z_hi - z_lo)
+        def side_at(z):
+            yc_, hb_ = raw(z)
+            if z >= z_hi:
+                return yc_, hb_
+            t = sstep((z_hi - z) / (0.03 * H))
+            fr = (1 - t) * (yc_ - hb_) + t * (f_hi + slope * (z_hi - z))
+            bk = yc_ + hb_
+            # 발목의 두께는 폭보다 조금 두껍다. 뒷선이 건너편 다리에 가려서 얇게 재어지면 앞선에서 두께를 채운다.
+            bk = max(bk, fr + 2 * 1.2 * float(np.interp(z, zw[::-1, 0], zw[::-1, 1])) / S)
+            # 두께가 넘치면(발꿈치가 윤곽에 섞이면) 앞선은 두고 뒷선을 당긴다.
+            bk = min(bk, fr + 2 * 1.35 * float(np.interp(z, zw[::-1, 0], zw[::-1, 1])) / S)
+            return (fr + bk) / 2, (bk - fr) / 2
     rings = []
     for r, c, h in rows:
         y, rb = y_leg, h / S * kd
