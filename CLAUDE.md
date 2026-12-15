@@ -13,6 +13,8 @@
 - [`inputs/`](inputs): 3D 모델을 생성하는 도구에 넣는 입력 그림과, 그 그림을 만드는 프롬프트. 내용은 [`inputs/README.md`](inputs/README.md)에 있다.
 - [`tests/`](tests): 생성 도구를 시험한 기록. Meshy의 시험 결과는 [`tests/meshy/README.md`](tests/meshy/README.md)에 있다. Blender의 스크립트만으로 처음부터 만든 시험은 [`tests/blender-scratch/README.md`](tests/blender-scratch/README.md)에 있다.
 
+- [`pipeline/`](pipeline): 입력 그림에서 모델을 만드는 Blender 스크립트와 인물별 설정, 단계별 결과. 쓰는 법과 평가 방법은 [`pipeline/README.md`](pipeline/README.md)에 있다.
+
 폴더를 새로 만들면 이 목록에 추가한다.
 
 ## 환경

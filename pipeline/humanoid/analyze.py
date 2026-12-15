@@ -1,0 +1,248 @@
+"""입력 그림의 윤곽에서 사람의 치수와 관절의 위치를 찾는다.
+
+인물에 따라 달라지는 숫자를 스크립트에 적지 않으려고, 모든 길이는 키에 대한
+비율로 다루고 관절은 윤곽의 모양에서 찾는다. Blender 없이 돌아간다.
+
+좌표: x는 인물의 왼쪽이 +, y는 인물의 뒤쪽이 +, z는 위쪽이 +이고 단위는 m다.
+"""
+import numpy as np
+from PIL import Image
+
+
+class View:
+    """그림 한 장. 흰 배경에서 인물의 윤곽을 뽑고, 키에 맞춰 배율을 정한다."""
+
+    def __init__(self, path, height):
+        self.path = path
+        self.rgb = np.asarray(Image.open(path).convert("RGB")).astype(np.int32)
+        self.mask = (255 - self.rgb.min(axis=2)) > 28
+        rows = np.where(self.mask.any(1))[0]
+        self.top, self.bot = int(rows[0]), int(rows[-1])
+        self.S = (self.bot - self.top) / height  # 1 m에 해당하는 픽셀 수
+        self.H = height
+
+    def row(self, z):
+        return self.bot - z * self.S
+
+    def z(self, row):
+        return (self.bot - row) / self.S
+
+    def segs(self, row, minlen=8):
+        r = self.mask[int(round(row))]
+        d = np.diff(np.concatenate([[0], r.astype(np.int8), [0]]))
+        return [(int(a), int(b) - 1) for a, b in zip(np.where(d == 1)[0], np.where(d == -1)[0])
+                if b - a >= minlen]
+
+    def walk(self, p, n, maxr, outermost=False):
+        """p에서 n 방향으로 윤곽의 끝까지의 거리. 끝을 못 만나면 None."""
+        last = 0
+        m = self.mask
+        for d in range(int(maxr)):
+            x, y = int(round(p[0] + n[0] * d)), int(round(p[1] + n[1] * d))
+            inside = 0 <= y < m.shape[0] and 0 <= x < m.shape[1] and m[y, x]
+            if inside:
+                last = d
+            elif not outermost:
+                return float(d)
+        return float(last) if outermost else None
+
+
+def _smooth(a, k):
+    k = max(1, int(k) | 1)
+    pad = np.pad(np.asarray(a, float), k // 2, mode="edge")
+    return np.convolve(pad, np.ones(k) / k, mode="valid")
+
+
+def _resample(pts, step):
+    pts = np.asarray(pts, float)
+    d = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+    s = np.arange(0, d[-1], step)
+    return np.stack([np.interp(s, d, pts[:, 0]), np.interp(s, d, pts[:, 1])], 1)
+
+
+def analyze_front(v):
+    """앞모습에서 몸의 중심선, 머리와 몸통과 다리의 경계, 팔과 다리의 고리를 찾는다."""
+    hp = v.bot - v.top
+    step = 0.011 * hp
+    L = {}
+
+    def largest(row):
+        return max(v.segs(row, 4), key=lambda s: s[1] - s[0])
+
+    head = [largest(r) for r in range(v.top + 3, v.top + int(0.11 * hp))]
+    cx = float(np.median([(a + b) / 2 for a, b in head]))
+    whead = max(b - a for a, b in head)
+
+    def central(row):
+        sg = v.segs(row, 4)
+        for s in sg:
+            if s[0] <= cx <= s[1]:
+                return s
+        return min(sg, key=lambda s: min(abs(s[0] - cx), abs(s[1] - cx)))
+
+    r = v.top + int(0.10 * hp)
+    while central(r)[1] - central(r)[0] < 1.3 * whead:
+        r += 1
+    head_bot = r
+    while len(v.segs(r, 20)) < 3:
+        r += 1
+    armpit = r
+    crotch = None
+    for r in range(armpit + int(0.15 * hp), v.bot - int(0.06 * hp)):
+        sg = v.segs(r, 20)
+        if len(sg) == 2 and abs((sg[0][1] + sg[1][0]) / 2 - cx) < 0.05 * hp:
+            crotch = r
+            break
+    L.update(cx=cx, head_bot=head_bot, armpit=armpit, crotch=crotch, head_width=whead)
+
+    # 머리: 가로 주사선마다 (줄, 중심 x, 반폭)
+    rows = np.arange(v.top + 2, head_bot, step * 0.8)
+    hr = []
+    lim_row = head_bot - 0.02 * hp
+    lim = (central(lim_row)[1] - central(lim_row)[0]) / 2
+    for r in rows:
+        a, b = central(r)
+        h = (b - a) / 2
+        if r > lim_row:  # 어깨로 넘어가는 승모근은 머리에 넣지 않는다.
+            h = min(h, lim)
+            a, b = cx - h, cx + h
+        hr.append((float(r), (a + b) / 2, h))
+    L["head_rings"] = hr
+
+    # 몸통: 겨드랑이 위쪽에서는 팔이 붙어 있으므로 폭의 한계를 둔다.
+    bottom = (crotch - 4) if crotch else v.bot - int(0.03 * hp)
+    a0, b0 = central(armpit + 3)
+    half_armpit = (b0 - a0) / 2
+    tr = []
+    for r in np.arange(head_bot, bottom, step):
+        a, b = central(r)
+        if r < armpit + 3:
+            lim = half_armpit + 0.05 * (armpit - r)
+            a, b = max(a, cx - lim), min(b, cx + lim)
+        tr.append((float(r), (a + b) / 2, (b - a) / 2))
+    L["torso_rings"] = tr
+
+    L["arms"] = {sd: _arm(v, cx, central, armpit, hp, step, sg) for sd, sg in (("R", -1), ("L", 1))}
+    L["legs"] = {sd: _leg(v, cx, crotch, hp, step, sg) for sd, sg in (("R", -1), ("L", 1))} if crotch else None
+    return L
+
+
+def _arm(v, cx, central, armpit, hp, step, sg):
+    pts = []
+    for r in range(armpit + 2, v.bot):
+        c = central(r)
+        arm = [s for s in v.segs(r, 5) if (s[1] < c[0] if sg < 0 else s[0] > c[1])]
+        if not arm:
+            if pts:
+                break
+            continue
+        pts.append(((min(s[0] for s in arm) + max(s[1] for s in arm)) / 2, r))
+    pts = np.array(pts, float)
+    pts[:, 0] = _smooth(pts[:, 0], 0.02 * hp)
+    P = _resample(pts, step)
+    T = np.gradient(P, axis=0)
+    T /= np.linalg.norm(T, axis=1)[:, None]
+    N = np.stack([T[:, 1], -T[:, 0]], 1)
+    N *= np.sign(N[:, 0] * sg)[:, None]  # 몸의 바깥쪽
+    maxr = 0.09 * hp
+    rad, cen = [], []
+    for p, n in zip(P, N):
+        do, di = v.walk(p, n, maxr), v.walk(p, -n, maxr)
+        if do == 0 or di == 0:  # 중심이 손가락 사이의 틈에 놓인 경우
+            do, di = v.walk(p, n, 0.03 * hp, True), v.walk(p, -n, 0.03 * hp, True)
+        do = maxr if do is None else do
+        if di is None or di > 1.5 * do:
+            di = do
+        rad.append((do + di) / 2)
+        cen.append(p + n * (do - di) / 2)
+    rad, cen = np.array(rad), np.array(cen)
+    n_ = len(P)
+    lo, hi = int(n_ * 0.45), int(n_ * 0.72)
+    wrist = lo + int(np.argmin(_smooth(rad, 3)[lo:hi]))
+    # 손은 손가락 사이의 틈을 넘어서 가장 바깥까지 잰다.
+    for i in range(wrist + 1, n_):
+        do = max(v.walk(P[i], N[i], rad[wrist] * 2.4, True), rad[wrist] * 0.5)
+        di = max(v.walk(P[i], -N[i], rad[wrist] * 2.4, True), rad[wrist] * 0.5)
+        rad[i], cen[i] = (do + di) / 2, P[i] + N[i] * (do - di) / 2
+    # 어깨: 겨드랑이 위로 팔의 방향을 따라 올라간다. 바깥쪽 윤곽이 가까워지면 멈춘다.
+    t0, n0 = T[:5].mean(0), N[:5].mean(0)
+    t0, n0 = t0 / np.linalg.norm(t0), n0 / np.linalg.norm(n0)
+    r0 = float(np.median(rad[:5]))
+    ext_c, ext_r = [], []
+    for k in range(1, int(0.25 * hp / step)):
+        q = P[0] - t0 * step * k
+        do = v.walk(q, n0, 3 * r0)
+        if do is None or do < 0.55 * r0:
+            break
+        ext_c.append(q + n0 * (do - r0) if do < r0 else q)
+        ext_r.append(r0)
+    n_ext = len(ext_c)
+    cen = np.array(ext_c[::-1] + list(cen))
+    rad = np.array(ext_r[::-1] + list(rad))
+    nrm = np.array([n0] * n_ext + list(N))
+    wrist += n_ext
+    shoulder = min(n_ext, int(round(r0 * 0.9 / step)))
+    # 팔이 거의 곧게 뻗어 있으면 윤곽에서 팔꿈치를 찾을 수 없으므로 비율로 정한다.
+    elbow = shoulder + int(round(0.53 * (wrist - shoulder)))
+    return dict(centers=cen.tolist(), radii=rad.tolist(), normals=nrm.tolist(),
+                shoulder=shoulder, elbow=elbow, wrist=wrist)
+
+
+def _leg(v, cx, crotch, hp, step, sg):
+    ankle_row = v.bot - 0.07 * hp
+    rings = []
+    for r in np.arange(crotch + 3, ankle_row, step):
+        side = [s for s in v.segs(r, 10) if ((s[0] + s[1]) / 2 - cx) * sg > 0]
+        a, b = max(side, key=lambda s: s[1] - s[0])
+        rings.append((float(r), (a + b) / 2, (b - a) / 2))
+    rings = np.array(rings)
+    rings[:, 1] = _smooth(rings[:, 1], 5)
+    rings[:, 2] = _smooth(rings[:, 2], 3)
+    toe = [s for s in v.segs(v.bot - 0.018 * hp, 10) if ((s[0] + s[1]) / 2 - cx) * sg > 0]
+    toe_x = (toe[0][0] + toe[-1][1]) / 2 if toe else rings[-1][1]
+    return dict(rings=rings.tolist(), toe_x=float(toe_x))
+
+
+def _robust_fit(z, f, sign, thr, deg=5):
+    """윤곽에서 바깥으로 튀어나온 것(손, 주머니, 묶은 머리)을 버리면서 매끈한 곡선을 맞춘다."""
+    keep = np.ones(len(z), bool)
+    for _ in range(6):
+        c = np.polyfit(z[keep], f[keep], deg)
+        res = (f - np.polyval(c, z)) * sign
+        keep = res < thr
+    return np.polyval(c, z)
+
+
+def analyze_side(v, facing, zs_head, zs_torso):
+    """옆모습에서 머리와 몸통의 앞쪽 끝과 뒤쪽 끝을 잰다. 돌려주는 값은 y(m)다.
+
+    facing: 얼굴이 향하는 쪽("left" 또는 "right").
+    """
+    sg = -1.0 if facing == "left" else 1.0  # 화면에서 몸의 앞쪽 방향
+
+    def ext(z):
+        row = min(max(v.row(z), v.top + 1), v.bot - 1)
+        while not v.segs(row, 1):
+            row += 1
+        a, b = max(v.segs(row, 1), key=lambda s: s[1] - s[0])
+        return max(sg * a, sg * b), min(sg * a, sg * b)  # 앞, 뒤
+
+    thr = 0.008 * (v.bot - v.top)
+    tf, tb = np.array([ext(z) for z in zs_torso]).T
+    zt = np.asarray(zs_torso)
+    tf = _robust_fit(zt, tf, 1, thr)
+    tb = _robust_fit(zt, tb, -1, thr)
+    f0 = float(np.mean((tf + tb) / 2))
+    hf, hb = np.array([ext(z) for z in zs_head]).T
+    zh = np.asarray(zs_head)
+    ztop, zbot = zh.max(), zh.min()
+    upper = zh > zbot + 0.55 * (ztop - zbot)
+    skull_back = hb[upper].min()
+    centre = float(np.mean((hf[upper] + hb[upper]) / 2))
+    neck_back = centre + 0.6 * (skull_back - centre)
+    zmid = zbot + 0.55 * (ztop - zbot)
+    cap = np.where(zh >= zmid, skull_back, neck_back + (skull_back - neck_back) * (zh - zbot) / (zmid - zbot))
+    hb = np.maximum(hb, cap)  # 묶은 머리는 머리의 고리에 넣지 않는다.
+    y = lambda f: (-(f - f0) / v.S)
+    return dict(head_front=y(hf), head_back=y(hb), torso_front=y(tf), torso_back=y(tb),
+                f0=f0, sign=sg)

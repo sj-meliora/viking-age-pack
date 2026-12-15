@@ -1,0 +1,22 @@
+{
+  "name": "father",
+  "height": 1.75,
+  "views": {
+    "front": "inputs/people/father.png",
+    "back": "inputs/people/father-back.png",
+    "left": "inputs/people/father-left.png",
+    "right": "inputs/people/father-right.png"
+  },
+  "target_tris": 4000,
+  "torso_depth_scale": 0.88,
+  "extras": [
+    {
+      "comment": "뒤로 묶은 머리. 옆모습에서 잰 위치다: [x, y, z, 반지름] (m)",
+      "bone": "head",
+      "tube": [
+        [0, 0.060, 1.615, 0.018], [0, 0.085, 1.575, 0.034], [0, 0.095, 1.51, 0.036],
+        [0, 0.104, 1.45, 0.034], [0, 0.112, 1.41, 0.026], [0, 0.118, 1.385, 0.012]
+      ]
+    }
+  ]
+}
