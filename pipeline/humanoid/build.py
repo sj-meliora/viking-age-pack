@@ -617,7 +617,7 @@ def build_foot_detail(heel, toe, fwd, sidev, sg, L, ft):
     ms = 1 if sidev.x * sg < 0 else -1  # sidev가 안쪽(다른 발 쪽)을 가리키면 1
     # (발꿈치에서 잰 자리, 반폭, 높이, 장심이 뜨는 정도)
     # 발꿈치를 발목보다 높거나 넓게 만들면 굽이 달린 신발처럼 보인다. 발꿈치의 높이는 복사뼈 아래까지만 온다.
-    prof = [(0.00, 0.074, 0.165, 0.0), (0.03, 0.100, 0.215, 0.0), (0.10, 0.116, 0.255, 0.0), (0.26, 0.120, 0.31, 0.25),
+    prof = [(0.00, 0.064, 0.145, 0.0), (0.03, 0.090, 0.195, 0.0), (0.10, 0.108, 0.245, 0.0), (0.26, 0.120, 0.31, 0.25),
             (0.40, 0.135, 0.29, 1.0), (0.54, 0.158, 0.225, 0.8), (0.66, 0.183, 0.158, 0.2), (0.75, 0.190, 0.115, 0.0),
             (0.82, 0.182, 0.098, 0.0)]
     n = 24
@@ -912,8 +912,10 @@ def build_leg(sd, y_leg):
     Lf = cfg.get("foot_length", 0.15 * H)
     ax = X(c)
     splay = (X(leg["toe_x"]) - ax) * 0.9
-    heel = Vector((ax - splay * 0.25, y_leg + 0.28 * Lf, 0))
-    toe = Vector((ax + splay, y_leg - 0.72 * Lf, 0))
+    # 맨발의 발꿈치는 발목 뒤로 조금만 나온다. (사용자의 판정: 발꿈치가 너무 크다)
+    hb = cfg.get("heel_back", 0.215) if cfg.get("foot_detail") else 0.28
+    heel = Vector((ax - splay * 0.25, y_leg + hb * Lf, 0))
+    toe = Vector((ax + splay, y_leg - (1 - hb) * Lf, 0))
     fwd = (toe - heel).normalized()
     sidev = Vector((fwd.y, -fwd.x, 0))
     if cfg.get("foot_detail"):
