@@ -175,13 +175,16 @@ def torso_relief(u, dx, back, z, TL, sf=1.0):
     o_wrap = M * 0.009 * gauss(au - 0.80, 0.28) * gauss(z - z_fl, 0.075)
     if not back:
         # 대흉근의 아래쪽 경계. 곧은 가로선이 아니라, 가운데와 겨드랑이 쪽으로 가면서 올라가는 활 모양이다.
-        z_low = z_ap - 0.055 * T + 0.045 * ((au - 0.45) / 0.45) ** 2 * (1.0 if au < 0.45 else 1.6)
+        # 휘는 정도는 작게 둔다. 크게 두면 아래로 볼록한 주머니처럼 보인다. (사용자의 판정)
+        z_low = z_ap - 0.055 * T + cfg.get("pec_arch", 0.014) * ((au - 0.5) / 0.5) ** 2 * (1.0 if au < 0.5 else 2.2)
         z_pc = z_ap + 0.20 * D
         z_nav = z_cr + 0.58 * T
         # 대흉근: 복장뼈에서 갈라진 두 장. 아래쪽은 경계가 뚜렷하고 위쪽은 쇄골로 완만하게 이어진다.
-        o += M * 0.019 * gauss(au - 0.47, 0.36) * gauss(z - z_pc, 0.09 if z > z_pc else 0.065) \
+        # 좌우로 넓다: 복장뼈 바로 옆에서 겨드랑이의 앞벽까지 채운다.
+        wide = 1.0 if 0.30 < au < 0.74 else gauss(au - (0.30 if au <= 0.30 else 0.74), 0.20)
+        o += M * 0.019 * wide * gauss(z - z_pc, 0.09 if z > z_pc else 0.065) \
             * sstep((z - (z_low - 0.012)) / 0.03)
-        o -= M * 0.005 * gauss(au - 0.45, 0.35) * gauss(z - (z_low - 0.014), 0.012)
+        o -= M * 0.005 * wide * gauss(z - (z_low - 0.014), 0.012)
         # 배곧은근: 가운데 선의 양옆에 선 두 기둥. 바깥쪽 경계의 골이 외복사근과 나눈다.
         z_b0 = z_ap - 0.055 * T
         o += M * 0.0045 * gauss(au - 0.22, 0.15) * win(z_nav - 0.07, z_b0 - 0.01, 0.04)
