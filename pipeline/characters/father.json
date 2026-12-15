@@ -86,7 +86,8 @@
     "head_views": {
       "front": "inputs/people/father-bald.png",
       "left": "inputs/people/father-bald-left.png"
-    }
+    },
+    "shoulder_blend": 1.7
   },
   "outfits": {
     "summer": {

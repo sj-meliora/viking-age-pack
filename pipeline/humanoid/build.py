@@ -540,7 +540,12 @@ def bald_section(BL, i):
     if z < z_occ:  # 턱: 뒤쪽은 귀 밑에서 턱끝 쪽으로 당겨진다. 그 뒤는 목이 채운다.
         t = (z_occ - z) / max(1e-6, z_occ - zz[BL["i_end"]])
         back = float(yb[i_occ]) + (base + 0.085 - float(yb[i_occ])) * t ** 1.3
-    return float(BL["cx"][i]), base, bump, back, float(BL["w"][i])
+    # 턱은 입의 높이에서 턱끝으로 가면서 좁아진다. 앞모습의 윤곽에는 턱의 뒤에 있는 목이 섞여 있어서,
+    # 폭을 그대로 쓰면 턱이 상자가 되고 그 위에 얹는 수염도 좁아지지 못한다. 목은 따로 만든다.
+    hw = float(BL["w"][i])
+    if z < LM["sto"]:
+        hw *= 1 - 0.38 * clamp01((LM["sto"] - z) / max(1e-6, LM["sto"] - float(zz[BL["i_end"]]))) ** 1.5
+    return float(BL["cx"][i]), base, bump, back, hw
 
 
 def shell_ring(ring, cx, yc, z, LM, BL):
@@ -567,7 +572,7 @@ def shell_ring(ring, cx, yc, z, LM, BL):
         ang = math.degrees(math.atan2(abs(dx), -dy))
         zb_, zh_ = hair_lines(ang, L2)
         rh = 0.016 * H   # 이 구간은 정수리의 반구가 시작하기 전에 끝나야 한다. 반구의 고리는 밀어 넣지 않는다.
-        rb = (0.010 + 0.018 * sstep((ang - 20) / 40)) * H   # 콧수염은 좁게, 볼에서는 넓게
+        rb = (0.010 + 0.030 * sstep((ang - 20) / 40)) * H   # 콧수염은 좁게, 볼에서는 넓게
         covered = max(sstep((zb_ - z) / rb), sstep((z - zh_) / rh), sstep((ang - 108) / 10))
         # 민 머리의 겉면까지의 거리 tb (껍질의 점은 1). 가운데에서 같은 방향으로 쏜 반직선과 민 머리의
         # 타원이 만나는 자리다.
@@ -595,10 +600,10 @@ def shell_ring(ring, cx, yc, z, LM, BL):
         # 얼룩 하나로 보이고 수염이 턱받이처럼 읽힌다.
         if has("beard") and dy < 0 and covered > 0.5:
             adx, fade = abs(dx), sstep((covered - 0.5) * 2)
-            zm = L2["sto"] + 0.0065 * H - 0.16 * max(0.0, adx - 0.006 * H)     # 콧수염의 등마루
-            g = math.exp(-((adx - 0.014 * H) / (0.013 * H)) ** 2) * math.exp(-((z - zm) / (0.0055 * H)) ** 2)
+            zm = L2["sto"] + 0.0065 * H - 0.30 * max(0.0, adx - 0.006 * H)     # 콧수염의 등마루
+            g = math.exp(-((adx - 0.010 * H) / (0.009 * H)) ** 2) * math.exp(-((z - zm) / (0.0055 * H)) ** 2)
             off = 0.0032 * H * g
-            g = sstep((0.019 * H - adx) / (0.006 * H)) * math.exp(-((z - (L2["sto"] - 0.0015 * H)) / (0.0022 * H)) ** 2)
+            g = sstep((0.014 * H - adx) / (0.006 * H)) * math.exp(-((z - (L2["sto"] - 0.0015 * H)) / (0.0022 * H)) ** 2)
             off -= 0.0026 * H * g                                                # 입의 틈
             g = math.exp(-(adx / (0.012 * H)) ** 2) * math.exp(-((z - (L2["sto"] - 0.0085 * H)) / (0.0035 * H)) ** 2)
             off += 0.0020 * H * g                                                # 아랫입술
@@ -666,7 +671,7 @@ def build_bald_head(BL):
         # 자리가 얼굴의 폭 전체에 가로 홈으로 파여서 눈가리개처럼 보인다. 이마의 한 점에서 코밑까지,
         # 코밑에서 턱끝까지를 곧게 이은 면을 바탕으로 두고, 윤곽과의 차이는 가운데에만 더한다.
         _, base, bump, back, _ = bald_section(BL, i)
-        hw = float(w[i])
+        _, _, _, _, hw = bald_section(BL, i)
         yc, hd = (base + back) / 2, max((back - base) / 2, 0.02)
         ring = add_ring((c, yc, z), XAX, FRONT, hw, hd, {"head": 1}, n=96)
         if i == first:  # 정수리: 반구로 닫는다.
@@ -764,9 +769,15 @@ def build_head(y_torso_top):
         t = clamp01((f - 0.55) / 0.35)
         back = h / S + (min(h / S, neck_r * 1.15) - h / S) * t
         yb = yb - clamp01((f - 0.8) / 0.2) * 0.45 * (yb - yf)
-        if has("beard"):  # 수염의 끝은 아래로 갈수록 좁아진다.
-            h = h * (1 - 0.3 * clamp01((f - 0.78) / 0.22))
         z = front.z(row)
+        if has("beard") and shell:
+            # 수염은 앞에서 보면 U자다: 턱의 폭에서 시작해서 입의 높이부터 아래로 갈수록 좁아지고, 끝은 둥글다.
+            # 앞모습의 그림에서는 수염이 목과 가슴에 겹쳐서 폭을 잴 수 없다. 폭이 그대로 내려가면 상자가 된다.
+            z_bot = front.z(head_rings[-1][0])
+            u = clamp01((BL["LM"]["sto"] - z) / max(1e-6, BL["LM"]["sto"] - z_bot))
+            h = h * (1 - cfg.get("beard_taper", 0.50) * u ** 1.5)
+        elif has("beard"):  # 수염의 끝은 아래로 갈수록 좁아진다.
+            h = h * (1 - 0.3 * clamp01((f - 0.78) / 0.22))
         yf0 = yf
         if detail and LM["sub"] <= z <= LM["nasion"]:  # 코를 뺀 얼굴의 면
             yf = LM["y_sub"] + (LM["y_nas"] - LM["y_sub"]) * (z - LM["sub"]) / max(1e-6, LM["nasion"] - LM["sub"])
@@ -785,6 +796,11 @@ def build_head(y_torso_top):
                 rings.append(add_ring((X(c), yc, z + (z_top - z) * sn), XAX, FRONT, h / S * cs,
                                       max((yb - yf) / 2, 0.004 * H) * cs, {"head": 1}, n=96))
         rings.append(ring)
+        if shell and has("beard") and i == n - 1:  # 수염의 밑은 평평하게 끊지 않고 둥글게 닫는다.
+            ra_, rb_ = h / S, max((yb - yf) / 2, 0.004 * H)
+            for a in (25, 50, 72, 85):
+                sn, cs = math.sin(math.radians(a)), math.cos(math.radians(a))
+                rings.append(add_ring((X(c), yc, z - 0.016 * H * sn), XAX, FRONT, ra_ * cs, rb_ * cs, {"head": 1}, n=96))
     skin(rings)
     if shell:
         build_bald_head(BL)
@@ -1004,7 +1020,14 @@ def build_arm(sd, y_arm):
             c0 = Vector((X(c[0]), y_arm, front.z(c[1])))
             for ang in ((78, 66, 54, 42, 30, 20, 10) if AQ > 1 else (70, 45, 22)):
                 sn, cs = math.sin(math.radians(ang)), math.cos(math.radians(ang))
-                rings.append(add_ring(c0 - ax * (r / S * sn), a, FRONT, r / S * cs, rb * cs, w))
+                cap = add_ring(c0 - ax * (r / S * sn), a, FRONT, r / S * cs, rb * cs, w)
+                if cfg.get("arm_relief"):
+                    # 반구에도 삼각근의 굴곡을 넣는다. 넣지 않으면 반구와 팔 사이에 굴곡의 두께만큼 단이 져서,
+                    # 어깨에 둥근 판을 덧댄 것처럼 보인다. 반구의 꼭대기로 갈수록 줄인다.
+                    kk0 = cfg.get("muscle", 1.0) * cfg.get("arm_muscle", 1.0) * (arm["radii"][el] / S) / 0.045
+                    apply_arm_relief(cap, c0 - ax * (r / S * sn), a, r / S * cs, rb * cs,
+                                     (0 - sh) / max(1, el - sh), 1 if sd == "L" else -1, kk0 * cs)
+                rings.append(cap)
         ring = add_ring((X(c[0]), y_arm, front.z(c[1])), a, FRONT, r / S, rb, w)
         if cfg.get("arm_relief") and i <= wr:
             s_ = (i - sh) / max(1, el - sh) if i <= el else 1 + (i - el) / max(1, wr - el)
@@ -1466,7 +1489,10 @@ if cfg.get("blend_seams"):
         arm = F["arms"][sd]
         c = arm["centers"][0]
         p = np.array([X(c[0]), y_arm, front.z(c[1])])
-        R = 1.45 * arm["radii"][0] / S
+        # 다듬는 중심은 팔의 시작보다 몸 쪽 위로 둔다. 골은 삼각근과 몸통(쇄골의 끝, 승모근)이 만나는
+        # 안쪽에 지고, 바깥쪽의 삼각근은 다듬으면 굴곡이 뭉개진다.
+        R = cfg.get("shoulder_blend", 1.45) * arm["radii"][0] / S
+        p = p + np.array([-math.copysign(0.25 * R, p[0]), 0, 0.15 * R]) if cfg.get("shoulder_blend") else p
         wgt = np.maximum(wgt, np.clip(1.6 * (1 - np.linalg.norm(co - p, axis=1) / R), 0, 1))
     if cfg.get("foot_detail"):
         # 정강이의 관이 발의 덩어리에 꽂힌 자리에 턱이 생긴다. 발목 둘레를 다듬어서 아킬레스힘줄에서 발꿈치로,
