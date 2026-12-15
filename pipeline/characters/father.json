@@ -1,0 +1,133 @@
+{
+  "name": "father",
+  "height": 1.75,
+  "body": {
+    "comment": "속바지만 입은 몸. 그림은 앞모습과 왼쪽 옆모습 두 장이다. 옆모습은 팔을 앞으로 뻗어서 몸통의 윤곽이 가려지지 않는다.",
+    "views": {
+      "front": "inputs/people/father-body.png",
+      "left": "inputs/people/father-body-left.png"
+    },
+    "parts": [
+      {
+        "type": "beard"
+      },
+      {
+        "type": "ponytail",
+        "comment": "auto가 참이고 민 머리의 옆모습(head_views)이 있으면 묶은 자리와 끝, 바깥쪽 선을 옆모습에서 잰다. tube는 그렇지 않을 때에 쓰는 값이다: Claude가 옆모습 그림에서 읽은 [x, y, z, 반지름] (m)",
+        "tube": [
+          [
+            0,
+            0.06,
+            1.615,
+            0.018
+          ],
+          [
+            0,
+            0.085,
+            1.575,
+            0.034
+          ],
+          [
+            0,
+            0.095,
+            1.51,
+            0.036
+          ],
+          [
+            0,
+            0.104,
+            1.45,
+            0.034
+          ],
+          [
+            0,
+            0.112,
+            1.41,
+            0.026
+          ],
+          [
+            0,
+            0.118,
+            1.385,
+            0.012
+          ]
+        ],
+        "auto": true
+      },
+      {
+        "type": "hair",
+        "style": "tied_back",
+        "comment": "이마가 넓게 드러나고 옆과 뒤는 뒤로 넘겨서 묶었다. 머리카락의 경계에서 단이 지게 한다."
+      }
+    ],
+    "target_tris": 90000,
+    "legs_from_side": true,
+    "voxel_size": 0.00228,
+    "head_step": 0.3,
+    "face_detail": true,
+    "hand_detail": true,
+    "torso_subdiv": 4,
+    "shoulder_round": 0.16,
+    "relief": true,
+    "blend_seams": true,
+    "muscle": 1.0,
+    "trap_thin": 1.3,
+    "trap_reduce": 0.36,
+    "leg_relief": true,
+    "post_smooth": 2,
+    "foot_detail": true,
+    "arm_relief": true,
+    "arm_scale": 1.175,
+    "arm_subdiv": 3,
+    "neck_views": {
+      "front": "inputs/people/father-bald.png",
+      "left": "inputs/people/father-bald-left.png"
+    },
+    "head_views": {
+      "front": "inputs/people/father-bald.png",
+      "left": "inputs/people/father-bald-left.png"
+    },
+    "shoulder_blend": 1.7
+  },
+  "outfits": {
+    "summer": {
+      "comment": "여름의 평상복. 부품의 목록은 Claude가 그림 네 장을 보고 적었다.",
+      "views": {
+        "front": "inputs/people/father.png",
+        "back": "inputs/people/father-back.png",
+        "left": "inputs/people/father-left.png",
+        "right": "inputs/people/father-right.png"
+      },
+      "parts": [
+        {
+          "type": "tunic",
+          "comment": "무릎 위까지 오는 붉은 모직 튜닉. 아래로 속옷의 밑단이 한 겹 더 보인다. 소매는 팔꿈치까지 걷었다."
+        },
+        {
+          "type": "belt",
+          "comment": "가죽 허리띠. 버클은 앞 가운데에 있고 끈의 끝이 앞으로 늘어진다."
+        },
+        {
+          "type": "hung_item",
+          "side": "R",
+          "comment": "오른쪽 골반 앞의 가죽 주머니."
+        },
+        {
+          "type": "trousers",
+          "comment": "통이 넓은 갈색 바지. 무릎 아래에서 천에 감겨 부푼다."
+        },
+        {
+          "type": "leg_wraps",
+          "comment": "정강이에 감은 천과 가죽끈. 형태는 다리의 윤곽에 들어 있고 무늬는 텍스처로 표현한다."
+        },
+        {
+          "type": "shoes",
+          "style": "ankle_boot",
+          "comment": "발목까지 오는 가죽신. 끈으로 묶는다."
+        }
+      ],
+      "target_tris": 4000,
+      "torso_depth_scale": 0.88
+    }
+  }
+}
