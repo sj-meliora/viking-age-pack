@@ -745,8 +745,9 @@ def build_head(y_torso_top):
         hr[:, 1], hr[:, 2] = A._smooth(hr[:, 1], 7), A._smooth(hr[:, 2], 5)
         # 수염의 끝은 평평하게 끊지 않고 둥글게 모은다.
         m = len(hr)
-        for i in range(m):
-            hr[i, 2] *= 1 - 0.35 * sstep((i / (m - 1) - 0.9) / 0.1)
+        if not (shell and has("beard")):   # 껍질 방식에서는 아래에서 U자로 좁히고 둥글게 닫는다.
+            for i in range(m):
+                hr[i, 2] *= 1 - 0.35 * sstep((i / (m - 1) - 0.9) / 0.1)
         # 귀는 머리의 폭에 넣지 않는다. 넣으면 귀의 높이에서 머리 전체가 넓어져서 투구처럼 보인다.
         zr = np.array([front.z(r) for r in hr[:, 0]])
         ear_top, ear_bot = LM["nasion"] + 0.010 * H, LM["sub"] - 0.004 * H
@@ -764,6 +765,22 @@ def build_head(y_torso_top):
     rings = []
     n = len(head_rings)
     neck_r = 0.034 * H
+    z_last = front.z(head_rings[-1][0])
+    z_tip, beard_front = z_last, None
+    if shell and has("beard"):
+        # 수염의 길이: 앞모습에서는 수염이 목과 가슴에 겹쳐서 끝을 잴 수 없다. 옆모습에서 수염이 있는 그림의
+        # 앞선이 민 그림의 앞선보다 키의 0.012배 넘게 앞에 있는 가장 낮은 자리가 수염의 끝이다.
+        sv = sides["left"][0]
+        bv = A.View(os.path.join(ROOT, cfg["head_views"]["left"]), H)
+        def beard_front(view, z):
+            m = np.where(view.mask[int(view.row(z))])[0]
+            return min(side_y(m.max()), side_y(m.min())) if len(m) else 0.0
+        z = BL["LM"]["pog"]
+        while z > BL["LM"]["pog"] - 0.08 * H and beard_front(bv, z) - beard_front(sv, z) > 0.012 * H:
+            z -= 0.002 * H
+        z_tip = min(z_last, z + 0.002 * H)
+        if os.environ.get("DBG"):
+            print("BEARD last ring %.3f tip %.3f" % (z_last, z_tip))
     for i, ((row, c, h), yf, yb) in enumerate(zip(head_rings, hfront, hback)):
         f = i / (n - 1)
         t = clamp01((f - 0.55) / 0.35)
@@ -773,8 +790,11 @@ def build_head(y_torso_top):
         if has("beard") and shell:
             # 수염은 앞에서 보면 U자다: 턱의 폭에서 시작해서 입의 높이부터 아래로 갈수록 좁아지고, 끝은 둥글다.
             # 앞모습의 그림에서는 수염이 목과 가슴에 겹쳐서 폭을 잴 수 없다. 폭이 그대로 내려가면 상자가 된다.
-            z_bot = front.z(head_rings[-1][0])
-            u = clamp01((BL["LM"]["sto"] - z) / max(1e-6, BL["LM"]["sto"] - z_bot))
+            u = clamp01((BL["LM"]["sto"] - z) / max(1e-6, BL["LM"]["sto"] - z_tip))
+            # 수염의 앞선은 끝까지 옆모습의 윤곽을 따른다. 고르게 다듬은 앞선은 맨 아래 두세 줄에서 목 쪽으로
+            # 끌려 들어가서, 수염의 밑에 좁은 혹이 달린 것처럼 만든다. (사용자가 목젖 부근의 돌기로 짚은 것)
+            if z < BL["LM"]["pog"]:
+                yf = min(yf, beard_front(sv, max(z, z_tip)))
             h = h * (1 - cfg.get("beard_taper", 0.50) * u ** 1.5)
         elif has("beard"):  # 수염의 끝은 아래로 갈수록 좁아진다.
             h = h * (1 - 0.3 * clamp01((f - 0.78) / 0.22))
@@ -796,11 +816,19 @@ def build_head(y_torso_top):
                 rings.append(add_ring((X(c), yc, z + (z_top - z) * sn), XAX, FRONT, h / S * cs,
                                       max((yb - yf) / 2, 0.004 * H) * cs, {"head": 1}, n=96))
         rings.append(ring)
-        if shell and has("beard") and i == n - 1:  # 수염의 밑은 평평하게 끊지 않고 둥글게 닫는다.
+        if shell and has("beard") and i == n - 1:
+            # 수염의 밑은 평평하게 끊지 않고, 옆모습에서 찾은 수염의 끝(z_tip)까지 얕게 둥글려서 닫는다.
+            # 깊은 반구로 닫으면 수염 밑에 혹이 달려서 목젖처럼 보이고, 얇은 고리 몇 개로 늘이면 판이 된다.
+            # 합치고 다듬는 과정에서 끝이 키의 0.004배쯤 올라간다(재어 본 값). 그만큼 더 내린다.
             ra_, rb_ = h / S, max((yb - yf) / 2, 0.004 * H)
-            for a in (25, 50, 72, 85):
+            cap, zb_ = 0.008 * H, z_tip - 0.006 * H
+            zc_ = z
+            while zc_ - 0.003 * H > zb_ + cap:      # 같은 단면으로 곧게 내린다
+                zc_ -= 0.003 * H
+                rings.append(add_ring((X(c), yc, zc_), XAX, FRONT, ra_, rb_, {"head": 1}, n=96))
+            for a in (20, 40, 58, 74, 86):
                 sn, cs = math.sin(math.radians(a)), math.cos(math.radians(a))
-                rings.append(add_ring((X(c), yc, z - 0.016 * H * sn), XAX, FRONT, ra_ * cs, rb_ * cs, {"head": 1}, n=96))
+                rings.append(add_ring((X(c), yc, zc_ - cap * sn), XAX, FRONT, ra_ * cs, rb_ * cs, {"head": 1}, n=96))
     skin(rings)
     if shell:
         build_bald_head(BL)
