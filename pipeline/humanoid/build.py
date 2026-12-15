@@ -291,7 +291,9 @@ def build_torso():
         # 같은 크기로 끝내면 몸통의 끝이 다리의 겉에 줄로 남는다.
         kq = 1.0
         if not F["hems"] and F["crotch"]:
-            kq = 1 - 0.08 * clamp01(1 - (F["crotch"] - row) / (0.05 * H * S))
+            # 다리의 윗부분이 골반의 겉면을 대신하므로, 몸통은 그 구간에서 넉넉히 줄여서 속에 숨긴다.
+            # 덜 줄이면 둥글어진 허벅지 사이로 몸통의 겉면이 비어져 나와서 엉덩이에 가로 띠가 생긴다.
+            kq = 1 - 0.9 * sstep(1 - (F["crotch"] - row) / (0.062 * H * S))
         kqs.append(kq)
     T = np.column_stack([np.array(rows), kqs])
     sub = cfg.get("torso_subdiv", 1)
@@ -648,6 +650,11 @@ def build_leg(sd, y_leg):
                 px = tx + ta_ * (0.5 * sg + 0.5 * math.cos(an))
                 d = tb_ * math.sqrt(max(0.0, 1 - ((px - tx) / ta) ** 2))
                 sn = math.sin(an)
+                # 허벅지는 가랑이 위에서부터 한쪽씩 둥글어지기 시작한다. 몸통 단면의 절반을 그대로 쓰면
+                # 앞면과 뒷면이 넓고 평평해서, 사타구니 둘레의 허벅지가 앞뒤로 눌린 것처럼 보인다. (사용자의 판정)
+                q = cfg.get("thigh_round", 0.5) * sstep((r - (crotch_row - 0.08 * H * S)) / (0.08 * H * S))
+                q *= 1.0 if sn > 0 else cfg.get("thigh_round_back", 0.6)
+                d = (1 - q) * d + q * tb_ * abs(sn)
                 py = ty - max(-1.0, min(1.0, sn / 0.5)) * d  # 바깥쪽은 몸통의 단면과 정확히 겹친다.
                 v.co.x += (px - v.co.x) * (1 - t)
                 v.co.y += (py - v.co.y) * (1 - t)
