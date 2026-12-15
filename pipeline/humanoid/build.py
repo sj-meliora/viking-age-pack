@@ -56,6 +56,22 @@ for facing in ("left", "right"):
         sides[facing] = (v, A.analyze_side(v, facing, zs_head, zs_torso, zs_leg))
 keys = ["head_front", "head_back", "torso_front", "torso_back"] + (["leg_front", "leg_back"] if zs_leg else [])
 prof = {k: np.mean([p[k] for _, p in sides.values()], axis=0) for k in keys}
+if not has("tunic") and F["crotch"]:
+    # 맨몸의 골반: 가랑이 바로 위에서는 앞뒤 윤곽을 그 위의 값으로 고정한다. 옆모습에서
+    # 속옷의 앞섶과 엉덩이의 아래쪽이 급하게 꺾이는데, 그대로 따르면 가랑이에 가로 줄이 생긴다.
+    zt = np.array(zs_torso)
+    hold = zt < front.z(F["crotch"]) + 0.05 * H
+    if hold.any() and not hold.all():
+        i0 = int(np.argmax(hold)) - 1
+        for k in ("torso_front", "torso_back"):
+            prof[k] = np.array(prof[k], float)
+            prof[k][hold] = prof[k][i0]
+if zs_leg:
+    # 다리의 앞뒤 윤곽은 고르게 다듬는다. 속옷의 단이 끝나는 자리가 다리에 턱으로 남지 않게 한다.
+    ker = np.array([1, 2, 3, 4, 3, 2, 1], float)
+    for k in ("leg_front", "leg_back"):
+        pad = np.pad(prof[k], 3, mode="edge")
+        prof[k] = np.convolve(pad, ker / ker.sum(), mode="valid")
 
 # 뼈의 높이. 윤곽에서 찾은 경계와 키에 대한 비율로 정한다.
 Z_NECK = front.z(F["head_bot"]) - 0.010 * H
@@ -140,17 +156,26 @@ def torso_w(co):
 
 
 def build_torso():
+    global torso_at
     k = cfg.get("torso_depth_scale", 1.0)
     rows, rings = [], []
+    # 어깨의 꼭대기: 목에서 내려오는 비탈이 끝나고 폭이 다 벌어지는 줄.
+    sh_top = next((r for r, c, h in F["torso_rings"] if h >= 0.95 * F["half_armpit"]), F["armpit"])
+    taper = cfg.get("shoulder_depth_taper", 0.42)
     for (row, c, h), yf, yb in zip(F["torso_rings"], prof["torso_front"], prof["torso_back"]):
         # 어깨보다 위(목으로 올라가는 비탈)에서는 폭이 주는 만큼 두께도 줄인다.
         kk = k * min(1.0, h / F["half_armpit"]) ** 0.6
+        # 어깨는 가슴보다 얇다. 겨드랑이에서 어깨의 꼭대기로 올라가면서 두께를 줄인다.
+        # 줄이지 않으면 몸통의 윗부분이 팔의 앞뒤로 튀어나와서 상자처럼 보인다.
+        if row < F["armpit"]:
+            kk *= 1 - taper * clamp01((F["armpit"] - row) / max(1.0, F["armpit"] - sh_top)) ** 1.5
         rows.append((row, X(c), (yf + yb) / 2, h / S, (yb - yf) / 2 * kk))
         rings.append(add_ring((X(c), (yf + yb) / 2, front.z(row)), XAX, FRONT, h / S,
                               (yb - yf) / 2 * kk, torso_w))
     skin(rings, round_end=not F["hems"])
     rows = np.array(rows)
     at = lambda row: [float(np.interp(row, rows[:, 0], rows[:, i])) for i in (1, 2, 3, 4)]
+    torso_at = at
 
     # 허리띠: 조인 자리에 모서리가 선 띠를 두른다. 띠가 없으면 조인 자리가 살이 접힌 것처럼 보인다.
     if F["belt_row"] and has("belt"):
@@ -231,6 +256,15 @@ def build_arm(sd, y_arm):
             t = (i - wr) / max(1, n - 1 - wr)
             rb = arm["radii"][wr] / S * (0.9 - 0.3 * t) * cfg.get("hand_thickness", 1.0)
         a = Vector((nm[0], 0, -nm[1]))
+        if i == 0:
+            # 어깨의 근육: 팔의 시작을 반구로 닫는다. 평평하게 닫으면 몸통의 모서리와
+            # 팔 사이에 틈이 생겨서 팔을 끼워 넣은 것처럼 보인다.
+            c1 = arm["centers"][1]
+            ax = Vector((X(c1[0]) - X(c[0]), 0, front.z(c1[1]) - front.z(c[1]))).normalized()
+            c0 = Vector((X(c[0]), y_arm, front.z(c[1])))
+            for ang in (70, 45, 22):
+                sn, cs = math.sin(math.radians(ang)), math.cos(math.radians(ang))
+                rings.append(add_ring(c0 - ax * (r / S * sn), a, FRONT, r / S * cs, rb * cs, w))
         rings.append(add_ring((X(c[0]), y_arm, front.z(c[1])), a, FRONT, r / S, rb, w))
     skin(rings)
 
@@ -255,10 +289,17 @@ def build_leg(sd, y_leg):
         hb = ((prof["leg_back"] - prof["leg_front"]) / 2)[::-1]
         side_at = lambda z: (float(np.interp(z, zr, yc)), float(np.interp(z, zr, hb)))
     step = rows[1][0] - rows[0][0]
-    top = front.row(Z_HIP - 0.05 * H)
+    bare = not F["hems"]  # 옷자락이 없으면 골반이 드러난다.
+    # 맨몸에서는 다리를 골반 안쪽까지 올려서 몸통과 겹친다. 같은 높이에서 각각 닫으면 줄이 남는다.
+    top = rows[0][0] - 0.08 * H * S if bare else front.row(Z_HIP - 0.05 * H)
     r = rows[0][0] - step
-    while r > top:  # 옷에 가려진 부분은 드러난 부분의 굵기를 그대로 쓴다.
-        rows.insert(0, (r, rows[0][1], rows[0][2] * 0.99))
+    crotch_row = rows[0][0]
+    while r > top:
+        if bare:  # 다리의 윗부분이 골반의 절반을 채우게 해서 몸통과 턱 없이 잇는다.
+            x, _, ra, _ = torso_at(r)
+            rows.insert(0, (r, CX + (x + sg * ra * 0.5) * S, ra * 0.5 * S))
+        else:  # 옷에 가려진 부분은 드러난 부분의 굵기를 그대로 쓴다.
+            rows.insert(0, (r, rows[0][1], rows[0][2] * 0.99))
         r -= step
     r, c, h = rows[-1]
     for z, k in ((0.055 * H, 0.95), (0.03 * H, 0.9)):
@@ -267,9 +308,27 @@ def build_leg(sd, y_leg):
     for r, c, h in rows:
         y, rb = y_leg, h / S * kd
         if side_at:
-            y, rb = side_at(front.z(r))
+            y, rb = side_at(front.z(min(max(r, leg["rings"][0][0]), leg["rings"][-1][0])))
             rb = min(max(rb, 0.8 * h / S), 1.35 * h / S)
-        rings.append(add_ring((X(c), y, front.z(r)), XAX, FRONT, h / S, rb, w))
+        ring = add_ring((X(c), y, front.z(r)), XAX, FRONT, h / S, rb, w)
+        if bare:
+            # 골반: 다리의 맨 위는 몸통 단면의 절반 모양에서 시작해서, 가랑이 아래로
+            # 내려가면서 다리의 타원으로 옮겨 간다. 타원 두 개를 그대로 몸통에 꽂으면
+            # 몸통의 바닥이 선반처럼 남는다.
+            tx, ty, ta, tb = torso_at(min(r, crotch_row - 4))
+            tb0 = tb
+            t = clamp01((r - crotch_row) / (0.075 * H * S))
+            t = t * t * (3 - 2 * t)
+            for k, v in enumerate(ring):
+                an = 2 * math.pi * k / SEG
+                ta_, tb = ta * 0.985, tb * (0.985 if r < crotch_row else 1.0)
+                px = tx + ta_ * (0.5 * sg + 0.5 * math.cos(an))
+                d = tb * math.sqrt(max(0.0, 1 - ((px - tx) / ta) ** 2))
+                sn = math.sin(an)
+                py = ty - max(-1.0, min(1.0, sn / 0.5)) * d  # 바깥쪽은 몸통의 단면과 정확히 겹친다.
+                v.co.x += (px - v.co.x) * (1 - t)
+                v.co.y += (py - v.co.y) * (1 - t)
+        rings.append(ring)
     skin(rings)
     if side_at:
         y_leg = side_at(Z_ANKLE)[0]
