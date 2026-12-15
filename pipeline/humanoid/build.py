@@ -154,7 +154,7 @@ def sstep(t):
     return t * t * (3 - 2 * t)
 
 
-def torso_relief(u, dx, back, z, TL):
+def torso_relief(u, dx, back, z, TL, sf=1.0):
     """몸통의 겉면에 넣는 근육과 뼈의 굴곡. 바깥쪽으로 미는 거리(m)를 돌려준다.
 
     윤곽에서는 폭과 두께만 잴 수 있다. 가슴과 배의 경계, 쇄골, 척추의 고랑처럼 바깥선 안쪽에
@@ -169,22 +169,33 @@ def torso_relief(u, dx, back, z, TL):
     au = abs(u)
     z_clav = z_sh - 0.10 * D
     o = 0.0
+    sf2 = 0.45 + 0.55 * sf  # 옆구리까지 감싸는 근육(광배근, 외복사근)은 옆에서도 덜 줄인다.
+    # 외복사근과 내복사근: 갈비뼈 아래에서 골반 위까지 옆구리를 채우는 덩어리. 앞과 뒤에 모두 걸친다.
+    z_fl = z_cr + 0.50 * T
+    o_wrap = M * 0.009 * gauss(au - 0.80, 0.28) * gauss(z - z_fl, 0.075)
     if not back:
         # 대흉근의 아래쪽 경계. 곧은 가로선이 아니라, 가운데와 겨드랑이 쪽으로 가면서 올라가는 활 모양이다.
         z_low = z_ap - 0.055 * T + 0.045 * ((au - 0.45) / 0.45) ** 2 * (1.0 if au < 0.45 else 1.6)
         z_pc = z_ap + 0.20 * D
         z_nav = z_cr + 0.58 * T
         # 대흉근: 복장뼈에서 갈라진 두 장. 아래쪽은 경계가 뚜렷하고 위쪽은 쇄골로 완만하게 이어진다.
-        o += M * 0.013 * gauss(au - 0.47, 0.34) * gauss(z - z_pc, 0.085 if z > z_pc else 0.06) \
+        o += M * 0.019 * gauss(au - 0.47, 0.36) * gauss(z - z_pc, 0.09 if z > z_pc else 0.065) \
             * sstep((z - (z_low - 0.012)) / 0.03)
-        o -= M * 0.004 * gauss(au - 0.45, 0.35) * gauss(z - (z_low - 0.014), 0.012)
+        o -= M * 0.005 * gauss(au - 0.45, 0.35) * gauss(z - (z_low - 0.014), 0.012)
+        # 배곧은근: 가운데 선의 양옆에 선 두 기둥. 바깥쪽 경계의 골이 외복사근과 나눈다.
+        z_b0 = z_ap - 0.055 * T
+        o += M * 0.0045 * gauss(au - 0.22, 0.15) * win(z_nav - 0.07, z_b0 - 0.01, 0.04)
+        o -= M * 0.0025 * gauss(au - 0.50, 0.05) * win(z_nav - 0.05, z_b0 - 0.03, 0.04)
+        # 골반 위의 골: 옆구리에서 사타구니로 비스듬히 내려간다. 외복사근의 아래쪽 경계다.
+        zi = z_cr + 0.14 * T + 0.25 * T * au ** 1.3
+        o -= M * 0.004 * gauss(z - zi, 0.013) * sstep((au - 0.2) / 0.15) * sstep((1.0 - au) / 0.1)
         # 복장뼈의 골과 목 아래의 오목한 자리.
         o -= 0.006 * gauss(u, 0.075) * win(z_ap - 0.055 * T, z_clav - 0.01, 0.03)
         o -= 0.006 * gauss(u, 0.09) * gauss(z - (z_clav - 0.008), 0.012)
         # 쇄골: 목 아래에서 어깨의 끝으로 조금 올라가며 뻗는 뼈. 그 위는 오목하다.
         zc = z_clav - 0.012 + 0.03 * au
         o += 0.009 * gauss(z - zc, 0.009) * sstep((au - 0.06) / 0.06) * sstep((1.0 - au) / 0.15)
-        o -= 0.004 * gauss(z - zc - 0.022, 0.012) * gauss(au - 0.45, 0.3)
+        o -= 0.007 * gauss(z - zc - 0.024, 0.016) * gauss(au - 0.45, 0.35)
         # 배의 가운데 선과 배꼽.
         o -= 0.003 * gauss(u, 0.05) * win(z_nav + 0.02, z_ap - 0.055 * T - 0.01, 0.03)
         # 갈비뼈의 아래쪽 경계: 복장뼈의 끝에서 옆구리로 비스듬히 내려가는 얕은 골.
@@ -198,21 +209,26 @@ def torso_relief(u, dx, back, z, TL):
         o -= (0.0035 + 0.004 * gauss(z - z_lum, 0.08)) * gauss(u, 0.10) * win(z_cleft + 0.02, z_clav, 0.05)
         o += 0.002 * gauss(au - 0.2, 0.13) * win(z_cleft + 0.03, z_ap, 0.05)
         # 어깨뼈와 광배근.
-        o += M * 0.012 * gauss(au - 0.5, 0.22) * gauss(z - z_scap, 0.055)
+        o += M * 0.015 * gauss(au - 0.5, 0.22) * gauss(z - z_scap, 0.055)
         o -= M * 0.004 * gauss(au - 0.5, 0.3) * gauss(z - (z_scap - 0.085), 0.02)  # 어깨뼈의 아래쪽 끝
-        o += M * 0.005 * gauss(au - 0.85, 0.2) * gauss(z - (z_ap - 0.07), 0.07)
+        # 광배근: 겨드랑이의 뒷벽에서 허리로 좁아지는 넓은 날개. 안쪽 경계에 얕은 골이 있다.
+        zl = z_ap - 0.09
+        o_wrap += M * 0.020 * gauss(au - 0.74, 0.24) * gauss(z - zl, 0.11 if z < zl else 0.06)
+        # 광배근의 아래쪽 경계: 허리로 내려가면서 가운데로 모이는 비스듬한 골.
+        o -= M * 0.004 * gauss(z - (z_lum + 0.02 + 0.16 * au), 0.016) * sstep((au - 0.15) / 0.15) * sstep((0.9 - au) / 0.15)
+        o -= M * 0.003 * gauss(au - 0.42, 0.07) * win(z_lum, z_ap - 0.03, 0.05)
         # 엉덩이: 두 덩어리이고 가운데에 골이 있다.
         low = sstep((z_cleft - z) / 0.05)
         o -= 0.018 * gauss(u, 0.07) * low
         o += 0.006 * gauss(au - 0.45, 0.3) * low
-    return o
+    return o * sf + o_wrap * sf2
 
 
 def apply_relief(ring, x, y, ra, rb, z, TL):
     for v in ring:
         dx, dy = v.co.x - x, v.co.y - y
         side = sstep(abs(dy) / (0.3 * rb))  # 옆구리에서는 앞의 굴곡과 등의 굴곡을 모두 줄인다.
-        o = torso_relief(dx / ra, dx, dy > 0, z, TL) * side
+        o = torso_relief(dx / ra, dx, dy > 0, z, TL, side)
         nrm = Vector((dx / (ra * ra), dy / (rb * rb), 0))
         if nrm.length > 1e-9:
             nrm.normalize()
@@ -229,7 +245,12 @@ def build_torso():
     taper = cfg.get("shoulder_depth_taper", 0.42)
     for (row, c, h), yf, yb in zip(F["torso_rings"], prof["torso_front"], prof["torso_back"]):
         # 어깨보다 위(목으로 올라가는 비탈)에서는 폭이 주는 만큼 두께도 줄인다.
-        kk = k * min(1.0, h / F["half_armpit"]) ** 0.6
+        kk = k * min(1.0, h / F["half_armpit"]) ** cfg.get("trap_thin", 0.6)
+        # 승모근을 줄인다: 목에 가까울수록 폭을 더 줄여서, 목에서 어깨로 내려가는 비탈을 낮춘다.
+        # 가운데만 줄이면 목 둘레에 깃 같은 턱이 생긴다.
+        if row < sh_top and cfg.get("trap_reduce"):
+            t = (row - F["head_bot"]) / max(1.0, sh_top - F["head_bot"])
+            h = h * (1 - cfg["trap_reduce"] * (1 - clamp01(t)) ** 0.8)
         # 어깨는 가슴보다 얇다. 겨드랑이에서 어깨의 꼭대기로 올라가면서 두께를 줄인다.
         # 줄이지 않으면 몸통의 윗부분이 팔의 앞뒤로 튀어나와서 상자처럼 보인다.
         if row < F["armpit"]:
