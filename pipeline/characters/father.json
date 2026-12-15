@@ -66,7 +66,10 @@
     "face_detail": true,
     "hand_detail": true,
     "torso_subdiv": 4,
-    "shoulder_round": 0.16
+    "shoulder_round": 0.16,
+    "relief": true,
+    "blend_seams": true,
+    "muscle": 1.0
   },
   "outfits": {
     "summer": {

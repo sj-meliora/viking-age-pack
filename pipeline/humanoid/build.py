@@ -145,8 +145,83 @@ def torso_w(co):
     return {"hips": 1 - t, "thigh.L": t * left, "thigh.R": t * (1 - left)}
 
 
+def gauss(x, s):
+    return math.exp(-(x / s) ** 2)
+
+
+def sstep(t):
+    t = clamp01(t)
+    return t * t * (3 - 2 * t)
+
+
+def torso_relief(u, dx, back, z, TL):
+    """몸통의 겉면에 넣는 근육과 뼈의 굴곡. 바깥쪽으로 미는 거리(m)를 돌려준다.
+
+    윤곽에서는 폭과 두께만 잴 수 있다. 가슴과 배의 경계, 쇄골, 척추의 고랑처럼 바깥선 안쪽에
+    있는 것은 어느 방향의 윤곽에도 나타나지 않으므로, 해부학의 구조를 알고 넣는다.
+    u: 가운데에서 옆으로 간 정도(-1에서 1), dx: 같은 거리(m), back: 등 쪽인가, z: 높이.
+    TL: 몸통의 기준 높이(어깨의 꼭대기, 겨드랑이, 가랑이).
+    """
+    M = cfg.get("muscle", 1.0)
+    z_sh, z_ap, z_cr = TL
+    D, T = z_sh - z_ap, z_ap - z_cr
+    win = lambda lo, hi, soft: sstep((z - lo) / soft) * sstep((hi - z) / soft)
+    au = abs(u)
+    z_clav = z_sh - 0.10 * D
+    o = 0.0
+    if not back:
+        # 대흉근의 아래쪽 경계. 곧은 가로선이 아니라, 가운데와 겨드랑이 쪽으로 가면서 올라가는 활 모양이다.
+        z_low = z_ap - 0.055 * T + 0.045 * ((au - 0.45) / 0.45) ** 2 * (1.0 if au < 0.45 else 1.6)
+        z_pc = z_ap + 0.20 * D
+        z_nav = z_cr + 0.58 * T
+        # 대흉근: 복장뼈에서 갈라진 두 장. 아래쪽은 경계가 뚜렷하고 위쪽은 쇄골로 완만하게 이어진다.
+        o += M * 0.013 * gauss(au - 0.47, 0.34) * gauss(z - z_pc, 0.085 if z > z_pc else 0.06) \
+            * sstep((z - (z_low - 0.012)) / 0.03)
+        o -= M * 0.004 * gauss(au - 0.45, 0.35) * gauss(z - (z_low - 0.014), 0.012)
+        # 복장뼈의 골과 목 아래의 오목한 자리.
+        o -= 0.006 * gauss(u, 0.075) * win(z_ap - 0.055 * T, z_clav - 0.01, 0.03)
+        o -= 0.006 * gauss(u, 0.09) * gauss(z - (z_clav - 0.008), 0.012)
+        # 쇄골: 목 아래에서 어깨의 끝으로 조금 올라가며 뻗는 뼈. 그 위는 오목하다.
+        zc = z_clav - 0.012 + 0.03 * au
+        o += 0.009 * gauss(z - zc, 0.009) * sstep((au - 0.06) / 0.06) * sstep((1.0 - au) / 0.15)
+        o -= 0.004 * gauss(z - zc - 0.022, 0.012) * gauss(au - 0.45, 0.3)
+        # 배의 가운데 선과 배꼽.
+        o -= 0.003 * gauss(u, 0.05) * win(z_nav + 0.02, z_ap - 0.055 * T - 0.01, 0.03)
+        # 갈비뼈의 아래쪽 경계: 복장뼈의 끝에서 옆구리로 비스듬히 내려가는 얕은 골.
+        o -= 0.0025 * gauss(z - (z_ap - 0.075 * T - 0.16 * au), 0.012) * sstep((au - 0.08) / 0.1) * sstep((0.75 - au) / 0.15)
+        o -= 0.007 * gauss(dx, 0.009) * gauss(z - z_nav, 0.008)
+    else:
+        z_cleft = z_cr + 0.28 * T  # 엉덩이의 골이 시작하는 높이
+        z_lum = z_cr + 0.60 * T
+        z_scap = z_ap + 0.35 * D
+        # 척추의 고랑: 허리에서 가장 깊다. 양옆에 척추를 세우는 근육이 기둥처럼 있다.
+        o -= (0.0035 + 0.004 * gauss(z - z_lum, 0.08)) * gauss(u, 0.10) * win(z_cleft + 0.02, z_clav, 0.05)
+        o += 0.002 * gauss(au - 0.2, 0.13) * win(z_cleft + 0.03, z_ap, 0.05)
+        # 어깨뼈와 광배근.
+        o += M * 0.012 * gauss(au - 0.5, 0.22) * gauss(z - z_scap, 0.055)
+        o -= M * 0.004 * gauss(au - 0.5, 0.3) * gauss(z - (z_scap - 0.085), 0.02)  # 어깨뼈의 아래쪽 끝
+        o += M * 0.005 * gauss(au - 0.85, 0.2) * gauss(z - (z_ap - 0.07), 0.07)
+        # 엉덩이: 두 덩어리이고 가운데에 골이 있다.
+        low = sstep((z_cleft - z) / 0.05)
+        o -= 0.018 * gauss(u, 0.07) * low
+        o += 0.006 * gauss(au - 0.45, 0.3) * low
+    return o
+
+
+def apply_relief(ring, x, y, ra, rb, z, TL):
+    for v in ring:
+        dx, dy = v.co.x - x, v.co.y - y
+        side = sstep(abs(dy) / (0.3 * rb))  # 옆구리에서는 앞의 굴곡과 등의 굴곡을 모두 줄인다.
+        o = torso_relief(dx / ra, dx, dy > 0, z, TL) * side
+        nrm = Vector((dx / (ra * ra), dy / (rb * rb), 0))
+        if nrm.length > 1e-9:
+            nrm.normalize()
+            v.co.x += nrm.x * o
+            v.co.y += nrm.y * o
+
+
 def build_torso():
-    global torso_at
+    global torso_at, TORSO_TL
     k = cfg.get("torso_depth_scale", 1.0)
     rows, rings, kqs = [], [], []
     # 어깨의 꼭대기: 목에서 내려오는 비탈이 끝나고 폭이 다 벌어지는 줄.
@@ -179,8 +254,13 @@ def build_torso():
         T = np.column_stack([rr] + [np.interp(rr, T[:, 0], T[:, i]) for i in range(1, 6)])
         for i in (2, 3, 4):
             T[sub:-sub, i] = A._smooth(T[:, i], 2 * sub + 1)[sub:-sub]
+    relief = cfg.get("relief", False)
+    TORSO_TL = (front.z(sh_top), front.z(F["armpit"]), front.z(F["crotch"]) if F["crotch"] else 0.43 * H)
     for row, x, y, ra, rb, kq in T:
-        rings.append(add_ring((x, y, front.z(row)), XAX, FRONT, ra * kq, rb * kq, torso_w))
+        ring = add_ring((x, y, front.z(row)), XAX, FRONT, ra * kq, rb * kq, torso_w, n=128 if relief else SEG)
+        if relief:
+            apply_relief(ring, x, y, ra, rb, front.z(row), TORSO_TL)
+        rings.append(ring)
     skin(rings, round_end=not F["hems"])
     rows = np.array(rows)
     at = lambda row: [float(np.interp(row, rows[:, 0], rows[:, i])) for i in (1, 2, 3, 4)]
@@ -222,11 +302,6 @@ def face_landmarks():
     i_sub = max(band(z[i_tip] - 0.12 * hh, z[i_tip] - 0.02 * hh), key=lambda i: y[i])
     return dict(tip=z[i_tip], nasion=z[i_nas], sub=z[i_sub], y_nas=y[i_nas], y_sub=y[i_sub],
                 top=zt, bot=zb, hh=hh)
-
-
-def sstep(t):
-    t = clamp01(t)
-    return t * t * (3 - 2 * t)
 
 
 def detail_head_ring(ring, cx, yc, z, y_front, y_base, LM):
@@ -522,6 +597,8 @@ def build_leg(sd, y_leg):
                 py = ty - max(-1.0, min(1.0, sn / 0.5)) * d  # 바깥쪽은 몸통의 단면과 정확히 겹친다.
                 v.co.x += (px - v.co.x) * (1 - t)
                 v.co.y += (py - v.co.y) * (1 - t)
+            if cfg.get("relief") and r <= crotch_row + 0.03 * H * S:  # 엉덩이의 골은 다리의 윗부분까지 이어진다.
+                apply_relief(ring, tx, ty, ta, tb0, front.z(r), TORSO_TL)
         rings.append(ring)
     skin(rings)
     if side_at:
@@ -580,6 +657,29 @@ dense = bpy.data.meshes.new_from_object(src.evaluated_get(dg))
 ntri_dense = sum(len(p.vertices) - 2 for p in dense.polygons)
 obj = bpy.data.objects.new(NAME, dense)
 bpy.context.scene.collection.objects.link(obj)
+if cfg.get("blend_seams"):
+    # 관과 관이 만나는 자리(어깨, 가랑이)는 그 둘레만 따로 고르게 다듬어서 이음매를 없앤다.
+    co = np.empty(len(dense.vertices) * 3)
+    dense.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    wgt = np.zeros(len(co))
+    for sd in "LR":
+        arm = F["arms"][sd]
+        c = arm["centers"][0]
+        p = np.array([X(c[0]), y_arm, front.z(c[1])])
+        R = 1.45 * arm["radii"][0] / S
+        wgt = np.maximum(wgt, np.clip(1.6 * (1 - np.linalg.norm(co - p, axis=1) / R), 0, 1))
+    if F["crotch"] and not F["hems"]:
+        zc = front.z(F["crotch"])
+        band = np.clip(1.5 * (1 - abs(co[:, 2] - zc) / (0.05 * H)), 0, 1)
+        # 엉덩이의 골은 다듬지 않는다. 다듬으면 골이 메워진다.
+        band *= 1 - np.exp(-(co[:, 0] / (0.02 * H)) ** 2) * (co[:, 1] > 0)
+        wgt = np.maximum(wgt, band)
+    vg = obj.vertex_groups.new(name="blend")
+    for i in np.nonzero(wgt > 0.01)[0]:
+        vg.add([int(i)], float(wgt[i]), "REPLACE")
+    m = obj.modifiers.new("blend", "SMOOTH")
+    m.factor, m.iterations, m.vertex_group = 0.5, cfg.get("blend_iterations", 80), "blend"
 m = obj.modifiers.new("decimate", "DECIMATE")
 m.ratio = cfg.get("target_tris", 4000) / ntri_dense
 dg = bpy.context.evaluated_depsgraph_get()
