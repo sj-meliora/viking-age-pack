@@ -1,10 +1,10 @@
 {
- "front": 0.9668,
- "back": 0.9485,
- "left": 0.7659,
- "left_head": 0.9538,
- "right": 0.7925,
- "right_head": 0.9226,
- "total": 0.9479,
+ "front": 0.966,
+ "back": 0.9483,
+ "left": 0.7766,
+ "left_head": 0.9531,
+ "right": 0.8126,
+ "right_head": 0.9235,
+ "total": 0.9477,
  "tris": 4000
 }

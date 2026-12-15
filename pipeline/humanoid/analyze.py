@@ -110,11 +110,28 @@ def analyze_front(v):
     L["head_rings"] = hr
 
     # 몸통: 겨드랑이 위쪽에서는 팔이 붙어 있으므로 폭의 한계를 둔다.
-    bottom = (crotch - 4) if crotch else v.bot - int(0.03 * hp)
+    # 옷의 밑단: 아래로 내려가다가 폭이 갑자기 줄어드는 높이. 옷자락은 여기에서 끊긴다.
+    width = lambda q: central(q)[1] - central(q)[0]
+    lo, hi = armpit + int(0.15 * hp), (crotch or v.bot - int(0.03 * hp))
+    d = max(3, int(0.006 * hp))
+    hems, r = [], lo
+    while r < hi - d:
+        if width(r + d) - width(r - d) < -0.015 * hp:
+            r = min(range(r - d, min(r + 2 * d, hi - 4)), key=lambda q: width(q + 3) - width(q - 3))
+            hems.append(int(r))
+            r += 3 * d
+        else:
+            r += 1
+    L["hems"] = hems
+    bottom = (hems[-1] - 2) if hems else ((crotch - 4) if crotch else v.bot - int(0.03 * hp))
     a0, b0 = central(armpit + 3)
     half_armpit = (b0 - a0) / 2
     tr = []
-    for r in np.arange(head_bot, bottom, step):
+    rows = [r for r in np.arange(head_bot, bottom, step)
+            if all(abs(r - h) > 0.5 * step for h in hems)]
+    for h in hems:  # 밑단의 위아래에 고리를 바짝 붙여 두어 단이 뭉개지지 않게 한다.
+        rows += [h - 3] + ([h + 3] if h != hems[-1] else [])
+    for r in sorted(rows):
         a, b = central(r)
         if r < armpit + 3:
             lim = half_armpit + 0.05 * (armpit - r)

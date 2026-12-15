@@ -76,10 +76,15 @@ def add_ring(c, a, b, ra, rb, w, n=SEG):
     return vs
 
 
-def skin(rings):
-    """고리들을 이어서 관을 만든다. 양 끝은 작은 고리를 하나 더 두어 둥글게 닫는다."""
+def skin(rings, round_start=True, round_end=True):
+    """고리들을 이어서 관을 만든다. 끝은 작은 고리를 하나 더 두어 둥글게 닫는다.
+
+    옷의 밑단처럼 날카롭게 끝나야 하는 쪽은 둥글게 닫지 않는다.
+    """
     rings = list(rings)
     for end, nxt in ((0, 1), (-1, -2)):
+        if not (round_start if end == 0 else round_end):
+            continue
         ring = rings[end]
         c = sum((v.co for v in ring), Vector()) / len(ring)
         c1 = sum((v.co for v in rings[nxt]), Vector()) / len(ring)
@@ -128,7 +133,7 @@ def build_torso():
     for (row, c, h), yf, yb in zip(F["torso_rings"], prof["torso_front"], prof["torso_back"]):
         rings.append(add_ring((X(c), (yf + yb) / 2, front.z(row)), XAX, FRONT, h / S,
                               (yb - yf) / 2 * k, torso_w))
-    skin(rings)
+    skin(rings, round_end=not F["hems"])
     return (prof["torso_front"][0] + prof["torso_back"][0]) / 2
 
 
@@ -246,7 +251,7 @@ m = src.modifiers.new("remesh", "REMESH")
 m.mode = "VOXEL"
 m.voxel_size = cfg.get("voxel_size", 0.0035 * H)
 m = src.modifiers.new("smooth", "SMOOTH")
-m.factor, m.iterations = 0.5, cfg.get("smooth_iterations", 4)
+m.factor, m.iterations = 0.5, cfg.get("smooth_iterations", 2)
 dg = bpy.context.evaluated_depsgraph_get()
 dense = bpy.data.meshes.new_from_object(src.evaluated_get(dg))
 ntri_dense = sum(len(p.vertices) - 2 for p in dense.polygons)
