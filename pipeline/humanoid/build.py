@@ -646,16 +646,19 @@ def build_hand(sd, y_arm):
     npalm = u.cross(wv).normalized()
     if npalm.x * sg > 0:
         npalm = -npalm
-    L = cfg.get("hand_length", 0.108 * H)
+    # 손의 길이는 해부학의 평균(키의 0.108배)보다 조금 크게 둔다. 평균대로 만들면 작아 보인다. (사용자의 판정)
+    L = cfg.get("hand_length", 0.120 * H)
+    PT = cfg.get("palm_thickness", 1.4)   # 손바닥의 두께
+    FR = cfg.get("finger_radius", 1.15)   # 손가락의 굵기
     rw = arm["radii"][wr] / S
     wt = {"hand." + sd: 1}
     at = lambda s, a, b: cw + u * (s * L) + wv * (a * L) + npalm * (b * L)
 
     # 손바닥: 폭은 앞뒤(엄지에서 새끼손가락)로, 두께는 손바닥의 법선으로 둔다.
     rings = [add_ring(at(-0.02, 0, 0), wv, npalm, rw * 0.95, rw, wt, 20),
-             add_ring(at(0.05, 0, 0), wv, npalm, (rw * 0.95 + 0.185 * L) / 2, (rw + 0.085 * L) / 2, wt, 20)]
+             add_ring(at(0.05, 0, 0), wv, npalm, (rw * 0.95 + 0.185 * L) / 2, (rw + 0.085 * L * PT) / 2, wt, 20)]
     for s, hw, ht in ((0.12, 0.195, 0.085), (0.26, 0.235, 0.088), (0.42, 0.240, 0.078), (0.53, 0.230, 0.062)):
-        rings.append(add_ring(at(s, 0, 0), wv, npalm, hw * L, ht * L, wt, 20))
+        rings.append(add_ring(at(s, 0, 0), wv, npalm, hw * L, ht * L * PT, wt, 20))
     skin(rings)
 
     def tube(pts, radii, side):
@@ -664,7 +667,7 @@ def build_hand(sd, y_arm):
             d = (pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized()
             b = d.cross(side).normalized()
             a = b.cross(d).normalized()
-            rg.append(add_ring(p, a, b, r, r * 0.92, wt, 10))
+            rg.append(add_ring(p, a, b, r * FR, r * FR * 0.95, wt, 10))
         skin(rg)
 
     # 네 손가락: 조금 벌어지고, 손바닥 쪽으로 조금씩 굽는다.
