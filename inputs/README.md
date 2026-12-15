@@ -14,6 +14,7 @@
 | [`structures/longhouse.png`](structures/longhouse.png) | 롱하우스 |
 | [`people/father.png`](people/father.png) | 아버지 |
 | [`people/father-back.png`](people/father-back.png) | 아버지의 뒷모습. [Blender 시험](../tests/blender-scratch/README.md)에서 뒷면의 텍스처로 쓰려고 만들었다. |
+| [`people/father-left.png`](people/father-left.png) | 아버지의 왼쪽 옆모습. 뒷모습과 같은 용도로 만들었다. |
 | [`people/mother.png`](people/mother.png) | 어머니 |
 | [`people/son.png`](people/son.png) | 큰아들 |
 | [`people/daughter.png`](people/daughter.png) | 딸 |
