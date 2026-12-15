@@ -74,7 +74,8 @@
     "trap_reduce": 0.36,
     "leg_relief": true,
     "post_smooth": 2,
-    "foot_detail": true
+    "foot_detail": true,
+    "arm_relief": true
   },
   "outfits": {
     "summer": {

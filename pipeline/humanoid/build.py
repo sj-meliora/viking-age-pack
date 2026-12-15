@@ -489,6 +489,63 @@ def build_head(y_torso_top):
     skin(rings)
 
 
+def arm_relief(a, s):
+    """팔의 근육과 뼈가 겉면을 안팎으로 미는 양(m). 굵기 0.045 m의 팔을 기준으로 한다.
+
+    a: 팔의 둘레의 각도(도). 0은 앞, 90은 바깥(몸의 반대쪽), 180은 뒤, -90은 안쪽(몸 쪽).
+    s: 팔의 길이를 따른 자리. 0은 어깨, 1은 팔꿈치, 2는 손목.
+    A 자세에서 엄지가 앞을 향하므로, 이두근은 앞에, 삼두근은 뒤에 놓인다.
+    """
+    g = ang_gauss
+    o = 0.0
+    if s < 1.1:
+        # 삼각근: 어깨를 덮고, 위팔의 가운데 바깥쪽 한 점으로 모인다. 앞 갈래와 뒤 갈래가 앞뒤를 채운다.
+        d = sstep((0.50 - s) / 0.40)
+        o += 0.007 * (g(a, 38, 40) + g(a, 142, 40)) * d
+        o -= 0.003 * g(a, 90, 34) * gauss(s - 0.53, 0.08)   # 삼각근이 닿는 자리 아래의 얕은 골
+        # 이두근: 앞에서 조금 안쪽. 위팔의 가운데 아래에서 가장 두껍다.
+        o += 0.009 * g(a, -8, 48) * gauss(s - 0.60, 0.24)
+        # 삼두근: 바깥 갈래는 바깥 뒤의 위쪽, 긴 갈래는 안쪽 뒤. 팔꿈치 쪽은 납작한 힘줄이다.
+        o += 0.007 * g(a, 150, 40) * gauss(s - 0.40, 0.20)
+        o += 0.008 * g(a, -150, 42) * gauss(s - 0.44, 0.24)
+        o -= 0.003 * g(a, 180, 34) * gauss(s - 0.85, 0.10)
+        # 이두근과 삼두근 사이의 골: 바깥쪽과 안쪽.
+        o -= 0.003 * g(a, 92, 22) * gauss(s - 0.72, 0.15)
+        o -= 0.003 * g(a, -90, 24) * gauss(s - 0.55, 0.25)
+    # 팔꿈치: 뒤의 팔꿈치머리, 안쪽과 바깥쪽의 위관절융기, 앞의 오목한 자리.
+    o += 0.006 * g(a, 180, 28) * gauss(s - 1.00, 0.06)
+    o += 0.004 * g(a, -95, 25) * gauss(s - 0.98, 0.05)
+    o += 0.0025 * g(a, 100, 25) * gauss(s - 1.00, 0.05)
+    o -= 0.003 * g(a, 0, 34) * gauss(s - 1.03, 0.06)
+    if s > 0.75:
+        # 아래팔: 위팔노근과 폄근은 팔꿈치 위의 바깥 앞에서 시작해서 앞쪽을 채우고, 굽힘근은 안쪽 뒤를 채운다.
+        o += 0.007 * g(a, 40, 45) * gauss(s - 1.22, 0.20)
+        o += 0.004 * g(a, 120, 40) * gauss(s - 1.25, 0.20)
+        o += 0.007 * g(a, -125, 50) * gauss(s - 1.25, 0.20)
+        # 손목: 앞뒤로 넓고 납작하다. 새끼손가락 쪽 뒤에 자뼈의 머리가 나온다.
+        o += 0.003 * (g(a, 0, 40) + g(a, 180, 40)) * sstep((s - 1.60) / 0.35)
+        o += 0.003 * g(a, 150, 25) * gauss(s - 1.93, 0.04)
+    return o
+
+
+def apply_arm_relief(ring, c, a, r, rb, s, sg, k):
+    so = 1 if a.x * sg > 0 else -1          # a가 바깥을 향하면 1
+    sf = 1 if FRONT.y < 0 else -1           # FRONT가 앞(-y)을 향하면 1
+    c = Vector(c)
+    for v in ring:
+        d = v.co - c
+        pa, pb = d.dot(a), d.dot(FRONT)
+        ang = math.degrees(math.atan2(so * pa / r, sf * pb / rb))
+        o = k * arm_relief(ang, s)
+        nrm = a * (pa / (r * r)) + FRONT * (pb / (rb * rb))
+        if nrm.length > 1e-9:
+            v.co += nrm.normalized() * o
+        # 앞모습의 윤곽(팔의 폭)은 넘지 않는다.
+        pa2 = (v.co - c).dot(a)
+        if abs(pa2) > r:
+            v.co -= a * (pa2 - math.copysign(r, pa2))
+
+
 def build_arm(sd, y_arm):
     arm = F["arms"][sd]
     up, fo, ha = "upper_arm." + sd, "forearm." + sd, "hand." + sd
@@ -528,7 +585,14 @@ def build_arm(sd, y_arm):
             for ang in (70, 45, 22):
                 sn, cs = math.sin(math.radians(ang)), math.cos(math.radians(ang))
                 rings.append(add_ring(c0 - ax * (r / S * sn), a, FRONT, r / S * cs, rb * cs, w))
-        rings.append(add_ring((X(c[0]), y_arm, front.z(c[1])), a, FRONT, r / S, rb, w))
+        ring = add_ring((X(c[0]), y_arm, front.z(c[1])), a, FRONT, r / S, rb, w)
+        if cfg.get("arm_relief") and i <= wr:
+            s_ = (i - sh) / max(1, el - sh) if i <= el else 1 + (i - el) / max(1, wr - el)
+            kk = cfg.get("muscle", 1.0) * cfg.get("arm_muscle", 1.0) * (arm["radii"][el] / S) / 0.045
+            if os.environ.get("DBG") and sd == "L":
+                print("ARM", i, round(s_, 2), round(r / S, 4), round(rb, 4), [round(q, 3) for q in a], sh, el, wr)
+            apply_arm_relief(ring, (X(c[0]), y_arm, front.z(c[1])), a, r / S, rb, s_, 1 if sd == "L" else -1, kk)
+        rings.append(ring)
     skin(rings)
     if hand:
         build_hand(sd, y_arm)
