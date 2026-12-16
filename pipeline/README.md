@@ -96,6 +96,8 @@ Claude가 본 것:
 
 ![사진과 모델](results/hero/photo-vs-model.jpg)
 
+A 자세의 앞뒤 사진과 같은 자세로 구운 모델을 나란히 놓은 그림([`a-pose-photo-vs-model.jpg`](results/hero/a-pose-photo-vs-model.jpg))과 어깨를 겹친 그림은 아래의 "뼈대"에 있다.
+
 머리를 PR #8의 T 자세 결과(윗줄)와 이번 결과(아랫줄)로 견준 그림. 앞, 45도, 옆, 뒤의 순서다:
 
 ![머리의 전후](results/hero/head-before-after.jpg)
