@@ -382,7 +382,8 @@
    "toe_level": {"window": 12, "max": 15, "foot": 8},
    "reach_toe_off": true,
    "exact_pin": true,
-   "swing_clearance": 0.008
+   "swing_clearance": 0.008,
+   "heel_rise": {"comment": "디딤의 끝에서 발꿈치 들기(motion.py의 heel_rise): 발목이 골반보다 뒤에 있고 골반에서 다리 길이의 reach배보다 멀면, 발을 발볼의 관절을 축으로 max(도)까지 돌려서 발꿈치를 든다. 돌린 각도는 smooth(프레임)로 앞뒤에 번지게 한다. (Claude가 정한 결정)", "reach": 0.993, "max": 35, "smooth": 1.0}
   },
   "comment": "모션 캡처는 CMU Graphics Lab Motion Capture Database의 것(Bruce Hahne의 BVH 변환)이다. 출처와 사용 조건은 pipeline/mocap/README.md에 있다. 고른 동작은 Claude가 정했다.",
   "fps": 30,
@@ -398,7 +399,8 @@
     "blink": [1.6],
     "breath": {"cycles": 1, "inhale": 0.4, "chest": 0.25, "upper_chest": 0.35, "shoulder": 0.9},
     "stance": {"comment": "바로 서기(motion.py의 stand_upright): 골반을 사진의 자세의 앞뒤 자리로 옮기고, 무릎이 knee(도)만 굽도록 올린다. keep: 모션 캡처의 무릎의 움직임을 남기는 비율. (Claude가 정한 결정)", "knee": 4.0, "keep": 0.5},
-    "plant": {"reach": 0.9995, "ik_reach": 0.9995},
+    "plant": {"reach": 0.9995, "ik_reach": 0.9995, "heel_rise": false},
+     "smooth": {"comment": "떨림 고르기(motion.py의 smooth_motion): 모션 캡처의 골반이 한 프레임에 2.6도까지 떨려서, 발을 묶고 거의 편 무릎이 그것을 받아 흔들렸다. 모든 뼈의 회전과 골반의 자리를 sigma(프레임)의 가우스 필터로 고른다. (Claude가 정한 결정)", "sigma": 2.0},
     "search": [
      1,
      1000
@@ -428,7 +430,9 @@
      0.5,
      1.0
     ],
-    "ground_percentile": 8
+    "ground_percentile": 8,
+    "ground_offset": 0.02,
+    "elbow": {"comment": "팔꿈치의 평균 굽힘을 mean(도)으로 맞춘다(open_elbows). 모션 캡처는 평균 115도라서 주먹이 가슴을 파고들었다. (Claude가 정한 결정)", "mean": 95.0}
    }
   ],
   "hands": {

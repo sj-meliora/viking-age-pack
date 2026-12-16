@@ -295,7 +295,9 @@ def retarget(clip):
         for bn, pt in (("foot." + sd, ft["heel"]), ("foot." + sd, ft["ball"]), ("toe." + sd, ft["tip"])):
             loc = heads[bn] + np.einsum("nab,b->na", WP[bn] @ RR[bn].T, pt - HR[bn])
             low = np.minimum(low, loc[:, 2])
-    lift = -np.percentile(low, clip.get("ground_percentile", 50))
+    # ground_offset(m): 골반을 더 내린다. 한쪽 발이 디딘 동안 떠 있으면 발 고정이 그 다리를 끌어내려서 다리가 다
+    # 펴지므로, 골반을 내려서 반대쪽 발을 밀어 올리는(무릎을 더 굽히는) 쪽으로 고침을 나눈다.
+    lift = -np.percentile(low, clip.get("ground_percentile", 50)) - clip.get("ground_offset", 0.0)
     hips_pos[:, 2] += lift
     print(f"  골반의 높이를 {1000 * lift:+.0f} mm 옮겨서 발을 땅에 맞춤. 앞으로 가는 빠르기 {speed:.2f} m/s")
     heads = fk(WP, hips_pos)
@@ -418,6 +420,60 @@ def breathe(WP, hips_pos, cfg, cyclic):
           for bn in ("neck", "upper_arm.L", "upper_arm.R", "head") if bn in after}
     print(f"  숨쉬기: 숨 {cfg.get('cycles', 1)}번, 가장 크게 움직인 자리(mm) {mv}")
     return dict(cycles=cfg.get("cycles", 1), max_move_mm=mv)
+
+
+def heel_rise(WP, heads, target, E, ons, L1, L2, cfg, cyclic, m):
+    """디딤의 끝에서 발꿈치를 든다 (Claude가 정한 결정).
+
+    발끝으로 차고 나가는 동안 발볼과 발끝을 땅에 묶으면, 모션 캡처에서 조금 떠 있던 발끝이 땅으로 내려오면서
+    발목이 골반에서 다리의 길이보다 멀어진다. 그러면 IK가 다리를 끝까지 펴고(무릎 5도)도 닿지 못하고, 발을 떼는
+    순간 무릎이 한 프레임에 25도씩 다시 굽었다(걷기의 무릎의 가속도가 원본의 1.4배). 사람은 이때 발꿈치를 들어서
+    다리의 길이를 맞춘다. 발목이 골반보다 뒤에 있고 다리가 reach(다리 길이의 비율)보다 멀면, 발을 발볼의 관절을
+    축으로 돌려서 발목을 그만큼 올린다. 발가락은 세계의 방향을 그대로 두어 땅에 붙어 있다. 돌린 각도는 앞뒤의
+    프레임으로 번지게 고르게 해서 발을 떼는 순간에 튀지 않게 한다."""
+    from scipy.ndimage import gaussian_filter1d, maximum_filter1d
+    n = len(target["L"])
+    md = "wrap" if cyclic else "nearest"
+    up = np.array([0.0, 0.0, 1.0])
+    out = {}
+    for sd in "LR":
+        ft = "foot." + sd
+        ball = heads["toe." + sd] + E[sd]
+        hip = heads["thigh." + sd]
+        lim = cfg.get("reach", 0.993) * (L1[sd] + L2[sd])
+        on = np.r_[ons[sd], ons[sd][:1]] if cyclic else ons[sd]
+        th = np.zeros(n)
+        axes = np.zeros((n, 3))
+        for i in range(n):
+            f = ball[i] - target[sd][i]
+            f[2] = 0.0
+            f /= np.linalg.norm(f) + 1e-9
+            ax = np.cross(up, f)  # 이 축으로 +만큼 돌리면 발볼 뒤의 발목이 올라간다
+            axes[i] = ax / (np.linalg.norm(ax) + 1e-9)
+            a0 = target[sd][i]
+            if not on[i] or (a0 - hip[i]) @ f > 0 or np.linalg.norm(a0 - hip[i]) <= lim:
+                continue
+
+            def dist(t):
+                return np.linalg.norm(ball[i] + axis_angle_mat(axes[i], t) @ (a0 - ball[i]) - hip[i])
+            lo, hi = 0.0, math.radians(cfg.get("max", 35.0))
+            if dist(hi) > lim:
+                th[i] = hi
+                continue
+            for _ in range(24):
+                mid = (lo + hi) / 2
+                lo, hi = (mid, hi) if dist(mid) > lim else (lo, mid)
+            th[i] = hi
+        t = th[:m]
+        t = np.maximum(t, gaussian_filter1d(maximum_filter1d(t, 3, mode=md), cfg.get("smooth", 1.0), mode=md))
+        th = np.r_[t, t[:1]] if cyclic else t
+        for i in np.nonzero(th > 1e-4)[0]:
+            R = axis_angle_mat(axes[i], th[i])
+            target[sd][i] = ball[i] + R @ (target[sd][i] - ball[i])
+            WP[ft][i] = R @ WP[ft][i]
+        out[sd] = round(math.degrees(float(th.max())), 1)
+    print(f"  디딤의 끝에서 발꿈치를 든 가장 큰 각도: {out}도")
+    return out
 
 
 def plant_feet(WP, hips_pos, speed, contact, cyclic=True):
@@ -589,6 +645,8 @@ def plant_feet(WP, hips_pos, speed, contact, cyclic=True):
     L2 = {sd: np.linalg.norm(HR["foot." + sd] - HR["shin." + sd]) for sd in "LR"}
     drop = np.zeros(n)
     target = {sd: heads["foot." + sd] + E[sd] for sd in "LR"}  # 발목이 가야 할 자리 (골반을 내리기 전에 정한다)
+    if PLANT.get("heel_rise"):
+        heel_rise(WP, heads, target, E, ONS, L1, L2, PLANT["heel_rise"], cyclic, m)
     for sd in "LR":
         reach = np.linalg.norm(target[sd] - heads["thigh." + sd], axis=1)
         need = reach - PLANT.get("reach", 0.995) * (L1[sd] + L2[sd])
@@ -984,6 +1042,42 @@ def knee_angle(heads, sd):
     return np.degrees(np.arccos(np.clip(c, -1, 1)))
 
 
+def smooth_motion(WP, hips_pos, cfg, cyclic):
+    """모션 캡처의 떨림을 시간에 따라 고르게 한다.
+
+    서 있기의 모션 캡처(82_08)는 골반이 한 프레임(30 fps)에 2.6도까지 돌 만큼 떨린다(98번째 백분위). 원본은 다리도
+    함께 떨려서 무릎의 각도가 고르지만, 발을 땅에 묶고 다리를 IK로 다시 풀면 거의 편 무릎이 그 떨림을 모두 받아서
+    한 프레임에 3도씩 흔들렸다. 모든 뼈의 세계의 회전(쿼터니언)과 골반의 자리를 가우스 필터로 고른다.
+    sigma는 프레임 단위다. 고리에서는 이음매를 넘어서 고른다."""
+    from scipy.ndimage import gaussian_filter1d
+    sg = cfg.get("sigma", 2.0)
+    n = len(hips_pos)
+    m = n - 1 if cyclic else n
+    md = "wrap" if cyclic else "nearest"
+    for bn in ORDER:
+        Q = mat_to_quats(WP[bn][:m])
+        for i in range(1, m):
+            if Q[i] @ Q[i - 1] < 0:
+                Q[i] = -Q[i]
+        if cyclic and Q[0] @ Q[m - 1] < 0:
+            # 이음매에서 부호가 뒤집히면 고리를 넘는 필터가 두 쿼터니언을 지워 버린다. 한 바퀴 동안 부호가 한쪽으로만
+            # 이어지므로 이음매의 부호를 맞출 수 없을 때는 고리를 끊고 고른다.
+            Qs = gaussian_filter1d(Q, sg, axis=0, mode="nearest")
+        else:
+            Qs = gaussian_filter1d(Q, sg, axis=0, mode=md)
+        Qs /= np.linalg.norm(Qs, axis=1, keepdims=True)
+        WP[bn][:m] = quats_to_mats(Qs)
+        if cyclic:
+            WP[bn][m:] = WP[bn][:1]
+    before = hips_pos.copy()
+    hips_pos = hips_pos.copy()
+    hips_pos[:m] = gaussian_filter1d(hips_pos[:m], sg, axis=0, mode=md)
+    if cyclic:
+        hips_pos[m:] = hips_pos[:1]
+    print(f"  떨림 고르기: sigma {sg} 프레임, 골반의 자리가 평균 {1000 * np.linalg.norm(hips_pos - before, axis=1).mean():.1f} mm 바뀜")
+    return WP, hips_pos, dict(sigma=sg)
+
+
 def stand_upright(WP, hips_pos, cfg):
     """서 있기의 자세를 사진의 자세로 되돌린다.
 
@@ -1096,6 +1190,27 @@ def amplify_arm_swing(WP, hips_pos, cfg):
         phi2 = np.arctan2((d2 * fw).sum(1), -(d2 * up).sum(1))
         info_[sd] = [round(float(np.degrees(np.ptp(phi))), 1), round(float(np.degrees(np.ptp(phi2))), 1)]
     print(f"  팔 흔들기의 폭(도, 앞뒤): {info_}")
+    return info_
+
+
+def open_elbows(WP, hips_pos, cfg):
+    """팔꿈치의 평균 굽힘을 mean(도)으로 맞춘다. 뛰기의 모션 캡처(35_25)는 팔꿈치를 평균 115도(101~133도) 굽혀서,
+    주먹이 어깨 가까이 올라와 가슴을 파고들었다(달리는 사람은 보통 80~100도). 프레임마다 위팔과 아래팔이 이루는
+    면의 수직축으로 아래팔과 손을 같은 각도만큼 펴서, 팔꿈치의 움직임은 그대로 두고 평균만 옮긴다."""
+    heads = fk(WP, hips_pos)
+    info_ = {}
+    for sd in "LR":
+        ua = heads["forearm." + sd] - heads["upper_arm." + sd]
+        fa = heads["hand." + sd] - heads["forearm." + sd]
+        cosang = (ua * fa).sum(1) / np.linalg.norm(ua, axis=1) / np.linalg.norm(fa, axis=1)
+        ang = np.degrees(np.arccos(np.clip(cosang, -1, 1)))
+        d = math.radians(cfg.get("mean", 95.0) - float(ang.mean()))
+        ax = np.cross(ua, fa)
+        ax /= np.linalg.norm(ax, axis=1, keepdims=True) + 1e-9
+        R = np.array([axis_angle_mat(ax[i], d) for i in range(len(ax))])
+        turn_chain(WP, "forearm." + sd, R)
+        info_[sd] = [round(float(ang.mean()), 1), round(float(ang.mean()) + math.degrees(d), 1)]
+    print(f"  팔꿈치의 평균 굽힘(도): {info_}")
     return info_
 
 
@@ -1329,6 +1444,8 @@ for clip in MC["clips"]:
     cyc = clip.get("kind") in ("cycle", "idle")
     plant_saved = dict(PLANT)
     PLANT.update(clip.get("plant", {}))  # 동작마다 발 고정의 설정을 바꿀 수 있다
+    if clip.get("smooth"):
+        WP, hips_pos, meta["smooth"] = smooth_motion(WP, hips_pos, clip["smooth"], cyc)
     if clip.get("stance"):
         WP, hips_pos, meta["stance"] = stand_upright(WP, hips_pos, clip["stance"])
     if clip.get("step_width"):
@@ -1338,6 +1455,8 @@ for clip in MC["clips"]:
         meta["gaze"] = level_gaze(WP, clip["gaze"])
     if clip.get("arm_swing"):
         meta["arm_swing"] = amplify_arm_swing(WP, hips_pos, clip["arm_swing"])
+    if clip.get("elbow"):
+        meta["elbow"] = open_elbows(WP, hips_pos, clip["elbow"])
     if clip.get("plant_feet", True):
         before = slip(WP, hips_pos)
         WP, hips_pos = plant_feet(WP, hips_pos, meta["speed"], meta.pop("contact"),
