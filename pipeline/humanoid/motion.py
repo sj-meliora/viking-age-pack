@@ -540,6 +540,12 @@ def plant_feet(WP, hips_pos, speed, contact, cyclic=True):
             # 것을 쓴다: 묶는 점이 바뀌는 순간에 새 점을 땅에 맞추면서 높이가 한 프레임에 1~2 cm 바뀌어, 고르게
             # 하지 않으면 넓적다리가 한 프레임에 튄다.
             e[known, :2] = e_pin[known, :2]
+        if PLANT.get("pin_no_float"):
+            # 디딘 동안 고르게 한 높이가 묶은 높이보다 높으면 묶은 점이 뜬다. 디딤이 끝날 무렵에 다음의 떠 있는
+            # 프레임의 고침(대개 덜 내리는 쪽)과 고르게 되어, 주인공의 걷기에서 발끝이 디딤의 끝에서 두 번째 프레임에
+            # 14 mm 떴다(이것을 켜면 9 mm). 디딘 동안은 둘 가운데 낮은 쪽을 쓴다. 땅에 박히는 만큼은 아래에서 발
+            # 전체를 올린다. 디딤의 마지막 프레임은 떠 있는 발을 땅 위로 올리는 고침이 번져서 여전히 조금 뜬다.
+            e[known, 2] = np.minimum(e[known, 2], e_pin[known, 2])
         E[sd] = np.vstack([e, e[:1]]) if cyclic else e
         # 땅에 박히지 않게: 다리의 IK는 발목의 자리만 옮기고 발의 방향은 그대로 두므로, 고친 뒤의 발바닥의 점은
         # 지금의 점에 고침(E)을 더한 자리다. 그 가운데 가장 낮은 점이 땅 아래로 가는 프레임(대개 발을 떼는
@@ -628,6 +634,18 @@ for sd in "LR":
     # 쉬는 자세가 A 자세여도 다리는 바뀌지 않으므로 T 자세의 자리를 쓴다.
     J_FEET[sd] = dict(heel=heel + (np.array(ft["toe"]) - heel) * 0.05, ball=np.array([*HR["toe." + sd][:2], 0.0]),
                       tip=np.array([*TR["toe." + sd][:2], 0.0]))
+    if PLANT.get("tip") == "mesh":
+        # 발끝의 점을 발가락뼈의 끝이 아니라 메시의 발끝(발의 방향으로 가장 앞의 꼭짓점)에 둔다. 발가락뼈의 끝은
+        # 메시의 발끝보다 1.5 cm쯤 뒤에 있어서, 발을 차고 나가며 발끝이 아래를 향하면 메시의 발끝이 이 점보다
+        # 5 mm쯤 낮아져 땅을 스쳤다.
+        body = next(o for o in bpy.data.objects if o.type == "MESH")
+        gi = {body.vertex_groups[n].index for n in ("foot." + sd, "toe." + sd) if n in body.vertex_groups}
+        co = np.array([body.matrix_world @ v.co for v in body.data.vertices
+                       if any(g.group in gi and g.weight > 0.5 for g in v.groups)])
+        dvec = (np.array(ft["toe"]) - heel)[:2]
+        dvec = dvec / np.linalg.norm(dvec)
+        front = co[np.argmax(co[:, :2] @ dvec)]
+        J_FEET[sd]["tip"] = np.array([front[0], front[1], 0.0])
 
 
 def find_cycle(G, P, idx, fps, clip):
