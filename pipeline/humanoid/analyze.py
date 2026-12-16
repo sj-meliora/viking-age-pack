@@ -67,6 +67,12 @@ class View:
         return [(int(a), int(b) - 1) for a, b in zip(np.where(d == 1)[0], np.where(d == -1)[0])
                 if b - a >= minlen]
 
+    def segs_col(self, col, minlen=8):
+        """세로줄에서 인물이 차지하는 구간들 (위, 아래)."""
+        m = self.mask[:, int(col)].astype(np.int8)
+        d = np.diff(np.r_[0, m, 0])
+        return [(a, b) for a, b in zip(np.where(d == 1)[0], np.where(d == -1)[0]) if b - a >= minlen]
+
     def walk(self, p, n, maxr, outermost=False):
         """p에서 n 방향으로 윤곽의 끝까지의 거리. 끝을 못 만나면 None."""
         last = 0

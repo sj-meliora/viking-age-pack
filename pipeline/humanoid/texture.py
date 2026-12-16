@@ -259,6 +259,8 @@ class Picture:
 
 def arm_frames(view, F, k_scale):
     """그림에서 잰 팔의 틀: 어깨, 손목, 손끝의 점(픽셀). 모델의 팔은 어깨에서 k_scale배로 늘어나 있다."""
+    if "t_arms" in F:
+        return F["t_arms"]
     out = {}
     for sd in "LR":
         a = F["arms"][sd]
@@ -441,9 +443,41 @@ def hanging_arm(sd, pic, ax):
     return q, conf, out
 
 
+def analyze_t(v):
+    """T 자세의 그림(앞모습이나 뒷모습)에서 몸의 중심선과 머리의 폭, 두 팔의 틀을 찾는다.
+
+    analyze.py의 analyze_front는 A 자세의 그림만 읽는다. 텍스처에는 중심선과 팔의 틀만 있으면 된다.
+    팔의 축은 몸통 밖의 세로줄마다 윤곽의 가운데를 이은 곧은 선이다. 어깨는 모델의 어깨뼈와 같은 가로 자리에,
+    손목은 손끝에서 손의 길이만큼 들어온 자리에 둔다. 화면의 오른쪽 팔이 "L"이다.
+    """
+    hp = v.bot - v.top
+    head = [max(v.segs(r, 4), key=lambda q: q[1] - q[0]) for r in range(v.top + 3, v.top + int(0.11 * hp))]
+    cx = float(np.median([(a + b) / 2 for a, b in head]))
+    r0, r1 = v.top + int(0.12 * hp), v.top + int(0.5 * hp)
+    band = v.mask[r0:r1]
+    cols = np.where(band.any(0))[0]
+    sh_x = abs(float(bpy.data.objects["rig"].data.bones["upper_arm.L"].head_local[0]))
+    arms = {}
+    for sd, sg in (("R", -1), ("L", 1)):
+        xt = int(cols.min() if sg < 0 else cols.max())
+        xs = np.arange(int(cx + sg * 0.2 * hp), int(xt - sg * 0.13 * hp), sg)
+        ys = np.array([r0 + (np.where(band[:, x])[0].min() + np.where(band[:, x])[0].max()) / 2 for x in xs])
+        k, b = np.polyfit(xs, ys, 1)
+        u = np.array([sg, sg * k]) / math.hypot(1, k)
+        pt = np.array([xt, k * xt + b])
+        x0 = cx + sg * sh_x * v.S
+        arms[sd] = dict(p0=np.array([x0, k * x0 + b]), pw=pt - u * (T.get("pic_hand", 0.105) * H * v.S), pt=pt)
+    return dict(cx=cx, head_width=max(b - a for a, b in head), t_arms=arms)
+
+
+# 텍스처의 그림이 모델을 만든 그림과 다르면(T 자세의 그림), 그림의 크기와 자리를 그 그림에서 직접 잰다.
+OWN = T.get("pose") == "T"
+analyze_pic = analyze_t if OWN else (lambda v: A.analyze_front(v, find_hems=False))
 reg_f = info["views"]["front"]
 front_pic = Picture(T["views"]["front"])
-Ff = A.analyze_front(front_pic.view, find_hems=False)
+Ff = analyze_pic(front_pic.view)
+if OWN:
+    reg_f = dict(axis="x", sign=1, c=Ff["cx"], S=front_pic.view.S, bot=front_pic.view.bot)
 k_arm = cfg.get("arm_scale", 1.0)
 arm_w = {sd: interp(ARM[sd]) for sd in "LR"}
 hair_t = np.clip(interp(HAIR), 0, 1)
@@ -455,6 +489,11 @@ model_arm_f = {}
 for sd in "LR":
     p = pic_arm_f[sd]
     pw = p["p0"] + (p["pw"] - p["p0"]) * k_arm
+    if OWN:  # 그림의 팔(T 자세)과 모델의 팔(A 자세)은 방향이 다르다. 모델의 틀은 뼈에서 가져온다.
+        _b = bpy.data.objects["rig"].data.bones
+        _pr = lambda h: np.array([reg_f["c"] + h[0] * reg_f["S"], reg_f["bot"] - h[2] * reg_f["S"]])
+        p = dict(p0=_pr(_b["upper_arm." + sd].head_local))
+        pw = _pr(_b["hand." + sd].head_local)
     hv = co[HAND[sd] > 0.5]
     q = np.stack([reg_f["c"] + hv[:, 0] * reg_f["S"], reg_f["bot"] - hv[:, 2] * reg_f["S"]], 1)
     s, _, u, _ = frame_coords(q, p["p0"], pw)
@@ -501,9 +540,9 @@ vis_back = interp(visibility((0, 1, 0)))
 hidden = np.maximum(hidden, facing((0, 1, 0)) * (1 - vis_back))
 if "back" in T["views"]:
     pic = Picture(T["views"]["back"])
-    Fb = A.analyze_front(pic.view, find_hems=False)
+    Fb = analyze_pic(pic.view)
     # 민 머리의 그림은 머리카락의 두께만큼 키가 작다. 배율은 앞모습의 것을 쓴다.
-    reg = dict(axis="x", sign=-1, c=Fb["cx"], S=reg_f["S"], bot=pic.view.bot)
+    reg = dict(axis="x", sign=-1, c=Fb["cx"], S=pic.view.S if OWN else reg_f["S"], bot=pic.view.bot)
     REGS["back"] = reg
     q = np.stack([reg["c"] - pos[:, 0] * reg["S"], reg["bot"] - pos[:, 2] * reg["S"]], 1)
     pa = arm_frames(pic.view, Fb, k_arm)
@@ -524,7 +563,7 @@ if "back_hair" in T["views"]:
     # 모델의 묶은 머리는 그림의 것보다 굵다. 그림의 머리카락 가장자리에는 흰 배경이 비치는 밝은 잔머리가 있어서,
     # 가장자리에서 넉넉히 들어간 곳에서만 색을 뽑는다.
     pic = Picture(T["views"]["back_hair"], keep=hair_like, erode=T.get("hair_erode", 7))
-    Fh = A.analyze_front(pic.view, find_hems=False)
+    Fh = analyze_pic(pic.view)
     Sh = reg_f["S"] * Fh["head_width"] / Ff["head_width"]
     z_top = (reg_f["bot"] - front_pic.view.top) / reg_f["S"]
     px = Fh["cx"] - pos[:, 0] * Sh
@@ -588,7 +627,7 @@ def seam_shift(name, w_ref, rgb_ref, w_new, sample_at):
 
 
 # 옆모습: 왼쪽 그림을 왼쪽에, 뒤집어서 오른쪽에 쓴다. 팔에는 쓰지 않는다.
-if "left" in T["views"]:
+if "left" in T["views"] and not OWN:
     pic = Picture(T["views"]["left"])
     reg = info["views"]["left"]
     px = reg["c"] + reg["sign"] * pos[:, 1] * reg["S"]
@@ -640,9 +679,133 @@ if "left" in T["views"]:
             rgb, conf = pic.sample(q[:, 0], q[:, 1])
             add_layer(name + "_arm", facing(d) * interp(visibility(d)) * np.clip(1.5 * arm_w[sd], 0, 1) * on_arm * conf, rgb)
 
+# T 자세의 옆모습: 왼쪽 그림은 왼쪽 면에, 오른쪽 그림은 오른쪽 면에 쓴다. 팔에는 쓰지 않는다(팔은 위와 아래에서 본 그림으로 입힌다).
+if OWN:
+    arms = ARM["L"] + ARM["R"]
+    no_arm = 1 - np.clip(1.5 * (arm_w["L"] + arm_w["R"]), 0, 1)
+    body = co[arms < 0.05]
+    body_y = pos[no_arm > 0.5][:, 1]
+    y_lo, y_hi = np.percentile(body_y, 5), np.percentile(body_y, 95)
+    t_back = np.clip((pos[:, 1] - y_lo) / (y_hi - y_lo), 0, 1)
+    z_nk = info["landmarks"]["z_neck"]
+
+    def side_pic(path):
+        # 그림의 팔은 카메라 쪽으로 뻗어서 어깨와 가슴의 옆을 가린다. 목 아래에서 허리까지는 살의 색인 곳
+        # (손과 아래팔)에서 색을 뽑지 않는다. 그 자리의 칸은 다른 그림이나 가까운 칸의 색으로 채워진다.
+        view = A.View(os.path.join(ROOT, path), H)
+        r0, r1 = int(view.row(z_nk - 0.02 * H)), int(view.row(0.5 * H))
+
+        def keep(c):
+            skin = (c[:, :, 1] > 100) & (c[:, :, 0] - c[:, :, 1] < 75) & (c[:, :, 0] - c[:, :, 2] > 25) & (c[:, :, 0] > 140)
+            skin = ndimage.binary_dilation(ndimage.binary_opening(skin, iterations=2), iterations=10)
+            m = np.ones(skin.shape, bool)
+            m[r0:r1] = ~skin[r0:r1]
+            return m
+        return Picture(path, keep=keep)
+
+    for name, d, sd in (("left", (1, 0, 0), "L"), ("right", (-1, 0, 0), "R")):
+        if name not in T["views"]:
+            continue
+        pic = side_pic(T["views"][name])
+        v = pic.view
+        sign = 1 if name == "left" else -1
+        # 가로의 자리: 옷자락의 높이에서 모델의 앞뒤 가운데와 그림의 앞뒤 가운데를 맞춘다.
+        offs = []
+        for z in np.linspace(0.42 * H, 0.58 * H, 12):
+            yb = body[np.abs(body[:, 2] - z) < 0.01 * H][:, 1]
+            xs = np.where(v.mask[int(v.row(z))])[0]
+            offs.append((xs.min() + xs.max()) / 2 - sign * (yb.min() + yb.max()) / 2 * v.S)
+        reg = dict(axis="y", sign=sign, c=float(np.median(offs)), S=v.S, bot=v.bot)
+        REGS[name] = reg
+        px = reg["c"] + sign * pos[:, 1] * reg["S"]
+        py = reg["bot"] - pos[:, 2] * reg["S"]
+        v_all = visibility(d, skip=arms)
+        v_l = visibility(d, skip=arms + LEG["R"])
+        v_r = visibility(d, skip=arms + LEG["L"])
+        low = co[:, 2] < info["landmarks"]["z_hip"] - 0.10 * H
+        v_side = np.where(low & (LEG["L"] > 0.5), v_l, np.where(low & (LEG["R"] > 0.5), v_r, v_all))
+        w = facing(d) * interp(v_side) * no_arm
+        hidden = np.maximum(hidden, facing(d) * (1 - interp(v_side)) * no_arm)
+        at = lambda dz, m: pic.sample(px[m], py[m] - dz * reg["S"])[0]
+        shift = 0.0
+        if T.get("align_seams", True):
+            sf = seam_shift(name + "/front", L["front"][0], L["front"][1], w, at)
+            sb = seam_shift(name + "/back", L["back"][0], L["back"][1], w, at) if "back" in L else sf
+            shift = sf(pos[:, 2]) * (1 - t_back) + sb(pos[:, 2]) * t_back
+        rgb, conf = pic.sample(px, py - shift * reg["S"])
+        add_layer(name, w * conf, rgb)
+
+
+def t_arm(sd, pic, front_down):
+    """모델의 팔(A 자세) 위의 점을, T 자세를 위나 아래에서 본 그림의 팔 위의 점으로 옮긴다.
+
+    팔의 축을 따라 간 비율(어깨 0, 손목 1, 손끝 2)은 그림의 가로 자리로, 축에서 앞뒤로 벗어난 정도(팔의 굵기에
+    대한 비율)는 그림의 세로 자리로 옮긴다. 그림의 팔은 세로줄마다 윤곽의 가운데와 반폭을 재서 쓴다.
+    front_down: 그림에서 몸의 앞쪽이 화면의 아래쪽이면 참(위에서 본 그림). 돌려주는 값: 그림의 좌표, 믿는 정도, 바깥을 향하는 방향.
+    """
+    rig = bpy.data.objects["rig"].data
+    sh = np.array(rig.bones["upper_arm." + sd].head_local)
+    wr = np.array(rig.bones["hand." + sd].head_local)
+    u3 = (wr - sh) / np.linalg.norm(wr - sh)
+    lm = np.linalg.norm(wr - sh)
+    limb = (ARM[sd] + HAND[sd]) > 0.5
+    hm = ((co[limb] - sh) @ u3).max() - lm
+    param = lambda p: np.where((p - sh) @ u3 < lm, (p - sh) @ u3 / lm, 1 + ((p - sh) @ u3 - lm) / hm)
+    tb = np.linspace(-0.3, 2.0, 47)
+    tm, yv = param(co[limb]), co[limb][:, 1]
+    bi = np.digitize(tm, tb)
+    ok = [i for i in range(1, len(tb)) if (bi == i).sum() > 3]
+    tc = np.array([(tb[i - 1] + tb[i]) / 2 for i in ok])
+    y0 = ndimage.gaussian_filter1d(np.array([yv[bi == i].min() for i in ok]), 1.0, mode="nearest")
+    y1 = ndimage.gaussian_filter1d(np.array([yv[bi == i].max() for i in ok]), 1.0, mode="nearest")
+    # 그림의 팔: 화면의 오른쪽 팔이 인물의 왼팔이다. 머리의 가로 자리를 몸의 중심선으로 본다.
+    v = pic.view
+    sg = 1 if sd == "L" else -1
+    cols = np.where(v.mask.any(0))[0]
+    cx = (cols.min() + cols.max()) / 2
+    x_tip = float(cols.max() if sg > 0 else cols.min())
+    span = abs(sh[0]) + lm + hm
+    x_sh = cx + (x_tip - cx) * abs(sh[0]) / span
+    x_wr = cx + (x_tip - cx) * (abs(sh[0]) + lm) / span
+    xs = np.arange(int(min(x_sh, x_tip)), int(max(x_sh, x_tip)) + 1)
+    seg = [max(v.segs_col(x), key=lambda q: q[1] - q[0], default=(0, 0)) for x in xs]
+    yc = ndimage.gaussian_filter1d(np.array([(a + b) / 2 for a, b in seg], float), 6, mode="nearest")
+    yr = ndimage.gaussian_filter1d(np.array([(b - a) / 2 for a, b in seg], float), 6, mode="nearest")
+    # 어깨 가까이의 세로줄에는 몸통이 섞인다. 위팔의 값을 어깨 쪽으로 그대로 이어서 쓴다.
+    tx = np.interp(xs, sorted([x_sh, x_wr, x_tip]), [0, 1, 2] if sg > 0 else [2, 1, 0])
+    far = tx > 0.3
+    yc = np.where(far, yc, yc[far][0] if sg > 0 else yc[far][-1])
+    yr = np.where(far, yr, yr[far][0] if sg > 0 else yr[far][-1])
+    t = np.clip(param(pos), -0.3, 2.0)
+    X = np.interp(t, [-0.3, 0, 1, 2], [x_sh - 0.3 * (x_wr - x_sh), x_sh, x_wr, x_tip])
+    mc, mr = (np.interp(t, tc, y0) + np.interp(t, tc, y1)) / 2, (np.interp(t, tc, y1) - np.interp(t, tc, y0)) / 2
+    a = (pos[:, 1] - mc) / np.maximum(mr, 1e-4)
+    conf = np.clip((1.25 - np.abs(a)) / 0.25, 0, 1)
+    a = np.clip(a, -0.9, 0.9)
+    Xc = np.clip(X, xs[0], xs[-1])
+    Y = np.interp(Xc, xs, yc) + (-a if front_down else a) * np.interp(Xc, xs, yr)
+    out = np.cross([0.0, 1.0, 0.0], u3)
+    out = out / np.linalg.norm(out) * np.sign(out[0] * sh[0])
+    return np.stack([X, Y], 1), conf, out
+
+
+# T 자세의 팔: 바깥쪽 면과 손등은 위에서 본 그림으로, 안쪽 면과 손바닥은 아래에서 본 그림으로 입힌다.
+if OWN:
+    for key, lname, front_down, flip in (("top", "_arm", True, 1), ("bottom", "_palm", False, -1)):
+        if key not in T["views"]:
+            continue
+        pic = Picture(T["views"][key])
+        for name, sd in (("left", "L"), ("right", "R")):
+            q, conf, out = t_arm(sd, pic, front_down)
+            rgb, c2 = pic.sample(q[:, 0], q[:, 1])
+            limb_w = np.clip(1.5 * arm_w[sd], 0, 1)
+            # 안쪽 면은 몸통을 향하고 있어서 그 방향에서는 늘 가려져 있다. 가려졌는지는 바깥쪽 면에서만 따진다.
+            seen_w = interp(visibility(out)) if flip > 0 else 1.0
+            add_layer(name + lname, facing(out * flip) * seen_w * limb_w * conf * c2, rgb)
+
 # ---------------------------------------------------------------- 섞기
 # 그림마다 빛과 색조가 조금씩 다르다. 앞모습을 기준으로, 두 그림이 함께 덮는 칸에서 색의 평균을 맞춘다.
-ORDER = ("front", "left", "left_arm", "right", "right_arm", "back", "back_hair")
+ORDER = ("front", "left", "left_arm", "left_palm", "right", "right_arm", "right_palm", "back", "back_hair")
 layers = [(n, *L[n]) for n in ORDER if n in L]
 if T.get("match_colors", True):
     ref_w, ref_rgb = layers[0][1], layers[0][2]
@@ -741,7 +904,7 @@ col *= (1 - T.get("crevice_shade", 0.45) * np.clip(hidden * 1.5, 0, 1) * unseen_
 # 손바닥)은 앞모습과 뒷모습의 그림에서 비스듬히만 보여서, 그림의 색이 길게 늘어나거나 손가락을 가로지른다.
 # (사용자의 판정: 앞뒤는 괜찮고 옆이 문제) 옆면에서만 그림의 잔무늬를 버리고 고르게 다듬은 살색을 쓴다.
 # 팔을 내린 옆모습의 그림이 있으면 손등은 그 그림이 덮으므로, 다듬는 곳은 손바닥과 손가락의 사이만 남는다.
-if T.get("smooth_hands", True):
+if T.get("smooth_hands", not OWN):
     fb = np.maximum(L["front"][0], L["back"][0] if "back" in L else 0)
     if ARM_DIRECT:
         fb = np.maximum.reduce([fb] + [L[n][0] for n in arm_names])

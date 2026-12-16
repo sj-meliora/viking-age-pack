@@ -5,10 +5,11 @@
  "left_head": 0.7164,
  "right": 0.8185,
  "right_head": 0.7311,
- "tex_front": 8.71,
- "tex_left": 40.47,
- "tex_back": 9.22,
- "tex_total": 19.47,
+ "tex_front": 29.58,
+ "tex_left": 39.31,
+ "tex_back": 15.28,
+ "tex_right": 39.73,
+ "tex_total": 30.98,
  "total": 0.8153,
  "tris": 8000
 }

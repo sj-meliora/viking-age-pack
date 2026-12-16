@@ -152,11 +152,15 @@
       "texture": {
         "comment": "여름옷의 텍스처에 쓰는 그림. 옆모습의 그림은 팔을 내리고 있어서 몸통의 옆면을 가린다. 아직 쓰지 않는다.",
         "views": {
-          "front": "inputs/people/father.png",
-          "back": "inputs/people/father-back.png",
-          "back_hair": "inputs/people/father-back.png",
-          "left": "inputs/people/father-left.png"
+          "front": "inputs/people/father-t.png",
+          "back": "inputs/people/father-t-back.png",
+          "back_hair": "inputs/people/father-t-back.png",
+          "left": "inputs/people/father-t-left.png",
+          "right": "inputs/people/father-t-right.png",
+          "top": "inputs/people/father-t-top.png",
+          "bottom": "inputs/people/father-t-bottom.png"
         },
+        "pose": "T",
         "size": 2048
       }
     }
