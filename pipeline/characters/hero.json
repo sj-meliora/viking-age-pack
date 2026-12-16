@@ -92,6 +92,19 @@
   "blend_seams": true,
   "muscle": 1.0,
   "trap_thin": 1.3,
+  "trap_thin_above_shoulder": true,
+  "finger_bend": [0, 4, 8],
+  "midline_depth": {
+    "comment": "어깨 위에서 몸통의 두께를 줄인 뒤에, 가운데 선(목의 앞과 뒤)의 두께를 옆모습의 윤곽으로 되돌린다. sigma는 가운데에서 옆으로 되돌리는 범위(m, 가우스의 폭)다. (Claude가 정한 결정)",
+    "sigma_front": 0.11,
+    "sigma_back": 0.09
+  },
+  "neck_blend": {
+    "comment": "목의 밑동 앞(머리 쪽의 목과 몸통의 윗 끝이 만나는 곳)을 따로 다듬는 타원체. center는 [x, y, z] (m), radii는 x, y, z 방향의 반지름이다. 모델에서 Claude가 잰 값이다.",
+    "center": [0, -0.07, 1.555],
+    "radii": [0.09, 0.05, 0.045],
+    "strength": 1.0
+  },
   "trap_reduce": 0.36,
   "leg_relief": true,
   "post_smooth": 2,
@@ -331,6 +344,13 @@
   }
  },
  "motion": {
+  "plant": {
+   "comment": "디딘 발을 묶는 방법(Claude가 정한 결정). pivot_hysteresis: 묶은 점보다 앞쪽의 점이 이만큼(m) 더 낮아졌을 때만 묶는 점을 바꾼다. toe_off: 디딤이 끝난 뒤에도 발끝이 가장 낮고 height(m)보다 낮고 speed(m/s)보다 느리면 frames까지 디딤을 늘린다. exact_pin: 디딘 동안은 가로의 고침을 고르게 하지 않는다. swing_clearance: 떠 있는 발은 모션 캡처의 높이와 이 값(m) 가운데 낮은 쪽보다 내려가지 않는다.",
+   "pivot_hysteresis": 0.004,
+   "toe_off": {"height": 0.02, "speed": 1.0, "frames": 3},
+   "exact_pin": true,
+   "swing_clearance": 0.008
+  },
   "comment": "모션 캡처는 CMU Graphics Lab Motion Capture Database의 것(Bruce Hahne의 BVH 변환)이다. 출처와 사용 조건은 pipeline/mocap/README.md에 있다. 고른 동작은 Claude가 정했다.",
   "fps": 30,
   "clips": [
@@ -371,6 +391,11 @@
     "ground_percentile": 8
    }
   ],
+  "hands": {
+   "comment": "손가락의 쉬는 굽힘(도): 손가락마다 [뿌리, 가운데, 끝] 마디. motion.py의 기본값에, 형태에서 줄인 굽힘(body.finger_bend가 기본 [14, 34, 54]에서 [0, 4, 8]이 되어 마디마다 14, 16, 16도)을 더한 값이다. 엄지의 형태는 바꾸지 않았다.",
+   "relaxed": {"thumb": [4, 8, 8], "index": [20, 24, 18], "middle": [24, 28, 20], "ring": [28, 31, 22], "pinky": [32, 34, 24]},
+   "loose_fist": {"thumb": [14, 22, 18], "index": [48, 58, 34], "middle": [54, 64, 36], "ring": [60, 66, 38], "pinky": [66, 68, 40]}
+  },
   "ponytail": {
    "comment": "묶은 머리의 흔들림(motion.py): 뼈의 마디를 점으로 보고 머리의 움직임에 끌려가는 진자로 푼다. stiffness(1/s²): 마디마다 쉬는 자세로 돌아가려는 힘(머리카락의 굽힘 강성과 끈의 조임). 묶은 자리에 가까울수록 단단하다. damping(1/s): 머리카락끼리의 마찰. air(1/s): 공기의 저항(이동의 빠르기로 부는 바람 포함). limit_deg: 뼈마다 부모에 대해 꺾일 수 있는 가장 큰 각도. 끈이 뿌리를 조이므로 묶은 자리에 가까울수록 작다. loops: 고리 동작을 몇 바퀴 돌려서 마지막 바퀴를 쓴다. 값은 Claude가 정한 결정이며, 길이 15 cm의 묶은 머리가 2~4 Hz로 흔들리고 뛸 때에도 위로 뒤집히지 않도록 잡았다.",
    "stiffness": [

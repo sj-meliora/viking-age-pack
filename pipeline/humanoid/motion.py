@@ -33,6 +33,7 @@ cfg = A.load_config(sys.argv[1], sys.argv[3] if len(sys.argv) > 3 else None)
 OUT = sys.argv[2]
 MC = cfg["motion"]
 FPS = MC.get("fps", 30)
+PLANT = MC.get("plant", {})
 NAME = cfg["name"]
 info = json.load(open(os.path.join(OUT, "analysis.json")))
 blend = os.path.join(OUT, NAME + ".blend")
@@ -252,8 +253,9 @@ def retarget(clip):
 
     # 발과 발가락: 모션 캡처의 사람이 발바닥 전체로 디딘 순간(발목이 가장 낮은 프레임)에 이 인물의 발이 땅에
     # 평평하게 놓이도록 기준을 잡는다. T 자세끼리 맞추면 두 사람의 발목의 높이가 달라서(발등의 기울기가 그 사람은
-    # 12도, 이 인물은 18도) 디딘 발의 발볼이 2 cm쯤 뜬다.
-    if clip.get("kind") == "cycle":
+    # 12도, 이 인물은 18도) 디딘 발의 발볼이 2 cm쯤 뜬다. 서 있기도 같아서, 맞추지 않으면 발끝이 2~4 cm 들린 채로
+    # 발꿈치로 서고 발 전체가 땅에서 1 cm 뜬다.
+    if clip.get("kind") in ("cycle", "idle"):
         for sd, S_ in (("L", "Left"), ("R", "Right")):
             # 발바닥 전체로 선 순간: 발목과 발볼의 관절이 함께 가장 낮은 프레임.
             zf = sum(P[i0, idx[S_ + j], 2] * (1 - f[:, 0]) + P[i1, idx[S_ + j], 2] * f[:, 0]
@@ -285,7 +287,7 @@ def retarget(clip):
         WP[ft] = np.array([axis_angle_mat(ax[i], MC.get("twist_share", 0.5) * tw[i]) for i in range(n)]) @ no_tw
 
     # 손가락: 쉬는 손의 모양. 손가락뼈는 부모를 따라가고, 굽히는 축(뼈의 X축)으로 더 굽힌다.
-    curl = HANDS[clip.get("hand", "relaxed")]
+    curl = MC.get("hands", HANDS)[clip.get("hand", "relaxed")]
     for sd in "LR":
         for fname, angs in curl.items():
             for kk in range(3):
@@ -432,6 +434,25 @@ def plant_feet(WP, hips_pos, speed, contact, cyclic=True):
         for _ in range(1):
             on = on | (np.roll(on, 1) & np.roll(on, -1))
             on = on & (np.roll(on, 1) | np.roll(on, -1))
+        # 발끝으로 차고 나가는 동안: 모션 캡처의 디딤은 발목과 발볼의 관절로 정해서, 발볼이 들린 뒤 발끝만 땅에 남아
+        # 미는 몇 프레임을 놓친다. 그동안 발끝이 앞뒤의 고침을 잇는 보간을 따라 땅 위에서 끌리므로, 디딤이 끝난
+        # 뒤에도 발끝이 가장 낮고 땅에 가깝고 거의 멈춰 있으면 디딤을 늘린다.
+        toe = PLANT.get("toe_off", {"height": 0.02, "speed": 1.0, "frames": 3})
+        if toe:
+            tipw = sp[:, 2] + travel
+            tv = np.zeros(m)
+            tv[1:] = np.linalg.norm(np.diff(tipw[:m, :2], axis=0), axis=1) * FPS
+            # 고리에서는 마지막 프레임(n-1)이 다음 바퀴의 첫 프레임이다.
+            tv[0] = np.linalg.norm(tipw[m, :2] - tipw[m - 1, :2]) * FPS if cyclic else tv[1]
+            ends = [i for i in range(m) if on[i] and not on[(i + 1) % m] and (cyclic or i + 1 < m)]
+            for i in ends:
+                for d in range(1, toe.get("frames", 3) + 1):
+                    j = (i + d) % m
+                    if not cyclic and i + d >= m:
+                        break
+                    if on[j] or piv[j] != 2 or pz[j] > toe.get("height", 0.02) or tv[j] > toe.get("speed", 1.0):
+                        break
+                    on[j] = True
         e = np.full((m, 3), np.nan)
         # 닿은 구간마다 시간 순서대로 묶는다: 처음 닿은 점을 그 자리(z=0)에 묶고, 닿는 점이 발꿈치에서 발볼로,
         # 발볼에서 발끝으로 바뀌면 그 순간에 고친 자리를 새로 묶는다. 구간의 평균에 묶으면 발꿈치와 발볼의 묶는
@@ -452,17 +473,39 @@ def plant_feet(WP, hips_pos, speed, contact, cyclic=True):
         # 고리의 이음매를 넘는 구간에서는 시간을 이어서 센다. 프레임 번호로 세면 이음매에서 한 바퀴만큼 끊긴다.
         uw = (np.arange(m) - start) % m + start
         pu = sp[np.arange(m), piv[:m]] + np.outer(uw / FPS, np.array([0.0, -speed, 0.0]))
+        # 발바닥의 세 점 각각의 자리 (이동을 되살린 것).
+        pa = sp[:m] + np.outer(uw / FPS, np.array([0.0, -speed, 0.0]))[:, None, :]
+        hyst = PLANT.get("pivot_hysteresis", 0.004)
+        chosen = np.full(m, -1)
         for kk, seg in enumerate(segs, 1):
             lab[seg] = kk
             pv, lock = None, None
             for i in seg:
-                if piv[i] != pv:
-                    # 닿는 점이 바뀐 순간: 새 점이 지금 고친 자리에 있도록 묶는다 (앞 프레임의 고침을 이어받는다).
-                    prev_e = np.zeros(3) if pv is None else e[prev_i]
-                    lock = pu[i] + prev_e
+                if pv is None:
+                    cand = piv[i]
+                elif hyst > 0:
+                    # 발바닥이 거의 평평하면 가장 낮은 점이 프레임마다 바뀐다. 바뀔 때마다 묶는 자리를 새로 잡으면 발이
+                    # 조금씩 밀려나므로, 지금 묶은 점보다 앞쪽(발꿈치에서 발볼, 발볼에서 발끝)의 점이 hyst보다 더
+                    # 낮아졌을 때만 바꾼다. 발은 디딘 동안 뒤로 구르지 않는다.
+                    zi = z[i]
+                    lower = [q for q in range(pv + 1, 3) if zi[q] < zi[pv] - hyst]
+                    cand = min(lower, key=lambda q: zi[q]) if lower else pv
+                else:
+                    cand = piv[i]
+                if cand != pv:
+                    if pv is None:
+                        lock = pa[i, cand].copy()
+                    elif hyst > 0:
+                        # 바뀌는 순간에도 앞의 점을 묶은 자리에 두고, 그때의 새 점의 자리를 새로 묶는다.
+                        e_old = lock - pa[i, pv]
+                        lock = pa[i, cand] + e_old
+                    else:
+                        # 닿는 점이 바뀐 순간: 새 점이 지금 고친 자리에 있도록 묶는다 (앞 프레임의 고침을 이어받는다).
+                        lock = pa[i, cand] + e[prev_i]
                     lock[2] = 0.0
-                    pv = piv[i]
-                e[i] = lock - pu[i]
+                    pv = cand
+                e[i] = lock - pa[i, pv]
+                chosen[i] = pv
                 prev_i = i
             # 묶은 자리 전체를 가로로 옮겨서 고침의 평균이 0이 되게 한다. 발은 여전히 한 자리에 머물고, 다리가
             # 한쪽으로만 늘어나지 않는다.
@@ -476,6 +519,7 @@ def plant_feet(WP, hips_pos, speed, contact, cyclic=True):
             print(sd, "pz ", pz[:m])
             print(sd, "vel", vel[:m])
             print(sd, "lab", lab)
+            print(sd, "pin", chosen)
         known = ~np.isnan(e[:, 0])
         if not known.any():
             E[sd] = np.zeros((n, 3))
@@ -489,13 +533,25 @@ def plant_feet(WP, hips_pos, speed, contact, cyclic=True):
                 e[:, c] = np.interp(t_all, tk, e[known, c])
         # 고친 양이 튀지 않도록 아주 조금 고르게 한다.
         from scipy.ndimage import uniform_filter1d
+        e_pin = e.copy()
         e = uniform_filter1d(e, 3, axis=0, mode="wrap" if cyclic else "nearest")
+        if PLANT.get("exact_pin", True):
+            # 디딘 동안의 가로의 고침은 고르게 하지 않아서, 묶은 점이 땅 위에서 밀리지 않게 한다. 높이는 고르게 한
+            # 것을 쓴다: 묶는 점이 바뀌는 순간에 새 점을 땅에 맞추면서 높이가 한 프레임에 1~2 cm 바뀌어, 고르게
+            # 하지 않으면 넓적다리가 한 프레임에 튄다.
+            e[known, :2] = e_pin[known, :2]
         E[sd] = np.vstack([e, e[:1]]) if cyclic else e
         # 땅에 박히지 않게: 다리의 IK는 발목의 자리만 옮기고 발의 방향은 그대로 두므로, 고친 뒤의 발바닥의 점은
         # 지금의 점에 고침(E)을 더한 자리다. 그 가운데 가장 낮은 점이 땅 아래로 가는 프레임(대개 발을 떼는
         # 순간의 발끝)은 발 전체를 그만큼 올린다. 위로만 옮기므로 디딘 점이 앞뒤로 미끄러지지 않는다.
         low_z = (sp[:, :, 2] + E[sd][:, None, 2]).min(1)
-        lift = np.maximum(0.0, 0.001 - low_z)
+        need = np.full(n, 0.001)
+        # 떠 있는 발이 땅을 스치지 않게: 디딘 동안의 고침(대개 발을 내리는 쪽)이 보간으로 앞뒤의 떠 있는 프레임에
+        # 이어지면, 땅에 닿기 직전의 발꿈치가 빠르게 움직이면서 땅에 닿아 끌린다. 떠 있는 동안은 모션 캡처의 높이와
+        # swing_clearance 가운데 낮은 쪽보다 내려가지 않게 한다.
+        sw = ~(np.r_[on, on[:1]] if cyclic else on)
+        need[sw] = np.maximum(0.001, np.minimum(pz[sw], PLANT.get("swing_clearance", 0.008)))
+        lift = np.maximum(0.0, need - low_z)
         if lift.any():
             from scipy.ndimage import gaussian_filter1d, maximum_filter1d
             md = "wrap" if cyclic else "nearest"
@@ -524,6 +580,9 @@ def plant_feet(WP, hips_pos, speed, contact, cyclic=True):
         k0 = heads[sh]
         d = a - h
         dl = np.linalg.norm(d, axis=1)
+        if os.environ.get("PLANT_DEBUG"):
+            print(sd, "short(mm)", np.round(1000 * np.maximum(0, dl - 0.999 * (L1[sd] + L2[sd]))).astype(int))
+            print(sd, "Ez(mm)", np.round(1000 * E[sd][:, 2]).astype(int))
         dl = np.minimum(dl, 0.999 * (L1[sd] + L2[sd]))
         u = d / np.linalg.norm(d, axis=1, keepdims=True)
         a = h + u * dl[:, None]
@@ -534,6 +593,11 @@ def plant_feet(WP, hips_pos, speed, contact, cyclic=True):
         for i in range(n):
             WP[th][i] = rot_between(WP[th][i][:, 1], kn[i] - h[i]) @ WP[th][i]
             WP[sh][i] = rot_between(WP[sh][i][:, 1], a[i] - kn[i]) @ WP[sh][i]
+    if os.environ.get("PLANT_DEBUG"):
+        hd = fk(WP, hips_pos)
+        for sd in "LR":
+            spf = sole_points(WP, hd, sd)
+            print(sd, "final sole z(mm) heel/ball/tip", np.round(1000 * spf[:12, :, 2]).astype(int).T.tolist())
     return WP, hips_pos
 
 
@@ -847,7 +911,8 @@ for clip in MC["clips"]:
             meta["speed"] = round(float(np.median(vys)), 3)  # 발이 +Y(뒤)로 가는 빠르기 = 몸이 -Y로 가는 빠르기
             print(f"  디딘 발에서 잰 빠르기 {meta['speed']:.2f} m/s (골반에서 잰 값 {meta['speed_from_hips']:.2f})")
     def slip(WP, hips_pos):
-        """닿은 점(발꿈치와 발볼 가운데 낮은 점)이 땅에 닿은 동안의 가로 빠르기(중앙값, m/s)와 땅에 박힌 깊이(m)."""
+        """닿은 점(발꿈치, 발볼, 발끝 가운데 낮은 점)이 땅에 닿은 동안의 가로 빠르기(평균, m/s)와 땅에 박힌 깊이(m).
+        디딘 동안은 닿은 점을 한 자리에 묶으므로 중앙값은 0이 되어서, 묶는 점이 바뀌는 순간까지 드러나는 평균을 쓴다."""
         heads = fk(WP, hips_pos)
         n = len(hips_pos)
         travel = np.outer(np.arange(n) / FPS, np.array([0.0, -meta["speed"], 0.0]))
@@ -865,7 +930,7 @@ for clip in MC["clips"]:
                 print("   SLIP", sd, [(int(i), int(piv[i]), round(float(vv[i]), 2)) for i in np.nonzero(same)[0]])
             pen = max(pen, float(-pz.min()))
         v = np.concatenate(vs)
-        return (round(float(np.median(v)), 3) if len(v) else None), round(pen, 3)
+        return (round(float(np.mean(v)), 3) if len(v) else None), round(pen, 3)
     if clip.get("plant_feet", True):
         before = slip(WP, hips_pos)
         WP, hips_pos = plant_feet(WP, hips_pos, meta["speed"], meta.pop("contact"),

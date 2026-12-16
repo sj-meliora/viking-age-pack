@@ -322,7 +322,11 @@ def build_torso():
     taper = cfg.get("shoulder_depth_taper", 0.42)
     for (row, c, h), yf, yb in zip(F["torso_rings"], prof["torso_front"], prof["torso_back"]):
         # 어깨보다 위(목으로 올라가는 비탈)에서는 폭이 주는 만큼 두께도 줄인다.
-        kk = k * min(1.0, h / F["half_armpit"]) ** cfg.get("trap_thin", 0.6)
+        # trap_thin_above_shoulder가 참이면 어깨의 꼭대기보다 위에서만 줄인다. 거짓이면(아버지의 값) 폭이
+        # 겨드랑이보다 좁은 줄 모두에서 줄어서, 허리가 좁은 역삼각형의 몸은 허리와 골반이 옆에서 얇아진다.
+        kk = k
+        if row < sh_top or not cfg.get("trap_thin_above_shoulder", False):
+            kk = k * min(1.0, h / F["half_armpit"]) ** cfg.get("trap_thin", 0.6)
         # 승모근을 줄인다: 목에 가까울수록 폭을 더 줄여서, 목에서 어깨로 내려가는 비탈을 낮춘다.
         # 가운데만 줄이면 목 둘레에 깃 같은 턱이 생긴다.
         if row < sh_top and cfg.get("trap_reduce"):
@@ -335,7 +339,7 @@ def build_torso():
         # 어깨의 모서리를 둥글린다. 그대로 두면 팔의 반구 위로 몸통의 모서리가 튀어나온다.
         if row >= sh_top:
             h = h * (1 - cfg.get("shoulder_round", 0.0) * clamp01(1 - (row - sh_top) / (0.04 * H * S)) ** 2)
-        rows.append((row, X(c), (yf + yb) / 2, h / S, (yb - yf) / 2 * kk))
+        rows.append((row, X(c), (yf + yb) / 2, h / S, (yb - yf) / 2 * kk, (yb - yf) / 2 * k))
         # 맨몸에서는 몸통의 아래쪽 끝을 조금씩 줄여서 다리 안쪽으로 넣는다.
         # 같은 크기로 끝내면 몸통의 끝이 다리의 겉에 줄로 남는다.
         kq = 1.0
@@ -348,16 +352,27 @@ def build_torso():
     sub = cfg.get("torso_subdiv", 1)
     if sub > 1:
         # 고리 사이를 곧게 이으면 몸통에 가로 줄무늬가 생긴다. 고리를 촘촘하게 나누고 고르게 다듬는다.
-        for i in (2, 3, 4):
+        for i in (2, 3, 4, 5):
             T[2:-2, i] = A._smooth(T[:, i], 3)[2:-2]
         rr = np.linspace(T[0, 0], T[-1, 0], (len(T) - 1) * sub + 1)
-        T = np.column_stack([rr] + [np.interp(rr, T[:, 0], T[:, i]) for i in range(1, 6)])
-        for i in (2, 3, 4):
+        T = np.column_stack([rr] + [np.interp(rr, T[:, 0], T[:, i]) for i in range(1, 7)])
+        for i in (2, 3, 4, 5):
             T[sub:-sub, i] = A._smooth(T[:, i], 2 * sub + 1)[sub:-sub]
     relief = cfg.get("relief", False)
     TORSO_TL = (front.z(sh_top), front.z(F["armpit"]), front.z(F["crotch"]) if F["crotch"] else 0.43 * H)
-    for row, x, y, ra, rb, kq in T:
+    mid = cfg.get("midline_depth")
+    for row, x, y, ra, rb, rb_full, kq in T:
         ring = add_ring((x, y, front.z(row)), XAX, FRONT, ra * kq, rb * kq, torso_w, n=128 if relief else SEG)
+        # 가운데 선의 두께를 옆모습의 윤곽으로 되돌린다. 어깨 위에서 두께를 줄이는 처리(trap_thin, 어깨의
+        # 두께 줄이기)는 고리 전체를 얇게 해서, 옆모습에서 목의 앞(목과 가슴이 만나는 곳)과 뒤(승모근)가
+        # 사진보다 들어간다. 어깨의 옆은 얇은 채로 두고, 가운데에서 가까운 곳만 잰 두께로 늘린다.
+        # 굴곡(쇄골 사이의 오목한 곳 등)을 넣기 전에 늘려야 굴곡의 깊이가 함께 커지지 않는다.
+        if mid and rb > 1e-6 and rb_full > rb:
+            sc = rb_full / rb - 1
+            for v in ring:
+                dy = v.co.y - y
+                sig = mid.get("sigma_front", 0.06) if dy < 0 else mid.get("sigma_back", 0.09)
+                v.co.y = y + dy * (1 + sc * gauss(v.co.x - x, sig))
         if relief:
             apply_relief(ring, x, y, ra, rb, front.z(row), TORSO_TL)
         rings.append(ring)
@@ -1257,7 +1272,10 @@ def build_hand(sd, y_arm):
         p = p + d0 * (0.05 * L)
         pts.append(p)
         radii.append(r * L)
-        for frac, bend, rk in ((0.45, 14, 0.95), (0.30, 34, 0.88), (0.25, 54, 0.78)):
+        # 굽힘(도)은 손바닥의 방향에서 잰 마디마다의 방향이다. 설정의 finger_bend로 바꾼다. 손가락을 곧게 편
+        # 그림(주인공의 T 자세)에서는 작게 둔다. 동작에서 쓰는 쉬는 손의 굽힘은 motion.py가 더한다.
+        fb = cfg.get("finger_bend", [14, 34, 54])
+        for frac, bend, rk in ((0.45, fb[0], 0.95), (0.30, fb[1], 0.88), (0.25, fb[2], 0.78)):
             bd = math.radians(bend)
             d = (d0 * math.cos(bd) + npalm * math.sin(bd)).normalized()
             p = p + d * (frac * ln * L)
@@ -1695,6 +1713,14 @@ if cfg.get("blend_seams"):
         back *= cfg.get("blend_back", 1.0)
         band = np.where(co[:, 1] > 0.02, back, band)
         wgt = np.maximum(wgt, band)
+    nb_cfg = cfg.get("neck_blend")
+    if nb_cfg:
+        # 목의 밑동 앞: 머리 쪽의 목과 몸통의 윗 끝이 만나는 자리에 가로 주름이 생기고, 쇄골 사이의 오목한
+        # 곳이 구멍처럼 깊어진다. 그 둘레만 다듬어서 목에서 가슴으로 비스듬히 이어지게 한다.
+        p = np.array(nb_cfg["center"], float)
+        r = np.asarray(nb_cfg.get("radii", [0.05, 0.04, 0.03]), float)
+        d = np.linalg.norm((co - p) / r, axis=1)
+        wgt = np.maximum(wgt, nb_cfg.get("strength", 1.0) * np.clip(1.6 * (1 - d), 0, 1))
     vg = obj.vertex_groups.new(name="blend")
     for i in np.nonzero(wgt > 0.01)[0]:
         vg.add([int(i)], float(wgt[i]), "REPLACE")
