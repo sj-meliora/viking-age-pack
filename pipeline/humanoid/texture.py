@@ -725,6 +725,23 @@ if ARM_DIRECT and T.get("upper_arm_tone", True):
     side = 1 - np.clip((well - 0.05) / 0.35, 0, 1)
     k = low((region * side)[:, None].repeat(3, 1), np.ones(n_tex), 6)[:, :1]
     col = np.clip(col + k * (target - low(col, np.ones(n_tex), n_low)), 0, 255)
+if T.get("neck_band", True):
+    # 목의 아래: 사용자의 판정은 "목의 위는 붉고 아래는 희다"였다. 조명 없이 텍스처의 색을 재어 보면 목의 옆면
+    # (225, 169, 145)은 삼각근(226, 178, 153), 가슴(218, 170, 148)과 거의 같고, 목과 어깨가 만나는 승모근의
+    # 윗면에 있는 띠(251, 214, 196)만 흰색에 가깝다. 그림들이 위에서 빛을 받아서 위를 향한 면이 밝게 찍혔고,
+    # 앞모습과 뒷모습의 윤곽 가장자리의 밝은 색이 그 면에 늘어난 것이다. 그래서 목을 바꾸지 않고 이 띠만
+    # 둘레의 살색으로 내린다. 둘레보다 뚜렷하게 밝은 칸만 건드리므로 어깨와 등, 목의 다른 곳은 그대로다.
+    zn = info["landmarks"]["z_neck"]
+    z = pos[:, 2]
+    lum = lambda c: c @ np.array([0.30, 0.59, 0.11])
+    skin = (1 - hair_t) ** 2
+    zone = np.clip((z - (zn - 0.11 * H)) / (0.03 * H), 0, 1) * np.clip((zn + 0.04 * H - z) / (0.03 * H), 0, 1)
+    m = (skin > 0.9) & (zone > 0.9) & (tot > 4 * THR)
+    target = np.median(col[m], axis=0)
+    print("목 둘레의 살색:", np.round(target).tolist())
+    local = low(col, skin + 1e-6, int(T.get("neck_band_smooth", 8)))
+    k = zone * (1 - hair_t) * np.clip((lum(local) - lum(target) - T.get("neck_band_margin", 14)) / 14, 0, 1) * T.get("neck_band_amount", 0.85)
+    col = np.clip(col + k[:, None] * (target - local), 0, 255)
 print(f"어느 그림에서도 보이지 않는 칸: {100 * (tot <= THR).mean():.1f}%")
 
 # 가려서 보이지 않던 칸(목과 묶은 머리 사이)은 그늘진 자리다. 가까운 칸의 색을 그대로
