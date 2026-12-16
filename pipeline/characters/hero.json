@@ -266,7 +266,30 @@
      1.785,
      0.091
     ]
-   ]
+   ],
+   "ear": {
+    "comment": "귀를 그림의 자리와 크기로 옮긴다(head_template.move_ears). 기본 메시의 좌표(m)다. 기본 메시의 귀는 귓불에서 꼭대기까지 4.8 cm이고, 주인공의 귀는 옆모습에서 1.716~1.789 m(7.3 cm), 뒤 가장자리가 y=0.000 m에 있어서 기본 메시를 그대로 휘면 1.6 cm 앞에 놓이고 위아래로 짧았다. 옆모습과 앞모습의 그림에 격자를 그려서 Claude가 읽은 값으로 정했다. (Claude가 정한 결정)",
+    "center": [
+     0.08,
+     -0.056,
+     0.713
+    ],
+    "core_radii": [
+     0.016,
+     0.022,
+     0.03
+    ],
+    "falloff": 2.5,
+    "tilt_deg": 15,
+    "scale": [
+     1.49,
+     1.1
+    ],
+    "shift": [
+     0.0152,
+     0.0037
+    ]
+   }
   }
  },
  "outfits": {},
@@ -275,7 +298,13 @@
   "arm_drop": 45.0,
   "clavicle_share": 0.2,
   "torso_weight_smooth": 30,
-  "pec_release": 0.9
+  "pec_release": 0.9,
+  "ponytail": {
+   "comment": "묶은 머리의 뼈: 관(body.parts의 ponytail)의 끈(from번째 점)에서 끝까지를 bones개의 같은 길이로 나눈다. root_blend(m): 묶은 자리에서 이만큼 아래까지 머리뼈와 섞는다. (Claude가 정한 결정)",
+   "from": 1,
+   "bones": 3,
+   "root_blend": 0.015
+  }
  },
  "motion": {
   "comment": "모션 캡처는 CMU Graphics Lab Motion Capture Database의 것(Bruce Hahne의 BVH 변환)이다. 출처와 사용 조건은 pipeline/mocap/README.md에 있다. 고른 동작은 Claude가 정했다.",
@@ -314,6 +343,23 @@
     ],
     "ground_percentile": 8
    }
-  ]
+  ],
+  "ponytail": {
+   "comment": "묶은 머리의 흔들림(motion.py): 뼈의 마디를 점으로 보고 머리의 움직임에 끌려가는 진자로 푼다. stiffness(1/s²): 마디마다 쉬는 자세로 돌아가려는 힘(머리카락의 굽힘 강성과 끈의 조임). 묶은 자리에 가까울수록 단단하다. damping(1/s): 머리카락끼리의 마찰. air(1/s): 공기의 저항(이동의 빠르기로 부는 바람 포함). limit_deg: 뼈마다 부모에 대해 꺾일 수 있는 가장 큰 각도. 끈이 뿌리를 조이므로 묶은 자리에 가까울수록 작다. loops: 고리 동작을 몇 바퀴 돌려서 마지막 바퀴를 쓴다. 값은 Claude가 정한 결정이며, 길이 15 cm의 묶은 머리가 2~4 Hz로 흔들리고 뛸 때에도 위로 뒤집히지 않도록 잡았다.",
+   "stiffness": [
+    700,
+    200,
+    100
+   ],
+   "damping": 8.0,
+   "air": 0.25,
+   "loops": 6,
+   "substeps": 8,
+   "limit_deg": [
+    20,
+    35,
+    45
+   ]
+  }
  }
 }

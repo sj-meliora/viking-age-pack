@@ -8,6 +8,7 @@
 - STRIP: 띠에 넣을 프레임의 수 (기본 8)
 - SAMPLES: Cycles의 표본 수 (기본 16)
 - SLOW: GIF를 몇 배 느리게 돌릴지 (기본 1)
+- ZOOM: 몇 배로 크게 볼지 (기본 1), CZ: 카메라가 볼 높이를 키에 대한 비율로 (기본 0.52)
 """
 import math
 import os
@@ -86,7 +87,10 @@ cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
 sc.collection.objects.link(cam)
 sc.camera = cam
 cam.data.type = "ORTHO"
-cam.data.ortho_scale = H * 1.18
+# ZOOM과 CZ로 한 곳을 크게 볼 수 있다. (예: 머리와 묶은 머리는 ZOOM=4 CZ=0.9)
+ZOOM = float(os.environ.get("ZOOM", "1"))
+CZ = float(os.environ.get("CZ", "0.52"))
+cam.data.ortho_scale = H * 1.18 / ZOOM
 
 frames = list(range(f0, f1 + 1, STEP))
 tiles = {az: [] for az in AZ}
@@ -95,7 +99,7 @@ for f in frames:
     ground.location.y = SPEED * (f - f0) / sc.render.fps  # 몸이 -Y로 가므로 땅은 +Y로 흐른다
     for az in AZ:
         a = math.radians(az)
-        target = Vector((0, 0, H * 0.52))
+        target = Vector((0, 0, H * CZ))
         cam.location = target + Vector((math.sin(a) * 6, -math.cos(a) * 6, 0.9))
         cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
         p = f"{out}.tmp.png"

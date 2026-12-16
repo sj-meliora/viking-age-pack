@@ -15,6 +15,7 @@
 이 파일은 bpy 없이 numpy와 scipy만 쓴다. build.py가 불러서 쓴다.
 """
 import json
+import math
 import os
 
 import numpy as np
@@ -84,6 +85,40 @@ def thicken_ears(V, F, meta, d):
     귀가 2d만큼 두꺼워진다. 귀의 자리는 기본 메시에서 잰 상자(head.json의 ears)다.
     """
     return V + vertex_normals(V, F) * (d * ear_weight(V, meta))[:, None]
+
+
+def move_ears(V, meta, E):
+    """귀를 그림의 자리와 크기로 옮긴다. 기본 메시의 좌표에서 하고, 새 귀의 자리를 적은 meta를 함께 돌려준다.
+
+    기본 메시의 귀는 작고 둥글다(높이 4.8 cm, 너비 3.7 cm). 사람의 귀는 보통 눈썹의 높이에서 코밑의 높이까지
+    걸치고(6~7 cm), 위가 뒤로 15도쯤 기울어 있다. E: center(옮기는 기준, 귀의 가운데), core_radii(통째로 옮기는
+    타원체), falloff(타원체의 몇 배까지 차츰 덜 옮기는가), tilt_deg(옆에서 본 귀의 축이 뒤로 기운 각도),
+    scale([축을 따라, 축에 수직으로]), shift([dy, dz]). 귀 둘레의 두개골은 함께 끌려가되 접히지 않게 넓게 푼다.
+    """
+    c = np.array(E["center"], float)
+    r = np.array(E["core_radii"], float)
+    fo = E.get("falloff", 2.5)
+    q = np.stack([(np.abs(V[:, 0]) - c[0]) / r[0], (V[:, 1] - c[1]) / r[1], (V[:, 2] - c[2]) / r[2]], 1)
+    t = np.clip((fo - np.linalg.norm(q, axis=1)) / (fo - 1), 0, 1)
+    w = t * t * (3 - 2 * t)
+    a = math.radians(E.get("tilt_deg", 15))
+    u = np.array([math.sin(a), math.cos(a)])   # (y, z) 귀의 긴 축: 귓불에서 위로, 위가 뒤(+y)로 기운다
+    v = np.array([math.cos(a), -math.sin(a)])
+    s_al, s_ac = E.get("scale", [1.0, 1.0])
+    sh = np.array(E.get("shift", [0.0, 0.0]), float)
+
+    def tf(P):
+        p = P[:, 1:3] - c[1:3]
+        return np.outer(p @ u * s_al, u) + np.outer(p @ v * s_ac, v) + c[1:3] + sh
+
+    out = np.array(V, float).copy()
+    out[:, 1:3] += w[:, None] * (tf(out) - out[:, 1:3])
+    m2 = json.loads(json.dumps(meta))
+    ec = np.array(m2["ears"]["center"], float)
+    ec[1:3] = tf(ec[None])[0]
+    m2["ears"]["center"] = ec.tolist()
+    m2["ears"]["radii"] = [m2["ears"]["radii"][0], m2["ears"]["radii"][1] * s_ac, m2["ears"]["radii"][2] * s_al]
+    return out, m2
 
 
 def ear_weight(V, meta):

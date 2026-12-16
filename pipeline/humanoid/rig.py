@@ -191,6 +191,26 @@ for sd in "LR":
               ("foot." + sd, lb["ankle"], lb["ball"], "shin." + sd, UPV, True),
               ("toe." + sd, lb["ball"], lb["toe"], "foot." + sd, UPV, True)]
 
+# 묶은 머리: 관의 끈(묶은 자리)에서 끝까지를 같은 길이의 뼈 몇 개로 나눈다. 머리뼈의 자식이다.
+# 흔들림은 motion.py가 동작마다 머리의 움직임에서 진자로 풀어서 넣는다. 가중치는 열 확산 대신 관의 줄기까지의
+# 거리로 직접 준다(아래). 열 확산에 맡기면 끝에 가까운 뒷목과 등의 살이 묶은 머리를 따라 움직인다.
+PT = []
+PT_CFG = RC.get("ponytail")
+PT_PART = next((p for p in A.parts_of(cfg, "ponytail") if "tube" in p), None)
+if PT_CFG and PT_PART:
+    PT_TUBE = np.array(PT_PART["tube"], float)[PT_CFG.get("from", 1):]
+    PT_SEG = np.linalg.norm(np.diff(PT_TUBE[:, :3], axis=0), axis=1)
+    PT_S = np.r_[0, np.cumsum(PT_SEG)]  # 줄기를 따라 묶은 자리에서 잰 길이
+    nb = PT_CFG.get("bones", 3)
+    PT_SK = np.linspace(0, PT_S[-1], nb + 1)
+    pk = np.stack([np.interp(PT_SK, PT_S, PT_TUBE[:, c]) for c in range(3)], 1)
+    parent = "head"
+    for k in range(nb):
+        nm = f"ponytail.0{k + 1}"
+        BONES.append((nm, pk[k], pk[k + 1], parent, FWD, True))
+        PT.append(nm)
+        parent = nm
+
 # ---------------------------------------------------------------- 뼈대를 바꾼다
 old = bpy.data.objects.get("rig")
 for m in list(body.modifiers):
@@ -210,7 +230,7 @@ for nm, h, t, parent, zdir, deform in BONES:
     eb = arm.edit_bones.new(nm)
     eb.head, eb.tail = Vector(h), Vector(t)
     eb.align_roll(zdir)
-    eb.use_deform = deform
+    eb.use_deform = deform and nm not in PT  # 묶은 머리의 뼈는 열 확산에서 뺀다
     if parent:
         eb.parent = arm.edit_bones[parent]
         eb.use_connect = (arm.edit_bones[parent].tail - Vector(h)).length < 1e-5
@@ -223,6 +243,9 @@ body.select_set(True)
 rig.select_set(True)
 bpy.context.view_layer.objects.active = rig
 bpy.ops.object.parent_set(type="ARMATURE_AUTO")
+for nm in PT:
+    arm.bones[nm].use_deform = True
+    body.vertex_groups.new(name=nm)
 names = [g.name for g in body.vertex_groups]
 W = np.zeros((len(me.vertices), len(names)))
 for v in me.vertices:
@@ -264,6 +287,29 @@ if "hair" in me.attributes:
 # 목의 앞쪽(수염 밑의 살)은 수염보다 먼저 움직이지 않도록 머리 쪽에 더 싣는다.
 W *= (1 - kh)[:, None]
 W[:, hi] += kh
+
+# 묶은 머리: 관의 줄기에 가까운 머리카락의 꼭짓점을 줄기의 길이(s)를 따라 뼈에 나눈다. 뼈의 가운데 사이에서는
+# 곧게 섞어서 묶은 머리가 마디 없이 휘게 한다. 묶은 자리에서 root_blend만큼은 머리뼈와 섞는다.
+if PT:
+    a_, d_ = PT_TUBE[:-1, :3], np.diff(PT_TUBE[:, :3], axis=0)
+    tt = np.clip(np.einsum("nkc,kc->nk", co[:, None, :] - a_[None], d_) / (d_ ** 2).sum(1), 0, 1)
+    dist = np.linalg.norm(co[:, None, :] - (a_[None] + tt[..., None] * d_[None]), axis=2)
+    j = dist.argmin(1)
+    ar = np.arange(len(co))
+    tj, dmin = tt[ar, j], dist[ar, j]
+    s_v = PT_S[j] + tj * PT_SEG[j]
+    r_t = PT_TUBE[:, 3:5].max(1)
+    r_v = r_t[j] * (1 - tj) + r_t[j + 1] * tj
+    hair_k = np.clip((hair - 0.3) / 0.4, 0, 1) if "hair" in me.attributes else np.ones(len(co))
+    mem = np.clip((r_v * 1.3 + 0.004 - dmin) / 0.004, 0, 1) * hair_k
+    rb = np.clip(s_v / PT_CFG.get("root_blend", 0.015), 0, 1)
+    w_t = rb * rb * (3 - 2 * rb) * mem
+    cen = (PT_SK[:-1] + PT_SK[1:]) / 2
+    pix = [names.index(nm) for nm in PT]
+    W *= (1 - w_t)[:, None]
+    for k, ix in enumerate(pix):
+        W[:, ix] += w_t * np.interp(s_v, cen, np.eye(len(PT))[k])
+    print(f"묶은 머리: 뼈 {len(PT)}개, 가중치를 받은 꼭짓점 {int((w_t > 0.01).sum())}개")
 
 # 겨드랑이 아래의 옆구리: 열 확산은 팔과 빗장뼈의 가중치를 갈비뼈의 옆면까지 번지게 한다. 갈비뼈를 덮는 살은
 # 팔을 따라가지 않으므로, 겨드랑이에서 키의 5%만큼 아래까지 그 몫을 줄여서 몸통의 뼈에 돌려준다.

@@ -753,6 +753,8 @@ def build_template_head():
     T = cfg["head_template"]
     V, Fc, meta = HT.load(os.path.join(ROOT, T["mesh"]))
     V = HT.thicken_ears(V, Fc, meta, T.get("ear_thicken", 0.001))
+    if T.get("ear"):
+        V, meta = HT.move_ears(V, meta, T["ear"])
     sv, sp = sides["left"]
     px_of_y = (lambda y: y * sv.S - sp["f0"]) if sp["sign"] < 0 else (lambda y: sp["f0"] - y * sv.S)
 

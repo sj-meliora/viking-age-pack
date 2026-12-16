@@ -598,6 +598,134 @@ def to_action(name, WP, hips_pos):
     return act
 
 
+# ---------------------------------------------------------------- 묶은 머리의 흔들림
+PT = [bn for bn in ORDER if bn.startswith("ponytail.")]
+PTC = MC.get("ponytail", {})
+
+
+def back_profile():
+    """머리의 뒤와 뒷목의 살(머리카락이 아닌 곳)이 가운데 선에서 가장 뒤로 나온 자리(쉬는 자세, 높이마다)."""
+    me = bpy.data.objects[NAME].data
+    co = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    hair = np.zeros(len(co))
+    if "hair" in me.attributes:
+        me.attributes["hair"].data.foreach_get("value", hair)
+    m = (np.abs(co[:, 0]) < 0.012) & (hair < 0.3) & (co[:, 1] > 0)
+    zs = np.arange(1.2, H + 0.005, 0.005)
+    yb = np.array([co[m & (np.abs(co[:, 2] - z) < 0.004), 1].max() if (m & (np.abs(co[:, 2] - z) < 0.004)).any()
+                   else np.nan for z in zs])
+    ok = ~np.isnan(yb)
+    return zs, np.interp(zs, zs[ok], yb[ok])
+
+
+def swing_ponytail(WP, hips_pos, speed, cyclic):
+    """묶은 머리의 마디(뼈의 머리와 끝)를 점으로 보고, 묶은 자리를 머리에 고정한 채 나머지 점을 푼다.
+
+    점마다 받는 힘: 중력, 쉬는 자세로 돌아가려는 힘(stiffness), 머리를 따라가는 빠르기와의 차이에 대한
+    마찰(damping), 공기의 저항(air, 이동의 빠르기로 부는 바람). 쉬는 자세는 이미 중력에 늘어진 모양이므로,
+    고개를 바로 했을 때 중력과 맞서는 힘을 머리와 함께 돌려서 더한다. 그러면 고개를 숙이거나 젖힐 때만
+    중력이 묶은 머리를 아래로 끈다. 점 사이의 거리는 지키고, 점이 뒷목의 살 안으로 들어가지 않게 한다.
+    고리 동작은 여러 바퀴 돌려서 흔들림이 자리 잡은 마지막 바퀴를 쓴다.
+    """
+    n = len(hips_pos)
+    heads = fk(WP, hips_pos)
+    Dh = WP["head"] @ RR["head"].T          # 머리뼈가 쉬는 자세에서 돈 만큼
+    hh = heads["head"]
+    X = np.array([HR[b] for b in PT] + [TR[PT[-1]]])
+    m = len(X)
+    T = hh[:, None, :] + np.einsum("nab,mb->nma", Dh, X - HR["head"])  # 머리를 그대로 따라갈 때의 자리
+    Lr = np.linalg.norm(np.diff(X, axis=0), axis=1)
+    k = np.array([0.0] + [float(s) for s in PTC.get("stiffness", [420, 160, 90])][:m - 1])
+    c_d, c_a = PTC.get("damping", 5.0), PTC.get("air", 0.25)
+    lim = np.radians(np.array(PTC.get("limit_deg", [20, 35, 45]), float)[:m - 1])
+    cos_lim, sin_lim = np.cos(lim), np.sin(lim)
+    g = np.array([0.0, 0.0, -9.81])
+    gc = -np.einsum("nab,b->na", Dh, g)
+    v_air = np.array([0.0, speed, 0.0])     # 몸은 -Y로 가므로 바람은 +Y로 분다
+    # 뒷목과의 충돌: 점의 앞쪽 두께(관의 앞뒤 반지름)의 60%까지는 살에 닿아도 된다(머리카락이 눌린다).
+    zs, yb = back_profile()
+    part = next((p for p in A.parts_of(cfg, "ponytail") if "tube" in p), None)
+    if part:
+        tb = np.array(part["tube"], float)
+        r = 0.6 * np.interp(X[:, 2], tb[::-1, 2], tb[::-1, 4 if tb.shape[1] > 4 else 3])
+    else:
+        r = np.full(m, 0.005)
+    sub = int(PTC.get("substeps", 8))
+    dt = 1.0 / (FPS * sub)
+    period = n - 1 if cyclic else n
+    loops = int(PTC.get("loops", 6)) if cyclic else 1
+    frames = list(range(period)) * loops
+    if not cyclic:
+        frames = [0] * FPS + frames         # 처음 1초는 첫 자세에서 자리를 잡는다
+    x = T[0].copy()
+    v = np.zeros_like(x)
+    out = np.zeros((n, m, 3))
+    start_last = len(frames) - period
+    for step, f in enumerate(frames):
+        if step >= start_last:
+            out[f] = x
+        f1 = min(f + 1, n - 1) if (step >= FPS or cyclic) else f
+        vT = (T[f1] - T[f]) * FPS
+        for s in range(sub):
+            a = (s + 1) / sub
+            Tt = T[f] * (1 - a) + T[f1] * a
+            acc = g + (gc[f] * (1 - a) + gc[f1] * a) + k[:, None] * (Tt - x) + c_d * (vT - v) + c_a * (v_air - v)
+            x_old = x.copy()
+            v = v + acc * dt
+            x = x + v * dt
+            x[0] = Tt[0]
+            # 묶은 자리에서 끝으로 가면서 점 사이의 거리를 지키고, 뼈마다 부모에 대해 꺾이는 각도를 원뿔 안에 둔다.
+            # 끈이 뿌리를 조이고 있어서 묶은 자리에 가까운 마디일수록 덜 꺾인다.
+            R = Dh[f1] if a > 0.5 else Dh[f]
+            for i in range(m - 1):
+                e = R @ (X[i + 1] - X[i]) / Lr[i]
+                d = x[i + 1] - x[i]
+                d = d / max(np.linalg.norm(d), 1e-9)
+                c = float(d @ e)
+                if c < cos_lim[i]:
+                    w = d - c * e
+                    w = w / max(np.linalg.norm(w), 1e-9)
+                    d = cos_lim[i] * e + sin_lim[i] * w
+                x[i + 1] = x[i] + Lr[i] * d
+                R = rot_between(e, d) @ R
+            hht = hh[f] * (1 - a) + hh[f1] * a
+            Dc = Dh[f1] if a > 0.5 else Dh[f]
+            loc = (x - hht) @ Dc + HR["head"]   # 쉬는 자세의 머리로 되돌린 자리
+            ymin = np.interp(loc[:, 2], zs, yb) + r
+            bad = loc[:, 1] < ymin
+            bad[0] = False
+            if bad.any():
+                loc[bad, 1] = ymin[bad]
+                x[bad] = hht + (loc[bad] - HR["head"]) @ Dc.T
+            v = (x - x_old) / dt
+    if cyclic:
+        # 마지막 바퀴의 끝과 처음의 작은 차이를 바퀴 전체에 고르게 나눠서 이음매를 없앤다.
+        gap = x - out[0]
+        s_ = np.linspace(0, 1, n)[:, None, None]
+        out[:period] -= s_[:period] * gap[None]
+        out[n - 1] = out[0]
+        loop_err = float(np.linalg.norm(gap, axis=1).max())
+    else:
+        out[n - 1] = x
+        loop_err = 0.0
+    swing = []
+    for kk, bn in enumerate(PT):
+        d = out[:, kk + 1] - out[:, kk]
+        d0 = np.einsum("nab,b->na", Dh, X[kk + 1] - X[kk])
+        S = np.array([rot_between(d0[i], d[i]) for i in range(n)])
+        WP[bn] = S @ Dh @ RR[bn]
+        cosang = np.clip(np.einsum("na,na->n", d, d0) / np.linalg.norm(d, axis=1) / np.linalg.norm(d0, axis=1), -1, 1)
+        swing.append(round(float(np.degrees(np.arccos(cosang)).max()), 1))
+    tip = out[:, -1] - T[:, -1]
+    info_ = dict(max_swing_deg=swing, tip_offset_max_m=round(float(np.linalg.norm(tip, axis=1).max()), 3),
+                 loop_gap_m=round(loop_err, 4))
+    print(f"  묶은 머리: 쉬는 자세에서 벗어난 각도(최대, 뼈마다) {swing}도, 끝의 최대 이동 "
+          f"{info_['tip_offset_max_m'] * 100:.1f} cm, 마지막 바퀴의 이음매 {loop_err * 1000:.1f} mm")
+    return WP, info_
+
+
 results = {}
 for clip in MC["clips"]:
     WP, hips_pos, heads, meta = retarget(clip)
@@ -641,6 +769,9 @@ for clip in MC["clips"]:
         meta["foot_slip_m_s"], meta["foot_penetration_m"] = after
         meta["before_plant"] = dict(foot_slip_m_s=before[0], foot_penetration_m=before[1])
         print(f"  디딘 발의 미끄러짐 {before[0]} → {after[0]} m/s, 땅에 박힌 깊이 {before[1]} → {after[1]} m")
+    if PT and PTC.get("enabled", True):
+        WP, meta["ponytail"] = swing_ponytail(WP, hips_pos, meta.get("speed", 0.0) if clip.get("kind") == "cycle"
+                                              else 0.0, clip.get("kind") in ("cycle", "idle"))
     to_action(clip["name"], WP, hips_pos)
     if os.environ.get("CHECK"):
         # 키프레임으로 옮긴 결과가 이 스크립트의 계산과 같은지 확인한다.

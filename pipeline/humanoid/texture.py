@@ -23,6 +23,7 @@ import os
 import sys
 
 import bpy
+import bmesh  # noqa: E402  (bpy를 먼저 불러야 한다)
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
@@ -66,16 +67,31 @@ for v in me.vertices:
         if k:
             vw[v.index, keys.index(k)] += g.weight
 face_part = np.array([int(np.argmax(vw[list(p.vertices)].sum(0))) for p in me.polygons])
-scale_of = {"head": T.get("head_density", 1.5)}
+# 묶은 머리는 따로 편다. 머리와 함께 펴면 뒤통수를 거쳐 뒷목과 한 섬이 되고, 뒤에서 본 투영에서 묶은 머리가
+# 뒷목 위에 겹친다. 그러면 묶은 머리의 칸을 목의 세모꼴이 차지해서 살색의 얼룩이 된다.
+if "hair" in me.attributes:
+    _hv = np.zeros(len(me.vertices))
+    me.attributes["hair"].data.foreach_get("value", _hv)
+    keys.append("hair")
+    face_part[np.array([_hv[list(p.vertices)].mean() > 0.5 for p in me.polygons])] = len(keys) - 1
+scale_of = {"head": T.get("head_density", 1.5), "hair": T.get("head_density", 1.5)}
+# 면의 선택은 편집 모드 안에서 bmesh로 정한다. 물체 모드에서 면의 표시만 바꾸면 편집 모드에 들어갈 때 꼭짓점의
+# 선택으로 다시 계산되어서, 부분마다 따로 펴지 않고 이웃한 부분까지 함께 펴졌다.
+bpy.ops.object.mode_set(mode="EDIT")
+bpy.context.tool_settings.mesh_select_mode = (False, False, True)
+bm_e = bmesh.from_edit_mesh(me)
+bm_e.faces.ensure_lookup_table()
 for i, k in enumerate(keys):
-    me.polygons.foreach_set("select", (face_part == i).tolist())
-    me.update()
     if not (face_part == i).any():
         continue
-    bpy.ops.object.mode_set(mode="EDIT")
+    for f in bm_e.faces:
+        f.select_set(False)
+    for fi in np.nonzero(face_part == i)[0]:
+        bm_e.faces[int(fi)].select_set(True)
+    bmesh.update_edit_mesh(me)
     bpy.ops.uv.smart_project(angle_limit=math.radians(T.get("uv_angle", 66)), island_margin=0.0,
                              area_weight=0.0, scale_to_bounds=False)
-    bpy.ops.object.mode_set(mode="OBJECT")
+bpy.ops.object.mode_set(mode="OBJECT")
 # 섬마다 크기를 표면의 넓이에 맞추고(머리는 더 크게), 한 장에 다시 채워 넣는다.
 me.polygons.foreach_set("select", [True] * len(me.polygons))
 bpy.ops.object.mode_set(mode="EDIT")
@@ -92,7 +108,8 @@ for p in me.polygons:
 me.uv_layers.active.data.foreach_set("uv", _uv.ravel())
 bpy.ops.object.mode_set(mode="EDIT")
 bpy.ops.uv.select_all(action="SELECT")
-bpy.ops.uv.pack_islands(rotate=True, scale=True, margin=T.get("uv_margin", 0.0015), shape_method="CONCAVE")
+bpy.ops.uv.pack_islands(rotate=True, scale=True, margin=T.get("uv_margin", 0.0015),
+                        shape_method=T.get("uv_pack_shape", "CONCAVE"))
 bpy.ops.object.mode_set(mode="OBJECT")
 
 nv = len(me.vertices)
@@ -461,7 +478,17 @@ L = {}  # 이름 -> (가중치, 색)
 REGS = {k: info["views"][k] for k in ("front", "left") if k in T["views"] and k in info["views"]}
 
 
+def stain_of(rgb):
+    """머리카락이 아닌 색의 정도(0~1): 살색(r-g가 큼)과 흰 배경. 이 사진들의 머리카락은 r-g가 20~40, 살은 65~77이다."""
+    s_ = np.clip((rgb[:, 0] - rgb[:, 1] - T.get("hair_skin_red", 42)) / 12, 0, 1)
+    return np.maximum(s_, np.clip((rgb.min(1) - 175) / 30, 0, 1))
+
+
 def add_layer(name, w, rgb):
+    # 묶은 머리: 그림의 묶은 머리는 끝으로 갈수록 가닥이 성글어서 사이로 목의 살과 흰 배경이 비친다. 그 그림이
+    # 머리카락으로 표시한 칸에 살색이나 흰색을 내놓으면 그 칸에서는 그 그림을 쓰지 않는다. (Claude가 정한 결정)
+    if T.get("hair_stain_fix", True):
+        w = w * (1 - hair_t * stain_of(rgb))
     L[name] = (w, rgb)
     print(f"{name}: 칸의 {100 * (w > 0.05).mean():.0f}%를 덮는다")
 
@@ -756,6 +783,16 @@ unseen_k = 1 - np.clip(tot / (4 * THR), 0, 1)
 # 머리카락에만 한다. 살에도 하면 묶은 머리 밑의 등에 모서리가 거친 그림자가 생긴다.
 col *= (1 - T.get("crevice_shade", 0.45) * np.clip(hidden * 1.5, 0, 1) * unseen_k * hair_t)[:, None]
 
+# 묶은 머리의 남은 얼룩: 그림을 고를 때 걸러도(add_layer) 빈 칸을 이웃의 색으로 채우면서 살색이 다시 들어올
+# 수 있다. 머리카락으로 표시한 칸에서 살색이나 흰색인 칸은 묶은 머리의 다른 칸에서 넓게 고른 색으로 바꾼다.
+if T.get("hair_stain_fix", True) and (hair_t > 0.5).any():
+    stain = stain_of(col)
+    good = hair_t * (1 - stain)
+    base = low(col, good + 1e-6, int(T.get("hair_stain_smooth", 12)))
+    k = (hair_t * np.clip(low(stain[:, None].repeat(3, 1), hair_t + 1e-6, 2)[:, 0] * 1.5, 0, 1))[:, None]
+    col = col * (1 - k) + base * k
+    print(f"묶은 머리의 얼룩을 고친 칸: {int((k[:, 0] > 0.3).sum())}개")
+
 # 손: 앞과 뒤에서 본 면은 그림이 그대로 잘 맞는다. 손의 옆면(모델에서는 바깥을 향하는 손등과 허벅지를 향하는
 # 손바닥)은 앞모습과 뒷모습의 그림에서 비스듬히만 보여서, 그림의 색이 길게 늘어나거나 손가락을 가로지른다.
 # (사용자의 판정: 앞뒤는 괜찮고 옆이 문제) 옆면에서만 그림의 잔무늬를 버리고 고르게 다듬은 살색을 쓴다.
@@ -778,6 +815,9 @@ if os.environ.get("TEX_DEBUG"):
     col = pal[np.argmax(Wd, 1) % len(pal)] * np.clip(Wd.max(1) / 0.3, 0.25, 1)[:, None]
     col[tot <= THR] = 0
     print("TEX_DEBUG:", {n: pal[i % len(pal)].astype(int).tolist() for i, n in enumerate(names)})
+
+if os.environ.get("TEX_DEBUG_HAIR"):
+    col = np.stack([255 * hair_t, 255.0 * (tot <= THR), 255 * stain_of(col)], 1)
 
 # ---------------------------------------------------------------- 저장
 tex = np.zeros((SIZE, SIZE, 3), np.float32)
