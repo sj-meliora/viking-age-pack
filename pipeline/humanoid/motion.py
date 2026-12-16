@@ -1,0 +1,673 @@
+"""모션 캡처(BVH)를 뼈대에 옮겨서 동작을 만든다. (3단계: 모션)
+
+실행: python3 pipeline/humanoid/motion.py pipeline/characters/hero.json <출력 폴더> [복장]
+
+rig.py가 뼈대를 넣은 <출력 폴더>/<이름>.blend를 읽어서, 설정의 motion.clips에 적은 동작마다 Action을 만들어
+같은 파일에 저장한다. 모션 캡처는 사람이 실제로 움직인 기록이라서 관절의 움직임과 무게의 이동, 팔의 흔들림,
+발이 땅을 디디는 순서가 사람의 것 그대로다. 이 스크립트가 하는 일은 그 움직임을 이 인물의 몸에 맞추는 것이다.
+
+1. 옮기기: 모션 캡처의 뼈마다, T 자세에서 지금 자세까지 세계에서 돈 만큼(delta)을 이 뼈대의 T 자세에 더한다.
+   팔과 다리는 먼저 이 뼈대의 T 자세의 뼈를 모션 캡처의 T 자세의 방향으로 맞춘다. 그러면 팔다리의 방향은
+   모션 캡처의 사람과 같아지고(정확한 발 디딤과 팔의 흔들림), 몸통과 목은 이 인물의 자세(그림의 자세)를 지킨다.
+2. 크기: 골반의 이동은 다리의 길이의 비율로 줄이거나 늘인다. 발이 땅에 닿도록 높이를 맞춘다.
+3. 반복: 걷기와 뛰기는 두 걸음(한 주기)을 잘라서 끝과 처음이 같도록 잇고, 앞으로 가는 이동을 빼서 제자리에서
+   움직이게 한다(게임에서 이동은 코드가 한다). 이동의 빠르기는 결과에 적는다.
+4. 모션 캡처에 없는 것: 손가락(CMU의 자료에는 손가락이 없다)은 해부학의 쉬는 손의 모양(검지에서 새끼로 갈수록
+   더 굽는다)을 넣는다. 아래팔의 비틀림은 손목의 비틀림의 절반을 아래팔의 비틀림 뼈에 나눈다.
+"""
+import json
+import math
+import os
+import sys
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Quaternion, Vector
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
+sys.path.insert(0, HERE)
+import analyze as A  # noqa: E402
+
+cfg = A.load_config(sys.argv[1], sys.argv[3] if len(sys.argv) > 3 else None)
+OUT = sys.argv[2]
+MC = cfg["motion"]
+FPS = MC.get("fps", 30)
+NAME = cfg["name"]
+info = json.load(open(os.path.join(OUT, "analysis.json")))
+blend = os.path.join(OUT, NAME + ".blend")
+bpy.ops.wm.open_mainfile(filepath=blend)
+rig = bpy.data.objects["rig"]
+arm = rig.data
+H = cfg["height"]
+
+
+# ---------------------------------------------------------------- BVH
+def parse_bvh(path):
+    tok = open(path).read().split()
+    names, parent, offset, chans, end = [], [], [], [], {}
+    stack, cur, p = [], -1, 0
+    while tok[p] != "MOTION":
+        t = tok[p]
+        if t in ("ROOT", "JOINT"):
+            names.append(tok[p + 1])
+            parent.append(stack[-1] if stack else -1)
+            offset.append(None)
+            chans.append([])
+            cur = len(names) - 1
+            p += 2
+        elif t == "End":
+            # End Site { OFFSET x y z }
+            end[stack[-1]] = [float(x) for x in tok[p + 4:p + 7]]
+            p += 8
+        elif t == "{":
+            stack.append(cur)
+            p += 1
+        elif t == "}":
+            stack.pop()
+            p += 1
+        elif t == "OFFSET":
+            offset[cur] = [float(x) for x in tok[p + 1:p + 4]]
+            p += 4
+        elif t == "CHANNELS":
+            n = int(tok[p + 1])
+            chans[cur] = tok[p + 2:p + 2 + n]
+            p += 2 + n
+        else:
+            p += 1
+    nf = int(tok[p + 2])
+    dt = float(tok[p + 5])
+    data = np.array(tok[p + 6:], float).reshape(nf, -1)
+    return dict(names=names, parent=parent, offset=np.array(offset), chans=chans, end=end, dt=dt, data=data)
+
+
+def axis_rot(axis, ang):
+    """여러 프레임의 한 축의 회전 행렬 (n, 3, 3). ang: 라디안."""
+    c, s = np.cos(ang), np.sin(ang)
+    n = len(ang)
+    R = np.zeros((n, 3, 3))
+    i = "XYZ".index(axis)
+    j, k = (i + 1) % 3, (i + 2) % 3
+    R[:, i, i] = 1
+    R[:, j, j] = c
+    R[:, k, k] = c
+    R[:, j, k] = -s
+    R[:, k, j] = s
+    return R
+
+
+# BVH의 좌표(Y가 위, 인물이 +Z를 본다)를 Blender의 좌표(Z가 위, 인물이 -Y를 본다)로 바꾼다.
+CM = np.array([[1.0, 0, 0], [0, 0, -1], [0, 1, 0]])
+
+
+def forward(b):
+    """모든 프레임의 관절마다 세계의 회전(n, J, 3, 3)과 자리(n, J, 3). Blender의 좌표로 돌려준다."""
+    nf, nj = len(b["data"]), len(b["names"])
+    G = np.zeros((nf, nj, 3, 3))
+    P = np.zeros((nf, nj, 3))
+    col = 0
+    for j in range(nj):
+        L = np.broadcast_to(np.eye(3), (nf, 3, 3)).copy()
+        tr = np.zeros((nf, 3))
+        for ch in b["chans"][j]:
+            v = b["data"][:, col]
+            col += 1
+            if ch.endswith("position"):
+                tr[:, "XYZ".index(ch[0])] = v
+            else:
+                L = L @ axis_rot(ch[0], np.radians(v))
+        pj = b["parent"][j]
+        if pj < 0:
+            G[:, j] = L
+            P[:, j] = tr + b["offset"][j]
+        else:
+            G[:, j] = G[:, pj] @ L
+            P[:, j] = P[:, pj] + np.einsum("nab,b->na", G[:, pj], b["offset"][j])
+    G = CM @ G @ CM.T
+    P = P @ CM.T
+    return G, P
+
+
+# ---------------------------------------------------------------- 뼈대
+BL = {b.name: b for b in arm.bones}
+ORDER = [b.name for b in arm.bones]  # 부모가 자식보다 앞에 온다
+PAR = {b.name: (b.parent.name if b.parent else None) for b in arm.bones}
+RR = {n: np.array(b.matrix_local.to_3x3()) for n, b in BL.items()}   # 쉬는 자세의 회전 (뼈대의 좌표)
+HR = {n: np.array(b.head_local) for n, b in BL.items()}               # 쉬는 자세의 머리
+TR = {n: np.array(b.tail_local) for n, b in BL.items()}
+TP = {n: np.array(m)[:3, :3] for n, m in json.loads(rig["t_pose"]).items()}  # T 자세의 회전
+TPH = {n: np.array(m)[:3, 3] for n, m in json.loads(rig["t_pose"]).items()}
+LEN = {n: b.length for n, b in BL.items()}
+
+# 이 뼈대의 뼈 ← 모션 캡처의 관절, 방향을 맞출 때 쓰는 모션 캡처의 다음 관절, 방향을 맞추는 정도
+MAP = {"hips": ("Hips", None, 0.0), "spine": ("LowerBack", "Spine", 0.0), "chest": ("Spine", "Spine1", 0.0),
+       "upper_chest": ("Spine1", "Neck", 0.0), "neck": ("Neck1", "Head", 0.0), "head": ("Head", None, 0.0)}
+for sd, S_ in (("L", "Left"), ("R", "Right")):
+    MAP.update({"shoulder." + sd: (S_ + "Shoulder", S_ + "Arm", 0.0),
+                "upper_arm." + sd: (S_ + "Arm", S_ + "ForeArm", 1.0),
+                "forearm." + sd: (S_ + "ForeArm", S_ + "Hand", 1.0),
+                "hand." + sd: (S_ + "Hand", None, 0.0),
+                "thigh." + sd: (S_ + "UpLeg", S_ + "Leg", 1.0),
+                "shin." + sd: (S_ + "Leg", S_ + "Foot", 1.0),
+                "foot." + sd: (S_ + "Foot", S_ + "ToeBase", 1.0),
+                "toe." + sd: (S_ + "ToeBase", None, 0.0)})
+for k, v in MC.get("align", {}).items():  # 설정으로 방향을 맞추는 정도를 바꿀 수 있다.
+    MAP[k] = (MAP[k][0], MAP[k][1], float(v))
+
+
+def rot_between(a, b):
+    a, b = a / np.linalg.norm(a), b / np.linalg.norm(b)
+    v = np.cross(a, b)
+    c = float(a @ b)
+    if np.linalg.norm(v) < 1e-9:
+        return np.eye(3)
+    vx = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+    return np.eye(3) + vx + vx @ vx * (1 / (1 + c))
+
+
+def mat_to_quats(M):
+    return np.array([Matrix(m.tolist()).to_quaternion()[:] for m in M])
+
+
+def quats_to_mats(Q):
+    return np.array([np.array(Quaternion(q).to_matrix()) for q in Q])
+
+
+def axis_angle_mat(axis, ang):
+    return np.array(Matrix.Rotation(ang, 3, Vector(axis)))
+
+
+# 쉬는 손의 모양: 손허리손가락관절, 몸쪽과 먼쪽의 손가락뼈사이관절을 더 굽히는 각도(도). 모델의 손가락은 이미
+# 조금 굽어 있다. 검지에서 새끼손가락으로 갈수록 더 굽는 것이 사람의 쉬는 손이다.
+HANDS = {"relaxed": {"thumb": (4, 8, 8), "index": (6, 8, 2), "middle": (10, 12, 4), "ring": (14, 15, 6),
+                     "pinky": (18, 18, 8)},
+         "loose_fist": {"thumb": (14, 22, 18), "index": (34, 42, 18), "middle": (40, 48, 20), "ring": (46, 50, 22),
+                        "pinky": (52, 52, 24)}}
+
+
+# ---------------------------------------------------------------- 옮기기
+def retarget(clip):
+    b = parse_bvh(os.path.join(ROOT, clip["bvh"]))
+    G, P = forward(b)
+    G0, P0 = G[0].copy(), P[0].copy()  # 모션 캡처의 T 자세. 방향을 돌리기 전의 것을 기준으로 둔다.
+    idx = {n: i for i, n in enumerate(b["names"])}
+    src_fps = 1.0 / b["dt"]
+    # 다리의 길이의 비율: 이 뼈대의 엉덩관절에서 발목까지 / 모션 캡처의 같은 거리
+    leg_t = np.linalg.norm(TPH["shin.L"] - TPH["thigh.L"]) + np.linalg.norm(TPH["foot.L"] - TPH["shin.L"])
+    T0 = P[0]
+    leg_s = np.linalg.norm(T0[idx["LeftLeg"]] - T0[idx["LeftUpLeg"]]) + np.linalg.norm(T0[idx["LeftFoot"]] - T0[idx["LeftLeg"]])
+    k = leg_t / leg_s
+
+    # 고를 구간 (모션 캡처의 프레임). 0번 프레임은 변환한 사람이 넣은 T 자세다.
+    a, e = clip.get("frames", [1, len(G) - 1])
+    if clip.get("kind") == "cycle" and "frames" not in clip:
+        a, e = find_cycle(G, P, idx, src_fps, clip)
+    elif clip.get("kind") == "idle" and "frames" not in clip:
+        a, e = find_idle(G, P, idx, src_fps, clip)
+    print(f"{clip['name']}: 모션 캡처의 프레임 {a}~{e} ({(e - a) / src_fps:.2f}초)")
+    # 방향: 걷기와 뛰기는 나아가는 방향을, 서 있기는 골반이 보는 방향을 -Y(인물의 앞)로 돌린다.
+    hip = idx["Hips"]
+    if clip.get("kind") == "cycle":
+        d = P[e, hip] - P[a, hip]
+    else:
+        fw = np.einsum("nab,b->na", G[a:e + 1, hip] @ G0[hip].T, np.array([0, -1.0, 0]))
+        d = fw.mean(0)
+    d[2] = 0
+    ang = math.atan2(d[0], -d[1])  # -Y에서 d까지의 각도
+    Rz = axis_angle_mat((0, 0, 1), -ang)
+    G = Rz @ G
+    P = P @ Rz.T
+
+    # 30 fps로 고른 구간을 다시 나눈다. 끝 프레임이 정확히 구간의 끝에 오도록 빠르기를 아주 조금 맞춘다.
+    n = max(2, int(round((e - a) / src_fps * FPS)) + 1)
+    tt = np.linspace(a, e, n)
+    i0 = np.floor(tt).astype(int)
+    i1 = np.minimum(i0 + 1, len(G) - 1)
+    f = (tt - i0)[:, None]
+
+    def resample_rot(Gj):
+        q0, q1 = mat_to_quats(Gj[i0]), mat_to_quats(Gj[i1])
+        q1 *= np.sign((q0 * q1).sum(1, keepdims=True) + 1e-12)
+        q = q0 * (1 - f) + q1 * f
+        q /= np.linalg.norm(q, axis=1, keepdims=True)
+        return quats_to_mats(q)
+
+    # 이 뼈대의 뼈마다 세계(뼈대 좌표)의 회전을 구한다.
+    WP = {}
+    for bn in ORDER:
+        if bn in MAP:
+            sj, sc, al = MAP[bn]
+            j = idx[sj]
+            D = resample_rot(G[:, j]) @ G0[j].T
+            C = np.eye(3)
+            if sc and al > 0:
+                src_dir = P0[idx[sc]] - P0[j]  # 모션 캡처의 T 자세에서의 마디의 방향
+                full = rot_between(TP[bn][:, 1], src_dir)
+                C = full if al >= 1 else slerp_mat(np.eye(3), full, al)
+            WP[bn] = D @ C @ TP[bn]
+        else:
+            p = PAR[bn]
+            # 모션 캡처에 없는 뼈는 부모를 따라간다 (쉬는 자세의 상대 회전을 지킨다).
+            WP[bn] = WP[p] @ (RR[p].T @ RR[bn]) if p else np.broadcast_to(RR[bn], (n, 3, 3)).copy()
+
+    # 발과 발가락: 모션 캡처의 사람이 발바닥 전체로 디딘 순간(발목이 가장 낮은 프레임)에 이 인물의 발이 땅에
+    # 평평하게 놓이도록 기준을 잡는다. T 자세끼리 맞추면 두 사람의 발목의 높이가 달라서(발등의 기울기가 그 사람은
+    # 12도, 이 인물은 18도) 디딘 발의 발볼이 2 cm쯤 뜬다.
+    if clip.get("kind") == "cycle":
+        for sd, S_ in (("L", "Left"), ("R", "Right")):
+            # 발바닥 전체로 선 순간: 발목과 발볼의 관절이 함께 가장 낮은 프레임.
+            zf = sum(P[i0, idx[S_ + j], 2] * (1 - f[:, 0]) + P[i1, idx[S_ + j], 2] * f[:, 0]
+                     - P[a:e + 1, idx[S_ + j], 2].min() for j in ("Foot", "ToeBase"))
+            ts = int(np.argmin(zf))
+            for bn, sj in (("foot." + sd, S_ + "Foot"), ("toe." + sd, S_ + "ToeBase")):
+                D = resample_rot(G[:, idx[sj]]) @ G0[idx[sj]].T
+                fdir = D[ts] @ TP[bn][:, 1]
+                tdir = TP[bn][:, 1]
+                yaw = math.atan2(fdir[0], -fdir[1]) - math.atan2(tdir[0], -tdir[1])
+                C = D[ts].T @ axis_angle_mat((0, 0, 1), yaw)
+                WP[bn] = D @ C @ TP[bn]
+
+    # 아래팔의 비틀림: 손이 아래팔에 대해 팔의 축으로 돈 각도의 절반을 비틀림 뼈에 준다.
+    for sd in "LR":
+        fa, ft, hd = "forearm." + sd, "forearm_twist." + sd, "hand." + sd
+        no_tw = WP[fa] @ (RR[fa].T @ RR[ft])
+        Rw = WP[hd] @ np.swapaxes(no_tw @ (RR[ft].T @ RR[hd]), 1, 2)
+        ax = WP[fa][:, :, 1]
+        tw = np.zeros(n)
+        for i in range(n):
+            q = Matrix(Rw[i].tolist()).to_quaternion()
+            v = np.array(q[1:])
+            proj = (v @ ax[i]) * ax[i]
+            tq = Quaternion((q[0], *proj))
+            tq.normalize()
+            ang_ = 2 * math.atan2(np.linalg.norm(proj) * np.sign(v @ ax[i]), q[0])
+            tw[i] = (ang_ + math.pi) % (2 * math.pi) - math.pi
+        WP[ft] = np.array([axis_angle_mat(ax[i], MC.get("twist_share", 0.5) * tw[i]) for i in range(n)]) @ no_tw
+
+    # 손가락: 쉬는 손의 모양. 손가락뼈는 부모를 따라가고, 굽히는 축(뼈의 X축)으로 더 굽힌다.
+    curl = HANDS[clip.get("hand", "relaxed")]
+    for sd in "LR":
+        for fname, angs in curl.items():
+            for kk in range(3):
+                bn = f"{fname}.0{kk + 1}.{sd}"
+                p = PAR[bn]
+                base = WP[p] @ (RR[p].T @ RR[bn])
+                WP[bn] = base @ axis_angle_mat((1, 0, 0), math.radians(angs[kk]))
+                # 자식은 아래에서 다시 계산하므로 여기서 순서대로 덮어쓴다.
+
+    # 몸통 축의 평균 방향: 걷기와 뛰기에서는 골반에서 머리까지의 뼈가 평균적으로 나아가는 방향을 보게 한다.
+    # 모션 캡처의 사람은 걸으면서 옆을 보기도 한다(35_01은 머리가 평균 11도 옆을 본다). 흔들림은 그대로 둔다.
+    for bn in clip.get("face_forward", ["hips", "spine", "chest", "upper_chest", "neck", "head"]
+                       if clip.get("kind") == "cycle" else []):
+        fz = WP[bn][:, :, 2]  # 몸통 축의 뼈는 Z축이 몸의 앞을 본다 (rig.py)
+        yaw = math.atan2(fz[:, 0].mean(), -fz[:, 1].mean())
+        WP[bn] = axis_angle_mat((0, 0, 1), -yaw) @ WP[bn]
+
+    # 골반의 자리: 모션 캡처의 골반의 이동을 다리의 비율(k)로 줄인다.
+    Ph = P[:, hip]
+    ph = (Ph[i0] * (1 - f) + Ph[i1] * f) * k
+    ph = ph - ph[0] * np.array([1, 1, 0])  # 가로의 출발점을 0으로
+    travel = ph[-1] - ph[0]
+    if clip.get("kind") in ("cycle", "idle") and clip.get("in_place", True):
+        s = np.linspace(0, 1, n)[:, None]
+        drift = np.outer(s[:, 0], travel)
+        drift[:, 2] = 0 if clip.get("kind") == "cycle" else drift[:, 2]
+        ph = ph - drift
+    speed = float(np.linalg.norm(travel[:2]) / ((n - 1) / FPS)) if clip.get("kind") == "cycle" else 0.0
+    # 높이: 발이 땅에 닿도록 맞춘다 (아래의 ground).
+    hips_pos = ph.copy()
+
+    # 고리를 잇기: 끝 프레임의 자세가 처음과 같도록, 어긋난 만큼을 구간 전체에 고르게 나눈다.
+    if clip.get("kind") in ("cycle", "idle"):
+        s = np.linspace(0, 1, n)
+        for bn in ORDER:
+            err = WP[bn][-1] @ WP[bn][0].T
+            q = Matrix(err.tolist()).to_quaternion()
+            for i in range(n):
+                corr = Quaternion().slerp(q.inverted(), s[i]).to_matrix()
+                WP[bn][i] = np.array(corr) @ WP[bn][i]
+        hips_pos -= np.outer(s, hips_pos[-1] - hips_pos[0]) * np.array([1, 1, 1])
+    # 가로의 자리: 고리 전체의 평균이 쉬는 자세의 골반의 자리에 오게 한다.
+    hips_pos[:, :2] += HR["hips"][:2] - hips_pos[:, :2].mean(0)
+
+    # 땅: 발꿈치, 발볼, 발끝의 바닥이 쉬는 자세에서 땅(z=0)에 있다. 프레임마다 가장 낮은 점을 구해서
+    # 디딘 발이 땅에 닿도록 골반의 높이를 한꺼번에 옮긴다.
+    heads = fk(WP, hips_pos)
+    low = np.full(n, np.inf)
+    for sd in "LR":
+        ft = J_FEET[sd]
+        for bn, pt in (("foot." + sd, ft["heel"]), ("foot." + sd, ft["ball"]), ("toe." + sd, ft["tip"])):
+            loc = heads[bn] + np.einsum("nab,b->na", WP[bn] @ RR[bn].T, pt - HR[bn])
+            low = np.minimum(low, loc[:, 2])
+    lift = -np.percentile(low, clip.get("ground_percentile", 50))
+    hips_pos[:, 2] += lift
+    print(f"  골반의 높이를 {1000 * lift:+.0f} mm 옮겨서 발을 땅에 맞춤. 앞으로 가는 빠르기 {speed:.2f} m/s")
+    heads = fk(WP, hips_pos)
+    # 디딤: 모션 캡처의 사람의 발목이나 발볼의 관절이 가장 낮은 높이에서 3 cm 안에 있고, 그 관절이 땅 위에서
+    # 거의 멈춰 있는 프레임. 실제 사람의 기록이라서, 마디의 길이가 다른 이 인물의 발보다 믿을 만하다.
+    contact = {}
+    for sd, S_ in (("L", "Left"), ("R", "Right")):
+        on = np.zeros(n, bool)
+        for jn in ("Foot", "ToeBase"):
+            pj = P[:, idx[S_ + jn]] * k
+            pz = pj[i0, 2] * (1 - f[:, 0]) + pj[i1, 2] * f[:, 0]
+            v = np.linalg.norm(np.gradient(pj[:, :2], axis=0), axis=1) * src_fps
+            vv = v[i0] * (1 - f[:, 0]) + v[i1] * f[:, 0]
+            on |= (pz < pj[a:e + 1, 2].min() + MC.get("contact_height", 0.03)) & (vv < MC.get("contact_speed", 0.6))
+        contact[sd] = on
+    return WP, hips_pos, heads, dict(speed=round(speed, 3), frames=n, source=[int(a), int(e)], scale=round(k, 4),
+                                     contact={sd: on.tolist() for sd, on in contact.items()})
+
+
+def sole_points(WP, heads, sd):
+    """발바닥의 세 점(발꿈치, 발볼, 발끝)의 자리 (n, 3, 3). 발은 땅을 디딜 때 발꿈치로 닿고, 발바닥 전체로 서고,
+    발볼과 발끝으로 굴러서 뗀다."""
+    ft = J_FEET[sd]
+    out = []
+    for bn, pt in (("foot." + sd, ft["heel"]), ("foot." + sd, ft["ball"]), ("toe." + sd, ft["tip"])):
+        out.append(heads[bn] + np.einsum("nab,b->na", WP[bn] @ RR[bn].T, pt - HR[bn]))
+    return np.stack(out, 1)
+
+
+def plant_feet(WP, hips_pos, speed, contact, cyclic=True):
+    """디딘 발을 땅에 고정한다 (발을 고정하는 IK).
+
+    다리의 방향은 모션 캡처와 같지만 마디의 길이는 이 인물의 것이라서, 디딘 발이 조금씩 미끄러지고 땅에 박히거나
+    뜬다. 땅에 닿은 동안에는 닿은 점(발꿈치나 발볼)을 세계의 한 자리에 묶고, 발목이 그만큼 움직이도록 넓적다리와
+    정강이를 다시 푼다(두 관절의 IK, 무릎이 향하는 면은 그대로). 발의 기울기는 모션 캡처의 것을 그대로 둔다.
+    발이 떠 있는 동안의 고침은 앞뒤의 디딘 동안의 고침을 이어서 튀지 않게 한다.
+    """
+    n = len(hips_pos)
+    m = n - 1 if cyclic else n  # 고리에서는 마지막 프레임이 첫 프레임과 같다
+    travel = np.outer(np.arange(n) / FPS, np.array([0.0, -speed, 0.0]))
+    heads = fk(WP, hips_pos)
+    E = {}
+    for sd in "LR":
+        sp = sole_points(WP, heads, sd)
+        z = sp[:, :, 2]
+        piv = np.argmin(z, 1)
+        pz = z.min(1)
+        pw = sp[np.arange(n), piv] + travel  # 세계(이동을 되살린)에서의 닿은 점
+        vel = np.zeros(n)
+        vel[1:] = np.linalg.norm(np.diff(pw[:, :2], axis=0), axis=1) * FPS
+        vel[0] = vel[1]
+        on = np.array(contact[sd][:m], bool)
+        # 짧은 끊김을 메우고 너무 짧은 닿음은 버린다.
+        for _ in range(1):
+            on = on | (np.roll(on, 1) & np.roll(on, -1))
+            on = on & (np.roll(on, 1) | np.roll(on, -1))
+        e = np.full((m, 3), np.nan)
+        # 닿은 구간마다 시간 순서대로 묶는다: 처음 닿은 점을 그 자리(z=0)에 묶고, 닿는 점이 발꿈치에서 발볼로,
+        # 발볼에서 발끝으로 바뀌면 그 순간에 고친 자리를 새로 묶는다. 구간의 평균에 묶으면 발꿈치와 발볼의 묶는
+        # 자리가 발의 길이와 어긋나서, 닿는 점이 바뀌는 순간에 발이 튄다.
+        segs = []
+        start = int(np.argmin(on)) if (~on).any() else 0  # 고리를 끊을 자리: 떠 있는 프레임에서 시작
+        cur = []
+        for jj in range(m):
+            i = (start + jj) % m
+            if on[i]:
+                cur.append(i)
+            elif cur:
+                segs.append(cur)
+                cur = []
+        if cur:
+            segs.append(cur)
+        lab = np.zeros(m, int)
+        # 고리의 이음매를 넘는 구간에서는 시간을 이어서 센다. 프레임 번호로 세면 이음매에서 한 바퀴만큼 끊긴다.
+        uw = (np.arange(m) - start) % m + start
+        pu = sp[np.arange(m), piv[:m]] + np.outer(uw / FPS, np.array([0.0, -speed, 0.0]))
+        for kk, seg in enumerate(segs, 1):
+            lab[seg] = kk
+            pv, lock = None, None
+            for i in seg:
+                if piv[i] != pv:
+                    # 닿는 점이 바뀐 순간: 새 점이 지금 고친 자리에 있도록 묶는다 (앞 프레임의 고침을 이어받는다).
+                    prev_e = np.zeros(3) if pv is None else e[prev_i]
+                    lock = pu[i] + prev_e
+                    lock[2] = 0.0
+                    pv = piv[i]
+                e[i] = lock - pu[i]
+                prev_i = i
+            # 묶은 자리 전체를 가로로 옮겨서 고침의 평균이 0이 되게 한다. 발은 여전히 한 자리에 머물고, 다리가
+            # 한쪽으로만 늘어나지 않는다.
+            off = -e[seg, :2].mean(0)
+            e[seg, :2] += off
+        # 떠 있는 프레임: 앞뒤의 고침을 시간에 따라 잇는다.
+        if os.environ.get("PLANT_DEBUG"):
+            np.set_printoptions(precision=3, suppress=True, linewidth=200)
+            print(sd, "on ", on.astype(int))
+            print(sd, "piv", piv[:m])
+            print(sd, "pz ", pz[:m])
+            print(sd, "vel", vel[:m])
+            print(sd, "lab", lab)
+        known = ~np.isnan(e[:, 0])
+        if not known.any():
+            E[sd] = np.zeros((n, 3))
+            continue
+        t_all = np.arange(m)
+        tk = t_all[known]
+        for c in range(3):
+            if cyclic:
+                e[:, c] = np.interp(t_all, np.r_[tk - m, tk, tk + m], np.r_[e[known, c], e[known, c], e[known, c]])
+            else:
+                e[:, c] = np.interp(t_all, tk, e[known, c])
+        # 고친 양이 튀지 않도록 아주 조금 고르게 한다.
+        from scipy.ndimage import uniform_filter1d
+        e = uniform_filter1d(e, 3, axis=0, mode="wrap" if cyclic else "nearest")
+        E[sd] = np.vstack([e, e[:1]]) if cyclic else e
+    # 다리가 닿지 못하면 골반을 내린다.
+    L1 = {sd: np.linalg.norm(HR["shin." + sd] - HR["thigh." + sd]) for sd in "LR"}
+    L2 = {sd: np.linalg.norm(HR["foot." + sd] - HR["shin." + sd]) for sd in "LR"}
+    drop = np.zeros(n)
+    target = {sd: heads["foot." + sd] + E[sd] for sd in "LR"}  # 발목이 가야 할 자리 (골반을 내리기 전에 정한다)
+    for sd in "LR":
+        reach = np.linalg.norm(target[sd] - heads["thigh." + sd], axis=1)
+        need = reach - 0.995 * (L1[sd] + L2[sd])
+        # 디딘 발만 골반을 내려서 닿게 한다. 떠 있는 발은 다리를 펴는 데서 그친다. 한 번에 4 cm 넘게 내리지 않는다.
+        st = np.r_[np.array(contact[sd][:m], bool), [bool(contact[sd][0])] if cyclic else []][:n]
+        drop = np.maximum(drop, np.where(st, np.minimum(need, 0.04), 0.0))
+    from scipy.ndimage import gaussian_filter1d
+    drop = gaussian_filter1d(np.maximum(drop, 0), 1.5, mode="wrap" if cyclic else "nearest")
+    hips_pos = hips_pos.copy()
+    hips_pos[:, 2] -= drop
+    heads = fk(WP, hips_pos)
+    for sd in "LR":
+        th, sh = "thigh." + sd, "shin." + sd
+        h = heads[th]
+        a = target[sd]
+        k0 = heads[sh]
+        d = a - h
+        dl = np.linalg.norm(d, axis=1)
+        dl = np.minimum(dl, 0.999 * (L1[sd] + L2[sd]))
+        u = d / np.linalg.norm(d, axis=1, keepdims=True)
+        a = h + u * dl[:, None]
+        pole = (k0 - h) - ((k0 - h) * u).sum(1, keepdims=True) * u
+        pole /= np.linalg.norm(pole, axis=1, keepdims=True) + 1e-9
+        cosA = np.clip((L1[sd] ** 2 + dl ** 2 - L2[sd] ** 2) / (2 * L1[sd] * dl), -1, 1)
+        kn = h + L1[sd] * (cosA[:, None] * u + np.sqrt(1 - cosA ** 2)[:, None] * pole)
+        for i in range(n):
+            WP[th][i] = rot_between(WP[th][i][:, 1], kn[i] - h[i]) @ WP[th][i]
+            WP[sh][i] = rot_between(WP[sh][i][:, 1], a[i] - kn[i]) @ WP[sh][i]
+    return WP, hips_pos
+
+
+def slerp_mat(A_, B_, t):
+    qa, qb = Matrix(A_.tolist()).to_quaternion(), Matrix(B_.tolist()).to_quaternion()
+    return np.array(qa.slerp(qb, t).to_matrix())
+
+
+def fk(WP, hips_pos):
+    """뼈의 머리의 자리 (뼈대 좌표)."""
+    heads = {}
+    for bn in ORDER:
+        p = PAR[bn]
+        if bn == "hips":
+            heads[bn] = hips_pos.copy()
+        elif p is None:
+            heads[bn] = np.broadcast_to(HR[bn], hips_pos.shape).copy()
+        else:
+            heads[bn] = heads[p] + np.einsum("nab,b->na", WP[p] @ RR[p].T, HR[bn] - HR[p])
+    return heads
+
+
+# 발의 바닥의 세 점 (쉬는 자세, 뼈대 좌표): 발꿈치, 발볼, 발끝. build.py가 적은 발의 자리에서 구한다.
+J_FEET = {}
+for sd in "LR":
+    ft = info["joints"]["feet"][sd]
+    heel = np.array(ft["heel"])
+    # 쉬는 자세가 A 자세여도 다리는 바뀌지 않으므로 T 자세의 자리를 쓴다.
+    J_FEET[sd] = dict(heel=heel + (np.array(ft["toe"]) - heel) * 0.05, ball=np.array([*HR["toe." + sd][:2], 0.0]),
+                      tip=np.array([*TR["toe." + sd][:2], 0.0]))
+
+
+def find_cycle(G, P, idx, fps, clip):
+    """두 걸음(한 주기)의 시작과 끝. 왼발과 오른발의 앞뒤 거리의 변화가 같은 자리로 돌아오는 두 프레임을 찾는다."""
+    hip = idx["Hips"]
+    d = P[:, idx["LeftFoot"]] - P[:, idx["RightFoot"]]
+    # 나아가는 방향으로 잰 두 발의 앞뒤 거리
+    travel = P[-1, hip] - P[1, hip]
+    travel[2] = 0
+    travel /= np.linalg.norm(travel)
+    s = d @ travel
+    feat = np.concatenate([np.stack([s, np.gradient(s) * fps * 0.1], 1),
+                           (G[:, [idx[n] for n in ("LeftUpLeg", "RightUpLeg", "LeftArm", "RightArm")]]
+                            .reshape(len(G), -1) * 0.05)], 1)
+    lo, hi = clip.get("period", [0.7, 1.6])
+    best, arg = np.inf, (1, len(G) - 1)
+    margin = int(0.15 * fps)
+    for a in range(1 + margin, len(G) - int(lo * fps)):
+        for e in range(a + int(lo * fps), min(len(G) - margin, a + int(hi * fps))):
+            c = np.linalg.norm(feat[a] - feat[e])
+            if c < best:
+                best, arg = c, (a, e)
+    return arg
+
+
+def find_idle(G, P, idx, fps, clip):
+    """서 있기: 발을 옮기지 않고, 손과 골반이 가장 덜 움직이고, 끝과 처음의 자세가 비슷한 구간."""
+    L = int(clip.get("seconds", 6.0) * fps)
+    js = [idx[n] for n in ("Hips", "LeftHand", "RightHand", "Head")]
+    v = np.linalg.norm(np.gradient(P[:, js], axis=0), axis=2).sum(1) * fps
+    fj = [idx[n] for n in ("LeftFoot", "RightFoot")]
+    v = v + 4 * np.linalg.norm(np.gradient(P[:, fj], axis=0), axis=2).sum(1) * fps  # 발을 옮기는 구간은 피한다
+    cs = np.concatenate([[0], np.cumsum(v)])
+    lo, hi = clip.get("search", [1, len(G) - 1])  # 고를 범위 (모션 캡처의 프레임)
+    best, arg = np.inf, (lo, lo + L)
+    for a in range(lo, min(hi, len(G) - 1) - L, 4):
+        e = a + L
+        energy = (cs[e] - cs[a]) / L
+        pose = np.linalg.norm(P[e, js] - P[e, js[0]] - (P[a, js] - P[a, js[0]]))
+        c = energy + 40 * pose
+        if c < best:
+            best, arg = c, (a, e)
+    return arg
+
+
+# ---------------------------------------------------------------- Action으로 저장
+def to_action(name, WP, hips_pos):
+    n = len(hips_pos)
+    act = bpy.data.actions.new(name)
+    act.use_fake_user = True
+    rig.animation_data_create()
+    rig.animation_data.action = act
+    for bn in ORDER:
+        pb = rig.pose.bones[bn]
+        pb.rotation_mode = "QUATERNION"
+    prev = {}
+    for i in range(n):
+        for bn in ORDER:
+            pb = rig.pose.bones[bn]
+            p = PAR[bn]
+            if p is None:
+                Rb = np.eye(3)
+            else:
+                Rb = (RR[p].T @ RR[bn]).T @ WP[p][i].T @ WP[bn][i]
+            q = Matrix(Rb.tolist()).to_quaternion()
+            if bn in prev and q.dot(prev[bn]) < 0:  # 이웃한 프레임끼리 사원수의 부호를 맞춘다
+                q.negate()
+            prev[bn] = q
+            pb.rotation_quaternion = q
+            pb.keyframe_insert("rotation_quaternion", frame=i + 1)
+            if bn == "hips":
+                pb.location = Vector((RR[bn].T @ (hips_pos[i] - HR[bn])).tolist())
+                pb.keyframe_insert("location", frame=i + 1)
+    track = rig.animation_data.nla_tracks.new()
+    track.name = name
+    track.strips.new(name, 1, act)
+    rig.animation_data.action = None
+    return act
+
+
+results = {}
+for clip in MC["clips"]:
+    WP, hips_pos, heads, meta = retarget(clip)
+    # 이동의 빠르기: 제자리 동작에서 땅을 디딘 발이 뒤로 가는 빠르기와 같아야 게임에서 발이 미끄러지지 않는다.
+    # 골반의 이동을 비율로 줄인 값 대신, 디딘 발이 실제로 뒤로 가는 빠르기(중앙값)를 쓴다.
+    if clip.get("kind") == "cycle":
+        n = len(hips_pos)
+        vys = []
+        for sd in "LR":
+            z = heads["toe." + sd][:, 2]
+            on = z < z.min() + 0.02
+            vy = np.diff(heads["toe." + sd][:, 1]) * FPS
+            vys.append(vy[on[1:] & on[:-1]])
+        vys = np.concatenate(vys)
+        if len(vys) > 3:
+            meta["speed_from_hips"] = meta["speed"]
+            meta["speed"] = round(float(np.median(vys)), 3)  # 발이 +Y(뒤)로 가는 빠르기 = 몸이 -Y로 가는 빠르기
+            print(f"  디딘 발에서 잰 빠르기 {meta['speed']:.2f} m/s (골반에서 잰 값 {meta['speed_from_hips']:.2f})")
+    def slip(WP, hips_pos):
+        """닿은 점(발꿈치와 발볼 가운데 낮은 점)이 땅에 닿은 동안의 가로 빠르기(중앙값, m/s)와 땅에 박힌 깊이(m)."""
+        heads = fk(WP, hips_pos)
+        n = len(hips_pos)
+        travel = np.outer(np.arange(n) / FPS, np.array([0.0, -meta["speed"], 0.0]))
+        vs, pen = [], 0.0
+        for sd in "LR":
+            sp = sole_points(WP, heads, sd)
+            piv = np.argmin(sp[:, :, 2], 1)
+            pz = sp[:, :, 2].min(1)
+            pw = sp[np.arange(n), piv] + travel
+            on = pz < 0.012
+            same = (piv[1:] == piv[:-1]) & on[1:] & on[:-1]
+            vs.append(np.linalg.norm(np.diff(pw[:, :2], axis=0), axis=1)[same] * FPS)
+            pen = max(pen, float(-pz.min()))
+        v = np.concatenate(vs)
+        return (round(float(np.median(v)), 3) if len(v) else None), round(pen, 3)
+    if clip.get("plant_feet", True):
+        before = slip(WP, hips_pos)
+        WP, hips_pos = plant_feet(WP, hips_pos, meta["speed"], meta.pop("contact"),
+                                  cyclic=clip.get("kind") in ("cycle", "idle"))
+        after = slip(WP, hips_pos)
+        meta["foot_slip_m_s"], meta["foot_penetration_m"] = after
+        meta["before_plant"] = dict(foot_slip_m_s=before[0], foot_penetration_m=before[1])
+        print(f"  디딘 발의 미끄러짐 {before[0]} → {after[0]} m/s, 땅에 박힌 깊이 {before[1]} → {after[1]} m")
+    to_action(clip["name"], WP, hips_pos)
+    if os.environ.get("CHECK"):
+        # 키프레임으로 옮긴 결과가 이 스크립트의 계산과 같은지 확인한다.
+        ad = rig.animation_data
+        for t in ad.nla_tracks:
+            t.mute = True
+        act = bpy.data.actions[clip["name"]]
+        ad.action = act
+        if len(act.slots):
+            ad.action_slot = act.slots[0]
+        hd = fk(WP, hips_pos)
+        worst = {}
+        for i in range(0, len(hips_pos), max(1, len(hips_pos) // 6)):
+            bpy.context.scene.frame_set(i + 1)
+            for bn in ("hips", "thigh.L", "shin.L", "foot.L", "toe.L", "hand.R", "head"):
+                d = np.linalg.norm(np.array(rig.pose.bones[bn].head) - hd[bn][i])
+                worst[bn] = max(worst.get(bn, 0), d)
+        print("  확인(뼈의 머리의 차이, m):", {k: round(v, 4) for k, v in worst.items()})
+        ad.action = None
+        for t in ad.nla_tracks:
+            t.mute = False
+    results[clip["name"]] = meta
+scene = bpy.context.scene
+scene.render.fps = FPS
+for pb in rig.pose.bones:
+    pb.rotation_quaternion = (1, 0, 0, 0)
+    pb.location = (0, 0, 0)
+bpy.ops.wm.save_as_mainfile(filepath=blend)
+info["motion"] = results
+json.dump(info, open(os.path.join(OUT, "analysis.json"), "w"), indent=1)

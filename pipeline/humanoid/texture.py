@@ -507,7 +507,10 @@ if "back" in T["views"]:
         m = {k: to_view(v, reg) for k, v in model_arm_f[sd].items()}
         q = warp_arm(q, m, pa[other], arm_w[sd])
     rgb, conf = pic.sample(q[:, 0], q[:, 1])
-    add_layer("back", facing((0, 1, 0)) * vis_back * (1 - hair_t) * conf, rgb)
+    # 뒷모습의 그림에 머리카락이 그대로 있으면(back_has_hair) 머리카락에도 쓴다. 아버지의 뒷모습은 민 머리라서
+    # 머리카락을 따로 그린 그림(back_hair)을 쓴다.
+    keep = np.ones(n_tex) if T.get("back_has_hair") else 1 - hair_t
+    add_layer("back", facing((0, 1, 0)) * vis_back * keep * conf, rgb)
 
 # 머리카락의 뒷면: 머리카락이 있는 뒷모습 그림. 머리의 폭과 정수리를 맞추고, 머리카락의 색인 곳에서만 뽑는다.
 if "back_hair" in T["views"]:
@@ -696,6 +699,15 @@ def compose(layers):
         fill = (col[seen][idx] * wk[:, :, None]).sum(1) / wk.sum(1, keepdims=True)
         t = ((tot[weak] / THR) - 1) / 3
         col[weak] = fill * (1 - t[:, None]) + col[weak] * t[:, None]
+    if T.get("skin_fill_smooth", 50):
+        n_fill = int(T.get("skin_fill_smooth", 50))
+        # 살인 칸이 넓게 가려진 곳(묶은 머리 밑의 목덜미, 뻗은 팔 밑의 옆구리)은 가장 가까운 칸의 색을 끌어오면
+        # 경계에서 비스듬히 보이던 밝은 칸의 색이 퍼져서 밝은 얼룩이 된다. 잘 보이는 둘레의 살색을 표면을 따라
+        # 넓게 고른 색으로 채운다. 머리카락은 결이 있어야 하므로 위의 방식을 그대로 쓴다.
+        good = (tot >= 4 * THR) * (1 - hair_t)
+        soft = low(col, good + 1e-6, n_fill)
+        k = np.clip(1 - tot / (4 * THR), 0, 1) * (1 - hair_t)
+        col = col * (1 - k[:, None]) + soft * k[:, None]
     return col, tot
 
 
@@ -756,6 +768,16 @@ if T.get("smooth_hands", True):
     k = (hand_t * (1 - t * t * (3 - 2 * t)))[:, None]
     soft = low(col, fb + 1e-4, int(T.get("hand_smooth", 40)))
     col = col * (1 - k) + soft * k
+
+if os.environ.get("TEX_DEBUG"):
+    # 어느 그림이 칸을 덮는지 색으로 칠한다 (점검용). 가장 무거운 그림의 색, 보이지 않는 칸은 검정.
+    names = list(L)
+    pal = np.array([[230, 60, 60], [60, 200, 60], [60, 90, 230], [240, 220, 40], [220, 60, 220], [40, 220, 220],
+                    [250, 150, 40], [150, 90, 40], [120, 120, 120], [255, 255, 255]], float)
+    Wd = np.stack([L[n][0] for n in names], 1)
+    col = pal[np.argmax(Wd, 1) % len(pal)] * np.clip(Wd.max(1) / 0.3, 0.25, 1)[:, None]
+    col[tot <= THR] = 0
+    print("TEX_DEBUG:", {n: pal[i % len(pal)].astype(int).tolist() for i, n in enumerate(names)})
 
 # ---------------------------------------------------------------- 저장
 tex = np.zeros((SIZE, SIZE, 3), np.float32)
