@@ -114,7 +114,7 @@
     "radii": [0.09, 0.05, 0.045],
     "strength": 1.0
   },
-  "trap_reduce": 0.36,
+  "trap_reduce": 0.0,
   "leg_relief": true,
   "post_smooth": 2,
   "foot_detail": true,
@@ -212,7 +212,7 @@
   "beard_step": 0.0012,
   "hair_step": 0.001,
   "step_soft": 0.008,
-  "hero_changes": "beard_step, hair_step, step_soft: 짧게 다듬은 수염과 뒤로 넘긴 머리카락이라서 단을 얇고 완만하게. arm_relief: 아버지의 A 자세에 맞춘 팔의 굴곡이 T 자세에서 팔꿈치에 띠를 만들어서 끔.",
+  "hero_changes": "beard_step, hair_step, step_soft: 짧게 다듬은 수염과 뒤로 넘긴 머리카락이라서 단을 얇고 완만하게. arm_relief: 아버지의 A 자세에 맞춘 팔의 굴곡이 T 자세에서 팔꿈치에 띠를 만들어서 끔. trap_reduce: 아버지는 사용자의 판정으로 승모근을 줄였지만(0.36), 주인공의 앞모습 사진은 승모근의 비탈이 높아서 그 값으로는 목과 어깨 사이의 윤곽이 사진보다 1~1.7 cm 낮았다. 0으로 해서 사진의 윤곽을 따른다(Claude가 정한 결정).",
   "head_template": {
    "comment": "해부학적 기본 머리(MakeHuman의 기본 메시, CC0)를 그림에 맞게 휜다(head_template.py). z: [기본 메시의 높이, 주인공의 높이]의 짝(m)이고, 차례로 목의 끝(기본 메시를 자른 높이), 턱끝(수염의 밑), 턱(수염의 앞), 입, 코밑, 코끝, 눈동자, 정수리다. 주인공의 높이는 앞모습과 옆모습의 그림에 모델의 좌표로 격자를 그려서 Claude가 읽은 값이다. face: 기본 메시의 자리와 주인공의 [좌우 거리, 높이]. 눈동자와 입꼬리다. 그 밖의 모양은 그림의 윤곽(앞모습의 폭, 옆모습의 앞선과 뒷선)에 맞춘다. 뒷선은 묶은 머리가 가리지 않는 높이(back_y_z)에서만 쓰고, 앞선은 턱 밑의 거의 수평인 면을 건너뛰고 목(1.595~1.622 m)과 얼굴(1.636 m 위)에서 쓴다. (Claude가 정한 결정) head_side_at_ears: 귀 높이에서 귀를 뺀 머리 옆면의 반폭 [높이, 반폭](m). 앞모습의 귀 둘레를 크게 키운 격자에서 Claude가 읽었다. 귀의 바깥 끝은 이보다 1.2 cm쯤 더 나온다.",
    "mesh": "pipeline/templates/makehuman",
@@ -353,6 +353,7 @@
   "clavicle_share": 0.2,
   "torso_weight_smooth": 30,
   "pec_release": 0.9,
+  "deltoid_relax": {"comment": "A 자세로 바꿀 때 삼각근을 늦춘다(rig.py). T 자세에서 뭉친 삼각근의 두께가 팔을 내린 뒤에도 남아서, A 자세의 앞모습 사진(hero-body-a.png)과 견주면 어깨 끝에서 위팔의 위쪽까지 바깥쪽이 1.2~2.3 cm 더 나왔다. 위팔의 축에서 잰 바깥쪽 면을 축 쪽으로 depth(m)만큼 당긴다. axis_knots(m, 위팔의 축을 따라 위팔뼈 머리에서 잰 거리)와 axis_values가 축을 따라 당기는 비율이고, around_deg는 바깥쪽에서 앞뒤로 퍼지는 각도다. 옮기는 양은 메시의 이웃끼리 고르게 퍼뜨리고(smooth_iterations), 옮긴 자리의 면을 다듬는다(surface_smooth). 값은 사진에 맞춰 Claude가 정했다.", "depth": 0.020, "axis_knots": [-0.10, 0.0, 0.07, 0.12], "axis_values": [0.0, 1.0, 1.0, 0.0], "around_deg": 75, "smooth_iterations": 12, "surface_smooth": 8},
   "ponytail": {
    "comment": "묶은 머리의 뼈: 관(body.parts의 ponytail)의 끈(from번째 점)에서 끝까지를 bones개의 같은 길이로 나눈다. root_blend(m): 묶은 자리에서 이만큼 아래까지 머리뼈와 섞는다. (Claude가 정한 결정)",
    "from": 1,

@@ -16,9 +16,9 @@
 
 | 파일 | 내용 |
 |---|---|
-| `hero.glb` | 원래 모델. 삼각형 94,322, 텍스처 2048, 뼈 58개, 동작 3개, 눈 깜빡임(morph target) |
+| `hero.glb` | 원래 모델. 삼각형 94,338, 텍스처 2048, 뼈 58개, 동작 3개, 눈 깜빡임(morph target) |
 | `hero-8k.glb` | 줄인 모델. 삼각형 8,000, 색 텍스처와 노멀 맵 2048, 깜빡임 없음 |
-| `scores.json` | 윤곽과 색의 점수, 동작마다 고른 프레임과 빠르기와 발의 미끄러짐 |
+| `scores.json` | 윤곽과 색의 점수, A 자세의 사진과 견준 상체의 윤곽, 동작마다 고른 프레임과 빠르기와 발의 미끄러짐 |
 | `photo-vs-model.jpg` | 입력 그림, 모델, 겹친 그림 |
 | `head-before-after.jpg`, `head-clay-before-after.jpg` | 머리. 윗줄이 PR #8의 결과, 아랫줄이 이번 결과 |
 | `body-side-before-after.jpg` | 몸 전체의 왼쪽 옆모습을 사진과 겹친 그림. 윗줄이 이 PR의 첫 결과, 아랫줄이 이번 결과 |
@@ -35,6 +35,8 @@
 | `idle-feet-before-after.jpg`, `feet-run-before-after.jpg` | 서 있기와 뛰기의 발. 윗줄이 발 고정을 고치기 전, 아랫줄이 고친 뒤. 뛰기는 두 줄 모두 처음의 모션 캡처(35_17)다 |
 | `walk-left-heel-before-after.jpg` | 땅에 고정한 카메라로 옆에서 본 걷기의 왼발(0~8번째 프레임). 윗줄이 발가락과 발의 기울기를 맞추기 전(발꿈치가 뜬다), 아랫줄이 맞춘 뒤 |
 | `toe-off-before-after.jpg` | 발을 차고 나갈 때. 첫째와 둘째 줄이 걷기의 오른발(24~31번째 프레임)의 전후, 셋째와 넷째 줄이 뛰기의 왼발(0~6번째 프레임)의 전후 |
+| `shoulder-a-photo-before-after.jpg` | A 자세의 앞모습 사진에 모델을 겹친 그림. 빨강은 사진에만 있는 곳, 파랑은 모델에만 있는 곳. 윗줄이 승모근을 높이고 삼각근을 늦추기 전, 아랫줄이 그 뒤 |
+| `shoulder-idle-before-after.jpg` | 서 있기의 30번째 프레임의 어깨(앞, 30도, 옆). 첫째와 둘째 줄이 텍스처를 입힌 모델의 전후, 셋째와 넷째 줄이 회색 모델의 전후 |
 | `nails-before-after.jpg` | 쉬는 자세의 왼손을 세 방향에서 본 그림. 윗줄이 손톱을 칠하기 전, 아랫줄이 칠한 뒤 |
 | `breath-before-after.jpg` | 서 있기의 43번째 프레임(들숨이 가장 깊은 때). 윗줄이 숨을 넣기 전, 가운데 줄이 넣은 뒤, 아랫줄이 둘의 차이를 네 배로 밝힌 것 |
 | `idle.jpg`, `walk.jpg`, `run.jpg`, `ponytail-run.jpg`, `blink.jpg` | 동작을 고르게 나눈 프레임의 띠 |

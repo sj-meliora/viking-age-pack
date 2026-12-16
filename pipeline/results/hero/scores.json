@@ -1,13 +1,13 @@
 {
  "shape_and_texture": {
-  "front": 0.952,
-  "left": 0.9275,
-  "left_head": 0.9485,
+  "front": 0.9541,
+  "left": 0.9276,
+  "left_head": 0.9489,
   "tex_front": 4.26,
-  "tex_left": 9.54,
+  "tex_left": 9.48,
   "tex_back": 5.44,
-  "tex_total": 6.41,
-  "total": 0.9503,
+  "tex_total": 6.39,
+  "total": 0.9515,
   "tris": 90000
  },
  "motion": {
@@ -66,5 +66,9 @@
    }
   }
  },
- "note": "foot_slip_m_s는 닿은 점이 땅에서 12 mm 안이고 같은 점이 이어서 닿은 프레임의 가로 빠르기의 평균이다(m/s)."
+ "note": "foot_slip_m_s는 닿은 점이 땅에서 12 mm 안이고 같은 점이 이어서 닿은 프레임의 가로 빠르기의 평균이다(m/s).",
+ "a_pose_photo": {
+  "upper_body_iou": 0.9699,
+  "note": "A 자세의 앞모습 사진(hero-body-a.png)에 모델의 위팔과 아래팔을 사진의 각도로 돌려 맞추고, 높이 0.95 m 위에서 잰 윤곽의 IoU다. 쉬는 자세에서 위팔을 9~10도, 아래팔을 2~3도 더 내렸다."
+ }
 }

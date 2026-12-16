@@ -436,6 +436,58 @@ if rest == "A":
     newme = bpy.data.meshes.new_from_object(body.evaluated_get(dg))
     nco = np.empty(len(newme.vertices) * 3)
     newme.vertices.foreach_get("co", nco)
+    DR = RC.get("deltoid_relax")
+    if DR:
+        # 삼각근을 늦춘다. T 자세에서는 팔을 90도 벌리느라 삼각근이 줄어들어 어깨 끝에 뭉쳐 있다. 팔을 내리면
+        # 삼각근은 늘어나며 납작해지는데, 뼈대로 팔을 돌리기만 하면 뭉친 두께가 그대로 남아서 어깨가 공처럼
+        # 바깥으로 튀어나온다. A 자세의 앞모습 사진과 견주면 어깨 끝에서 위팔의 위쪽 3분의 1까지 바깥쪽이
+        # 1.2~2.3 cm 더 나왔다. 위팔의 축에서 잰 바깥쪽(팔의 축과 위를 잇는 평면에서 몸의 바깥 위쪽) 면을
+        # 축 쪽으로 당겨서 납작하게 한다. 당기는 양은 축을 따라 어깨 끝에서 가장 크고, 삼각근이 붙는
+        # 위팔의 가운데(삼각근 거친면)로 가며 줄어든다. (Claude가 정한 결정)
+        bpy.context.view_layer.update()
+        P = np.array(nco).reshape(-1, 3)
+        D0 = DR.get("depth", 0.016)
+        tk = DR.get("axis_knots", [-0.06, -0.02, 0.08, 0.15, 0.24])
+        tv = DR.get("axis_values", [0.0, 1.0, 1.0, 0.35, 0.0])
+        bmax = DR.get("around_deg", 75)
+        DISP = np.zeros_like(P)
+        for sd in "LR":
+            pb = rig.pose.bones["upper_arm." + sd]
+            g = np.array(rig.matrix_world @ pb.head)
+            a = np.array(rig.matrix_world @ pb.tail) - g
+            a /= np.linalg.norm(a)
+            u = np.array([0.0, 0.0, 1.0]) - a[2] * a
+            u /= np.linalg.norm(u)
+            nrm = np.cross(a, u)
+            d = P - g
+            t = d @ a
+            rp = d - np.outer(t, a)
+            rl = np.linalg.norm(rp, axis=1)
+            beta = np.degrees(np.arctan2(rp @ nrm, rp @ u))
+            w_b = np.cos(np.clip(beta / bmax, -1, 1) * np.pi / 2) ** 2
+            prof = np.interp(t, tk, tv, left=0.0, right=0.0)
+            prof = prof * prof * (3 - 2 * prof)
+            w_r = np.clip((0.11 - rl) / 0.03, 0, 1)
+            amt = D0 * prof * w_b * w_r
+            DISP -= rp / np.maximum(rl, 1e-6)[:, None] * amt[:, None]
+        # 옮기는 양을 메시의 이웃끼리 고르게 퍼뜨린다. 그대로 옮기면 원래 면의 작은 굴곡이 커져서 잔주름이 생긴다.
+        import scipy.sparse as sp
+        ev = np.empty(len(me.edges) * 2, np.int64)
+        me.edges.foreach_get("vertices", ev)
+        ev = ev.reshape(-1, 2)
+        nv = len(P)
+        Adj = sp.coo_matrix((np.ones(len(ev) * 2), (np.r_[ev[:, 0], ev[:, 1]], np.r_[ev[:, 1], ev[:, 0]])), shape=(nv, nv)).tocsr()
+        deg = np.asarray(Adj.sum(1)).ravel()
+        for _ in range(DR.get("smooth_iterations", 12)):
+            DISP = 0.5 * DISP + 0.5 * (Adj @ DISP) / np.maximum(deg, 1)[:, None]
+        P = P + DISP
+        mv = np.linalg.norm(DISP, axis=1)
+        # 납작하게 하면 면이 좁아져서 원래 면의 작은 굴곡이 접힌다. 옮긴 자리만 면을 다듬는다.
+        ws = np.clip(mv / DR.get("smooth_full_mm", 4.0) * 1000, 0, 1)[:, None] * 0.5
+        for _ in range(DR.get("surface_smooth", 8)):
+            P = P + ws * ((Adj @ P) / np.maximum(deg, 1)[:, None] - P)
+        print(f"삼각근을 늦춤: 꼭짓점 {(mv > 0.001).sum()}개, 가장 많이 옮긴 거리 {mv.max() * 1000:.1f} mm")
+        nco = P.ravel()
     me.vertices.foreach_set("co", nco)
     me.update()
     bpy.data.meshes.remove(newme)
