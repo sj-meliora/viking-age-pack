@@ -22,7 +22,7 @@
 | [`people/father-bald-back.png`](people/father-bald-back.png) | 같은 민 머리의 몸을 뒤에서 본 모습. 사용자가 제미나이로 만들었다. 등과 엉덩이, 다리 뒤쪽의 근육을 확인하는 데 쓴다. 맨몸의 뒷모습은 이 그림 하나뿐이다. 맨몸의 텍스처에서 머리카락을 뺀 뒷면에 쓴다. |
 | [`people/father-body-left-arms.png`](people/father-body-left-arms.png) | 같은 몸의 왼쪽 옆모습인데 팔을 내렸다. 사용자가 생성 도구로 만들었다. 맨몸의 텍스처에서 팔의 바깥쪽 면과 손등에 쓴다. 프롬프트는 아래의 "팔을 내린 옆모습"에 있다. |
 | [`people/father-bald-left.png`](people/father-bald-left.png) | 같은 민 머리의 왼쪽 옆모습. `father-body-left.png`에서 머리만 바꿔서 만들었다. |
-| [`people/hero-body.png`](people/hero-body.png) | 주인공의 몸, 앞모습. 달라붙는 속옷만 입고 팔을 내리고 섰다. 사용자가 만들어서 넣었고, 인물의 이름도 사용자가 정했다. 만든 도구와 방법, 사용 조건은 아직 듣지 못했다. A 자세와 T 자세의 그림을 만들 때 인물의 기준으로 첨부한다. |
+| [`people/hero-body.png`](people/hero-body.png) | 주인공의 몸, 앞모습. 달라붙는 속옷만 입고 팔을 내리고 섰다. 사용자가 만들어서 넣었고, 인물의 이름도 사용자가 정했다. 사용자가 혼자 쓰는 용도이고 제품에는 넣지 않는다(사용자가 정함). 만든 도구와 방법은 아직 듣지 못했다. A 자세와 T 자세의 그림을 만들 때 인물의 기준으로 첨부한다. |
 | [`people/hero-body-back.png`](people/hero-body-back.png) | 같은 주인공의 뒷모습. 출처는 위와 같다. |
 | [`people/hero-body-a.png`](people/hero-body-a.png) | 주인공의 A 자세, 앞모습. 사용자가 `hero-body.png`를 첨부하고 아래의 1번 프롬프트로 만들었다. 자세와 크기는 맞고, 빛은 바뀌지 않았다. (아래의 "써 본 결과") |
 | [`people/mother.png`](people/mother.png) | 어머니 |
