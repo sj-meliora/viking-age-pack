@@ -13,13 +13,14 @@
 |---|---|
 | [`structures/longhouse.png`](structures/longhouse.png) | 롱하우스 |
 | [`people/father.png`](people/father.png) | 아버지 |
-| [`people/father-back.png`](people/father-back.png) | 아버지의 뒷모습. [Blender 시험](../tests/blender-scratch/README.md)에서 뒷면의 텍스처로 쓰려고 만들었다. |
+| [`people/father-back.png`](people/father-back.png) | 아버지의 뒷모습. [Blender 시험](../tests/blender-scratch/README.md)에서 뒷면의 텍스처로 쓰려고 만들었다. 맨몸의 텍스처에서도 머리카락과 묶은 머리의 뒷면에 쓴다. 머리카락이 있는 맨몸의 뒷모습 그림이 없기 때문이다. |
 | [`people/father-left.png`](people/father-left.png) | 아버지의 왼쪽 옆모습. 뒷모습과 같은 용도로 만들었다. |
 | [`people/father-right.png`](people/father-right.png) | 아버지의 오른쪽 옆모습. 뒷모습과 같은 용도로 만들었다. |
 | [`people/father-body.png`](people/father-body.png) | 달라붙는 속옷만 입은 아버지의 몸, 앞모습. 사용자가 제미나이로 만들었다. 복장을 바꿔 입히는 바탕이 되는 몸의 치수를 재는 데 쓴다. |
 | [`people/father-body-left.png`](people/father-body-left.png) | 같은 몸의 왼쪽 옆모습. 두 팔을 앞으로 뻗어서 몸통의 앞뒤 윤곽이 가려지지 않는다. |
 | [`people/father-bald.png`](people/father-bald.png) | 머리카락과 수염을 민 아버지의 몸, 앞모습. 사용자가 제미나이로 `father-body.png`에서 머리만 바꿔서 만들었다. 두개골과 턱의 실제 윤곽을 재는 데 쓴다. 이 윤곽과 `father-body.png`의 윤곽의 차이가 머리카락과 수염의 부피다. 목 아래는 `father-body.png`와 같고, 정수리는 머리카락의 두께만큼(22픽셀, 약 1.8 cm) 낮다. 그래서 그림의 배율은 이 그림의 키가 아니라 `father-body.png`의 배율을 써야 한다. |
-| [`people/father-bald-back.png`](people/father-bald-back.png) | 같은 민 머리의 몸을 뒤에서 본 모습. 사용자가 제미나이로 만들었다. 등과 엉덩이, 다리 뒤쪽의 근육을 확인하는 데 쓴다. 맨몸의 뒷모습은 이 그림 하나뿐이다. |
+| [`people/father-bald-back.png`](people/father-bald-back.png) | 같은 민 머리의 몸을 뒤에서 본 모습. 사용자가 제미나이로 만들었다. 등과 엉덩이, 다리 뒤쪽의 근육을 확인하는 데 쓴다. 맨몸의 뒷모습은 이 그림 하나뿐이다. 맨몸의 텍스처에서 머리카락을 뺀 뒷면에 쓴다. |
+| [`people/father-body-left-arms.png`](people/father-body-left-arms.png) | 같은 몸의 왼쪽 옆모습인데 팔을 내렸다. 사용자가 생성 도구로 만들었다. 맨몸의 텍스처에서 팔의 바깥쪽 면과 손등에 쓴다. 프롬프트는 아래의 "팔을 내린 옆모습"에 있다. |
 | [`people/father-bald-left.png`](people/father-bald-left.png) | 같은 민 머리의 왼쪽 옆모습. `father-body-left.png`에서 머리만 바꿔서 만들었다. |
 | [`people/mother.png`](people/mother.png) | 어머니 |
 | [`people/son.png`](people/son.png) | 큰아들 |
@@ -218,6 +219,22 @@
 눈썹은 그대로 둬.
 3D 모델링에 쓰는 인체 참고 그림이야.
 얼굴의 생김새와 표정, 몸, 속옷, 자세, 인물의 크기와 위치, 배경, 빛은 하나도 바꾸지 마.
+```
+
+### 팔을 내린 옆모습 (`father-body-left-arms.png`)
+
+맨몸의 텍스처에서 팔의 바깥쪽 면과 손등에 쓸 그림이다. 옆모습(`father-body-left.png`)은 팔을 앞으로 뻗어서, 모델(A 자세)의 팔과 손에 그대로 비출 수 없다. ([`pipeline/README.md`](../pipeline/README.md)의 "사용자의 판정과 고친 것") 사용자가 몸의 앞모습 그림(`father-body.png`)을 첨부하고 아래의 프롬프트(Claude가 제안)를 넣어서 만들었다. 결과는 프롬프트와 조금 다르다. 팔을 45도로 벌리지 않고 몸에 붙였고, 팔꿈치와 손가락이 조금 굽었다. 손등이 카메라를 향하는 것은 맞아서 그대로 쓰고, 다른 점은 스크립트가 팔의 축을 따라 옮겨서 맞춘다.
+
+```
+이 그림의 인물을 정확히 왼쪽 옆에서 본 모습으로 그려줘. 얼굴은 화면의 왼쪽을 향해.
+같은 사람, 같은 머리카락과 수염, 같은 속옷, 맨발, 같은 자세(두 팔을 몸에서 45도쯤 벌린 A 자세, 두 다리는 어깨너비)를 그대로 유지해.
+카메라만 인물의 왼쪽으로 90도 돌린 거야. 인물은 움직이지 않았어. 그래서 왼팔이 몸통 앞에 겹쳐서 아래로 곧게 내려와 보여.
+왼팔은 팔꿈치를 굽히지 않고 곧게 펴. 왼손은 손등이 카메라를 향하고 손바닥이 허벅지를 향해.
+손가락은 굽히지 말고 곧게 펴서 가지런히 모으고, 엄지는 앞쪽에 붙여.
+3D 모델링에 쓰는 인체 참고 그림이야.
+화면 안에서 인물의 크기, 머리 꼭대기와 발끝의 높이를 첨부한 그림과 똑같이 맞춰줘.
+흰 배경, 눈높이, 머리부터 발끝까지 잘리지 않게. 원근감이 거의 없는 망원 렌즈의 느낌으로.
+구름 낀 날의 부드러운 빛, 짙은 그림자 없이.
 ```
 
 ### 맨몸의 뒷모습 (`father-bald-back.png`)

@@ -87,7 +87,27 @@
       "front": "inputs/people/father-bald.png",
       "left": "inputs/people/father-bald-left.png"
     },
-    "shoulder_blend": 1.7
+    "shoulder_blend": 1.7,
+    "texture": {
+      "comment": "맨몸의 텍스처에 쓰는 그림. 앞과 왼쪽은 머리카락과 수염이 있는 그림이고, 오른쪽은 왼쪽을 뒤집어서 쓴다. 맨몸의 뒷모습은 민 머리뿐이어서, 머리카락의 뒷면은 여름옷의 뒷모습(back_hair)에서 가져온다.",
+      "views": {
+        "front": "inputs/people/father-body.png",
+        "left": "inputs/people/father-body-left.png",
+        "left_arms": "inputs/people/father-body-left-arms.png",
+        "back": "inputs/people/father-bald-back.png",
+        "back_hair": "inputs/people/father-back.png"
+      },
+      "size": 2048,
+      "left_arms_axis": {
+        "shoulder": [985, 610, 105],
+        "upper": [987, 750, 92],
+        "elbow": [975, 900, 62],
+        "forearm": [932, 1000, 52],
+        "wrist": [882, 1110, 38],
+        "knuckle": [850, 1250, 68],
+        "tip": [838, 1365, 55]
+      }
+    }
   },
   "outfits": {
     "summer": {
