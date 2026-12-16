@@ -303,6 +303,42 @@ def retarget(clip):
         yaw = math.atan2(fz[:, 0].mean(), -fz[:, 1].mean())
         WP[bn] = axis_angle_mat((0, 0, 1), -yaw) @ WP[bn]
 
+    # 고개의 평균 방향: 서 있기에서 모션 캡처의 사람은 고른 구간 내내 고개를 옆으로 50도쯤 돌리고 있다.
+    # 게임에서 되풀이되는 서 있기는 앞을 보는 것이 자연스러우므로, 가슴에 대한 머리의 평균 회전을 쉬는 자세로
+    # 되돌린다(head_center: 되돌리는 비율). 작은 움직임은 그대로 둔다. 목과 머리가 절반씩 나누어 돈다.
+    hc = clip.get("head_center", 0.0)
+    if hc > 0:
+        def chain_below(root):
+            out = []
+            for bn in ORDER:
+                p = bn
+                while p is not None and p != root:
+                    p = PAR[p]
+                if p == root:
+                    out.append(bn)
+            return out
+
+        def mean_rot(Ms):
+            U, _, Vt = np.linalg.svd(Ms.mean(0))
+            R = U @ Vt
+            return R if np.linalg.det(R) > 0 else U @ np.diag([1, 1, -1]) @ Vt
+
+        top = PAR["neck"]
+        for bn_c, share in (("neck", 0.5), ("head", 1.0)):
+            rest = RR[top].T @ RR["head"]
+            dev = rest.T @ (np.swapaxes(WP[top], 1, 2) @ WP["head"])  # 머리의 좌표로 본 어긋남
+            C_head = mean_rot(dev).T  # 평균의 어긋남을 되돌리는 회전 (머리의 좌표)
+            q = Matrix(C_head.tolist()).to_quaternion()
+            C_head = np.array(Quaternion().slerp(q, hc * share).to_matrix())
+            Cw = RR["head"] @ C_head @ RR["head"].T  # 쉬는 자세의 세계 좌표
+            Cb = RR[bn_c].T @ Cw @ RR[bn_c]  # 이 뼈의 좌표
+            delta = WP[bn_c] @ Cb @ np.swapaxes(WP[bn_c], 1, 2)
+            for d in chain_below(bn_c):
+                WP[d] = delta @ WP[d]
+        dev = (RR[top].T @ RR["head"]).T @ (np.swapaxes(WP[top], 1, 2) @ WP["head"])
+        ang_ = np.degrees(np.arccos(np.clip((np.trace(mean_rot(dev)) - 1) / 2, -1, 1)))
+        print(f"  고개의 평균 방향을 쉬는 자세로 되돌림: 남은 어긋남 {ang_:.1f}도")
+
     # 골반의 자리: 모션 캡처의 골반의 이동을 다리의 비율(k)로 줄인다.
     Ph = P[:, hip]
     ph = (Ph[i0] * (1 - f) + Ph[i1] * f) * k
@@ -455,6 +491,16 @@ def plant_feet(WP, hips_pos, speed, contact, cyclic=True):
         from scipy.ndimage import uniform_filter1d
         e = uniform_filter1d(e, 3, axis=0, mode="wrap" if cyclic else "nearest")
         E[sd] = np.vstack([e, e[:1]]) if cyclic else e
+        # 땅에 박히지 않게: 다리의 IK는 발목의 자리만 옮기고 발의 방향은 그대로 두므로, 고친 뒤의 발바닥의 점은
+        # 지금의 점에 고침(E)을 더한 자리다. 그 가운데 가장 낮은 점이 땅 아래로 가는 프레임(대개 발을 떼는
+        # 순간의 발끝)은 발 전체를 그만큼 올린다. 위로만 옮기므로 디딘 점이 앞뒤로 미끄러지지 않는다.
+        low_z = (sp[:, :, 2] + E[sd][:, None, 2]).min(1)
+        lift = np.maximum(0.0, 0.001 - low_z)
+        if lift.any():
+            from scipy.ndimage import gaussian_filter1d, maximum_filter1d
+            md = "wrap" if cyclic else "nearest"
+            lift = np.maximum(lift, gaussian_filter1d(maximum_filter1d(lift, 3, mode=md), 1.0, mode=md))
+            E[sd][:, 2] += lift
     # 다리가 닿지 못하면 골반을 내린다.
     L1 = {sd: np.linalg.norm(HR["shin." + sd] - HR["thigh." + sd]) for sd in "LR"}
     L2 = {sd: np.linalg.norm(HR["foot." + sd] - HR["shin." + sd]) for sd in "LR"}
@@ -546,10 +592,22 @@ def find_cycle(G, P, idx, fps, clip):
 def find_idle(G, P, idx, fps, clip):
     """서 있기: 발을 옮기지 않고, 손과 골반이 가장 덜 움직이고, 끝과 처음의 자세가 비슷한 구간."""
     L = int(clip.get("seconds", 6.0) * fps)
+    from scipy.ndimage import gaussian_filter1d
+    sg = 0.05 * fps  # 120 fps의 떨림을 걸러야 빠르기가 움직임을 나타낸다
+    Ps = gaussian_filter1d(P, sg, axis=0)
     js = [idx[n] for n in ("Hips", "LeftHand", "RightHand", "Head")]
-    v = np.linalg.norm(np.gradient(P[:, js], axis=0), axis=2).sum(1) * fps
+    v = np.linalg.norm(np.gradient(Ps[:, js], axis=0), axis=2).sum(1) * fps
     fj = [idx[n] for n in ("LeftFoot", "RightFoot")]
-    v = v + 4 * np.linalg.norm(np.gradient(P[:, fj], axis=0), axis=2).sum(1) * fps  # 발을 옮기는 구간은 피한다
+    v = v + 4 * np.linalg.norm(np.gradient(Ps[:, fj], axis=0), axis=2).sum(1) * fps  # 발을 옮기는 구간은 피한다
+    # 고개를 돌리거나 젖히는 구간도 피한다: 가슴에 대한 머리의 회전 빠르기(rad/s)에 무게(모션 캡처의 길이/rad)를
+    # 곱해 더한다. 머리의 위치만 보면 목을 축으로 도는 움직임은 거의 잡히지 않는다.
+    ch, hd = idx["Spine1"], idx["Head"]
+    rel = np.einsum("nba,nbc->nac", G[:, ch], G[:, hd])
+    rs = gaussian_filter1d(rel, sg, axis=0)
+    rs = rs / np.linalg.norm(rs, axis=(1, 2), keepdims=True) * math.sqrt(3)
+    tr = np.einsum("nab,nab->n", rs[:-1], rs[1:])
+    w = np.arccos(np.clip((tr - 1) / 2, -1, 1)) * fps
+    v = v + clip.get("head_turn", 3.0) * np.concatenate([w, w[-1:]])
     cs = np.concatenate([[0], np.cumsum(v)])
     lo, hi = clip.get("search", [1, len(G) - 1])  # 고를 범위 (모션 캡처의 프레임)
     best, arg = np.inf, (lo, lo + L)
@@ -557,7 +615,11 @@ def find_idle(G, P, idx, fps, clip):
         e = a + L
         energy = (cs[e] - cs[a]) / L
         pose = np.linalg.norm(P[e, js] - P[e, js[0]] - (P[a, js] - P[a, js[0]]))
-        c = energy + 40 * pose
+        # 구간 안에서 고개가 평균의 방향에서 가장 멀리 간 각도(도). 하늘을 보거나 크게 돌아보는 구간을 뺀다.
+        U, _, Vt = np.linalg.svd(rs[a:e:4].mean(0))
+        tr_m = np.einsum("nab,ab->n", rs[a:e:4], U @ Vt)
+        head_range = math.degrees(np.arccos(np.clip((tr_m - 1) / 2, -1, 1)).max())
+        c = energy + 40 * pose + clip.get("head_range", 1.0) * head_range
         if c < best:
             best, arg = c, (a, e)
     return arg
@@ -758,6 +820,9 @@ for clip in MC["clips"]:
             on = pz < 0.012
             same = (piv[1:] == piv[:-1]) & on[1:] & on[:-1]
             vs.append(np.linalg.norm(np.diff(pw[:, :2], axis=0), axis=1)[same] * FPS)
+            if os.environ.get("SLIP_DEBUG"):
+                vv = np.linalg.norm(np.diff(pw[:, :2], axis=0), axis=1) * FPS
+                print("   SLIP", sd, [(int(i), int(piv[i]), round(float(vv[i]), 2)) for i in np.nonzero(same)[0]])
             pen = max(pen, float(-pz.min()))
         v = np.concatenate(vs)
         return (round(float(np.median(v)), 3) if len(v) else None), round(pen, 3)

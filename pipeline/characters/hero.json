@@ -314,7 +314,9 @@
     "name": "idle",
     "bvh": "pipeline/mocap/cmu/82_08.bvh",
     "kind": "idle",
-    "seconds": 6.0,
+    "seconds": 3.5,
+    "head_range": 2.0,
+    "head_center": 1.0,
     "search": [
      1,
      1000
