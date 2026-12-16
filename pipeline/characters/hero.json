@@ -386,6 +386,7 @@
   },
   "comment": "모션 캡처는 CMU Graphics Lab Motion Capture Database의 것(Bruce Hahne의 BVH 변환)이다. 출처와 사용 조건은 pipeline/mocap/README.md에 있다. 고른 동작은 Claude가 정했다.",
   "fps": 30,
+  "arm_clear": {"comment": "팔이 몸통과 넓적다리를 뚫지 않게 어깨관절에서 팔을 돌린다(clear_arms). margin(m): 겉면에서 이만큼 떨어지게 한다. iterations: 프레임마다 푸는 횟수. smooth: 회전을 시간에 따라 고르게 하는 폭(프레임). vertex_step: 팔의 꼭짓점을 몇 개마다 잴지. reach(m): 겉면을 찾는 거리. press(m): 위팔이 광배근과 가슴의 살을 눌러도 되는 깊이. hand_back: 팔을 벌려서 손목이 벌어진 거리 가운데 팔꿈치에서 되돌리는 몫. (Claude가 정한 결정)", "margin": 0.004, "press": 0.03, "hand_back": 0.6, "iterations": 4, "smooth": 1.5, "vertex_step": 2, "reach": 0.05},
   "clips": [
    {
     "name": "idle",
@@ -396,6 +397,8 @@
     "head_center": 1.0,
     "blink": [1.6],
     "breath": {"cycles": 1, "inhale": 0.4, "chest": 0.25, "upper_chest": 0.35, "shoulder": 0.9},
+    "stance": {"comment": "바로 서기(motion.py의 stand_upright): 골반을 사진의 자세의 앞뒤 자리로 옮기고, 무릎이 knee(도)만 굽도록 올린다. keep: 모션 캡처의 무릎의 움직임을 남기는 비율. (Claude가 정한 결정)", "knee": 4.0, "keep": 0.5},
+    "plant": {"reach": 0.9995, "ik_reach": 0.9995},
     "search": [
      1,
      1000
@@ -407,6 +410,7 @@
     "bvh": "pipeline/mocap/cmu/35_01.bvh",
     "kind": "cycle",
     "hand": "relaxed",
+    "arm_swing": {"comment": "위팔이 앞뒤로 흔들리는 폭을 factor배로 키운다(amplify_arm_swing). (Claude가 정한 결정)", "factor": 1.8},
     "period": [
      0.8,
      1.5
@@ -418,6 +422,8 @@
     "bvh": "pipeline/mocap/cmu/35_25.bvh",
     "kind": "cycle",
     "hand": "loose_fist",
+    "gaze": {"comment": "고개의 평균 숙임을 pitch(도, 아래가 +)로 맞춘다. 목이 neck_share만큼 맡는다(level_gaze). (Claude가 정한 결정)", "pitch": 4.0, "neck_share": 0.4},
+    "step_width": {"comment": "디딘 두 발목의 옆 거리가 width(m)보다 좁으면 두 다리를 엉덩관절에서 바깥으로 벌린다(widen_steps). (Claude가 정한 결정)", "width": 0.05},
     "period": [
      0.5,
      1.0
