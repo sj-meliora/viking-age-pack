@@ -465,8 +465,11 @@ def hanging_arm(sd, pic, ax):
     a = np.clip(a, -lim, lim)
     q = np.stack([np.interp(t, td, D[:, k]) + a * np.interp(t, td, D[:, 2]) * np.interp(t, td, back[:, k])
                   for k in range(2)], 1)
+    # 바깥을 향하는 방향: 팔과 앞뒤 축에 수직이고, 몸에서 멀어지며 위를 향하는 쪽. 팔을 옆으로 곧게 뻗은
+    # T 자세에서는 이 방향의 x 성분이 0이라서 x만으로는 부호를 정할 수 없다. (어깨 쪽의 x, 위)와 같은 쪽으로 맞춘다.
     out = np.cross([0.0, 1.0, 0.0], u3)
-    out = out / np.linalg.norm(out) * np.sign(np.cross([0.0, 1.0, 0.0], u3)[0] * sh[0])
+    out = out / np.linalg.norm(out)
+    out = out * np.sign(out @ np.array([np.sign(sh[0]), 0.0, 1.0]))
     return q, conf, out
 
 
@@ -686,7 +689,15 @@ if "left" in T["views"]:
             arm_pic = Picture(T["views"]["left_arms"], keep=lambda c: (c.max(2) > 105) & (c[:, :, 0] - c[:, :, 2] > 18))
             q, conf, out = hanging_arm(sd, arm_pic, T["left_arms_axis"])
             rgb, _ = arm_pic.sample(q[:, 0], q[:, 1])
-            add_layer(name + "_arm", facing(out) * interp(visibility(out)) * limb_w[sd] * conf, rgb)
+            w_arm = facing(out) * interp(visibility(out)) * limb_w[sd] * conf
+            yld = T.get("left_arms_yield")
+            if yld:
+                # 앞이나 뒤의 그림이 잘 보는 면(어깨의 윗면, 팔의 앞뒤)에서는 팔을 내린 그림이 물러난다. 앞뒤의 그림은
+                # 모델과 자세가 같아서 자리가 정확하다. 팔을 내린 그림은 앞뒤의 그림이 보지 못하는 면(T 자세에서
+                # 팔의 윗면과 손등)을 채운다.
+                seen_fb = np.maximum(L["front"][0], L["back"][0] if "back" in L else 0)
+                w_arm = w_arm * np.clip(1 - seen_fb / yld, 0, 1)
+            add_layer(name + "_arm", w_arm, rgb)
         elif side_arm:
             # 팔의 바깥쪽 면: 옆모습의 그림에서 앞으로 뻗은 팔을 모델의 팔(A 자세)로 옮겨서 쓴다.
             q, on_arm = warp_side_arm(sd, side_arm, reg)
@@ -783,6 +794,12 @@ if arm_names and (not ARM_DIRECT or T.get("arm_tone", False)):
     base_low = low(base, well + 1e-4, n_low)
     keep_hand = 0 if ARM_DIRECT else 1  # 팔을 내린 그림은 손등에도 쓴다.
     layers = [(n, w * (1 - hand_t * keep_hand), np.clip(rgb - low(rgb, w + 1e-4, n_low) + base_low, 0, 255))
+              if n in arm_names else (n, w, rgb) for n, w, rgb in layers]
+if ARM_DIRECT and T.get("left_arms_hand_detail") is not None:
+    # 손등: 팔을 내린 그림에서 손이 짧게 보이면(카메라 쪽으로 내려온 손), 모델의 손에 길게 늘여 입히면서
+    # 손마디의 붉은 주름이 늘어나 얼룩처럼 보인다. 손에서는 잔무늬를 이 비율만 남기고, 넓은 범위의 색은 그대로 둔다.
+    hk = ((1 - T["left_arms_hand_detail"]) * hand_t)[:, None]
+    layers = [(n, w, rgb * (1 - hk) + low(rgb, w + 1e-4, int(T.get("left_arms_hand_smooth", 12))) * hk)
               if n in arm_names else (n, w, rgb) for n, w, rgb in layers]
 col, tot = compose(layers)
 if ARM_DIRECT and T.get("upper_arm_tone", True):

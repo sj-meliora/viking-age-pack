@@ -1263,6 +1263,11 @@ def build_hand(sd, y_arm):
     # 네 손가락: 조금 벌어지고, 손바닥 쪽으로 조금씩 굽는다.
     fingers = ((0.170, 0.40, 0.056, 7, 0.52), (0.057, 0.44, 0.058, 2, 0.53),
                (-0.057, 0.41, 0.054, -4, 0.52), (-0.168, 0.33, 0.048, -11, 0.49))
+    # 설정의 finger_fan(도, 검지에서 새끼의 순서)으로 손가락이 벌어지는 각도를 바꾼다. 쉬는 손은 손가락이 거의
+    # 나란하고 뿌리 쪽 마디가 서로 닿는다. finger_taper는 마디마다 굵기의 비율(뿌리 쪽 마디, 가운데 마디, 끝 마디)이다.
+    if cfg.get("finger_fan"):
+        fingers = tuple((a0, ln, r, fan_, s0) for (a0, ln, r, _, s0), fan_ in zip(fingers, cfg["finger_fan"]))
+    taper = cfg.get("finger_taper", [0.95, 0.88, 0.78])
     for a0, ln, r, fan, s0 in fingers:
         f = math.radians(fan)
         d0 = (u * math.cos(f) + wv * math.sin(f)).normalized()
@@ -1275,7 +1280,7 @@ def build_hand(sd, y_arm):
         # 굽힘(도)은 손바닥의 방향에서 잰 마디마다의 방향이다. 설정의 finger_bend로 바꾼다. 손가락을 곧게 편
         # 그림(주인공의 T 자세)에서는 작게 둔다. 동작에서 쓰는 쉬는 손의 굽힘은 motion.py가 더한다.
         fb = cfg.get("finger_bend", [14, 34, 54])
-        for frac, bend, rk in ((0.45, fb[0], 0.95), (0.30, fb[1], 0.88), (0.25, fb[2], 0.78)):
+        for frac, bend, rk in ((0.45, fb[0], taper[0]), (0.30, fb[1], taper[1]), (0.25, fb[2], taper[2])):
             bd = math.radians(bend)
             d = (d0 * math.cos(bd) + npalm * math.sin(bd)).normalized()
             p = p + d * (frac * ln * L)
