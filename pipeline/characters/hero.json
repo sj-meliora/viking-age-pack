@@ -126,6 +126,7 @@
   "arm_subdiv": 3,
   "shoulder_blend": 1.7,
   "texture": {
+   "nails": {"comment": "손톱을 텍스처에 그린다. 손가락마다 끝 마디의 축(엄지는 끝 마디)을 두고, 손톱판은 축 위의 비율 start~end, 손등 쪽 가운데에서 half_deg도 안에 둔다. 뿌리(큐티클)는 둥글게 휘고, free_edge보다 끝은 흰 자유연으로 칠한다. 엄지의 손등 쪽은 손바닥의 반대쪽에서 엄지 쪽으로 thumb_turn_deg도 돌린 방향이다. 손톱의 크기(끝 마디의 약 60%, 폭은 손가락의 3/4쯤)는 해부학의 비율로 Claude가 정했다. 그림에는 손톱이 보이지 않는다.", "start": 0.42, "end": 1.04, "half_deg": 48, "free_edge": 0.86, "thumb_turn_deg": 60},
    "views": {
     "front": "inputs/people/hero-body-t.png",
     "left": "inputs/people/hero-body-t-left.png",

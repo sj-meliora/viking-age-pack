@@ -986,6 +986,69 @@ if T.get("smooth_hands", True):
                 print(f"손({sd})의 다듬은 색을 손목의 살색에 맞춤: {np.round(shift, 1).tolist()}")
     col = col * (1 - k) + soft * k
 
+if T.get("nails"):
+    # 손톱. 입력 그림의 손은 작아서 손톱이 보이지 않고, 모델의 손가락 끝은 살색뿐이었다. 가까이 보면 손톱이 없는
+    # 손가락이 눈에 띄어서, 끝 마디의 등쪽에 손톱을 칠한다(Claude가 정한 결정). 사람의 손톱판은 끝 마디의 등쪽에서
+    # 손끝 쪽의 반 남짓을 덮고(start: 끝 마디에서 손톱이 시작하는 비율), 너비는 손가락의 4분의 3쯤이다(half_deg:
+    # 손가락의 축에서 본 반각). 손톱판은 살보다 조금 밝고 분홍빛이고, 끝의 자유연은 희며, 손톱을 둘러싼 주름은 조금
+    # 어둡다. 색은 그 자리의 살색에서 만든다. 엄지의 손톱은 손바닥에서 엄지 쪽으로 돌아가 있다(thumb_turn_deg).
+    NC = T["nails"]
+    fing = info["joints"]["fingers"]
+    nail_w = np.zeros(n_tex)
+    fold_w = np.zeros(n_tex)
+    edge_w = np.zeros(n_tex)
+    hand_any = interp(HAND["L"] + HAND["R"]) > 0.3
+    for sd in "LR":
+        F = fing[sd]
+        npalm = np.array(F["palm"]["normal"])
+        wv = np.array(F["palm"]["thumb_side"])
+        for nm in ("thumb", "index", "middle", "ring", "pinky"):
+            if nm not in F:
+                continue
+            q = [np.array(v) for v in F[nm]]
+            if nm == "thumb":
+                dip, tip = q[2], q[4]
+                tt = math.radians(NC.get("thumb_turn_deg", 60))
+                dor = -npalm * math.cos(tt) + wv * math.sin(tt)
+            else:
+                dip, tip = q[2], q[3]
+                dor = -npalm
+            ax = tip - dip
+            Ls = np.linalg.norm(ax)
+            ax = ax / Ls
+            dor = dor - (dor @ ax) * ax
+            dor /= np.linalg.norm(dor)
+            lat = np.cross(ax, dor)
+            d = pos - dip
+            u = (d @ ax) / Ls
+            rp = d - np.outer(d @ ax, ax)
+            rr = np.linalg.norm(rp, axis=1)
+            sel = hand_any & (u > 0.2) & (u < 1.25) & (rr < NC.get("max_r", 0.014))
+            ang = np.degrees(np.arctan2(rp @ lat, rp @ dor))
+            x = ang / NC.get("half_deg", 48)
+            u0 = NC.get("start", 0.42)
+            u1 = NC.get("end", 1.04)
+            y = (u - u0) / (u1 - u0)
+            # 손톱의 뿌리(큐티클)는 가운데가 몸쪽으로 둥글다: 옆으로 갈수록 손톱이 손끝 쪽에서 시작한다.
+            yb = 0.18 * x * x
+            sm = 0.07
+            inside = (np.clip((1 - np.abs(x)) / sm, 0, 1) * np.clip((y - yb) / sm, 0, 1) * np.clip((1 - y) / sm, 0, 1))
+            inside[~sel] = 0
+            ring = (np.clip((1.25 - np.abs(x)) / 0.12, 0, 1) * np.clip((y - yb + 0.16) / 0.08, 0, 1)
+                    * np.clip((1.02 - y) / 0.05, 0, 1))
+            ring[~sel] = 0
+            nail_w = np.maximum(nail_w, inside)
+            fold_w = np.maximum(fold_w, ring * (1 - inside))
+            edge_w = np.maximum(edge_w, inside * np.clip((y - NC.get("free_edge", 0.86)) / 0.05, 0, 1))
+    if nail_w.max() > 0:
+        base = col.copy()
+        plate = base * np.array(NC.get("plate_mul", [1.03, 0.96, 0.98])) + np.array(NC.get("plate_add", [16, 10, 12]))
+        free = base * 0.45 + np.array(NC.get("free_color", [232, 220, 205])) * 0.55
+        col = base * (1 - fold_w[:, None] * NC.get("fold_dark", 0.12))
+        col = col * (1 - nail_w[:, None]) + plate * nail_w[:, None]
+        col = col * (1 - edge_w[:, None]) + free * edge_w[:, None]
+        print(f"손톱을 칠함: 칸 {(nail_w > 0.5).sum()}개")
+
 if os.environ.get("TEX_DEBUG"):
     # 어느 그림이 칸을 덮는지 색으로 칠한다 (점검용). 가장 무거운 그림의 색, 보이지 않는 칸은 검정.
     names = list(L)
