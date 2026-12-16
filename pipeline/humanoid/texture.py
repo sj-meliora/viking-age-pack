@@ -725,19 +725,6 @@ if ARM_DIRECT and T.get("upper_arm_tone", True):
     side = 1 - np.clip((well - 0.05) / 0.35, 0, 1)
     k = low((region * side)[:, None].repeat(3, 1), np.ones(n_tex), 6)[:, :1]
     col = np.clip(col + k * (target - low(col, np.ones(n_tex), n_low)), 0, 255)
-if T.get("neck_tone", True):
-    # 목: 옆모습의 그림에서 목은 얼굴처럼 붉고, 앞모습과 뒷모습의 어깨는 희다. 목의 옆면은 옆모습이, 그 아래는
-    # 앞모습과 뒷모습이 덮어서 목의 아래에 색이 나뉘는 선이 생긴다. (사용자의 판정: 위는 붉고 아래는 희다)
-    # 목의 넓은 범위의 색을 목 아래(어깨와 가슴 위쪽, 등 위쪽)의 살색에 맞추고, 턱으로 가면서 원래의 색으로
-    # 돌아가게 한다. 잔무늬는 그대로 둔다. 머리카락과 수염은 빼고 고른다.
-    zn = info["landmarks"]["z_neck"]
-    z = pos[:, 2]
-    skin = (1 - hair_t) ** 2
-    below = skin * np.clip((zn - 0.05 * H - z) / (0.03 * H), 0, 1) * np.clip((z - (zn - 0.16 * H)) / (0.03 * H), 0, 1)
-    target = low(col, below + 1e-6, int(T.get("neck_tone_reach", 120)))
-    k = np.clip((z - (zn - 0.10 * H)) / (0.04 * H), 0, 1) * np.clip((zn + 0.07 * H - z) / (0.07 * H), 0, 1)
-    k = (k * (1 - hair_t))[:, None]
-    col = np.clip(col + k * (target - low(col, skin + 1e-6, int(T.get("neck_tone_smooth", 20)))), 0, 255)
 print(f"어느 그림에서도 보이지 않는 칸: {100 * (tot <= THR).mean():.1f}%")
 
 # 가려서 보이지 않던 칸(목과 묶은 머리 사이)은 그늘진 자리다. 가까운 칸의 색을 그대로
