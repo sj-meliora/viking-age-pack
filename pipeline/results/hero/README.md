@@ -1,0 +1,30 @@
+# 주인공의 결과
+
+[`pipeline/README.md`](../../README.md)의 "주인공: 사진에 맞춘 형태와 텍스처, 뼈대와 동작"에서 쓰는 그림과 모델이다. 모두 이 repo의 스크립트로 만들었다.
+
+## 출처와 사용 조건
+
+`hero.glb`와 `hero-8k.glb`에는 다음이 들어 있다.
+
+| 들어 있는 것 | 출처 | 사용 조건 |
+|---|---|---|
+| 형태와 텍스처의 바탕인 입력 그림 | 사용자가 만들어서 넣은 주인공의 그림 ([`inputs/README.md`](../../../inputs/README.md)) | 사용자가 혼자 쓰는 용도이고 제품에는 넣지 않는다(사용자가 정함). 이 그림으로 만든 모델에도 같은 조건을 따른다. |
+| 머리의 바탕 메시 | MakeHuman의 기본 메시 ([`templates/makehuman/README.md`](../../templates/makehuman/README.md)) | CC0 1.0 Universal |
+| 동작 | CMU Graphics Lab Motion Capture Database (Bruce Hahne의 BVH 변환, [`mocap/README.md`](../../mocap/README.md)) | 연구와 상업적 제품에 모두 쓸 수 있다. 감사의 글을 함께 적기를 권한다: "The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217." |
+
+## 파일
+
+| 파일 | 내용 |
+|---|---|
+| `hero.glb` | 원래 모델. 삼각형 94,190, 텍스처 2048, 뼈 58개, 동작 3개, 눈 깜빡임(morph target) |
+| `hero-8k.glb` | 줄인 모델. 삼각형 8,000, 색 텍스처와 노멀 맵 2048, 깜빡임 없음 |
+| `scores.json` | 윤곽과 색의 점수, 동작마다 고른 프레임과 빠르기와 발의 미끄러짐 |
+| `photo-vs-model.jpg` | 입력 그림, 모델, 겹친 그림 |
+| `head-before-after.jpg`, `head-clay-before-after.jpg` | 머리. 윗줄이 PR #8의 결과, 아랫줄이 이번 결과 |
+| `body.jpg`, `body-clay.jpg` | 쉬는 자세(A 자세)의 몸 |
+| `crown-before-after.jpg`, `nape-before-after.jpg`, `hand-before-after.jpg` | 정수리, 목덜미, 손등. 윗줄이 고치기 전, 아랫줄이 고친 뒤 |
+| `ponytail-stain-before-after.jpg` | 묶은 머리의 얼룩. 왼쪽이 고치기 전, 오른쪽이 고친 뒤 |
+| `idle-before-after.jpg` | 서 있기. 윗줄이 처음에 고른 구간, 아랫줄이 이번 구간 |
+| `idle.jpg`, `walk.jpg`, `run.jpg`, `ponytail-run.jpg`, `blink.jpg` | 동작을 고르게 나눈 프레임의 띠 |
+| `idle.gif`, `walk.gif`, `run.gif`, `blink.gif` | 동작의 움직이는 그림 (크기를 줄였다) |
+| `lod-90k-vs-8k.jpg` | 원래 모델(윗줄)과 줄인 모델(아랫줄) |

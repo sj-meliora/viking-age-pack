@@ -9,6 +9,7 @@
 - SAMPLES: Cycles의 표본 수 (기본 16)
 - SLOW: GIF를 몇 배 느리게 돌릴지 (기본 1)
 - ZOOM: 몇 배로 크게 볼지 (기본 1), CZ: 카메라가 볼 높이를 키에 대한 비율로 (기본 0.52)
+- FRAMES: 구울 구간을 초로 준다. (예: 1.4,2.0) 주지 않으면 동작 전체를 굽는다.
 """
 import math
 import os
@@ -36,6 +37,9 @@ if hasattr(ad, "action_slot") and len(act.slots):
     ad.action_slot = act.slots[0]
 fr = act.frame_range
 f0, f1 = int(fr[0]), int(fr[1])
+if os.environ.get("FRAMES"):
+    s0, s1 = (float(v) for v in os.environ["FRAMES"].split(","))
+    f0, f1 = max(f0, int(round(fr[0] + s0 * sc.render.fps))), min(f1, int(round(fr[0] + s1 * sc.render.fps)))
 H = rig.get("height", 1.8)
 
 if "clay" in flags:

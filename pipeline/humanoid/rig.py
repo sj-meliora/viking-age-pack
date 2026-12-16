@@ -1,6 +1,6 @@
 """해부학의 관절 자리에 뼈대를 넣고 가중치를 다시 계산한다. (3단계: 뼈대)
 
-실행: python3 pipeline/humanoid/rig.py pipeline/characters/hero-t.json <출력 폴더> [복장]
+실행: python3 pipeline/humanoid/rig.py pipeline/characters/hero.json <출력 폴더> body
 
 build.py와 texture.py가 만든 <출력 폴더>/<이름>.blend를 읽어서, build.py의 뼈 17개를 아래의 뼈대로 바꾸고
 같은 파일에 다시 저장한다. 모델은 T 자세로 만든 것이어야 한다. 텍스처는 UV에 있으므로 자세를 바꿔도 그대로다.

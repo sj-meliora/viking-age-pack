@@ -1,0 +1,60 @@
+{
+ "shape_and_texture": {
+  "front": 0.9529,
+  "left": 0.81,
+  "left_head": 0.9067,
+  "tex_front": 3.95,
+  "tex_left": 9.49,
+  "tex_back": 5.56,
+  "tex_total": 6.33,
+  "total": 0.9298,
+  "tris": 90000
+ },
+ "motion": {
+  "idle": {
+   "speed": 0.0,
+   "frames": 106,
+   "source": [
+    389,
+    809
+   ],
+   "foot_slip_m_s": 0.031,
+   "foot_penetration_m": 0.0,
+   "before_plant": {
+    "foot_slip_m_s": 0.028,
+    "foot_penetration_m": 0.002
+   },
+   "blink_s": [
+    1.6
+   ]
+  },
+  "walk": {
+   "speed": 1.156,
+   "frames": 34,
+   "source": [
+    47,
+    181
+   ],
+   "foot_slip_m_s": 0.066,
+   "foot_penetration_m": 0.0,
+   "before_plant": {
+    "foot_slip_m_s": 0.146,
+    "foot_penetration_m": 0.017
+   }
+  },
+  "run": {
+   "speed": 3.068,
+   "frames": 23,
+   "source": [
+    47,
+    137
+   ],
+   "foot_slip_m_s": 0.184,
+   "foot_penetration_m": 0.0,
+   "before_plant": {
+    "foot_slip_m_s": 0.539,
+    "foot_penetration_m": 0.008
+   }
+  }
+ }
+}

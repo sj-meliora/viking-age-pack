@@ -1,6 +1,6 @@
 """모션 캡처(BVH)를 뼈대에 옮겨서 동작을 만든다. (3단계: 모션)
 
-실행: python3 pipeline/humanoid/motion.py pipeline/characters/hero.json <출력 폴더> [복장]
+실행: python3 pipeline/humanoid/motion.py pipeline/characters/hero.json <출력 폴더> body
 
 rig.py가 뼈대를 넣은 <출력 폴더>/<이름>.blend를 읽어서, 설정의 motion.clips에 적은 동작마다 Action을 만들어
 같은 파일에 저장한다. 모션 캡처는 사람이 실제로 움직인 기록이라서 관절의 움직임과 무게의 이동, 팔의 흔들림,
