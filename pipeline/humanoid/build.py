@@ -743,7 +743,127 @@ def build_bald_head(BL):
         skin(er)
 
 
+def build_template_head():
+    """해부학적 기본 머리(설정의 head_template)를 그림에 맞게 휘어서 넣는다. 자세한 방법은 head_template.py에 있다.
+
+    앞모습의 폭, 옆모습의 앞선과 뒷선은 그림의 윤곽에서 높이마다 잰다. 머리카락과 수염은 윤곽에 들어 있으므로
+    기본 머리의 두개골과 턱이 머리카락과 수염의 겉면까지 늘어난다. 묶은 머리는 따로 관으로 만든다.
+    """
+    import head_template as HT
+    T = cfg["head_template"]
+    V, Fc, meta = HT.load(os.path.join(ROOT, T["mesh"]))
+    V = HT.thicken_ears(V, Fc, meta, T.get("ear_thicken", 0.001))
+    sv, sp = sides["left"]
+    px_of_y = (lambda y: y * sv.S - sp["f0"]) if sp["sign"] < 0 else (lambda y: sp["f0"] - y * sv.S)
+
+    def seg(view, z, px):
+        r = int(round(view.row(z)))
+        m = np.where(view.mask[r])[0] if 0 <= r < view.mask.shape[0] else []
+        if not len(m):
+            return None
+        g = [g for g in np.split(m, np.where(np.diff(m) > 1)[0] + 1) if g[0] <= px <= g[-1]]
+        return g[0] if g else None
+
+    def halfw(z):
+        g = seg(front, z, CX)
+        return None if g is None else (g[-1] - g[0]) / 2 / S
+
+    def fy(z):
+        g = seg(sv, z, px_of_y(T.get("side_center", -0.04)))
+        return None if g is None else min(side_y(g[0]), side_y(g[-1]))
+
+    def by(z):
+        g = seg(sv, z, px_of_y(T.get("side_center", -0.04)))
+        return None if g is None else max(side_y(g[0]), side_y(g[-1]))
+
+    W, warp = HT.fit(V, Fc, meta, T, dict(halfw=halfw, fy=fy, by=by), verbose=True)
+    # 기본 머리의 두개골은 면이 커서, 늘이면 겉이 모나게 보인다. 한 번 나누어서 둥글게 한다.
+    me = bpy.data.meshes.new("tmpl")
+    me.from_pydata(W.tolist(), [], Fc)
+    ob = bpy.data.objects.new("tmpl", me)
+    bpy.context.scene.collection.objects.link(ob)
+    mod = ob.modifiers.new("sub", "SUBSURF")
+    mod.levels = T.get("subdiv", 1)
+    dg = bpy.context.evaluated_depsgraph_get()
+    me2 = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
+    vs = []
+    for v in me2.vertices:
+        q = bm.verts.new(v.co)
+        weights[q] = {"head": 1}
+        tags[q] = 0.0
+        vs.append(q)
+    new_faces = [bm.faces.new([vs[i] for i in p.vertices]) for p in me2.polygons]
+    bpy.data.objects.remove(ob)
+    # 목: 기본 메시는 목을 수평으로 잘라 냈다(head.json의 cut). 잘린 가장자리의 꼭짓점마다 아래로 고리를
+    # 내려서 몸통의 위 끝까지 틈 없이 잇는다. 이음매에 단이 생기지 않는다.
+    rim = [e for f in new_faces for e in f.edges if e.is_boundary]
+    nxt = {}
+    for e in rim:
+        a_, b_ = e.verts
+        nxt.setdefault(a_, []).append(b_)
+        nxt.setdefault(b_, []).append(a_)
+    loop = [rim[0].verts[0]]
+    prev = None
+    while True:
+        cand = [q for q in nxt[loop[-1]] if q is not prev]
+        if not cand or cand[0] is loop[0]:
+            break
+        prev = loop[-1]
+        loop.append(cand[0])
+    for q in loop:
+        weights.setdefault(q, {"head": 1})
+        tags.setdefault(q, 0.0)
+    P = np.array([q.co[:] for q in loop])
+    # 목의 아래 끝은 몸통의 위 끝에서 키의 1.6%만큼 아래의 단면보다 조금 안쪽에 둔다. 기본 머리의 목 끝은 이미
+    # 승모근이 시작하는 자리라서, 목을 좁은 타원으로 모으면 몸통의 위 끝이 목둘레에 선반처럼 드러난다.
+    z1 = front.z(F["torso_rings"][0][0]) - T.get("neck_base_drop", 0.016) * H
+    tx, ty, tra, trb = torso_at(front.row(z1))
+    kin = T.get("neck_base_inset", 0.95)
+    c0 = P.mean(0)
+    ang = np.arctan2(P[:, 1] - c0[1], P[:, 0] - c0[0])
+    E = np.stack([tx + tra * kin * np.cos(ang), ty + trb * kin * np.sin(ang), np.full(len(P), z1)], 1)
+    prev_ring = loop
+    nr = T.get("neck_rings", 6)
+    for k in range(1, nr + 1):
+        t = k / nr
+        u = t * t * (3 - 2 * t)
+        Q = P + (E - P) * u
+        Q[:, 2] = P[:, 2] + (z1 - P[:, 2]) * t
+        w = {"neck": 1} if t < 0.6 else {"neck": 0.5, "chest": 0.5}
+        ring = []
+        for p_ in Q:
+            q = bm.verts.new(Vector(p_))
+            weights[q] = dict(w)
+            tags[q] = 0.0
+            ring.append(q)
+        n = len(ring)
+        for i in range(n):
+            try:
+                bm.faces.new((prev_ring[i], prev_ring[(i + 1) % n], ring[(i + 1) % n], ring[i]))
+            except ValueError:
+                pass
+        prev_ring = ring
+    bm.faces.new(prev_ring)
+    # 눈알: 기본 메시의 눈알의 가운데를 같은 방식으로 옮기고, 그 자리에 공을 둔다. 눈꺼풀 사이로 보이는 면이다.
+    e = meta["eyes"]
+    dirs = np.array([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], float)
+    for sd in ("L", "R"):
+        c0 = np.array(e[sd])
+        c = warp(c0[None])[0]
+        # 반지름도 같은 방식으로 옮긴다: 가운데에서 여섯 방향으로 반지름만큼 떨어진 점을 옮긴 거리의 평균.
+        r = float(np.linalg.norm(warp(c0 + dirs * e["radius_fit"]) - c, axis=1).mean())
+        rings = []
+        for a in range(-80, 81, 16):
+            z = c[2] + r * math.sin(math.radians(a))
+            rr = r * math.cos(math.radians(a))
+            rings.append(add_ring((c[0], c[1], z), XAX, FRONT, rr, rr, {"head": 1}, 20))
+        skin(rings)
+
+
 def build_head(y_torso_top):
+    if cfg.get("head_template"):
+        build_template_head()
+        return
     detail = cfg.get("face_detail", False)
     shell = bool(cfg.get("head_views")) and "left" in sides
     BL = bald_profile() if shell else None

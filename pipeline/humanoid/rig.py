@@ -283,6 +283,41 @@ for sd, sg in (("L", 1), ("R", -1)):
                      np.eye(len(torso_ix))[0][None])
     W[np.ix_(m, torso_ix)] += share * moved[:, None]
 
+# 가슴과 어깨의 가중치를 고르게 다듬는다. 열 확산은 꼭짓점에서 뼈가 보이는지를 따지므로, 대흉근 아래의 골처럼
+# 오목한 곳에서는 팔의 가중치가 꼭짓점마다 들쭉날쭉하다. 팔을 내리면(A 자세) 그 차이가 골을 따라 톱니로 드러난다.
+# 이웃의 평균으로 여러 번 다듬는다. 뼈마다의 합은 1로 남는다.
+if RC.get("pec_release", 0):
+    # 대흉근의 안쪽(복장뼈 쪽)은 팔을 따라가지 않는다. 팔과 빗장뼈의 몫을 가슴의 앞쪽 안쪽에서 줄여서 몸통의 뼈에
+    # 돌려준다. 줄이지 않으면 팔을 내릴 때 대흉근이 통째로 내려와서 아래쪽 경계가 배 위로 접힌다.
+    for sd, sg in (("L", 1), ("R", -1)):
+        aix = [names.index(n) for n in names if n.endswith("." + sd) and n.split(".")[0] in
+               ("shoulder", "upper_arm", "forearm", "forearm_twist", "hand")]
+        xg = abs(arm_bones[sd]["gh"][0])
+        s = np.abs(co[:, 0]) / xg
+        lo, hi = RC.get("pec_release_span", [0.45, 0.95])
+        keep = np.clip((s - lo) / (hi - lo), 0, 1)
+        keep = keep * keep * (3 - 2 * keep)
+        zc = (z_ap - 0.12 * H, z_sh + 0.02 * H)
+        inz = (co[:, 2] > zc[0]) & (co[:, 2] < zc[1])
+        front_ = co[:, 1] < arm_bones[sd]["gh"][1]
+        m = (co[:, 0] * sg > 0) & inz & front_
+        k = 1 - RC["pec_release"] * (1 - keep[m])
+        moved = W[m][:, aix].sum(1) * (1 - k)
+        W[np.ix_(m, aix)] *= k[:, None]
+        tw = W[m][:, torso_ix]
+        share = np.where(tw.sum(1, keepdims=True) > 1e-6, tw / np.maximum(tw.sum(1, keepdims=True), 1e-9),
+                         np.eye(len(torso_ix))[0][None])
+        W[np.ix_(m, torso_ix)] += share * moved[:, None]
+
+if RC.get("torso_weight_smooth", 0):
+    xr = max(abs(arm_bones[sd]["gh"][0]) for sd in "LR")
+    zone = np.clip((z_sh + 0.03 * H - co[:, 2]) / (0.02 * H), 0, 1) \
+        * np.clip((co[:, 2] - (z_ap - 0.14 * H)) / (0.03 * H), 0, 1) \
+        * np.clip((xr - np.abs(co[:, 0])) / (0.02 * H), 0, 1)
+    a = 0.5 * zone[:, None]
+    for _ in range(int(RC["torso_weight_smooth"])):
+        W = W * (1 - a) + ((ADJ @ W) / DEG[:, None]) * a
+
 # 손가락이 서로 닿는 곳에서 옆 손가락의 뼈가 섞이지 않게, 손가락의 가중치는 가장 큰 손가락 하나로 모은다.
 for sd in "LR":
     fidx = {f: [names.index(f"{f}.0{k}.{sd}") for k in (1, 2, 3)] for f in FINGERS}
