@@ -146,8 +146,19 @@
           "comment": "발목까지 오는 가죽신. 끈으로 묶는다."
         }
       ],
-      "target_tris": 4000,
-      "torso_depth_scale": 0.88
+      "on_body": true,
+      "target_tris": 8000,
+      "torso_depth_scale": 0.88,
+      "texture": {
+        "comment": "여름옷의 텍스처에 쓰는 그림. 옆모습의 그림은 팔을 내리고 있어서 몸통의 옆면을 가린다. 아직 쓰지 않는다.",
+        "views": {
+          "front": "inputs/people/father.png",
+          "back": "inputs/people/father-back.png",
+          "back_hair": "inputs/people/father-back.png",
+          "left": "inputs/people/father-left.png"
+        },
+        "size": 2048
+      }
     }
   }
 }

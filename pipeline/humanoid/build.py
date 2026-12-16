@@ -27,6 +27,14 @@ sys.path.insert(0, HERE)
 import analyze as A  # noqa: E402
 
 cfg = A.load_config(sys.argv[1], sys.argv[3] if len(sys.argv) > 3 else None)
+# 몸 위에 입히는 복장(설정의 on_body): 몸은 몸의 설정과 그림으로 그대로 만들고, 복장의 그림에서는 옷의 치수만 잰다.
+# 뼈와 체형은 몸의 것이어서 복장이 바뀌어도 같다. 아래에서 cfg는 몸의 설정이고 ocfg가 복장의 설정이다.
+ocfg = None
+if cfg.get("on_body"):
+    ocfg = cfg
+    cfg = A.load_config(sys.argv[1], "body")
+    cfg.update(name=ocfg["name"], target_tris=ocfg.get("target_tris", cfg.get("target_tris")))
+ohas = lambda kind: bool(ocfg and A.parts_of(ocfg, kind))
 OUT = sys.argv[2]
 has = lambda kind: bool(A.parts_of(cfg, kind))
 os.makedirs(OUT, exist_ok=True)
@@ -88,6 +96,19 @@ if zs_leg:
     for k in ("leg_front", "leg_back"):
         pad = np.pad(prof[k], 3, mode="edge")
         prof[k] = np.convolve(pad, ker / ker.sum(), mode="valid")
+
+# 복장의 그림: 옷을 입은 윤곽에서 몸통과 팔, 다리의 폭과 두께, 밑단과 허리띠의 높이를 잰다.
+if ocfg:
+    OV = A.View(os.path.join(ROOT, ocfg["views"]["front"]), H)
+    OF = A.analyze_front(OV, find_hems=ohas("tunic"))
+    _zt = [OV.z(r[0]) for r in OF["torso_rings"]]
+    _zh = [OV.z(r[0]) for r in OF["head_rings"]]
+    osides = {}
+    for facing in ("left", "right"):
+        if facing in ocfg["views"]:
+            v = A.View(os.path.join(ROOT, ocfg["views"][facing]), H)
+            osides[facing] = (v, A.analyze_side(v, facing, _zh, _zt))
+    oprof = {k: np.mean([p[k] for _, p in osides.values()], axis=0) for k in ("torso_front", "torso_back")}
 
 # 뼈의 높이. 윤곽에서 찾은 경계와 키에 대한 비율로 정한다.
 Z_NECK = front.z(F["head_bot"]) - 0.010 * H
@@ -1016,6 +1037,10 @@ def apply_arm_relief(ring, c, a, r, rb, s, sg, k):
             v.co -= a * (pa2 - math.copysign(r, pa2))
 
 
+ARM_RINGS = {"L": [], "R": []}  # 옷을 입힐 때 쓰는 기록: 팔의 고리마다 중심과 축, 반지름, 어깨에서의 자리.
+LEG_RINGS = {"L": [], "R": []}  # 다리의 고리마다 높이와 중심, 폭과 두께.
+
+
 def build_arm(sd, y_arm):
     arm = F["arms"][sd]
     up, fo, ha = "upper_arm." + sd, "forearm." + sd, "hand." + sd
@@ -1057,6 +1082,7 @@ def build_arm(sd, y_arm):
             for ang in ((78, 66, 54, 42, 30, 20, 10) if AQ > 1 else (70, 45, 22)):
                 sn, cs = math.sin(math.radians(ang)), math.cos(math.radians(ang))
                 cap = add_ring(c0 - ax * (r / S * sn), a, FRONT, r / S * cs, rb * cs, w)
+                ARM_RINGS[sd].append((c0, -ax * (r / S * sn), a, r / S * cs, rb * cs, 0.0, w, r / S))
                 if cfg.get("arm_relief"):
                     # 반구에도 삼각근의 굴곡을 넣는다. 넣지 않으면 반구와 팔 사이에 굴곡의 두께만큼 단이 져서,
                     # 어깨에 둥근 판을 덧댄 것처럼 보인다. 반구의 꼭대기로 갈수록 줄인다.
@@ -1065,8 +1091,10 @@ def build_arm(sd, y_arm):
                                      (0 - sh) / max(1, el - sh), 1 if sd == "L" else -1, kk0 * cs)
                 rings.append(cap)
         ring = add_ring((X(c[0]), y_arm, front.z(c[1])), a, FRONT, r / S, rb, w)
+        s_ = (i - sh) / max(1, el - sh) if i <= el else 1 + (i - el) / max(1, wr - el)
+        if i <= wr:
+            ARM_RINGS[sd].append((Vector((X(c[0]), y_arm, front.z(c[1]))), Vector(), a, r / S, rb, s_, w, r / S))
         if cfg.get("arm_relief") and i <= wr:
-            s_ = (i - sh) / max(1, el - sh) if i <= el else 1 + (i - el) / max(1, wr - el)
             kk = cfg.get("muscle", 1.0) * cfg.get("arm_muscle", 1.0) * (arm["radii"][el] / S) / 0.045
             if os.environ.get("DBG") and sd == "L":
                 print("ARM", i, round(s_, 2), round(r / S, 4), round(rb, 4), [round(q, 3) for q in a], sh, el, wr)
@@ -1410,6 +1438,7 @@ def build_leg(sd, y_leg):
             y, rb = side_at(front.z(min(max(r, leg["rings"][0][0]), leg["rings"][-1][0])))
             rb = min(max(rb, 0.8 * h / S), 1.35 * h / S)
         ring = add_ring((X(c), y, front.z(r)), XAX, FRONT, h / S, rb, w)
+        LEG_RINGS[sd].append((front.z(r), X(c), y, h / S, rb, w))
         if bare:
             # 골반: 다리의 맨 위는 몸통 단면의 절반 모양에서 시작해서, 가랑이 아래로
             # 내려가면서 다리의 타원으로 옮겨 간다. 타원 두 개를 그대로 몸통에 꽂으면
@@ -1478,6 +1507,119 @@ def build_leg(sd, y_leg):
     return heel, toe
 
 
+
+def build_garments():
+    """몸 위에 복장을 입힌다. 옷은 몸의 고리를 바깥으로 넓힌 관이어서 몸이 옷을 뚫고 나오지 않는다.
+
+    폭과 두께는 복장의 그림에서 재고, 중심과 방향은 몸의 것을 쓴다. 복장의 그림은 따로 만든 그림이라서
+    팔의 각도와 다리의 자리가 몸의 그림과 조금 다르다. 그림의 자리를 그대로 쓰면 팔과 다리가 두 벌이 된다.
+    가중치는 몸의 고리와 같은 것을 쓴다.
+    """
+    tmin = ocfg.get("cloth_min", 0.004 * H)  # 옷이 몸에 붙는 자리에서도 남기는 두께
+    kd = ocfg.get("torso_depth_scale", 1.0)
+    z_cr = front.z(F["crotch"])
+    # 옷을 입은 몸통의 폭과 두께 (높이 → m)
+    tz = np.array([OV.z(r[0]) for r in OF["torso_rings"]])[::-1]
+    tw = np.array([r[2] / OV.S for r in OF["torso_rings"]])[::-1]
+    td = ((oprof["torso_back"] - oprof["torso_front"]) / 2 * kd)[::-1]
+    legs = {sd: np.array([(q[0], q[1], q[2], q[3], q[4]) for q in LEG_RINGS[sd]])[::-1] for sd in "LR"}
+
+    Z_TOP = [H]
+
+    def body_at(z):
+        """그 높이에서 옷이 감싸야 하는 몸의 중심과 반폭, 반두께."""
+        if z >= z_cr + 0.02 * H:
+            return torso_at(front.row(z))
+        x, y, ra, rb = torso_at(front.row(z_cr + 0.02 * H))
+        t = clamp01((z_cr - z) / (0.075 * H))  # 가랑이 아래에서는 두 허벅지의 바깥선을 감싼다.
+        out = max(abs(float(np.interp(z, L[:, 0], L[:, 1]))) + float(np.interp(z, L[:, 0], L[:, 3])) for L in legs.values())
+        dep = max(float(np.interp(z, L[:, 0], L[:, 4])) for L in legs.values())
+        return x, y, max(out, ra * (1 - t)), max(dep, rb * (1 - t))
+
+    def tunic_at(z):
+        x, y, ra, rb = body_at(z)
+        # 목둘레에서는 옷이 몸에 붙고, 그 아래로 내려가면서 그림의 폭과 두께로 벌어진다.
+        # 목둘레부터 그림의 두께를 쓰면 목 뒤에 옷깃이 선반처럼 선다.
+        k = sstep((Z_TOP[0] - z) / (0.05 * H))
+        return (x, y, max(ra + tmin + k * (float(np.interp(z, tz, tw)) - ra - tmin), ra + tmin),
+                max(rb + tmin + k * (float(np.interp(z, tz, td)) - rb - tmin), rb + tmin))
+
+    if ohas("tunic"):
+        # 목둘레: 몸통의 폭이 겨드랑이 폭의 절반을 넘는 높이에서 시작한다. 밑단에서는 평평하게 끊는다.
+        z_top = Z_TOP[0] = max(front.z(r) for r, c, h in F["torso_rings"] if h >= ocfg.get("neckline", 0.5) * F["half_armpit"])
+        z_hem = OV.z(OF["hems"][-1] - 2) if OF["hems"] else z_cr
+        zs = sorted({z_top} | {float(z) for z in tz if z_hem <= z < z_top}, reverse=True)
+        rings = [add_ring((tunic_at(z)[0], tunic_at(z)[1], z), XAX, FRONT, tunic_at(z)[2], tunic_at(z)[3], torso_w) for z in zs]
+        skin(rings, round_start=False, round_end=False)
+        # 소매: 팔의 고리를 소매의 굵기로 넓힌다. 소매의 끝은 옷을 입은 팔의 굵기가 갑자기 줄어드는 자리다.
+        for sd in "LR":
+            oa = OF["arms"][sd]
+            sh, el, wr = oa["shoulder"], oa["elbow"], oa["wrist"]
+            ss = np.array([(i - sh) / max(1, el - sh) if i <= el else 1 + (i - el) / max(1, wr - el) for i in range(wr + 1)])
+            rr = np.array(oa["radii"][:wr + 1]) / OV.S
+            cand = [i for i in range(2, wr - 1) if 0.4 < ss[i] < 1.8]
+            ic = max(cand, key=lambda i: rr[i - 1] - rr[i + 1])
+            s_cuff = ocfg.get("cuff", float(ss[ic - 1]))
+            rings = []
+            for c0, off, a, ra, rb, s_, w, rfull in ARM_RINGS[sd]:
+                if s_ > s_cuff:
+                    break
+                k = max(float(np.interp(min(s_, ss[ic - 1]), ss, rr)), rfull + tmin) / rfull
+                rings.append(add_ring(c0 + off * k, a, FRONT, ra * k, rb * k, w))
+            skin(rings, round_start=True, round_end=False)
+            if os.environ.get("DBG"):
+                print("SLEEVE", sd, "cuff", round(s_cuff, 2), "rings", len(rings))
+
+    if OF["belt_row"] and ohas("belt"):
+        t = ocfg.get("belt_thickness", 0.004 * H)
+        half = ocfg.get("belt_width", 0.022 * H) / 2
+        zb = OV.z(OF["belt_row"])
+        band = [add_ring((tunic_at(z)[0], tunic_at(z)[1], z), XAX, FRONT, tunic_at(z)[2] + t, tunic_at(z)[3] + t, torso_w)
+                for z in (zb + half, zb - half)]
+        skin(band, False, False)
+
+    sides_hung = {-1 if p["side"] == "R" else 1 for p in A.parts_of(ocfg, "hung_item")}
+    for acc in OF["accessories"]:
+        if acc["side"] not in sides_hung:
+            continue
+        rg = []
+        for row, h, ex in acc["rings"]:
+            x, y, ra, rb = tunic_at(OV.z(row))
+            e = ex / OV.S
+            rg.append(add_ring((x + acc["side"] * (ra - 0.2 * e), y - 0.5 * rb, OV.z(row)), XAX, FRONT,
+                               1.2 * e, max(0.45 * rb, 1.2 * e), torso_w))
+        skin(rg)
+
+    if ohas("trousers") or ohas("leg_wraps"):
+        # 바지와 정강이의 천: 다리의 고리에 옷을 입은 다리의 폭만큼 두께를 더한다. 윗부분은 옷자락 속에 숨는다.
+        for sd in "LR":
+            og = np.array(OF["legs"][sd]["rings"])
+            oz, ow = OV.z(og[:, 0])[::-1], (og[:, 2] / OV.S)[::-1]
+            rings = []
+            for z, x, y, ra, rb, w in LEG_RINGS[sd]:
+                if z > z_cr - 0.01 * H:
+                    continue
+                add = max(float(np.interp(z, oz, ow)) - ra, tmin)
+                rings.append(add_ring((x, y, z), XAX, FRONT, ra + add, rb + add, w))
+            skin(rings)
+
+    if ohas("shoes"):
+        # 신발: 맨발을 감싸는 관. 발꿈치와 발끝은 몸의 발에서 가져오고 조금 크게 만든다.
+        for sd in feet:
+            heel, toe = feet[sd]
+            fwd = (toe - heel).normalized()
+            sidev = Vector((fwd.y, -fwd.x, 0))
+            L0 = (toe - heel).length
+            h2, t2 = heel - fwd * (0.05 * L0), toe + fwd * (0.07 * L0)
+            L2 = (t2 - h2).length
+            prof_f = [(0.00, 0.13, 0.30), (0.06, 0.18, 0.44), (0.16, 0.20, 0.50), (0.32, 0.215, 0.50),
+                      (0.50, 0.225, 0.40), (0.68, 0.22, 0.31), (0.84, 0.205, 0.26), (0.94, 0.17, 0.22),
+                      (1.00, 0.115, 0.16)]
+            rings = [add_ring(h2.lerp(t2, t) + Vector((0, 0, hh * L2 / 2)), sidev, UP, hw * L2, hh * L2 / 2,
+                              {"foot." + sd: 1}, 16) for t, hw, hh in prof_f]
+            skin(rings)
+
+
 y_top = build_torso()
 build_head(y_top)
 i_arm = int(np.argmin([abs(r[0] - F["armpit"]) for r in F["torso_rings"]]))
@@ -1488,6 +1630,8 @@ for sd in "LR":
     build_arm(sd, y_arm)
     if F["legs"]:
         feet[sd] = build_leg(sd, y_leg)
+if ocfg:
+    build_garments()
 TAG[0] = 1.0
 for part in A.parts_of(cfg, "ponytail"):
     if part.get("auto") and cfg.get("head_views") and "left" in sides:
@@ -1531,7 +1675,7 @@ if cfg.get("blend_seams"):
         R = cfg.get("shoulder_blend", 1.45) * arm["radii"][0] / S
         p = p + np.array([-math.copysign(0.25 * R, p[0]), 0, 0.15 * R]) if cfg.get("shoulder_blend") else p
         wgt = np.maximum(wgt, np.clip(1.6 * (1 - np.linalg.norm(co - p, axis=1) / R), 0, 1))
-    if cfg.get("foot_detail"):
+    if cfg.get("foot_detail") and not ocfg:
         # 정강이의 관이 발의 덩어리에 꽂힌 자리에 턱이 생긴다. 발목 둘레를 다듬어서 아킬레스힘줄에서 발꿈치로,
         # 정강이에서 발등으로 이어지게 한다. 복사뼈가 뭉개지지 않도록 세기는 낮춘다.
         for sd in feet:
@@ -1539,7 +1683,7 @@ if cfg.get("blend_seams"):
             p = np.array(heel.lerp(toe, 0.27)) + np.array([0, 0, 0.040 * H])
             dd = (co - p) * np.array([1.0, 0.75, 1.0])  # 앞뒤로 길게 다듬는다.
             wgt = np.maximum(wgt, 0.7 * np.clip(1.5 * (1 - np.linalg.norm(dd, axis=1) / (0.05 * H)), 0, 1))
-    if F["crotch"] and not F["hems"]:
+    if F["crotch"] and not F["hems"] and not ocfg:
         zc = front.z(F["crotch"])
         band = np.clip(1.5 * (1 - abs(co[:, 2] - zc) / (0.05 * H)), 0, 1)
         # 허벅지가 둥글어지기 시작하는 높이와 다리의 꼭대기가 옆구리에 가는 가로 흠으로 드러난다.
@@ -1656,6 +1800,10 @@ bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, NAME + ".blend"))
 
 # 평가 스크립트가 쓸 수 있도록, 그림마다 모델의 좌표를 그림의 좌표로 옮기는 방법을 적어 둔다.
 reg = {"front": dict(axis="x", sign=1, c=CX, S=S, bot=front.bot)}
+if ocfg:  # 복장은 복장의 그림과 견준다.
+    reg = {"front": dict(axis="x", sign=1, c=OF["cx"], S=OV.S, bot=OV.bot)}
+    sides = osides
+    cfg["views"] = ocfg["views"]
 if "back" in cfg["views"]:
     vb = A.View(os.path.join(ROOT, cfg["views"]["back"]), H)
     reg["back"] = dict(axis="x", sign=-1, c=A.analyze_front(vb)["cx"], S=vb.S, bot=vb.bot)

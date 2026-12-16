@@ -37,6 +37,10 @@ import analyze as A  # noqa: E402
 
 cfg = A.load_config(sys.argv[1], sys.argv[3] if len(sys.argv) > 3 else None)
 OUT = sys.argv[2]
+if cfg.get("on_body"):  # 몸 위에 입힌 복장: 팔의 길이처럼 몸에서 정한 값은 몸의 설정에서 가져온다.
+    for _k, _v in A.load_config(sys.argv[1], "body").items():
+        if _k not in ("texture", "views", "parts", "name", "target_tris"):
+            cfg.setdefault(_k, _v)
 T = cfg["texture"]
 SIZE = int(os.environ.get("TEX", T.get("size", 2048)))
 H = cfg["height"]
