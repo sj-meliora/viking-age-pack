@@ -364,6 +364,20 @@ def warp_side_arm(sd, fr, reg):
     return p0 + np.outer(along, fr["u"]) + np.outer(across, nd), on_arm
 
 
+def shoulder_region(sd, top=0.055, fade=0.03):
+    """어깨의 둥근 끝에서 팔꿈치까지, 팔의 축 둘레에서 1. 팔의 뼈에 묶인 정도로는 삼각근의 위쪽이 빠진다."""
+    rig = bpy.data.objects["rig"].data
+    sh = np.array(rig.bones["upper_arm." + sd].head_local)
+    el = np.array(rig.bones["forearm." + sd].head_local)
+    wr = np.array(rig.bones["hand." + sd].head_local)
+    u3 = (wr - sh) / np.linalg.norm(wr - sh)
+    a = (pos - sh) @ u3
+    d = np.linalg.norm((pos - sh) - np.outer(a, u3), axis=1)
+    le = (el - sh) @ u3
+    r = np.clip((a + top * H) / (fade * H), 0, 1) * np.clip((1.1 * le - a) / (0.3 * le), 0, 1)
+    return r * np.clip((0.085 * H - d) / (0.02 * H), 0, 1)
+
+
 def hanging_arm(sd, pic, ax):
     """모델의 팔(A 자세) 위의 점을, 팔을 내린 옆모습 그림의 팔 위의 점으로 옮긴다.
 
@@ -385,7 +399,7 @@ def hanging_arm(sd, pic, ax):
         return np.where(a < lm, a / lm, 1 + (a - lm) / hm)
 
     # 모델의 팔이 앞뒤(y)로 차지하는 범위를 축을 따라 잰다.
-    tb = np.linspace(-0.1, 2.0, 43)
+    tb = np.linspace(-0.3, 2.0, 47)
     tm, yv = param(co[limb]), co[limb][:, 1]
     bi = np.digitize(tm, tb)
     ok = [i for i in range(1, len(tb)) if (bi == i).sum() > 3]
@@ -399,7 +413,11 @@ def hanging_arm(sd, pic, ax):
     fixed = {"shoulder": 0.0, "elbow": float((el - sh) @ u3 / lm), "wrist": 1.0, "tip": 2.0}
     kn = [i for i, n in enumerate(names) if n in fixed]
     tp = np.interp(arc, arc[kn], [fixed[names[i]] for i in kn])
-    td = np.linspace(tp[0], tp[-1], 400)
+    # 어깨의 둥근 끝(삼각근)은 축의 시작보다 위에 있다. 축을 위로 곧게 이어서 거기까지 덮는다.
+    up = (P[0, :2] - P[1, :2]) / np.linalg.norm(P[0, :2] - P[1, :2])
+    P = np.r_[[np.r_[P[0, :2] + up * 0.3 * (arc[1] - arc[0]) / (tp[1] - tp[0]), 0.5 * P[0, 2]]], P]  # 위로 갈수록 좁게: 뒤쪽에는 묶은 머리가 있다
+    tp = np.r_[-0.3, tp]
+    td = np.linspace(tp[0], tp[-1], 460)
     D = np.stack([np.interp(td, tp, P[:, k]) for k in range(3)], 1)
     D = ndimage.gaussian_filter1d(D, 8, axis=0, mode="nearest")
     tan = np.gradient(D[:, :2], axis=0)
@@ -573,7 +591,14 @@ if "left" in T["views"]:
     py = reg["bot"] - pos[:, 2] * reg["S"]
     arms = ARM["L"] + ARM["R"]
     side_arm = side_arm_frame(pic, reg)
-    no_arm = 1 - sum(np.clip(1.5 * arm_w[sd], 0, 1) * (arm_ramp(sd) if side_arm else 1) for sd in "LR")
+    if "left_arms" in T["views"]:
+        # 팔을 내린 그림이 있으면 삼각근까지 그 그림으로 덮는다. 팔을 뻗은 그림의 어깨는 팔을 들어서 모양과
+        # 그늘이 다르고, 두 그림이 삼각근의 가운데에서 만나면 어두운 얼룩에 모서리가 진다. (사용자의 판정)
+        limb_w = {sd: np.maximum(np.clip(1.5 * (arm_w[sd] + interp(HAND[sd])), 0, 1), shoulder_region(sd))
+                  for sd in "LR"}
+        no_arm = 1 - np.clip(limb_w["L"] + limb_w["R"], 0, 1)
+    else:
+        no_arm = 1 - sum(np.clip(1.5 * arm_w[sd], 0, 1) * (arm_ramp(sd) if side_arm else 1) for sd in "LR")
     body_y = pos[no_arm > 0.5][:, 1]
     y_lo, y_hi = np.percentile(body_y, 5), np.percentile(body_y, 95)
     t_back = np.clip((pos[:, 1] - y_lo) / (y_hi - y_lo), 0, 1)  # 몸의 앞쪽 끝에서 0, 뒤쪽 끝에서 1
@@ -604,9 +629,7 @@ if "left" in T["views"]:
             arm_pic = Picture(T["views"]["left_arms"], keep=lambda c: (c.max(2) > 105) & (c[:, :, 0] - c[:, :, 2] > 18))
             q, conf, out = hanging_arm(sd, arm_pic, T["left_arms_axis"])
             rgb, _ = arm_pic.sample(q[:, 0], q[:, 1])
-            on_arm = arm_ramp(sd) if side_arm else 1
-            limb_w = np.clip(1.5 * (arm_w[sd] + interp(HAND[sd])), 0, 1)
-            add_layer(name + "_arm", facing(out) * interp(visibility(out)) * limb_w * on_arm * conf, rgb)
+            add_layer(name + "_arm", facing(out) * interp(visibility(out)) * limb_w[sd] * conf, rgb)
         elif side_arm:
             # 팔의 바깥쪽 면: 옆모습의 그림에서 앞으로 뻗은 팔을 모델의 팔(A 자세)로 옮겨서 쓴다.
             q, on_arm = warp_side_arm(sd, side_arm, reg)
@@ -691,6 +714,17 @@ if arm_names and (not ARM_DIRECT or T.get("arm_tone", False)):
     layers = [(n, w * (1 - hand_t * keep_hand), np.clip(rgb - low(rgb, w + 1e-4, n_low) + base_low, 0, 255))
               if n in arm_names else (n, w, rgb) for n, w, rgb in layers]
 col, tot = compose(layers)
+if ARM_DIRECT and T.get("upper_arm_tone", True):
+    # 위팔의 바깥쪽과 삼각근: 옆에서 본 그림들(팔을 내린 그림, 팔을 뻗은 그림)이 만나는 자리라서 앞뒤의 면보다
+    # 어둡고 얼룩져 보인다. (사용자의 판정) 넓은 범위의 색만 앞모습과 뒷모습에서 잘 보이는 칸의 색에 맞추고,
+    # 잔무늬(근육의 골, 핏줄, 털)는 그대로 둔다. 아래팔과 손에는 하지 않는다. 손가락이 어둡게 죽는다.
+    n_low = int(T.get("upper_arm_tone_smooth", 40))
+    well = np.maximum(L["front"][0], L["back"][0] if "back" in L else 0)
+    target = low(col, well ** 2 + 1e-5, n_low)
+    region = np.maximum(shoulder_region("L"), shoulder_region("R"))
+    side = 1 - np.clip((well - 0.05) / 0.35, 0, 1)
+    k = low((region * side)[:, None].repeat(3, 1), np.ones(n_tex), 6)[:, :1]
+    col = np.clip(col + k * (target - low(col, np.ones(n_tex), n_low)), 0, 255)
 print(f"어느 그림에서도 보이지 않는 칸: {100 * (tot <= THR).mean():.1f}%")
 
 # 가려서 보이지 않던 칸(목과 묶은 머리 사이)은 그늘진 자리다. 가까운 칸의 색을 그대로
