@@ -28,10 +28,11 @@
 | `body.jpg`, `body-clay.jpg` | 쉬는 자세(A 자세)의 몸 |
 | `crown-before-after.jpg`, `nape-before-after.jpg`, `hand-before-after.jpg` | 정수리, 목덜미, 손등. 윗줄이 고치기 전, 아랫줄이 고친 뒤 |
 | `arm-before-after.jpg`, `hand-walk-before-after.jpg` | 쉬는 자세의 팔과 걷기 중의 왼손. 윗줄이 팔을 내린 옆모습의 그림을 입히고 손가락을 모으기 전, 아랫줄이 그 뒤 |
+| `run-front-before-after.jpg` | 앞에서 본 뛰기. 윗줄이 처음의 모션 캡처(35_17, 다리가 엇갈린다), 아랫줄이 바꾼 모션 캡처(35_25) |
 | `ponytail-side-before-after.jpg` | 옆모습의 머리를 사진과 겹친 그림. 윗줄이 묶은 머리의 아래쪽을 채우기 전, 아랫줄이 채운 뒤 |
 | `ponytail-stain-before-after.jpg` | 묶은 머리의 얼룩. 왼쪽이 고치기 전, 오른쪽이 고친 뒤 |
 | `idle-before-after.jpg` | 서 있기. 윗줄이 처음에 고른 구간, 아랫줄이 이번 구간 |
-| `idle-feet-before-after.jpg`, `feet-run-before-after.jpg` | 서 있기와 뛰기의 발. 윗줄이 발 고정을 고치기 전, 아랫줄이 고친 뒤 |
+| `idle-feet-before-after.jpg`, `feet-run-before-after.jpg` | 서 있기와 뛰기의 발. 윗줄이 발 고정을 고치기 전, 아랫줄이 고친 뒤. 뛰기는 두 줄 모두 처음의 모션 캡처(35_17)다 |
 | `idle.jpg`, `walk.jpg`, `run.jpg`, `ponytail-run.jpg`, `blink.jpg` | 동작을 고르게 나눈 프레임의 띠 |
 | `idle.gif`, `walk.gif`, `run.gif`, `blink.gif` | 동작의 움직이는 그림 (크기를 줄였다) |
 | `lod-90k-vs-8k.jpg` | 원래 모델(윗줄)과 줄인 모델(아랫줄) |

@@ -410,7 +410,7 @@
    },
    {
     "name": "run",
-    "bvh": "pipeline/mocap/cmu/35_17.bvh",
+    "bvh": "pipeline/mocap/cmu/35_25.bvh",
     "kind": "cycle",
     "hand": "loose_fist",
     "period": [
