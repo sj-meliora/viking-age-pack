@@ -393,6 +393,7 @@
     "head_range": 2.0,
     "head_center": 1.0,
     "blink": [1.6],
+    "breath": {"cycles": 1, "inhale": 0.4, "chest": 0.25, "upper_chest": 0.35, "shoulder": 0.9},
     "search": [
      1,
      1000

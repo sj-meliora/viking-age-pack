@@ -460,6 +460,48 @@ def level_toes(WP, contact, cfg, m):
             print(f"  {sd} 평평하게 디딘 동안 쉬는 자세에서 벗어난 기울기를 맞춤: " + ", ".join(msg))
 
 
+def breathe(WP, hips_pos, cfg, cyclic):
+    """숨쉬기. 모션 캡처의 몸통은 표지가 붙은 골반과 가슴의 큰 움직임만 옮겨서, 서 있는 동안 가슴이 숨에 따라
+    오르내리지 않았다. 조용히 숨을 들이쉴 때 사람은 등뼈가 조금 펴지고(가슴이 들린다) 빗장뼈와 어깨가 조금
+    올라간다. 가슴(chest)과 윗가슴(upper_chest)을 뒤로 펴고 빗장뼈(shoulder)를 올린다. 목과 머리, 팔은 세계에서의
+    방향을 그대로 두어서, 시선과 늘어진 팔은 흔들리지 않고 자리만 함께 오르내린다. 들숨이 한 숨의 inhale(비율)이고
+    날숨이 나머지다(사람은 날숨이 더 길다). 고리 동작에서는 cycles 번의 숨이 고리에 꼭 맞게 들어간다."""
+    n = len(hips_pos)
+    m = n - 1 if cyclic else n
+    ph = (np.arange(n) / m * cfg.get("cycles", 1)) % 1.0
+    a = cfg.get("inhale", 0.4)
+    s = np.where(ph < a, 0.5 - 0.5 * np.cos(np.pi * ph / a), 0.5 + 0.5 * np.cos(np.pi * (ph - a) / (1 - a)))
+    if cyclic:
+        s[-1] = s[0]
+    before = fk(WP, hips_pos)
+
+    def turn(bn, axes, deg, test):
+        # 각 프레임을 축으로 deg*s만큼 돌린다. 어느 쪽으로 돌릴지는 test(돌린 뼈의 방향)가 커지는 쪽으로 한 프레임에서 정한다.
+        d0 = WP[bn][0][:, 1]
+        sgn = 1.0 if test(axis_angle_mat(axes[0], np.radians(deg)) @ d0) >= test(axis_angle_mat(axes[0], -np.radians(deg)) @ d0) else -1.0
+        for i in range(n):
+            WP[bn][i] = axis_angle_mat(axes[i], sgn * np.radians(deg * s[i])) @ WP[bn][i]
+
+    # 등뼈를 편다: 위로 갈수록 펴는 각도가 쌓인다. 뼈의 끝이 뒤(+Y)로 가는 쪽이 펴는 쪽이다.
+    cum = 0.0
+    for bn in ("chest", "upper_chest"):
+        cum += cfg.get(bn, 0.0)
+        if cum:
+            turn(bn, WP[bn][:, :, 0].copy(), cum, lambda v: v[1])
+    for sd in "LR":
+        bn = "shoulder." + sd
+        if cfg.get("shoulder") and bn in WP:
+            d = WP[bn][:, :, 1]
+            ax = np.cross(d, np.array([0.0, 0.0, 1.0]))
+            ax /= np.linalg.norm(ax, axis=1, keepdims=True)
+            turn(bn, ax, cfg["shoulder"], lambda v: v[2])
+    after = fk(WP, hips_pos)
+    mv = {bn: round(1000 * float(np.linalg.norm(after[bn] - before[bn], axis=1).max()), 1)
+          for bn in ("neck", "upper_arm.L", "upper_arm.R", "head") if bn in after}
+    print(f"  숨쉬기: 숨 {cfg.get('cycles', 1)}번, 가장 크게 움직인 자리(mm) {mv}")
+    return dict(cycles=cfg.get("cycles", 1), max_move_mm=mv)
+
+
 def plant_feet(WP, hips_pos, speed, contact, cyclic=True):
     """디딘 발을 땅에 고정한다 (발을 고정하는 IK).
 
@@ -1021,6 +1063,8 @@ for clip in MC["clips"]:
         meta["foot_slip_m_s"], meta["foot_penetration_m"] = after
         meta["before_plant"] = dict(foot_slip_m_s=before[0], foot_penetration_m=before[1])
         print(f"  디딘 발의 미끄러짐 {before[0]} → {after[0]} m/s, 땅에 박힌 깊이 {before[1]} → {after[1]} m")
+    if clip.get("breath"):
+        meta["breath"] = breathe(WP, hips_pos, clip["breath"], clip.get("kind") in ("cycle", "idle"))
     if PT and PTC.get("enabled", True):
         WP, meta["ponytail"] = swing_ponytail(WP, hips_pos, meta.get("speed", 0.0) if clip.get("kind") == "cycle"
                                               else 0.0, clip.get("kind") in ("cycle", "idle"))

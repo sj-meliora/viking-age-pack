@@ -24,6 +24,15 @@
     "foot_slip_m_s": 0.036,
     "foot_penetration_m": 0.01
    },
+   "breath": {
+    "cycles": 1,
+    "max_move_mm": {
+     "neck": 3.1,
+     "upper_arm.L": 5.2,
+     "upper_arm.R": 5.2,
+     "head": 3.1
+    }
+   },
    "blink_s": [
     1.6
    ]
