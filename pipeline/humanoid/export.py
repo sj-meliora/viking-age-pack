@@ -8,7 +8,8 @@
 - 줄인 모델에는 UV를 새로 펴고, 줄이기 전의 모델에서 색과 굴곡(근육의 골, 갈비, 손가락의 마디)을 그 UV에
   굽는다(색 텍스처와 노멀 맵). 줄이기 전의 UV를 그대로 쓰면, 줄이면서 UV의 섬 경계가 무너진 자리에서 노멀 맵에
   색 띠가 생기고 렌더에 검은 고리가 생긴다.
-- 동작은 NLA 트랙마다 하나의 애니메이션으로 내보낸다 (motion.py가 동작마다 트랙을 만든다).
+- 동작은 NLA 트랙마다 하나의 애니메이션으로 내보낸다 (motion.py가 동작마다 트랙을 만든다). 눈 깜빡임(모양 키)의
+  트랙은 같은 이름의 뼈의 트랙과 한 애니메이션으로 묶여서 morph target의 weights로 나간다. 줄인 모델에는 넣지 않는다.
 - 원래의 blend는 바꾸지 않는다.
 """
 import os
@@ -45,6 +46,10 @@ if target and tris0 > target and nmap:
     high.data = body.data.copy()
     high.name = "high"
     bpy.context.scene.collection.objects.link(high)
+if target and tris0 > target and body.data.shape_keys:
+    # 줄인 모델에는 모양 키(눈 깜빡임)를 넣지 않는다. 줄이면 눈 둘레의 면이 1~2 cm로 커져서 눈꺼풀만 움직일 수
+    # 없고, 그 거리에서는 깜빡임이 보이지도 않는다. 줄이기도 모양 키가 있으면 적용되지 않는다.
+    body.shape_key_clear()
 if target and tris0 > target:
     dec = body.modifiers.new("decimate", "DECIMATE")
     dec.decimate_type = "COLLAPSE"

@@ -114,6 +114,7 @@
     "u_max": 95,
     "z_min": 1.72
    },
+   "hand_tone_from_wrist": true,
    "nape_fill": {
     "comment": "묶은 머리에 가려 보이지 않는 목덜미를 같은 높이의 양옆에서 보이는 색으로 가로로 이어서 채운다. 높이(z)와 가로의 폭(x)은 Claude가 모델에서 잰 값이다 (m).",
     "z": [1.58, 1.75],
@@ -316,6 +317,17 @@
    "from": 1,
    "bones": 3,
    "root_blend": 0.015
+  },
+  "blink": {
+   "comment": "눈을 감은 모양(모양 키). eyes는 두 눈의 틈의 가운데 [x, z], half_width는 틈의 가로 반폭, upper와 lower는 가운데에서 위와 아래의 눈꺼풀 가장자리까지, lid_top은 가운데에서 윗눈꺼풀의 주름까지, lid_bottom은 아래 가장자리에서 아랫눈꺼풀의 살의 끝까지(m). meet: 두 눈꺼풀이 만나는 자리(틈의 아래에서 잰 비율). Claude가 앞모습 사진에 격자를 그려서 잰 값이다.",
+   "eyes": [[0.033, 1.7635], [-0.0335, 1.7635]],
+   "half_width": 0.017,
+   "upper": 0.0037,
+   "lower": 0.0033,
+   "lid_top": 0.0095,
+   "lid_bottom": 0.004,
+   "meet": 0.3,
+   "cuts": 2
   }
  },
  "motion": {
@@ -329,6 +341,7 @@
     "seconds": 3.5,
     "head_range": 2.0,
     "head_center": 1.0,
+    "blink": [1.6],
     "search": [
      1,
      1000

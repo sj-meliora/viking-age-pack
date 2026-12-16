@@ -934,6 +934,18 @@ if T.get("smooth_hands", True):
     t = np.clip((fb - 0.05) / 0.25, 0, 1)
     k = (hand_t * (1 - t * t * (3 - 2 * t)))[:, None]
     soft = low(col, fb + 1e-4, int(T.get("hand_smooth", 40)))
+    if T.get("hand_tone_from_wrist", False):
+        # 손등의 색조: T 자세의 그림에서 손은 손바닥을 아래로 하고 앞으로 뻗어서 빛을 위에서 받는다. 앞뒤의 그림에서
+        # 비스듬히 보이는 손의 가장자리는 밝게 바래 있어서, 그 색을 고르면 손등이 팔보다 하얗게 뜬다.
+        # 다듬는 손의 색의 평균을 손목 바로 위의 잘 보이는 살색의 평균에 맞춘다. (Claude가 정한 결정)
+        for sd in "LR":
+            hw = interp(HAND[sd])
+            ring = (hw > 0.03) & (hw < 0.3) & (fb > 0.3)
+            mine = (hw > 0.5) & (k[:, 0] > 0.3)
+            if ring.sum() > 50 and mine.sum() > 50:
+                shift = col[ring].mean(0) - soft[mine].mean(0)
+                soft[hw > 0.2] += shift
+                print(f"손({sd})의 다듬은 색을 손목의 살색에 맞춤: {np.round(shift, 1).tolist()}")
     col = col * (1 - k) + soft * k
 
 if os.environ.get("TEX_DEBUG"):

@@ -660,6 +660,46 @@ def to_action(name, WP, hips_pos):
     return act
 
 
+# ---------------------------------------------------------------- 눈 깜빡임
+def body_keys():
+    me_ = bpy.data.objects[NAME].data
+    sk = me_.shape_keys
+    return sk if sk is not None and "blink" in sk.key_blocks else None
+
+
+def blink_action(name, n, times):
+    """모양 키 "blink"(rig.py)를 정한 시각에 감았다 뜨게 한다. 동작의 이름과 같은 NLA 트랙에 넣어서, GLB로
+    내보낼 때 뼈의 동작과 한 애니메이션으로 묶이게 한다.
+
+    사람의 눈 깜빡임은 1분에 15~20번이고, 한 번에 0.3초쯤 걸린다. 감는 데 0.1초, 뜨는 데 그 두 배쯤 걸린다.
+    되풀이하는 동작의 이음매를 넘지 않도록 시각을 고른다. (시각과 길이는 Claude가 정한 결정)
+    """
+    sk = body_keys()
+    kb = sk.key_blocks["blink"]
+    sk.animation_data_create()
+    act = bpy.data.actions.new(name + "-face")
+    act.use_fake_user = True
+    sk.animation_data.action = act
+    BC = MC.get("blink", {})
+    t_close, t_hold, t_open = BC.get("close", 0.1), BC.get("hold", 0.03), BC.get("open", 0.2)
+    tt = np.arange(n) / FPS
+    v = np.zeros(n)
+    for t0 in times:
+        a = np.clip((tt - t0) / t_close, 0, 1)
+        b = np.clip((tt - t0 - t_close - t_hold) / t_open, 0, 1)
+        v = np.maximum(v, a * a * (3 - 2 * a) * (1 - b * b * (3 - 2 * b)))
+    for i in range(n):
+        kb.value = float(v[i])
+        kb.keyframe_insert("value", frame=i + 1)
+    track = sk.animation_data.nla_tracks.new()
+    track.name = name
+    track.strips.new(name + "-face", 1, act)
+    sk.animation_data.action = None
+    kb.value = 0.0
+    print(f"  눈 깜빡임: {list(times)}초")
+    return list(times)
+
+
 # ---------------------------------------------------------------- 묶은 머리의 흔들림
 PT = [bn for bn in ORDER if bn.startswith("ponytail.")]
 PTC = MC.get("ponytail", {})
@@ -838,6 +878,8 @@ for clip in MC["clips"]:
         WP, meta["ponytail"] = swing_ponytail(WP, hips_pos, meta.get("speed", 0.0) if clip.get("kind") == "cycle"
                                               else 0.0, clip.get("kind") in ("cycle", "idle"))
     to_action(clip["name"], WP, hips_pos)
+    if clip.get("blink") and body_keys() is not None:
+        meta["blink_s"] = blink_action(clip["name"], len(hips_pos), clip["blink"])
     if os.environ.get("CHECK"):
         # 키프레임으로 옮긴 결과가 이 스크립트의 계산과 같은지 확인한다.
         ad = rig.animation_data

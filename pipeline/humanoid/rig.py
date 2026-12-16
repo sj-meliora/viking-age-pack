@@ -451,6 +451,74 @@ if rest == "A":
 rig["rest"] = rest
 for pb in rig.pose.bones:
     pb.rotation_mode = "QUATERNION"
+
+
+# ---------------------------------------------------------------- 눈 깜빡임 (모양 키)
+def add_blink(BL):
+    """눈을 감은 모양을 모양 키("blink")로 넣는다.
+
+    눈은 따로 된 눈알이 아니라 얼굴의 겉면에 사진의 색으로 그려져 있다. 감은 모양은 윗눈꺼풀의 살(눈꺼풀의
+    주름에서 속눈썹까지)을 아래로 늘여서 눈의 틈을 덮고, 틈은 두 눈꺼풀이 만나는 선으로 접는 것이다. 아랫눈꺼풀도
+    조금 올라온다. 움직인 꼭짓점은 원래 겉면의 깊이에 놓아서 눈꺼풀이 얼굴 속으로 들어가지 않게 한다.
+    눈 둘레의 면은 3.8 mm쯤이라 눈의 틈(높이 7 mm)에 두 줄밖에 걸치지 않으므로, 먼저 그 둘레만 잘게 나눈다.
+    눈의 자리와 크기는 Claude가 앞모습 사진에 격자를 그려서 잰 값이다(설정의 rig.blink).
+    """
+    import bmesh
+    from scipy.interpolate import griddata
+
+    a, hu, hl = BL["half_width"], BL["upper"], BL["lower"]
+    top, bot_, meet = BL.get("lid_top", 0.0095), BL.get("lid_bottom", 0.004), BL.get("meet", 0.3)
+    eyes = [np.array(e, float) for e in BL["eyes"]]
+
+    def near(p, pad):
+        return p[1] < BL.get("y_max", -0.08) and any(
+            abs(p[0] - e[0]) < a + pad and e[1] - hl - bot_ - pad < p[2] < e[1] + top + pad for e in eyes)
+
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    faces = [f for f in bm.faces if any(near(v.co, 0.004) for v in f.verts)]
+    edges = list({e for f in faces for e in f.edges})
+    n0 = len(bm.verts)
+    bmesh.ops.subdivide_edges(bm, edges=edges, cuts=BL.get("cuts", 2), use_grid_fill=True)
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+    V0 = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", V0)
+    V0 = V0.reshape(-1, 3)
+    V1 = V0.copy()
+    for e in eyes:
+        reg = (np.abs(V0[:, 0] - e[0]) < a + 0.006) & (V0[:, 2] > e[1] - hl - bot_ - 0.006) \
+            & (V0[:, 2] < e[1] + top + 0.006) & (V0[:, 1] < BL.get("y_max", -0.08))
+        x, z = V0[reg, 0], V0[reg, 2]
+        prof = np.sqrt(np.clip(1 - ((x - e[0]) / a) ** 2, 0, 1))
+        zu, zl = e[1] + hu * prof, e[1] - hl * prof
+        zm = zl + meet * (zu - zl)
+        zt, zb = e[1] + top, e[1] - hl - bot_
+        zn = z.copy()
+        m = (z >= zl) & (z <= zu)  # 눈의 틈: 만나는 선으로 접는다
+        zn[m] = zm[m] - 0.0003 * (zu[m] - z[m]) / np.maximum(zu[m] - zl[m], 1e-6)
+        m = (z > zu) & (z < zt)  # 윗눈꺼풀의 살: 아래로 늘인다
+        zn[m] = zm[m] + (z[m] - zu[m]) / (zt - zu[m]) * (zt - zm[m])
+        m = (z > zb) & (z < zl)  # 아랫눈꺼풀의 살: 조금 올린다
+        zn[m] = zb + (z[m] - zb) / (zl[m] - zb) * (zm[m] - zb)
+        # 깊이: 옮긴 자리에서의 원래 겉면의 깊이. 감은 눈꺼풀은 눈알 위에 얹히므로 조금 앞으로 낸다.
+        y_new = griddata(np.stack([x, z], 1), V0[reg, 1], np.stack([x, zn], 1), method="linear")
+        y_new = np.where(np.isnan(y_new), V0[reg, 1], y_new)
+        moved = np.clip(np.abs(zn - z) / 0.002, 0, 1)
+        V1[reg, 1] = y_new - BL.get("lid_lift", 0.0008) * moved
+        V1[reg, 2] = zn
+    body.shape_key_add(name="Basis", from_mix=False)
+    kb = body.shape_key_add(name="blink", from_mix=False)
+    kb.data.foreach_set("co", V1.ravel())
+    me.update()
+    print(f"눈 깜빡임: 눈 둘레를 나눔 (꼭짓점 {n0} → {len(me.vertices)}), 움직이는 꼭짓점 "
+          f"{int((np.linalg.norm(V1 - V0, axis=1) > 1e-5).sum())}개")
+
+
+if RC.get("blink"):
+    add_blink(RC["blink"])
 bpy.ops.wm.save_as_mainfile(filepath=blend)
 info["rig"] = dict(bones=len(BONES), deform=sum(b[5] for b in BONES), rest=rest,
                    joints={k: [round(float(x), 4) for x in v] for k, v in joints.items()})
