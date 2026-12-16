@@ -372,11 +372,13 @@
  },
  "motion": {
   "plant": {
-   "comment": "디딘 발을 묶는 방법(Claude가 정한 결정). pivot_hysteresis: 묶은 점보다 앞쪽의 점이 이만큼(m) 더 낮아졌을 때만 묶는 점을 바꾼다. toe_off: 디딤이 끝난 뒤에도 발끝이 가장 낮고 height(m)보다 낮고 speed(m/s)보다 느리면 frames까지 디딤을 늘린다. exact_pin: 디딘 동안은 가로의 고침을 고르게 하지 않는다. swing_clearance: 떠 있는 발은 모션 캡처의 높이와 이 값(m) 가운데 낮은 쪽보다 내려가지 않는다. tip: \"mesh\"이면 발끝의 점을 발가락뼈의 끝 대신 메시의 발끝에 둔다(발가락뼈의 끝보다 1.5 cm 앞). pin_no_float: 디딘 동안 고르게 한 높이가 묶은 높이보다 높아서 발이 뜨면 묶은 높이를 쓴다.",
+   "comment": "디딘 발을 묶는 방법(Claude가 정한 결정). pivot_hysteresis: 묶은 점보다 앞쪽의 점이 이만큼(m) 더 낮아졌을 때만 묶는 점을 바꾼다. toe_off: 디딤이 끝난 뒤에도 발끝이 가장 낮고 height(m)보다 낮고 speed(m/s)보다 느리면 frames까지 디딤을 늘린다. exact_pin: 디딘 동안은 가로의 고침을 고르게 하지 않는다. swing_clearance: 떠 있는 발은 모션 캡처의 높이와 이 값(m) 가운데 낮은 쪽보다 내려가지 않는다. tip: \"mesh\"이면 발끝의 점을 발가락뼈의 끝 대신 메시의 발끝에 둔다(발가락뼈의 끝보다 1.5 cm 앞). pin_no_float: 디딘 동안 고르게 한 높이가 묶은 높이보다 높아서 발이 뜨면 묶은 높이를 쓴다. toe_off.relative: 발끝의 높이를 땅이 아니라 디딤의 마지막 프레임의 가장 낮은 점에서 잰다(height 0이면 발끝이 디딤의 끝보다 다시 내려온 프레임만 디딤으로 늘린다). toe_level: 평평하게 디딘 동안(발의 기울기가 쉬는 자세에서 window도 안) 발가락이 쉬는 자세에서 벗어난 각도의 중앙값만큼 모든 프레임의 발가락을 되돌린다(max도까지). foot이 있으면 발도 같은 방법으로 foot도까지 되돌린다. 모션 캡처의 왼발의 발가락과 발이 오른발보다 아래를 향해서, 걷기의 왼발이 디딘 동안 발꿈치가 3~5 cm 떴다. reach_toe_off: 발끝으로 차고 나가며 늘린 디딤에서도, 다리가 닿지 못하면 골반을 내린다.",
    "pivot_hysteresis": 0.004,
    "tip": "mesh",
    "pin_no_float": true,
-   "toe_off": {"height": 0.02, "speed": 1.0, "frames": 3},
+   "toe_off": {"height": 0.0, "speed": 1.5, "frames": 3, "relative": true},
+   "toe_level": {"window": 12, "max": 15, "foot": 8},
+   "reach_toe_off": true,
    "exact_pin": true,
    "swing_clearance": 0.008
   },

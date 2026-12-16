@@ -407,6 +407,59 @@ def sole_points(WP, heads, sd):
     return np.stack(out, 1)
 
 
+def _pitch(v):
+    """방향의 아래로 향한 각도(도)."""
+    return np.degrees(np.arctan2(-v[..., 2], np.linalg.norm(v[..., :2], axis=-1)))
+
+
+def level_toes(WP, contact, cfg, m):
+    """발가락(과 발)의 기울기를 맞춘다. 발을 평평하게 디딘 동안 발가락은 땅에 붙어 있어서, 발가락뼈의 기울기가 쉬는
+    자세와 같아야 한다. 모션 캡처의 발가락은 표지를 붙인 자리에 따라 일정한 각도로 어긋난다. 주인공의 걷기와 뛰기(같은
+    사람의 기록)에서 왼발의 발가락이 오른발보다 10도쯤 더 아래를 향해서, 디딘 동안 발끝만 땅에 닿고 발볼과 발꿈치가
+    떴다(걷기의 왼발은 발꿈치가 3~5 cm 떴다). 디딘 프레임 가운데 발의 기울기가 쉬는 자세에서 window(도) 안인
+    프레임에서 발가락이 쉬는 자세에서 벗어난 각도의 중앙값을 구하고, 모든 프레임의 발가락을 발의 가로축으로 그만큼
+    되돌린다. 관절에 일정한 각도를 더하는 것이라서 움직임의 모양은 그대로다. max(도)를 넘게 돌리지 않는다.
+    foot(도)가 있으면 발도 같은 방법으로 맞춘다(발목의 가로축, foot을 넘게 돌리지 않는다): 걷기의 왼발은 발바닥이
+    평평해야 할 동안에도 발이 쉬는 자세보다 5~11도 더 아래를 향해서 발꿈치가 들렸다."""
+
+    def turn(bn, axes, off, i0):
+        # 축으로 off(도)만큼 돌려서 뼈가 off만큼 덜 아래를 향하게 한다. 어느 쪽으로 돌릴지 한 프레임으로 정한다.
+        want = _pitch(WP[bn][i0][:, 1]) - off
+        p_plus = _pitch(axis_angle_mat(axes[i0], np.radians(off)) @ WP[bn][i0][:, 1])
+        p_minus = _pitch(axis_angle_mat(axes[i0], -np.radians(off)) @ WP[bn][i0][:, 1])
+        sgn = 1.0 if abs(p_plus - want) <= abs(p_minus - want) else -1.0
+        for i in range(len(WP[bn])):
+            WP[bn][i] = axis_angle_mat(axes[i], sgn * np.radians(off)) @ WP[bn][i]
+
+    for sd in "LR":
+        fn_, tn = "foot." + sd, "toe." + sd
+        st = np.array(contact[sd][:m], bool)
+        rf = _pitch(WP[fn_][:m, :, 1]) - _pitch(RR[fn_][:, 1])
+        sel = st & (np.abs(rf) < cfg.get("window", 12))
+        if sel.sum() < 3:
+            continue
+        i0 = int(np.nonzero(sel)[0][0])
+        msg = []
+        if cfg.get("foot"):
+            off = float(np.clip(np.median(rf[sel]), -cfg["foot"], cfg["foot"]))
+            if abs(off) >= 0.5:
+                # 발가락도 함께 돌려서 발가락의 관절의 각도는 그대로 둔다.
+                axes = WP[fn_][:, :, 0].copy()
+                turn(fn_, axes, off, i0)
+                turn(tn, axes, off, i0)
+                rf2 = _pitch(WP[fn_][:m, :, 1]) - _pitch(RR[fn_][:, 1])
+                msg.append(f"발 {off:+.1f}도 → {np.median(rf2[sel]):+.1f}도")
+        rt = _pitch(WP[tn][:m, :, 1]) - _pitch(RR[tn][:, 1])
+        lim = cfg.get("max", 15)
+        off = float(np.clip(np.median(rt[sel]), -lim, lim))
+        if abs(off) >= 0.5:
+            turn(tn, WP[fn_][:, :, 0].copy(), off, i0)
+            rt2 = _pitch(WP[tn][:m, :, 1]) - _pitch(RR[tn][:, 1])
+            msg.append(f"발가락 {off:+.1f}도 → {np.median(rt2[sel]):+.1f}도")
+        if msg:
+            print(f"  {sd} 평평하게 디딘 동안 쉬는 자세에서 벗어난 기울기를 맞춤: " + ", ".join(msg))
+
+
 def plant_feet(WP, hips_pos, speed, contact, cyclic=True):
     """디딘 발을 땅에 고정한다 (발을 고정하는 IK).
 
@@ -418,8 +471,11 @@ def plant_feet(WP, hips_pos, speed, contact, cyclic=True):
     n = len(hips_pos)
     m = n - 1 if cyclic else n  # 고리에서는 마지막 프레임이 첫 프레임과 같다
     travel = np.outer(np.arange(n) / FPS, np.array([0.0, -speed, 0.0]))
+    if PLANT.get("toe_level"):
+        level_toes(WP, contact, PLANT["toe_level"], m)
     heads = fk(WP, hips_pos)
     E = {}
+    ONS = {}  # 발마다 늘린 디딤
     for sd in "LR":
         sp = sole_points(WP, heads, sd)
         z = sp[:, :, 2]
@@ -446,13 +502,18 @@ def plant_feet(WP, hips_pos, speed, contact, cyclic=True):
             tv[0] = np.linalg.norm(tipw[m, :2] - tipw[m - 1, :2]) * FPS if cyclic else tv[1]
             ends = [i for i in range(m) if on[i] and not on[(i + 1) % m] and (cyclic or i + 1 < m)]
             for i in ends:
+                # relative: 높이를 땅이 아니라 디딤의 마지막 프레임의 가장 낮은 점에서 잰다. 모션 캡처의 발이 땅보다
+                # 조금 떠서 디디면(주인공의 걷기의 오른발은 2~5 cm), 땅에서 재는 높이로는 발끝이 디딤의 끝보다 더
+                # 내려와도 늘리지 못한다.
+                ref = pz[i] if toe.get("relative") else 0.0
                 for d in range(1, toe.get("frames", 3) + 1):
                     j = (i + d) % m
                     if not cyclic and i + d >= m:
                         break
-                    if on[j] or piv[j] != 2 or pz[j] > toe.get("height", 0.02) or tv[j] > toe.get("speed", 1.0):
+                    if on[j] or piv[j] != 2 or pz[j] - ref > toe.get("height", 0.02) or tv[j] > toe.get("speed", 1.0):
                         break
                     on[j] = True
+        ONS[sd] = on.copy()
         e = np.full((m, 3), np.nan)
         # 닿은 구간마다 시간 순서대로 묶는다: 처음 닿은 점을 그 자리(z=0)에 묶고, 닿는 점이 발꿈치에서 발볼로,
         # 발볼에서 발끝으로 바뀌면 그 순간에 고친 자리를 새로 묶는다. 구간의 평균에 묶으면 발꿈치와 발볼의 묶는
@@ -572,7 +633,10 @@ def plant_feet(WP, hips_pos, speed, contact, cyclic=True):
         reach = np.linalg.norm(target[sd] - heads["thigh." + sd], axis=1)
         need = reach - 0.995 * (L1[sd] + L2[sd])
         # 디딘 발만 골반을 내려서 닿게 한다. 떠 있는 발은 다리를 펴는 데서 그친다. 한 번에 4 cm 넘게 내리지 않는다.
-        st = np.r_[np.array(contact[sd][:m], bool), [bool(contact[sd][0])] if cyclic else []][:n]
+        st0 = ONS[sd] if PLANT.get("reach_toe_off") else np.array(contact[sd][:m], bool)
+        # reach_toe_off: 발끝으로 차고 나가며 늘린 디딤에서도 골반을 내린다. 뛰기의 두 발이 늘린 디딤에서 다리를 다
+        # 펴고도 땅에 닿지 못했다(오른발은 발끝이 3.4 cm 떴다가 다음 프레임에 다시 내려왔다. 내리면 2.7 cm).
+        st = np.r_[st0, [bool(st0[0])] if cyclic else []][:n]
         drop = np.maximum(drop, np.where(st, np.minimum(need, 0.04), 0.0))
     from scipy.ndimage import gaussian_filter1d
     drop = gaussian_filter1d(np.maximum(drop, 0), 1.5, mode="wrap" if cyclic else "nearest")

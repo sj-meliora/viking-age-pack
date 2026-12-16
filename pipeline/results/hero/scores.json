@@ -18,7 +18,7 @@
     389,
     809
    ],
-   "foot_slip_m_s": 0.004,
+   "foot_slip_m_s": 0.01,
    "foot_penetration_m": 0.0,
    "before_plant": {
     "foot_slip_m_s": 0.036,
@@ -35,7 +35,7 @@
     47,
     181
    ],
-   "foot_slip_m_s": 0.309,
+   "foot_slip_m_s": 0.326,
    "foot_penetration_m": 0.0,
    "before_plant": {
     "foot_slip_m_s": 0.42,
@@ -49,7 +49,7 @@
     32,
     119
    ],
-   "foot_slip_m_s": 0.142,
+   "foot_slip_m_s": 0.072,
    "foot_penetration_m": 0.0,
    "before_plant": {
     "foot_slip_m_s": 0.509,

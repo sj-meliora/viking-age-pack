@@ -33,6 +33,8 @@
 | `ponytail-stain-before-after.jpg` | 묶은 머리의 얼룩. 왼쪽이 고치기 전, 오른쪽이 고친 뒤 |
 | `idle-before-after.jpg` | 서 있기. 윗줄이 처음에 고른 구간, 아랫줄이 이번 구간 |
 | `idle-feet-before-after.jpg`, `feet-run-before-after.jpg` | 서 있기와 뛰기의 발. 윗줄이 발 고정을 고치기 전, 아랫줄이 고친 뒤. 뛰기는 두 줄 모두 처음의 모션 캡처(35_17)다 |
+| `walk-left-heel-before-after.jpg` | 땅에 고정한 카메라로 옆에서 본 걷기의 왼발(0~8번째 프레임). 윗줄이 발가락과 발의 기울기를 맞추기 전(발꿈치가 뜬다), 아랫줄이 맞춘 뒤 |
+| `toe-off-before-after.jpg` | 발을 차고 나갈 때. 첫째와 둘째 줄이 걷기의 오른발(24~31번째 프레임)의 전후, 셋째와 넷째 줄이 뛰기의 왼발(0~6번째 프레임)의 전후 |
 | `idle.jpg`, `walk.jpg`, `run.jpg`, `ponytail-run.jpg`, `blink.jpg` | 동작을 고르게 나눈 프레임의 띠 |
 | `idle.gif`, `walk.gif`, `run.gif`, `blink.gif` | 동작의 움직이는 그림 (크기를 줄였다) |
 | `lod-90k-vs-8k.jpg` | 원래 모델(윗줄)과 줄인 모델(아랫줄) |
