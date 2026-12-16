@@ -29,7 +29,12 @@ if "pose" in flags:
         pb.rotation_mode = "XYZ"
         pb.rotation_euler = Euler([math.radians(a) for a in e])
     # 팔은 세계의 축을 기준으로 내리고 앞뒤로 흔든다.
-    for name, ax, deg in (("upper_arm.L", "Y", 28), ("upper_arm.R", "Y", -28),
+    # 내리는 각도는 팔이 수직에서 15도 벌어진 자리에 오도록 정한다. A 자세든 T 자세든 같은 자리로 내려온다.
+    def drop(name):
+        b = rig.data.bones[name]
+        v = b.tail_local - b.head_local
+        return math.degrees(math.atan2(abs(v.x), -v.z)) - 15
+    for name, ax, deg in (("upper_arm.L", "Y", drop("upper_arm.L")), ("upper_arm.R", "Y", -drop("upper_arm.R")),
                           ("upper_arm.L", "X", 14), ("upper_arm.R", "X", -14),
                           ("forearm.R", "X", -12)):
         pb = rig.pose.bones[name]

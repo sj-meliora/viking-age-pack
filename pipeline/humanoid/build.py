@@ -1091,7 +1091,8 @@ def build_hand(sd, y_arm):
     u = (cw - P3(arm["centers"][max(0, wr - 3 * cfg.get("arm_subdiv", 1))])).normalized()
     wv = Vector((0, -1, 0))  # 엄지 쪽
     npalm = u.cross(wv).normalized()
-    if npalm.x * sg > 0:
+    # 손바닥은 몸 쪽을 본다. T 자세에서는 팔이 가로로 뻗어서 손바닥이 바닥을 본다.
+    if (npalm.z > 0) if F.get("tpose") else (npalm.x * sg > 0):
         npalm = -npalm
     # 손의 길이는 해부학의 평균(키의 0.108배)보다 조금 크게 둔다. 평균대로 만들면 작아 보인다. (사용자의 판정)
     L = cfg.get("hand_length", 0.120 * H)

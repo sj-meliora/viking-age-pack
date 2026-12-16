@@ -585,12 +585,23 @@ def seam_shift(name, w_ref, rgb_ref, w_new, sample_at):
 
 # 옆모습: 왼쪽 그림을 왼쪽에, 뒤집어서 오른쪽에 쓴다. 팔에는 쓰지 않는다.
 if "left" in T["views"]:
-    pic = Picture(T["views"]["left"])
+    keep_side = None
+    if T.get("left_exclude"):
+        # 옆모습의 그림에서 팔과 손이 몸통을 가린 자리. 모델의 몸통에 팔의 색이 찍히지 않도록 쓰지 않는다.
+        # 그 자리의 칸은 앞모습과 뒷모습의 그림이나 가까운 칸의 색으로 채워진다.
+        def keep_side(rgb):
+            from PIL import Image, ImageDraw
+            im = Image.new("L", (rgb.shape[1], rgb.shape[0]), 1)
+            for poly in T["left_exclude"]:
+                ImageDraw.Draw(im).polygon([tuple(q) for q in poly], fill=0)
+            return np.asarray(im).astype(bool)
+    pic = Picture(T["views"]["left"], keep=keep_side)
     reg = info["views"]["left"]
     px = reg["c"] + reg["sign"] * pos[:, 1] * reg["S"]
     py = reg["bot"] - pos[:, 2] * reg["S"]
     arms = ARM["L"] + ARM["R"]
-    side_arm = side_arm_frame(pic, reg)
+    # 팔을 양옆으로 벌린 옆모습에서는 팔이 카메라 쪽으로 뻗어서 팔의 면을 얻을 수 없다. 설정으로 끈다.
+    side_arm = side_arm_frame(pic, reg) if T.get("side_arm", True) else None
     if "left_arms" in T["views"]:
         # 팔을 내린 그림이 있으면 삼각근까지 그 그림으로 덮는다. 팔을 뻗은 그림의 어깨는 팔을 들어서 모양과
         # 그늘이 다르고, 두 그림이 삼각근의 가운데에서 만나면 어두운 얼룩에 모서리가 진다. (사용자의 판정)
