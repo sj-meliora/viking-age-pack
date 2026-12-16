@@ -235,9 +235,25 @@ def visibility(direction, skip=None):
 class Picture:
     """그림 한 장과, 인물의 안쪽에서만 색을 뽑는 방법."""
 
-    def __init__(self, path, keep=None, erode=None):
+    def __init__(self, path, keep=None, erode=None, thin_lines=None):
         self.view = A.View(os.path.join(ROOT, path), H)
         self.rgb = self.view.rgb.astype(np.float32)
+        if thin_lines:
+            # 인물을 오려 낸 그림에는 겹친 두 다리의 경계에 옅은 테두리가 남아 있다(옆모습에서 앞으로 나온 건너편
+            # 정강이와 이쪽 정강이 사이). 윤곽의 안쪽이라서 가장자리를 깎아도 남고, 모델에 찍히면 정강이에 옅은 줄이
+            # 된다. 정해진 높이 아래에서, 가로로 좁고(width 픽셀보다 좁고) 옆보다 밝은 세로 줄을 옆의 색으로 바꾼다.
+            # 다리의 털은 어두운 줄이라서 그대로 남는다.
+            r0 = int(max(0, self.view.row(thin_lines["z_max"])))
+            wd = int(thin_lines.get("width", 7))
+            reg = self.rgb[r0:]
+            lum = reg.mean(2)
+            opened = ndimage.grey_opening(lum, size=(1, wd))
+            bright = (lum - opened > thin_lines.get("threshold", 10)) & self.view.mask[r0:]
+            bright = ndimage.binary_dilation(bright, structure=np.ones((1, 3), bool))
+            for k in range(3):
+                ch = reg[:, :, k]
+                ch[bright] = ndimage.grey_opening(ch, size=(1, wd + 2))[bright]
+            print(f"{os.path.basename(path)}: 높이 {thin_lines['z_max']} m 아래의 옅은 세로 줄 {int(bright.sum())}픽셀을 옆의 색으로 바꿈")
         # View의 윤곽은 인물의 안쪽에 갇힌 흰 곳(목과 묶은 머리 사이의 틈)도 인물로 친다. 색은 거기에서 뽑지 않는다.
         white = self.rgb.min(2) >= T.get("white_level", 215)
         # 흰 배경이 가는 머리카락 사이로 비치는 곳은 옅은 회색이다. 흰 곳에서 가까운 옅은 무채색도 배경으로 본다.
@@ -625,7 +641,7 @@ if "left" in T["views"]:
             for poly in T["left_exclude"]:
                 ImageDraw.Draw(im).polygon([tuple(q) for q in poly], fill=0)
             return np.asarray(im).astype(bool)
-    pic = Picture(T["views"]["left"], keep=keep_side)
+    pic = Picture(T["views"]["left"], keep=keep_side, thin_lines=T.get("left_thin_lines"))
     reg = info["views"]["left"]
     px = reg["c"] + reg["sign"] * pos[:, 1] * reg["S"]
     py = reg["bot"] - pos[:, 2] * reg["S"]
@@ -692,6 +708,11 @@ if T.get("match_colors", True):
             mine = (rgb * both[:, None]).sum(0) / both.sum()
             ref = (acc_rgb / np.maximum(acc_w, 1e-6)[:, None] * both[:, None]).sum(0) / both.sum()
             gain = np.clip(ref / np.maximum(mine, 1), 0.88, 1.14)
+            # 맞추는 세기(0~1). 1이면 겹치는 칸의 평균을 앞모습에 그대로 맞춘다. 겹치는 칸은 두 그림 모두에서
+            # 비스듬히 보이는 곳이라서 빛이 다르고, 다 맞추면 그 그림의 방향에서 본 색이 그림보다 밝거나 어두워진다.
+            # 그림마다 줄 수 있다(예: {"left": 0, "back": 0}). 주지 않은 그림은 1이다.
+            ms = T.get("match_strength", 1.0)
+            gain = gain ** (ms.get(name, 1.0) if isinstance(ms, dict) else ms)
             print(f"{name}: 색의 배율 {np.round(gain, 3).tolist()}")
             rgb = np.clip(rgb * gain, 0, 255)
         fixed.append((name, w, rgb))

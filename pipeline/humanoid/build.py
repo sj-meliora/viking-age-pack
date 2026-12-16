@@ -1528,7 +1528,9 @@ def build_leg(sd, y_leg):
             # 발목의 두께는 폭보다 조금 두껍다. 뒷선이 건너편 다리에 가려서 얇게 재어지면 앞선에서 두께를 채운다.
             bk = max(bk, fr + t * 2 * 1.2 * float(np.interp(z, zw[::-1, 0], zw[::-1, 1])) / S) if t > 0 else bk
             # 두께가 넘치면(발꿈치가 윤곽에 섞이면) 앞선은 두고 뒷선을 당긴다.
-            bk = min(bk, fr + 2 * 1.35 * float(np.interp(z, zw[::-1, 0], zw[::-1, 1])) / S) if t >= 1 else bk
+            # 발목은 폭보다 두껍다(정강뼈의 앞에서 아킬레스힘줄까지). 묶는 비율은 설정으로 바꿀 수 있다.
+            bk = min(bk, fr + 2 * cfg.get("ankle_depth_cap", 1.35) * float(np.interp(z, zw[::-1, 0], zw[::-1, 1])) / S) \
+                if t >= 1 else bk
             # 종아리: 옆모습의 두께는 건너편 다리가 겹쳐서 부풀어 있다. 폭에 대한 비율로 두께를 묶는다. (사용자의 판정: 종아리가 너무 크다)
             kc = cfg.get("calf_depth", 1.2)
             cap = fr + 2 * kc * float(np.interp(z, zw[::-1, 0], zw[::-1, 1])) / S
@@ -1562,7 +1564,7 @@ def build_leg(sd, y_leg):
         kl = 1.0
         if side_at:
             y, rb = side_at(front.z(min(max(r, leg["rings"][0][0]), leg["rings"][-1][0])))
-            rb = min(max(rb, 0.8 * h / S), 1.35 * h / S)
+            rb = min(max(rb, 0.8 * h / S), cfg.get("ankle_depth_cap", 1.35) * h / S)
         ring = add_ring((X(c), y, front.z(r)), XAX, FRONT, h / S, rb, w)
         if bare:
             # 골반: 다리의 맨 위는 몸통 단면의 절반 모양에서 시작해서, 가랑이 아래로
@@ -1616,6 +1618,13 @@ def build_leg(sd, y_leg):
     hb = cfg.get("heel_back", 0.215) if cfg.get("foot_detail") else 0.28
     heel = Vector((ax - splay * 0.25, y_leg + hb * Lf, 0))
     toe = Vector((ax + splay, y_leg - (1 - hb) * Lf, 0))
+    if cfg.get("foot_toe_out") is not None:
+        # 발끝이 바깥으로 돌아간 각도(도)를 직접 준다. 앞모습의 발끝의 폭(toe_x)은 발 전체의 윤곽의 가운데라서,
+        # 발이 바깥으로 많이 돌아간 사람에게서는 각도가 작게 나온다. 발목을 중심으로 돌린다.
+        th = math.radians(cfg["foot_toe_out"])
+        d = Vector((sg * math.sin(th), -math.cos(th), 0))
+        heel = Vector((ax, y_leg, 0)) - d * (hb * Lf)
+        toe = Vector((ax, y_leg, 0)) + d * ((1 - hb) * Lf)
     fwd = (toe - heel).normalized()
     sidev = Vector((fwd.y, -fwd.x, 0))
     JOINTS["feet"][sd] = dict(heel=list(heel), toe=list(toe), length=Lf, ankle_y=y_leg)

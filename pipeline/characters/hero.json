@@ -109,6 +109,9 @@
   "leg_relief": true,
   "post_smooth": 2,
   "foot_detail": true,
+  "foot_toe_out": 23,
+  "ankle_depth_cap": 1.5,
+  "calf_depth": 1.4,
   "arm_relief": false,
   "arm_scale": 1.0,
   "arm_subdiv": 3,
@@ -135,6 +138,8 @@
    },
    "comment": "앞, 왼쪽, 뒤의 그림을 같은 자세로 만들었다. 옆모습에서는 팔이 카메라 쪽으로 뻗어서 팔에는 쓰지 않는다(side_arm). left_exclude는 옆모습에서 팔과 손이 몸통을 가린 자리이고, Claude가 그림에서 손으로 잰 값(픽셀)이다. back_has_hair: 주인공의 뒷모습 그림에는 머리카락이 그대로 있어서 머리카락에도 쓴다(Claude가 정한 결정).",
    "side_arm": false,
+   "match_strength": {"comment": "그림마다 색의 평균을 앞모습에 맞추는 세기(0~1). 왼쪽과 뒤의 그림은 맞추지 않고 그림의 색을 그대로 쓴다. 다 맞추면 겹치는 칸(두 그림 모두에서 비스듬히 보이는 곳)의 빛의 차이 때문에 옆과 뒤에서 본 색이 그림보다 3% 밝아졌다. 오른쪽은 왼쪽 그림을 뒤집어 쓰므로 빛의 방향이 맞지 않아서 그대로 맞춘다. Claude가 정한 결정이다.", "left": 0.0, "back": 0.0},
+   "left_thin_lines": {"comment": "옆모습의 그림에서 겹친 두 다리의 경계에 남은 옅은 테두리를 지운다. 높이(m)와 줄의 폭(픽셀)은 Claude가 정한 값이다.", "z_max": 0.65, "width": 7, "threshold": 10},
    "left_exclude": [
     [
      [
