@@ -793,6 +793,136 @@ if T.get("hair_stain_fix", True) and (hair_t > 0.5).any():
     col = col * (1 - k) + base * k
     print(f"묶은 머리의 얼룩을 고친 칸: {int((k[:, 0] > 0.3).sum())}개")
 
+
+def crown_fill(col, cr):
+    """정수리를 뒤로 빗어 넘긴 머리카락의 결로 채운다.
+
+    정수리는 앞, 옆, 뒤의 어느 그림에서도 잘 보이지 않아서, 가까운 칸의 색으로 채우면 넓은 갈색의 얼룩이 된다.
+    위에서 내려다보는 화면에서는 이 얼룩이 크게 보인다. 이 인물의 머리카락은 이마의 머리선에서 묶은 자리까지
+    뒤로 빗어 넘겼으므로, 머리선의 가운데(front)와 묶은 자리(back)를 잇는 축을 도는 평면이 머리를 자르는 선(경선)을
+    가닥이 지나는 길로 본다. 경선마다 앞에서 보이는 끝의 색과 뒤에서 보이는 끝의 색을 길이를 따라 이어서 채우고,
+    경선을 가로지르는 방향으로만 가는 결(밝고 어두운 가닥)을 더한다. (Claude가 정한 결정)
+    """
+    A_, B_ = np.array(cr["front"], float), np.array(cr["back"], float)
+    ax = B_ - A_
+    lab = np.linalg.norm(ax)
+    ax /= lab
+    rel = pos - A_
+    t = rel @ ax / lab
+    e1 = np.array([0, 0, 1.0]) - ax[2] * ax
+    e1 /= np.linalg.norm(e1)
+    e2 = np.cross(ax, e1)
+    u = np.degrees(np.arctan2(rel @ e2, rel @ e1))  # 0은 머리의 가운데 선, 옆으로 갈수록 커진다
+    u_max = cr.get("u_max", 95)
+    region = (np.abs(u) < u_max) & (t > 0) & (t < 1) & (hair_t < 0.5) & (pos[:, 2] > cr.get("z_min", 0))
+    nu, nt = int(cr.get("u_bins", 160)), int(cr.get("t_bins", 120))
+    iu = np.clip(((u + u_max) / (2 * u_max) * nu).astype(int), 0, nu - 1)
+    it = np.clip((t * nt).astype(int), 0, nt - 1)
+    # 칸의 색을 고르는 곳: 잘 보이는 머리카락(살색이 아닌 곳)
+    src = region & (tot >= cr.get("seen_k", 6) * THR) & (stain_of(col) < 0.5)
+    num = np.zeros((nu, nt, 3))
+    den = np.zeros((nu, nt))
+    np.add.at(num, (iu[src], it[src]), col[src])
+    np.add.at(den, (iu[src], it[src]), 1)
+    have = den > 0
+    grid = num / np.maximum(den, 1)[..., None]
+    # 경선마다 빈 칸을 앞뒤의 보이는 칸 사이에서 곧게 잇는다.
+    tt = np.arange(nt)
+    for a in range(nu):
+        h = np.where(have[a])[0]
+        if len(h) == 0:
+            continue
+        for c in range(3):
+            grid[a, :, c] = np.interp(tt, h, grid[a, h, c])
+    ok_u = have.any(1)
+    if not ok_u.all():  # 보이는 칸이 하나도 없는 경선은 옆의 경선에서 가져온다
+        ia = np.where(ok_u)[0]
+        for b in np.where(~ok_u)[0]:
+            grid[b] = grid[ia[np.argmin(np.abs(ia - b))]]
+    # 경선을 가로질러 아주 조금 고른다(가닥이 한 칸에서 끊기지 않게).
+    grid = ndimage.uniform_filter1d(grid, 3, axis=0, mode="nearest")
+    # 가는 결: 경선을 가로지르는 방향으로만 바뀌는 밝기. 길이를 따라 아주 천천히 흔들리게 한다.
+    rng = np.random.default_rng(7)
+    fine = ndimage.gaussian_filter1d(rng.standard_normal(nu * 4), 1.2)
+    fine /= fine.std()
+    fk = (u + u_max) / (2 * u_max) * nu * 4 + 1.5 * np.sin(t * 4.0)
+    fk = np.clip(fk, 0, nu * 4 - 1.001)
+    k0 = np.floor(fk).astype(int)
+    fine_u = fine[k0] * (k0 + 1 - fk) + fine[np.minimum(k0 + 1, nu * 4 - 1)] * (fk - k0)
+    gain = 1 + cr.get("strand_contrast", 0.08) * fine_u
+    fu = (u + u_max) / (2 * u_max) * nu - 0.5
+    ft = t * nt - 0.5
+    u0, t0 = np.clip(np.floor(fu).astype(int), 0, nu - 1), np.clip(np.floor(ft).astype(int), 0, nt - 1)
+    u1, t1 = np.clip(u0 + 1, 0, nu - 1), np.clip(t0 + 1, 0, nt - 1)
+    du, dt = np.clip(fu - u0, 0, 1)[:, None], np.clip(ft - t0, 0, 1)[:, None]
+    val = ((grid[u0, t0] * (1 - du) + grid[u1, t0] * du) * (1 - dt)
+           + (grid[u0, t1] * (1 - du) + grid[u1, t1] * du) * dt)
+    val = np.clip(val * gain[:, None], 0, 255)
+    # 잘 보이는 칸은 그대로 두고, 덜 보일수록 이 색을 쓴다. 영역의 가장자리는 부드럽게 넘어간다.
+    k = 1 - np.clip(tot / (cr.get("blend_k", 10) * THR), 0, 1)
+    edge = np.clip((u_max - np.abs(u)) / 12, 0, 1) * np.clip(t / 0.08, 0, 1) * np.clip((1 - t) / 0.08, 0, 1)
+    k = (k * edge * region)[:, None]
+    print(f"정수리를 머리카락의 결로 채운 칸: {int((k[:, 0] > 0.3).sum())}개 (경선 {int(ok_u.sum())}/{nu}개에 보이는 칸이 있음)")
+    return col * (1 - k) + val * k
+
+
+if T.get("crown_hair"):
+    col = crown_fill(col, T["crown_hair"])
+
+
+def nape_fill(col, nc):
+    """묶은 머리에 가려 어느 그림에서도 보이지 않는 목덜미를, 같은 높이의 양옆에서 보이는 색을 이어서 채운다.
+
+    가까운 칸의 색을 넓게 고르면(skin_fill_smooth) 목덜미가 밋밋하고 둘레보다 밝은 띠로 보인다. 목덜미의 색은
+    높이에 따라 바뀐다(위는 머리선의 잔머리, 아래는 살). 그래서 높이마다 묶은 머리의 양옆에서 보이는 색을
+    가로로 곧게 잇는다. (Claude가 정한 결정)
+    """
+    z0, z1 = nc["z"]
+    xm = nc.get("x", 0.07)
+    region = (pos[:, 2] > z0) & (pos[:, 2] < z1) & (np.abs(pos[:, 0]) < xm) & (pos[:, 1] > nc.get("y_min", 0.0)) \
+        & (hair_t < 0.5)
+    nx, nz = int(nc.get("x_bins", 70)), int(nc.get("z_bins", 80))
+    ix = np.clip(((pos[:, 0] + xm) / (2 * xm) * nx).astype(int), 0, nx - 1)
+    iz = np.clip(((pos[:, 2] - z0) / (z1 - z0) * nz).astype(int), 0, nz - 1)
+    src = region & (tot >= nc.get("seen_k", 6) * THR)
+    num = np.zeros((nz, nx, 3))
+    den = np.zeros((nz, nx))
+    np.add.at(num, (iz[src], ix[src]), col[src])
+    np.add.at(den, (iz[src], ix[src]), 1)
+    have = den > 0
+    grid = num / np.maximum(den, 1)[..., None]
+    xx = np.arange(nx)
+    for a in range(nz):
+        h = np.where(have[a])[0]
+        if len(h) == 0:
+            continue
+        for c in range(3):
+            grid[a, :, c] = np.interp(xx, h, grid[a, h, c])
+    ok = have.any(1)
+    if not ok.any():
+        return col
+    ia = np.where(ok)[0]
+    for b in np.where(~ok)[0]:
+        grid[b] = grid[ia[np.argmin(np.abs(ia - b))]]
+    grid = ndimage.uniform_filter1d(grid, 3, axis=0, mode="nearest")
+    fx = (pos[:, 0] + xm) / (2 * xm) * nx - 0.5
+    fz = (pos[:, 2] - z0) / (z1 - z0) * nz - 0.5
+    x0, zz0 = np.clip(np.floor(fx).astype(int), 0, nx - 1), np.clip(np.floor(fz).astype(int), 0, nz - 1)
+    x1, zz1 = np.clip(x0 + 1, 0, nx - 1), np.clip(zz0 + 1, 0, nz - 1)
+    dx, dz = np.clip(fx - x0, 0, 1)[:, None], np.clip(fz - zz0, 0, 1)[:, None]
+    val = ((grid[zz0, x0] * (1 - dx) + grid[zz0, x1] * dx) * (1 - dz)
+           + (grid[zz1, x0] * (1 - dx) + grid[zz1, x1] * dx) * dz)
+    k = 1 - np.clip(tot / (nc.get("blend_k", 8) * THR), 0, 1)
+    edge = np.clip((pos[:, 2] - z0) / 0.01, 0, 1) * np.clip((z1 - pos[:, 2]) / 0.01, 0, 1) \
+        * np.clip((xm - np.abs(pos[:, 0])) / 0.01, 0, 1)
+    k = (k * edge * region)[:, None]
+    print(f"목덜미를 양옆의 색으로 채운 칸: {int((k[:, 0] > 0.3).sum())}개")
+    return col * (1 - k) + val * k
+
+
+if T.get("nape_fill"):
+    col = nape_fill(col, T["nape_fill"])
+
 # 손: 앞과 뒤에서 본 면은 그림이 그대로 잘 맞는다. 손의 옆면(모델에서는 바깥을 향하는 손등과 허벅지를 향하는
 # 손바닥)은 앞모습과 뒷모습의 그림에서 비스듬히만 보여서, 그림의 색이 길게 늘어나거나 손가락을 가로지른다.
 # (사용자의 판정: 앞뒤는 괜찮고 옆이 문제) 옆면에서만 그림의 잔무늬를 버리고 고르게 다듬은 살색을 쓴다.
