@@ -1,13 +1,13 @@
 {
  "shape_and_texture": {
   "front": 0.952,
-  "left": 0.9255,
-  "left_head": 0.9373,
-  "tex_front": 4.38,
-  "tex_left": 9.15,
-  "tex_back": 5.48,
-  "tex_total": 6.34,
-  "total": 0.9446,
+  "left": 0.9275,
+  "left_head": 0.9485,
+  "tex_front": 4.26,
+  "tex_left": 9.55,
+  "tex_back": 5.44,
+  "tex_total": 6.42,
+  "total": 0.9503,
   "tris": 90000
  },
  "motion": {
@@ -22,7 +22,7 @@
    "foot_penetration_m": 0.0,
    "before_plant": {
     "foot_slip_m_s": 0.036,
-    "foot_penetration_m": 0.008
+    "foot_penetration_m": 0.01
    },
    "blink_s": [
     1.6
@@ -35,11 +35,11 @@
     47,
     181
    ],
-   "foot_slip_m_s": 0.316,
+   "foot_slip_m_s": 0.309,
    "foot_penetration_m": 0.0,
    "before_plant": {
-    "foot_slip_m_s": 0.419,
-    "foot_penetration_m": 0.018
+    "foot_slip_m_s": 0.42,
+    "foot_penetration_m": 0.019
    }
   },
   "run": {
@@ -49,7 +49,7 @@
     47,
     137
    ],
-   "foot_slip_m_s": 0.059,
+   "foot_slip_m_s": 0.049,
    "foot_penetration_m": 0.0,
    "before_plant": {
     "foot_slip_m_s": 0.5,

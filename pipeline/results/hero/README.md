@@ -16,7 +16,7 @@
 
 | 파일 | 내용 |
 |---|---|
-| `hero.glb` | 원래 모델. 삼각형 94,258, 텍스처 2048, 뼈 58개, 동작 3개, 눈 깜빡임(morph target) |
+| `hero.glb` | 원래 모델. 삼각형 94,322, 텍스처 2048, 뼈 58개, 동작 3개, 눈 깜빡임(morph target) |
 | `hero-8k.glb` | 줄인 모델. 삼각형 8,000, 색 텍스처와 노멀 맵 2048, 깜빡임 없음 |
 | `scores.json` | 윤곽과 색의 점수, 동작마다 고른 프레임과 빠르기와 발의 미끄러짐 |
 | `photo-vs-model.jpg` | 입력 그림, 모델, 겹친 그림 |
@@ -27,6 +27,8 @@
 | `shin-line-before-after.jpg` | 정강이의 옅은 줄. 왼쪽이 고치기 전, 오른쪽이 고친 뒤 |
 | `body.jpg`, `body-clay.jpg` | 쉬는 자세(A 자세)의 몸 |
 | `crown-before-after.jpg`, `nape-before-after.jpg`, `hand-before-after.jpg` | 정수리, 목덜미, 손등. 윗줄이 고치기 전, 아랫줄이 고친 뒤 |
+| `arm-before-after.jpg`, `hand-walk-before-after.jpg` | 쉬는 자세의 팔과 걷기 중의 왼손. 윗줄이 팔을 내린 옆모습의 그림을 입히고 손가락을 모으기 전, 아랫줄이 그 뒤 |
+| `ponytail-side-before-after.jpg` | 옆모습의 머리를 사진과 겹친 그림. 윗줄이 묶은 머리의 아래쪽을 채우기 전, 아랫줄이 채운 뒤 |
 | `ponytail-stain-before-after.jpg` | 묶은 머리의 얼룩. 왼쪽이 고치기 전, 오른쪽이 고친 뒤 |
 | `idle-before-after.jpg` | 서 있기. 윗줄이 처음에 고른 구간, 아랫줄이 이번 구간 |
 | `idle-feet-before-after.jpg`, `feet-run-before-after.jpg` | 서 있기와 뛰기의 발. 윗줄이 발 고정을 고치기 전, 아랫줄이 고친 뒤 |
