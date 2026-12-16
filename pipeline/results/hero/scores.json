@@ -1,13 +1,13 @@
 {
  "shape_and_texture": {
-  "front": 0.9529,
-  "left": 0.81,
-  "left_head": 0.9067,
-  "tex_front": 3.95,
-  "tex_left": 9.49,
-  "tex_back": 5.56,
-  "tex_total": 6.33,
-  "total": 0.9298,
+  "front": 0.952,
+  "left": 0.9255,
+  "left_head": 0.9373,
+  "tex_front": 4.38,
+  "tex_left": 9.15,
+  "tex_back": 5.48,
+  "tex_total": 6.34,
+  "total": 0.9446,
   "tris": 90000
  },
  "motion": {
@@ -18,43 +18,44 @@
     389,
     809
    ],
-   "foot_slip_m_s": 0.031,
+   "foot_slip_m_s": 0.004,
    "foot_penetration_m": 0.0,
    "before_plant": {
-    "foot_slip_m_s": 0.028,
-    "foot_penetration_m": 0.002
+    "foot_slip_m_s": 0.036,
+    "foot_penetration_m": 0.008
    },
    "blink_s": [
     1.6
    ]
   },
   "walk": {
-   "speed": 1.156,
+   "speed": 1.162,
    "frames": 34,
    "source": [
     47,
     181
    ],
-   "foot_slip_m_s": 0.066,
+   "foot_slip_m_s": 0.316,
    "foot_penetration_m": 0.0,
    "before_plant": {
-    "foot_slip_m_s": 0.146,
-    "foot_penetration_m": 0.017
+    "foot_slip_m_s": 0.419,
+    "foot_penetration_m": 0.018
    }
   },
   "run": {
-   "speed": 3.068,
+   "speed": 3.113,
    "frames": 23,
    "source": [
     47,
     137
    ],
-   "foot_slip_m_s": 0.184,
+   "foot_slip_m_s": 0.059,
    "foot_penetration_m": 0.0,
    "before_plant": {
-    "foot_slip_m_s": 0.539,
-    "foot_penetration_m": 0.008
+    "foot_slip_m_s": 0.5,
+    "foot_penetration_m": 0.007
    }
   }
- }
+ },
+ "note": "foot_slip_m_s는 닿은 점이 땅에서 12 mm 안이고 같은 점이 이어서 닿은 프레임의 가로 빠르기의 평균이다(m/s)."
 }
