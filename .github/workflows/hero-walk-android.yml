@@ -1,0 +1,196 @@
+# 주인공 걷기 게임(game/godot)의 안드로이드 APK를 만들어서 초안(draft) 릴리즈로 올린다.
+# 방법과 이유는 game/README.md의 "릴리즈" 절에 있다. (Claude가 정한 결정)
+name: hero-walk-android
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "game/godot/**"
+      - "pipeline/results/hero/hero.glb"
+      - "pipeline/results/hero/hero-8k.glb"
+      - "pipeline/results/hero/scores.json"
+      - ".github/workflows/hero-walk-android.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: hero-walk-android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.8"
+  GODOT_RELEASE: "4.8-stable"
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Godot 편집기와 안드로이드 템플릿 (캐시)
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_RELEASE }}-android
+
+      - name: Godot 받기
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}"
+          mkdir -p ~/godot && cd ~/godot
+          curl -sSfL -o editor.zip "$base/Godot_v${GODOT_RELEASE}_linux.x86_64.zip"
+          curl -sSfL -o templates.tpz "$base/Godot_v${GODOT_RELEASE}_export_templates.tpz"
+          curl -sSfL -o SHA512-SUMS.txt "$base/SHA512-SUMS.txt"
+          echo "$(grep " Godot_v${GODOT_RELEASE}_linux.x86_64.zip" SHA512-SUMS.txt | cut -d' ' -f1)  editor.zip" | sha512sum -c -
+          echo "$(grep " Godot_v${GODOT_RELEASE}_export_templates.tpz" SHA512-SUMS.txt | cut -d' ' -f1)  templates.tpz" | sha512sum -c -
+          unzip -q editor.zip && mv "Godot_v${GODOT_RELEASE}_linux.x86_64" godot && chmod +x godot
+          mkdir -p templates && unzip -q -j templates.tpz 'templates/android_*' 'templates/version.txt' -d templates
+          rm editor.zip templates.tpz
+
+      - name: Godot 설치
+        run: |
+          set -eu
+          dest="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$dest" && cp ~/godot/templates/* "$dest/"
+          ~/godot/godot --version
+
+      - name: Android SDK 패키지 (Godot ${{ env.GODOT_VERSION }}가 요구하는 판)
+        run: |
+          set -eu
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platform-tools" "build-tools;36.1.0" "platforms;android-36" > sdk.log
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-${GODOT_VERSION}.tres <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          SETTINGS
+
+      # 서명 키: 같은 키로 서명해야 폰에 깔린 앱을 지우지 않고 새 판으로 바꿀 수 있다.
+      # 저장소의 비밀 값(HERO_WALK_KEYSTORE_BASE64, HERO_WALK_KEYSTORE_PASSWORD)이 있으면 그것을 쓰고,
+      # 없으면 처음 한 번 만든 키를 Actions 캐시에 두고 계속 쓴다. 캐시는 7일 동안 쓰지 않으면 지워진다.
+      - name: 서명 키 (캐시에서 꺼내기)
+        id: ks-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/keystore
+          key: hero-walk-keystore-v1
+
+      - name: 서명 키 준비
+        id: ks
+        env:
+          KS_B64: ${{ secrets.HERO_WALK_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.HERO_WALK_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.HERO_WALK_KEYSTORE_ALIAS }}
+        run: |
+          set -eu
+          mkdir -p ~/keystore
+          if [ -n "${KS_B64}" ]; then
+            echo "${KS_B64}" | base64 -d > ~/keystore/secret.keystore
+            echo "path=$HOME/keystore/secret.keystore" >> "$GITHUB_OUTPUT"
+            echo "pass=${KS_PASS}" >> "$GITHUB_OUTPUT"
+            echo "alias=${KS_ALIAS:-herowalk}" >> "$GITHUB_OUTPUT"
+            echo "source=secret" >> "$GITHUB_OUTPUT"
+          else
+            if [ ! -f ~/keystore/hero-walk.keystore ]; then
+              keytool -genkeypair -keystore ~/keystore/hero-walk.keystore -storepass android -keypass android \
+                -alias herowalk -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Hero Walk,O=viking-age-pack" > /dev/null
+              echo "created=true" >> "$GITHUB_OUTPUT"
+            fi
+            echo "path=$HOME/keystore/hero-walk.keystore" >> "$GITHUB_OUTPUT"
+            echo "pass=android" >> "$GITHUB_OUTPUT"
+            echo "alias=herowalk" >> "$GITHUB_OUTPUT"
+            echo "source=cache" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 서명 키 (캐시에 넣기)
+        if: steps.ks.outputs.created == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/keystore
+          key: hero-walk-keystore-v1
+
+      - name: 주인공 모델 가져오기와 불러들이기
+        working-directory: game/godot
+        run: |
+          set -eu
+          tools/sync_assets.sh
+          ~/godot/godot --headless --path . --import > ../import.log 2>&1 || true
+          if grep -E "SCRIPT ERROR|Parse Error" ../import.log; then
+            grep -E -A2 "SCRIPT ERROR|Parse Error" ../import.log | sed 's/^/::error::/'
+            exit 1
+          fi
+
+      - name: 동작 시험 (그리지 않고 걷고 뛰어서 디딘 발의 미끄러짐을 잰다)
+        working-directory: game/godot
+        run: |
+          set -eu
+          ~/godot/godot --headless --path . -- --test=motion --out="$PWD/../motion.json" > ../motion.log 2>&1 || true
+          python3 tools/check_motion.py ../motion.json
+
+      - name: APK 내보내기
+        id: export
+        working-directory: game/godot
+        env:
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ steps.ks.outputs.path }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ steps.ks.outputs.alias }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ steps.ks.outputs.pass }}
+        run: |
+          set -eu
+          version="0.1.${GITHUB_RUN_NUMBER}"
+          sed -i "s/^version\/code=.*/version\/code=${GITHUB_RUN_NUMBER}/; s/^version\/name=.*/version\/name=\"${version}\"/" export_presets.cfg
+          mkdir -p ../build
+          ~/godot/godot --headless --path . --export-release Android ../build/hero-walk.apk > ../export.log 2>&1 || true
+          if [ ! -s ../build/hero-walk.apk ]; then
+            grep -E "ERROR|error" ../export.log | head -20 | sed 's/^/::error::/'
+            exit 1
+          fi
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/36.1.0/apksigner)
+          "$apksigner" verify --print-certs ../build/hero-walk.apk | grep -E "Signer #1 certificate (DN|SHA-256)"
+          cp ../build/hero-walk.apk "../build/hero-walk-${version}.apk"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "apk=game/build/hero-walk-${version}.apk" >> "$GITHUB_OUTPUT"
+          ls -la ../build
+
+      - name: APK를 작업 결과로 남기기
+        uses: actions/upload-artifact@v4
+        with:
+          name: hero-walk-${{ steps.export.outputs.version }}
+          path: ${{ steps.export.outputs.apk }}
+          retention-days: 14
+
+      # 저장소가 공개되어 있어서 릴리즈는 초안으로 둔다. 초안은 저장소에 쓸 수 있는 사람만 본다.
+      - name: 초안 릴리즈
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.export.outputs.version }}
+          APK: ${{ steps.export.outputs.apk }}
+          KS_SOURCE: ${{ steps.ks.outputs.source }}
+        run: |
+          set -eu
+          tag="hero-walk-v${VERSION}"
+          # 예전 초안은 지운다 (게시한 릴리즈는 건드리지 않는다)
+          gh release list --limit 50 --json tagName,isDraft --jq '.[] | select(.isDraft and (.tagName | startswith("hero-walk-v"))) | .tagName' |
+            while read -r old; do gh release delete "$old" --yes; done
+          cat > notes.md <<NOTES
+          주인공이 풀밭을 걷고 뛰는 시험용 게임이에요. (Godot ${GODOT_VERSION}, Vulkan)
+
+          - 커밋: ${GITHUB_SHA}
+          - 브랜치: ${GITHUB_REF_NAME}
+          - 서명 키: ${KS_SOURCE}
+
+          설치: 폰에서 아래의 APK를 받아서 열어요. 처음에는 브라우저나 파일 앱에 "출처를 알 수 없는 앱 설치"를 허용해야 해요.
+          조작과 화질 설정은 저장소의 game/README.md에 있어요.
+          NOTES
+          gh release create "$tag" "$APK" --draft --target "$GITHUB_SHA" --title "주인공 걷기 ${VERSION}" --notes-file notes.md

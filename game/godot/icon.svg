@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- 앱 아이콘: 풀밭색 바탕에 룬 문자 라이도(ᚱ, 여행·길). Claude가 정한 결정 -->
+  <rect width="512" height="512" rx="96" fill="#3f5a2a"/>
+  <path d="M0 360 Q128 300 256 330 T512 320 V512 H0 Z" fill="#2f4620"/>
+  <path d="M186 400 V112 L326 192 L196 262 L336 400" fill="none" stroke="#f2efe6" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
