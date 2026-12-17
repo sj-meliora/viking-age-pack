@@ -19,6 +19,7 @@ func _ready() -> void:
 		while Settings.level != args.quality: Settings.next_level()
 		main._apply_quality()
 	if args.has("model") and args.model == "lod": main._on_model()
+	if args.has("outfit") and args.outfit == "bare": main._on_outfit()
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
 	if args.get("test", "") != "motion":
 		for i in 30: await RenderingServer.frame_post_draw
@@ -65,6 +66,10 @@ func _shots() -> void:
 		["walk", Vector3(-6, 0, 4), 1.2, [2.4, 0.2, 4.2], _stick(0, -1, 0.5), 2.0],
 		["run", Vector3(-8, 0, -6), 0.6, [3.6, 0.18, 4.6], _stick(0, -1, 1.0), 2.0],
 		["low", Vector3(5, 0, 5), -2.4, [0.7, 0.04, 5.0], IDLE, 1.0],
+		# 옷의 결과 재질을 보는 가까운 그림 (게임에서 카메라를 가장 당긴 거리)
+		["near", Vector3(0, 0, 0), 0.4, [0.2, 0.1, 2.0], IDLE, 1.0],
+		["near-back", Vector3(0, 0, 0), 0.4, [0.2 + PI, 0.1, 2.0], IDLE, 1.0],
+		["near-run", Vector3(-8, 0, -6), 0.6, [3.6, 0.1, 2.0], _stick(0, -1, 1.0), 2.0],
 	]
 	var only: String = args.get("only", "")
 	for v in views:
@@ -145,6 +150,7 @@ func _motion() -> void:
 			"planted_frames": slips.size(),
 		}
 	report["model"] = h.kind
+	report["outfit"] = h.outfit
 	var out: String = args.get("out", "user://motion.json")
 	var f := FileAccess.open(out, FileAccess.WRITE)
 	f.store_string(JSON.stringify(report, "  "))

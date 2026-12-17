@@ -14,7 +14,11 @@ const MAX_TURN := 7.0 # 몸을 돌리는 가장 큰 각속도(rad/초)
 const BODY_RADIUS := 0.3 # 바위를 비켜 갈 때 쓰는 몸의 반지름(m)
 const HEEL_TOL := 0.025 # 발목 뼈가 가장 낮은 높이에서 이만큼 안에 있으면 디딘 것으로 본다(m)
 const TOE_TOL := 0.012 # 발가락 뼈의 같은 값(m)
-const MODELS := {"full": "res://assets/hero/hero.glb", "lod": "res://assets/hero/hero-8k.glb"}
+# 옷(tunic: 튜닉과 허리띠, bare: 맨몸)마다 원본과 가벼운 판이 있다. 모델은 tools/sync_assets.sh가 가져온다.
+const MODELS := {
+	"tunic": {"full": "res://assets/hero/hero-tunic.glb", "lod": "res://assets/hero/hero-tunic-lod.glb"},
+	"bare": {"full": "res://assets/hero/hero.glb", "lod": "res://assets/hero/hero-8k.glb"},
+}
 
 var speeds := {"walk": 1.145, "run": 3.251} # 모션 캡처의 빠르기(m/s), scores.json에서 온다
 
@@ -27,6 +31,7 @@ var phase := 0.0
 var moving := "" # 걷거나 뛰는 중이면 그 동작
 var stop_wait := 0.0
 var lock = null # {key, world}: 지난 프레임에 고정한 디딘 점
+var outfit := "tunic"
 var kind := "full"
 var rig: Dictionary = {}
 var rigs := {}
@@ -39,22 +44,24 @@ func _ready() -> void:
 		if info is Dictionary and info.has("speeds"):
 			for k in info.speeds: speeds[k] = float(info.speeds[k])
 
-func use_rig(k: String) -> void:
+func use_rig(o: String, k: String) -> void:
 	var prev_idle := 0.0
 	if not rig.is_empty():
 		prev_idle = rig.idle_time
 		rig.root.visible = false
-	if not rigs.has(k):
-		rigs[k] = _load_rig(k)
-	rig = rigs[k]
+	var key := o + "/" + k
+	if not rigs.has(key):
+		rigs[key] = _load_rig(MODELS[o][k])
+	rig = rigs[key]
+	outfit = o
 	kind = k
 	rig.root.visible = true
 	rig.idle_time = prev_idle # 서 있기를 이어서 바꾼다
 	lock = null
 	_apply_pose(0.0)
 
-func _load_rig(k: String) -> Dictionary:
-	var root: Node3D = load(MODELS[k]).instantiate()
+func _load_rig(path: String) -> Dictionary:
+	var root: Node3D = load(path).instantiate()
 	# 애니메이션은 장면 트리 안에서만 뼈에 적용되므로 먼저 붙인다. 두 모델을 다 붙여 두고 보이는 것만 바꾼다.
 	add_child(root)
 	var saved_tf := transform
@@ -66,7 +73,7 @@ func _load_rig(k: String) -> Dictionary:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		# 뼈로 움직인 살은 처음의 경계 상자를 벗어나므로 넉넉히 잡는다
 		mi.extra_cull_margin = 1.5
-		_tune_skin(mi)
+		_tune_materials(mi)
 	var bones := {}
 	for n in ["hips", "foot.L", "foot.R", "toe.L", "toe.R"]:
 		bones[n] = sk.find_bone(n)
@@ -112,21 +119,44 @@ func _load_rig(k: String) -> Dictionary:
 	r.tree = tree
 	return r
 
-# 살의 재질: 가져온 재질은 거칠기 1이라 피부가 분필처럼 보인다. 피부답게 조금 윤이 나게 한다.
-func _tune_skin(mi: MeshInstance3D) -> void:
-	var mat = mi.mesh.surface_get_material(0)
-	if not (mat is StandardMaterial3D): return
-	var m: StandardMaterial3D = mat.duplicate()
-	m.roughness = 0.62
-	m.metallic_specular = 0.42
-	m.rim_enabled = true
-	m.rim = 0.18
-	m.rim_tint = 0.6
-	m.subsurf_scatter_enabled = Settings.sss
-	m.subsurf_scatter_strength = 0.22
-	m.subsurf_scatter_skin_mode = true
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	mi.material_override = m
+# 재질을 손본다. 가져온 재질은 면마다(surface) 하나씩이고, 이름은 Blender의 재질 이름이다.
+# - 살(hero-body): 가져온 재질은 거칠기 1이라 분필처럼 보인다. 피부답게 조금 윤이 나게 하고 빛 번짐(SSS)을 켠다.
+# - 튜닉(tunic): 축융한 양모라 반사를 약하게 둔다. 엔진의 기본 반사(0.5)는 어두운 파랑 위에 회색 막을 씌운다.
+#   천의 잔털이 빛을 받는 모습은 가장자리 빛(rim)으로 흉내 낸다.
+# - 가죽(leather)과 놋쇠(brass): 가져온 값(거칠기, 금속성)을 그대로 쓴다.
+# (Claude가 정한 결정, game/README.md)
+func _tune_materials(mi: MeshInstance3D) -> void:
+	for i in mi.mesh.get_surface_count():
+		var mat = mi.mesh.surface_get_material(i)
+		if not (mat is StandardMaterial3D): continue
+		var m: StandardMaterial3D = mat.duplicate()
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		var n := m.resource_name
+		if n.begins_with("hero-body"):
+			m.roughness = 0.62
+			m.metallic_specular = 0.42
+			m.rim_enabled = true
+			m.rim = 0.18
+			m.rim_tint = 0.6
+			m.subsurf_scatter_enabled = Settings.sss
+			m.subsurf_scatter_strength = 0.22
+			m.subsurf_scatter_skin_mode = true
+			m.set_meta("skin", true)
+		elif n.begins_with("tunic"):
+			m.metallic_specular = 0.15
+			m.rim_enabled = true
+			m.rim = 0.25
+			m.rim_tint = 0.5
+		mi.set_surface_override_material(i, m)
+
+# 화질을 바꾸면 살의 빛 번짐을 켜거나 끈다
+func set_sss(on: bool) -> void:
+	for k in rigs:
+		for m in rigs[k].root.find_children("*", "MeshInstance3D", true, false):
+			var mi: MeshInstance3D = m
+			for i in mi.get_surface_override_material_count():
+				var mat = mi.get_surface_override_material(i)
+				if mat is StandardMaterial3D and mat.has_meta("skin"): mat.subsurf_scatter_enabled = on
 
 # 한 주기를 고르게 나눠 두 발이 골반보다 얼마나 앞에 있는지 잰다.
 # lead: 왼발이 가장 앞에 오는 때(0~1). pass: 두 발이 나란히 지나는 때(박자의 값).

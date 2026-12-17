@@ -15,6 +15,7 @@ var paused := false # 시험에서 한 프레임씩 넘길 때 멈춘다
 # 화면 위의 글과 버튼
 var status_label: Label
 var hint: Label
+var btn_outfit: Button
 var btn_model: Button
 var btn_quality: Button
 var btn_swap: Button
@@ -35,7 +36,7 @@ func _ready() -> void:
 	hero = Hero.new()
 	hero.world = world
 	add_child(hero)
-	hero.use_rig("full")
+	hero.use_rig("tunic", "full")
 	camera = Camera3D.new()
 	camera.fov = 48
 	camera.near = 0.1
@@ -84,10 +85,11 @@ func _build_ui() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(spacer)
+	btn_outfit = _button(row, "옷: 튜닉", _on_outfit)
 	btn_model = _button(row, "모델: 원본", _on_model)
 	btn_quality = _button(row, "", _on_quality)
 	btn_swap = _button(row, "조작 좌우 바꾸기", func(): input.set_swapped(not input.swapped))
-	input.blockers = [btn_model, btn_quality, btn_swap]
+	input.blockers = [btn_outfit, btn_model, btn_quality, btn_swap]
 
 	hint = Label.new()
 	hint.text = "왼쪽: 움직이기 (끝까지 밀면 뛰기) · 오른쪽: 화면 돌리기 · 두 손가락: 당기고 밀기"
@@ -134,9 +136,13 @@ func _hide_hint() -> void:
 	var tw := create_tween()
 	tw.tween_property(hint, "modulate:a", 0.0, 1.0)
 
+func _on_outfit() -> void:
+	hero.use_rig("bare" if hero.outfit == "tunic" else "tunic", hero.kind)
+	btn_outfit.text = "옷: 튜닉" if hero.outfit == "tunic" else "옷: 맨몸"
+
 func _on_model() -> void:
-	hero.use_rig("lod" if hero.kind == "full" else "full")
-	btn_model.text = "모델: 원본" if hero.kind == "full" else "모델: 8,000 삼각형"
+	hero.use_rig(hero.outfit, "lod" if hero.kind == "full" else "full")
+	btn_model.text = "모델: 원본" if hero.kind == "full" else "모델: 가벼운 판"
 
 func _on_quality() -> void:
 	Settings.next_level()
@@ -148,11 +154,8 @@ func _apply_quality() -> void:
 	render_scale = q.scale
 	_set_scale(render_scale)
 	btn_quality.text = "화질: " + Settings.LABEL[Settings.level]
-	# 피부의 빛 번짐(SSS)은 재질을 다시 만들 때 반영된다
-	for k in hero.rigs:
-		for m in hero.rigs[k].root.find_children("*", "MeshInstance3D", true, false):
-			var mat = m.material_override
-			if mat is StandardMaterial3D: mat.subsurf_scatter_enabled = Settings.sss
+	# 피부의 빛 번짐(SSS)을 화질에 맞춰 켜고 끈다
+	hero.set_sss(Settings.sss)
 
 func _set_scale(s: float) -> void:
 	var vp := get_viewport()

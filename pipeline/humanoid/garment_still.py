@@ -1,6 +1,7 @@
 """몸(회색)과 옷(파랑)을 텍스처 없이 빠르게 굽는다 (Cycles, 적은 샘플). 옷의 형태와 이음매를 보는 데 쓴다.
 실행: python3 pipeline/humanoid/garment_still.py <blend> <out.png> <action|rest> <frame> <az,az,...> [res]
-환경 변수: EL(카메라의 높이), ZOOM, CZ(그림의 가운데 높이), SAMPLES, AMB(주변광의 세기), SUN(해의 세기), SUN_TILT와 SUN_AZ(해의 기울기와 방향, 도)"""
+환경 변수: EL(카메라의 높이), ZOOM, CZ(그림의 가운데 높이), SAMPLES, AMB(주변광의 세기), SUN(해의 세기), SUN_TILT와 SUN_AZ(해의 기울기와 방향, 도),
+KEEP(제 재질로 굽는 물체의 이름, 쉼표로 나눔. 예: KEEP=hero-body,tunic이면 텍스처를 입힌 채로 굽는다)"""
 import math, sys, os
 import bpy
 from mathutils import Vector
@@ -24,8 +25,9 @@ def flat(name, rgb):
     m = bpy.data.materials.new(name); m.use_nodes = True
     b = m.node_tree.nodes["Principled BSDF"]; b.inputs["Base Color"].default_value = (*rgb, 1); b.inputs["Roughness"].default_value = 0.85
     return m
+KEEP = [k for k in os.environ.get("KEEP", "").split(",") if k]
 for o in bpy.data.objects:
-    if o.type == "MESH" and o.name in ("hero-body", "tunic"):  # 허리띠 같은 다른 옷은 제 재질(가죽, 놋쇠)로 굽는다
+    if o.type == "MESH" and o.name in ("hero-body", "tunic") and o.name not in KEEP:  # 허리띠 같은 다른 옷은 제 재질(가죽, 놋쇠)로 굽는다
         o.data.materials.clear()
         o.data.materials.append(flat("c", (0.62, 0.60, 0.58)) if o.name == "hero-body" else flat("t", (0.10, 0.20, 0.42)))
 world = bpy.data.worlds.new("w"); world.use_nodes = True

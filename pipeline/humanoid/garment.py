@@ -54,6 +54,9 @@ C = {
     "color": [0.037, 0.088, 0.205],  # 옷 그림의 파랑 (sRGB 54, 84, 125)을 선형으로
     "mask": {"on": True, "margin": 0.04, "margin_neck": 0.07, "zmin": 0.92},
     "skirt_smooth": {"z_top": 0.95, "iters": 40, "hips_share": 0.0},
+    # 앞가슴의 오목한 곳(복장뼈의 골, 대흉근 아래의 턱)을 천이 건너가게 한다. 높이마다 앞쪽의 볼록 껍질(가로)과,
+    # x마다 앞쪽의 볼록 껍질(세로)까지 천을 앞으로만 민다. 껍질이 살을 그대로 따라서 가슴 가운데에 세로 줄이 보였다.
+    "bridge": {"on": True, "zh": [1.22, 1.52], "zv": [1.12, 1.47], "x": 0.16, "fall": 0.03, "smooth": 20},
     "iter_ref_verts": 16000,  # 가중치를 펴는 횟수(conflict_iters, seam_iters, skirt_smooth.iters)는 꼭짓점이 이만큼일 때의 값이다.
                               # 꼭짓점이 많으면 모서리가 짧아져서 같은 횟수로 펴지는 거리가 줄므로, 횟수에 (꼭짓점의 수 / 이 값)을 곱한다
 }
@@ -357,6 +360,70 @@ if nf > C["target_faces"]:
     d = tun.modifiers.new("dec", "DECIMATE"); d.ratio = C["target_faces"] / nf
     bpy.ops.object.modifier_apply(modifier=d.name)
 bpy.ops.object.shade_smooth()
+
+# ---- 앞가슴의 오목한 곳을 건너는 천
+def lower_hull(u, w):
+    """점 (u, w)의 아래쪽 볼록 껍질을 u의 함수로 돌려준다 (w가 작을수록 앞)"""
+    o = np.argsort(u)
+    H = []
+    for p in zip(u[o], w[o]):
+        while len(H) >= 2 and (H[-1][0] - H[-2][0]) * (p[1] - H[-2][1]) - (H[-1][1] - H[-2][1]) * (p[0] - H[-2][0]) <= 0:
+            H.pop()
+        H.append(p)
+    H = np.array(H)
+    return lambda q: np.interp(q, H[:, 0], H[:, 1])
+
+
+bc_ = C["bridge"]
+if bc_["on"]:
+    P0 = np.array([v.co for v in tun.data.vertices])
+    P = P0.copy()
+    E = np.array([e.vertices for e in tun.data.edges])
+
+    def ramp(v, a, b):
+        return np.clip((v - a) / (b - a), 0, 1)
+    f = bc_["fall"]
+    zlo, zhi = min(bc_["zh"][0], bc_["zv"][0]), max(bc_["zh"][1], bc_["zv"][1])
+    wgt = ramp(bc_["x"] - np.abs(P0[:, 0]), 0, f) * ramp(P0[:, 2] - zlo, 0, f) * ramp(zhi - P0[:, 2], 0, f)
+
+    def hull_push(P):
+        """지금의 형태에서 가로와 세로의 앞쪽 볼록 껍질까지 앞으로 밀 거리 (음수)"""
+        dy = np.zeros(len(P))
+        for z in np.arange(bc_["zh"][0], bc_["zh"][1] + 1e-9, 0.004):
+            m = np.abs(P[:, 2] - z) <= 0.002
+            if m.sum() < 20:
+                continue
+            Q = P[m]
+            mid = 0.5 * (Q[:, 1].min() + Q[:, 1].max())
+            F = (Q[:, 1] < mid) & (np.abs(Q[:, 0]) < bc_["x"] + 0.08)
+            h = lower_hull(Q[F, 0], Q[F, 1])
+            idx = np.where(m)[0][(Q[:, 1] < mid) & (np.abs(Q[:, 0]) < bc_["x"])]
+            dy[idx] = np.minimum(dy[idx], h(P[idx, 0]) - P[idx, 1])
+        for x in np.arange(-bc_["x"], bc_["x"] + 1e-9, 0.004):
+            m = (np.abs(P[:, 0] - x) <= 0.002) & (P[:, 2] > bc_["zv"][0] - 0.03) & (P[:, 2] < bc_["zv"][1] + 0.03) & (P[:, 1] < 0)
+            if m.sum() < 10:
+                continue
+            h = lower_hull(P[m, 2], P[m, 1])
+            idx = np.where(m & (P[:, 2] >= bc_["zv"][0]) & (P[:, 2] <= bc_["zv"][1]))[0]
+            dy[idx] = np.minimum(dy[idx], h(P[idx, 2]) - P[idx, 1])
+        return dy
+
+    # 가로의 껍질까지 민 뒤 세로의 껍질까지 민다. 칸(4 mm)의 계단은 민 거리를 이웃과 고르게 펴서 없앤다(앞으로만 민다).
+    # 겉면의 y 자체를 펴면 껍질이 원래의 겉면에 닿는 곳에서 꺾여 새 주름이 생겼고, 밀기와 펴기를 되풀이하면
+    # 원래의 골이 다시 살아났다.
+    d = hull_push(P) * wgt
+    P[:, 1] += d
+    d = np.minimum(d, (hull_push(P) + d) * wgt)
+    for _ in range(bc_["smooth"]):
+        s_ = np.zeros(len(P)); c_ = np.zeros(len(P))
+        np.add.at(s_, E[:, 0], d[E[:, 1]]); np.add.at(s_, E[:, 1], d[E[:, 0]])
+        np.add.at(c_, E[:, 0], 1); np.add.at(c_, E[:, 1], 1)
+        d = np.minimum(0.0, 0.5 * d + 0.5 * s_ / np.maximum(c_, 1))
+    P[:, 1] = P0[:, 1] + d
+    dy = P[:, 1] - P0[:, 1]
+    for v in tun.data.vertices:
+        v.co.y = P[v.index, 1]
+    print(f"앞가슴의 오목한 곳을 메움: 꼭짓점 {int((dy < -0.0005).sum())}, 가장 많이 민 거리 {-dy.min() * 1000:.1f} mm")
 
 # ---- 가중치
 # 몸통의 천은 몸통의 살(팔의 가중치가 0.5 미만)에서만, 소매의 천은 그쪽 팔의 살에서만 가중치를 받는다.

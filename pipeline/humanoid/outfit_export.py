@@ -1,0 +1,676 @@
+"""옷 입은 주인공을 게임용 GLB로 내보낸다. 튜닉과 허리띠의 텍스처도 여기서 만든다.
+
+쓰는 법:
+    python3 pipeline/humanoid/outfit_export.py <hero-belt.blend> <out.glb> [설정]
+
+<hero-belt.blend>는 belt_strap.py가 만든 파일이다(가린 몸, 튜닉, 허리띠, 뼈 68개). 설정은 JSON 파일이나
+dict 문자열로 주고, 아래 C의 값을 덮어쓴다. 원래의 blend는 바꾸지 않는다.
+
+방법 (Claude가 정한 결정):
+1. 튜닉 (높은 튜닉에서 낮은 튜닉으로 굽는다)
+   - 붉은 띠: 목둘레와 두 소맷부리의 가장자리(메시의 열린 경계)에서 떨어진 거리를 꼭짓점마다 재서(d_trim),
+     그 거리가 band보다 가까운 곳을 붉은 띠로 칠한다. 거리는 경계를 0.5 mm 간격으로 나눈 점까지의 직선 거리다.
+     띠의 바깥 끝에는 꿰맨 자리의 옅은 골을, 열린 가장자리에는 접힌 단의 어두운 선을 둔다.
+   - 천의 결: 옷 그림의 축융한 양모처럼 2 mm쯤의 잔 얼룩과 2 cm쯤의 큰 얼룩, 밝고 짧은 올을 3차원 노이즈로 만든다.
+     잔 얼룩은 아주 얕은 굴곡(bump)으로도 넣는다. 반사는 약하게 둔다(spec).
+   - 색: 옷 그림의 중앙값을 그대로 쓴다. 맨몸의 텍스처도 그림의 색을 그대로 쓰므로, 살과 옷의 밝기의 비가
+     그림과 같아진다.
+   - 주변광의 가림(AO): 높은 튜닉의 꼭짓점마다 반구로 빛살을 쏴서, 2.5 cm 안에서 튜닉과 허리띠에 가리는 몫을
+     잰다. 몸과 팔은 넣지 않는다(움직이면 바뀌는 가림은 게임의 SSAO가 맡는다). glTF의 occlusion으로 내보낸다.
+   - 낮은 튜닉: 높은 튜닉을 tunic_tris까지 줄이고, 가중치를 4개로 자르고, UV를 새로 편다. 높은 튜닉의 색,
+     굴곡(주름과 천의 결과 띠의 두께), AO를 그 UV에 굽는다.
+2. 허리띠 (제 메시에 굽는다. 꼭짓점이 1,700개쯤이라 줄이지 않는다)
+   - 가죽: 그림의 가죽 색에 잔 결과 얼룩을 넣는다. 그림처럼 버클의 오른쪽(인물의 왼쪽) 겹친 끝에 구멍 셋,
+     버클의 왼쪽 띠에 구멍 하나를 뚫는다(색과 굴곡).
+   - 놋쇠: 얼룩진 녹(patina)과, 늘어진 끝의 끝장식에 새긴 무늬(보로노이의 경계를 판 골)를 넣는다.
+3. 몸: body_tris를 주면 export.py와 같은 방법으로 줄이고 색과 굴곡을 굽는다. 0이면 원래의 UV와 텍스처를 쓴다.
+"""
+import ast
+import json
+import math
+import os
+import sys
+import time
+
+import bpy
+import bmesh  # noqa: E402  (bpy를 먼저 불러야 한다)
+import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+from scipy.spatial import cKDTree
+
+argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
+src, out = argv[0], argv[1]
+
+C = {
+    "body_tris": 0,        # 0이면 몸을 줄이지 않는다
+    "tunic_tris": 20000,
+    "tunic_size": 2048,
+    "body_size": 2048,
+    "belt_size": 1024,
+    "cage": 0.02, "ray": 0.06,
+    "cloth": {
+        "blue": [29, 49, 75],      # 옷의 파랑 (sRGB). 다섯 그림의 가슴의 중앙값은 (35, 53, 77)인데, 올과 얼룩이
+                                   # 평균을 밝히므로 조금 어둡게 두어, 그림과 같은 빛에서 구운 중앙값이 그림과 맞게 했다
+        "rust": [127, 70, 58],     # 목깃과 소맷부리의 붉은 띠 (sRGB, A 자세 앞모습의 중앙값)
+        "band": 0.022,             # 띠의 폭 (그림에서 2.0~2.3 cm)
+        "aa": 0.0006,              # 띠의 경계를 부드럽게 하는 폭
+        "edge_w": 0.003, "edge_dark": 0.72,    # 열린 가장자리의 접힌 단
+        "seam_off": 0.0012, "seam_w": 0.0016, "seam_dark": 0.80, "seam_depth": 0.0004,  # 띠를 꿰맨 자리
+        "fine": {"scale": 420.0, "amp": 1.2},   # 잔 얼룩 (2 mm쯤)
+        "mid": {"scale": 55.0, "amp": 0.6},     # 큰 얼룩 (2 cm쯤)
+        # 양모의 올: 노이즈의 등고선(0.5)을 가는 선으로 뽑고, 다른 노이즈로 토막 내서 짧은 올로 만든다.
+        "fiber": {"scales": [170.0, 240.0, 330.0], "w": 0.045, "cut": 120.0, "keep": [0.46, 0.55], "amp": 0.6},
+        "bump_band": 0.0007, "bump_fine": 0.00012,
+        "rough": 0.92,
+        "spec": 0.15,              # 반사의 세기 (Principled의 Specular IOR Level). 0.5면 어두운 파랑 위에 회색이 끼었다
+    },
+    "ao": {"on": True, "dist": 0.025, "rays": 24, "seed": 3},
+    "leather": {
+        "color": [56, 38, 32],     # 그림의 가죽 (sRGB 중앙값)
+        "grain": {"scale": 650.0, "amp": 0.5}, "mottle": {"scale": 38.0, "amp": 0.45},
+        "bump_grain": 0.00008, "rough": 0.6,
+    },
+    "holes": {"r": 0.0027, "aa": 0.0003, "depth": 0.0015, "color": [14, 9, 8],
+              "at": [["band", -0.046], ["tongue", 0.025], ["tongue", 0.050], ["tongue", 0.075]]},
+    "brass": {"color": [0.32, 0.21, 0.075], "patina": 0.3, "patina_scale": 60.0, "rough": 0.42,
+              "engrave": {"scale": 110.0, "w": 0.05, "dark": 0.45, "depth": 0.00012}},
+}
+
+
+def deep_update(a, b):
+    for k, v in b.items():
+        if isinstance(v, dict) and isinstance(a.get(k), dict):
+            deep_update(a[k], v)
+        else:
+            a[k] = v
+
+
+if len(argv) > 2:
+    deep_update(C, json.load(open(argv[2])) if os.path.exists(argv[2]) else ast.literal_eval(argv[2]))
+
+
+def lin(c):
+    """sRGB 0~255를 선형으로"""
+    c = np.asarray(c, float) / 255.0
+    return tuple(np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4))
+
+
+t_start = time.time()
+bpy.ops.wm.open_mainfile(filepath=src)
+sc = bpy.context.scene
+sc.render.engine = "CYCLES"
+sc.cycles.device = "CPU"
+sc.cycles.samples = 1
+rig = next(o for o in bpy.data.objects if o.type == "ARMATURE")
+body = bpy.data.objects["hero-body"]
+tunic = bpy.data.objects["tunic"]
+belt = bpy.data.objects["belt"]
+parts = np.load(src.replace(".blend", "-belt-parts.npy"))
+
+# 쉬는 자세로 둔다. 굽는 동안에는 NLA의 동작을 끄고, 내보내기 직전에 다시 켠다.
+for t in rig.animation_data.nla_tracks:
+    t.mute = True
+rig.animation_data.action = None
+for pb in rig.pose.bones:
+    pb.rotation_quaternion = (1, 0, 0, 0)
+    pb.location = (0, 0, 0)
+bpy.context.view_layer.update()
+
+
+def select_only(*objs, active=None):
+    for o in bpy.context.selected_objects:
+        o.select_set(False)
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = active or objs[-1]
+
+
+# ---- 노드를 만드는 도움 함수
+def node(nt, typ, **props):
+    n = nt.nodes.new(typ)
+    for k, v in props.items():
+        setattr(n, k, v)
+    return n
+
+
+def put(sock, v):
+    """입력에 값이나 다른 노드의 출력을 넣는다"""
+    if isinstance(v, bpy.types.NodeSocket):
+        sock.id_data.links.new(v, sock)
+    else:
+        sock.default_value = v
+
+
+def enabled(socks, name):
+    return next(s for s in socks if s.name == name and s.enabled)
+
+
+def math_op(nt, op, a, b=0.0, c=None, clamp=False):
+    n = node(nt, "ShaderNodeMath", operation=op, use_clamp=clamp)
+    put(n.inputs[0], a)
+    put(n.inputs[1], b)
+    if c is not None:
+        put(n.inputs[2], c)
+    return n.outputs[0]
+
+
+def vec_op(nt, op, a, b=None, scale=None):
+    n = node(nt, "ShaderNodeVectorMath", operation=op)
+    put(n.inputs[0], a)
+    if b is not None:
+        put(n.inputs[1], b)
+    if scale is not None:
+        put(n.inputs["Scale"], scale)
+    return n.outputs["Value"] if op in ("DISTANCE", "LENGTH", "DOT_PRODUCT") else n.outputs["Vector"]
+
+
+def lerp(nt, f, a, b):
+    n = node(nt, "ShaderNodeMix", data_type="VECTOR")
+    put(enabled(n.inputs, "Factor"), f)
+    put(enabled(n.inputs, "A"), a)
+    put(enabled(n.inputs, "B"), b)
+    return enabled(n.outputs, "Result")
+
+
+def smooth(nt, v, lo, hi, a=0.0, b=1.0):
+    """v가 lo에서 hi로 갈 때 a에서 b로 부드럽게 바뀐다"""
+    n = node(nt, "ShaderNodeMapRange", data_type="FLOAT", interpolation_type="SMOOTHSTEP", clamp=True)
+    put(n.inputs["Value"], v)
+    n.inputs["From Min"].default_value = lo
+    n.inputs["From Max"].default_value = hi
+    n.inputs["To Min"].default_value = a
+    n.inputs["To Max"].default_value = b
+    return n.outputs["Result"]
+
+
+def noise(nt, vec, scale, detail=2.0, rough=0.55):
+    n = node(nt, "ShaderNodeTexNoise", noise_dimensions="3D")
+    put(n.inputs["Vector"], vec)
+    n.inputs["Scale"].default_value = scale
+    n.inputs["Detail"].default_value = detail
+    n.inputs["Roughness"].default_value = rough
+    return n.outputs["Fac"]
+
+
+def attr(nt, name):
+    return node(nt, "ShaderNodeAttribute", attribute_name=name, attribute_type="GEOMETRY").outputs["Fac"]
+
+
+def bake_material(name):
+    """색은 Emission으로 굽고(type EMIT), 굴곡은 BSDF로 굽는다(type NORMAL). 두 출력을 갈아 끼운다."""
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    for n in list(nt.nodes):
+        nt.nodes.remove(n)
+    outn = node(nt, "ShaderNodeOutputMaterial")
+    emit = node(nt, "ShaderNodeEmission")
+    bsdf = node(nt, "ShaderNodeBsdfPrincipled")
+    bump = node(nt, "ShaderNodeBump")
+    bump.inputs["Distance"].default_value = 1.0
+    nt.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    m["_nodes"] = 1
+    return m, nt, dict(out=outn, emit=emit, bsdf=bsdf, bump=bump)
+
+
+def set_mode(mat, mode):
+    nt = mat.node_tree
+    outn = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+    src_node = next(n for n in nt.nodes if n.type == ("EMISSION" if mode == "color" else "BSDF_PRINCIPLED"))
+    nt.links.new(src_node.outputs[0], outn.inputs["Surface"])
+
+
+# ---- 1. 튜닉의 붉은 띠: 열린 경계에서 떨어진 거리
+def boundary_loops(ob):
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    edges = [(e.verts[0].index, e.verts[1].index) for e in bm.edges if e.is_boundary]
+    bm.free()
+    parent = {}
+
+    def find(a):
+        while parent.setdefault(a, a) != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+    for a, b in edges:
+        parent[find(a)] = find(b)
+    loops = {}
+    for a, b in edges:
+        loops.setdefault(find(a), []).append((a, b))
+    return list(loops.values())
+
+
+co_t = np.array([v.co for v in tunic.data.vertices])
+loops = boundary_loops(tunic)
+info = []
+for lp in loops:
+    vs = sorted({v for e in lp for v in e})
+    c = co_t[vs].mean(0)
+    info.append((lp, c))
+neck = max(info, key=lambda x: x[1][2])
+rest = [x for x in info if x is not neck]
+hem = min(rest, key=lambda x: x[1][2])
+rest = [x for x in rest if x is not hem]
+cuffs = sorted(rest, key=lambda x: -abs(x[1][0]))[:2]
+print("튜닉의 열린 경계: " + ", ".join(f"{len(lp)}변 ({c[0]:+.2f}, {c[1]:+.2f}, {c[2]:.2f})" for lp, c in info))
+print(f"  목둘레 z {neck[1][2]:.3f}, 아랫단 z {hem[1][2]:.3f}, 소맷부리 x {cuffs[0][1][0]:+.3f}, {cuffs[1][1][0]:+.3f}")
+pts = []
+for lp, _ in [neck] + cuffs:
+    for a, b in lp:
+        p, q = co_t[a], co_t[b]
+        n = max(2, int(np.linalg.norm(q - p) / 0.0005) + 1)
+        pts.append(p + (q - p) * np.linspace(0, 1, n)[:, None])
+d_trim, _ = cKDTree(np.concatenate(pts)).query(co_t)
+a = tunic.data.attributes.new("d_trim", "FLOAT", "POINT")
+a.data.foreach_set("value", d_trim.astype(np.float32))
+print(f"  띠({C['cloth']['band'] * 100:.1f} cm) 안의 꼭짓점 {int((d_trim < C['cloth']['band']).sum())}")
+
+# ---- 튜닉의 AO: 꼭짓점마다 반구로 빛살을 쏜다 (튜닉과 허리띠만)
+ao = np.ones(len(co_t))
+if C["ao"]["on"]:
+    t0 = time.time()
+    dg = bpy.context.evaluated_depsgraph_get()
+    verts, polys = [], []
+    for ob in (tunic, belt):
+        me = ob.data
+        off = len(verts)
+        mw = ob.matrix_world
+        verts += [mw @ v.co for v in me.vertices]
+        polys += [[off + i for i in p.vertices] for p in me.polygons]
+    bvh = BVHTree.FromPolygons(verts, polys)
+    mw = tunic.matrix_world
+    nrm = np.array([(mw.to_3x3() @ v.normal).normalized() for v in tunic.data.vertices])
+    pw = np.array([mw @ v.co for v in tunic.data.vertices])
+    rng = np.random.default_rng(C["ao"]["seed"])
+    R, D = C["ao"]["rays"], C["ao"]["dist"]
+    # 코사인 가중 반구의 방향 (꼭짓점마다 돌려서 줄무늬를 막는다)
+    u1, u2 = rng.random((len(pw), R)), rng.random((len(pw), R))
+    r = np.sqrt(u1)
+    phi = 2 * np.pi * u2
+    lx, ly, lz = r * np.cos(phi), r * np.sin(phi), np.sqrt(1 - u1)
+    helper = np.where(np.abs(nrm[:, 2:3]) < 0.9, [[0, 0, 1]], [[1, 0, 0]])
+    tx = np.cross(helper, nrm)
+    tx /= np.linalg.norm(tx, axis=1, keepdims=True)
+    ty = np.cross(nrm, tx)
+    hit = np.zeros(len(pw))
+    for i in range(len(pw)):
+        o = Vector(pw[i] + nrm[i] * 0.0006)
+        hcount = 0
+        for k in range(R):
+            d = tx[i] * lx[i, k] + ty[i] * ly[i, k] + nrm[i] * lz[i, k]
+            if bvh.ray_cast(o, Vector(d), D)[0] is not None:
+                hcount += 1
+        hit[i] = hcount / R
+    ao = 1.0 - hit
+    # 꼭짓점 사이의 빛살 잡음을 이웃과 한 번 섞어 줄인다
+    E = np.array([e.vertices for e in tunic.data.edges])
+    s = np.zeros(len(ao))
+    cnt = np.zeros(len(ao))
+    np.add.at(s, E[:, 0], ao[E[:, 1]])
+    np.add.at(s, E[:, 1], ao[E[:, 0]])
+    np.add.at(cnt, E[:, 0], 1)
+    np.add.at(cnt, E[:, 1], 1)
+    ao = 0.5 * ao + 0.5 * s / np.maximum(cnt, 1)
+    print(f"튜닉의 AO: 평균 {ao.mean():.3f}, 하위 5% {np.percentile(ao, 5):.3f}, {time.time() - t0:.0f}초")
+a = tunic.data.attributes.new("ao", "FLOAT", "POINT")
+a.data.foreach_set("value", ao.astype(np.float32))
+
+
+def cloth_material():
+    cc = C["cloth"]
+    m, nt, k = bake_material("tunic-procedural")
+    pos = node(nt, "ShaderNodeTexCoord").outputs["Object"]
+    d = attr(nt, "d_trim")
+    W, aa = cc["band"], cc["aa"]
+    band = smooth(nt, d, W - aa, W + aa, 1.0, 0.0)
+    edge = smooth(nt, d, cc["edge_w"] * 0.4, cc["edge_w"], cc["edge_dark"], 1.0)
+    sd = math_op(nt, "ABSOLUTE", math_op(nt, "SUBTRACT", d, W + cc["seam_off"]))
+    seam = smooth(nt, sd, cc["seam_w"] * 0.35, cc["seam_w"], cc["seam_dark"], 1.0)
+    fine = noise(nt, pos, cc["fine"]["scale"], detail=3.0, rough=0.6)
+    mid = noise(nt, pos, cc["mid"]["scale"], detail=2.0, rough=0.5)
+    mot = math_op(nt, "ADD", math_op(nt, "MULTIPLY_ADD", math_op(nt, "SUBTRACT", fine, 0.5), cc["fine"]["amp"], 1.0),
+                  math_op(nt, "MULTIPLY", math_op(nt, "SUBTRACT", mid, 0.5), cc["mid"]["amp"]))
+    fc = cc["fiber"]
+    fib = None
+    for i, sc_ in enumerate(fc["scales"]):
+        iso = math_op(nt, "ABSOLUTE", math_op(nt, "SUBTRACT", noise(nt, pos, sc_, detail=1.0, rough=0.5), 0.5))
+        line = smooth(nt, iso, 0.0, fc["w"], 1.0, 0.0)
+        cut = smooth(nt, noise(nt, vec_op(nt, "ADD", pos, (0.37 * (i + 1), 0.11, 0.53)), fc["cut"], detail=1.0), fc["keep"][0], fc["keep"][1])
+        f_ = math_op(nt, "MULTIPLY", line, cut)
+        fib = f_ if fib is None else math_op(nt, "MAXIMUM", fib, f_)
+    mot = math_op(nt, "MULTIPLY", mot, math_op(nt, "MULTIPLY_ADD", fib, fc["amp"], 1.0))
+    base = lerp(nt, band, lin(cc["blue"]), lin(cc["rust"]))
+    col = vec_op(nt, "SCALE", base, scale=math_op(nt, "MULTIPLY", math_op(nt, "MULTIPLY", mot, edge), seam))
+    put(k["emit"].inputs["Color"], col)
+    # 굴곡: 띠의 두께, 꿰맨 자리의 골, 천의 잔 결
+    seam_groove = math_op(nt, "MULTIPLY", smooth(nt, sd, cc["seam_w"] * 0.35, cc["seam_w"], 1.0, 0.0), -cc["seam_depth"])
+    h = math_op(nt, "ADD", math_op(nt, "MULTIPLY", band, cc["bump_band"]),
+                math_op(nt, "ADD", seam_groove, math_op(nt, "MULTIPLY", math_op(nt, "SUBTRACT", fine, 0.5), 2 * cc["bump_fine"])))
+    put(k["bump"].inputs["Height"], h)
+    put(k["bsdf"].inputs["Base Color"], col)
+    k["bsdf"].inputs["Roughness"].default_value = cc["rough"]
+    k["bsdf"].inputs["Specular IOR Level"].default_value = cc["spec"]
+    # AO를 따로 굽는 출력
+    ao_emit = node(nt, "ShaderNodeEmission", name="ao_emit")
+    put(ao_emit.inputs["Color"], vec_op(nt, "SCALE", (1.0, 1.0, 1.0), scale=attr(nt, "ao")))
+    return m
+
+
+def set_ao_mode(mat):
+    nt = mat.node_tree
+    outn = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+    nt.links.new(nt.nodes["ao_emit"].outputs[0], outn.inputs["Surface"])
+
+
+# ---- 2. 허리띠의 재질
+belt_me = belt.data
+code = {"band": 0, "tongue": 1, "loop": 2, "buckle": 3, "strap": 4, "chape": 5}
+a = belt_me.attributes.new("part", "FLOAT", "FACE")
+a.data.foreach_set("value", np.array([code[p] for p in parts], np.float32))
+co_b = np.array([v.co for v in belt_me.vertices])
+
+
+def part_center(pname, x0):
+    """부분 pname의 몸 앞쪽(y < 0)에서 x가 x0인 단면의 가운데"""
+    vs = sorted({v for p in belt_me.polygons if parts[p.index] == pname for v in p.vertices})
+    P = co_b[vs]
+    P = P[P[:, 1] < 0]
+    sel = P[np.abs(P[:, 0] - x0) < 0.004]
+    if len(sel) == 0:
+        raise SystemExit(f"구멍의 자리를 찾지 못함: {pname} x={x0}")
+    return sel.mean(0)
+
+
+holes = [part_center(p, x) for p, x in C["holes"]["at"]]
+# 구멍은 띠를 꿰뚫는 원기둥이다. 축은 허리의 가운데에서 구멍으로 향하는 수평 방향(띠의 바깥 법선)이다.
+waist_c = co_b[sorted({v for p in belt_me.polygons if parts[p.index] == "band" for v in p.vertices})].mean(0)
+hole_axes = []
+for h in holes:
+    ax = np.array([h[0] - waist_c[0], h[1] - waist_c[1], 0.0])
+    hole_axes.append(ax / np.linalg.norm(ax))
+print("허리띠의 구멍: " + ", ".join(f"({h[0]:+.3f}, {h[1]:+.3f}, {h[2]:.3f})" for h in holes))
+
+
+def leather_material():
+    lc, hc = C["leather"], C["holes"]
+    m, nt, k = bake_material("leather-procedural")
+    pos = node(nt, "ShaderNodeTexCoord").outputs["Object"]
+    grain = noise(nt, pos, lc["grain"]["scale"], detail=4.0, rough=0.6)
+    mottle = noise(nt, pos, lc["mottle"]["scale"], detail=3.0, rough=0.55)
+    mot = math_op(nt, "ADD", math_op(nt, "MULTIPLY_ADD", math_op(nt, "SUBTRACT", grain, 0.5), lc["grain"]["amp"], 1.0),
+                  math_op(nt, "MULTIPLY", math_op(nt, "SUBTRACT", mottle, 0.5), lc["mottle"]["amp"]))
+    dmin = None
+    for h, ax in zip(holes, hole_axes):
+        v = vec_op(nt, "SUBTRACT", pos, tuple(h))
+        along = vec_op(nt, "SCALE", tuple(ax), scale=vec_op(nt, "DOT_PRODUCT", v, tuple(ax)))
+        dist = vec_op(nt, "LENGTH", vec_op(nt, "SUBTRACT", v, along))
+        dmin = dist if dmin is None else math_op(nt, "MINIMUM", dmin, dist)
+    hole = smooth(nt, dmin, hc["r"] - hc["aa"], hc["r"] + hc["aa"], 1.0, 0.0)
+    col = lerp(nt, hole, vec_op(nt, "SCALE", lin(lc["color"]), scale=mot), lin(hc["color"]))
+    put(k["emit"].inputs["Color"], col)
+    h = math_op(nt, "ADD", math_op(nt, "MULTIPLY", math_op(nt, "SUBTRACT", grain, 0.5), 2 * lc["bump_grain"]),
+                math_op(nt, "MULTIPLY", hole, -hc["depth"]))
+    put(k["bump"].inputs["Height"], h)
+    put(k["bsdf"].inputs["Base Color"], col)
+    k["bsdf"].inputs["Roughness"].default_value = lc["rough"]
+    return m
+
+
+def brass_material():
+    bc = C["brass"]
+    m, nt, k = bake_material("brass-procedural")
+    pos = node(nt, "ShaderNodeTexCoord").outputs["Object"]
+    pat = smooth(nt, noise(nt, pos, bc["patina_scale"], detail=2.0, rough=0.5), 0.45, 0.7, 0.0, 1.0)
+    chape = smooth(nt, attr(nt, "part"), 4.5, 4.6, 0.0, 1.0)
+    vor = node(nt, "ShaderNodeTexVoronoi", feature="DISTANCE_TO_EDGE", voronoi_dimensions="3D")
+    put(vor.inputs["Vector"], pos)
+    vor.inputs["Scale"].default_value = bc["engrave"]["scale"]
+    groove = math_op(nt, "MULTIPLY", smooth(nt, vor.outputs["Distance"], bc["engrave"]["w"] * 0.4, bc["engrave"]["w"], 1.0, 0.0), chape)
+    shade = math_op(nt, "MULTIPLY", math_op(nt, "MULTIPLY_ADD", pat, -bc["patina"], 1.0),
+                    math_op(nt, "MULTIPLY_ADD", groove, -(1 - bc["engrave"]["dark"]), 1.0))
+    col = vec_op(nt, "SCALE", tuple(bc["color"]), scale=shade)
+    put(k["emit"].inputs["Color"], col)
+    put(k["bump"].inputs["Height"], math_op(nt, "MULTIPLY", groove, -bc["engrave"]["depth"]))
+    put(k["bsdf"].inputs["Base Color"], col)
+    k["bsdf"].inputs["Roughness"].default_value = bc["rough"]
+    k["bsdf"].inputs["Metallic"].default_value = 1.0
+    return m
+
+
+# ---- 굽기
+def new_image(name, size, color_space):
+    img = bpy.data.images.new(name, size, size, alpha=False, float_buffer=False)
+    img.colorspace_settings.name = color_space
+    return img
+
+
+def target_node(mat, img):
+    nt = mat.node_tree
+    tex = nt.nodes.get("_bake_target") or node(nt, "ShaderNodeTexImage", name="_bake_target")
+    tex.image = img
+    for n in nt.nodes:
+        n.select = False
+    tex.select = True
+    nt.nodes.active = tex
+
+
+def do_bake(kind, mats_src, mats_dst, img, s2a, lowobj=None):
+    for m in mats_src:
+        if kind == "ao":
+            set_ao_mode(m)
+        else:
+            set_mode(m, "color" if kind == "color" else "normal")
+    for m in mats_dst:
+        target_node(m, img)
+    kw = dict(margin=8)
+    if s2a:
+        kw.update(use_selected_to_active=True, cage_extrusion=C["cage"], max_ray_distance=C["ray"])
+    if kind in ("color", "ao"):
+        bpy.ops.object.bake(type="EMIT", **kw)
+    else:
+        bpy.ops.object.bake(type="NORMAL", normal_space="TANGENT", **kw)
+    img.pack()
+
+
+def unwrap(ob, margin=0.003):
+    me = ob.data
+    while me.uv_layers:
+        me.uv_layers.remove(me.uv_layers[0])
+    me.uv_layers.new(name="UVMap")
+    select_only(ob)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(angle_limit=1.15, island_margin=margin, area_weight=0.0, scale_to_bounds=True)
+    bpy.ops.uv.pack_islands(rotate=True, margin=margin, shape_method="CONCAVE")
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def reduce(ob, target):
+    select_only(ob)
+    tris0 = sum(len(p.vertices) - 2 for p in ob.data.polygons)
+    if ob.data.shape_keys:
+        ob.shape_key_clear()
+    dec = ob.modifiers.new("decimate", "DECIMATE")
+    dec.decimate_type = "COLLAPSE"
+    dec.ratio = target / tris0
+    dec.use_collapse_triangulate = True
+    bpy.ops.object.modifier_move_to_index(modifier=dec.name, index=0)
+    bpy.ops.object.modifier_apply(modifier=dec.name)
+    bpy.ops.object.vertex_group_limit_total(group_select_mode="ALL", limit=4)
+    bpy.ops.object.vertex_group_normalize_all(group_select_mode="ALL", lock_active=False)
+    return tris0, sum(len(p.vertices) - 2 for p in ob.data.polygons)
+
+
+def final_material(name, imgs, rough, metal=0.0, double=False, spec=0.5):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    m.use_backface_culling = not double
+    nt = m.node_tree
+    bsdf = nt.nodes["Principled BSDF"]
+    bsdf.inputs["Roughness"].default_value = rough
+    bsdf.inputs["Metallic"].default_value = metal
+    bsdf.inputs["Specular IOR Level"].default_value = spec
+    tc = node(nt, "ShaderNodeTexImage")
+    tc.image = imgs["color"]
+    nt.links.new(tc.outputs["Color"], bsdf.inputs["Base Color"])
+    tn = node(nt, "ShaderNodeTexImage")
+    tn.image = imgs["normal"]
+    nm = node(nt, "ShaderNodeNormalMap")
+    nt.links.new(tn.outputs["Color"], nm.inputs["Color"])
+    nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
+    if "ao" in imgs:
+        from io_scene_gltf2.blender.com.material_helpers import create_settings_group, get_gltf_node_name
+        grp = bpy.data.node_groups.get(get_gltf_node_name()) or create_settings_group(get_gltf_node_name())
+        g = node(nt, "ShaderNodeGroup")
+        g.node_tree = grp
+        ta = node(nt, "ShaderNodeTexImage")
+        ta.image = imgs["ao"]
+        sep = node(nt, "ShaderNodeSeparateColor")
+        nt.links.new(ta.outputs["Color"], sep.inputs["Color"])
+        nt.links.new(sep.outputs[0], g.inputs["Occlusion"])
+    return m
+
+
+# 원래의 재질은 이름을 바꿔 두어, 새로 만드는 재질이 같은 이름(tunic, leather, brass, hero-body)을 쓰게 한다.
+for m in list(bpy.data.materials):
+    if m.name in ("tunic", "leather", "brass") or (m.name == "hero-body" and C["body_tris"]):
+        m.name = m.name + "-src"
+
+outdir = os.path.dirname(os.path.abspath(out))
+stem = os.path.splitext(os.path.basename(out))[0]
+os.makedirs(outdir, exist_ok=True)
+
+
+def save_png(img, suffix):
+    p = os.path.join(outdir, f"{stem}-{suffix}.png")
+    img.filepath_raw = p
+    img.file_format = "PNG"
+    img.save()
+    img.pack()
+
+
+# 튜닉: 높은 튜닉을 복사해 두고 줄인다
+t0 = time.time()
+high = tunic.copy()
+high.data = tunic.data.copy()
+high.name = "tunic-high"
+sc.collection.objects.link(high)
+pm = cloth_material()
+high.data.materials.clear()
+high.data.materials.append(pm)
+for p in high.data.polygons:
+    p.use_smooth = True
+tris0_t, tris_t = reduce(tunic, C["tunic_tris"])
+for p in tunic.data.polygons:
+    p.use_smooth = True
+for a in ("d_trim", "ao"):
+    if a in tunic.data.attributes:
+        tunic.data.attributes.remove(tunic.data.attributes[a])
+unwrap(tunic)
+tmp = bpy.data.materials.new("tunic-bake")
+tmp.use_nodes = True
+tunic.data.materials.clear()
+tunic.data.materials.append(tmp)
+TS = C["tunic_size"]
+timgs = {"color": new_image("tunic-color", TS, "sRGB"), "normal": new_image("tunic-normal", TS, "Non-Color"),
+         "ao": new_image("tunic-ao", TS, "Non-Color")}
+select_only(high, tunic, active=tunic)
+for kind in ("color", "normal", "ao"):
+    if kind == "ao" and not C["ao"]["on"]:
+        timgs.pop("ao")
+        continue
+    do_bake(kind, [pm], [tmp], timgs[kind], True)
+    save_png(timgs[kind], f"tunic-{kind}")
+tunic.data.materials.clear()
+tunic.data.materials.append(final_material("tunic", timgs, C["cloth"]["rough"], double=True, spec=C["cloth"]["spec"]))
+bpy.data.objects.remove(high)
+print(f"튜닉: 삼각형 {tris0_t} → {tris_t}, 그림 {TS} (색, 굴곡, AO), {time.time() - t0:.0f}초")
+
+# 허리띠: 제 메시에 굽는다
+t0 = time.time()
+unwrap(belt, margin=0.006)
+lm, bm_ = leather_material(), brass_material()
+# materials.clear()는 면마다의 재질 번호(가죽 0, 놋쇠 1)도 0으로 되돌리므로, 저장했다가 다시 넣는다.
+mat_idx = np.array([p.material_index for p in belt_me.polygons], np.int32)
+
+
+def set_belt_materials(*mats):
+    belt_me.materials.clear()
+    for m in mats:
+        belt_me.materials.append(m)
+    belt_me.polygons.foreach_set("material_index", mat_idx)
+
+
+set_belt_materials(lm, bm_)
+BS = C["belt_size"]
+bimgs = {"color": new_image("belt-color", BS, "sRGB"), "normal": new_image("belt-normal", BS, "Non-Color")}
+select_only(belt)
+for kind in ("color", "normal"):
+    do_bake(kind, [lm, bm_], [lm, bm_], bimgs[kind], False)
+    save_png(bimgs[kind], f"belt-{kind}")
+set_belt_materials(final_material("leather", bimgs, C["leather"]["rough"]),
+                   final_material("brass", bimgs, C["brass"]["rough"], metal=1.0))
+print(f"허리띠의 면: 가죽 {int((mat_idx == 0).sum())}, 놋쇠 {int((mat_idx == 1).sum())}")
+tris_b = sum(len(p.vertices) - 2 for p in belt_me.polygons)
+print(f"허리띠: 삼각형 {tris_b}, 그림 {BS}, {time.time() - t0:.0f}초")
+
+# 몸
+tris0_b = tris_body = sum(len(p.vertices) - 2 for p in body.data.polygons)
+if C["body_tris"] and tris0_b > C["body_tris"]:
+    t0 = time.time()
+    bhigh = body.copy()
+    bhigh.data = body.data.copy()
+    bhigh.name = "body-high"
+    sc.collection.objects.link(bhigh)
+    tris0_b, tris_body = reduce(body, C["body_tris"])
+    unwrap(body, margin=0.004)
+    rough = bhigh.data.materials[0].node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value
+    tmpb = bpy.data.materials.new("body-bake")
+    tmpb.use_nodes = True
+    body.data.materials.clear()
+    body.data.materials.append(tmpb)
+    BZ = C["body_size"]
+    bo = {"color": new_image("hero-body-color", BZ, "sRGB"), "normal": new_image("hero-body-normal", BZ, "Non-Color")}
+    select_only(bhigh, body, active=body)
+    for kind in ("color", "normal"):
+        target_node(tmpb, bo[kind])
+        if kind == "color":
+            bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"}, use_selected_to_active=True,
+                                cage_extrusion=C["cage"], max_ray_distance=C["ray"], margin=8)
+        else:
+            bpy.ops.object.bake(type="NORMAL", normal_space="TANGENT", use_selected_to_active=True,
+                                cage_extrusion=C["cage"], max_ray_distance=C["ray"], margin=8)
+        bo[kind].pack()
+    body.data.materials.clear()
+    body.data.materials.append(final_material("hero-body", bo, rough))
+    bpy.data.objects.remove(bhigh)
+    print(f"몸: 삼각형 {tris0_b} → {tris_body}, 그림 {BZ}, {time.time() - t0:.0f}초")
+
+if os.environ.get("SAVE_BLEND"):
+    bpy.ops.wm.save_as_mainfile(filepath=os.environ["SAVE_BLEND"])
+
+for t in rig.animation_data.nla_tracks:
+    t.mute = False
+select_only(body, tunic, belt, rig, active=rig)
+bpy.ops.export_scene.gltf(
+    filepath=out,
+    export_format="GLB",
+    use_selection=True,
+    export_apply=False,
+    export_skins=True,
+    export_all_influences=False,
+    export_def_bones=False,
+    export_animations=True,
+    export_animation_mode="NLA_TRACKS",
+    export_force_sampling=True,
+    export_frame_range=False,
+    export_anim_slide_to_zero=True,
+    export_image_format="AUTO",
+    export_yup=True,
+)
+size = os.path.getsize(out)
+print(f"{out}: 몸 {tris_body}, 튜닉 {tris_t}, 허리띠 {tris_b} 삼각형 (합 {tris_body + tris_t + tris_b}), "
+      f"뼈 {len(rig.data.bones)}, 동작 {[t.name for t in rig.animation_data.nla_tracks]}, {size / 1e6:.2f} MB, "
+      f"모두 {time.time() - t_start:.0f}초")
