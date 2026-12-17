@@ -8,7 +8,7 @@
 
 | 들어 있는 것 | 출처 | 사용 조건 |
 |---|---|---|
-| 형태와 텍스처의 바탕인 입력 그림 | 사용자가 만들어서 넣은 주인공의 그림 ([`inputs/README.md`](../../../inputs/README.md)) | 사용자가 혼자 쓰는 묶음에 넣는다(사용자가 정함). 공개할 때 넣을지는 그때 따로 정한다. 이 그림으로 만든 모델에도 같은 조건을 따른다. |
+| 형태와 텍스처의 바탕인 입력 그림 | 사용자가 제미나이로 만들어서 넣은 주인공의 그림 ([`inputs/README.md`](../../../inputs/README.md)) | 공개해도 된다(사용자가 정함). 이 그림으로 만든 모델에도 같은 조건을 따른다. |
 | 머리의 바탕 메시 | MakeHuman의 기본 메시 ([`templates/makehuman/README.md`](../../templates/makehuman/README.md)) | CC0 1.0 Universal |
 | 동작 | CMU Graphics Lab Motion Capture Database (Bruce Hahne의 BVH 변환, [`mocap/README.md`](../../mocap/README.md)) | 연구와 상업적 제품에 모두 쓸 수 있다. 감사의 글을 함께 적기를 권한다: "The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217." |
 

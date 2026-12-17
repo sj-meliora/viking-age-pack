@@ -1,4 +1,5 @@
-# 주인공 걷기 게임(game/godot)의 안드로이드 APK를 만들어서 초안(draft) 릴리즈로 올린다.
+# 주인공 걷기 게임(game/godot)의 안드로이드 APK를 만들어서 공개 릴리즈로 올린다.
+# main의 빌드는 정식 릴리즈(Latest)로, 다른 브랜치의 빌드는 사전 릴리즈(pre-release)로 낸다.
 # 방법과 이유는 game/README.md의 "릴리즈" 절에 있다. (Claude가 정한 결정)
 name: hero-walk-android
 
@@ -11,6 +12,9 @@ on:
       - "pipeline/results/hero/hero-8k.glb"
       - "pipeline/results/hero/scores.json"
       - ".github/workflows/hero-walk-android.yml"
+  # 서명 키의 캐시는 7일 동안 쓰지 않으면 지워진다. 매주 한 번 꺼내 봐서 main의 키가 남게 한다.
+  schedule:
+    - cron: "17 3 * * 1"
 
 permissions:
   contents: write
@@ -24,7 +28,18 @@ env:
   GODOT_RELEASE: "4.8-stable"
 
 jobs:
+  keep-signing-key:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: 서명 키의 캐시를 꺼내 봄 (지워지지 않게)
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/keystore
+          key: hero-walk-keystore-v1
+
   apk:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -170,8 +185,8 @@ jobs:
           path: ${{ steps.export.outputs.apk }}
           retention-days: 14
 
-      # 저장소가 공개되어 있어서 릴리즈는 초안으로 둔다. 초안은 저장소에 쓸 수 있는 사람만 본다.
-      - name: 초안 릴리즈
+      # 주인공은 공개해도 된다(사용자가 정함). main의 빌드는 정식 릴리즈, 다른 브랜치의 빌드는 사전 릴리즈다.
+      - name: 릴리즈
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.export.outputs.version }}
@@ -180,11 +195,22 @@ jobs:
         run: |
           set -eu
           tag="hero-walk-v${VERSION}"
-          # 예전 초안은 지운다 (게시한 릴리즈는 건드리지 않는다)
-          gh release list --limit 50 --json tagName,isDraft --jq '.[] | select(.isDraft and (.tagName | startswith("hero-walk-v"))) | .tagName' |
-            while read -r old; do gh release delete "$old" --yes; done
+          # 예전의 초안과 사전 릴리즈는 지운다. main의 정식 릴리즈는 판의 기록으로 남긴다.
+          # 초안에는 아직 태그가 없어서 릴리즈만 지우고, 사전 릴리즈는 태그도 함께 지운다.
+          gh release list --limit 100 --json tagName,isDraft,isPrerelease > releases.json
+          jq -r '.[] | select(.isDraft and (.tagName | startswith("hero-walk-v"))) | .tagName' releases.json |
+            while read -r old; do gh release delete "$old" --yes || echo "::warning::초안 ${old}을 지우지 못함"; done
+          jq -r '.[] | select(.isPrerelease and (.isDraft | not) and (.tagName | startswith("hero-walk-v"))) | .tagName' releases.json |
+            while read -r old; do gh release delete "$old" --yes --cleanup-tag || echo "::warning::사전 릴리즈 ${old}를 지우지 못함"; done
+          if [ "${GITHUB_REF_NAME}" = "main" ]; then
+            kind="--latest"
+            about="main의 판이에요."
+          else
+            kind="--prerelease"
+            about="main에 병합하기 전의 작업 브랜치에서 만든 사전 릴리즈예요. 다음 빌드가 나오면 지워져요."
+          fi
           cat > notes.md <<NOTES
-          주인공이 풀밭을 걷고 뛰는 시험용 게임이에요. (Godot ${GODOT_VERSION}, Vulkan)
+          주인공이 풀밭을 걷고 뛰는 시험용 게임이에요. (Godot ${GODOT_VERSION}, Vulkan) ${about}
 
           - 커밋: ${GITHUB_SHA}
           - 브랜치: ${GITHUB_REF_NAME}
@@ -193,4 +219,4 @@ jobs:
           설치: 폰에서 아래의 APK를 받아서 열어요. 처음에는 브라우저나 파일 앱에 "출처를 알 수 없는 앱 설치"를 허용해야 해요.
           조작과 화질 설정은 저장소의 game/README.md에 있어요.
           NOTES
-          gh release create "$tag" "$APK" --draft --target "$GITHUB_SHA" --title "주인공 걷기 ${VERSION}" --notes-file notes.md
+          gh release create "$tag" "$APK" $kind --target "$GITHUB_SHA" --title "주인공 걷기 ${VERSION}" --notes-file notes.md

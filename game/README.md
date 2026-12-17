@@ -3,7 +3,7 @@
 주인공을 폰 화면에 띄워서 풀밭을 걷고 뛰게 하는 시험용 게임이다. 주인공의 모델과 동작이 실제 기기에서 어떻게 보이는지 확인하는 데 쓴다. 사용자가 요청했고, 만드는 방법과 수치는 모두 Claude가 정한 결정이다.
 
 - 대상 기기: 갤럭시 S24+(폰), 갤럭시 탭 S10 울트라(태블릿). 가로 화면, 30 fps.
-- 결과물: GitHub의 초안(draft) 릴리즈에 올라가는 APK. 받는 법은 아래의 [릴리즈](#릴리즈) 절에 있다.
+- 결과물: GitHub의 릴리즈에 올라가는 APK. main의 빌드는 정식 릴리즈, 작업 브랜치의 빌드는 사전 릴리즈(pre-release)다. 받는 법은 아래의 [릴리즈](#릴리즈) 절에 있다.
 
 ![three.js 시제품과 Godot 판의 같은 장면](screenshots/before-after.jpg)
 
@@ -69,7 +69,7 @@
 | `godot/shaders/` | 땅, 풀, 바위, 나무껍질, 나뭇잎, 울타리 |
 | `godot/tools/` | 모델 가져오기, 이 환경에서 Godot으로 그리기, 동작 시험의 기준 검사 |
 | `godot/export_presets.cfg` | 안드로이드 내보내기 설정(arm64, 패키지 `io.github.sjmeliora.herowalk`) |
-| `../.github/workflows/hero-walk-android.yml` | APK를 만들어 초안 릴리즈로 올리는 빌드 |
+| `../.github/workflows/hero-walk-android.yml` | APK를 만들어 릴리즈로 올리는 빌드 |
 
 주인공의 모델(`assets/hero/`)과 빠르기(`data/hero.json`)는 git에 올리지 않는다. `pipeline/results/hero`에서 `tools/sync_assets.sh`로 가져온다. 모델을 다시 만들면 이 스크립트를 다시 돌린다.
 
@@ -109,13 +109,16 @@ tools/godot.sh -- --test=touch --out=/tmp/touch   # 터치를 흉내 내서 조�
 2. Android SDK에서 Godot 4.8이 요구하는 판(platform-tools, build-tools 36.1.0, platforms android-36)을 깐다.
 3. 모델을 가져오고, 동작 시험을 돌린다.
 4. APK(arm64)를 내보내고 서명을 확인한다. 판의 이름은 `0.1.<빌드 번호>`다.
-5. 초안 릴리즈 `hero-walk-v0.1.<빌드 번호>`를 만들고 APK를 붙인다. 예전 초안은 지운다. APK는 Actions의 작업 결과로도 14일 남는다.
+5. 릴리즈 `hero-walk-v0.1.<빌드 번호>`를 만들고 APK를 붙인다. main의 빌드는 정식 릴리즈(Latest)로 남기고, 다른 브랜치의 빌드는 사전 릴리즈로 낸다. 예전의 사전 릴리즈와 초안은 지운다. APK는 Actions의 작업 결과로도 14일 남는다.
 
-- **초안으로 두는 이유:** 이 저장소는 공개되어 있다. 초안 릴리즈는 저장소에 쓸 수 있는 사람만 본다. 게시할지는 사용자가 정한다. (Claude가 정한 결정)
-- **설치:** 폰의 브라우저에서 GitHub에 로그인하고 저장소의 Releases에서 APK를 받아 연다. 처음에는 브라우저에 "출처를 알 수 없는 앱 설치"를 허용해야 한다.
+- **공개 릴리즈:** 주인공은 공개해도 된다(사용자가 정함). 그래서 릴리즈를 게시해서, 로그인하지 않아도 폰의 GitHub 앱과 저장소의 첫 화면에서 받을 수 있게 했다.
+- **사전 릴리즈:** 작업 브랜치의 판은 사전 릴리즈로 내서, "Latest"가 늘 main의 판을 가리키게 한다. 사전 릴리즈는 다음 빌드가 나오면 지운다. (Claude가 정한 결정)
+- **설치:** 폰에서 저장소의 Releases를 열고 APK를 받아 연다. 로그인하지 않아도 된다. 처음에는 브라우저에 "출처를 알 수 없는 앱 설치"를 허용해야 한다.
 - **서명 키:** 같은 키로 서명해야 폰에 깔린 앱을 지우지 않고 새 판으로 바꿀 수 있다.
   - 저장소의 비밀 값 `HERO_WALK_KEYSTORE_BASE64`(keystore를 base64로), `HERO_WALK_KEYSTORE_PASSWORD`, `HERO_WALK_KEYSTORE_ALIAS`가 있으면 그것을 쓴다.
   - 없으면 처음 빌드에서 키를 만들어 Actions의 캐시에 두고 계속 쓴다(Claude가 정한 결정). 캐시는 7일 동안 쓰지 않으면 지워지고, 브랜치마다 따로 있다. 키가 바뀐 판은 앱을 지우고 다시 깔아야 한다. 이 환경에서는 비밀 값을 넣을 수 없어서 이렇게 했다.
+  - 매주 월요일에 예약된 작업(`keep-signing-key`)이 main의 캐시를 꺼내 봐서, 빌드가 없는 주에도 키가 지워지지 않게 한다(Claude가 정한 결정).
+  - 캐시가 브랜치마다 따로 있어서, main의 첫 빌드는 작업 브랜치와 다른 키를 만든다. 작업 브랜치의 판을 깔았다면 main의 판을 처음 깔 때 한 번만 지우고 다시 깐다. 그 뒤에 main에서 갈라진 브랜치는 main의 키를 쓴다.
 
 ## 남은 한계
 
