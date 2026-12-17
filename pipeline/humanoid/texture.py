@@ -23,6 +23,7 @@ import os
 import sys
 
 import bpy
+import bmesh  # noqa: E402  (bpy를 먼저 불러야 한다)
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
@@ -66,16 +67,31 @@ for v in me.vertices:
         if k:
             vw[v.index, keys.index(k)] += g.weight
 face_part = np.array([int(np.argmax(vw[list(p.vertices)].sum(0))) for p in me.polygons])
-scale_of = {"head": T.get("head_density", 1.5)}
+# 묶은 머리는 따로 편다. 머리와 함께 펴면 뒤통수를 거쳐 뒷목과 한 섬이 되고, 뒤에서 본 투영에서 묶은 머리가
+# 뒷목 위에 겹친다. 그러면 묶은 머리의 칸을 목의 세모꼴이 차지해서 살색의 얼룩이 된다.
+if "hair" in me.attributes:
+    _hv = np.zeros(len(me.vertices))
+    me.attributes["hair"].data.foreach_get("value", _hv)
+    keys.append("hair")
+    face_part[np.array([_hv[list(p.vertices)].mean() > 0.5 for p in me.polygons])] = len(keys) - 1
+scale_of = {"head": T.get("head_density", 1.5), "hair": T.get("head_density", 1.5)}
+# 면의 선택은 편집 모드 안에서 bmesh로 정한다. 물체 모드에서 면의 표시만 바꾸면 편집 모드에 들어갈 때 꼭짓점의
+# 선택으로 다시 계산되어서, 부분마다 따로 펴지 않고 이웃한 부분까지 함께 펴졌다.
+bpy.ops.object.mode_set(mode="EDIT")
+bpy.context.tool_settings.mesh_select_mode = (False, False, True)
+bm_e = bmesh.from_edit_mesh(me)
+bm_e.faces.ensure_lookup_table()
 for i, k in enumerate(keys):
-    me.polygons.foreach_set("select", (face_part == i).tolist())
-    me.update()
     if not (face_part == i).any():
         continue
-    bpy.ops.object.mode_set(mode="EDIT")
+    for f in bm_e.faces:
+        f.select_set(False)
+    for fi in np.nonzero(face_part == i)[0]:
+        bm_e.faces[int(fi)].select_set(True)
+    bmesh.update_edit_mesh(me)
     bpy.ops.uv.smart_project(angle_limit=math.radians(T.get("uv_angle", 66)), island_margin=0.0,
                              area_weight=0.0, scale_to_bounds=False)
-    bpy.ops.object.mode_set(mode="OBJECT")
+bpy.ops.object.mode_set(mode="OBJECT")
 # 섬마다 크기를 표면의 넓이에 맞추고(머리는 더 크게), 한 장에 다시 채워 넣는다.
 me.polygons.foreach_set("select", [True] * len(me.polygons))
 bpy.ops.object.mode_set(mode="EDIT")
@@ -92,7 +108,8 @@ for p in me.polygons:
 me.uv_layers.active.data.foreach_set("uv", _uv.ravel())
 bpy.ops.object.mode_set(mode="EDIT")
 bpy.ops.uv.select_all(action="SELECT")
-bpy.ops.uv.pack_islands(rotate=True, scale=True, margin=T.get("uv_margin", 0.0015), shape_method="CONCAVE")
+bpy.ops.uv.pack_islands(rotate=True, scale=True, margin=T.get("uv_margin", 0.0015),
+                        shape_method=T.get("uv_pack_shape", "CONCAVE"))
 bpy.ops.object.mode_set(mode="OBJECT")
 
 nv = len(me.vertices)
@@ -218,9 +235,25 @@ def visibility(direction, skip=None):
 class Picture:
     """그림 한 장과, 인물의 안쪽에서만 색을 뽑는 방법."""
 
-    def __init__(self, path, keep=None, erode=None):
+    def __init__(self, path, keep=None, erode=None, thin_lines=None):
         self.view = A.View(os.path.join(ROOT, path), H)
         self.rgb = self.view.rgb.astype(np.float32)
+        if thin_lines:
+            # 인물을 오려 낸 그림에는 겹친 두 다리의 경계에 옅은 테두리가 남아 있다(옆모습에서 앞으로 나온 건너편
+            # 정강이와 이쪽 정강이 사이). 윤곽의 안쪽이라서 가장자리를 깎아도 남고, 모델에 찍히면 정강이에 옅은 줄이
+            # 된다. 정해진 높이 아래에서, 가로로 좁고(width 픽셀보다 좁고) 옆보다 밝은 세로 줄을 옆의 색으로 바꾼다.
+            # 다리의 털은 어두운 줄이라서 그대로 남는다.
+            r0 = int(max(0, self.view.row(thin_lines["z_max"])))
+            wd = int(thin_lines.get("width", 7))
+            reg = self.rgb[r0:]
+            lum = reg.mean(2)
+            opened = ndimage.grey_opening(lum, size=(1, wd))
+            bright = (lum - opened > thin_lines.get("threshold", 10)) & self.view.mask[r0:]
+            bright = ndimage.binary_dilation(bright, structure=np.ones((1, 3), bool))
+            for k in range(3):
+                ch = reg[:, :, k]
+                ch[bright] = ndimage.grey_opening(ch, size=(1, wd + 2))[bright]
+            print(f"{os.path.basename(path)}: 높이 {thin_lines['z_max']} m 아래의 옅은 세로 줄 {int(bright.sum())}픽셀을 옆의 색으로 바꿈")
         # View의 윤곽은 인물의 안쪽에 갇힌 흰 곳(목과 묶은 머리 사이의 틈)도 인물로 친다. 색은 거기에서 뽑지 않는다.
         white = self.rgb.min(2) >= T.get("white_level", 215)
         # 흰 배경이 가는 머리카락 사이로 비치는 곳은 옅은 회색이다. 흰 곳에서 가까운 옅은 무채색도 배경으로 본다.
@@ -432,8 +465,11 @@ def hanging_arm(sd, pic, ax):
     a = np.clip(a, -lim, lim)
     q = np.stack([np.interp(t, td, D[:, k]) + a * np.interp(t, td, D[:, 2]) * np.interp(t, td, back[:, k])
                   for k in range(2)], 1)
+    # 바깥을 향하는 방향: 팔과 앞뒤 축에 수직이고, 몸에서 멀어지며 위를 향하는 쪽. 팔을 옆으로 곧게 뻗은
+    # T 자세에서는 이 방향의 x 성분이 0이라서 x만으로는 부호를 정할 수 없다. (어깨 쪽의 x, 위)와 같은 쪽으로 맞춘다.
     out = np.cross([0.0, 1.0, 0.0], u3)
-    out = out / np.linalg.norm(out) * np.sign(np.cross([0.0, 1.0, 0.0], u3)[0] * sh[0])
+    out = out / np.linalg.norm(out)
+    out = out * np.sign(out @ np.array([np.sign(sh[0]), 0.0, 1.0]))
     return q, conf, out
 
 
@@ -461,7 +497,17 @@ L = {}  # 이름 -> (가중치, 색)
 REGS = {k: info["views"][k] for k in ("front", "left") if k in T["views"] and k in info["views"]}
 
 
+def stain_of(rgb):
+    """머리카락이 아닌 색의 정도(0~1): 살색(r-g가 큼)과 흰 배경. 이 사진들의 머리카락은 r-g가 20~40, 살은 65~77이다."""
+    s_ = np.clip((rgb[:, 0] - rgb[:, 1] - T.get("hair_skin_red", 42)) / 12, 0, 1)
+    return np.maximum(s_, np.clip((rgb.min(1) - 175) / 30, 0, 1))
+
+
 def add_layer(name, w, rgb):
+    # 묶은 머리: 그림의 묶은 머리는 끝으로 갈수록 가닥이 성글어서 사이로 목의 살과 흰 배경이 비친다. 그 그림이
+    # 머리카락으로 표시한 칸에 살색이나 흰색을 내놓으면 그 칸에서는 그 그림을 쓰지 않는다. (Claude가 정한 결정)
+    if T.get("hair_stain_fix", True):
+        w = w * (1 - hair_t * stain_of(rgb))
     L[name] = (w, rgb)
     print(f"{name}: 칸의 {100 * (w > 0.05).mean():.0f}%를 덮는다")
 
@@ -507,7 +553,10 @@ if "back" in T["views"]:
         m = {k: to_view(v, reg) for k, v in model_arm_f[sd].items()}
         q = warp_arm(q, m, pa[other], arm_w[sd])
     rgb, conf = pic.sample(q[:, 0], q[:, 1])
-    add_layer("back", facing((0, 1, 0)) * vis_back * (1 - hair_t) * conf, rgb)
+    # 뒷모습의 그림에 머리카락이 그대로 있으면(back_has_hair) 머리카락에도 쓴다. 아버지의 뒷모습은 민 머리라서
+    # 머리카락을 따로 그린 그림(back_hair)을 쓴다.
+    keep = np.ones(n_tex) if T.get("back_has_hair") else 1 - hair_t
+    add_layer("back", facing((0, 1, 0)) * vis_back * keep * conf, rgb)
 
 # 머리카락의 뒷면: 머리카락이 있는 뒷모습 그림. 머리의 폭과 정수리를 맞추고, 머리카락의 색인 곳에서만 뽑는다.
 if "back_hair" in T["views"]:
@@ -585,12 +634,23 @@ def seam_shift(name, w_ref, rgb_ref, w_new, sample_at):
 
 # 옆모습: 왼쪽 그림을 왼쪽에, 뒤집어서 오른쪽에 쓴다. 팔에는 쓰지 않는다.
 if "left" in T["views"]:
-    pic = Picture(T["views"]["left"])
+    keep_side = None
+    if T.get("left_exclude"):
+        # 옆모습의 그림에서 팔과 손이 몸통을 가린 자리. 모델의 몸통에 팔의 색이 찍히지 않도록 쓰지 않는다.
+        # 그 자리의 칸은 앞모습과 뒷모습의 그림이나 가까운 칸의 색으로 채워진다.
+        def keep_side(rgb):
+            from PIL import Image, ImageDraw
+            im = Image.new("L", (rgb.shape[1], rgb.shape[0]), 1)
+            for poly in T["left_exclude"]:
+                ImageDraw.Draw(im).polygon([tuple(q) for q in poly], fill=0)
+            return np.asarray(im).astype(bool)
+    pic = Picture(T["views"]["left"], keep=keep_side, thin_lines=T.get("left_thin_lines"))
     reg = info["views"]["left"]
     px = reg["c"] + reg["sign"] * pos[:, 1] * reg["S"]
     py = reg["bot"] - pos[:, 2] * reg["S"]
     arms = ARM["L"] + ARM["R"]
-    side_arm = side_arm_frame(pic, reg)
+    # 팔을 양옆으로 벌린 옆모습에서는 팔이 카메라 쪽으로 뻗어서 팔의 면을 얻을 수 없다. 설정으로 끈다.
+    side_arm = side_arm_frame(pic, reg) if T.get("side_arm", True) else None
     if "left_arms" in T["views"]:
         # 팔을 내린 그림이 있으면 삼각근까지 그 그림으로 덮는다. 팔을 뻗은 그림의 어깨는 팔을 들어서 모양과
         # 그늘이 다르고, 두 그림이 삼각근의 가운데에서 만나면 어두운 얼룩에 모서리가 진다. (사용자의 판정)
@@ -629,7 +689,15 @@ if "left" in T["views"]:
             arm_pic = Picture(T["views"]["left_arms"], keep=lambda c: (c.max(2) > 105) & (c[:, :, 0] - c[:, :, 2] > 18))
             q, conf, out = hanging_arm(sd, arm_pic, T["left_arms_axis"])
             rgb, _ = arm_pic.sample(q[:, 0], q[:, 1])
-            add_layer(name + "_arm", facing(out) * interp(visibility(out)) * limb_w[sd] * conf, rgb)
+            w_arm = facing(out) * interp(visibility(out)) * limb_w[sd] * conf
+            yld = T.get("left_arms_yield")
+            if yld:
+                # 앞이나 뒤의 그림이 잘 보는 면(어깨의 윗면, 팔의 앞뒤)에서는 팔을 내린 그림이 물러난다. 앞뒤의 그림은
+                # 모델과 자세가 같아서 자리가 정확하다. 팔을 내린 그림은 앞뒤의 그림이 보지 못하는 면(T 자세에서
+                # 팔의 윗면과 손등)을 채운다.
+                seen_fb = np.maximum(L["front"][0], L["back"][0] if "back" in L else 0)
+                w_arm = w_arm * np.clip(1 - seen_fb / yld, 0, 1)
+            add_layer(name + "_arm", w_arm, rgb)
         elif side_arm:
             # 팔의 바깥쪽 면: 옆모습의 그림에서 앞으로 뻗은 팔을 모델의 팔(A 자세)로 옮겨서 쓴다.
             q, on_arm = warp_side_arm(sd, side_arm, reg)
@@ -651,6 +719,11 @@ if T.get("match_colors", True):
             mine = (rgb * both[:, None]).sum(0) / both.sum()
             ref = (acc_rgb / np.maximum(acc_w, 1e-6)[:, None] * both[:, None]).sum(0) / both.sum()
             gain = np.clip(ref / np.maximum(mine, 1), 0.88, 1.14)
+            # 맞추는 세기(0~1). 1이면 겹치는 칸의 평균을 앞모습에 그대로 맞춘다. 겹치는 칸은 두 그림 모두에서
+            # 비스듬히 보이는 곳이라서 빛이 다르고, 다 맞추면 그 그림의 방향에서 본 색이 그림보다 밝거나 어두워진다.
+            # 그림마다 줄 수 있다(예: {"left": 0, "back": 0}). 주지 않은 그림은 1이다.
+            ms = T.get("match_strength", 1.0)
+            gain = gain ** (ms.get(name, 1.0) if isinstance(ms, dict) else ms)
             print(f"{name}: 색의 배율 {np.round(gain, 3).tolist()}")
             rgb = np.clip(rgb * gain, 0, 255)
         fixed.append((name, w, rgb))
@@ -685,6 +758,15 @@ def compose(layers):
         fill = (col[seen][idx] * wk[:, :, None]).sum(1) / wk.sum(1, keepdims=True)
         t = ((tot[weak] / THR) - 1) / 3
         col[weak] = fill * (1 - t[:, None]) + col[weak] * t[:, None]
+    if T.get("skin_fill_smooth", 50):
+        n_fill = int(T.get("skin_fill_smooth", 50))
+        # 살인 칸이 넓게 가려진 곳(묶은 머리 밑의 목덜미, 뻗은 팔 밑의 옆구리)은 가장 가까운 칸의 색을 끌어오면
+        # 경계에서 비스듬히 보이던 밝은 칸의 색이 퍼져서 밝은 얼룩이 된다. 잘 보이는 둘레의 살색을 표면을 따라
+        # 넓게 고른 색으로 채운다. 머리카락은 결이 있어야 하므로 위의 방식을 그대로 쓴다.
+        good = (tot >= 4 * THR) * (1 - hair_t)
+        soft = low(col, good + 1e-6, n_fill)
+        k = np.clip(1 - tot / (4 * THR), 0, 1) * (1 - hair_t)
+        col = col * (1 - k[:, None]) + soft * k[:, None]
     return col, tot
 
 
@@ -713,6 +795,12 @@ if arm_names and (not ARM_DIRECT or T.get("arm_tone", False)):
     keep_hand = 0 if ARM_DIRECT else 1  # 팔을 내린 그림은 손등에도 쓴다.
     layers = [(n, w * (1 - hand_t * keep_hand), np.clip(rgb - low(rgb, w + 1e-4, n_low) + base_low, 0, 255))
               if n in arm_names else (n, w, rgb) for n, w, rgb in layers]
+if ARM_DIRECT and T.get("left_arms_hand_detail") is not None:
+    # 손등: 팔을 내린 그림에서 손이 짧게 보이면(카메라 쪽으로 내려온 손), 모델의 손에 길게 늘여 입히면서
+    # 손마디의 붉은 주름이 늘어나 얼룩처럼 보인다. 손에서는 잔무늬를 이 비율만 남기고, 넓은 범위의 색은 그대로 둔다.
+    hk = ((1 - T["left_arms_hand_detail"]) * hand_t)[:, None]
+    layers = [(n, w, rgb * (1 - hk) + low(rgb, w + 1e-4, int(T.get("left_arms_hand_smooth", 12))) * hk)
+              if n in arm_names else (n, w, rgb) for n, w, rgb in layers]
 col, tot = compose(layers)
 if ARM_DIRECT and T.get("upper_arm_tone", True):
     # 위팔의 바깥쪽과 삼각근: 옆에서 본 그림들(팔을 내린 그림, 팔을 뻗은 그림)이 만나는 자리라서 앞뒤의 면보다
@@ -733,6 +821,146 @@ unseen_k = 1 - np.clip(tot / (4 * THR), 0, 1)
 # 머리카락에만 한다. 살에도 하면 묶은 머리 밑의 등에 모서리가 거친 그림자가 생긴다.
 col *= (1 - T.get("crevice_shade", 0.45) * np.clip(hidden * 1.5, 0, 1) * unseen_k * hair_t)[:, None]
 
+# 묶은 머리의 남은 얼룩: 그림을 고를 때 걸러도(add_layer) 빈 칸을 이웃의 색으로 채우면서 살색이 다시 들어올
+# 수 있다. 머리카락으로 표시한 칸에서 살색이나 흰색인 칸은 묶은 머리의 다른 칸에서 넓게 고른 색으로 바꾼다.
+if T.get("hair_stain_fix", True) and (hair_t > 0.5).any():
+    stain = stain_of(col)
+    good = hair_t * (1 - stain)
+    base = low(col, good + 1e-6, int(T.get("hair_stain_smooth", 12)))
+    k = (hair_t * np.clip(low(stain[:, None].repeat(3, 1), hair_t + 1e-6, 2)[:, 0] * 1.5, 0, 1))[:, None]
+    col = col * (1 - k) + base * k
+    print(f"묶은 머리의 얼룩을 고친 칸: {int((k[:, 0] > 0.3).sum())}개")
+
+
+def crown_fill(col, cr):
+    """정수리를 뒤로 빗어 넘긴 머리카락의 결로 채운다.
+
+    정수리는 앞, 옆, 뒤의 어느 그림에서도 잘 보이지 않아서, 가까운 칸의 색으로 채우면 넓은 갈색의 얼룩이 된다.
+    위에서 내려다보는 화면에서는 이 얼룩이 크게 보인다. 이 인물의 머리카락은 이마의 머리선에서 묶은 자리까지
+    뒤로 빗어 넘겼으므로, 머리선의 가운데(front)와 묶은 자리(back)를 잇는 축을 도는 평면이 머리를 자르는 선(경선)을
+    가닥이 지나는 길로 본다. 경선마다 앞에서 보이는 끝의 색과 뒤에서 보이는 끝의 색을 길이를 따라 이어서 채우고,
+    경선을 가로지르는 방향으로만 가는 결(밝고 어두운 가닥)을 더한다. (Claude가 정한 결정)
+    """
+    A_, B_ = np.array(cr["front"], float), np.array(cr["back"], float)
+    ax = B_ - A_
+    lab = np.linalg.norm(ax)
+    ax /= lab
+    rel = pos - A_
+    t = rel @ ax / lab
+    e1 = np.array([0, 0, 1.0]) - ax[2] * ax
+    e1 /= np.linalg.norm(e1)
+    e2 = np.cross(ax, e1)
+    u = np.degrees(np.arctan2(rel @ e2, rel @ e1))  # 0은 머리의 가운데 선, 옆으로 갈수록 커진다
+    u_max = cr.get("u_max", 95)
+    region = (np.abs(u) < u_max) & (t > 0) & (t < 1) & (hair_t < 0.5) & (pos[:, 2] > cr.get("z_min", 0))
+    nu, nt = int(cr.get("u_bins", 160)), int(cr.get("t_bins", 120))
+    iu = np.clip(((u + u_max) / (2 * u_max) * nu).astype(int), 0, nu - 1)
+    it = np.clip((t * nt).astype(int), 0, nt - 1)
+    # 칸의 색을 고르는 곳: 잘 보이는 머리카락(살색이 아닌 곳)
+    src = region & (tot >= cr.get("seen_k", 6) * THR) & (stain_of(col) < 0.5)
+    num = np.zeros((nu, nt, 3))
+    den = np.zeros((nu, nt))
+    np.add.at(num, (iu[src], it[src]), col[src])
+    np.add.at(den, (iu[src], it[src]), 1)
+    have = den > 0
+    grid = num / np.maximum(den, 1)[..., None]
+    # 경선마다 빈 칸을 앞뒤의 보이는 칸 사이에서 곧게 잇는다.
+    tt = np.arange(nt)
+    for a in range(nu):
+        h = np.where(have[a])[0]
+        if len(h) == 0:
+            continue
+        for c in range(3):
+            grid[a, :, c] = np.interp(tt, h, grid[a, h, c])
+    ok_u = have.any(1)
+    if not ok_u.all():  # 보이는 칸이 하나도 없는 경선은 옆의 경선에서 가져온다
+        ia = np.where(ok_u)[0]
+        for b in np.where(~ok_u)[0]:
+            grid[b] = grid[ia[np.argmin(np.abs(ia - b))]]
+    # 경선을 가로질러 아주 조금 고른다(가닥이 한 칸에서 끊기지 않게).
+    grid = ndimage.uniform_filter1d(grid, 3, axis=0, mode="nearest")
+    # 가는 결: 경선을 가로지르는 방향으로만 바뀌는 밝기. 길이를 따라 아주 천천히 흔들리게 한다.
+    rng = np.random.default_rng(7)
+    fine = ndimage.gaussian_filter1d(rng.standard_normal(nu * 4), 1.2)
+    fine /= fine.std()
+    fk = (u + u_max) / (2 * u_max) * nu * 4 + 1.5 * np.sin(t * 4.0)
+    fk = np.clip(fk, 0, nu * 4 - 1.001)
+    k0 = np.floor(fk).astype(int)
+    fine_u = fine[k0] * (k0 + 1 - fk) + fine[np.minimum(k0 + 1, nu * 4 - 1)] * (fk - k0)
+    gain = 1 + cr.get("strand_contrast", 0.08) * fine_u
+    fu = (u + u_max) / (2 * u_max) * nu - 0.5
+    ft = t * nt - 0.5
+    u0, t0 = np.clip(np.floor(fu).astype(int), 0, nu - 1), np.clip(np.floor(ft).astype(int), 0, nt - 1)
+    u1, t1 = np.clip(u0 + 1, 0, nu - 1), np.clip(t0 + 1, 0, nt - 1)
+    du, dt = np.clip(fu - u0, 0, 1)[:, None], np.clip(ft - t0, 0, 1)[:, None]
+    val = ((grid[u0, t0] * (1 - du) + grid[u1, t0] * du) * (1 - dt)
+           + (grid[u0, t1] * (1 - du) + grid[u1, t1] * du) * dt)
+    val = np.clip(val * gain[:, None], 0, 255)
+    # 잘 보이는 칸은 그대로 두고, 덜 보일수록 이 색을 쓴다. 영역의 가장자리는 부드럽게 넘어간다.
+    k = 1 - np.clip(tot / (cr.get("blend_k", 10) * THR), 0, 1)
+    edge = np.clip((u_max - np.abs(u)) / 12, 0, 1) * np.clip(t / 0.08, 0, 1) * np.clip((1 - t) / 0.08, 0, 1)
+    k = (k * edge * region)[:, None]
+    print(f"정수리를 머리카락의 결로 채운 칸: {int((k[:, 0] > 0.3).sum())}개 (경선 {int(ok_u.sum())}/{nu}개에 보이는 칸이 있음)")
+    return col * (1 - k) + val * k
+
+
+if T.get("crown_hair"):
+    col = crown_fill(col, T["crown_hair"])
+
+
+def nape_fill(col, nc):
+    """묶은 머리에 가려 어느 그림에서도 보이지 않는 목덜미를, 같은 높이의 양옆에서 보이는 색을 이어서 채운다.
+
+    가까운 칸의 색을 넓게 고르면(skin_fill_smooth) 목덜미가 밋밋하고 둘레보다 밝은 띠로 보인다. 목덜미의 색은
+    높이에 따라 바뀐다(위는 머리선의 잔머리, 아래는 살). 그래서 높이마다 묶은 머리의 양옆에서 보이는 색을
+    가로로 곧게 잇는다. (Claude가 정한 결정)
+    """
+    z0, z1 = nc["z"]
+    xm = nc.get("x", 0.07)
+    region = (pos[:, 2] > z0) & (pos[:, 2] < z1) & (np.abs(pos[:, 0]) < xm) & (pos[:, 1] > nc.get("y_min", 0.0)) \
+        & (hair_t < 0.5)
+    nx, nz = int(nc.get("x_bins", 70)), int(nc.get("z_bins", 80))
+    ix = np.clip(((pos[:, 0] + xm) / (2 * xm) * nx).astype(int), 0, nx - 1)
+    iz = np.clip(((pos[:, 2] - z0) / (z1 - z0) * nz).astype(int), 0, nz - 1)
+    src = region & (tot >= nc.get("seen_k", 6) * THR)
+    num = np.zeros((nz, nx, 3))
+    den = np.zeros((nz, nx))
+    np.add.at(num, (iz[src], ix[src]), col[src])
+    np.add.at(den, (iz[src], ix[src]), 1)
+    have = den > 0
+    grid = num / np.maximum(den, 1)[..., None]
+    xx = np.arange(nx)
+    for a in range(nz):
+        h = np.where(have[a])[0]
+        if len(h) == 0:
+            continue
+        for c in range(3):
+            grid[a, :, c] = np.interp(xx, h, grid[a, h, c])
+    ok = have.any(1)
+    if not ok.any():
+        return col
+    ia = np.where(ok)[0]
+    for b in np.where(~ok)[0]:
+        grid[b] = grid[ia[np.argmin(np.abs(ia - b))]]
+    grid = ndimage.uniform_filter1d(grid, 3, axis=0, mode="nearest")
+    fx = (pos[:, 0] + xm) / (2 * xm) * nx - 0.5
+    fz = (pos[:, 2] - z0) / (z1 - z0) * nz - 0.5
+    x0, zz0 = np.clip(np.floor(fx).astype(int), 0, nx - 1), np.clip(np.floor(fz).astype(int), 0, nz - 1)
+    x1, zz1 = np.clip(x0 + 1, 0, nx - 1), np.clip(zz0 + 1, 0, nz - 1)
+    dx, dz = np.clip(fx - x0, 0, 1)[:, None], np.clip(fz - zz0, 0, 1)[:, None]
+    val = ((grid[zz0, x0] * (1 - dx) + grid[zz0, x1] * dx) * (1 - dz)
+           + (grid[zz1, x0] * (1 - dx) + grid[zz1, x1] * dx) * dz)
+    k = 1 - np.clip(tot / (nc.get("blend_k", 8) * THR), 0, 1)
+    edge = np.clip((pos[:, 2] - z0) / 0.01, 0, 1) * np.clip((z1 - pos[:, 2]) / 0.01, 0, 1) \
+        * np.clip((xm - np.abs(pos[:, 0])) / 0.01, 0, 1)
+    k = (k * edge * region)[:, None]
+    print(f"목덜미를 양옆의 색으로 채운 칸: {int((k[:, 0] > 0.3).sum())}개")
+    return col * (1 - k) + val * k
+
+
+if T.get("nape_fill"):
+    col = nape_fill(col, T["nape_fill"])
+
 # 손: 앞과 뒤에서 본 면은 그림이 그대로 잘 맞는다. 손의 옆면(모델에서는 바깥을 향하는 손등과 허벅지를 향하는
 # 손바닥)은 앞모습과 뒷모습의 그림에서 비스듬히만 보여서, 그림의 색이 길게 늘어나거나 손가락을 가로지른다.
 # (사용자의 판정: 앞뒤는 괜찮고 옆이 문제) 옆면에서만 그림의 잔무늬를 버리고 고르게 다듬은 살색을 쓴다.
@@ -744,7 +972,95 @@ if T.get("smooth_hands", True):
     t = np.clip((fb - 0.05) / 0.25, 0, 1)
     k = (hand_t * (1 - t * t * (3 - 2 * t)))[:, None]
     soft = low(col, fb + 1e-4, int(T.get("hand_smooth", 40)))
+    if T.get("hand_tone_from_wrist", False):
+        # 손등의 색조: T 자세의 그림에서 손은 손바닥을 아래로 하고 앞으로 뻗어서 빛을 위에서 받는다. 앞뒤의 그림에서
+        # 비스듬히 보이는 손의 가장자리는 밝게 바래 있어서, 그 색을 고르면 손등이 팔보다 하얗게 뜬다.
+        # 다듬는 손의 색의 평균을 손목 바로 위의 잘 보이는 살색의 평균에 맞춘다. (Claude가 정한 결정)
+        for sd in "LR":
+            hw = interp(HAND[sd])
+            ring = (hw > 0.03) & (hw < 0.3) & (fb > 0.3)
+            mine = (hw > 0.5) & (k[:, 0] > 0.3)
+            if ring.sum() > 50 and mine.sum() > 50:
+                shift = col[ring].mean(0) - soft[mine].mean(0)
+                soft[hw > 0.2] += shift
+                print(f"손({sd})의 다듬은 색을 손목의 살색에 맞춤: {np.round(shift, 1).tolist()}")
     col = col * (1 - k) + soft * k
+
+if T.get("nails"):
+    # 손톱. 입력 그림의 손은 작아서 손톱이 보이지 않고, 모델의 손가락 끝은 살색뿐이었다. 가까이 보면 손톱이 없는
+    # 손가락이 눈에 띄어서, 끝 마디의 등쪽에 손톱을 칠한다(Claude가 정한 결정). 사람의 손톱판은 끝 마디의 등쪽에서
+    # 손끝 쪽의 반 남짓을 덮고(start: 끝 마디에서 손톱이 시작하는 비율), 너비는 손가락의 4분의 3쯤이다(half_deg:
+    # 손가락의 축에서 본 반각). 손톱판은 살보다 조금 밝고 분홍빛이고, 끝의 자유연은 희며, 손톱을 둘러싼 주름은 조금
+    # 어둡다. 색은 그 자리의 살색에서 만든다. 엄지의 손톱은 손바닥에서 엄지 쪽으로 돌아가 있다(thumb_turn_deg).
+    NC = T["nails"]
+    fing = info["joints"]["fingers"]
+    nail_w = np.zeros(n_tex)
+    fold_w = np.zeros(n_tex)
+    edge_w = np.zeros(n_tex)
+    hand_any = interp(HAND["L"] + HAND["R"]) > 0.3
+    for sd in "LR":
+        F = fing[sd]
+        npalm = np.array(F["palm"]["normal"])
+        wv = np.array(F["palm"]["thumb_side"])
+        for nm in ("thumb", "index", "middle", "ring", "pinky"):
+            if nm not in F:
+                continue
+            q = [np.array(v) for v in F[nm]]
+            if nm == "thumb":
+                dip, tip = q[2], q[4]
+                tt = math.radians(NC.get("thumb_turn_deg", 60))
+                dor = -npalm * math.cos(tt) + wv * math.sin(tt)
+            else:
+                dip, tip = q[2], q[3]
+                dor = -npalm
+            ax = tip - dip
+            Ls = np.linalg.norm(ax)
+            ax = ax / Ls
+            dor = dor - (dor @ ax) * ax
+            dor /= np.linalg.norm(dor)
+            lat = np.cross(ax, dor)
+            d = pos - dip
+            u = (d @ ax) / Ls
+            rp = d - np.outer(d @ ax, ax)
+            rr = np.linalg.norm(rp, axis=1)
+            sel = hand_any & (u > 0.2) & (u < 1.25) & (rr < NC.get("max_r", 0.014))
+            ang = np.degrees(np.arctan2(rp @ lat, rp @ dor))
+            x = ang / NC.get("half_deg", 48)
+            u0 = NC.get("start", 0.42)
+            u1 = NC.get("end", 1.04)
+            y = (u - u0) / (u1 - u0)
+            # 손톱의 뿌리(큐티클)는 가운데가 몸쪽으로 둥글다: 옆으로 갈수록 손톱이 손끝 쪽에서 시작한다.
+            yb = 0.18 * x * x
+            sm = 0.07
+            inside = (np.clip((1 - np.abs(x)) / sm, 0, 1) * np.clip((y - yb) / sm, 0, 1) * np.clip((1 - y) / sm, 0, 1))
+            inside[~sel] = 0
+            ring = (np.clip((1.25 - np.abs(x)) / 0.12, 0, 1) * np.clip((y - yb + 0.16) / 0.08, 0, 1)
+                    * np.clip((1.02 - y) / 0.05, 0, 1))
+            ring[~sel] = 0
+            nail_w = np.maximum(nail_w, inside)
+            fold_w = np.maximum(fold_w, ring * (1 - inside))
+            edge_w = np.maximum(edge_w, inside * np.clip((y - NC.get("free_edge", 0.86)) / 0.05, 0, 1))
+    if nail_w.max() > 0:
+        base = col.copy()
+        plate = base * np.array(NC.get("plate_mul", [1.03, 0.96, 0.98])) + np.array(NC.get("plate_add", [16, 10, 12]))
+        free = base * 0.45 + np.array(NC.get("free_color", [232, 220, 205])) * 0.55
+        col = base * (1 - fold_w[:, None] * NC.get("fold_dark", 0.12))
+        col = col * (1 - nail_w[:, None]) + plate * nail_w[:, None]
+        col = col * (1 - edge_w[:, None]) + free * edge_w[:, None]
+        print(f"손톱을 칠함: 칸 {(nail_w > 0.5).sum()}개")
+
+if os.environ.get("TEX_DEBUG"):
+    # 어느 그림이 칸을 덮는지 색으로 칠한다 (점검용). 가장 무거운 그림의 색, 보이지 않는 칸은 검정.
+    names = list(L)
+    pal = np.array([[230, 60, 60], [60, 200, 60], [60, 90, 230], [240, 220, 40], [220, 60, 220], [40, 220, 220],
+                    [250, 150, 40], [150, 90, 40], [120, 120, 120], [255, 255, 255]], float)
+    Wd = np.stack([L[n][0] for n in names], 1)
+    col = pal[np.argmax(Wd, 1) % len(pal)] * np.clip(Wd.max(1) / 0.3, 0.25, 1)[:, None]
+    col[tot <= THR] = 0
+    print("TEX_DEBUG:", {n: pal[i % len(pal)].astype(int).tolist() for i, n in enumerate(names)})
+
+if os.environ.get("TEX_DEBUG_HAIR"):
+    col = np.stack([255 * hair_t, 255.0 * (tot <= THR), 255 * stain_of(col)], 1)
 
 # ---------------------------------------------------------------- 저장
 tex = np.zeros((SIZE, SIZE, 3), np.float32)

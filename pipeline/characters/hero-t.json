@@ -1,0 +1,139 @@
+{
+  "name": "hero-t",
+  "height": 1.9,
+  "body": {
+    "comment": "주인공의 맨몸, T 자세. 값은 아버지의 설정을 그대로 가져왔다.",
+    "views": {
+      "front": "inputs/people/hero-body-t.png",
+      "left": "inputs/people/hero-body-t-left.png"
+    },
+    "parts": [
+      {
+        "type": "beard"
+      },
+      {
+        "type": "ponytail",
+        "comment": "auto가 참이고 민 머리의 옆모습(head_views)이 있으면 묶은 자리와 끝, 바깥쪽 선을 옆모습에서 잰다. tube는 그렇지 않을 때에 쓰는 값이다: Claude가 옆모습 그림에서 읽은 [x, y, z, 반지름] (m)",
+        "tube": [
+          [
+            0,
+            0.06,
+            1.615,
+            0.018
+          ],
+          [
+            0,
+            0.085,
+            1.575,
+            0.034
+          ],
+          [
+            0,
+            0.095,
+            1.51,
+            0.036
+          ],
+          [
+            0,
+            0.104,
+            1.45,
+            0.034
+          ],
+          [
+            0,
+            0.112,
+            1.41,
+            0.026
+          ],
+          [
+            0,
+            0.118,
+            1.385,
+            0.012
+          ]
+        ],
+        "auto": false
+      },
+      {
+        "type": "hair",
+        "style": "tied_back",
+        "comment": "이마가 넓게 드러나고 옆과 뒤는 뒤로 넘겨서 묶었다. 머리카락의 경계에서 단이 지게 한다."
+      }
+    ],
+    "target_tris": 90000,
+    "legs_from_side": true,
+    "voxel_size": 0.00228,
+    "head_step": 0.3,
+    "face_detail": true,
+    "hand_detail": true,
+    "torso_subdiv": 4,
+    "shoulder_round": 0.16,
+    "relief": true,
+    "blend_seams": true,
+    "muscle": 1.0,
+    "trap_thin": 1.3,
+    "trap_reduce": 0.36,
+    "leg_relief": true,
+    "post_smooth": 2,
+    "foot_detail": true,
+    "arm_relief": true,
+    "arm_scale": 1.0,
+    "arm_subdiv": 3,
+    "shoulder_blend": 1.7,
+    "texture": {
+      "views": {
+        "front": "inputs/people/hero-body-t.png",
+        "left": "inputs/people/hero-body-t-left.png",
+        "back": "inputs/people/hero-body-t-back.png"
+      },
+      "size": 2048,
+      "comment": "앞, 왼쪽, 뒤의 그림을 같은 자세로 만들었다. 옆모습에서는 팔이 카메라 쪽으로 뻗어서 팔에는 쓰지 않는다(side_arm). left_exclude는 옆모습에서 팔과 손이 몸통을 가린 자리이고, Claude가 그림에서 손으로 잰 값(픽셀)이다.",
+      "side_arm": false,
+      "left_exclude": [
+        [
+          [
+            1120,
+            470
+          ],
+          [
+            1150,
+            440
+          ],
+          [
+            1200,
+            410
+          ],
+          [
+            1270,
+            405
+          ],
+          [
+            1310,
+            430
+          ],
+          [
+            1310,
+            500
+          ],
+          [
+            1280,
+            530
+          ],
+          [
+            1200,
+            530
+          ],
+          [
+            1150,
+            510
+          ],
+          [
+            1120,
+            500
+          ]
+        ]
+      ]
+    }
+  },
+  "outfits": {}
+}

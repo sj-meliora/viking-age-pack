@@ -25,6 +25,10 @@ def load_config(path, outfit=None):
     flat = {k: v for k, v in o.items() if k not in ("comment", "parts")}
     parts = body.get("parts", []) + ([] if outfit == "body" else o.get("parts", []))
     flat.update(name=f'{cfg["name"]}-{outfit}', height=cfg["height"], parts=parts)
+    # 뼈대와 모션은 인물에 하나다. 복장들이 같은 뼈대를 쓴다.
+    for k in ("rig", "motion"):
+        if k in cfg and k not in flat:
+            flat[k] = cfg[k]
     return flat
 
 
@@ -38,7 +42,12 @@ class View:
     def __init__(self, path, height):
         self.path = path
         self.rgb = np.asarray(Image.open(path).convert("RGB")).astype(np.int32)
-        dark = (255 - self.rgb.min(axis=2)) > 28
+        # 배경이 완전한 흰색이 아닌 그림(옅은 회색의 사진관 배경)은 가장자리의 밝기를 기준으로 삼는다.
+        edge = np.concatenate([self.rgb[:40].reshape(-1, 3), self.rgb[-40:].reshape(-1, 3),
+                               self.rgb[:, :40].reshape(-1, 3), self.rgb[:, -40:].reshape(-1, 3)])
+        bg = int(np.median(edge.min(axis=1)))
+        tinted = bg < 250
+        dark = ((bg if tinted else 255) - self.rgb.min(axis=2)) > 28
         # 밝은 천에는 배경과 같은 밝기의 점이 섞여 있다. 그림의 가장자리와 이어진 흰 곳만
         # 배경으로 보고, 인물의 안쪽에 갇힌 흰 곳은 인물로 채운다.
         # 빠르게 하려고 4분의 1 크기에서 배경을 채운다.
@@ -50,6 +59,12 @@ class View:
         hole = np.kron(np.asarray(im) == 0, np.ones((k, k), bool))
         self.mask = dark.copy()
         self.mask[:h, :w] |= hole
+        if tinted:
+            # 그림 구석의 표지나 배경의 얼룩처럼 인물과 떨어진 것은 버린다. 가장 큰 덩어리만 남긴다.
+            from scipy import ndimage
+            lab, n = ndimage.label(self.mask)
+            if n > 1:
+                self.mask = lab == (np.bincount(lab.ravel())[1:].argmax() + 1)
         rows = np.where(self.mask.any(1))[0]
         self.top, self.bot = int(rows[0]), int(rows[-1])
         self.S = (self.bot - self.top) / height  # 1 m에 해당하는 픽셀 수
@@ -121,8 +136,19 @@ def analyze_front(v, find_hems=True, head_step=0.8):
     while central(r)[1] - central(r)[0] < 1.3 * whead:
         r += 1
     head_bot = r
-    while len(v.segs(r, 20)) < 3:
-        r += 1
+    # T 자세: 두 팔을 양옆으로 뻗어서 윤곽의 너비가 키와 비슷하다. 팔이 몸통과 한 줄로 이어져 있어서
+    # 겨드랑이를 "윤곽이 세 토막으로 나뉘는 줄"로 찾을 수 없다. 팔의 아랫선이 끝나고 폭이 더 줄지 않는 줄로 찾는다.
+    cols = np.where(v.mask.any(0))[0]
+    tpose = (cols[-1] - cols[0]) > 0.8 * hp
+    if tpose:
+        wd = lambda q: central(q)[1] - central(q)[0]
+        r = max(range(head_bot, head_bot + int(0.2 * hp)), key=wd)
+        d = max(2, int(0.012 * hp))
+        while wd(r) > 0.45 * hp or wd(r) > 1.08 * wd(r + d):
+            r += 1
+    else:
+        while len(v.segs(r, 20)) < 3:
+            r += 1
     armpit = r
     crotch = None
     for r in range(armpit + int(0.15 * hp), v.bot - int(0.06 * hp)):
@@ -203,14 +229,29 @@ def analyze_front(v, find_hems=True, head_step=0.8):
             L["belt_row"] = waist[0]
 
     L["half_armpit"] = float(half_armpit)
-    L["arms"] = {sd: _arm(v, cx, central, armpit, hp, step, sg, half_armpit) for sd, sg in (("R", -1), ("L", 1))}
+    L["tpose"] = bool(tpose)
+    L["arms"] = {sd: _arm(v, cx, central, armpit, hp, step, sg, half_armpit, tpose) for sd, sg in (("R", -1), ("L", 1))}
     L["legs"] = {sd: _leg(v, cx, crotch, hp, step, sg) for sd, sg in (("R", -1), ("L", 1))} if crotch else None
     return L
 
 
-def _arm(v, cx, central, armpit, hp, step, sg, half_armpit):
+def _arm(v, cx, central, armpit, hp, step, sg, half_armpit, tpose=False):
     pts = []
-    for r in range(armpit + 2, v.bot):
+    if tpose:
+        # 가로로 뻗은 팔은 세로줄로 훑는다. 몸통의 기둥 바깥에서 손끝까지 간다.
+        x = int(round(cx + sg * (half_armpit + 3)))
+        while 0 <= x < v.mask.shape[1]:
+            col = v.mask[: armpit + int(0.04 * hp), x]
+            d = np.diff(np.concatenate([[0], col.astype(np.int8), [0]]))
+            runs = [(a, b - 1) for a, b in zip(np.where(d == 1)[0], np.where(d == -1)[0]) if b - a >= 5]
+            if not runs:
+                break
+            a, b = max(runs, key=lambda q: q[1] - q[0])
+            pts.append((x, (a + b) / 2))
+            x += sg
+        pts = np.array(pts, float)
+        pts[:, 1] = _smooth(pts[:, 1], 0.02 * hp)
+    for r in ([] if tpose else range(armpit + 2, v.bot)):
         c = central(r)
         arm = [s for s in v.segs(r, 5) if (s[1] < c[0] if sg < 0 else s[0] > c[1])]
         if not arm:
@@ -218,13 +259,15 @@ def _arm(v, cx, central, armpit, hp, step, sg, half_armpit):
                 break
             continue
         pts.append(((min(s[0] for s in arm) + max(s[1] for s in arm)) / 2, r))
-    pts = np.array(pts, float)
-    pts[:, 0] = _smooth(pts[:, 0], 0.02 * hp)
+    if not tpose:
+        pts = np.array(pts, float)
+        pts[:, 0] = _smooth(pts[:, 0], 0.02 * hp)
     P = _resample(pts, step)
     T = np.gradient(P, axis=0)
     T /= np.linalg.norm(T, axis=1)[:, None]
     N = np.stack([T[:, 1], -T[:, 0]], 1)
-    N *= np.sign(N[:, 0] * sg)[:, None]  # 몸의 바깥쪽
+    # 몸의 바깥쪽. 팔을 A 자세에서 T 자세로 들면 바깥쪽 면이 위로 오므로, T 자세에서는 위쪽으로 둔다.
+    N *= (np.sign(-N[:, 1]) if tpose else np.sign(N[:, 0] * sg))[:, None]
     maxr = 0.09 * hp
     rad, cen = [], []
     for p, n in zip(P, N):
