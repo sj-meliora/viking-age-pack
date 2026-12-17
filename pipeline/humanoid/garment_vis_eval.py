@@ -52,6 +52,9 @@ def emit(rgb):
     nt.links.new(e.outputs[0], o.inputs[0]); return m
 body.data.materials.clear(); body.data.materials.append(emit_attr())
 tun.data.materials.clear(); tun.data.materials.append(emit((0, 0, 1)))
+for o in bpy.data.objects:  # 허리띠 같은 다른 옷도 옷(파랑)으로 센다
+    if o.type == "MESH" and o not in (body, tun):
+        o.data.materials.clear(); o.data.materials.append(emit((0, 0, 1)))
 # 옷의 안쪽 면(뒷면)도 파랑으로 보이게 둔다
 sc.render.engine = "CYCLES"; sc.cycles.samples = 1; sc.cycles.use_denoising = False; sc.render.filter_size = 0.01
 sc.view_settings.view_transform = "Standard"

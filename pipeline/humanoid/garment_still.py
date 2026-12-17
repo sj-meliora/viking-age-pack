@@ -25,7 +25,7 @@ def flat(name, rgb):
     b = m.node_tree.nodes["Principled BSDF"]; b.inputs["Base Color"].default_value = (*rgb, 1); b.inputs["Roughness"].default_value = 0.85
     return m
 for o in bpy.data.objects:
-    if o.type == "MESH":
+    if o.type == "MESH" and o.name in ("hero-body", "tunic"):  # 허리띠 같은 다른 옷은 제 재질(가죽, 놋쇠)로 굽는다
         o.data.materials.clear()
         o.data.materials.append(flat("c", (0.62, 0.60, 0.58)) if o.name == "hero-body" else flat("t", (0.10, 0.20, 0.42)))
 world = bpy.data.worlds.new("w"); world.use_nodes = True
