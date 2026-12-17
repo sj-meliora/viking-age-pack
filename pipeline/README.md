@@ -87,7 +87,7 @@ Claude가 본 것:
 | [`results/hero/hero.glb`](results/hero/hero.glb) | 원래 모델. 삼각형 94,338, 텍스처 2048, 뼈 60개, 동작 3개(`idle`, `walk`, `run`), 눈 깜빡임(morph target) | 7.0 MB |
 | [`results/hero/hero-8k.glb`](results/hero/hero-8k.glb) | 줄인 모델. 삼각형 8,000, 색 텍스처와 노멀 맵 2048, 뼈와 동작은 같고 깜빡임은 없다 | 5.2 MB |
 
-- 두 파일은 주인공의 그림으로 만들었으므로, 주인공의 그림과 같이 사용자가 혼자 쓰는 용도이고 제품에는 넣지 않는다.
+- 두 파일은 주인공의 그림으로 만들었으므로 주인공의 그림과 같은 조건을 따른다. 사용자가 혼자 쓰는 묶음에 넣고, 공개할 때 넣을지는 그때 따로 정한다(사용자가 정함).
 - [landnam](https://github.com/sj-meliora/landnam)에는 아직 넣지 않았다. 이 작업에서 Claude는 landnam에 접근할 수 없었다.
 
 ### 사진과 견준 결과

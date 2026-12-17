@@ -291,7 +291,12 @@ func _place_rock(meshes: Array, mat: Material, x: float, z: float, s: float, obs
 	mi.material_override = mat
 	mi.scale = Vector3.ONE * s
 	mi.rotation = Vector3(rng.randf_range(-0.12, 0.12), rng.randf() * TAU, rng.randf_range(-0.12, 0.12))
-	mi.position = Vector3(x, height(x, z) - 0.06 * s, z)
+	# 비탈에서도 바위가 뜨지 않게, 바위가 덮는 자리의 가장 낮은 땅에 맞춰 묻는다
+	var ground := height(x, z)
+	for k in 8:
+		var a := TAU * k / 8.0
+		ground = minf(ground, height(x + cos(a) * s * 0.9, z + sin(a) * s * 0.9))
+	mi.position = Vector3(x, ground - 0.06 * s, z)
 	add_child(mi)
 	if obstacle:
 		obstacles.append({"x": x, "z": z, "r": s * 0.95})
@@ -432,7 +437,7 @@ func _trees() -> void:
 			if sqrt(x * x + z * z) < FENCE_RADIUS + 3.5: continue
 			var s := rng.randf_range(0.75, 1.2)
 			var root := Node3D.new()
-			root.position = Vector3(x, height(x, z) - 0.1, z)
+			root.position = Vector3(x, height(x, z) - 0.35, z)
 			root.rotation = Vector3(rng.randf_range(-0.06, 0.06), rng.randf() * TAU, rng.randf_range(-0.06, 0.06))
 			root.scale = Vector3.ONE * s
 			add_child(root)
