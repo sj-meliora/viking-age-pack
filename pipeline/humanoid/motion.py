@@ -138,7 +138,8 @@ def retarget(clip):
     P = P @ Rz.T
 
     # 30 fps로 고른 구간을 다시 나눈다. 끝 프레임이 정확히 구간의 끝에 오도록 빠르기를 아주 조금 맞춘다.
-    n = max(2, int(round((e - a) / src_fps * FPS)) + 1)
+    # time_scale: 구간을 이 배만큼 느리게 돌린다(걸음의 빠르기가 같은 비율로 줄고, 앞으로 가는 빠르기도 줄어든다).
+    n = max(2, int(round((e - a) / src_fps * FPS * clip.get("time_scale", 1.0))) + 1)
     if clip.get("kind") == "cycle" and clip.get("symmetry") and (n - 1) % 2:
         # 좌우를 맞출 때(symmetrize_cycle) 반 주기를 프레임에 딱 맞추려고 한 바퀴의 프레임 수를 짝수로 한다.
         n += 1
@@ -314,7 +315,10 @@ def retarget(clip):
             pz = pj[i0, 2] * (1 - f[:, 0]) + pj[i1, 2] * f[:, 0]
             v = np.linalg.norm(np.gradient(pj[:, :2], axis=0), axis=1) * src_fps
             vv = v[i0] * (1 - f[:, 0]) + v[i1] * f[:, 0]
-            on |= (pz < pj[a:e + 1, 2].min() + MC.get("contact_height", 0.03)) & (vv < MC.get("contact_speed", 0.6))
+            # contact: 동작마다 디딤을 가르는 높이(m)와 빠르기(m/s)를 바꿀 수 있다.
+            cc = clip.get("contact", {})
+            on |= (pz < pj[a:e + 1, 2].min() + cc.get("height", MC.get("contact_height", 0.03))) \
+                & (vv < cc.get("speed", MC.get("contact_speed", 0.6)))
         contact[sd] = on
     return WP, hips_pos, heads, dict(speed=round(speed, 3), frames=n, source=[int(a), int(e)], scale=round(k, 4),
                                      contact={sd: on.tolist() for sd, on in contact.items()})
@@ -812,8 +816,10 @@ def find_cycle(G, P, idx, fps, clip):
     lo, hi = clip.get("period", [0.7, 1.6])
     best, arg = np.inf, (1, len(G) - 1)
     margin = int(0.15 * fps)
-    for a in range(1 + margin, len(G) - int(lo * fps)):
-        for e in range(a + int(lo * fps), min(len(G) - margin, a + int(hi * fps))):
+    # search: 고를 범위(모션 캡처의 프레임). 걷다가 멈추는 기록은 범위를 주지 않으면 멈춰 선 구간을 고른다.
+    s0, s1 = clip.get("search", [1, len(G) - 1])
+    for a in range(max(1 + margin, s0), min(len(G), s1 + 1) - int(lo * fps)):
+        for e in range(a + int(lo * fps), min(len(G) - margin, s1 + 1, a + int(hi * fps))):
             c = np.linalg.norm(feat[a] - feat[e])
             if c < best:
                 best, arg = c, (a, e)
@@ -1288,7 +1294,10 @@ def widen_steps(WP, hips_pos, contact, cfg, m):
         x[sd] = float(heads["foot." + sd][:m][on, 0].mean()) if on.any() else float(heads["foot." + sd][:, 0].mean())
     width = x["L"] - x["R"]
     want = cfg.get("width", 0.05)
-    if width >= want:
+    # max(m): 보폭의 너비가 이보다 넓으면 두 다리를 안쪽으로 모은다(주지 않으면 넓히기만 한다).
+    if width > cfg.get("max", float("inf")):
+        want = cfg["max"]
+    elif width >= want:
         print(f"  보폭의 너비 {100 * width:.1f} cm: 그대로 둠")
         return dict(before_cm=round(100 * width, 1), after_cm=round(100 * width, 1))
     for sd, sg in (("L", 1), ("R", -1)):
@@ -1304,6 +1313,75 @@ def widen_steps(WP, hips_pos, contact, cfg, m):
     x2 = {sd: float(heads["foot." + sd][:m][np.array(contact[sd][:m], bool), 0].mean()) for sd in "LR"}
     print(f"  보폭의 너비 {100 * width:.1f} cm → {100 * (x2['L'] - x2['R']):.1f} cm")
     return dict(before_cm=round(100 * width, 1), after_cm=round(100 * (x2["L"] - x2["R"]), 1))
+
+
+def settle_pelvis(WP, cfg):
+    """골반이 옆으로 기우는 폭(list)과 수직축으로 도는 폭(yaw)을 줄인다 (Claude가 정한 결정).
+
+    걸을 때 골반이 디딘 다리 쪽으로 크게 기울고 도는 것은 여성의 걸음에서 두드러지는 신호다(남성은 골반의 기울기와
+    회전이 작고, 어깨가 골반보다 크게 움직인다). 골반 뼈의 옆 축이 수평에서 기운 각도와 수직축으로 돈 각도가 동작의
+    평균에서 벗어난 만큼을 list배, yaw배로 줄인다. 골반 뼈만 돌리므로 등뼈와 넓적다리의 세계의 방향은 그대로이고,
+    엉덩관절의 높이가 조금 바뀐 것은 뒤의 발 고정이 맞춘다."""
+    kl, ky = cfg.get("list", 1.0), cfg.get("yaw", 1.0)
+    X = WP["hips"][:, :, 0]  # 몸통 축의 뼈: X가 옆(왼쪽)
+    roll = np.arctan2(X[:, 2], np.hypot(X[:, 0], X[:, 1]))
+    yaw = np.unwrap(np.arctan2(X[:, 1], X[:, 0]))
+    wrap = lambda a: (a + math.pi) % (2 * math.pi) - math.pi
+    out = {}
+    for name, ang, k, axis in (("list", roll, kl, (0, 1, 0)), ("yaw", yaw, ky, (0, 0, 1))):
+        if k == 1.0:
+            continue
+        d = -(1 - k) * (ang - ang.mean())
+        # 어느 쪽으로 돌려야 각도가 커지는지 한 프레임으로 정한다.
+        t = axis_angle_mat(axis, 0.01) @ X[0]
+        now = math.atan2(t[2], math.hypot(t[0], t[1])) if name == "list" else math.atan2(t[1], t[0])
+        sgn = 1.0 if wrap(now - ang[0]) > 0 else -1.0
+        WP["hips"] = np.array([axis_angle_mat(axis, sgn * d[i]) for i in range(len(d))]) @ WP["hips"]
+        X = WP["hips"][:, :, 0]
+        after = np.arctan2(X[:, 2], np.hypot(X[:, 0], X[:, 1])) if name == "list" \
+            else np.unwrap(np.arctan2(X[:, 1], X[:, 0]))
+        out[name] = [round(float(np.degrees(np.ptp(ang))), 1), round(float(np.degrees(np.ptp(after))), 1)]
+    print(f"  골반의 기울기와 회전의 폭(도, 전후): {out}")
+    return out
+
+
+def sway_trunk(WP, hips_pos, cfg, m):
+    """좌우로 흔들리는 몫을 골반에서 어깨로 옮긴다 (Claude가 정한 결정).
+
+    여성의 걸음은 골반이 어깨보다 크게 옆으로 흔들리고, 남성의 걸음은 어깨가 골반보다 크게 흔들린다. 골반이
+    옆으로 옮겨 가는 폭을 hips배로 줄이고, 등뼈에서 위를 앞뒤 축으로 기울여서 어깨가 골반과 같은 쪽(디딘 다리
+    쪽)으로 더 옮겨 가게 한다. lean(도)은 골반이 가장 멀리 갔을 때 기울이는 각도다."""
+    x = hips_pos[:m, 0].copy()
+    p = hips_pos[:, 0] - x.mean()
+    k = cfg.get("hips", 1.0)
+    hips_pos[:, 0] = x.mean() + k * p
+    lean = math.radians(cfg.get("lean", 0.0))
+    if lean:
+        th = lean * p / (np.abs(p[:m]).max() + 1e-9)
+        R = np.array([axis_angle_mat((0, 1, 0), t) for t in th])  # +Y축으로 돌리면 몸통의 위쪽이 +X로 간다
+        turn_chain(WP, "spine", R)
+    up = math.radians(cfg.get("upright", 0.0))
+    if up:
+        # 가슴에서 위를 옆 축으로 뒤로 세운다(upright, 도). 허리와 골반은 그대로 두고 등의 위쪽만 편다. 걸을 때 등의
+        # 위쪽이 굽어 상체가 앞으로 숙으면, 큰 엉덩이와 함께 옆에서 허리가 휜 모양으로 보인다. 고개는 뒤의 시선
+        # 맞추기(gaze)가 다시 맞춘다.
+        turn_chain(WP, "chest", np.repeat(axis_angle_mat((1, 0, 0), -up)[None], len(hips_pos), 0))
+    heads = fk(WP, hips_pos)
+    sh = (heads["upper_arm.L"][:m, 0] + heads["upper_arm.R"][:m, 0]) / 2
+    out = dict(hips_cm=round(100 * float(np.ptp(hips_pos[:m, 0])) / 2, 2), shoulders_cm=round(100 * float(np.ptp(sh)) / 2, 2))
+    print(f"  옆으로 흔들리는 폭(cm, 골반 {100 * float(np.ptp(x)) / 2:.2f} → {out['hips_cm']}, 어깨 → {out['shoulders_cm']})")
+    return out
+
+
+def damp_bounce(hips_pos, cfg, m):
+    """골반이 위아래로 오르내리는 폭을 scale배로 줄인다 (Claude가 정한 결정). 평균의 높이를 축으로 줄이므로, 디딜 때는
+    골반이 조금 높아지고 떠 있을 때는 조금 낮아진다. 디딘 발은 뒤의 발 고정이, 떠 있는 발은 swing_clearance가 맞춘다."""
+    k = cfg.get("scale", 1.0)
+    z = hips_pos[:m, 2]
+    before = float(np.ptp(z))
+    hips_pos[:, 2] = z.mean() + k * (hips_pos[:, 2] - z.mean()) + cfg.get("raise", 0.0)
+    print(f"  골반의 오르내림 {100 * before:.1f} cm → {100 * float(np.ptp(hips_pos[:m, 2])):.1f} cm")
+    return dict(before_cm=round(100 * before, 1), after_cm=round(100 * float(np.ptp(hips_pos[:m, 2])), 1))
 
 
 def settle_clavicles(WP, cfg):
@@ -1374,6 +1452,40 @@ def amplify_arm_swing(WP, hips_pos, cfg):
                      round(float(np.degrees(phi.mean())), 1), round(float(np.degrees(phi2.mean())), 1)]
     print(f"  팔 흔들기의 폭과 중심(도, 앞뒤의 폭 전후, 중심 전후): {info_}")
     return info_
+
+
+def carry_arms(WP, hips_pos, cfg):
+    """뛸 때 팔을 몸의 옆에서 앞뒤로 흔들게 한다 (Claude가 정한 결정).
+
+    뛰기의 모션 캡처(35_25)는 굽힌 아래팔을 가슴 앞에서 몸의 가운데로 모아 흔들어서, 두 주먹이 가슴 앞에서 만나는
+    모양이 되었다. 힘 있게 뛰는 사람은 팔꿈치를 몸의 옆에 두고 주먹이 앞뒤로 오간다. 위팔을 어깨관절에서 abduction(도)만큼
+    바깥으로 벌리고, 위팔의 축으로 external(도)만큼 바깥으로 돌려서 굽힌 아래팔이 몸의 가운데가 아니라 앞을 향하게 한다."""
+    out = {}
+    for sd, sg in (("L", 1.0), ("R", -1.0)):
+        ua = "upper_arm." + sd
+        C = WP["upper_chest"]
+        fw = C[:, :, 2]  # 몸통 축의 뼈: Z가 앞
+        hand0 = fk(WP, hips_pos)["hand." + sd].copy()
+        ab = math.radians(cfg.get("abduction", 0.0))
+        if ab:
+            # 앞 축으로 돌려서 팔을 바깥(sg*X)으로: 한 프레임으로 방향을 정한다.
+            d = WP[ua][0, :, 1]
+            t = axis_angle_mat(fw[0], 0.05) @ d
+            sgn = 1.0 if sg * t[0] > sg * d[0] else -1.0
+            turn_chain(WP, ua, np.array([axis_angle_mat(fw[i], sgn * ab) for i in range(len(fw))]))
+        ex = math.radians(cfg.get("external", 0.0))
+        if ex:
+            ax = WP[ua][:, :, 1]
+            heads = fk(WP, hips_pos)
+            hp = heads["hand." + sd][0] - heads[ua][0]
+            t = axis_angle_mat(ax[0], 0.05) @ hp
+            sgn = 1.0 if sg * t[0] > sg * hp[0] else -1.0  # 손이 바깥으로 가는 쪽
+            turn_chain(WP, ua, np.array([axis_angle_mat(ax[i], sgn * ex) for i in range(len(ax))]))
+        hand1 = fk(WP, hips_pos)["hand." + sd]
+        out[sd] = [round(100 * float(np.mean(np.abs(hand0[:, 0] - HR["hips"][0]))), 1),
+                   round(100 * float(np.mean(np.abs(hand1[:, 0] - HR["hips"][0]))), 1)]
+    print(f"  손목이 몸의 가운데에서 떨어진 평균 거리(cm, 전후): {out}")
+    return out
 
 
 def swing_forearms(WP, hips_pos, cfg, cyclic):
@@ -1700,6 +1812,11 @@ for clip in MC["clips"]:
             meta["speed_from_hips"] = meta["speed"]
             meta["speed"] = round(float(np.median(vys)), 3)  # 발이 +Y(뒤)로 가는 빠르기 = 몸이 -Y로 가는 빠르기
             print(f"  디딘 발에서 잰 빠르기 {meta['speed']:.2f} m/s (골반에서 잰 값 {meta['speed_from_hips']:.2f})")
+        if clip.get("speed_scale", 1.0) != 1.0:
+            # speed_scale: 디딘 발을 묶을 빠르기를 이 배로 바꾼다. 발에서 잰 빠르기가 다리의 흔들림보다 빠르면, 발 고정이
+            # 디딘 발을 그만큼 더 뒤로 끌어서 뒤에 남은 다리가 곧게 펴진 채 지나치게 뒤로 뻗는다.
+            meta["speed"] = round(meta["speed"] * clip["speed_scale"], 3)
+            print(f"  발을 묶을 빠르기를 {clip['speed_scale']}배로: {meta['speed']:.2f} m/s")
     def slip(WP, hips_pos):
         """닿은 점(발꿈치, 발볼, 발끝 가운데 낮은 점)이 땅에 닿은 동안의 가로 빠르기(평균, m/s)와 땅에 박힌 깊이(m).
         디딘 동안은 닿은 점을 한 자리에 묶으므로 중앙값은 0이 되어서, 묶는 점이 바뀌는 순간까지 드러나는 평균을 쓴다."""
@@ -1728,6 +1845,12 @@ for clip in MC["clips"]:
         WP, hips_pos, meta["smooth"] = smooth_motion(WP, hips_pos, clip["smooth"], cyc)
     if clip.get("stance"):
         WP, hips_pos, meta["stance"] = stand_upright(WP, hips_pos, clip["stance"])
+    if clip.get("pelvis"):
+        meta["pelvis"] = settle_pelvis(WP, clip["pelvis"])
+    if clip.get("sway"):
+        meta["sway"] = sway_trunk(WP, hips_pos, clip["sway"], len(hips_pos) - 1 if cyc else len(hips_pos))
+    if clip.get("bounce"):
+        meta["bounce"] = damp_bounce(hips_pos, clip["bounce"], len(hips_pos) - 1 if cyc else len(hips_pos))
     if clip.get("step_width"):
         meta["step_width"] = widen_steps(WP, hips_pos, meta["contact"], clip["step_width"],
                                          len(hips_pos) - 1 if cyc else len(hips_pos))
@@ -1739,6 +1862,8 @@ for clip in MC["clips"]:
         meta["clavicle"] = settle_clavicles(WP, MC["clavicle"])
     if clip.get("arm_swing"):
         meta["arm_swing"] = amplify_arm_swing(WP, hips_pos, clip["arm_swing"])
+    if clip.get("arm_carry"):
+        meta["arm_carry"] = carry_arms(WP, hips_pos, clip["arm_carry"])
     if clip.get("forearm_swing"):
         meta["forearm_swing"] = swing_forearms(WP, hips_pos, clip["forearm_swing"], cyc)
     if clip.get("elbow"):

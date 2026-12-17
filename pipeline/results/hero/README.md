@@ -18,10 +18,11 @@
 |---|---|
 | `hero.glb` | 원래 모델. 삼각형 94,354, 텍스처 2048, 뼈 60개, 동작 3개, 눈 깜빡임(morph target) |
 | `hero-8k.glb` | 줄인 모델. 삼각형 8,000, 색 텍스처와 노멀 맵 2048, 깜빡임 없음 |
-| `scores.json` | 윤곽과 색의 점수, A 자세의 사진과 견준 상체의 윤곽, 동작마다 고른 프레임과 빠르기와 발의 미끄러짐, 어깨의 높이(둘째 작업)와 목과 팔과 묶은 머리의 값(셋째 작업, `neck_arm_ponytail`), 두 팔과 두 다리의 좌우 차이(넷째 작업, `arm_symmetry`), 걷기에서 팔을 앞과 뒤로 보내는 거리와 같은 폭으로 흔드는 사람들의 분포(다섯째 작업, `arm_back_swing`) |
+| `scores.json` | 윤곽과 색의 점수, A 자세의 사진과 견준 상체의 윤곽, 동작마다 고른 프레임과 빠르기와 발의 미끄러짐, 어깨의 높이(둘째 작업)와 목과 팔과 묶은 머리의 값(셋째 작업, `neck_arm_ponytail`), 두 팔과 두 다리의 좌우 차이(넷째 작업, `arm_symmetry`), 걷기에서 팔을 앞과 뒤로 보내는 거리와 같은 폭으로 흔드는 사람들의 분포(다섯째 작업, `arm_back_swing`), 가슴의 골과 몸통의 폭과 걸음새의 전후(PR #10 뒤의 작업, `chest_shoulder_gait`) |
 | `motion-eval.json` | 동작의 지표(자세, 관절의 각도, 어깨의 높이, 걸음, 튐, 파고듦)를 모델과 원본 모션 캡처에서 잰 값과 범위를 벗어난 지표 ([`motion_eval.py`](../../humanoid/motion_eval.py)) |
 | `deform-eval.json` | 동작마다 선형 스키닝이 접은 면의 넓이(cm²)를 어깨, 엉덩이, 그 밖으로 나눈 값 ([`deform_eval.py`](../../humanoid/deform_eval.py)) |
 | `shoulder-eval.json` | 서 있기의 어깨선과 어깨의 바깥 윤곽을 팔을 내린 앞모습 사진과 견준 값(cm) ([`shoulder_eval.py`](../../humanoid/shoulder_eval.py)) |
+| `pec-eval.json` | 쉬는 자세에서 대흉근 아래 경계의 골 깊이(mm)와 기울기의 꺾임(도)을 가슴의 가운데에서 5~13 cm 떨어진 곳마다 잰 값 ([`pec_eval.py`](../../humanoid/pec_eval.py)) |
 | `photo-vs-model.jpg` | 입력 그림, 모델, 겹친 그림 |
 | `head-before-after.jpg`, `head-clay-before-after.jpg` | 머리. 윗줄이 PR #8의 결과, 아랫줄이 이번 결과 |
 | `body-side-before-after.jpg` | 몸 전체의 왼쪽 옆모습을 사진과 겹친 그림. 윗줄이 이 PR의 첫 결과, 아랫줄이 이번 결과 |
@@ -59,6 +60,11 @@
 | `walk-lr-before-after.jpg` | 걷기를 고르게 나눈 여덟 프레임. 왼팔은 왼쪽 옆에서, 오른팔은 오른쪽 옆에서 반 주기 뒤의 프레임을 그려 좌우를 뒤집었다. 위의 두 줄이 넷째 작업의 전, 아래의 두 줄이 뒤 |
 | `arm-back-swing.png` | 걷기에서 팔을 뒤로 보내는 거리. 회색은 CMU 모션 캡처에서 22명이 걸은 기록 26개의 52팔(팔 길이를 49 cm로 맞춤), 주황은 다섯째 작업의 전, 파랑은 뒤다. 왼쪽은 옆에서 본 팔의 앞끝과 뒤끝, 오른쪽은 손목이 흔들린 전체 폭과 어깨관절보다 뒤로 간 거리 |
 | `walk-arm-back-before-after.jpg` | 걷기에서 팔이 가장 앞에 올 때(옆), 가장 뒤로 갈 때(옆, 뒤쪽 비스듬히). 윗줄이 다섯째 작업의 전, 아랫줄이 뒤 |
+| `chest-line-before-after.jpg` | 쉬는 자세의 가슴(회색; 앞, 35도). 윗줄이 PR #10 뒤의 작업의 전, 아랫줄이 뒤 |
+| `torso-game-before-after.jpg` | 게임 화면(Godot, Vulkan)에서 본 서 있기의 상체. 왼쪽부터 앞의 전, 앞의 뒤, 뒤의 전, 뒤의 뒤 |
+| `gait-walk-before-after.jpg`, `gait-run-before-after.jpg` | 걷기와 뛰기를 고르게 나눈 여섯 프레임(회색). 위의 두 줄이 PR #10 뒤의 작업의 전, 아래의 두 줄이 뒤이고, 각 두 줄은 앞과 왼쪽 옆이다 |
+| `game-walk-run-before-after.jpg` | 게임 화면에서 본 걷기(윗줄)와 뛰기(아랫줄)의 한 프레임. 왼쪽이 전, 오른쪽이 뒤 |
+| `fold-run-before-after.jpg` | 뛰기의 19번째 프레임(어깨의 접힌 넓이가 가장 큰 때)에 접힌 면을 빨갛게 칠한 그림(앞, 60도, 120도, 뒤). 윗줄이 전, 아랫줄이 뒤 |
 | `idle.jpg`, `walk.jpg`, `run.jpg`, `ponytail-run.jpg`, `blink.jpg` | 동작을 고르게 나눈 프레임의 띠. 걷기와 뛰기는 위에서부터 앞, 왼쪽 옆, 오른쪽 옆이다(넷째 작업부터) |
 | `idle.gif`, `walk.gif`, `run.gif`, `blink.gif` | 동작의 움직이는 그림 (크기를 줄였다). 걷기와 뛰기는 왼쪽부터 앞, 왼쪽 옆, 오른쪽 옆이다(넷째 작업부터) |
 | `lod-90k-vs-8k.jpg` | 원래 모델(윗줄)과 줄인 모델(아랫줄) |
@@ -72,3 +78,5 @@ PR #9 뒤의 첫째 작업(뼈대와 동작)에서 다시 만든 것은 두 GLB,
 넷째 작업(두 팔의 박자와 폭, 좌우 맞추기)에서 다시 만든 것은 두 GLB, `scores.json`의 `motion`과 `arm_symmetry`, `motion-eval.json`, `deform-eval.json`, `shoulder-eval.json`, `arm-swing-symmetry.png`, `walk-lr-before-after.jpg`, 그리고 동작의 띠와 GIF다. 형태와 텍스처는 바뀌지 않았다. 걷기와 뛰기의 좌우를 맞춰서 다리의 움직임도 조금 바뀌었으므로, 걷기와 뛰기를 보여 주는 그 전의 그림(`pose-*-before-after.jpg`, `toe-off-before-after.jpg`, `walk-left-heel-before-after.jpg`, `walk-arm-before-after.jpg`, `ponytail-before-after.jpg` 등)의 "이번"은 지금과 조금 다르다.
 
 다섯째 작업(팔을 뒤로 보내는 거리)에서 다시 만든 것은 두 GLB, `scores.json`의 `arm_back_swing`, `motion-eval.json`, `deform-eval.json`, `arm-back-swing.png`, `walk-arm-back-before-after.jpg`, 그리고 걷기와 뛰기의 띠와 GIF(`walk`, `run`, `ponytail-run`)다. 형태와 텍스처, 서 있기는 바뀌지 않았다. 걷기의 팔이 바뀌었으므로, 걷기의 팔을 보여 주는 그 전의 그림(`walk-arm-before-after.jpg`, `walk-lr-before-after.jpg`, `arm-swing-symmetry.png`, `pose-walk-before-after.jpg` 등)의 "이번"은 팔이 지금보다 앞쪽에서 흔들린다. 뛰기는 손이 엉덩이를 뚫지 않게 팔을 조금 더 벌렸을 뿐이다.
+
+PR #10 뒤의 작업(가슴의 가로줄, 어깨의 폭, 전사의 걸음새)에서 다시 만든 것은 두 GLB, `scores.json`의 `shape_and_texture`와 `motion`과 `chest_shoulder_gait`, `motion-eval.json`, `deform-eval.json`, `shoulder-eval.json`, `pec-eval.json`, 이 작업의 전후 그림 여섯 개, 그리고 서 있기와 걷기와 뛰기의 띠와 GIF다. 형태(대흉근의 아래 경계)와 뼈대(어깨띠의 폭)를 바꿨으므로, 쉬는 자세나 동작을 보여 주는 그 전의 그림은 모두 가슴과 어깨가 지금과 다르다. 특히 서 있기에서 어깨 폭(높이 1.48 m)이 51.6 cm에서 56.9 cm가 되었고, 그 전의 그림의 "이번"은 어깨가 지금보다 좁다. `ponytail-run.jpg`와 `blink.jpg`는 다시 굽지 않았다.

@@ -10,6 +10,7 @@ motion.py가 만든 동작마다, 같은 구간의 모션 캡처(실제 사람)�
   벌어진 각도. 어깨관절이 목의 뿌리보다 아래에 있는 거리와 그것이 쉬는 자세보다 올라간 거리(어깨의 으쓱함). 몸통(골반의 가운데에서 일곱째 목뼈)의 앞뒤와 옆의 기울기, 고개의 숙임과 돌림.
 - 걸음: 디딘 두 발목의 옆 거리(보폭의 너비), 두 발목과 두 무릎이 옆으로 가장 가까워진 거리(음수이면 엇갈린다),
   골반의 오르내림, 같은 쪽의 팔과 다리가 반대로 흔들리는 정도(상관 계수, -1에 가까울수록 사람답다).
+  골반이 옆으로 기울고 수직축으로 도는 전체 폭, 앞에서 본 어깨와 골반의 옆 흔들림과 그 비(걸음새의 성별 신호).
 - 서 있기: 옆에서 본 수직선(다림줄)에서 고개, 어깨, 골반, 무릎이 발목보다 앞에 있는 거리, 무게 중심이 발목보다
   앞에 있는 거리(모델의 메시로 잰다).
 - 몸끼리 파고듦 (모델만): 팔과 몸통, 팔과 다리, 두 다리, 두 팔의 메시가 서로 뚫고 들어간 삼각형의 쌍의 수와,
@@ -44,6 +45,9 @@ CSTEP = int(os.environ.get("CSTEP", "2"))  # 파고듦을 몇 프레임마다 �
 # wrist_back_share: 걷기에서 손목이 어깨관절보다 앞뒤로 흔들린 전체 폭 가운데 뒤로 간 몫. CMU 모션 캡처의 걷기
 # 22명의 기록 26개(52팔)를 같은 방법으로 쟀다(pipeline/README.md의 "팔을 뒤로 보내는 거리"). 손목을 팔 길이의 0.40~0.65만큼
 # 흔드는 사람들(우리 모델과 같은 폭)의 10~90%가 0.25~0.45이고, 흔드는 폭이 작으면 이 몫도 작아진다.
+# pelvis_list_range, sway_ratio: 걷기에서 골반이 옆으로 기우는 전체 폭(도)과, 어깨의 옆 흔들림을 골반의 옆 흔들림으로 나눈 값.
+# 골반의 기울기는 남성 7.4±3.4도, 여성 9.4±3.5도로 보고되었다(Smith 2002). 여성의 평균보다 작고, 어깨가 골반보다 크게
+# 흔들려야(1 이상) 전사의 걸음으로 본다. 뛰기는 재기만 하고 범위는 두지 않는다.
 # 사람에 대해 알려진 범위 (Claude가 정한 판정의 기준). 보행 분석의 교과서적인 값(Perry의 Gait Analysis,
 # Winter의 Biomechanics, 뛰기는 Novacheck 1998)을 맨발의 이 빠르기에 맞게 넓게 잡았다.
 # shoulder_height_rel: 팔을 A 자세(45도 벌림)에서 내리면 빗장뼈가 조금 내려가서 어깨관절은 같은 높이이거나 1~2 cm
@@ -53,7 +57,8 @@ NORMS = {
              "hip_sag_range": (35, 55), "trunk_lean_rel": (-2, 8), "trunk_lean_range": (0, 6),
              "head_pitch_mean": (-8, 12), "shoulder_sag_range": (15, 50), "elbow_min": (5, 25), "elbow_max": (15, 50),
              "arm_leg_corr": (-1, -0.6), "pelvis_bob_cm": (2, 6), "arm_abduction_mean": (3, 16),
-             "shoulder_height_rel": (-2.5, 1.0), "wrist_back_share": (0.25, 0.5)},
+             "shoulder_height_rel": (-2.5, 1.0), "wrist_back_share": (0.25, 0.5),
+             "pelvis_list_range": (3, 9), "sway_ratio": (1.0, 3.0)},
     "run": {"step_width_cm": (0, 12), "ankle_gap_min_cm": (-1, 99), "knee_max": (85, 130), "knee_contact": (10, 45),
             "hip_sag_range": (50, 85), "trunk_lean_rel": (2, 15), "trunk_lean_range": (0, 10),
             "head_pitch_mean": (-8, 12), "shoulder_sag_range": (35, 90), "elbow_min": (50, 100),
@@ -163,6 +168,14 @@ def metrics(J, kind, head_fwd=None, com=None, rest=None, wrap=True):
                    knee_gap_min_cm=float(100 * (L["kx"] - R["kx"]).min()),
                    pelvis_bob_cm=float(100 * np.ptp(mid_hip[:, 2])),
                    pelvis_sway_cm=float(100 * np.ptp(mid_hip @ lat)))
+        # 걸음새의 성별 신호: 앞에서 본 옆 흔들림이 골반보다 어깨에서 크면 남성의 걸음으로, 골반이 디딘 다리 쪽으로 크게
+        # 기울고 돌면 여성의 걸음으로 읽힌다(Mather & Murdoch 1994, Johnson & Tassinary 2005, Smith 2002).
+        hv = J["hipL"] - J["hipR"]
+        hz = hv @ UP
+        out.update(shoulder_sway_cm=float(100 * np.ptp(((J["shL"] + J["shR"]) / 2) @ lat)),
+                   pelvis_list_range=float(np.ptp(np.degrees(np.arctan2(hz, np.linalg.norm(hv - hz[:, None] * UP, axis=1))))),
+                   pelvis_rot_range=float(np.ptp(np.degrees(np.unwrap(np.arctan2(hv @ fwd, hv @ lat))))))
+        out["sway_ratio"] = out["shoulder_sway_cm"] / max(out["pelvis_sway_cm"], 1e-6)
         # 손목이 어깨관절보다 앞뒤로 간 거리(팔 길이에 대한 비). 앞끝과 뒤끝은 가장 앞, 가장 뒤의 5%의 프레임의 중앙값.
         fr_, bk_ = [], []
         for sd in "LR":

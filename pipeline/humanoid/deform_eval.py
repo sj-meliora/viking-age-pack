@@ -9,6 +9,7 @@
 그런 면의 넓이(cm², 쉬는 자세에서 잰 넓이)를 부위별로 더한다. 부위는 어깨(위팔뼈 머리에서 14 cm 안), 엉덩이
 (넓적다리뼈 머리에서 14 cm 안), 그 밖(대부분 무릎과 팔꿈치의 안쪽 주름으로, 굽히면 실제로 접히는 곳)이다.
 값이 작을수록 좋지만, 그림으로 확인해야 한다. 접힌 면이 겨드랑이 안쪽으로 옮겨 가면 값은 커져도 덜 보인다.
+그래서 어깨 둘레 가운데 겨드랑이의 안쪽(몸통과 팔 사이, armpit_inner)을 따로도 센다.
 
 환경 변수 BYBONE=<프레임,...>을 주면 그 프레임의 접힌 넓이를 가장 크게 묶인 뼈(와 두 번째 뼈)별로 나누어 보이고,
 REGION=shoulder를 함께 주면 어깨 둘레만 센다.
@@ -74,6 +75,14 @@ for sd in "LR":
     near["shoulder"] |= np.linalg.norm(cen - np.array(rig.data.bones["upper_arm." + sd].head_local), axis=1) < 0.14
     near["hip"] |= np.linalg.norm(cen - np.array(rig.data.bones["thigh." + sd].head_local), axis=1) < 0.14
 other = ~near["shoulder"] & ~near["hip"]
+# 어깨 둘레 가운데 겨드랑이의 안쪽: 몸통과 팔 사이(위팔뼈 머리보다 안쪽 8 cm 안, 위팔뼈 머리보다 아래). 팔이 옆구리를
+# 덮어서 대부분의 방향에서 보이지 않는다. 어깨 둘레의 값에 들어 있고, 따로도 센다.
+inner = np.zeros(len(TRI), bool)
+for sd in "LR":
+    gh = np.array(rig.data.bones["upper_arm." + sd].head_local)
+    inner |= near["shoulder"] & (np.sign(cen[:, 0]) == np.sign(gh[0])) & (np.abs(cen[:, 0]) < abs(gh[0])) \
+        & (np.abs(cen[:, 0]) > abs(gh[0]) - 0.08) & (cen[:, 2] < gh[2])
+near["armpit_inner"] = inner
 
 res = {}
 for an in acts:
@@ -95,6 +104,7 @@ for an in acts:
         n1, _ = normals(deformed())
         bad = np.degrees(np.arccos(np.clip((n1 * pred).sum(1), -1, 1))) > LIMIT
         per.append({"shoulder": float(a0[bad & near["shoulder"]].sum() * 1e4),
+                    "armpit_inner": float(a0[bad & near["armpit_inner"]].sum() * 1e4),
                     "hip": float(a0[bad & near["hip"]].sum() * 1e4),
                     "other": float(a0[bad & other].sum() * 1e4), "frame": f})
         if f in BYBONE:
@@ -106,7 +116,7 @@ for an in acts:
                 cnt[names[d] + ("/" + names[s] if FW[i, s] > 0.05 else "")] += a0[i] * 1e4
             print(an, f, [(k, round(v, 1)) for k, v in cnt.most_common(14)])
     res[an] = {}
-    for k in ("shoulder", "hip", "other"):
+    for k in ("shoulder", "armpit_inner", "hip", "other"):
         worst = max(per, key=lambda p: p[k])
         res[an][k] = dict(max=round(worst[k], 2), frame=worst["frame"] if worst[k] > 0 else None,
                           mean=round(float(np.mean([p[k] for p in per])), 2))
