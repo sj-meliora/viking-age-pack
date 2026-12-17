@@ -52,8 +52,10 @@ NORMS = {
             "hip_sag_range": (50, 85), "trunk_lean_rel": (2, 15), "trunk_lean_range": (0, 10),
             "head_pitch_mean": (-8, 12), "shoulder_sag_range": (35, 90), "elbow_min": (50, 100),
             "elbow_max": (80, 130), "arm_leg_corr": (-1, -0.6), "pelvis_bob_cm": (4, 12), "arm_abduction_mean": (5, 25)},
-    "idle": {"knee_mean": (0, 8), "trunk_lean_rel": (-3, 3), "head_pitch_mean": (-6, 10), "elbow_mean": (5, 25),
-             "plumb_head_rel": (-3, 5), "plumb_hip_rel": (-3, 3), "plumb_knee_rel": (-2, 3), "com_ahead_rel": (-3, 3),
+    # 서 있기의 무릎은 체중을 실은 다리(프레임마다 덜 굽은 다리)로 잰다. 체중을 한쪽에 싣고 다른 다리를 풀고 서면
+    # 푼 다리의 무릎은 10~25도 굽는 것이 자연스럽다. 두 다리의 평균(knee_mean)은 그것을 굽은 무릎으로 잘못 잡는다.
+    "idle": {"knee_support_mean": (0, 8), "trunk_lean_rel": (-3, 3), "head_pitch_mean": (-6, 10), "elbow_mean": (5, 25),
+             "plumb_head_rel": (-3, 5), "plumb_hip_rel": (-3, 3), "plumb_knee_support_rel": (-2, 3), "com_ahead_rel": (-3, 3),
              "arm_abduction_mean": (3, 16)},
 }
 
@@ -153,13 +155,17 @@ def metrics(J, kind, head_fwd=None, com=None, rest=None, wrap=True):
     if kind == "idle":
         mid_ank = (J["ankleL"] + J["ankleR"]) / 2
         f = lambda p: float(100 * ((p - mid_ank) @ fwd).mean())
+        sup = (L["knee"] <= R["knee"])[:, None]
+        out.update(knee_support_mean=float(np.minimum(L["knee"], R["knee"]).mean()),
+                   knee_free_max=float(np.maximum(L["knee"], R["knee"]).max()),
+                   plumb_knee_support_cm=f(np.where(sup, J["kneeL"], J["kneeR"])))
         out.update(plumb_head_cm=f(J["skull"]), plumb_c7_cm=f(J["c7"]), plumb_shoulder_cm=f((J["shL"] + J["shR"]) / 2),
                    plumb_hip_cm=f(mid_hip), plumb_knee_cm=f((J["kneeL"] + J["kneeR"]) / 2),
                    stance_width_cm=float(100 * ((J["ankleL"] - J["ankleR"]) @ lat).mean()))
         if com is not None:
             out["com_ahead_cm"] = f(com)
     if rest is not None:
-        for kk in ("trunk_lean_mean", "neck_lean_mean", "pelvis_tilt_mean", "lumbar_mean", "plumb_head_cm", "plumb_hip_cm", "plumb_knee_cm", "plumb_c7_cm", "com_ahead_cm"):
+        for kk in ("trunk_lean_mean", "neck_lean_mean", "pelvis_tilt_mean", "lumbar_mean", "plumb_head_cm", "plumb_hip_cm", "plumb_knee_cm", "plumb_knee_support_cm", "plumb_c7_cm", "com_ahead_cm"):
             if kk in out and kk in rest:
                 out[kk.replace("_mean", "").replace("_cm", "") + "_rel"] = out[kk] - rest[kk]
     return {k: (round(v, 2) if isinstance(v, float) else v) for k, v in out.items()}
@@ -195,7 +201,8 @@ def part_of(bn):
     if bn.endswith(".L") or bn.endswith(".R"):
         base, sd = bn.rsplit(".", 1)
         base = base.split(".")[0]
-        if base in ("upper_arm", "forearm", "forearm_twist", "hand", "thumb", "index", "middle", "ring", "pinky"):
+        if base in ("upper_arm", "upper_arm_twist", "forearm", "forearm_twist", "hand", "thumb", "index", "middle",
+                    "ring", "pinky"):
             return "arm" + sd
         if base in ("thigh", "shin", "foot", "toe"):
             return "leg" + sd

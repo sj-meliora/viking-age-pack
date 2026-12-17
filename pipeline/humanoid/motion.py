@@ -789,6 +789,36 @@ def find_idle(G, P, idx, fps, clip):
     return arg
 
 
+# ---------------------------------------------------------------- 위팔의 비틀림을 나누기
+def split_twist(WP, cfg):
+    """위팔(어깨 쪽)은 비틀림의 keep 몫만 받고, 나머지는 비틀림 뼈(팔꿈치 쪽)가 받는다 (Claude가 정한 결정).
+
+    위팔의 부모(빗장뼈)에 대한 회전을 위팔뼈의 축(뼈의 Y축) 둘레의 비틀림과 나머지(흔들림)로 나눈다. 위팔에서는
+    비틀림을 keep배로 줄이고, 비틀림 뼈에는 줄이기 전의 회전을 준다. 비틀림은 위팔뼈의 축 둘레의 회전이라서
+    팔꿈치의 자리는 바뀌지 않고, 아래팔과 손은 세계의 회전을 그대로 둔다. rig.py가 위팔의 가중치를 축을 따라
+    위팔과 비틀림 뼈에 나누어 두었다."""
+    keep = cfg.get("keep", 0.3)
+    out = {}
+    for sd in "LR":
+        ua, tw, sh = "upper_arm." + sd, "upper_arm_twist." + sd, "shoulder." + sd
+        if tw not in WP:
+            continue
+        rel = RR[sh].T @ RR[ua]
+        n = len(WP[ua])
+        th = np.zeros(n)
+        full = WP[ua].copy()
+        for i in range(n):
+            Lb = rel.T @ WP[sh][i].T @ WP[ua][i]  # 쉬는 자세에 대한 위팔의 회전 (위팔의 좌표)
+            q = Matrix(Lb.tolist()).to_quaternion()
+            a = 2 * math.atan2(q[2], q[0])
+            th[i] = (a + math.pi) % (2 * math.pi) - math.pi
+            WP[ua][i] = WP[ua][i] @ axis_angle_mat((0, 1, 0), -(1 - keep) * th[i])
+        WP[tw] = full @ (RR[ua].T @ RR[tw])
+        out[sd] = [round(math.degrees(float(th.min())), 1), round(math.degrees(float(th.max())), 1)]
+    print(f"  위팔의 비틀림(도, 가장 작은 값과 큰 값): {out} 가운데 어깨 쪽은 {keep}배만 받음")
+    return out
+
+
 # ---------------------------------------------------------------- Action으로 저장
 def to_action(name, WP, hips_pos):
     n = len(hips_pos)
@@ -1241,7 +1271,8 @@ def _arm_setup():
     def part(nm):
         if nm[-2:] in (".L", ".R"):
             base = nm.split(".")[0]
-            if base in ("upper_arm", "forearm", "forearm_twist", "hand", "thumb", "index", "middle", "ring", "pinky"):
+            if base in ("upper_arm", "upper_arm_twist", "forearm", "forearm_twist", "hand", "thumb", "index", "middle",
+                        "ring", "pinky"):
                 return "arm" + nm[-1]
             if base in ("thigh", "shin", "foot", "toe"):
                 return "leg" + nm[-1]
@@ -1262,7 +1293,8 @@ def _arm_setup():
              for sd in "LR"}
     # 꼭짓점마다 몸에서 떨어져야 하는 거리: 위팔은 광배근과 가슴의 살을 눌러도 되므로 음수(press, 눌러도 되는
     # 깊이)이고, 아래팔과 손은 margin만큼 떨어진다. 위팔뼈에 묶인 몫으로 둘 사이를 섞는다.
-    ua_w = {sd: (bw * (bi == ORDER.index("upper_arm." + sd))).sum(1) for sd in "LR"}
+    ua_w = {sd: (bw * np.isin(bi, [ORDER.index(nm) for nm in ("upper_arm." + sd, "upper_arm_twist." + sd)
+                                    if nm in BL])).sum(1) for sd in "LR"}
     _ARM = dict(co=co, bi=bi, bw=bw, obst=obst, arm_v=arm_v, ua_w=ua_w)
     return _ARM
 
@@ -1468,12 +1500,15 @@ for clip in MC["clips"]:
     if clip.get("breath"):
         meta["breath"] = breathe(WP, hips_pos, clip["breath"], clip.get("kind") in ("cycle", "idle"))
     if MC.get("arm_clear") and clip.get("arm_clear", True):
-        meta["arm_clear"] = clear_arms(WP, hips_pos, MC["arm_clear"], cyc)
+        ac = clip.get("arm_clear")
+        meta["arm_clear"] = clear_arms(WP, hips_pos, {**MC["arm_clear"], **(ac if isinstance(ac, dict) else {})}, cyc)
     if PT and PTC.get("enabled", True):
         WP, meta["ponytail"] = swing_ponytail(WP, hips_pos, meta.get("speed", 0.0) if clip.get("kind") == "cycle"
                                               else 0.0, clip.get("kind") in ("cycle", "idle"))
     PLANT.clear()
     PLANT.update(plant_saved)
+    if MC.get("upper_arm_twist"):
+        meta["upper_arm_twist"] = split_twist(WP, MC["upper_arm_twist"])
     to_action(clip["name"], WP, hips_pos)
     if clip.get("blink") and body_keys() is not None:
         meta["blink_s"] = blink_action(clip["name"], len(hips_pos), clip["blink"])

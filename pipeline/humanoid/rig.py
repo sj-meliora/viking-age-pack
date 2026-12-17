@@ -173,6 +173,11 @@ for sd in "LR":
               ("upper_arm." + sd, b["gh"], b["el"], "shoulder." + sd, FWD, True),
               ("forearm." + sd, b["el"], b["mid"], "upper_arm." + sd, FWD, True),
               ("forearm_twist." + sd, b["mid"], b["wr"], "forearm." + sd, FWD, True)]
+    if RC.get("upper_arm_twist"):
+        # 위팔의 비틀림 뼈: 위팔뼈의 축 위에서 head(비율)부터 팔꿈치까지. 위팔의 자식이고 축과 roll이 같다.
+        # 가중치는 열 확산 대신 위팔의 가중치를 축을 따라 나누어 준다(아래).
+        hk = RC["upper_arm_twist"].get("head", 0.4)
+        BONES.append(("upper_arm_twist." + sd, b["gh"] + hk * (b["el"] - b["gh"]), b["el"], "upper_arm." + sd, FWD, True))
     fj = J["fingers"][sd]
     palm_n = Vector(fj["palm"]["normal"])
     mcp_mid = V(*fj["middle"][0])
@@ -230,7 +235,7 @@ for nm, h, t, parent, zdir, deform in BONES:
     eb = arm.edit_bones.new(nm)
     eb.head, eb.tail = Vector(h), Vector(t)
     eb.align_roll(zdir)
-    eb.use_deform = deform and nm not in PT  # 묶은 머리의 뼈는 열 확산에서 뺀다
+    eb.use_deform = deform and nm not in PT and not nm.startswith("upper_arm_twist")  # 묶은 머리와 비틀림 뼈는 열 확산에서 뺀다
     if parent:
         eb.parent = arm.edit_bones[parent]
         eb.use_connect = (arm.edit_bones[parent].tail - Vector(h)).length < 1e-5
@@ -243,7 +248,8 @@ body.select_set(True)
 rig.select_set(True)
 bpy.context.view_layer.objects.active = rig
 bpy.ops.object.parent_set(type="ARMATURE_AUTO")
-for nm in PT:
+TW = [b[0] for b in BONES if b[0].startswith("upper_arm_twist")]
+for nm in PT + TW:
     arm.bones[nm].use_deform = True
     body.vertex_groups.new(name=nm)
 names = [g.name for g in body.vertex_groups]
@@ -363,6 +369,22 @@ if RC.get("torso_weight_smooth", 0):
     a = 0.5 * zone[:, None]
     for _ in range(int(RC["torso_weight_smooth"])):
         W = W * (1 - a) + ((ADJ @ W) / DEG[:, None]) * a
+
+# 위팔의 비틀림을 나눈다 (Claude가 정한 결정). 모션 캡처의 위팔뼈는 쉬는 자세보다 자기 축 둘레로 크게 비틀린다
+# (뛰기에서 42~59도, 서 있기의 왼팔도 19~28도). 위팔의 뼈 하나가 비틀림을 모두 받으면, 위팔을 따라가는 어깨와
+# 겨드랑이, 대흉근의 바깥쪽 살이 축 둘레로 함께 돌아서 몸통의 살과 만나는 곳이 구겨진다. 위팔의 가중치를 위팔뼈의
+# 축을 따라 위팔(어깨 쪽)과 비틀림 뼈(팔꿈치 쪽)에 나눈다. motion.py가 비틀림의 대부분을 비틀림 뼈에 싣는다.
+if TW:
+    UT = RC["upper_arm_twist"]
+    for sd in "LR":
+        ui, ti = names.index("upper_arm." + sd), names.index("upper_arm_twist." + sd)
+        g_, e_ = np.array(arm_bones[sd]["gh"]), np.array(arm_bones[sd]["el"])
+        t = ((co - g_) @ (e_ - g_)) / ((e_ - g_) @ (e_ - g_))
+        s_ = np.clip((t - UT.get("from", 0.15)) / (UT.get("to", 0.8) - UT.get("from", 0.15)), 0, 1)
+        s_ = s_ * s_ * (3 - 2 * s_)
+        W[:, ti] = W[:, ui] * s_
+        W[:, ui] *= 1 - s_
+    print(f"위팔의 비틀림 뼈: 위팔뼈 축의 {UT.get('from', 0.15)}~{UT.get('to', 0.8)}에서 가중치를 넘김")
 
 # 손가락이 서로 닿는 곳에서 옆 손가락의 뼈가 섞이지 않게, 손가락의 가중치는 가장 큰 손가락 하나로 모은다.
 for sd in "LR":
