@@ -33,15 +33,19 @@ C = {
     "loft_top": 1.40,      # 단면으로 만드는 몸통의 위 끝. 그 위(어깨, 목둘레)는 살을 부풀린 껍질로 만든다
     "loft_taper": [1.30, 1.40],
     "shell": {"torso": 0.009, "arm": 0.010, "arm_far": 0.10, "arm_far_t": 0.003, "neck": 0.006, "neck_z": 1.52, "cut_z": 0.80},  # 살을 법선 방향으로 부풀린 두께 (m)
-    "lat_arm_zone": [1.27, 1.47, 0.02],  # 팔과 몸통이 앞모습에서 겹치는 높이: 옆 두께를 이 값으로 둔다
+    "lat_arm_zone": [1.27, 1.47, 0.015],  # 팔과 몸통이 앞모습에서 겹치는 높이: 옆 두께를 이 값으로 둔다
+    # 높이(z)마다 그림에서 잰 두께에 곱하는 값 (사이는 선형). 그림의 허리띠 위 두께는 띠 위로 부푼 천까지 잰 값이라,
+    # 그대로 매끈한 관으로 만들면 한 치수 큰 옷처럼 보였다. 띠 위로 부푼 천은 belt.py가 따로 만든다
+    "ease_scale": [[1.08, 1.0], [1.14, 0.55], [1.45, 0.55]],
+    "ease_min": 0.012,     # ease_scale을 곱한 뒤의 가장 작은 두께
     "top_band": 0.012,     # 어깨 위에서 천이 살 위로 뜨는 높이
-    "sleeve_off": [[0.0, 0.010], [0.3, 0.018], [0.6, 0.020], [1.0, 0.016], [1.6, 0.012], [2.0, 0.009]],  # 팔의 마디 (0 어깨, 1 팔꿈치, 2 손목)
+    "sleeve_off": [[0.0, 0.010], [0.3, 0.014], [0.6, 0.014], [1.0, 0.016], [1.6, 0.012], [2.0, 0.009]],  # 팔의 마디 (0 어깨, 1 팔꿈치, 2 손목). 위팔은 품을 줄임
     "sleeve_end": 0.0,     # 손목에서 소맷부리까지 (m, +는 손 쪽)
     "sleeve_start": 0.02,  # 위팔의 소매 관은 어깨관절에서 이만큼 떨어진 곳부터 (어깨의 위는 껍질이 덮는다)
     "sleeve_smooth": [8, 8],  # 소매의 반지름을 고르게 펴는 창 (고리 수, 고리 하나 = 1 cm). 4이면 소매에 가로 띠가 보였다
     "voxel": 0.005,
     "smooth_iters": 14, "smooth_lambda": 1.0,  # 합친 겉면을 다듬는 횟수. 8이면 가슴과 위팔에 이음매가 더 보였다
-    "target_faces": 16000,
+    "target_faces": 60000,  # 1만 6천이면 허리띠가 모은 주름이 얼룩처럼 보였다
     "torso_arm_max": 0.5,  # 몸통의 천이 가중치를 받을 살: 팔의 가중치가 이보다 작은 곳
     "k_nearest": 6,
     "weight_src": "ray",   # ray: 안쪽으로 쏜 빛이 닿는 살, part: 부위별로 가장 가까운 살
@@ -50,6 +54,8 @@ C = {
     "color": [0.037, 0.088, 0.205],  # 옷 그림의 파랑 (sRGB 54, 84, 125)을 선형으로
     "mask": {"on": True, "margin": 0.04, "margin_neck": 0.07, "zmin": 0.92},
     "skirt_smooth": {"z_top": 0.95, "iters": 40, "hips_share": 0.0},
+    "iter_ref_verts": 16000,  # 가중치를 펴는 횟수(conflict_iters, seam_iters, skirt_smooth.iters)는 꼭짓점이 이만큼일 때의 값이다.
+                              # 꼭짓점이 많으면 모서리가 짧아져서 같은 횟수로 펴지는 거리가 줄므로, 횟수에 (꼭짓점의 수 / 이 값)을 곱한다
 }
 if len(sys.argv) > 4:
     C.update(json.load(open(sys.argv[4])))
@@ -115,6 +121,11 @@ def ring_at(z):
         if za0 <= z <= za1:
             lat = za_v
         dep = (depB(z) if math.sin(th) > 0 else depF(z))
+        es = np.array(C["ease_scale"], float)
+        k_es = float(np.interp(z, es[:, 0], es[:, 1]))
+        if k_es != 1.0:
+            lat = max(C["ease_min"], lat * k_es) if lat > C["ease_min"] else lat
+            dep = max(C["ease_min"], dep * k_es) if dep > C["ease_min"] else dep
         off = cx2 * lat + sy2 * dep
         # 위 끝에 가까울수록 두께를 살 껍질(shell)의 두께로 줄여, 단면 몸통이 끝나는 곳에 턱이 생기지 않게 한다
         lt0, lt1 = C["loft_taper"]
@@ -395,12 +406,26 @@ if C["weight_src"] == "ray":
     print("빛으로 가중치를 받은 꼭짓점:", hit, "/", len(TV))
 
 # 이웃 관계
+import scipy.sparse as sps
 nbr = [[] for _ in range(len(TV))]
 for e in tun.data.edges:
     a_, b_ = e.vertices; nbr[a_].append(b_); nbr[b_].append(a_)
+_E = np.array([tuple(e.vertices) for e in tun.data.edges]).reshape(-1, 2)
+_A = sps.coo_matrix((np.ones(2 * len(_E)), (np.r_[_E[:, 0], _E[:, 1]], np.r_[_E[:, 1], _E[:, 0]])), shape=(len(TV), len(TV))).tocsr()
+_deg = np.asarray(_A.sum(1)).ravel()
+_A = sps.diags(1.0 / np.maximum(_deg, 1)) @ _A
+def nbr_mean(TW):
+    """이웃의 평균. 이웃이 없는 꼭짓점은 제 값"""
+    avg = _A @ TW
+    avg[_deg == 0] = TW[_deg == 0]
+    return avg
+ISC = max(1.0, len(TV) / C["iter_ref_verts"])
+def n_iter(n):
+    return int(round(n * ISC))
+print("가중치를 펴는 횟수에 곱하는 값: %.2f (꼭짓점 %d)" % (ISC, len(TV)))
 def smooth(TW, act, alpha, iters):
-    for _ in range(iters):
-        avg = np.array([TW[nb].mean(0) if nb else TW[i] for i, nb in enumerate(nbr)])
+    for _ in range(n_iter(iters)):
+        avg = nbr_mean(TW)
         TW = np.where(act[:, None], TW * (1 - alpha[:, None]) + avg * alpha[:, None], TW)
     return TW
 # 몸통과 소매의 이음매: 이음매에서 seam_band 안의 꼭짓점만 고르게 편다
@@ -421,8 +446,8 @@ if C["conflict_r"] > 0:
     if hot.any():
         dz, _ = cKDTree(TV[hot]).query(TV)
         R = dz < C["conflict_r"]
-        for _ in range(C["conflict_iters"]):
-            avg = np.array([TW[nb].mean(0) if nb else TW[i] for i, nb in enumerate(nbr)])
+        for _ in range(n_iter(C["conflict_iters"])):
+            avg = nbr_mean(TW)
             TW[R] = avg[R]
         print("가중치를 이은 꼭짓점:", int(R.sum()), "(튀는 곳", int(hot.sum()), ")")
 # 치맛자락: 가랑이 아래의 가중치를 이웃끼리 고르게 편다

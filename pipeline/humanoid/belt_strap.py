@@ -28,6 +28,7 @@ C = {
     "t": 0.004,            # 가죽의 두께 (belt.py와 같게)
     "w": 0.034,            # 늘어진 끝의 너비 (belt.py와 같게)
     "step": 0.003,         # 천의 앞 윤곽을 재는 높이 간격
+    "n_lat": 7,            # 천의 앞 윤곽을 재는 가로 점의 수 (늘어진 끝의 너비 안). 허리띠 밑의 주름 마루를 놓치지 않을 만큼
     "joint_blend": 0.012,  # 이웃한 뼈 사이에서 가중치가 넘어가는 길이
     "top_blend": 0.012,    # 고리의 가중치에서 첫 뼈로 넘어가는 길이
     "parent": "hips",
@@ -190,8 +191,8 @@ def drape(bvh, A):
     v = -dz
     while v > -(L + 0.05):
         best = None
-        for e in (-HALF, 0.0, HALF):
-            o = A + lat * e + Vector((0, 0, v)) + f * 0.4
+        for e in np.linspace(-HALF, HALF, C["n_lat"]):
+            o = A + lat * float(e) + Vector((0, 0, v)) + f * 0.4
             loc, n, fi, d = bvh.ray_cast(o, -f, 0.8)
             if loc is not None:
                 u = (loc - A).dot(f) + OFF

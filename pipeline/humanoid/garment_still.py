@@ -1,6 +1,6 @@
 """몸(회색)과 옷(파랑)을 텍스처 없이 빠르게 굽는다 (Cycles, 적은 샘플). 옷의 형태와 이음매를 보는 데 쓴다.
 실행: python3 pipeline/humanoid/garment_still.py <blend> <out.png> <action|rest> <frame> <az,az,...> [res]
-환경 변수: EL(카메라의 높이), ZOOM, CZ(그림의 가운데 높이), SAMPLES"""
+환경 변수: EL(카메라의 높이), ZOOM, CZ(그림의 가운데 높이), SAMPLES, AMB(주변광의 세기), SUN(해의 세기), SUN_TILT와 SUN_AZ(해의 기울기와 방향, 도)"""
 import math, sys, os
 import bpy
 from mathutils import Vector
@@ -30,10 +30,10 @@ for o in bpy.data.objects:
         o.data.materials.append(flat("c", (0.62, 0.60, 0.58)) if o.name == "hero-body" else flat("t", (0.10, 0.20, 0.42)))
 world = bpy.data.worlds.new("w"); world.use_nodes = True
 world.node_tree.nodes["Background"].inputs[0].default_value = (0.85, 0.86, 0.88, 1)
-world.node_tree.nodes["Background"].inputs[1].default_value = 0.8
+world.node_tree.nodes["Background"].inputs[1].default_value = float(os.environ.get("AMB", "0.8"))
 sc.world = world
-sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN")); sun.data.energy = 2.2; sun.data.angle = math.radians(25)
-sun.rotation_euler = (math.radians(35), 0, math.radians(25)); sc.collection.objects.link(sun)
+sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN")); sun.data.energy = float(os.environ.get("SUN", "2.2")); sun.data.angle = math.radians(25)
+sun.rotation_euler = (math.radians(float(os.environ.get("SUN_TILT", "35"))), 0, math.radians(float(os.environ.get("SUN_AZ", "25")))); sc.collection.objects.link(sun)
 sc.render.resolution_y = res; sc.render.resolution_x = int(res * 0.62)
 sc.render.film_transparent = False
 cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam")); sc.collection.objects.link(cam); sc.camera = cam

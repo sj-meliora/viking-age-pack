@@ -20,6 +20,10 @@
 - 띠 밑의 튜닉은 띠와 같은 가중치를 받고, 띠의 위아래로 weight_falloff만큼 가면서 제 가중치로 돌아온다.
   그래서 움직여도 튜닉이 띠를 뚫지 않는다.
 - 버클, 겹친 끝, 고리는 띠의 가중치를 받는다. 늘어진 끝은 밑의 튜닉에서 받고, 끝장식은 휘지 않도록 한 곳의 가중치만 쓴다.
+
+주름(folds): 띠가 천을 허리에 모아서 생기는 주름을 튜닉의 모양에 넣는다. 띠 아래는 세로로 모인 주름이고,
+띠 위는 띠 위로 부푼 천과 얕은 세로 주름이다. 띠의 바깥 방향으로 천을 밀거나 당기며, 당기는 몫은 살까지의 거리에서
+clear를 뺀 만큼으로 막는다. 주름은 모양에만 넣고 가중치는 바꾸지 않는다.
 """
 import json
 import math
@@ -41,7 +45,8 @@ C = {
     "lift": 0.001,        # 띠의 바깥면을 튜닉의 바깥면보다 이만큼 밖에 둔다 (그림의 윤곽은 허리띠를 포함한다)
     "gap": 0.0015,        # 눌린 튜닉과 띠의 안쪽 면 사이
     "falloff": 0.012,     # 띠의 위아래로 튜닉을 누르는 힘이 사라지는 거리
-    "weight_falloff": [0.012, 0.03],  # 띠의 위와 아래에서 튜닉의 가중치가 띠의 가중치에서 제 가중치로 돌아오는 거리
+    "weight_falloff": [0.012, 0.06],  # 띠의 위와 아래에서 튜닉의 가중치가 띠의 가중치에서 제 가중치로 돌아오는 거리.
+                                      # 아래가 3 cm이면 넓적다리를 들 때 띠 바로 밑의 천이 짧은 거리에서 눌려, 작은 면이 뒤집혀 점처럼 보였다
     "body_clear": 0.002,  # 눌린 튜닉과 살 사이의 최소 거리
     "n_around": 128, "rows": 5,
     "r_far": 0.32,        # 단면을 재는 빛을 쏘는 거리. 손과 소매에 닿지 않을 만큼
@@ -54,6 +59,20 @@ C = {
     "strap": {"x": 0.035, "w": 0.034, "z1": 0.805, "smooth": 0.012, "window": 0.015, "top_blend": 0.05,
               "tunic_follow": False, "fall_x": 0.015, "fall_z": 0.01},
     "chape": {"z0": 0.790, "z1": 0.845, "w": 0.037, "t": 0.006, "point": 0.015, "rigid_blend": 0.10},
+    # 허리띠가 천을 모아서 생기는 주름. 띠 아래는 세로로 모인 주름, 띠 위는 띠 위로 부푼 천과 얕은 세로 주름
+    # dn: 띠 아래. 띠에서 rise 동안 커져서 peak 아래부터 decay로 줄고, 아랫단까지 floor만큼 남는다.
+    #     waves는 (한 바퀴의 물결 수, 세기). drift는 내려가며 물결이 비껴가는 정도(라디안/m), mod는 둘레를 따라 세기가 바뀌는 몫.
+    # up: 띠 위. 띠 위로 부푼 천(blouse, blouse_peak에서 가장 큼)과 얕은 세로 주름.
+    # 면이 성기면(꼭짓점 1만 6천) 주름이 얼룩처럼 보여서, 튜닉을 꼭짓점 6만으로 만들고 낮은 물결만 쓴다.
+    "folds": {"on": True, "seed": 7,
+              "dn": {"amp": 0.014, "rise": 0.03, "peak": 0.04, "decay": 0.15, "floor": 0.35,
+                     "waves": [[12, 1.0], [19, 0.4]], "drift": 2.0, "mod": 0.4},
+              "up": {"amp": 0.007, "rise": 0.015, "decay": 0.06, "waves": [[13, 1.0], [21, 0.4]], "drift": 3.0,
+                     "blouse": 0.011, "blouse_peak": 0.02},
+              "clear": 0.003, "arm_w": 0.3, "smooth": 6,
+              # 늘어진 끝이 덮는 앞쪽 띠 아래: 가죽이 천을 눌러 주름을 편다. 늘어진 끝의 너비에 margin을 더한 곳까지는
+              # 주름의 keep만 남기고, 그 바깥 fall 동안 원래대로 돌아간다
+              "strap_press": {"margin": 0.006, "fall": 0.02, "keep": 0.15}},
     "leather": [0.034, 0.016, 0.011],  # 그림의 가죽 (sRGB 52, 34, 28)을 선형으로
     "brass": [0.30, 0.19, 0.06],
 }
@@ -115,6 +134,79 @@ W_ = rel @ EY
 near = (np.abs(S_) < h / 2) & (np.abs(U_) < C["r_far"] - 0.02)
 WC = 0.5 * (W_[near].min() + W_[near].max())  # 허리의 앞뒤 가운데
 UC = 0.0
+
+# ---- 허리띠가 모은 주름: 띠 아래는 세로로 모인 주름이 아래로 가며 퍼지고, 띠 위는 천이 띠 위로 조금 부푼다.
+# 띠의 평면에서 잰 높이(s)와 둘레의 각(θ)으로 무늬를 정하고, 튜닉을 띠의 바깥 방향으로 밀거나 당긴다.
+# 안으로 당길 때는 살에서 clear보다 가까워지지 않게 줄인다. 띠 밑(띠의 폭)에는 주름을 넣지 않는다(띠가 누른다).
+FO = C["folds"]
+if FO["on"]:
+    rng = np.random.default_rng(FO["seed"])
+    def make_waves(cfg):
+        return [(n, a, rng.uniform(0, 2 * math.pi), rng.uniform(-cfg["drift"], cfg["drift"])) for n, a in cfg["waves"]]
+    wav_dn, wav_up = make_waves(FO["dn"]), make_waves(FO["up"])
+    mod_ph = rng.uniform(0, 2 * math.pi)
+    def pattern(waves, th, d):
+        g = sum(a * math.sin(n * th + ph + dr * d) for n, a, ph, dr in waves)
+        return g / sum(a for _, a, _, _ in waves)
+    def sstep(x):
+        x = min(max(x, 0.0), 1.0)
+        return x * x * (3 - 2 * x)
+    arm_idx = [i for i, n in enumerate(gnames) if n.startswith(("upper_arm", "forearm", "hand", "thumb", "index", "middle", "ring", "pinky"))]
+    w_arm_t = TW[:, arm_idx].sum(1)
+    DISP = np.zeros(len(TV))
+    DIRS = np.zeros((len(TV), 3))
+    for i in range(len(TV)):
+        s_ = S_[i]
+        if abs(s_) <= h / 2:
+            continue
+        keep = 1.0 - sstep(w_arm_t[i] / FO["arm_w"])  # 소매에는 넣지 않는다
+        if keep <= 0:
+            continue
+        q = np.array([U_[i] - UC, W_[i] - WC])
+        th = math.atan2(q[1], q[0])
+        if s_ < 0:
+            dn = FO["dn"]; tt = -s_ - h / 2
+            env = dn["amp"] * sstep(tt / dn["rise"]) * (dn["floor"] + (1 - dn["floor"]) * math.exp(-max(0.0, tt - dn["peak"]) / dn["decay"]))
+            g = pattern(wav_dn, th, tt) * (1 - dn["mod"] + dn["mod"] * 0.5 * (1 + math.sin(3 * th + mod_ph)))
+            disp = env * g
+            sp = FO.get("strap_press")
+            if sp and math.sin(th) < 0:
+                dx = abs(TV[i, 0] - C["strap"]["x"]) - C["strap"]["w"] / 2 - sp["margin"]
+                pr = 1.0 - sstep(dx / sp["fall"]) if dx > 0 else 1.0
+                disp *= 1.0 - pr * (1.0 - sp["keep"])
+        else:
+            up = FO["up"]; uu = s_ - h / 2
+            g = pattern(wav_up, th, uu)
+            env = up["amp"] * sstep(uu / up["rise"]) * math.exp(-uu / up["decay"])
+            bp = up["blouse_peak"]
+            blouse = up["blouse"] * (uu / bp) * math.exp(1 - uu / bp)
+            disp = env * g + blouse * (0.75 + 0.25 * g)
+        DISP[i] = disp * keep
+        DIRS[i] = math.cos(th) * EX + math.sin(th) * EY  # 띠의 바깥 방향
+    # 안으로 당기는 몫은 그 방향으로 쏜 빛이 살에 닿는 거리에서 clear를 뺀 만큼까지만.
+    # 가장 가까운 살의 법선으로 재면 엉덩이의 골처럼 오목한 곳에서 부호가 튀어서, 천에 짧은 자국이 남았다.
+    ROOM = np.full(len(TV), 1.0)
+    for i in np.where(DISP < 0)[0]:
+        loc, nrm, _, dist = body_bvh.ray_cast(Vector(TV[i]), Vector(-DIRS[i]), 0.2)
+        if loc is not None:
+            ROOM[i] = max(0.0, dist - FO["clear"])
+    DISP = np.maximum(DISP, -ROOM)
+    # 이웃과 고르게 펴서 막힌 곳의 경계가 꺾이지 않게 한다
+    E = np.array([e.vertices[:] for e in tun.data.edges])
+    deg = np.bincount(E.ravel(), minlength=len(TV)).astype(float)
+    act = np.abs(DISP) > 0
+    for _ in range(FO.get("smooth", 3)):
+        acc = np.zeros(len(TV))
+        np.add.at(acc, E[:, 0], DISP[E[:, 1]]); np.add.at(acc, E[:, 1], DISP[E[:, 0]])
+        DISP = np.where(act, 0.5 * DISP + 0.5 * acc / np.maximum(deg, 1), DISP)
+        DISP = np.maximum(DISP, -ROOM)
+    TV = TV + DISP[:, None] * DIRS
+    moved = int(act.sum())
+    rel = TV - P0
+    S_ = rel @ UP
+    U_ = rel @ EX
+    W_ = rel @ EY
+    print(f"허리띠가 모은 주름: 튜닉의 꼭짓점 {moved}개를 옮김")
 
 
 def center(s):
