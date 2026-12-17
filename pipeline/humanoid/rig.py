@@ -47,6 +47,75 @@ co = co.reshape(-1, 3)
 V = lambda *a: np.array(a, float)
 
 
+# ---------------------------------------------------------------- 어깨를 넓힌다 (rig.shoulder_widen)
+# 광배근은 T 자세의 그림에서 팔을 들어 넓게 펴진 모양으로 만들어졌는데, 어깨관절은 해부학의 비율(gh_half_width)에
+# 놓인다. 팔을 내리면 광배근이 어깨보다 넓어 보여서, 몸통이 어깨에서 겨드랑이로 넓어졌다가 허리로 좁아지는 마름모가
+# 된다(사용자의 판정). 팔 전체와 어깨띠(빗장뼈와 어깨뼈가 덮는 곳)를 바깥으로 dx만큼 옮겨서 뼈대와 어깨의 폭을
+# 넓힌다. 겨드랑이 아래의 광배근과 옆구리는 아래로 갈수록 덜 옮겨서(z_from_armpit에서 z_soft의 폭으로 0이 된다)
+# 허리의 폭은 그대로 둔다. 팔과 손가락의 관절도 함께 옮긴다. (Claude가 정한 방법)
+SW = RC.get("shoulder_widen")
+SW_DX = 0.0
+if SW:
+    import copy
+    import scipy.sparse as sp
+    SW_DX = SW.get("dx", 0.03)
+    J = copy.deepcopy(J)  # analysis.json에는 사진에서 잰 관절을 그대로 남긴다.
+    z_sh0, z_ap0, _ = J["torso_tl"]
+    nv = len(co)
+    gname = {g.index: g.name for g in body.vertex_groups}
+    w_arm = np.zeros(nv)
+    for v in me.vertices:
+        for ge in v.groups:
+            if gname.get(ge.group, "").split(".")[0] in ("upper_arm", "forearm", "hand"):
+                w_arm[v.index] += ge.weight
+    w_arm = np.clip(w_arm, 0, 1)
+    ax = np.abs(co[:, 0])
+    x0, x1 = SW.get("x_in", 0.07), RC.get("gh_half_width", 0.111) * H
+    sm = lambda t: (lambda c: c * c * (3 - 2 * c))(np.clip(t, 0, 1))
+    zlo, zsoft = z_ap0 + SW.get("z_from_armpit", 0.0), SW.get("z_soft", 0.06)
+    gz = sm((co[:, 2] - (zlo - zsoft)) / zsoft)
+    FR = SW.get("front")
+    if FR:
+        # 겨드랑이의 앞(대흉근의 바깥쪽)은 위팔에 붙으므로 겨드랑이보다 아래까지 함께 옮긴다. 옆과 뒤(광배근)는
+        # 겨드랑이에서 짧게 끊어서 넓히지 않는다. 앞뒤는 팔의 축(y_arm)보다 앞쪽에서 front.y_soft의 폭으로 나눈다.
+        zlo_f, zsoft_f = z_ap0 + FR.get("z_from_armpit", -0.04), FR.get("z_soft", 0.16)
+        y_arm = float(np.mean([c[1] for sd in "LR" for c in J["arms"][sd]["centers"][:5]]))
+        fy = sm((y_arm - FR.get("y_from_arm", 0.02) - co[:, 1]) / FR.get("y_soft", 0.04))
+        gz = fy * sm((co[:, 2] - (zlo_f - zsoft_f)) / zsoft_f) + (1 - fy) * gz
+    girdle = sm((ax - x0) / (x1 - x0)) * gz * sm((z_sh0 + SW.get("z_above_top", 0.05) - co[:, 2]) / 0.04)
+    w = np.maximum(w_arm, girdle)
+    ev = np.empty(len(me.edges) * 2, np.int64)
+    me.edges.foreach_get("vertices", ev)
+    ev = ev.reshape(-1, 2)
+    Adj = sp.coo_matrix((np.ones(len(ev) * 2), (np.r_[ev[:, 0], ev[:, 1]], np.r_[ev[:, 1], ev[:, 0]])),
+                        shape=(nv, nv)).tocsr()
+    deg = np.maximum(np.asarray(Adj.sum(1)).ravel(), 1)
+    rigid = w_arm > 0.97
+    for _ in range(SW.get("smooth_iterations", 25)):
+        w = 0.5 * w + 0.5 * (Adj @ w) / deg
+        w[rigid] = 1.0
+    # 바깥으로만 옮기면 어깨 끝이 그 높이 그대로 바깥에 놓여서 어깨선의 바깥쪽이 올라간다(어깨에 심을 넣은 것처럼
+    # 보인다). 목에서 어깨 끝으로 내려가는 비탈을 따라 drop(옮긴 거리에 대한 비율)만큼 함께 내린다.
+    SW_DZ = -SW.get("drop", 0.0) * SW_DX
+    co[:, 0] += np.sign(co[:, 0]) * SW_DX * w
+    co[:, 2] += SW_DZ * w
+    me.vertices.foreach_set("co", co.ravel())
+    me.update()
+    for sd, sg in (("L", 1), ("R", -1)):
+        a = J["arms"][sd]
+        a["centers"] = [[c[0] + sg * SW_DX, c[1], c[2] + SW_DZ] for c in a["centers"]]
+        fj = J["fingers"][sd]
+        for f in fj:
+            if f == "palm":
+                fj[f]["wrist"][0] += sg * SW_DX
+                fj[f]["wrist"][2] += SW_DZ
+            else:
+                for q in fj[f][:-1]:
+                    q[0] += sg * SW_DX
+                    q[2] += SW_DZ
+    print(f"어깨를 넓힘: 바깥으로 {SW_DX * 100:.1f} cm, 옮긴 꼭짓점 {(w > 0.01).sum()}개 (팔 전체 {rigid.sum()}개)")
+
+
 # ---------------------------------------------------------------- 단면
 def section(p, axis, half=0.006, reach=0.12):
     """p를 지나고 axis에 수직인 얇은 판 안에 있는, p에서 reach 안의 꼭짓점들."""
@@ -113,7 +182,7 @@ for sd, sg in (("L", 1), ("R", -1)):
     d_arm = (el - c[a["shoulder"]])
     d_arm /= np.linalg.norm(d_arm)
     # 어깨관절(위팔뼈머리의 가운데): 겨드랑이의 주름 위, 팔의 축을 몸 쪽으로 이은 자리.
-    x_gh = sg * RC.get("gh_half_width", 0.111) * H
+    x_gh = sg * (RC.get("gh_half_width", 0.111) * H + SW_DX)
     gh = el + d_arm * ((x_gh - el[0]) / d_arm[0])
     gh = centered(gh, V(1, 0, 0), reach=0.09)
     gh[0] = x_gh
@@ -380,6 +449,36 @@ if RC.get("torso_weight_smooth", 0):
     a = 0.5 * zone[:, None]
     for _ in range(int(RC["torso_weight_smooth"])):
         W = W * (1 - a) + ((ADJ @ W) / DEG[:, None]) * a
+
+# 복장뼈의 위 끝과 목의 앞 (Claude가 정한 결정). 열 확산과 위의 다듬기를 거치면 목의 오목한 곳(복장뼈의 위 끝)과
+# 그 아래의 앞가슴이 가슴 가운데의 뼈(chest)를 60~90% 따라갔다. 복장뼈의 위 끝은 위쪽 갈비뼈에 붙어 있어서 위
+# 가슴의 뼈(upper_chest)와 함께 움직여야 한다. 걷기와 뛰기에서 등뼈가 굽으면 이 살이 아래로 끌려 내려가서, 목의
+# 오목한 곳에서 일곱째 목뼈까지가 서 있기의 12.1 cm에서 걷기 13.7, 뛰기 14.5 cm로 늘어나 목이 길어 보였다.
+# 목의 앞쪽에서 chest와 spine의 몫을, 목의 오목한 곳보다 아래는 upper_chest로, 위(목의 앞)는 목뼈로 옮긴다.
+ST = RC.get("sternum")
+if ST:
+    sm = lambda x: (lambda t: t * t * (3 - 2 * t))(np.clip(x, 0, 1))
+    z_notch = z_sh - 0.012 * H + ST.get("notch_above_sc", 0.009) * H
+    zg = np.arange(co[:, 2].min(), co[:, 2].max(), 0.005)
+    yc = np.array([np.mean(depth_at(z, xw=0.04)) if ((np.abs(co[:, 2] - z) < 0.006) & (np.abs(co[:, 0]) < 0.04)).any()
+                   else np.nan for z in zg])
+    ok = ~np.isnan(yc)
+    y_mid = np.interp(co[:, 2], zg[ok], yc[ok])  # 그 높이에서 몸의 앞뒤 두께의 가운데
+    xs, ys = ST.get("x_half", 0.045) * H, ST.get("soft", 0.015) * H
+    lat = sm((xs - np.abs(co[:, 0])) / ys + 0.5)
+    front = sm((y_mid - co[:, 1]) / ys + 0.5)
+    lo, fade = ST.get("below", 0.06) * H, ST.get("fade", 0.03) * H
+    up = sm((co[:, 2] - (z_notch - lo)) / fade)
+    top = sm((J["z_head_bot"] + 0.02 * H - co[:, 2]) / (0.02 * H))  # 턱 밑부터는 머리의 규칙이 맡는다
+    to_neck = sm((co[:, 2] - (z_notch + ST.get("neck_from", -0.005) * H)) / (ST.get("neck_fade", 0.02) * H))
+    k = ST.get("share", 1.0) * lat * front * up * top
+    src = [names.index(n) for n in ("chest", "spine") if n in names]
+    moved = W[:, src].sum(1) * k
+    W[:, src] *= (1 - k)[:, None]
+    W[:, names.index("upper_chest")] += moved * (1 - to_neck)
+    W[:, names.index("neck")] += moved * to_neck
+    print(f"복장뼈의 위 끝과 목의 앞: 꼭짓점 {int((moved > 0.01).sum())}개에서 가슴 가운데의 몫을 위 가슴과 목으로 옮김 "
+          f"(목의 오목한 곳 {z_notch:.3f} m)")
 
 # 위팔의 비틀림을 나눈다 (Claude가 정한 결정). 모션 캡처의 위팔뼈는 쉬는 자세보다 자기 축 둘레로 크게 비틀린다
 # (뛰기에서 42~59도, 서 있기의 왼팔도 19~28도). 위팔의 뼈 하나가 비틀림을 모두 받으면, 위팔을 따라가는 어깨와

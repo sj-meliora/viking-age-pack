@@ -220,9 +220,19 @@ def torso_relief(u, dx, back, z, TL, sf=1.0):
         # 대흉근: 복장뼈에서 갈라진 두 장. 아래쪽은 경계가 뚜렷하고 위쪽은 쇄골로 완만하게 이어진다.
         # 좌우로 넓다: 복장뼈 바로 옆에서 겨드랑이의 앞벽까지 채운다.
         wide = 1.0 if 0.30 < au < 0.74 else gauss(au - (0.30 if au <= 0.30 else 0.74), 0.20)
+        # 아래 경계의 턱(pec_edge: 높이가 바뀌는 폭, m)과 그 밑의 골(pec_groove: 깊이, pec_groove_w: 폭).
+        # 아버지의 값(0.03, 0.005, 0.012)은 젖꼭지 높이에 가로로 깊은 주름을 남겨서, 주인공은 설정에서 넓고 얕게 한다.
+        # pec_mid_lift: 복장뼈 쪽에서 아래 경계를 올리는 높이(m). 두 대흉근이 가운데에서 만나는 자리가 조금 높다.
+        pe = cfg.get("pec_edge", 0.03)
+        z_low += cfg.get("pec_mid_lift", 0.0) * gauss(au, cfg.get("pec_mid_w", 0.22))
+        # pec_low_shift: 아래 경계 전체를 내리는 높이(m, -가 아래). 경계가 젖꼭지보다 위에 있으면 젖꼭지 바로 위에 가로줄이
+        # 진다. 사람의 대흉근은 아래 경계가 젖꼭지보다 아래에 있다.
+        z_low += cfg.get("pec_low_shift", 0.0)
+        # pec_mid_fade: 복장뼈 쪽에서 턱을 줄이는 정도(0~1). 가운데에서는 두 대흉근이 얕은 골로 만나고 아래 경계가 흐리다.
+        wide *= 1.0 - cfg.get("pec_mid_fade", 0.0) * gauss(au, 0.16)
         o += M * 0.019 * wide * gauss(z - z_pc, 0.09 if z > z_pc else 0.065) \
-            * sstep((z - (z_low - 0.012)) / 0.03)
-        o -= M * 0.005 * wide * gauss(z - (z_low - 0.014), 0.012)
+            * sstep((z - (z_low - 0.4 * pe)) / pe)
+        o -= M * cfg.get("pec_groove", 0.005) * wide * gauss(z - (z_low - 0.014), cfg.get("pec_groove_w", 0.012))
         # 배곧은근: 가운데 선의 양옆에 선 두 기둥. 바깥쪽 경계의 골이 외복사근과 나눈다.
         z_b0 = z_ap - 0.055 * T
         o += M * 0.0045 * gauss(au - 0.22, 0.15) * win(z_nav - 0.07, z_b0 - 0.01, 0.04)
