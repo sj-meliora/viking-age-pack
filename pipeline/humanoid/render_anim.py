@@ -40,6 +40,16 @@ f0, f1 = int(fr[0]), int(fr[1])
 if os.environ.get("FRAMES"):
     s0, s1 = (float(v) for v in os.environ["FRAMES"].split(","))
     f0, f1 = max(f0, int(round(fr[0] + s0 * sc.render.fps))), min(f1, int(round(fr[0] + s1 * sc.render.fps)))
+elif f1 > f0:
+    # 고리 동작(걷기, 뛰기)은 마지막 프레임이 첫 프레임과 같은 자세다. 둘 다 GIF에 넣으면 이음매에서 한 프레임 멈춰서
+    # 박자가 어긋나 보인다. 두 프레임의 자세가 같으면 마지막 프레임을 뺀다. 묶은 머리는 흔들림을 따로 풀어서 고리의
+    # 끝이 아주 조금 다를 수 있으므로 견주지 않는다.
+    def pose_at(f):
+        sc.frame_set(f)
+        return [pb.matrix.copy() for pb in rig.pose.bones if not pb.name.startswith("ponytail")]
+    pa, pb_ = pose_at(f0), pose_at(f1)
+    if max(abs(x - y) for A, B in zip(pa, pb_) for ra, rb in zip(A, B) for x, y in zip(ra, rb)) < 1e-3:
+        f1 -= 1
 H = rig.get("height", 1.8)
 
 if "clay" in flags:

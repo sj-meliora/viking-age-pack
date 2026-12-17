@@ -139,6 +139,9 @@ def retarget(clip):
 
     # 30 fps로 고른 구간을 다시 나눈다. 끝 프레임이 정확히 구간의 끝에 오도록 빠르기를 아주 조금 맞춘다.
     n = max(2, int(round((e - a) / src_fps * FPS)) + 1)
+    if clip.get("kind") == "cycle" and clip.get("symmetry") and (n - 1) % 2:
+        # 좌우를 맞출 때(symmetrize_cycle) 반 주기를 프레임에 딱 맞추려고 한 바퀴의 프레임 수를 짝수로 한다.
+        n += 1
     tt = np.linspace(a, e, n)
     i0 = np.floor(tt).astype(int)
     i1 = np.minimum(i0 + 1, len(G) - 1)
@@ -638,7 +641,11 @@ def plant_feet(WP, hips_pos, speed, contact, cyclic=True):
         if lift.any():
             from scipy.ndimage import gaussian_filter1d, maximum_filter1d
             md = "wrap" if cyclic else "nearest"
-            lift = np.maximum(lift, gaussian_filter1d(maximum_filter1d(lift, 3, mode=md), 1.0, mode=md))
+            # 고리에서는 마지막 프레임(첫 프레임과 같다)을 빼고 고른 뒤 다시 붙인다. 넣은 채 고르면 같은 자세가 두 번
+            # 들어가서 이음매의 두 프레임이 달라지고, 고리를 돌 때마다 다리가 튀었다(걷기의 왼다리, 넓적다리가 0.6도쯤).
+            lm = lift[:m]
+            lm = np.maximum(lm, gaussian_filter1d(maximum_filter1d(lm, 3, mode=md), 1.0, mode=md))
+            lift = np.r_[lm, lm[:1]] if cyclic else lm
             E[sd][:, 2] += lift
     # 다리가 닿지 못하면 골반을 내린다.
     L1 = {sd: np.linalg.norm(HR["shin." + sd] - HR["thigh." + sd]) for sd in "LR"}
@@ -657,7 +664,8 @@ def plant_feet(WP, hips_pos, speed, contact, cyclic=True):
         st = np.r_[st0, [bool(st0[0])] if cyclic else []][:n]
         drop = np.maximum(drop, np.where(st, np.minimum(need, 0.04), 0.0))
     from scipy.ndimage import gaussian_filter1d
-    drop = gaussian_filter1d(np.maximum(drop, 0), 1.5, mode="wrap" if cyclic else "nearest")
+    dm = gaussian_filter1d(np.maximum(drop[:m], 0), 1.5, mode="wrap" if cyclic else "nearest")
+    drop = np.r_[dm, dm[:1]] if cyclic else dm
     hips_pos = hips_pos.copy()
     hips_pos[:, 2] -= drop
     heads = fk(WP, hips_pos)
@@ -728,6 +736,65 @@ for sd in "LR":
         dvec = dvec / np.linalg.norm(dvec)
         front = co[np.argmax(co[:, :2] @ dvec)]
         J_FEET[sd]["tip"] = np.array([front[0], front[1], 0.0])
+
+
+def mirror_name(bn):
+    return bn[:-2] + (".R" if bn.endswith(".L") else ".L") if bn.endswith((".L", ".R")) else bn
+
+
+def symmetrize_cycle(WP, hips_pos, contact, cfg):
+    """고리 동작의 왼쪽과 오른쪽을 맞춘다 (Claude가 정한 결정).
+
+    모션 캡처의 사람은 좌우가 조금씩 다르게 걷는다. 걷기(35_01)는 왼팔이 오른팔보다 평균 5도 뒤에서 흔들렸고,
+    손목이 앞뒤로 움직이는 폭이 12% 달랐으며, 두 넓적다리가 반 주기(180도)가 아니라 163도 어긋나 있었다. 팔을
+    두 배 가까이 키우면(amplify_arm_swing) 이 차이도 함께 커져서, 두 팔이 다른 박자와 폭으로 흔들려 보였다.
+    한 바퀴(두 걸음)에서 오른쪽의 움직임은 반 주기 뒤의 왼쪽을 거울에 비춘 것과 같아야 한다. 그래서 뼈마다
+    부모에 대한 회전을, 반 주기 뒤의 짝(왼쪽↔오른쪽, 가운데 뼈는 자기 자신)을 거울에 비춘 회전과 share만큼
+    섞는다(0.5이면 좌우가 똑같다). 골반의 자리도 같게 섞는다. bones가 "upper"이면 골반 위의 몸통과 팔만 맞춘다."""
+    n = len(hips_pos)
+    m = n - 1
+    h = m // 2
+    share = cfg.get("share", 0.5)
+    Sm = np.diag([-1.0, 1.0, 1.0])
+    if cfg.get("bones", "all") == "upper":
+        sel = set(descendants("spine")) | {"spine"}
+    else:
+        sel = set(ORDER)
+    D = {bn: WP[bn] @ RR[bn].T for bn in ORDER}  # 쉬는 자세에서 돈 회전 (뼈대 좌표)
+    LOC = {bn: (np.swapaxes(D[PAR[bn]], 1, 2) @ D[bn] if PAR[bn] else D[bn].copy()) for bn in ORDER}
+    before = {}
+    LOC0 = {bn: v.copy() for bn, v in LOC.items()}
+    for bn in sel:
+        src = LOC0[mirror_name(bn)][:m]
+        mir = Sm @ np.roll(src, -h, axis=0) @ Sm
+        q0, q1 = mat_to_quats(LOC0[bn][:m]), mat_to_quats(mir)
+        q1 *= np.sign((q0 * q1).sum(1, keepdims=True) + 1e-12)
+        before[bn] = float(np.degrees(2 * np.arccos(np.clip(np.abs((q0 * q1).sum(1)), 0, 1))).mean())
+        q = q0 * (1 - share) + q1 * share
+        q /= np.linalg.norm(q, axis=1, keepdims=True)
+        LOC[bn] = np.concatenate([quats_to_mats(q), quats_to_mats(q[:1])])
+    for bn in ORDER:  # 부모가 자식보다 앞에 온다
+        p = PAR[bn]
+        D[bn] = D[p] @ LOC[bn] if p else LOC[bn]
+        WP[bn] = D[bn] @ RR[bn]
+    if "hips" in sel:
+        c = HR["hips"][0]
+        P_ = hips_pos[:m]
+        mir = np.roll(P_, -h, axis=0) * np.array([-1.0, 1.0, 1.0]) + np.array([2 * c, 0.0, 0.0])
+        hips_pos = hips_pos.copy()
+        hips_pos[:m] = P_ * (1 - share) + mir * share
+        hips_pos[m:] = hips_pos[:1]
+        # 디딤: 반 주기 뒤의 반대쪽 발이 디딘 프레임과 합친다. 섞은 발은 두 발의 가운데를 지나므로, 둘 가운데 한쪽만
+        # 디딘 프레임은 디딤의 가장자리이고, 묶어 두는 편이 발이 미끄러지지 않는다.
+        cL, cR = np.array(contact["L"], bool), np.array(contact["R"], bool)
+        nL = cL[:m] | np.roll(cR[:m], -h)   # nL[t] = cL[t] or cR[t + h]
+        nR = np.roll(nL, -h)                  # nR[t] = nL[t + h] = cL[t + h] or cR[t]
+        contact = {"L": np.concatenate([nL, nL[:1]]).tolist(), "R": np.concatenate([nR, nR[:1]]).tolist()}
+        print(f"  좌우 맞추기: 디딘 프레임 왼발 {int(cL[:m].sum())}, 오른발 {int(cR[:m].sum())} → 두 발 {int(nL.sum())}")
+    worst = sorted(before.items(), key=lambda kv: -kv[1])[:6]
+    print("  좌우 맞추기: 짝과 어긋난 평균 각도(도) " + ", ".join(f"{k} {v:.1f}" for k, v in worst))
+    return WP, hips_pos, contact, dict(bones=cfg.get("bones", "all"), share=share,
+                                       mean_mismatch_deg={k: round(v, 1) for k, v in worst})
 
 
 def find_cycle(G, P, idx, fps, clip):
@@ -1600,6 +1667,10 @@ def clear_arms(WP, hips_pos, cfg, cyclic):
 results = {}
 for clip in MC["clips"]:
     WP, hips_pos, heads, meta = retarget(clip)
+    if clip.get("symmetry") and clip.get("kind") == "cycle":
+        WP, hips_pos, meta["contact"], meta["symmetry"] = symmetrize_cycle(WP, hips_pos, meta["contact"],
+                                                                           clip["symmetry"])
+        heads = fk(WP, hips_pos)
     # 이동의 빠르기: 제자리 동작에서 땅을 디딘 발이 뒤로 가는 빠르기와 같아야 게임에서 발이 미끄러지지 않는다.
     # 골반의 이동을 비율로 줄인 값 대신, 디딘 발이 실제로 뒤로 가는 빠르기(중앙값)를 쓴다.
     if clip.get("kind") == "cycle":

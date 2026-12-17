@@ -18,36 +18,36 @@
  },
  "walk": {
   "shoulder": {
-   "max": 13.79,
-   "frame": 25,
-   "mean": 12.03
+   "max": 11.82,
+   "frame": 9,
+   "mean": 10.77
   },
   "hip": {
-   "max": 4.77,
-   "frame": 25,
-   "mean": 1.69
+   "max": 2.84,
+   "frame": 23,
+   "mean": 1.4
   },
   "other": {
-   "max": 137.5,
-   "frame": 33,
-   "mean": 97.31
+   "max": 135.2,
+   "frame": 1,
+   "mean": 99.55
   }
  },
  "run": {
   "shoulder": {
-   "max": 18.07,
+   "max": 14.16,
    "frame": 17,
-   "mean": 10.48
+   "mean": 10.51
   },
   "hip": {
-   "max": 17.82,
+   "max": 18.31,
    "frame": 15,
-   "mean": 7.81
+   "mean": 7.71
   },
   "other": {
-   "max": 431.06,
+   "max": 427.42,
    "frame": 3,
-   "mean": 383.25
+   "mean": 381.66
   }
  }
 }

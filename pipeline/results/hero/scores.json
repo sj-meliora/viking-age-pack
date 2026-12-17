@@ -38,31 +38,39 @@
    ]
   },
   "walk": {
-   "speed": 1.162,
-   "frames": 34,
+   "speed": 1.145,
+   "frames": 35,
    "source": [
     47,
     181
    ],
-   "foot_slip_m_s": 0.327,
+   "foot_slip_m_s": 0.206,
    "foot_penetration_m": 0.0,
    "before_plant": {
-    "foot_slip_m_s": 0.42,
-    "foot_penetration_m": 0.019
+    "foot_slip_m_s": 0.156,
+    "foot_penetration_m": 0.0
+   },
+   "symmetry": {
+    "bones": "all",
+    "share": 0.5
    }
   },
   "run": {
-   "speed": 3.322,
+   "speed": 3.251,
    "frames": 23,
    "source": [
     32,
     119
    ],
-   "foot_slip_m_s": 0.137,
+   "foot_slip_m_s": 0.0,
    "foot_penetration_m": 0.0,
    "before_plant": {
-    "foot_slip_m_s": 0.74,
-    "foot_penetration_m": 0.031
+    "foot_slip_m_s": 0.432,
+    "foot_penetration_m": 0.014
+   },
+   "symmetry": {
+    "bones": "all",
+    "share": 0.5
    }
   }
  },
@@ -283,5 +291,135 @@
     "chosen": true
    }
   }
+ },
+ "arm_symmetry": {
+  "note": "PR #9 뒤의 넷째 작업(좌우 맞추기). 한 바퀴(두 걸음)에 대해 잰 값이다. wrist_ptp_cm은 손목이 골반의 가운데보다 앞에 있는 거리가 바뀌는 폭(왼, 오른), wrist_mean_cm은 그 평균, upper_arm_amp_deg는 위팔의 앞뒤 각도(몸통 축 기준)의 첫째 푸리에 성분의 진폭(왼, 오른), phase_deg는 두 팔(또는 두 넓적다리)의 첫째 성분의 위상 차이(반 주기이면 180)다. ground_slide_mm_max는 땅에 닿은 꼭짓점이 한 프레임에 땅 위에서 밀린 거리의 가장 큰 값(왼발, 오른발)이다.",
+  "walk": {
+   "before": {
+    "wrist_ptp_cm": [
+     30.5,
+     27.7
+    ],
+    "wrist_mean_cm": [
+     8.7,
+     11.3
+    ],
+    "upper_arm_amp_deg": [
+     10.0,
+     9.4
+    ],
+    "upper_arm_mean_deg": [
+     -6.8,
+     -1.6
+    ],
+    "arm_phase_deg": -174,
+    "thigh_amp_deg": [
+     22.4,
+     20.2
+    ],
+    "thigh_phase_deg": 163,
+    "arm_vs_opposite_thigh_phase_deg": [
+     -24,
+     -13
+    ],
+    "ground_slide_mm_max": [
+     3.1,
+     5.0
+    ],
+    "frames_per_cycle": 33,
+    "leg_contact_frames_pct": 5.9
+   },
+   "after": {
+    "wrist_ptp_cm": [
+     28.5,
+     28.9
+    ],
+    "wrist_mean_cm": [
+     9.8,
+     10.3
+    ],
+    "upper_arm_amp_deg": [
+     9.3,
+     9.8
+    ],
+    "upper_arm_mean_deg": [
+     -4.5,
+     -4.0
+    ],
+    "arm_phase_deg": 180,
+    "thigh_amp_deg": [
+     20.6,
+     20.4
+    ],
+    "thigh_phase_deg": 179,
+    "arm_vs_opposite_thigh_phase_deg": [
+     -21,
+     -20
+    ],
+    "ground_slide_mm_max": [
+     2.2,
+     3.8
+    ],
+    "frames_per_cycle": 34,
+    "leg_contact_frames_pct": 0.0
+   }
+  },
+  "run": {
+   "before": {
+    "wrist_ptp_cm": [
+     32.0,
+     24.2
+    ],
+    "wrist_mean_cm": [
+     17.2,
+     18.4
+    ],
+    "upper_arm_amp_deg": [
+     20.4,
+     20.8
+    ],
+    "arm_phase_deg": 178,
+    "thigh_phase_deg": 169,
+    "arm_vs_opposite_thigh_phase_deg": [
+     -5,
+     9
+    ],
+    "ground_slide_mm_max": [
+     4.4,
+     5.8
+    ]
+   },
+   "after": {
+    "wrist_ptp_cm": [
+     27.8,
+     27.8
+    ],
+    "wrist_mean_cm": [
+     17.5,
+     18.2
+    ],
+    "upper_arm_amp_deg": [
+     20.3,
+     20.8
+    ],
+    "arm_phase_deg": -179,
+    "thigh_phase_deg": 180,
+    "arm_vs_opposite_thigh_phase_deg": [
+     1,
+     1
+    ],
+    "ground_slide_mm_max": [
+     3.9,
+     3.6
+    ]
+   }
+  },
+  "ponytail_gap_mm_after": {
+   "idle": 22.7,
+   "walk": 18.7,
+   "run": 4.5,
+   "touching_frames_pct": 0
+  },
+  "loop_seam": "걷기의 마지막 프레임의 왼다리가 첫 프레임과 달랐다(넓적다리의 행렬 성분으로 0.011). 고친 뒤 0."
  }
 }
