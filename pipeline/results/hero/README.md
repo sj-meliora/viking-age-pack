@@ -16,9 +16,11 @@
 
 | 파일 | 내용 |
 |---|---|
-| `hero.glb` | 원래 모델. 삼각형 94,338, 텍스처 2048, 뼈 58개, 동작 3개, 눈 깜빡임(morph target) |
+| `hero.glb` | 원래 모델. 삼각형 94,338, 텍스처 2048, 뼈 60개, 동작 3개, 눈 깜빡임(morph target) |
 | `hero-8k.glb` | 줄인 모델. 삼각형 8,000, 색 텍스처와 노멀 맵 2048, 깜빡임 없음 |
 | `scores.json` | 윤곽과 색의 점수, A 자세의 사진과 견준 상체의 윤곽, 동작마다 고른 프레임과 빠르기와 발의 미끄러짐 |
+| `motion-eval.json` | 동작의 지표(자세, 관절의 각도, 걸음, 튐, 파고듦)를 모델과 원본 모션 캡처에서 잰 값과 범위를 벗어난 지표 ([`motion_eval.py`](../../humanoid/motion_eval.py)) |
+| `deform-eval.json` | 동작마다 선형 스키닝이 접은 면의 넓이(cm²)를 어깨, 엉덩이, 그 밖으로 나눈 값 ([`deform_eval.py`](../../humanoid/deform_eval.py)) |
 | `photo-vs-model.jpg` | 입력 그림, 모델, 겹친 그림 |
 | `head-before-after.jpg`, `head-clay-before-after.jpg` | 머리. 윗줄이 PR #8의 결과, 아랫줄이 이번 결과 |
 | `body-side-before-after.jpg` | 몸 전체의 왼쪽 옆모습을 사진과 겹친 그림. 윗줄이 이 PR의 첫 결과, 아랫줄이 이번 결과 |
@@ -40,6 +42,12 @@
 | `shoulder-idle-before-after.jpg` | 서 있기의 30번째 프레임의 어깨(앞, 30도, 옆). 첫째와 둘째 줄이 텍스처를 입힌 모델의 전후, 셋째와 넷째 줄이 회색 모델의 전후 |
 | `nails-before-after.jpg` | 쉬는 자세의 왼손을 세 방향에서 본 그림. 윗줄이 손톱을 칠하기 전, 아랫줄이 칠한 뒤 |
 | `breath-before-after.jpg` | 서 있기의 43번째 프레임(들숨이 가장 깊은 때). 윗줄이 숨을 넣기 전, 가운데 줄이 넣은 뒤, 아랫줄이 둘의 차이를 네 배로 밝힌 것 |
+| `pose-idle-before-after.jpg`, `pose-walk-before-after.jpg`, `pose-run-before-after.jpg` | 서 있기, 걷기, 뛰기를 고르게 나눈 프레임. 위의 두 줄이 PR #9의 결과, 아래의 두 줄이 이번 결과이고, 각 두 줄은 앞에서 20도 돌린 방향과 왼쪽 옆이다 |
+| `pose-run-front-before-after.jpg` | 앞에서 본 뛰기. 윗줄이 PR #9, 아랫줄이 이번 결과 |
+| `pec-rest-before-after.jpg` | 쉬는 자세(A 자세)의 대흉근과 겨드랑이(회색, 면을 각지게 굽힘; 35도와 70도). 윗줄이 PR #9, 아랫줄이 이번 결과 |
+| `shoulder-run-before-after.jpg` | 뛰기의 7번째와 17번째 프레임의 어깨(회색; 앞, 왼쪽 옆, 뒤). 프레임마다 윗줄이 위팔의 비틀림 뼈와 대흉근의 가중치를 고치기 전, 아랫줄이 고친 뒤 |
 | `idle.jpg`, `walk.jpg`, `run.jpg`, `ponytail-run.jpg`, `blink.jpg` | 동작을 고르게 나눈 프레임의 띠 |
 | `idle.gif`, `walk.gif`, `run.gif`, `blink.gif` | 동작의 움직이는 그림 (크기를 줄였다) |
 | `lod-90k-vs-8k.jpg` | 원래 모델(윗줄)과 줄인 모델(아랫줄) |
+
+PR #9 뒤의 작업(뼈대와 동작)에서 다시 만든 것은 두 GLB, `scores.json`의 동작, `motion-eval.json`, `deform-eval.json`, `pose-*-before-after.jpg`, `shoulder-run-before-after.jpg`, `pec-rest-before-after.jpg`, 그리고 동작의 띠와 GIF(`idle`, `walk`, `run`, `ponytail-run`, `blink`)다. 나머지 그림은 그 전의 것이다. 형태와 텍스처는 바뀌지 않았다. 쉬는 자세(A 자세)는 T 자세의 모델을 뼈대로 구운 것이라, 대흉근 둘레의 가중치가 바뀌면서 대흉근의 바깥 끝과 겨드랑이, 삼각근의 앞쪽(높이 1.34~1.58 m)이 최대 1.5 cm 달라졌다(꼭짓점 47,171개 가운데 2,986개가 1 mm보다 많이 움직였다). 몸의 윤곽은 그대로다. 그래서 쉬는 자세를 보여 주는 그 전의 그림(`body.jpg`, `body-clay.jpg`, `arm-before-after.jpg`, `a-pose-photo-vs-model.jpg`, `shoulder-a-photo-before-after.jpg`, `lod-90k-vs-8k.jpg`)은 그 둘레가 지금과 조금 다르다. 바뀐 곳은 `pec-rest-before-after.jpg`에 있다.

@@ -18,11 +18,11 @@
     389,
     809
    ],
-   "foot_slip_m_s": 0.01,
+   "foot_slip_m_s": 0.002,
    "foot_penetration_m": 0.0,
    "before_plant": {
-    "foot_slip_m_s": 0.036,
-    "foot_penetration_m": 0.01
+    "foot_slip_m_s": 0.006,
+    "foot_penetration_m": 0.007
    },
    "breath": {
     "cycles": 1,
@@ -44,7 +44,7 @@
     47,
     181
    ],
-   "foot_slip_m_s": 0.326,
+   "foot_slip_m_s": 0.327,
    "foot_penetration_m": 0.0,
    "before_plant": {
     "foot_slip_m_s": 0.42,
@@ -58,17 +58,23 @@
     32,
     119
    ],
-   "foot_slip_m_s": 0.072,
+   "foot_slip_m_s": 0.137,
    "foot_penetration_m": 0.0,
    "before_plant": {
-    "foot_slip_m_s": 0.509,
-    "foot_penetration_m": 0.008
+    "foot_slip_m_s": 0.74,
+    "foot_penetration_m": 0.031
    }
   }
  },
  "note": "foot_slip_m_s는 닿은 점이 땅에서 12 mm 안이고 같은 점이 이어서 닿은 프레임의 가로 빠르기의 평균이다(m/s).",
  "a_pose_photo": {
   "upper_body_iou": 0.9699,
-  "note": "A 자세의 앞모습 사진(hero-body-a.png)에 모델의 위팔과 아래팔을 사진의 각도로 돌려 맞추고, 높이 0.95 m 위에서 잰 윤곽의 IoU다. 쉬는 자세에서 위팔을 9~10도, 아래팔을 2~3도 더 내렸다."
- }
+  "note": "A 자세의 앞모습 사진(hero-body-a.png)에 모델의 위팔과 아래팔을 사진의 각도로 돌려 맞추고, 높이 0.95 m 위에서 잰 윤곽의 IoU다. 쉬는 자세에서 위팔을 9~10도, 아래팔을 2~3도 더 내렸다.",
+  "recheck": {
+   "pr9_weights": 0.9649,
+   "this_result": 0.9651,
+   "note": "뼈대를 고친 뒤 다시 잰 값이다. 사진과 모델을 맞추는 방법이 upper_body_iou를 잰 때와 조금 달라서 그 값과 직접 견줄 수 없고, 둘끼리 견준다."
+  }
+ },
+ "motion_eval": "동작의 지표는 motion-eval.json, 접힌 면의 넓이는 deform-eval.json에 있다."
 }
