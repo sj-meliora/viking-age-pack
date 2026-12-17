@@ -28,8 +28,8 @@
     "cycles": 1,
     "max_move_mm": {
      "neck": 3.1,
-     "upper_arm.L": 5.2,
-     "upper_arm.R": 5.2,
+     "upper_arm.L": 5.3,
+     "upper_arm.R": 5.3,
      "head": 3.1
     }
    },
@@ -76,5 +76,44 @@
    "note": "뼈대를 고친 뒤 다시 잰 값이다. 사진과 모델을 맞추는 방법이 upper_body_iou를 잰 때와 조금 달라서 그 값과 직접 견줄 수 없고, 둘끼리 견준다."
   }
  },
- "motion_eval": "동작의 지표는 motion-eval.json, 접힌 면의 넓이는 deform-eval.json에 있다."
+ "motion_eval": "동작의 지표는 motion-eval.json, 접힌 면의 넓이는 deform-eval.json에 있다.",
+ "shoulder": {
+  "note": "어깨의 높이(PR #9 뒤의 둘째 작업). shoulder_height_rel은 어깨관절이 목의 뿌리에 대해 쉬는 자세보다 올라간 거리(cm, motion_eval.py)이고, photo_idle은 서 있기의 여섯 프레임의 앞모습 윤곽을 팔을 내린 사진(hero-body.png)과 견준 값(cm, shoulder_eval.py, 모델 - 사진)이다. 자세한 값은 shoulder-eval.json에 있다.",
+  "shoulder_height_rel_cm": {
+   "pr9": {
+    "idle": 3.16,
+    "walk": 3.02,
+    "run": 3.16
+   },
+   "this_result": {
+    "idle": -0.95,
+    "walk": -1.01,
+    "run": -0.9
+   }
+  },
+  "photo_idle": {
+   "pr9": {
+    "line": {
+     "mean": 2.15,
+     "mean_abs": 2.22,
+     "lateral_mean": 4.08
+    },
+    "top_width": {
+     "mean": 3.78,
+     "max": 7.63
+    }
+   },
+   "this_result": {
+    "line": {
+     "mean": -0.17,
+     "mean_abs": 0.75,
+     "lateral_mean": -0.1
+    },
+    "top_width": {
+     "mean": 0.24,
+     "max": 1.42
+    }
+   }
+  }
+ }
 }

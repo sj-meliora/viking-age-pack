@@ -7,7 +7,7 @@ motion.py가 만든 동작마다, 같은 구간의 모션 캡처(실제 사람)�
 
 재는 것 (각도는 도, 거리는 cm):
 - 관절의 각도: 무릎과 팔꿈치의 굽힘, 넓적다리와 위팔이 몸통에 대해 앞뒤로 흔들리는 각도(시상면), 위팔이 옆으로
-  벌어진 각도. 몸통(골반의 가운데에서 일곱째 목뼈)의 앞뒤와 옆의 기울기, 고개의 숙임과 돌림.
+  벌어진 각도. 어깨관절이 목의 뿌리보다 아래에 있는 거리와 그것이 쉬는 자세보다 올라간 거리(어깨의 으쓱함). 몸통(골반의 가운데에서 일곱째 목뼈)의 앞뒤와 옆의 기울기, 고개의 숙임과 돌림.
 - 걸음: 디딘 두 발목의 옆 거리(보폭의 너비), 두 발목과 두 무릎이 옆으로 가장 가까워진 거리(음수이면 엇갈린다),
   골반의 오르내림, 같은 쪽의 팔과 다리가 반대로 흔들리는 정도(상관 계수, -1에 가까울수록 사람답다).
 - 서 있기: 옆에서 본 수직선(다림줄)에서 고개, 어깨, 골반, 무릎이 발목보다 앞에 있는 거리, 무게 중심이 발목보다
@@ -43,20 +43,24 @@ CSTEP = int(os.environ.get("CSTEP", "2"))  # 파고듦을 몇 프레임마다 �
 
 # 사람에 대해 알려진 범위 (Claude가 정한 판정의 기준). 보행 분석의 교과서적인 값(Perry의 Gait Analysis,
 # Winter의 Biomechanics, 뛰기는 Novacheck 1998)을 맨발의 이 빠르기에 맞게 넓게 잡았다.
+# shoulder_height_rel: 팔을 A 자세(45도 벌림)에서 내리면 빗장뼈가 조금 내려가서 어깨관절은 같은 높이이거나 1~2 cm
+# 낮아진다(빗장뼈는 위팔을 1도 올릴 때 0.1~0.2도 들린다). 뛸 때는 팔을 흔드느라 조금 더 올라가도 된다.
 NORMS = {
     "walk": {"step_width_cm": (5, 14), "ankle_gap_min_cm": (2, 99), "knee_max": (55, 72), "knee_contact": (0, 22),
              "hip_sag_range": (35, 55), "trunk_lean_rel": (-2, 8), "trunk_lean_range": (0, 6),
              "head_pitch_mean": (-8, 12), "shoulder_sag_range": (15, 50), "elbow_min": (5, 25), "elbow_max": (15, 50),
-             "arm_leg_corr": (-1, -0.6), "pelvis_bob_cm": (2, 6), "arm_abduction_mean": (3, 16)},
+             "arm_leg_corr": (-1, -0.6), "pelvis_bob_cm": (2, 6), "arm_abduction_mean": (3, 16),
+             "shoulder_height_rel": (-2.5, 1.0)},
     "run": {"step_width_cm": (0, 12), "ankle_gap_min_cm": (-1, 99), "knee_max": (85, 130), "knee_contact": (10, 45),
             "hip_sag_range": (50, 85), "trunk_lean_rel": (2, 15), "trunk_lean_range": (0, 10),
             "head_pitch_mean": (-8, 12), "shoulder_sag_range": (35, 90), "elbow_min": (50, 100),
-            "elbow_max": (80, 130), "arm_leg_corr": (-1, -0.6), "pelvis_bob_cm": (4, 12), "arm_abduction_mean": (5, 25)},
+            "elbow_max": (80, 130), "arm_leg_corr": (-1, -0.6), "pelvis_bob_cm": (4, 12), "arm_abduction_mean": (5, 25),
+            "shoulder_height_rel": (-2.5, 1.5)},
     # 서 있기의 무릎은 체중을 실은 다리(프레임마다 덜 굽은 다리)로 잰다. 체중을 한쪽에 싣고 다른 다리를 풀고 서면
     # 푼 다리의 무릎은 10~25도 굽는 것이 자연스럽다. 두 다리의 평균(knee_mean)은 그것을 굽은 무릎으로 잘못 잡는다.
     "idle": {"knee_support_mean": (0, 8), "trunk_lean_rel": (-3, 3), "head_pitch_mean": (-6, 10), "elbow_mean": (5, 25),
              "plumb_head_rel": (-3, 5), "plumb_hip_rel": (-3, 3), "plumb_knee_support_rel": (-2, 3), "com_ahead_rel": (-3, 3),
-             "arm_abduction_mean": (3, 16)},
+             "arm_abduction_mean": (3, 16), "shoulder_height_rel": (-2.5, 1.0)},
 }
 
 UP = np.array([0.0, 0.0, 1.0])
@@ -141,6 +145,10 @@ def metrics(J, kind, head_fwd=None, com=None, rest=None, wrap=True):
               for nm in ("kneeL", "kneeR", "ankleL", "ankleR", "wrL", "wrR", "skull", "pelvis")}
         out["accel_p98_max"] = max(jk.values())
         out["accel_p98_worst"] = max(jk, key=jk.get)
+    # 어깨관절(위팔뼈 머리)이 목의 뿌리(일곱째 목뼈)에서 몸통의 축을 따라 얼마나 아래에 있는지. 쉬는 자세(A 자세의
+    # 사진)에 대한 차이(shoulder_height_rel)가 +이면 어깨를 으쓱한 것이다.
+    shr = (((J["shL"] - J["c7"]) * tu).sum(1) + ((J["shR"] - J["c7"]) * tu).sum(1)) / 2
+    out["shoulder_height_cm"] = float(100 * shr.mean())
     if kind == "cycle":
         kc = [p["knee"][p["contact"]] for p in (L, R) if p["contact"].any()]
         out.update(knee_contact=float(np.mean([k.mean() for k in kc])) if kc else None,
@@ -165,7 +173,7 @@ def metrics(J, kind, head_fwd=None, com=None, rest=None, wrap=True):
         if com is not None:
             out["com_ahead_cm"] = f(com)
     if rest is not None:
-        for kk in ("trunk_lean_mean", "neck_lean_mean", "pelvis_tilt_mean", "lumbar_mean", "plumb_head_cm", "plumb_hip_cm", "plumb_knee_cm", "plumb_knee_support_cm", "plumb_c7_cm", "com_ahead_cm"):
+        for kk in ("shoulder_height_cm", "trunk_lean_mean", "neck_lean_mean", "pelvis_tilt_mean", "lumbar_mean", "plumb_head_cm", "plumb_hip_cm", "plumb_knee_cm", "plumb_knee_support_cm", "plumb_c7_cm", "com_ahead_cm"):
             if kk in out and kk in rest:
                 out[kk.replace("_mean", "").replace("_cm", "") + "_rel"] = out[kk] - rest[kk]
     return {k: (round(v, 2) if isinstance(v, float) else v) for k, v in out.items()}

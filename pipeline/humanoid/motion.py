@@ -1198,6 +1198,48 @@ def widen_steps(WP, hips_pos, contact, cfg, m):
     return dict(before_cm=round(100 * width, 1), after_cm=round(100 * (x2["L"] - x2["R"]), 1))
 
 
+def settle_clavicles(WP, cfg):
+    """빗장뼈(shoulder)의 들림을 쉬는 자세(A 자세)에 맞춘다 (Claude가 정한 결정).
+
+    모션 캡처의 빗장뼈는 팔을 내려도 T 자세의 각도에서 거의 움직이지 않는다(CMU의 세 동작 모두 T 자세와 1~3도
+    차이). 이 인물의 T 자세는 팔을 든 사진에 맞춰서 빗장뼈가 A 자세보다 9도 들려 있으므로, 그 각도를 그대로 옮기면
+    팔을 내린 서 있기와 걷기, 뛰기에서 어깨관절이 쉬는 자세보다 3 cm쯤 올라가서 어깨를 으쓱한 것처럼 보였다.
+    사람은 팔을 내릴수록 빗장뼈가 조금 내려간다(위팔을 1도 올릴 때 빗장뼈가 0.1~0.2도 들린다). 그래서 윗가슴의
+    좌표에서 잰 빗장뼈의 들림을, 쉬는 자세의 들림에 위팔의 벌림이 쉬는 자세와 다른 만큼의 rhythm배를 더한 값으로
+    맞춘다. 모션 캡처의 들림이 동작의 평균에서 벗어나는 만큼은 keep배로 남긴다. 빗장뼈만 돌리고 팔은 세계에서의
+    방향을 그대로 두므로, 팔은 늘어진 모양 그대로 어깨관절과 함께 내려간다."""
+    rhythm, keep = cfg.get("rhythm", 0.1), cfg.get("keep", 1.0)
+    info_ = {}
+    C = WP["upper_chest"]
+    up, lat = C[:, :, 1], C[:, :, 0]
+    up0, lat0 = RR["upper_chest"][:, 1], RR["upper_chest"][:, 0]
+
+    def elev(d, u):
+        return np.degrees(np.arcsin(np.clip((d * u).sum(-1) / np.linalg.norm(d, axis=-1), -1, 1)))
+
+    def abd(d, u, l):
+        return np.degrees(np.arctan2(np.abs((d * l).sum(-1)), -(d * u).sum(-1)))
+
+    for sd in "LR":
+        sh, ua = "shoulder." + sd, "upper_arm." + sd
+        d = WP[sh][:, :, 1]
+        e = elev(d, up)
+        e_rest = float(elev(RR[sh][:, 1], up0))
+        a = abd(WP[ua][:, :, 1], up, lat)
+        a_rest = float(abd(RR[ua][:, 1], up0, lat0))
+        target = e_rest + rhythm * (a - a_rest) + keep * (e - e.mean())
+        delta = np.radians(target - e)
+        ax = np.cross(d, up)
+        ax /= np.linalg.norm(ax, axis=1, keepdims=True)
+        for i in range(len(d)):
+            WP[sh][i] = axis_angle_mat(ax[i], delta[i]) @ WP[sh][i]
+        e2 = elev(WP[sh][:, :, 1], up)
+        info_[sd] = dict(rest=round(e_rest, 1), before=round(float(e.mean()), 1), after=round(float(e2.mean()), 1),
+                         arm_abduction=round(float(a.mean()), 1))
+    print(f"  빗장뼈의 들림(도, 윗가슴 기준): {info_}")
+    return info_
+
+
 def amplify_arm_swing(WP, hips_pos, cfg):
     """걸을 때 위팔이 앞뒤로 흔들리는 폭을 factor배로 키운다. 걷기의 모션 캡처(35_01)는 팔을 앞뒤로 11도만
     흔들어서, 팔이 몸에 붙은 채 뻣뻣하게 보였다(이 빠르기에서 사람은 보통 20~35도). 윗가슴의 좌표에서 위팔의
@@ -1485,6 +1527,8 @@ for clip in MC["clips"]:
                                          len(hips_pos) - 1 if cyc else len(hips_pos))
     if clip.get("gaze"):
         meta["gaze"] = level_gaze(WP, clip["gaze"])
+    if MC.get("clavicle") and clip.get("clavicle", True):
+        meta["clavicle"] = settle_clavicles(WP, MC["clavicle"])
     if clip.get("arm_swing"):
         meta["arm_swing"] = amplify_arm_swing(WP, hips_pos, clip["arm_swing"])
     if clip.get("elbow"):
