@@ -29,6 +29,7 @@
 | [`people/hero-body-a-left.png`](people/hero-body-a-left.png) | 주인공의 A 자세, 왼쪽 옆모습. 사용자가 `hero-body-a.png`를 첨부하고 아래의 4번 프롬프트로 만들었다. (아래의 "써 본 결과") |
 | [`people/hero-body-t-left.png`](people/hero-body-t-left.png) | 주인공의 T 자세, 왼쪽 옆모습. 사용자가 `hero-body-t.png`를 첨부하고 아래의 4번 프롬프트로 만들었다. (아래의 "써 본 결과") |
 | [`people/hero-clothed-t.png`](people/hero-clothed-t.png) | 옷 입은 주인공의 T 자세, 앞모습. 사용자가 `hero-body-t.png`를 첨부하고 아래의 "옷 입은 주인공"의 1번 프롬프트로 제미나이에서 만들었다. `hero-body-t.png`와 픽셀까지 겹친다. 출처와 사용 조건은 `hero-body.png`와 같다. |
+| [`people/hero-clothed-t-back.png`](people/hero-clothed-t-back.png) | 옷 입은 주인공의 T 자세, 뒷모습. 사용자가 `hero-body-t-back.png`와 `hero-clothed-t.png`를 첨부하고 아래의 "옷 입은 주인공"의 2번 프롬프트로 제미나이에서 만들었다. `hero-body-t-back.png`와 픽셀까지 겹친다. 출처와 사용 조건은 `hero-body.png`와 같다. |
 | [`people/mother.png`](people/mother.png) | 어머니 |
 | [`people/son.png`](people/son.png) | 큰아들 |
 | [`people/daughter.png`](people/daughter.png) | 딸 |
@@ -437,7 +438,7 @@
 | `people/hero-clothed-a-left.png` | A 자세, 왼쪽 옆모습 (소매의 바깥쪽 면) | `hero-body-a-left.png`, `hero-clothed-t.png` | 2 |
 | `people/hero-clothed-a.png` | A 자세, 앞모습 (판정에 견주는 그림) | `hero-body-a.png`, `hero-clothed-t.png` | 2 |
 
-아래의 프롬프트는 Claude가 제안한 것이다. 1번은 써 봤고, 2번은 아직 써 보지 않았다.
+아래의 프롬프트는 Claude가 제안한 것이다. 1번과 2번의 뒷모습은 써 봤고, 2번의 나머지 방향은 아직 써 보지 않았다.
 
 옷의 묘사 (1번 프롬프트에 붙인다):
 
@@ -498,6 +499,12 @@
 망토, 무기, 방패, 투구, 주머니, 칼, 목걸이, 팔찌, 반지는 없어.
 (옷을 그리는 조건)
 ```
+
+2번을 뒷모습에 써 본 결과 (`hero-clothed-t-back.png`):
+
+- **맨몸 그림과 픽셀까지 겹친다.** 그림의 크기, 머리 꼭대기와 발끝, 두 손끝, 팔의 높이가 `hero-body-t-back.png`와 같다. 머리와 손의 픽셀의 평균 차이는 1~2다. 묶은 머리도 그대로이고, 튜닉의 깃은 묶은 머리의 아래에 떨어져 있다.
+- **앞모습과 맞는다.** 튜닉의 폭은 같은 높이에서 앞모습과 1.5 cm 안에서 같다. 아랫단은 앞 0.68~0.71 m, 뒤 0.69~0.71 m이고, 바지와 각반의 경계(0.45 m)도 같다. 허리띠는 뒤가 앞보다 2 cm 높다(앞 1.06~1.10 m, 뒤 1.08~1.13 m). 버클이 있는 앞이 처지는 모양이라 그대로 둔다.
+- **앞모습과 다른 것**: 왼다리의 각반 위쪽(0.42~0.43 m)에 갈색의 좁은 띠가 보인다. 앞모습과 오른다리에는 없다. 형태에는 영향이 없으므로, 텍스처를 구울 때 각반의 회색으로 덮는다. (Claude가 정한 결정) 신발의 목은 뒤가 앞보다 3 cm 낮다(앞 0.17 m, 뒤 0.13 m). 실제 신발처럼 발등 쪽이 높은 모양이다.
 
 다른 방향에서는 아래의 줄만 바꾼다.
 
