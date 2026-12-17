@@ -1,13 +1,13 @@
 {
  "shape_and_texture": {
-  "front": 0.9541,
-  "left": 0.9276,
-  "left_head": 0.9489,
-  "tex_front": 4.26,
-  "tex_left": 9.48,
-  "tex_back": 5.44,
-  "tex_total": 6.39,
-  "total": 0.9515,
+  "front": 0.9542,
+  "left": 0.9262,
+  "left_head": 0.9441,
+  "tex_front": 4.27,
+  "tex_left": 9.58,
+  "tex_back": 5.4,
+  "tex_total": 6.42,
+  "total": 0.9492,
   "tris": 90000
  },
  "motion": {
@@ -113,6 +113,174 @@
      "mean": 0.24,
      "max": 1.42
     }
+   },
+   "third_result": {
+    "line": {
+     "mean": -0.08,
+     "mean_abs": 0.66,
+     "lateral_mean": -0.11
+    },
+    "top_width": {
+     "mean": 0.25,
+     "max": 1.34
+    }
+   }
+  }
+ },
+ "neck_arm_ponytail": {
+  "note": "PR #9 뒤의 셋째 작업. neck_lean_rel은 목이 쉬는 자세보다 앞으로 숙은 각도(도, motion_eval.py)이고, chin_notch_cm은 턱 끝에서 가슴뼈의 위 끝(목의 오목한 곳)까지의 높이(쉬는 자세 12.6 cm)다. back_vs_a_left_photo_cm은 팔을 내린 옆모습 사진(hero-body-a-left.png)의 뒷선과 A 자세의 모델(머리카락을 뺀 살)의 차이(모델 - 사진, cm)이고, 아래쪽 등(1.45~1.50 m)에서는 0.3~0.4 cm가 늘 난다. walk_wrist_jitter_cm은 앞에서 본 걷기의 손목의 가로 위치가 고르게 다듬은 길에서 벗어난 가장 큰 거리(왼, 오른)다. ponytail_gap_mm은 묶은 머리의 아래쪽과 뒷목과 등의 살 사이의 가장 가까운 거리다. run_touching_frames_pct는 묶은 머리의 아래쪽이 살에서 2 mm 안으로 들어온 프레임의 비율이다. ponytail_lift_compare_mm은 고친 메시에서 motion.ponytail.lift_deg만 바꾼 결과다.",
+  "shape_before": {
+   "front": 0.9541,
+   "left": 0.9276,
+   "left_head": 0.9489,
+   "tex_front": 4.26,
+   "tex_left": 9.48,
+   "tex_back": 5.44,
+   "tex_total": 6.39,
+   "total": 0.9515,
+   "tris": 90000
+  },
+  "neck_lean_rel": {
+   "second": {
+    "idle": 8.14,
+    "walk": 5.22
+   },
+   "third": {
+    "idle": 1.06,
+    "walk": 2.04
+   }
+  },
+  "head_pitch_idle": {
+   "second": 4.01,
+   "third": 1.52
+  },
+  "chin_notch_cm": {
+   "rest": 12.6,
+   "second": {
+    "idle": 10.2,
+    "walk": 12.7
+   },
+   "third": {
+    "idle": 11.6,
+    "walk": 13.0
+   }
+  },
+  "back_vs_a_left_photo_cm": {
+   "z_m": [
+    1.62,
+    1.61,
+    1.6,
+    1.59,
+    1.58,
+    1.57,
+    1.56
+   ],
+   "second": [
+    -0.4,
+    1.7,
+    1.4,
+    1.8,
+    1.4,
+    1.0,
+    0.7
+   ],
+   "third": [
+    0.0,
+    0.6,
+    0.7,
+    0.3,
+    0.3,
+    0.1,
+    0.1
+   ]
+  },
+  "walk_elbow_deg": {
+   "second": {
+    "L": [
+     24,
+     36
+    ],
+    "R": [
+     20,
+     32
+    ]
+   },
+   "third": {
+    "L": [
+     12,
+     40
+    ],
+    "R": [
+     11,
+     39
+    ]
+   }
+  },
+  "walk_wrist_jitter_cm": {
+   "second": [
+    2.14,
+    0.48
+   ],
+   "third": [
+    0.6,
+    0.55
+   ]
+  },
+  "walk_arm_abduction_deg": {
+   "second": 12.8,
+   "third": 8.38
+  },
+  "ponytail_skin_edges": {
+   "second": 63,
+   "third": 0
+  },
+  "ponytail_max_edge_stretch_run": {
+   "second": "2.0 -> 47.3 mm",
+   "third": "5.0 -> 10.4 mm"
+  },
+  "ponytail_gap_mm": {
+   "second": {
+    "idle": 5.6,
+    "walk": 5.1,
+    "run": -6.4,
+    "run_touching_frames_pct": 27
+   },
+   "third": {
+    "idle": 22.7,
+    "walk": 19.3,
+    "run": 7.8,
+    "run_touching_frames_pct": 0
+   }
+  },
+  "ponytail_lift_compare_mm": {
+   "0": {
+    "idle": 1.8,
+    "walk": 0.4,
+    "run": -0.5,
+    "touching_frames_pct": {
+     "idle": 6,
+     "walk": 18,
+     "run": 27
+    }
+   },
+   "6": {
+    "idle": 12.4,
+    "walk": 9.5,
+    "run": 3.1,
+    "touching_frames_pct": 0
+   },
+   "9": {
+    "idle": 17.6,
+    "walk": 14.6,
+    "run": 2.7,
+    "touching_frames_pct": 0
+   },
+   "12": {
+    "idle": 22.7,
+    "walk": 19.3,
+    "run": 7.8,
+    "touching_frames_pct": 0,
+    "chosen": true
    }
   }
  }

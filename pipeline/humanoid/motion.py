@@ -900,7 +900,8 @@ PTC = MC.get("ponytail", {})
 
 
 def back_profile():
-    """머리의 뒤와 뒷목의 살(머리카락이 아닌 곳)이 가운데 선에서 가장 뒤로 나온 자리(쉬는 자세, 높이마다)."""
+    """머리의 뒤와 뒷목, 등의 살(머리카락이 아닌 곳)이 가운데 선에서 가장 뒤로 나온 꼭짓점(쉬는 자세, 높이 5 mm마다).
+    꼭짓점의 번호를 돌려준다. 동작에서는 이 꼭짓점을 뼈대의 자세로 굽혀서 그 프레임의 등의 윤곽으로 쓴다."""
     me = bpy.data.objects[NAME].data
     co = np.empty(len(me.vertices) * 3)
     me.vertices.foreach_get("co", co)
@@ -909,11 +910,12 @@ def back_profile():
     if "hair" in me.attributes:
         me.attributes["hair"].data.foreach_get("value", hair)
     m = (np.abs(co[:, 0]) < 0.012) & (hair < 0.3) & (co[:, 1] > 0)
-    zs = np.arange(1.2, H + 0.005, 0.005)
-    yb = np.array([co[m & (np.abs(co[:, 2] - z) < 0.004), 1].max() if (m & (np.abs(co[:, 2] - z) < 0.004)).any()
-                   else np.nan for z in zs])
-    ok = ~np.isnan(yb)
-    return zs, np.interp(zs, zs[ok], yb[ok])
+    vids = []
+    for z in np.arange(1.2, H + 0.005, 0.005):
+        c = np.nonzero(m & (np.abs(co[:, 2] - z) < 0.004))[0]
+        if len(c):
+            vids.append(int(c[np.argmax(co[c, 1])]))
+    return np.array(sorted(set(vids), key=lambda i: co[i, 2]))
 
 
 def swing_ponytail(WP, hips_pos, speed, cyclic):
@@ -929,7 +931,14 @@ def swing_ponytail(WP, hips_pos, speed, cyclic):
     heads = fk(WP, hips_pos)
     Dh = WP["head"] @ RR["head"].T          # 머리뼈가 쉬는 자세에서 돈 만큼
     hh = heads["head"]
-    X = np.array([HR[b] for b in PT] + [TR[PT[-1]]])
+    X0 = np.array([HR[b] for b in PT] + [TR[PT[-1]]])
+    # 쉬는 자세의 모양을 묶은 자리에서 lift_deg만큼 뒤로 들어 올린 것을 흔들림의 쉬는 모양으로 쓴다. 끈이 뿌리를
+    # 조이고 머리카락이 뻣뻣해서, 묶은 머리는 묶은 자리에서 조금 뒤로 뻗은 뒤 아래로 늘어진다(A 자세의 옆모습
+    # 사진). 메시의 모양은 T 자세의 옆모습 사진에 맞춰 목덜미에 닿게 만들었으므로, 동작에서만 조금 띄운다.
+    X = X0.copy()
+    lift = math.radians(PTC.get("lift_deg", 0.0))
+    if lift:
+        X[1:] = X[0] + (X[1:] - X[0]) @ axis_angle_mat((1, 0, 0), lift).T
     m = len(X)
     T = hh[:, None, :] + np.einsum("nab,mb->nma", Dh, X - HR["head"])  # 머리를 그대로 따라갈 때의 자리
     Lr = np.linalg.norm(np.diff(X, axis=0), axis=1)
@@ -940,12 +949,17 @@ def swing_ponytail(WP, hips_pos, speed, cyclic):
     g = np.array([0.0, 0.0, -9.81])
     gc = -np.einsum("nab,b->na", Dh, g)
     v_air = np.array([0.0, speed, 0.0])     # 몸은 -Y로 가므로 바람은 +Y로 분다
-    # 뒷목과의 충돌: 점의 앞쪽 두께(관의 앞뒤 반지름)의 60%까지는 살에 닿아도 된다(머리카락이 눌린다).
-    zs, yb = back_profile()
+    # 뒷목과 등과의 충돌: 관의 앞쪽 겉면(점에서 앞뒤 반지름만큼 앞)이 살에서 clearance(m)만큼 떨어지게 한다.
+    # 등의 윤곽은 프레임마다 뼈대의 자세로 굽혀서 구한다. 예전에는 쉬는 자세의 윤곽을 머리의 좌표에서 썼고 관의
+    # 두께의 40%까지 살에 묻혀도 되게 해서, 목을 숙이고 걷거나 뛸 때 묶은 머리의 아래쪽이 등에 붙어 보였다.
+    bp = back_profile()
+    _arm_setup()
+    BP = np.array([_skin(WP, heads, f, bp) for f in range(n)])   # (n, k, 3)
     part = next((p for p in A.parts_of(cfg, "ponytail") if "tube" in p), None)
+    clr = PTC.get("clearance", 0.003)
     if part:
         tb = np.array(part["tube"], float)
-        r = 0.6 * np.interp(X[:, 2], tb[::-1, 2], tb[::-1, 4 if tb.shape[1] > 4 else 3])
+        r = clr + np.interp(X[:, 2], tb[::-1, 2], tb[::-1, 4 if tb.shape[1] > 4 else 3])
     else:
         r = np.full(m, 0.005)
     sub = int(PTC.get("substeps", 8))
@@ -986,15 +1000,12 @@ def swing_ponytail(WP, hips_pos, speed, cyclic):
                     d = cos_lim[i] * e + sin_lim[i] * w
                 x[i + 1] = x[i] + Lr[i] * d
                 R = rot_between(e, d) @ R
-            hht = hh[f] * (1 - a) + hh[f1] * a
-            Dc = Dh[f1] if a > 0.5 else Dh[f]
-            loc = (x - hht) @ Dc + HR["head"]   # 쉬는 자세의 머리로 되돌린 자리
-            ymin = np.interp(loc[:, 2], zs, yb) + r
-            bad = loc[:, 1] < ymin
+            Bt = BP[f] * (1 - a) + BP[f1] * a
+            ymin = np.interp(x[:, 2], Bt[:, 2], Bt[:, 1]) + r
+            bad = x[:, 1] < ymin
             bad[0] = False
             if bad.any():
-                loc[bad, 1] = ymin[bad]
-                x[bad] = hht + (loc[bad] - HR["head"]) @ Dc.T
+                x[bad, 1] = ymin[bad]
             v = (x - x_old) / dt
     if cyclic:
         # 마지막 바퀴의 끝과 처음의 작은 차이를 바퀴 전체에 고르게 나눠서 이음매를 없앤다.
@@ -1009,7 +1020,7 @@ def swing_ponytail(WP, hips_pos, speed, cyclic):
     swing = []
     for kk, bn in enumerate(PT):
         d = out[:, kk + 1] - out[:, kk]
-        d0 = np.einsum("nab,b->na", Dh, X[kk + 1] - X[kk])
+        d0 = np.einsum("nab,b->na", Dh, X0[kk + 1] - X0[kk])
         S = np.array([rot_between(d0[i], d[i]) for i in range(n)])
         WP[bn] = S @ Dh @ RR[bn]
         cosang = np.clip(np.einsum("na,na->n", d, d0) / np.linalg.norm(d, axis=1) / np.linalg.norm(d0, axis=1), -1, 1)
@@ -1169,6 +1180,36 @@ def level_gaze(WP, cfg):
     return dict(before=round(before, 1), after=round(after, 1))
 
 
+def straighten_neck(WP, hips_pos, cfg):
+    """목의 앞으로 기운 각도를 쉬는 자세(사진의 자세)에 맞춘다 (Claude가 정한 결정).
+
+    서 있기와 걷기의 모션 캡처의 사람은 목을 T 자세보다 11도, 3도 더 앞으로 숙이고 서고 걸었다. 그대로 옮기면
+    머리가 어깨보다 앞으로 나가고 턱이 가슴 쪽으로 내려와서, 앞에서 보면 목이 짧아지고 승모근이 귀 가까이까지
+    올라온 것처럼 보였다(사진의 사람은 목을 곧게 세우고 있다). 일곱째 목뼈에서 머리뼈의 아래로 가는 선이 수직에서
+    앞으로 기운 각도를, 쉬는 자세의 각도에 lean(도)을 더한 값으로 맞춘다. 모션 캡처의 각도가 동작의 평균에서
+    벗어나는 만큼은 keep의 비율로 남긴다. 목을 돌린 만큼 머리를 반대로 돌려서, 얼굴이 보는 방향(고개의 숙임)은
+    그대로 둔다."""
+    heads = fk(WP, hips_pos)
+    v = heads["head"] - heads["neck"]
+    lean = np.degrees(np.arctan2(-v[:, 1], v[:, 2]))  # 앞(-Y)으로 기울면 +
+    r = HR["head"] - HR["neck"]
+    rest = math.degrees(math.atan2(-r[1], r[2]))
+    keep = cfg.get("keep", 1.0)
+    tgt = rest + cfg.get("lean", 0.0) + keep * (lean - lean.mean())
+    d = np.radians(tgt - lean)
+    before = float(lean.mean())
+    hp0 = float(head_pitch(WP).mean())
+    # 세계의 X축(인물의 왼쪽)으로 +로 돌리면 앞으로 숙는다.
+    turn_chain(WP, "neck", np.array([axis_angle_mat((1, 0, 0), a) for a in d]))
+    turn_chain(WP, "head", np.array([axis_angle_mat((1, 0, 0), -a) for a in d]))
+    heads = fk(WP, hips_pos)
+    v = heads["head"] - heads["neck"]
+    after = float(np.degrees(np.arctan2(-v[:, 1], v[:, 2])).mean())
+    print(f"  목의 기울기(도, 수직에서 앞으로): 쉬는 자세 {rest:.1f}, 평균 {before:.1f} → {after:.1f}; "
+          f"고개의 숙임 {hp0:+.1f} → {float(head_pitch(WP).mean()):+.1f}")
+    return dict(rest=round(rest, 1), before=round(before, 1), after=round(after, 1))
+
+
 def widen_steps(WP, hips_pos, contact, cfg, m):
     """디딘 두 발목의 옆 거리(보폭의 너비)가 width(m)보다 좁으면, 두 다리를 엉덩관절에서 바깥으로 같은 각도만큼
     벌린다. 발의 세계의 방향은 그대로 둔다. 다리가 모션 캡처의 사람보다 길고 엉덩관절 사이가 좁아서, 옮기면
@@ -1265,6 +1306,66 @@ def amplify_arm_swing(WP, hips_pos, cfg):
     return info_
 
 
+def swing_forearms(WP, hips_pos, cfg, cyclic):
+    """걸을 때 팔꿈치가 위팔의 흔들림을 따라 펴지고 굽게 한다 (Claude가 정한 결정).
+
+    걷기의 모션 캡처(35_01)는 팔꿈치를 22~35도로 늘 굽히고 걸었고, 팔 흔들기를 키울 때(amplify_arm_swing) 팔
+    전체를 어깨에서 같이 돌려서 팔꿈치의 굽힘은 그대로였다. 그래서 위팔이 뒤로 가도 아래팔은 늘 앞을 향한 채,
+    굽힌 팔이 한 덩어리로 흔들렸다(레고 인형의 팔처럼). 사람의 아래팔은 팔꿈치에 매달린 진자처럼 위팔보다 늦게
+    따라와서, 팔이 뒤로 갈 때는 팔꿈치가 거의 펴지고(10~15도) 앞으로 올 때 굽는다(35~45도).
+
+    위팔이 윗가슴에 대해 앞뒤로 흔들린 각도를 lag(프레임)만큼 늦춰서 0~1로 펴고, 팔꿈치의 굽힘을 min~max(도)
+    사이에서 그것에 비례하게 맞춘다. 굽힘의 축은 위팔에 붙은 팔꿈치의 경첩축(굽은 프레임에서 구한 위팔의 좌표의
+    축)이다. 모션 캡처의 굽힘이 이 맞춤에서 벗어나는 만큼은 keep의 비율로 남긴다."""
+    n = len(hips_pos)
+    m = n - 1 if cyclic else n
+    lag = int(cfg.get("lag", 2))
+    e0, e1 = cfg.get("min", 12.0), cfg.get("max", 40.0)
+    keep = cfg.get("keep", 0.0)
+    info_ = {}
+    for sd in "LR":
+        ua, fa = "upper_arm." + sd, "forearm." + sd
+        heads = fk(WP, hips_pos)
+        u = heads[fa] - heads[ua]
+        f = heads["hand." + sd] - heads[fa]
+        cosang = (u * f).sum(1) / np.linalg.norm(u, axis=1) / np.linalg.norm(f, axis=1)
+        e = np.degrees(np.arccos(np.clip(cosang, -1, 1)))
+        C = WP["upper_chest"]
+        fw, up = C[:, :, 2], C[:, :, 1]
+        d = WP[ua][:, :, 1]
+        phi = np.degrees(np.arctan2((d * fw).sum(1), -(d * up).sum(1)))
+        # 팔꿈치의 경첩축: 프레임마다의 축을 위팔의 좌표로 옮겨서, 많이 굽은 프레임일수록 크게 쳐서 평균한다.
+        ax = np.cross(u, f)
+        ax /= np.linalg.norm(ax, axis=1, keepdims=True) + 1e-12
+        loc = np.einsum("nji,nj->ni", WP[ua], ax)
+        axl = (loc * np.sin(np.radians(e))[:, None]).sum(0)
+        axl /= np.linalg.norm(axl)
+        axw = np.einsum("nij,j->ni", WP[ua], axl)
+        if cyclic:
+            ph = np.roll(phi[:m], lag)
+            ph = np.concatenate([ph, ph[:1]]) if n > m else ph
+        else:
+            ph = np.concatenate([np.full(lag, phi[0]), phi[:n - lag]]) if lag > 0 else phi.copy()
+        s_ = (ph - ph[:m].min()) / max(np.ptp(ph[:m]), 1e-6)
+        fit = e0 + (e1 - e0) * s_
+        # 모션 캡처의 굽힘이 위팔의 흔들림으로 설명되지 않는 만큼(평균을 뺀 나머지의 고른 부분)
+        A_ = np.stack([s_[:m], np.ones(m)], 1)
+        coef = np.linalg.lstsq(A_, e[:m], rcond=None)[0]
+        resid = e - (coef[0] * s_ + coef[1])
+        tgt = fit + keep * resid
+        delta = np.radians(tgt - e)
+        R = np.array([axis_angle_mat(axw[i], delta[i]) for i in range(n)])
+        turn_chain(WP, fa, R)
+        heads = fk(WP, hips_pos)
+        u2 = heads[fa] - heads[ua]
+        f2 = heads["hand." + sd] - heads[fa]
+        e2 = np.degrees(np.arccos(np.clip((u2 * f2).sum(1) / np.linalg.norm(u2, axis=1) / np.linalg.norm(f2, axis=1), -1, 1)))
+        info_[sd] = dict(before=[round(float(e.min()), 1), round(float(e.max()), 1)],
+                         after=[round(float(e2.min()), 1), round(float(e2.max()), 1)])
+    print(f"  팔꿈치의 굽힘(도, 가장 작은 값과 큰 값): {info_}")
+    return info_
+
+
 def open_elbows(WP, hips_pos, cfg):
     """팔꿈치의 평균 굽힘을 mean(도)으로 맞춘다. 뛰기의 모션 캡처(35_25)는 팔꿈치를 평균 115도(101~133도) 굽혀서,
     주먹이 어깨 가까이 올라와 가슴을 파고들었다(달리는 사람은 보통 80~100도). 프레임마다 위팔과 아래팔이 이루는
@@ -1324,8 +1425,11 @@ def _arm_setup():
     me.calc_loop_triangles()
     tri = np.array([t.vertices[:] for t in me.loop_triangles])
     obst = {}
+    # 장애물로 잡는 높이(키에 대한 비율). 넓적다리는 손이 지나가는 높이(엉덩관절 아래 15 cm쯤)까지 잡아야 한다.
+    # 0.45였을 때는 걷기에서 팔꿈치가 펴진 채 뒤로 간 손의 엄지가 넓적다리(바닥에서 0.80~0.86 m)를 뚫었다.
+    z0, z1 = MC.get("arm_clear", {}).get("obstacle_z", [0.45, 0.86])
     for p in ("torso", "legL", "legR"):
-        ok = (PW[p][tri] > 0.98).all(1) & (co[tri][:, :, 2].mean(1) > 0.45 * H) & (co[tri][:, :, 2].mean(1) < 0.86 * H)
+        ok = (PW[p][tri] > 0.98).all(1) & (co[tri][:, :, 2].mean(1) > z0 * H) & (co[tri][:, :, 2].mean(1) < z1 * H)
         obst[p] = tri[ok]
     # 겨드랑이 둘레(어깨관절에서 axilla(m) 안)는 뺀다. A 자세에서 팔을 내리면 위팔의 안쪽이 어깨관절을 축으로 돌면서
     # 몸통 속으로 5~6 cm 들어가는데, 이것은 팔을 벌려서 풀 일이 아니라 겨드랑이의 살이 접히는 일이다(rig.py의
@@ -1337,7 +1441,11 @@ def _arm_setup():
     # 깊이)이고, 아래팔과 손은 margin만큼 떨어진다. 위팔뼈에 묶인 몫으로 둘 사이를 섞는다.
     ua_w = {sd: (bw * np.isin(bi, [ORDER.index(nm) for nm in ("upper_arm." + sd, "upper_arm_twist." + sd)
                                     if nm in BL])).sum(1) for sd in "LR"}
-    _ARM = dict(co=co, bi=bi, bw=bw, obst=obst, arm_v=arm_v, ua_w=ua_w)
+    # 팔꿈치에서 돌릴 때 재는 꼭짓점: 아래팔의 아래쪽 절반, 손, 손가락 (위팔뼈에 묶인 몫이 없는 곳)
+    hand_v = {sd: np.nonzero((PW["arm" + sd] > 0.98) & (ua_w[sd] < 0.01) &
+                             (np.linalg.norm(co - HR["forearm." + sd], axis=1) >
+                              0.5 * np.linalg.norm(HR["hand." + sd] - HR["forearm." + sd])))[0] for sd in "LR"}
+    _ARM = dict(co=co, bi=bi, bw=bw, obst=obst, arm_v=arm_v, ua_w=ua_w, hand_v=hand_v)
     return _ARM
 
 
@@ -1372,7 +1480,8 @@ def clear_arms(WP, hips_pos, cfg, cyclic):
     remap[ov] = np.arange(len(ov))
     tri_l = remap[obst_tri].tolist()
 
-    def solve(frames, it_max):
+    def solve(frames, it_max, root="upper_arm"):
+        """root가 upper_arm이면 어깨관절에서 팔 전체를, forearm이면 팔꿈치에서 아래팔과 손을 돌린다."""
         heads = fk(WP, hips_pos)
         W = {sd: np.zeros((n, 3)) for sd in "LR"}
         worst = {sd: 0.0 for sd in "LR"}
@@ -1380,10 +1489,10 @@ def clear_arms(WP, hips_pos, cfg, cyclic):
             P = _skin(WP, heads, f, ov)
             tree = BVHTree.FromPolygons(P.tolist(), tri_l, all_triangles=True)
             for sd in "LR":
-                vids = S["arm_v"][sd][::step]
+                vids = S["arm_v"][sd][::step] if root == "upper_arm" else S["hand_v"][sd]
                 X = _skin(WP, heads, f, vids)
                 mg = margin * (1 - S["ua_w"][sd][vids]) - cfg.get("press", 0.025) * S["ua_w"][sd][vids]
-                piv = heads["upper_arm." + sd][f]
+                piv = heads[root + "." + sd][f]
                 Rt = np.eye(3)
                 for it in range(it_max):
                     Y = piv + (X - piv) @ Rt.T
@@ -1413,7 +1522,7 @@ def clear_arms(WP, hips_pos, cfg, cyclic):
                     # 축마다 다르게 막는다: 앞뒤로 흔드는 축(윗가슴의 가로축)은 팔 흔들기를 지키려고 가장 덜 돌고,
                     # 옆으로 벌리는 축(앞뒤축)은 가장 쉽게 돈다. 팔의 축으로 비트는 것은 그 사이다.
                     C = WP["upper_chest"][f]
-                    ua_ax = WP["upper_arm." + sd][f][:, 1]
+                    ua_ax = WP[root + "." + sd][f][:, 1]
                     Bx = np.stack([C[:, 0], C[:, 2], ua_ax], 1)  # 가로축, 앞뒤축, 팔의 축 (열)
                     reg = np.diag([cfg.get("w_swing", 20.0), cfg.get("w_abduct", 1.0), cfg.get("w_twist", 3.0)])
                     Mreg = np.linalg.inv(Bx).T @ reg @ np.linalg.inv(Bx)
@@ -1427,7 +1536,7 @@ def clear_arms(WP, hips_pos, cfg, cyclic):
                 W[sd][f] = np.array(q.axis) * q.angle
         return W, worst
 
-    def apply(W, smooth):
+    def apply(W, smooth, root="upper_arm"):
         for sd in "LR":
             w = W[sd]
             if smooth:
@@ -1437,19 +1546,23 @@ def clear_arms(WP, hips_pos, cfg, cyclic):
                     w = np.vstack([w, w[:1]])
             R = np.array([axis_angle_mat(v / max(np.linalg.norm(v), 1e-12), float(np.linalg.norm(v)))
                           if np.linalg.norm(v) > 1e-9 else np.eye(3) for v in w])
-            turn_chain(WP, "upper_arm." + sd, R)
+            turn_chain(WP, root + "." + sd, R)
             W[sd] = w
+        return W
+
+    def widen(W):
+        # 고르게 할 때 줄어드는 만큼을 미리 키운다: 이웃 프레임에서 가장 큰 회전을 쓴다.
+        from scipy.ndimage import maximum_filter1d
+        for sd in "LR":
+            mag = np.linalg.norm(W[sd], axis=1)
+            big = maximum_filter1d(mag, 3, mode="wrap" if cyclic else "nearest")
+            W[sd] = W[sd] * (big / np.maximum(mag, 1e-9))[:, None] * (mag > 1e-9)[:, None] + \
+                W[sd] * (mag <= 1e-9)[:, None]
         return W
 
     frames = list(range(n - 1 if cyclic else n))
     W1, worst0 = solve(frames, int(cfg.get("iterations", 4)))
-    # 고르게 할 때 줄어드는 만큼을 미리 키운다: 이웃 프레임에서 가장 큰 회전을 쓴다.
-    for sd in "LR":
-        mag = np.linalg.norm(W1[sd], axis=1)
-        from scipy.ndimage import maximum_filter1d
-        big = maximum_filter1d(mag, 3, mode="wrap" if cyclic else "nearest")
-        W1[sd] = W1[sd] * (big / np.maximum(mag, 1e-9))[:, None] * (mag > 1e-9)[:, None] + \
-            W1[sd] * (mag <= 1e-9)[:, None]
+    W1 = widen(W1)
     heads0 = fk(WP, hips_pos)
     W1 = apply(W1, cfg.get("smooth", 1.5))
     # 팔꿈치에서 손을 되돌린다: 어깨에서 팔 전체를 돌리면 손이 넓적다리에서 멀리 벌어진다. 근육이 큰 사람이 팔을
@@ -1466,8 +1579,16 @@ def clear_arms(WP, hips_pos, cfg, cyclic):
             R = np.array([rot_between(W1p[i] - E1[i], want[i] - E1[i]) for i in range(n)])
             turn_chain(WP, fa, R)
     W2, worst1 = solve(frames, 2)
-    apply(W2, 0)
-    _, worst2 = solve(frames, 0) if os.environ.get("ARM_CHECK") else (None, {})
+    # 둘째 풀이도 시간에 따라 고른다. 고르지 않으면 프레임마다 따로 구한 작은 회전이 그대로 들어가서, 앞에서 보면
+    # 팔이 한 프레임에 1~2 cm씩 좌우로 떨렸다(걷기의 손목).
+    sm2 = cfg.get("smooth2", 0)
+    apply(widen(W2) if sm2 else W2, sm2)
+    # 셋째 풀이: 남은 손과 아래팔을 팔꿈치에서 돌려서 뺀다. 걷기에서 팔꿈치가 펴진 채 뒤로 간 손의 엄지가 넓적다리를
+    # 스쳤는데, 어깨에서 팔 전체를 돌려 손끝 하나를 빼면 팔이 크게 벌어진다.
+    if cfg.get("hand_pass", False):
+        W3, _ = solve(frames, 3, "forearm")
+        apply(widen(W3), sm2 or 1.5, "forearm")
+    _, worst2 = solve(frames, 1) if os.environ.get("ARM_CHECK") else (None, {})
     deg = {sd: round(float(np.degrees(np.linalg.norm(W1[sd] , axis=1)).max()), 1) for sd in "LR"}
     print(f"  팔이 몸을 뚫은 가장 깊은 곳(mm): {({k: round(1000 * v, 1) for k, v in worst0.items()})} → "
           f"고르게 한 뒤 {({k: round(1000 * v, 1) for k, v in worst1.items()})}; 어깨를 돌린 가장 큰 각도 {deg}도"
@@ -1525,12 +1646,16 @@ for clip in MC["clips"]:
     if clip.get("step_width"):
         meta["step_width"] = widen_steps(WP, hips_pos, meta["contact"], clip["step_width"],
                                          len(hips_pos) - 1 if cyc else len(hips_pos))
+    if clip.get("neck"):
+        meta["neck"] = straighten_neck(WP, hips_pos, clip["neck"])
     if clip.get("gaze"):
         meta["gaze"] = level_gaze(WP, clip["gaze"])
     if MC.get("clavicle") and clip.get("clavicle", True):
         meta["clavicle"] = settle_clavicles(WP, MC["clavicle"])
     if clip.get("arm_swing"):
         meta["arm_swing"] = amplify_arm_swing(WP, hips_pos, clip["arm_swing"])
+    if clip.get("forearm_swing"):
+        meta["forearm_swing"] = swing_forearms(WP, hips_pos, clip["forearm_swing"], cyc)
     if clip.get("elbow"):
         meta["elbow"] = open_elbows(WP, hips_pos, clip["elbow"])
     if clip.get("plant_feet", True):

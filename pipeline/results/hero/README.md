@@ -16,9 +16,9 @@
 
 | 파일 | 내용 |
 |---|---|
-| `hero.glb` | 원래 모델. 삼각형 94,338, 텍스처 2048, 뼈 60개, 동작 3개, 눈 깜빡임(morph target) |
+| `hero.glb` | 원래 모델. 삼각형 94,354, 텍스처 2048, 뼈 60개, 동작 3개, 눈 깜빡임(morph target) |
 | `hero-8k.glb` | 줄인 모델. 삼각형 8,000, 색 텍스처와 노멀 맵 2048, 깜빡임 없음 |
-| `scores.json` | 윤곽과 색의 점수, A 자세의 사진과 견준 상체의 윤곽, 동작마다 고른 프레임과 빠르기와 발의 미끄러짐 |
+| `scores.json` | 윤곽과 색의 점수, A 자세의 사진과 견준 상체의 윤곽, 동작마다 고른 프레임과 빠르기와 발의 미끄러짐, 어깨의 높이(둘째 작업)와 목과 팔과 묶은 머리의 값(셋째 작업, `neck_arm_ponytail`) |
 | `motion-eval.json` | 동작의 지표(자세, 관절의 각도, 어깨의 높이, 걸음, 튐, 파고듦)를 모델과 원본 모션 캡처에서 잰 값과 범위를 벗어난 지표 ([`motion_eval.py`](../../humanoid/motion_eval.py)) |
 | `deform-eval.json` | 동작마다 선형 스키닝이 접은 면의 넓이(cm²)를 어깨, 엉덩이, 그 밖으로 나눈 값 ([`deform_eval.py`](../../humanoid/deform_eval.py)) |
 | `shoulder-eval.json` | 서 있기의 어깨선과 어깨의 바깥 윤곽을 팔을 내린 앞모습 사진과 견준 값(cm) ([`shoulder_eval.py`](../../humanoid/shoulder_eval.py)) |
@@ -50,6 +50,11 @@
 | `shoulder-photo-before-after.jpg` | 서 있기의 40번째 프레임의 어깨를 눈높이에서 본 그림. 왼쪽부터 팔을 내린 앞모습 사진, PR #9(첫째 작업 뒤), 둘째 작업의 결과. 윗줄은 앞, 아랫줄은 35도 돌린 방향 |
 | `shoulder-line-before-after.jpg` | 팔을 내린 앞모습 사진에 서 있기의 윤곽(100번째 프레임)을 겹친 그림. 빨강은 사진에만, 파랑은 모델에만 있는 곳. 왼쪽이 PR #9(첫째 작업 뒤), 오른쪽이 둘째 작업의 결과 |
 | `shoulder-walk-run-before-after.jpg` | 걷기의 10번째 프레임과 뛰기의 8번째 프레임의 어깨(앞, 40도, 왼쪽 옆). 위에서 아래로 걷기의 PR #9와 둘째 작업, 뛰기의 PR #9와 둘째 작업 |
+| `neck-before-after.jpg` | 서 있기의 40번째 프레임을 눈높이에서 본 그림. 왼쪽부터 팔을 내린 사진, 둘째 작업의 결과, 셋째 작업의 결과. 윗줄은 앞(`hero-body.png`), 아랫줄은 왼쪽 옆(`hero-body-a-left.png`) |
+| `nape-trap-before-after.jpg` | 목의 밑동 뒤와 묶은 머리를 가까이 본 그림. 왼쪽부터 팔을 내린 옆모습 사진, 둘째 작업, 셋째 작업. 윗줄은 서 있기의 옆, 가운데 줄은 뛰기의 8번째 프레임의 옆, 아랫줄은 같은 프레임을 뒤에서 45도 돌린 방향 |
+| `walk-arm-before-after.jpg` | 걷기를 고르게 나눈 프레임의 팔. 위에서 아래로 둘째 작업의 앞, 셋째 작업의 앞, 둘째 작업의 옆, 셋째 작업의 옆 |
+| `ponytail-before-after.jpg` | 걷기의 10번째, 뛰기의 8번째와 16번째 프레임의 묶은 머리(왼쪽 옆). 윗줄이 둘째 작업, 아랫줄이 셋째 작업 |
+| `ponytail-lift.jpg` | 묶은 머리를 드는 각도(`motion.ponytail.lift_deg`)를 견준 그림. 왼쪽부터 T 자세의 옆모습 사진, 6도, 9도, 12도(지금). 윗줄은 서 있기의 40번째 프레임, 아랫줄은 걷기의 10번째 프레임 |
 | `idle.jpg`, `walk.jpg`, `run.jpg`, `ponytail-run.jpg`, `blink.jpg` | 동작을 고르게 나눈 프레임의 띠 |
 | `idle.gif`, `walk.gif`, `run.gif`, `blink.gif` | 동작의 움직이는 그림 (크기를 줄였다) |
 | `lod-90k-vs-8k.jpg` | 원래 모델(윗줄)과 줄인 모델(아랫줄) |
@@ -57,3 +62,5 @@
 PR #9 뒤의 첫째 작업(뼈대와 동작)에서 다시 만든 것은 두 GLB, `scores.json`의 동작, `motion-eval.json`, `deform-eval.json`, `pose-*-before-after.jpg`, `shoulder-run-before-after.jpg`, `pec-rest-before-after.jpg`, 그리고 동작의 띠와 GIF(`idle`, `walk`, `run`, `ponytail-run`, `blink`)다. 나머지 그림은 그 전의 것이다. 형태와 텍스처는 바뀌지 않았다. 쉬는 자세(A 자세)는 T 자세의 모델을 뼈대로 구운 것이라, 대흉근 둘레의 가중치가 바뀌면서 대흉근의 바깥 끝과 겨드랑이, 삼각근의 앞쪽(높이 1.34~1.58 m)이 최대 1.5 cm 달라졌다(꼭짓점 47,171개 가운데 2,986개가 1 mm보다 많이 움직였다). 몸의 윤곽은 그대로다. 그래서 쉬는 자세를 보여 주는 그 전의 그림(`body.jpg`, `body-clay.jpg`, `arm-before-after.jpg`, `a-pose-photo-vs-model.jpg`, `shoulder-a-photo-before-after.jpg`, `lod-90k-vs-8k.jpg`)은 그 둘레가 지금과 조금 다르다. 바뀐 곳은 `pec-rest-before-after.jpg`에 있다.
 
 둘째 작업(어깨의 높이)에서 다시 만든 것은 두 GLB, `scores.json`의 `shoulder`와 숨쉬기, `motion-eval.json`, `deform-eval.json`, `shoulder-eval.json`, `shoulder-photo-before-after.jpg`, `shoulder-line-before-after.jpg`, `shoulder-walk-run-before-after.jpg`, 그리고 동작의 띠와 GIF다. 동작만 바뀌었고 쉬는 자세의 메시는 그대로다. 첫째 작업의 전후 그림(`pose-*-before-after.jpg`, `shoulder-run-before-after.jpg`)은 그때 만든 것이라, 그 그림에서 첫째 작업의 결과는 어깨가 지금보다 3 cm쯤 높다.
+
+셋째 작업(목과 승모근, 걷기의 팔, 묶은 머리)에서 다시 만든 것은 두 GLB, `scores.json`의 `shape_and_texture`와 `neck_arm_ponytail`, `motion-eval.json`, `deform-eval.json`, `shoulder-eval.json`, `neck-before-after.jpg`, `nape-trap-before-after.jpg`, `walk-arm-before-after.jpg`, `ponytail-before-after.jpg`, `ponytail-lift.jpg`, 그리고 동작의 띠와 GIF다. 이번에는 형태도 바꿨다. 목 바로 밑의 등 위쪽(높이 1.50~1.63 m, 가운데에서 좌우로 약 10 cm)을 최대 1.5 cm 앞으로 깎았고, 묶은 머리의 끝을 0.1~0.5 cm 뒤로 뺐다. 그래서 쉬는 자세나 뒷모습을 보여 주는 그 전의 그림(`body.jpg`, `body-clay.jpg`, `photo-vs-model.jpg`, `body-side-before-after.jpg`, `nape-before-after.jpg`, `ponytail-side-before-after.jpg`, `lod-90k-vs-8k.jpg` 등)은 그 둘레가 지금과 조금 다르다. 둘째 작업의 전후 그림(`shoulder-*-before-after.jpg`)에서 둘째 작업의 결과는 지금보다 고개를 더 숙이고 있다.

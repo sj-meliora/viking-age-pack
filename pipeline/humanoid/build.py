@@ -1667,6 +1667,34 @@ for part in A.parts_of(cfg, "ponytail"):
           for t in part["tube"]])
 
 bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+
+
+def nape_trim(nt):
+    """목의 밑동 뒤에서 등 위쪽의 가운데를 앞으로 깎는다. 몸은 팔을 든 T 자세의 그림으로 만들어서, 목 바로 밑의
+    승모근이 팔을 내린 사진(A 자세의 옆모습)보다 1.4~1.8 cm 뒤로 불룩하다. 그래서 옆에서 보면 뒷목이 거의 곧게
+    내려오다가 이 혹에서 갑자기 뒤로 꺾인다. 높이(z)마다 앞으로 옮길 거리(dy, m)를 z_dy에서 곧게 섞어 읽고,
+    가운데에서 옆으로 갈수록 가우스(sigma_x)로 줄인다. 뒤나 위를 보는 겉면만 옮기고, 묶은 머리의 관은 건드리지
+    않는다. 한 덩어리로 합치기 전에 깎는다. 합친 뒤에 깎으면 합칠 때 묶은 머리의 끝이 깎기 전의 등에 붙는다."""
+    zd = np.array(nt["z_dy"], float)
+    zd = zd[np.argsort(zd[:, 0])]
+    sx = nt.get("sigma_x", 0.05)
+    bm.normal_update()
+    moved = 0
+    for v in bm.verts:
+        c, nv = v.co, v.normal
+        if not (zd[0, 0] < c.z < zd[-1, 0]) or abs(c.x) > 3 * sx or c.y <= 0.0 or tags[v] > 0.5:
+            continue
+        if nv.y + nv.z <= 0.2:   # 뒤나 위를 보는 겉면
+            continue
+        d = float(np.interp(c.z, zd[:, 0], zd[:, 1])) * math.exp(-(c.x / sx) ** 2)
+        v.co.y += d
+        moved += abs(d) > 0.0005
+    print(f"목의 밑동 뒤를 깎음: 꼭짓점 {moved}개, 가장 많이 옮긴 거리 {1000 * abs(zd[:, 1]).max():.1f} mm")
+
+
+if cfg.get("nape_trim"):
+    nape_trim(cfg["nape_trim"])
+
 bm.verts.ensure_lookup_table()
 bm.faces.ensure_lookup_table()
 bm.verts.index_update()
@@ -1728,13 +1756,24 @@ if cfg.get("blend_seams"):
         band = np.where(co[:, 1] > 0.02, back, band)
         wgt = np.maximum(wgt, band)
     nb_cfg = cfg.get("neck_blend")
-    if nb_cfg:
+    if isinstance(nb_cfg, dict):
+        nb_cfg = [nb_cfg]
+    for nb in nb_cfg or []:
         # 목의 밑동 앞: 머리 쪽의 목과 몸통의 윗 끝이 만나는 자리에 가로 주름이 생기고, 쇄골 사이의 오목한
         # 곳이 구멍처럼 깊어진다. 그 둘레만 다듬어서 목에서 가슴으로 비스듬히 이어지게 한다.
-        p = np.array(nb_cfg["center"], float)
-        r = np.asarray(nb_cfg.get("radii", [0.05, 0.04, 0.03]), float)
+        # 목의 밑동 뒤도 같다: 목의 관이 몸통의 윗면을 뚫고 나온 자리가 가로의 턱으로 남는다.
+        p = np.array(nb["center"], float)
+        r = np.asarray(nb.get("radii", [0.05, 0.04, 0.03]), float)
         d = np.linalg.norm((co - p) / r, axis=1)
-        wgt = np.maximum(wgt, nb_cfg.get("strength", 1.0) * np.clip(1.6 * (1 - d), 0, 1))
+        k = nb.get("strength", 1.0) * np.clip(1.6 * (1 - d), 0, 1)
+        if nb.get("skip_hair"):
+            # 묶은 머리의 관은 목덜미 가까이에 떠 있다. 함께 다듬으면 관의 끝이 줄어든다.
+            hair_tree = BVHTree.FromBMesh(bm)
+            for i in np.nonzero(k > 0)[0]:
+                _, _, fi, _ = hair_tree.find_nearest(Vector(co[i]))
+                if fi is not None and max(tags[q] for q in bm.faces[fi].verts) > 0.5:
+                    k[i] = 0.0
+        wgt = np.maximum(wgt, k)
     vg = obj.vertex_groups.new(name="blend")
     for i in np.nonzero(wgt > 0.01)[0]:
         vg.add([int(i)], float(wgt[i]), "REPLACE")
