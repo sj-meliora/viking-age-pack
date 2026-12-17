@@ -41,6 +41,9 @@ FPS = cfg["motion"].get("fps", 30)
 COLLIDE = not os.environ.get("NO_COLLIDE")
 CSTEP = int(os.environ.get("CSTEP", "2"))  # 파고듦을 몇 프레임마다 잴지
 
+# wrist_back_share: 걷기에서 손목이 어깨관절보다 앞뒤로 흔들린 전체 폭 가운데 뒤로 간 몫. CMU 모션 캡처의 걷기
+# 22명의 기록 26개(52팔)를 같은 방법으로 쟀다(pipeline/README.md의 "팔을 뒤로 보내는 거리"). 손목을 팔 길이의 0.40~0.65만큼
+# 흔드는 사람들(우리 모델과 같은 폭)의 10~90%가 0.25~0.45이고, 흔드는 폭이 작으면 이 몫도 작아진다.
 # 사람에 대해 알려진 범위 (Claude가 정한 판정의 기준). 보행 분석의 교과서적인 값(Perry의 Gait Analysis,
 # Winter의 Biomechanics, 뛰기는 Novacheck 1998)을 맨발의 이 빠르기에 맞게 넓게 잡았다.
 # shoulder_height_rel: 팔을 A 자세(45도 벌림)에서 내리면 빗장뼈가 조금 내려가서 어깨관절은 같은 높이이거나 1~2 cm
@@ -50,7 +53,7 @@ NORMS = {
              "hip_sag_range": (35, 55), "trunk_lean_rel": (-2, 8), "trunk_lean_range": (0, 6),
              "head_pitch_mean": (-8, 12), "shoulder_sag_range": (15, 50), "elbow_min": (5, 25), "elbow_max": (15, 50),
              "arm_leg_corr": (-1, -0.6), "pelvis_bob_cm": (2, 6), "arm_abduction_mean": (3, 16),
-             "shoulder_height_rel": (-2.5, 1.0)},
+             "shoulder_height_rel": (-2.5, 1.0), "wrist_back_share": (0.25, 0.5)},
     "run": {"step_width_cm": (0, 12), "ankle_gap_min_cm": (-1, 99), "knee_max": (85, 130), "knee_contact": (10, 45),
             "hip_sag_range": (50, 85), "trunk_lean_rel": (2, 15), "trunk_lean_range": (0, 10),
             "head_pitch_mean": (-8, 12), "shoulder_sag_range": (35, 90), "elbow_min": (50, 100),
@@ -160,6 +163,18 @@ def metrics(J, kind, head_fwd=None, com=None, rest=None, wrap=True):
                    knee_gap_min_cm=float(100 * (L["kx"] - R["kx"]).min()),
                    pelvis_bob_cm=float(100 * np.ptp(mid_hip[:, 2])),
                    pelvis_sway_cm=float(100 * np.ptp(mid_hip @ lat)))
+        # 손목이 어깨관절보다 앞뒤로 간 거리(팔 길이에 대한 비). 앞끝과 뒤끝은 가장 앞, 가장 뒤의 5%의 프레임의 중앙값.
+        fr_, bk_ = [], []
+        for sd in "LR":
+            arm = np.median(np.linalg.norm(J["el" + sd] - J["sh" + sd], axis=1)
+                            + np.linalg.norm(J["wr" + sd] - J["el" + sd], axis=1))
+            w = (J["wr" + sd] - J["sh" + sd]) @ fwd / arm
+            lo, hi = np.percentile(w, 5), np.percentile(w, 95)
+            fr_.append(float(np.median(w[w >= hi])))
+            bk_.append(float(np.median(w[w <= lo])))
+        f_, b_ = np.mean(fr_), np.mean(bk_)
+        out.update(wrist_front_rel=float(f_), wrist_back_rel=float(b_), wrist_swing_rel=float(f_ - b_),
+                   wrist_back_share=float(-b_ / max(f_ - b_, 1e-6)))
     if kind == "idle":
         mid_ank = (J["ankleL"] + J["ankleR"]) / 2
         f = lambda p: float(100 * ((p - mid_ank) @ fwd).mean())

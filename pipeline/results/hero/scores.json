@@ -421,5 +421,204 @@
    "touching_frames_pct": 0
   },
   "loop_seam": "걷기의 마지막 프레임의 왼다리가 첫 프레임과 달랐다(넓적다리의 행렬 성분으로 0.011). 고친 뒤 0."
+ },
+ "arm_back_swing": {
+  "note": "PR #9 뒤의 다섯째 작업(팔을 뒤로 보내는 거리). 걷기의 한 바퀴에서 잰 값이고, 값은 (왼, 오른)이다. wrist_front_cm과 wrist_back_cm은 손목이 어깨관절보다 앞과 뒤로 간 거리이고, 앞뒤는 골반의 옆 축에 수직인 땅 위의 방향이다. 앞끝과 뒤끝은 프레임의 위아래 5%의 중앙값이다. upper_arm_*_deg는 그 끝에서 위팔이 세계의 수직에서 앞(+)이나 뒤(-)로 간 각도이고, elbow_*_deg는 팔꿈치의 굽힘이다. back_share는 뒤로 간 거리를 앞뒤의 폭으로 나눈 값이다. people_same_swing은 CMU 모션 캡처의 평범한 걷기 가운데 손목의 앞뒤 폭이 팔 길이의 0.40~0.65배인 팔 14개의 분포(10, 25, 50, 75, 90번째 백분위)이고, 팔 길이 0.49 m로 cm를 셈했다(pipeline/mocap/arm-swing-reference.json). motion_eval_wrist_back_share는 motion_eval.py의 같은 지표이고, 앞뒤 축과 어깨의 기준이 조금 달라 값이 조금 다르다. hand_forearm_into_body_mm은 손과 아래팔이 팔이 아닌 살 속으로 들어간 가장 큰 깊이다.",
+  "people_same_swing": {
+   "arms": 14,
+   "wrist_front_cm": [
+    14.3,
+    14.7,
+    17.0,
+    19.4,
+    20.2
+   ],
+   "wrist_back_cm": [
+    -11.8,
+    -11.6,
+    -10.8,
+    -7.9,
+    -6.0
+   ],
+   "upper_arm_front_deg": [
+    2.2,
+    4.3,
+    7.0,
+    10.0,
+    10.5
+   ],
+   "upper_arm_back_deg": [
+    -21.7,
+    -21.3,
+    -20.4,
+    -17.9,
+    -15.7
+   ],
+   "elbow_front_deg": [
+    32.3,
+    36.7,
+    39.4,
+    47.1,
+    52.0
+   ],
+   "elbow_back_deg": [
+    17.0,
+    18.8,
+    20.4,
+    22.3,
+    27.6
+   ],
+   "back_share": [
+    0.247,
+    0.331,
+    0.374,
+    0.401,
+    0.452
+   ]
+  },
+  "before": {
+   "wrist_front_cm": [
+    19.0,
+    19.6
+   ],
+   "wrist_back_cm": [
+    -5.8,
+    -5.6
+   ],
+   "upper_arm_front_deg": [
+    6.1,
+    7.1
+   ],
+   "upper_arm_back_deg": [
+    -12.7,
+    -12.6
+   ],
+   "elbow_front_deg": [
+    39.3,
+    39.5
+   ],
+   "elbow_back_deg": [
+    12.4,
+    12.9
+   ],
+   "back_share": [
+    0.234,
+    0.222
+   ],
+   "motion_eval_wrist_back_share": {
+    "walk": 0.23,
+    "run": 0.11
+   },
+   "arm_abduction_mean_deg": {
+    "idle": 10.87,
+    "walk": 8.51,
+    "run": 10.9
+   },
+   "walk_elbow_min_max_deg": [
+    11.53,
+    39.65
+   ],
+   "walk_shoulder_sag_range_deg": 20.18,
+   "shoulder_fold_mean_cm2": {
+    "idle": 9.77,
+    "walk": 10.77,
+    "run": 10.51
+   },
+   "hand_forearm_into_body_mm": {
+    "walk": {
+     "forearm": [
+      1.9,
+      5.8
+     ]
+    },
+    "run": {
+     "forearm": [
+      13.3,
+      6.8
+     ]
+    }
+   }
+  },
+  "after": {
+   "wrist_front_cm": [
+    17.8,
+    18.6
+   ],
+   "wrist_back_cm": [
+    -10.1,
+    -9.8
+   ],
+   "upper_arm_front_deg": [
+    4.9,
+    6.0
+   ],
+   "upper_arm_back_deg": [
+    -21.3,
+    -21.3
+   ],
+   "elbow_front_deg": [
+    38.6,
+    38.9
+   ],
+   "elbow_back_deg": [
+    20.1,
+    20.6
+   ],
+   "back_share": [
+    0.362,
+    0.346
+   ],
+   "motion_eval_wrist_back_share": {
+    "walk": 0.35,
+    "run": 0.12
+   },
+   "arm_abduction_mean_deg": {
+    "idle": 10.87,
+    "walk": 7.98,
+    "run": 11.96
+   },
+   "walk_elbow_min_max_deg": [
+    19.44,
+    39.67
+   ],
+   "walk_shoulder_sag_range_deg": 27.1,
+   "shoulder_fold_mean_cm2": {
+    "idle": 9.77,
+    "walk": 11.19,
+    "run": 9.72
+   },
+   "hand_forearm_into_body_mm": {
+    "walk": "0.5 mm를 넘는 프레임 없음",
+    "run": "한 프레임에 엄지 0.7 mm"
+   }
+  },
+  "settings": {
+   "walk": {
+    "arm_swing": {
+     "factor": [
+      1.8,
+      2.45
+     ],
+     "shift_deg": [
+      0,
+      -5.5
+     ]
+    },
+    "forearm_swing_min_deg": [
+     12,
+     20
+    ],
+    "arm_clear_obstacle_arm_max": [
+     null,
+     0.02
+    ]
+   },
+   "run": {
+    "arm_clear_obstacle_arm_max": [
+     null,
+     0.02
+    ]
+   }
+  }
  }
 }

@@ -1351,8 +1351,10 @@ def settle_clavicles(WP, cfg):
 def amplify_arm_swing(WP, hips_pos, cfg):
     """걸을 때 위팔이 앞뒤로 흔들리는 폭을 factor배로 키운다. 걷기의 모션 캡처(35_01)는 팔을 앞뒤로 11도만
     흔들어서, 팔이 몸에 붙은 채 뻣뻣하게 보였다(이 빠르기에서 사람은 보통 20~35도). 윗가슴의 좌표에서 위팔의
-    앞뒤 각도를 재서 평균에서 벗어난 만큼을 키우고, 그만큼 어깨관절을 축으로 팔 전체를 돌린다."""
+    앞뒤 각도를 재서 평균에서 벗어난 만큼을 키우고, 그만큼 어깨관절을 축으로 팔 전체를 돌린다. shift(도, -가 뒤)를
+    주면 흔들기의 가운데도 그만큼 옮긴다. 걷기의 모션 캡처는 팔을 앞쪽으로 치우쳐 흔들어서, 키운 팔이 뒤로 덜 갔다."""
     k = cfg.get("factor", 1.8)
+    shift = math.radians(cfg.get("shift", 0.0))
     info_ = {}
     for sd in "LR":
         ua = "upper_arm." + sd
@@ -1360,7 +1362,7 @@ def amplify_arm_swing(WP, hips_pos, cfg):
         fw, up, lat = C[:, :, 2], C[:, :, 1], C[:, :, 0]  # 몸통 축의 뼈: Z가 앞, Y가 위
         d = WP[ua][:, :, 1]
         phi = np.arctan2((d * fw).sum(1), -(d * up).sum(1))
-        dphi = (k - 1) * (phi - phi.mean())
+        dphi = (k - 1) * (phi - phi.mean()) + shift
         # 어느 쪽으로 돌려야 앞으로 가는지 한 프레임으로 정한다.
         t = axis_angle_mat(lat[0], 0.1) @ d[0]
         sgn = 1.0 if math.atan2(t @ fw[0], -(t @ up[0])) > phi[0] else -1.0
@@ -1368,8 +1370,9 @@ def amplify_arm_swing(WP, hips_pos, cfg):
         turn_chain(WP, ua, R)
         d2 = WP[ua][:, :, 1]
         phi2 = np.arctan2((d2 * fw).sum(1), -(d2 * up).sum(1))
-        info_[sd] = [round(float(np.degrees(np.ptp(phi))), 1), round(float(np.degrees(np.ptp(phi2))), 1)]
-    print(f"  팔 흔들기의 폭(도, 앞뒤): {info_}")
+        info_[sd] = [round(float(np.degrees(np.ptp(phi))), 1), round(float(np.degrees(np.ptp(phi2))), 1),
+                     round(float(np.degrees(phi.mean())), 1), round(float(np.degrees(phi2.mean())), 1)]
+    print(f"  팔 흔들기의 폭과 중심(도, 앞뒤의 폭 전후, 중심 전후): {info_}")
     return info_
 
 
@@ -1456,11 +1459,14 @@ def open_elbows(WP, hips_pos, cfg):
 
 # 팔이 몸을 뚫지 않게 하기: 메시를 뼈대의 자세로 직접 굽혀서 잰다.
 _ARM = None
+_ARM_CACHE = {}
 
 
-def _arm_setup():
+def _arm_setup(arm_max=None):
+    """arm_max: 장애물로 잡는 살의 팔 가중치의 상한(동작마다 다를 수 있다). None이면 한 뼈에만 묶인 살만 잡는다."""
     global _ARM
-    if _ARM is not None:
+    if arm_max in _ARM_CACHE:
+        _ARM = _ARM_CACHE[arm_max]
         return _ARM
     body = bpy.data.objects[NAME]
     me = body.data
@@ -1495,9 +1501,16 @@ def _arm_setup():
     # 장애물로 잡는 높이(키에 대한 비율). 넓적다리는 손이 지나가는 높이(엉덩관절 아래 15 cm쯤)까지 잡아야 한다.
     # 0.45였을 때는 걷기에서 팔꿈치가 펴진 채 뒤로 간 손의 엄지가 넓적다리(바닥에서 0.80~0.86 m)를 뚫었다.
     z0, z1 = MC.get("arm_clear", {}).get("obstacle_z", [0.45, 0.86])
-    for p in ("torso", "legL", "legR"):
-        ok = (PW[p][tri] > 0.98).all(1) & (co[tri][:, :, 2].mean(1) > z0 * H) & (co[tri][:, :, 2].mean(1) < z1 * H)
-        obst[p] = tri[ok]
+    zc = co[tri][:, :, 2].mean(1)
+    in_z = (zc > z0 * H) & (zc < z1 * H)
+    if arm_max is None:
+        for p in ("torso", "legL", "legR"):
+            obst[p] = tri[(PW[p][tri] > 0.98).all(1) & in_z]
+    else:
+        # 팔 뼈가 거의 움직이지 않는 살(세 꼭짓점 모두 팔의 가중치가 arm_max 미만)을 모두 장애물로 잡는다. 한 뼈에만
+        # 묶인 살(0.98 넘게)만 잡으면, 골반과 넓적다리 뼈가 함께 움직이는 엉덩이의 옆면과 허리의 옆면이 빠져서,
+        # 걷기에서 뒤로 간 손의 엄지가 엉덩이를 11 mm, 아래팔이 허리를 6 mm 뚫었다.
+        obst["body"] = tri[((PW["armL"] + PW["armR"])[tri] < arm_max).all(1) & in_z]
     # 겨드랑이 둘레(어깨관절에서 axilla(m) 안)는 뺀다. A 자세에서 팔을 내리면 위팔의 안쪽이 어깨관절을 축으로 돌면서
     # 몸통 속으로 5~6 cm 들어가는데, 이것은 팔을 벌려서 풀 일이 아니라 겨드랑이의 살이 접히는 일이다(rig.py의
     # 겨드랑이 가중치). 팔 전체를 벌려서 빼내면 팔이 30도씩 벌어진다.
@@ -1513,6 +1526,7 @@ def _arm_setup():
                              (np.linalg.norm(co - HR["forearm." + sd], axis=1) >
                               0.5 * np.linalg.norm(HR["hand." + sd] - HR["forearm." + sd])))[0] for sd in "LR"}
     _ARM = dict(co=co, bi=bi, bw=bw, obst=obst, arm_v=arm_v, ua_w=ua_w, hand_v=hand_v)
+    _ARM_CACHE[arm_max] = _ARM
     return _ARM
 
 
@@ -1535,7 +1549,7 @@ def clear_arms(WP, hips_pos, cfg, cyclic):
     따라 고르게 해서 떨리지 않게 하고, 고른 뒤에 남은 것을 한 번 더 푼다."""
     from mathutils.bvhtree import BVHTree
     from scipy.ndimage import gaussian_filter1d
-    S = _arm_setup()
+    S = _arm_setup(cfg.get("obstacle_arm_max"))
     n = len(hips_pos)
     margin = cfg.get("margin", 0.004)
     lam = cfg.get("lambda", 0.005)

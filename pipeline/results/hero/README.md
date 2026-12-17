@@ -18,7 +18,7 @@
 |---|---|
 | `hero.glb` | 원래 모델. 삼각형 94,354, 텍스처 2048, 뼈 60개, 동작 3개, 눈 깜빡임(morph target) |
 | `hero-8k.glb` | 줄인 모델. 삼각형 8,000, 색 텍스처와 노멀 맵 2048, 깜빡임 없음 |
-| `scores.json` | 윤곽과 색의 점수, A 자세의 사진과 견준 상체의 윤곽, 동작마다 고른 프레임과 빠르기와 발의 미끄러짐, 어깨의 높이(둘째 작업)와 목과 팔과 묶은 머리의 값(셋째 작업, `neck_arm_ponytail`), 두 팔과 두 다리의 좌우 차이(넷째 작업, `arm_symmetry`) |
+| `scores.json` | 윤곽과 색의 점수, A 자세의 사진과 견준 상체의 윤곽, 동작마다 고른 프레임과 빠르기와 발의 미끄러짐, 어깨의 높이(둘째 작업)와 목과 팔과 묶은 머리의 값(셋째 작업, `neck_arm_ponytail`), 두 팔과 두 다리의 좌우 차이(넷째 작업, `arm_symmetry`), 걷기에서 팔을 앞과 뒤로 보내는 거리와 같은 폭으로 흔드는 사람들의 분포(다섯째 작업, `arm_back_swing`) |
 | `motion-eval.json` | 동작의 지표(자세, 관절의 각도, 어깨의 높이, 걸음, 튐, 파고듦)를 모델과 원본 모션 캡처에서 잰 값과 범위를 벗어난 지표 ([`motion_eval.py`](../../humanoid/motion_eval.py)) |
 | `deform-eval.json` | 동작마다 선형 스키닝이 접은 면의 넓이(cm²)를 어깨, 엉덩이, 그 밖으로 나눈 값 ([`deform_eval.py`](../../humanoid/deform_eval.py)) |
 | `shoulder-eval.json` | 서 있기의 어깨선과 어깨의 바깥 윤곽을 팔을 내린 앞모습 사진과 견준 값(cm) ([`shoulder_eval.py`](../../humanoid/shoulder_eval.py)) |
@@ -57,6 +57,8 @@
 | `ponytail-lift.jpg` | 묶은 머리를 드는 각도(`motion.ponytail.lift_deg`)를 견준 그림. 왼쪽부터 T 자세의 옆모습 사진, 6도, 9도, 12도(지금). 윗줄은 서 있기의 40번째 프레임, 아랫줄은 걷기의 10번째 프레임 |
 | `arm-swing-symmetry.png` | 두 손이 골반보다 앞에 있는 거리를 한 바퀴에 걸쳐 그린 그래프. 오른손은 반 주기 밀어서 겹쳤다. 위가 걷기, 아래가 뛰기이고, 왼쪽이 넷째 작업의 전, 오른쪽이 뒤 |
 | `walk-lr-before-after.jpg` | 걷기를 고르게 나눈 여덟 프레임. 왼팔은 왼쪽 옆에서, 오른팔은 오른쪽 옆에서 반 주기 뒤의 프레임을 그려 좌우를 뒤집었다. 위의 두 줄이 넷째 작업의 전, 아래의 두 줄이 뒤 |
+| `arm-back-swing.png` | 걷기에서 팔을 뒤로 보내는 거리. 회색은 CMU 모션 캡처에서 22명이 걸은 기록 26개의 52팔(팔 길이를 49 cm로 맞춤), 주황은 다섯째 작업의 전, 파랑은 뒤다. 왼쪽은 옆에서 본 팔의 앞끝과 뒤끝, 오른쪽은 손목이 흔들린 전체 폭과 어깨관절보다 뒤로 간 거리 |
+| `walk-arm-back-before-after.jpg` | 걷기에서 팔이 가장 앞에 올 때(옆), 가장 뒤로 갈 때(옆, 뒤쪽 비스듬히). 윗줄이 다섯째 작업의 전, 아랫줄이 뒤 |
 | `idle.jpg`, `walk.jpg`, `run.jpg`, `ponytail-run.jpg`, `blink.jpg` | 동작을 고르게 나눈 프레임의 띠. 걷기와 뛰기는 위에서부터 앞, 왼쪽 옆, 오른쪽 옆이다(넷째 작업부터) |
 | `idle.gif`, `walk.gif`, `run.gif`, `blink.gif` | 동작의 움직이는 그림 (크기를 줄였다). 걷기와 뛰기는 왼쪽부터 앞, 왼쪽 옆, 오른쪽 옆이다(넷째 작업부터) |
 | `lod-90k-vs-8k.jpg` | 원래 모델(윗줄)과 줄인 모델(아랫줄) |
@@ -68,3 +70,5 @@ PR #9 뒤의 첫째 작업(뼈대와 동작)에서 다시 만든 것은 두 GLB,
 셋째 작업(목과 승모근, 걷기의 팔, 묶은 머리)에서 다시 만든 것은 두 GLB, `scores.json`의 `shape_and_texture`와 `neck_arm_ponytail`, `motion-eval.json`, `deform-eval.json`, `shoulder-eval.json`, `neck-before-after.jpg`, `nape-trap-before-after.jpg`, `walk-arm-before-after.jpg`, `ponytail-before-after.jpg`, `ponytail-lift.jpg`, 그리고 동작의 띠와 GIF다. 이번에는 형태도 바꿨다. 목 바로 밑의 등 위쪽(높이 1.50~1.63 m, 가운데에서 좌우로 약 10 cm)을 최대 1.5 cm 앞으로 깎았고, 묶은 머리의 끝을 0.1~0.5 cm 뒤로 뺐다. 그래서 쉬는 자세나 뒷모습을 보여 주는 그 전의 그림(`body.jpg`, `body-clay.jpg`, `photo-vs-model.jpg`, `body-side-before-after.jpg`, `nape-before-after.jpg`, `ponytail-side-before-after.jpg`, `lod-90k-vs-8k.jpg` 등)은 그 둘레가 지금과 조금 다르다. 둘째 작업의 전후 그림(`shoulder-*-before-after.jpg`)에서 둘째 작업의 결과는 지금보다 고개를 더 숙이고 있다.
 
 넷째 작업(두 팔의 박자와 폭, 좌우 맞추기)에서 다시 만든 것은 두 GLB, `scores.json`의 `motion`과 `arm_symmetry`, `motion-eval.json`, `deform-eval.json`, `shoulder-eval.json`, `arm-swing-symmetry.png`, `walk-lr-before-after.jpg`, 그리고 동작의 띠와 GIF다. 형태와 텍스처는 바뀌지 않았다. 걷기와 뛰기의 좌우를 맞춰서 다리의 움직임도 조금 바뀌었으므로, 걷기와 뛰기를 보여 주는 그 전의 그림(`pose-*-before-after.jpg`, `toe-off-before-after.jpg`, `walk-left-heel-before-after.jpg`, `walk-arm-before-after.jpg`, `ponytail-before-after.jpg` 등)의 "이번"은 지금과 조금 다르다.
+
+다섯째 작업(팔을 뒤로 보내는 거리)에서 다시 만든 것은 두 GLB, `scores.json`의 `arm_back_swing`, `motion-eval.json`, `deform-eval.json`, `arm-back-swing.png`, `walk-arm-back-before-after.jpg`, 그리고 걷기와 뛰기의 띠와 GIF(`walk`, `run`, `ponytail-run`)다. 형태와 텍스처, 서 있기는 바뀌지 않았다. 걷기의 팔이 바뀌었으므로, 걷기의 팔을 보여 주는 그 전의 그림(`walk-arm-before-after.jpg`, `walk-lr-before-after.jpg`, `arm-swing-symmetry.png`, `pose-walk-before-after.jpg` 등)의 "이번"은 팔이 지금보다 앞쪽에서 흔들린다. 뛰기는 손이 엉덩이를 뚫지 않게 팔을 조금 더 벌렸을 뿐이다.
