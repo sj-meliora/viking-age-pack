@@ -24,6 +24,7 @@
 | `shoulder-eval.json` | 서 있기의 어깨선과 어깨의 바깥 윤곽을 팔을 내린 앞모습 사진과 견준 값(cm) ([`shoulder_eval.py`](../../humanoid/shoulder_eval.py)) |
 | `pec-eval.json` | 쉬는 자세에서 대흉근 아래 경계의 골 깊이(mm)와 기울기의 꺾임(도)을 가슴의 가운데에서 5~13 cm 떨어진 곳마다 잰 값 ([`pec_eval.py`](../../humanoid/pec_eval.py)) |
 | `photo-vs-model.jpg` | 입력 그림, 모델, 겹친 그림 |
+| `tunic/` | 첫 옷인 튜닉의 그림과 값 ([`tunic/README.md`](tunic/README.md)) |
 | `head-before-after.jpg`, `head-clay-before-after.jpg` | 머리. 윗줄이 PR #8의 결과, 아랫줄이 이번 결과 |
 | `body-side-before-after.jpg` | 몸 전체의 왼쪽 옆모습을 사진과 겹친 그림. 윗줄이 이 PR의 첫 결과, 아랫줄이 이번 결과 |
 | `feet-before-after.jpg` | 왼발을 사진과 겹친 그림. 위의 두 줄이 첫 결과, 아래의 두 줄이 이번 결과 |
