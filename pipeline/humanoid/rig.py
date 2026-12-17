@@ -450,6 +450,36 @@ if RC.get("torso_weight_smooth", 0):
     for _ in range(int(RC["torso_weight_smooth"])):
         W = W * (1 - a) + ((ADJ @ W) / DEG[:, None]) * a
 
+# 복장뼈의 위 끝과 목의 앞 (Claude가 정한 결정). 열 확산과 위의 다듬기를 거치면 목의 오목한 곳(복장뼈의 위 끝)과
+# 그 아래의 앞가슴이 가슴 가운데의 뼈(chest)를 60~90% 따라갔다. 복장뼈의 위 끝은 위쪽 갈비뼈에 붙어 있어서 위
+# 가슴의 뼈(upper_chest)와 함께 움직여야 한다. 걷기와 뛰기에서 등뼈가 굽으면 이 살이 아래로 끌려 내려가서, 목의
+# 오목한 곳에서 일곱째 목뼈까지가 서 있기의 12.1 cm에서 걷기 13.7, 뛰기 14.5 cm로 늘어나 목이 길어 보였다.
+# 목의 앞쪽에서 chest와 spine의 몫을, 목의 오목한 곳보다 아래는 upper_chest로, 위(목의 앞)는 목뼈로 옮긴다.
+ST = RC.get("sternum")
+if ST:
+    sm = lambda x: (lambda t: t * t * (3 - 2 * t))(np.clip(x, 0, 1))
+    z_notch = z_sh - 0.012 * H + ST.get("notch_above_sc", 0.009) * H
+    zg = np.arange(co[:, 2].min(), co[:, 2].max(), 0.005)
+    yc = np.array([np.mean(depth_at(z, xw=0.04)) if ((np.abs(co[:, 2] - z) < 0.006) & (np.abs(co[:, 0]) < 0.04)).any()
+                   else np.nan for z in zg])
+    ok = ~np.isnan(yc)
+    y_mid = np.interp(co[:, 2], zg[ok], yc[ok])  # 그 높이에서 몸의 앞뒤 두께의 가운데
+    xs, ys = ST.get("x_half", 0.045) * H, ST.get("soft", 0.015) * H
+    lat = sm((xs - np.abs(co[:, 0])) / ys + 0.5)
+    front = sm((y_mid - co[:, 1]) / ys + 0.5)
+    lo, fade = ST.get("below", 0.06) * H, ST.get("fade", 0.03) * H
+    up = sm((co[:, 2] - (z_notch - lo)) / fade)
+    top = sm((J["z_head_bot"] + 0.02 * H - co[:, 2]) / (0.02 * H))  # 턱 밑부터는 머리의 규칙이 맡는다
+    to_neck = sm((co[:, 2] - (z_notch + ST.get("neck_from", -0.005) * H)) / (ST.get("neck_fade", 0.02) * H))
+    k = ST.get("share", 1.0) * lat * front * up * top
+    src = [names.index(n) for n in ("chest", "spine") if n in names]
+    moved = W[:, src].sum(1) * k
+    W[:, src] *= (1 - k)[:, None]
+    W[:, names.index("upper_chest")] += moved * (1 - to_neck)
+    W[:, names.index("neck")] += moved * to_neck
+    print(f"복장뼈의 위 끝과 목의 앞: 꼭짓점 {int((moved > 0.01).sum())}개에서 가슴 가운데의 몫을 위 가슴과 목으로 옮김 "
+          f"(목의 오목한 곳 {z_notch:.3f} m)")
+
 # 위팔의 비틀림을 나눈다 (Claude가 정한 결정). 모션 캡처의 위팔뼈는 쉬는 자세보다 자기 축 둘레로 크게 비틀린다
 # (뛰기에서 42~59도, 서 있기의 왼팔도 19~28도). 위팔의 뼈 하나가 비틀림을 모두 받으면, 위팔을 따라가는 어깨와
 # 겨드랑이, 대흉근의 바깥쪽 살이 축 둘레로 함께 돌아서 몸통의 살과 만나는 곳이 구겨진다. 위팔의 가중치를 위팔뼈의

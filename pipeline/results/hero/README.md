@@ -65,6 +65,12 @@
 | `gait-walk-before-after.jpg`, `gait-run-before-after.jpg` | 걷기와 뛰기를 고르게 나눈 여섯 프레임(회색). 위의 두 줄이 PR #10 뒤의 작업의 전, 아래의 두 줄이 뒤이고, 각 두 줄은 앞과 왼쪽 옆이다 |
 | `game-walk-run-before-after.jpg` | 게임 화면에서 본 걷기(윗줄)와 뛰기(아랫줄)의 한 프레임. 왼쪽이 전, 오른쪽이 뒤 |
 | `fold-run-before-after.jpg` | 뛰기의 19번째 프레임(어깨의 접힌 넓이가 가장 큰 때)에 접힌 면을 빨갛게 칠한 그림(앞, 60도, 120도, 뒤). 윗줄이 전, 아랫줄이 뒤 |
+| `shoulder-width-game.jpg` | 게임 화면에서 본 서 있기의 상체. 어깨를 넓힌 거리 0 cm(main), 2.5 cm, 4 cm(PR #11의 첫 판)를 나란히 놓았다 |
+| `shoulder-width-photo.jpg` | 서 있기의 앞모습 윤곽을 팔을 내린 사진(`hero-body.png`)에 겹친 그림. 0, 2.5, 4 cm. 빨강은 사진에만, 파랑은 모델에만 있는 곳 |
+| `skeleton-a-pose.jpg` | 쉬는 자세(A 자세)의 몸에 겹친 뼈대(앞, 왼쪽 옆). 빨강은 목뼈와 머리, 보라는 빗장뼈, 주황은 등뼈 |
+| `neck-motion-before-after.jpg` | 옆에서 본 목. 윗줄이 PR #11의 첫 판, 아랫줄이 목의 가중치를 고친 뒤이고, 왼쪽부터 서 있기, 걷기의 7번째, 뛰기의 5번째 프레임. 가로선은 쉬는 자세의 C1, 턱 끝, C7, 목의 오목한 곳, 높이 1.50 m |
+| `neck-fold-before-after.jpg` | 목의 밑동 앞에 접힌 면을 빨갛게 칠한 그림(걷기의 9번째, 뛰기의 7번째와 10번째 프레임). 위에서부터 가중치를 고치기 전(2.5 cm), 범위를 좁게 잡은 시험, 지금 |
+| `chest-neck-before-after.jpg` | 텍스처를 입혀 가까이 그린 가슴과 목(앞, 35도). 왼쪽 두 칸이 PR #11의 첫 판(4 cm), 오른쪽 두 칸이 지금이고, 위에서부터 서 있기, 걷기, 뛰기 |
 | `idle.jpg`, `walk.jpg`, `run.jpg`, `ponytail-run.jpg`, `blink.jpg` | 동작을 고르게 나눈 프레임의 띠. 걷기와 뛰기는 위에서부터 앞, 왼쪽 옆, 오른쪽 옆이다(넷째 작업부터) |
 | `idle.gif`, `walk.gif`, `run.gif`, `blink.gif` | 동작의 움직이는 그림 (크기를 줄였다). 걷기와 뛰기는 왼쪽부터 앞, 왼쪽 옆, 오른쪽 옆이다(넷째 작업부터) |
 | `lod-90k-vs-8k.jpg` | 원래 모델(윗줄)과 줄인 모델(아랫줄) |
@@ -80,3 +86,5 @@ PR #9 뒤의 첫째 작업(뼈대와 동작)에서 다시 만든 것은 두 GLB,
 다섯째 작업(팔을 뒤로 보내는 거리)에서 다시 만든 것은 두 GLB, `scores.json`의 `arm_back_swing`, `motion-eval.json`, `deform-eval.json`, `arm-back-swing.png`, `walk-arm-back-before-after.jpg`, 그리고 걷기와 뛰기의 띠와 GIF(`walk`, `run`, `ponytail-run`)다. 형태와 텍스처, 서 있기는 바뀌지 않았다. 걷기의 팔이 바뀌었으므로, 걷기의 팔을 보여 주는 그 전의 그림(`walk-arm-before-after.jpg`, `walk-lr-before-after.jpg`, `arm-swing-symmetry.png`, `pose-walk-before-after.jpg` 등)의 "이번"은 팔이 지금보다 앞쪽에서 흔들린다. 뛰기는 손이 엉덩이를 뚫지 않게 팔을 조금 더 벌렸을 뿐이다.
 
 PR #10 뒤의 작업(가슴의 가로줄, 어깨의 폭, 전사의 걸음새)에서 다시 만든 것은 두 GLB, `scores.json`의 `shape_and_texture`와 `motion`과 `chest_shoulder_gait`, `motion-eval.json`, `deform-eval.json`, `shoulder-eval.json`, `pec-eval.json`, 이 작업의 전후 그림 여섯 개, 그리고 서 있기와 걷기와 뛰기의 띠와 GIF다. 형태(대흉근의 아래 경계)와 뼈대(어깨띠의 폭)를 바꿨으므로, 쉬는 자세나 동작을 보여 주는 그 전의 그림은 모두 가슴과 어깨가 지금과 다르다. 특히 서 있기에서 어깨 폭(높이 1.48 m)이 51.6 cm에서 56.9 cm가 되었고, 그 전의 그림의 "이번"은 어깨가 지금보다 좁다. `ponytail-run.jpg`와 `blink.jpg`는 다시 굽지 않았다.
+
+PR #11에 더한 작업(어깨 2.5 cm, 목의 가중치)에서 다시 만든 것은 두 GLB, `scores.json`의 `chest_shoulder_gait`와 `neck_weights`, `motion-eval.json`, `deform-eval.json`, `shoulder-eval.json`, `pec-eval.json`, 위의 새 그림 여섯 개, 그리고 서 있기와 걷기와 뛰기의 띠와 GIF다. 어깨를 4 cm에서 2.5 cm로 줄였으므로, PR #10 뒤의 작업의 전후 그림(`chest-line-before-after.jpg`, `torso-game-before-after.jpg`, `gait-*-before-after.jpg`, `game-walk-run-before-after.jpg`, `fold-run-before-after.jpg`)에서 "뒤"는 어깨가 지금보다 한쪽에 1.5 cm 넓다. `ponytail-run.jpg`와 `blink.jpg`는 다시 굽지 않았다.

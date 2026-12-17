@@ -662,7 +662,7 @@
   }
  },
  "chest_shoulder_gait": {
-  "note": "PR #10 뒤의 작업(가슴의 가로줄, 어깨의 폭, 전사의 걸음새). before는 main의 모델(PR #10), after는 이번 결과다. pec는 pec_eval.py가 쉬는 자세에서 잰 대흉근 아래 경계의 골 깊이(mm)와 기울기의 꺾임(도)이다. width는 서 있기의 첫 프레임에서 잰 폭(cm)이고, shoulder_1_48m은 높이 1.48 m에서 팔을 포함한 폭, torso_below_armpit은 T 자세에서 겨드랑이보다 아래인 꼭짓점의 폭을 겨드랑이에서 0, 3, 6, 9, 12, 15, 20 cm 아래에서 잰 값이다. gait는 motion_eval.py의 지표이고, pelvis_list_range와 pelvis_rot_range는 골반이 옆으로 기울고 수직축으로 도는 전체 폭(도), pelvis_sway_cm과 shoulder_sway_cm은 앞에서 본 옆 흔들림의 전체 폭, sway_ratio는 그 비다. shoulder_folds_cm2는 deform_eval.py의 평균 접힌 넓이(어깨 전체, 그 가운데 겨드랑이 안쪽)다.",
+  "note": "PR #10 뒤의 작업(가슴의 가로줄, 어깨의 폭, 전사의 걸음새). before는 main의 모델(PR #10), after는 이번 결과다. pec는 pec_eval.py가 쉬는 자세에서 잰 대흉근 아래 경계의 골 깊이(mm)와 기울기의 꺾임(도)이다. width는 서 있기의 첫 프레임에서 잰 폭(cm)이고, shoulder_1_48m은 높이 1.48 m에서 팔을 포함한 폭, torso_below_armpit은 T 자세에서 겨드랑이보다 아래인 꼭짓점의 폭을 겨드랑이에서 0, 3, 6, 9, 12, 15, 20 cm 아래에서 잰 값이다. gait는 motion_eval.py의 지표이고, pelvis_list_range와 pelvis_rot_range는 골반이 옆으로 기울고 수직축으로 도는 전체 폭(도), pelvis_sway_cm과 shoulder_sway_cm은 앞에서 본 옆 흔들림의 전체 폭, sway_ratio는 그 비다. shoulder_folds_cm2는 deform_eval.py의 평균 접힌 넓이(어깨 전체, 그 가운데 겨드랑이 안쪽)다. after는 사용자가 4 cm와 견줘 보고 고른 어깨 2.5 cm의 결과이고(목의 가중치를 고친 뒤에 잼), after_4cm은 PR #11의 첫 판(4 cm)이다.",
   "pec": {
    "before": {
     "groove_mean_mm": 6.77,
@@ -670,6 +670,11 @@
     "kink_mean_deg": 39.9
    },
    "after": {
+    "groove_mean_mm": 4.56,
+    "groove_max_mm": 9.2,
+    "kink_mean_deg": 31.0
+   },
+   "after_4cm": {
     "groove_mean_mm": 4.16,
     "groove_max_mm": 7.4,
     "kink_mean_deg": 26.3
@@ -689,6 +694,18 @@
     ]
    },
    "after": {
+    "shoulder_1_48m": 55.2,
+    "torso_below_armpit": [
+     44.7,
+     39.4,
+     40.4,
+     39.2,
+     37.9,
+     35.8,
+     32.4
+    ]
+   },
+   "after_4cm": {
     "shoulder_1_48m": 56.9,
     "torso_below_armpit": [
      42.9,
@@ -703,7 +720,8 @@
   },
   "a_pose_upper_body_iou": {
    "before": 0.9651,
-   "after": 0.9343
+   "after": 0.9471,
+   "after_4cm": 0.9343
   },
   "shoulder_folds_cm2": {
    "before": {
@@ -721,6 +739,20 @@
     ]
    },
    "after": {
+    "idle": [
+     17.82,
+     17.5
+    ],
+    "walk": [
+     18.92,
+     18.53
+    ],
+    "run": [
+     22.35,
+     19.79
+    ]
+   },
+   "after_4cm": {
     "idle": [
      28.01,
      26.64
@@ -753,11 +785,11 @@
      "pelvis_list_range": 5.21,
      "pelvis_rot_range": 4.9,
      "pelvis_sway_cm": 2.68,
-     "shoulder_sway_cm": 4.88,
-     "sway_ratio": 1.82,
+     "shoulder_sway_cm": 4.94,
+     "sway_ratio": 1.84,
      "step_width_cm": 13.1,
      "trunk_lean_rel": 3.68,
-     "arm_abduction_mean": 6.36,
+     "arm_abduction_mean": 6.46,
      "wrist_back_share": 0.37,
      "knee_contact": 18.96
     },
@@ -768,7 +800,19 @@
     "speed_m_s": [
      1.145,
      1.145
-    ]
+    ],
+    "after_4cm": {
+     "pelvis_list_range": 5.21,
+     "pelvis_rot_range": 4.9,
+     "pelvis_sway_cm": 2.68,
+     "shoulder_sway_cm": 4.88,
+     "sway_ratio": 1.82,
+     "step_width_cm": 13.1,
+     "trunk_lean_rel": 3.68,
+     "arm_abduction_mean": 6.36,
+     "wrist_back_share": 0.37,
+     "knee_contact": 18.96
+    }
    },
    "run": {
     "before": {
@@ -787,11 +831,11 @@
      "pelvis_list_range": 5.1,
      "pelvis_rot_range": 14.49,
      "pelvis_sway_cm": 0.9,
-     "shoulder_sway_cm": 2.76,
-     "sway_ratio": 3.06,
+     "shoulder_sway_cm": 2.83,
+     "sway_ratio": 3.14,
      "step_width_cm": 10.88,
      "trunk_lean_rel": 11.0,
-     "arm_abduction_mean": 6.05,
+     "arm_abduction_mean": 7.12,
      "wrist_back_share": 0.38,
      "knee_contact": 40.08
     },
@@ -802,6 +846,105 @@
     "speed_m_s": [
      3.251,
      3.017
+    ],
+    "after_4cm": {
+     "pelvis_list_range": 5.1,
+     "pelvis_rot_range": 14.49,
+     "pelvis_sway_cm": 0.9,
+     "shoulder_sway_cm": 2.76,
+     "sway_ratio": 3.06,
+     "step_width_cm": 10.88,
+     "trunk_lean_rel": 11.0,
+     "arm_abduction_mean": 6.05,
+     "wrist_back_share": 0.38,
+     "knee_contact": 40.08
+    }
+   }
+  }
+ },
+ "neck_weights": {
+  "note": "PR #11에 더한 작업(어깨 2.5 cm, 목의 가중치). chin_notch_cm은 쉬는 자세에서 몸의 가운데 앞면의 턱 끝(높이 1.636 m)과 목의 오목한 곳(1.556 m)의 꼭짓점의 높이 차이를 동작의 프레임마다 재서 평균한 값(cm)이다. notch_c7_cm은 목의 오목한 곳과 일곱째 목뼈 사이의 거리, neck_vs_chest_deg는 목뼈가 위 가슴의 뼈에 대해 앞으로 숙은 각도다. neck_base_fold_cm2는 목의 밑동 앞(가운데에서 14 cm 안, 높이 1.47~1.64 m)에서 가중치가 예측한 법선보다 25도 넘게 꺾인 면의 넓이(평균, 가장 큰 값)다. before는 PR #11의 첫 판(4 cm), narrow는 옮기는 범위를 좁게 잡은 시험(x_half 0.045, soft 0.015), after는 이번 결과다.",
+  "notch_weights": {
+   "before": {
+    "chest": 0.67,
+    "shoulder.L": 0.16,
+    "shoulder.R": 0.15
+   },
+   "after": {
+    "upper_chest": 0.64,
+    "shoulder.L": 0.16,
+    "shoulder.R": 0.15,
+    "neck": 0.05
+   }
+  },
+  "chin_notch_cm": {
+   "rest": 8.7,
+   "before": {
+    "idle": 7.71,
+    "walk": 9.3,
+    "run": 10.8
+   },
+   "after": {
+    "idle": 7.8,
+    "walk": 8.34,
+    "run": 8.12
+   }
+  },
+  "notch_c7_cm": {
+   "rest": 12.3,
+   "before": {
+    "idle": 12.1,
+    "walk": 13.7,
+    "run": 14.5
+   },
+   "after": {
+    "idle": 12.2,
+    "walk": 12.2,
+    "run": 12.2
+   }
+  },
+  "neck_vs_chest_deg": {
+   "rest": 14.0,
+   "before": {
+    "idle": 17.0,
+    "walk": 16.4,
+    "run": 6.9
+   },
+   "after": {
+    "idle": 17.0,
+    "walk": 16.4,
+    "run": 16.7
+   }
+  },
+  "neck_base_fold_cm2": {
+   "before": {
+    "walk": [
+     0.73,
+     1.2
+    ],
+    "run": [
+     9.28,
+     13.31
+    ]
+   },
+   "narrow": {
+    "walk": [
+     6.09,
+     7.3
+    ],
+    "run": [
+     12.93,
+     14.2
+    ]
+   },
+   "after": {
+    "walk": [
+     0.16,
+     0.21
+    ],
+    "run": [
+     0.85,
+     1.09
     ]
    }
   }
