@@ -1,0 +1,445 @@
+{
+ "rest": {
+  "trunk_lean_mean": -4.47,
+  "trunk_lean_range": 0.0,
+  "neck_lean_mean": 18.55,
+  "trunk_lean_lat_mean": 0.0,
+  "trunk_lean_lat_range": 0.0,
+  "lumbar_mean": 3.19,
+  "pelvis_tilt_mean": -27.64,
+  "knee_max": 2.36,
+  "knee_min": 2.19,
+  "knee_mean": 2.27,
+  "elbow_min": 5.02,
+  "elbow_max": 6.43,
+  "elbow_mean": 5.73,
+  "arm_abduction_mean": 38.77,
+  "arm_abduction_max": 39.68,
+  "shoulder_height_cm": -11.74,
+  "knee_support_mean": 2.19,
+  "knee_free_max": 2.36,
+  "plumb_knee_support_cm": 2.01,
+  "plumb_head_cm": 3.92,
+  "plumb_c7_cm": -0.41,
+  "plumb_shoulder_cm": 3.09,
+  "plumb_hip_cm": 4.92,
+  "plumb_knee_cm": 1.98,
+  "stance_width_cm": 35.37,
+  "com_ahead_cm": 5.16
+ },
+ "idle": {
+  "model": {
+   "trunk_lean_mean": -4.26,
+   "trunk_lean_range": 1.66,
+   "neck_lean_mean": 19.61,
+   "trunk_lean_lat_mean": 0.8,
+   "trunk_lean_lat_range": 1.58,
+   "lumbar_mean": -1.09,
+   "pelvis_tilt_mean": -21.16,
+   "head_pitch_mean": 1.52,
+   "head_pitch_range": 3.95,
+   "head_yaw_mean": 3.74,
+   "head_yaw_range": 17.19,
+   "knee_max": 23.55,
+   "knee_min": 3.65,
+   "knee_mean": 8.35,
+   "elbow_min": 14.13,
+   "elbow_max": 17.15,
+   "elbow_mean": 15.69,
+   "arm_abduction_mean": 10.87,
+   "arm_abduction_max": 14.18,
+   "accel_p98_max": 1.27,
+   "accel_p98_worst": "kneeL",
+   "shoulder_height_cm": -12.69,
+   "knee_support_mean": 3.68,
+   "knee_free_max": 23.55,
+   "plumb_knee_support_cm": 4.07,
+   "plumb_head_cm": 4.34,
+   "plumb_c7_cm": -0.22,
+   "plumb_shoulder_cm": 3.69,
+   "plumb_hip_cm": 4.89,
+   "plumb_knee_cm": 5.61,
+   "stance_width_cm": 28.73,
+   "com_ahead_cm": 6.97,
+   "shoulder_height_rel": -0.95,
+   "trunk_lean_rel": 0.21,
+   "neck_lean_rel": 1.06,
+   "pelvis_tilt_rel": 6.48,
+   "lumbar_rel": -4.28,
+   "plumb_head_rel": 0.42,
+   "plumb_hip_rel": -0.03,
+   "plumb_knee_rel": 3.63,
+   "plumb_knee_support_rel": 2.06,
+   "plumb_c7_rel": 0.19,
+   "com_ahead_rel": 1.81,
+   "collide": {
+    "armL-torso": {
+     "pairs_max": 133,
+     "frames_pct": 100.0
+    },
+    "armR-torso": {
+     "pairs_max": 142,
+     "frames_pct": 100.0
+    },
+    "armL-legL": {
+     "pairs_max": 0,
+     "frames_pct": 0.0
+    },
+    "armR-legR": {
+     "pairs_max": 0,
+     "frames_pct": 0.0
+    },
+    "legL-legR": {
+     "pairs_max": 0,
+     "frames_pct": 0.0
+    },
+    "armL-armR": {
+     "pairs_max": 0,
+     "frames_pct": 0.0
+    }
+   }
+  },
+  "source": {
+   "trunk_lean_mean": -8.45,
+   "trunk_lean_range": 2.82,
+   "neck_lean_mean": 8.85,
+   "trunk_lean_lat_mean": 0.88,
+   "trunk_lean_lat_range": 2.93,
+   "lumbar_mean": 7.44,
+   "knee_max": 28.71,
+   "knee_min": 20.37,
+   "knee_mean": 24.42,
+   "elbow_min": 11.26,
+   "elbow_max": 18.62,
+   "elbow_mean": 14.75,
+   "arm_abduction_mean": -1.35,
+   "arm_abduction_max": 0.71,
+   "accel_p98_max": 12.35,
+   "accel_p98_worst": "kneeL",
+   "shoulder_height_cm": 4.52,
+   "knee_support_mean": 20.91,
+   "knee_free_max": 28.71,
+   "plumb_knee_support_cm": 13.94,
+   "plumb_head_cm": 10.26,
+   "plumb_c7_cm": 7.75,
+   "plumb_shoulder_cm": 6.66,
+   "plumb_hip_cm": 12.59,
+   "plumb_knee_cm": 15.03,
+   "stance_width_cm": 22.48,
+   "shoulder_height_rel": -0.01,
+   "trunk_lean_rel": 1.01,
+   "neck_lean_rel": 11.1,
+   "lumbar_rel": -5.78,
+   "plumb_head_rel": 16.27,
+   "plumb_hip_rel": 12.59,
+   "plumb_knee_rel": 15.03,
+   "plumb_knee_support_rel": 13.94,
+   "plumb_c7_rel": 13.11
+  },
+  "out_of_range": {},
+  "source_out_of_range": {
+   "knee_support_mean": [
+    20.91,
+    [
+     0,
+     8
+    ]
+   ],
+   "plumb_head_rel": [
+    16.27,
+    [
+     -3,
+     5
+    ]
+   ],
+   "plumb_hip_rel": [
+    12.59,
+    [
+     -3,
+     3
+    ]
+   ],
+   "plumb_knee_support_rel": [
+    13.94,
+    [
+     -2,
+     3
+    ]
+   ],
+   "arm_abduction_mean": [
+    -1.35,
+    [
+     3,
+     16
+    ]
+   ]
+  }
+ },
+ "walk": {
+  "model": {
+   "trunk_lean_mean": 1.56,
+   "trunk_lean_range": 2.24,
+   "neck_lean_mean": 20.54,
+   "trunk_lean_lat_mean": 0.0,
+   "trunk_lean_lat_range": 2.02,
+   "lumbar_mean": 3.65,
+   "pelvis_tilt_mean": -29.24,
+   "head_pitch_mean": 4.37,
+   "head_pitch_range": 0.99,
+   "head_yaw_mean": 0.0,
+   "head_yaw_range": 4.26,
+   "knee_max": 71.26,
+   "knee_min": 7.99,
+   "knee_mean": 30.91,
+   "elbow_min": 19.44,
+   "elbow_max": 39.67,
+   "elbow_mean": 28.26,
+   "arm_abduction_mean": 7.98,
+   "arm_abduction_max": 15.29,
+   "accel_p98_max": 33.26,
+   "accel_p98_worst": "kneeL",
+   "shoulder_height_cm": -12.79,
+   "knee_contact": 17.85,
+   "hip_sag_range": 47.25,
+   "shoulder_sag_range": 27.1,
+   "arm_leg_corr": -0.9,
+   "step_width_cm": 9.92,
+   "ankle_gap_min_cm": 9.66,
+   "knee_gap_min_cm": 13.95,
+   "pelvis_bob_cm": 2.04,
+   "pelvis_sway_cm": 3.83,
+   "wrist_front_rel": 0.37,
+   "wrist_back_rel": -0.2,
+   "wrist_swing_rel": 0.58,
+   "wrist_back_share": 0.35,
+   "shoulder_height_rel": -1.05,
+   "trunk_lean_rel": 6.03,
+   "neck_lean_rel": 1.99,
+   "pelvis_tilt_rel": -1.6,
+   "lumbar_rel": 0.46,
+   "collide": {
+    "armL-torso": {
+     "pairs_max": 157,
+     "frames_pct": 100.0
+    },
+    "armR-torso": {
+     "pairs_max": 152,
+     "frames_pct": 100.0
+    },
+    "armL-legL": {
+     "pairs_max": 0,
+     "frames_pct": 0.0
+    },
+    "armR-legR": {
+     "pairs_max": 0,
+     "frames_pct": 0.0
+    },
+    "legL-legR": {
+     "pairs_max": 0,
+     "frames_pct": 0.0
+    },
+    "armL-armR": {
+     "pairs_max": 0,
+     "frames_pct": 0.0
+    }
+   }
+  },
+  "source": {
+   "trunk_lean_mean": -2.12,
+   "trunk_lean_range": 5.2,
+   "neck_lean_mean": -3.0,
+   "trunk_lean_lat_mean": 0.74,
+   "trunk_lean_lat_range": 3.09,
+   "lumbar_mean": 15.94,
+   "knee_max": 75.27,
+   "knee_min": 14.19,
+   "knee_mean": 37.42,
+   "elbow_min": 22.23,
+   "elbow_max": 34.96,
+   "elbow_mean": 27.86,
+   "arm_abduction_mean": 3.72,
+   "arm_abduction_max": 14.45,
+   "accel_p98_max": 35.38,
+   "accel_p98_worst": "ankleL",
+   "shoulder_height_cm": 4.99,
+   "knee_contact": 27.73,
+   "hip_sag_range": 44.06,
+   "shoulder_sag_range": 11.63,
+   "arm_leg_corr": -0.93,
+   "step_width_cm": 8.9,
+   "ankle_gap_min_cm": 7.12,
+   "knee_gap_min_cm": 11.73,
+   "pelvis_bob_cm": 2.55,
+   "pelvis_sway_cm": 6.46,
+   "wrist_front_rel": 0.26,
+   "wrist_back_rel": 0.01,
+   "wrist_swing_rel": 0.25,
+   "wrist_back_share": -0.02,
+   "shoulder_height_rel": -0.11,
+   "trunk_lean_rel": 4.56,
+   "neck_lean_rel": 2.66,
+   "lumbar_rel": 5.44
+  },
+  "out_of_range": {},
+  "source_out_of_range": {
+   "knee_max": [
+    75.27,
+    [
+     55,
+     72
+    ]
+   ],
+   "knee_contact": [
+    27.73,
+    [
+     0,
+     22
+    ]
+   ],
+   "shoulder_sag_range": [
+    11.63,
+    [
+     15,
+     50
+    ]
+   ],
+   "wrist_back_share": [
+    -0.02,
+    [
+     0.25,
+     0.5
+    ]
+   ]
+  }
+ },
+ "run": {
+  "model": {
+   "trunk_lean_mean": 6.52,
+   "trunk_lean_range": 4.0,
+   "neck_lean_mean": 17.55,
+   "trunk_lean_lat_mean": -0.0,
+   "trunk_lean_lat_range": 1.83,
+   "lumbar_mean": 1.73,
+   "pelvis_tilt_mean": -25.84,
+   "head_pitch_mean": 3.98,
+   "head_pitch_range": 1.12,
+   "head_yaw_mean": 0.0,
+   "head_yaw_range": 8.53,
+   "knee_max": 110.73,
+   "knee_min": 17.63,
+   "knee_mean": 57.87,
+   "elbow_min": 85.42,
+   "elbow_max": 110.75,
+   "elbow_mean": 96.36,
+   "arm_abduction_mean": 11.96,
+   "arm_abduction_max": 20.6,
+   "accel_p98_max": 62.28,
+   "accel_p98_worst": "ankleL",
+   "shoulder_height_cm": -12.68,
+   "knee_contact": 44.76,
+   "hip_sag_range": 71.96,
+   "shoulder_sag_range": 40.54,
+   "arm_leg_corr": -0.95,
+   "step_width_cm": 4.8,
+   "ankle_gap_min_cm": 10.26,
+   "knee_gap_min_cm": 15.5,
+   "pelvis_bob_cm": 7.43,
+   "pelvis_sway_cm": 0.9,
+   "wrist_front_rel": 0.36,
+   "wrist_back_rel": -0.05,
+   "wrist_swing_rel": 0.41,
+   "wrist_back_share": 0.12,
+   "shoulder_height_rel": -0.94,
+   "trunk_lean_rel": 10.99,
+   "neck_lean_rel": -1.0,
+   "pelvis_tilt_rel": 1.8,
+   "lumbar_rel": -1.46,
+   "collide": {
+    "armL-torso": {
+     "pairs_max": 127,
+     "frames_pct": 100.0
+    },
+    "armR-torso": {
+     "pairs_max": 108,
+     "frames_pct": 100.0
+    },
+    "armL-legL": {
+     "pairs_max": 0,
+     "frames_pct": 0.0
+    },
+    "armR-legR": {
+     "pairs_max": 0,
+     "frames_pct": 0.0
+    },
+    "legL-legR": {
+     "pairs_max": 0,
+     "frames_pct": 0.0
+    },
+    "armL-armR": {
+     "pairs_max": 0,
+     "frames_pct": 0.0
+    }
+   }
+  },
+  "source": {
+   "trunk_lean_mean": 5.18,
+   "trunk_lean_range": 5.54,
+   "neck_lean_mean": -9.35,
+   "trunk_lean_lat_mean": -0.12,
+   "trunk_lean_lat_range": 3.36,
+   "lumbar_mean": 16.86,
+   "knee_max": 114.71,
+   "knee_min": 23.23,
+   "knee_mean": 58.76,
+   "elbow_min": 101.34,
+   "elbow_max": 132.26,
+   "elbow_mean": 115.47,
+   "arm_abduction_mean": 1.84,
+   "arm_abduction_max": 12.45,
+   "accel_p98_max": 58.83,
+   "accel_p98_worst": "ankleR",
+   "shoulder_height_cm": 4.84,
+   "knee_contact": 44.95,
+   "hip_sag_range": 67.23,
+   "shoulder_sag_range": 37.4,
+   "arm_leg_corr": -0.94,
+   "step_width_cm": 2.36,
+   "ankle_gap_min_cm": 6.38,
+   "knee_gap_min_cm": 11.48,
+   "pelvis_bob_cm": 8.51,
+   "pelvis_sway_cm": 2.56,
+   "wrist_front_rel": 0.27,
+   "wrist_back_rel": -0.03,
+   "wrist_swing_rel": 0.3,
+   "wrist_back_share": 0.09,
+   "shoulder_height_rel": -0.26,
+   "trunk_lean_rel": 11.86,
+   "neck_lean_rel": -3.69,
+   "lumbar_rel": 6.36
+  },
+  "out_of_range": {},
+  "source_out_of_range": {
+   "elbow_min": [
+    101.34,
+    [
+     50,
+     100
+    ]
+   ],
+   "elbow_max": [
+    132.26,
+    [
+     80,
+     130
+    ]
+   ],
+   "arm_abduction_mean": [
+    1.84,
+    [
+     5,
+     25
+    ]
+   ]
+  }
+ }
+}

@@ -25,6 +25,10 @@ def load_config(path, outfit=None):
     flat = {k: v for k, v in o.items() if k not in ("comment", "parts")}
     parts = body.get("parts", []) + ([] if outfit == "body" else o.get("parts", []))
     flat.update(name=f'{cfg["name"]}-{outfit}', height=cfg["height"], parts=parts)
+    # 뼈대와 모션은 인물에 하나다. 복장들이 같은 뼈대를 쓴다.
+    for k in ("rig", "motion"):
+        if k in cfg and k not in flat:
+            flat[k] = cfg[k]
     return flat
 
 
