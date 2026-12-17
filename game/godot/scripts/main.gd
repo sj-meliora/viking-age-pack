@@ -1,0 +1,216 @@
+extends Node3D
+# 주인공을 띄워서 걷고 뛰게 하는 가로 화면 게임. (만드는 방법과 수치는 Claude가 정한 결정이다. game/README.md)
+
+const LABEL := {"idle": "서 있기", "walk": "걷기", "run": "뛰기"}
+const AUTO_LOW_MS := 18.0 # 자동 화질: GPU 시간이 이보다 짧으면 해상도를 올린다
+const AUTO_HIGH_MS := 27.0 # 이보다 길면 내린다 (30 fps의 한 프레임은 33 ms)
+
+var world: World
+var hero: Hero
+var camera: Camera3D
+var input: PlayerInput
+var cam := {"yaw": 0.55, "pitch": 0.22, "dist": 4.2, "target": Vector3(0, 1.1, 0)}
+var paused := false # 시험에서 한 프레임씩 넘길 때 멈춘다
+
+# 화면 위의 글과 버튼
+var status_label: Label
+var hint: Label
+var btn_model: Button
+var btn_quality: Button
+var btn_swap: Button
+
+# 자동 화질
+var render_scale := 1.0
+var gpu_ms := 0.0
+var gpu_acc := 0.0
+var gpu_n := 0
+var auto_t := 0.0
+var hud_t := 0.0
+
+func _ready() -> void:
+	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
+	world = World.new()
+	add_child(world)
+	world.build()
+	hero = Hero.new()
+	hero.world = world
+	add_child(hero)
+	hero.use_rig("full")
+	camera = Camera3D.new()
+	camera.fov = 48
+	camera.near = 0.1
+	camera.far = 2500
+	add_child(camera)
+	_build_ui()
+	_apply_quality()
+	_update_camera(0.0, true)
+	var t := get_tree().create_timer(9.0)
+	t.timeout.connect(func(): _hide_hint())
+	# 시험 (game/tests/): 명령줄에 --test=... 가 있을 때만 붙는다
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--test="):
+			var tr = load("res://scripts/testrun.gd").new()
+			tr.main = self
+			add_child(tr)
+			break
+
+func _build_ui() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = _theme()
+	layer.add_child(root)
+	input = PlayerInput.new()
+	root.add_child(input)
+
+	var top := MarginContainer.new()
+	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for side in ["left", "right", "top"]:
+		top.add_theme_constant_override("margin_" + side, 18)
+	root.add_child(top)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(row)
+	var status := PanelContainer.new()
+	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(status)
+	status_label = Label.new()
+	status_label.text = LABEL.idle
+	status.add_child(status_label)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(spacer)
+	btn_model = _button(row, "모델: 원본", _on_model)
+	btn_quality = _button(row, "", _on_quality)
+	btn_swap = _button(row, "조작 좌우 바꾸기", func(): input.set_swapped(not input.swapped))
+	input.blockers = [btn_model, btn_quality, btn_swap]
+
+	hint = Label.new()
+	hint.text = "왼쪽: 움직이기 (끝까지 밀면 뛰기) · 오른쪽: 화면 돌리기 · 두 손가락: 당기고 밀기"
+	hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	hint.position.y -= 56
+	hint.add_theme_stylebox_override("normal", _panel_style(0.5))
+	root.add_child(hint)
+
+func _theme() -> Theme:
+	var t := Theme.new()
+	t.default_font_size = 22
+	t.set_stylebox("panel", "PanelContainer", _panel_style(0.55))
+	t.set_stylebox("normal", "Button", _panel_style(0.68))
+	t.set_stylebox("hover", "Button", _panel_style(0.8))
+	t.set_stylebox("pressed", "Button", _panel_style(0.95))
+	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		t.set_color(c, "Button", Color(0.12, 0.14, 0.15))
+	t.set_color("font_color", "Label", Color(0.12, 0.14, 0.15))
+	return t
+
+func _panel_style(alpha: float) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = Color(1, 1, 1, alpha)
+	s.set_corner_radius_all(10)
+	s.content_margin_left = 14
+	s.content_margin_right = 14
+	s.content_margin_top = 7
+	s.content_margin_bottom = 7
+	return s
+
+func _button(parent: Control, text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	if parent.get_child_count() > 3: parent.add_theme_constant_override("separation", 10)
+	return b
+
+func _hide_hint() -> void:
+	if hint.modulate.a < 1.0: return
+	var tw := create_tween()
+	tw.tween_property(hint, "modulate:a", 0.0, 1.0)
+
+func _on_model() -> void:
+	hero.use_rig("lod" if hero.kind == "full" else "full")
+	btn_model.text = "모델: 원본" if hero.kind == "full" else "모델: 8,000 삼각형"
+
+func _on_quality() -> void:
+	Settings.next_level()
+	_apply_quality()
+
+func _apply_quality() -> void:
+	var q := Settings.preset()
+	world.apply_quality(q)
+	render_scale = q.scale
+	_set_scale(render_scale)
+	btn_quality.text = "화질: " + Settings.LABEL[Settings.level]
+	# 피부의 빛 번짐(SSS)은 재질을 다시 만들 때 반영된다
+	for k in hero.rigs:
+		for m in hero.rigs[k].root.find_children("*", "MeshInstance3D", true, false):
+			var mat = m.material_override
+			if mat is StandardMaterial3D: mat.subsurf_scatter_enabled = Settings.sss
+
+func _set_scale(s: float) -> void:
+	var vp := get_viewport()
+	vp.scaling_3d_scale = s
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if s < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
+
+func _process(dt: float) -> void:
+	if paused: return
+	step(minf(dt, 0.05))
+
+func step(dt: float) -> void:
+	var look := input.take_look()
+	hero.step(dt, input.vector(), cam.yaw)
+	_update_camera(dt, false, look)
+	RenderingServer.global_shader_parameter_set("hero_pos", hero.position)
+	_update_auto(dt)
+	_update_hud(dt)
+	if input.used: _hide_hint()
+
+func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom": 1.0}) -> void:
+	var px := 720.0 / maxf(get_viewport().get_visible_rect().size.y, 1.0) # 화면의 크기와 상관없이 같은 빠르기로 돈다
+	cam.yaw -= look.x * 0.0065 * px
+	cam.pitch = clampf(cam.pitch + look.y * 0.004 * px, 0.03, 1.1)
+	cam.dist = clampf(cam.dist * look.zoom, 2.0, 9.0)
+	var want := Vector3(hero.position.x, 1.1, hero.position.z)
+	cam.target = want if snap else cam.target.lerp(want, 1.0 - exp(-dt * 9.0))
+	var c := cos(cam.pitch)
+	var p: Vector3 = cam.target + Vector3(sin(cam.yaw) * c, sin(cam.pitch), cos(cam.yaw) * c) * cam.dist
+	# 카메라가 언덕 속으로 들어가지 않게 한다
+	p.y = maxf(p.y, world.height(p.x, p.z) + 0.3)
+	camera.look_at_from_position(p, cam.target)
+
+func _update_auto(dt: float) -> void:
+	var ms := RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
+	if ms > 0.0:
+		gpu_acc += ms
+		gpu_n += 1
+	auto_t += dt
+	if auto_t < 1.0: return
+	auto_t = 0.0
+	if gpu_n > 0:
+		gpu_ms = gpu_acc / gpu_n
+	gpu_acc = 0.0
+	gpu_n = 0
+	if Settings.level != "auto": return
+	var fps := Engine.get_frames_per_second()
+	if gpu_ms > 0.0:
+		if gpu_ms > AUTO_HIGH_MS: render_scale -= 0.05
+		elif gpu_ms < AUTO_LOW_MS: render_scale += 0.05
+	elif fps < 27: # GPU 시간을 잴 수 없는 기기에서는 fps를 본다
+		render_scale -= 0.05
+	render_scale = clampf(render_scale, 0.5, 1.0)
+	_set_scale(render_scale)
+
+func _update_hud(dt: float) -> void:
+	hud_t += dt
+	if hud_t < 0.5: return
+	hud_t = 0.0
+	var win := DisplayServer.window_get_size()
+	status_label.text = "%s %.1f m/s   %d fps   GPU %.0f ms   %d×%d의 %d%%" % [
+		LABEL[hero.state], hero.speed, Engine.get_frames_per_second(), gpu_ms, win.x, win.y, int(round(render_scale * 100))]

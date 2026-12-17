@@ -1,0 +1,288 @@
+class_name Hero
+extends Node3D
+# 주인공: 서 있기, 걷기, 뛰기를 섞고, 몸을 옮긴다.
+# 수치와 방법은 game/web의 시제품에서 옮겨 온 것이다. (Claude가 정한 결정, game/README.md)
+#
+# - 걷기와 뛰기는 한 걸음의 박자(phase, 0~1, 0은 왼발이 가장 앞에 있을 때)를 함께 쓴다.
+# - 서 있다가 출발할 때와 멈출 때는 두 발이 나란히 지나는 때를 쓴다.
+# - 땅을 디딘 발이 있으면 그 발이 땅에서 움직이지 않도록 몸을 옮긴다(디딘 발 고정).
+#   두 발이 모두 떠 있으면 모션 캡처의 빠르기로 옮긴다.
+
+const BLEND_T := 0.18 # 서 있기, 걷기, 뛰기를 섞는 시간 상수(초)
+const TURN_RATE := 9.0 # 몸을 원하는 방향으로 돌리는 빠르기(1/초)
+const MAX_TURN := 7.0 # 몸을 돌리는 가장 큰 각속도(rad/초)
+const BODY_RADIUS := 0.3 # 바위를 비켜 갈 때 쓰는 몸의 반지름(m)
+const HEEL_TOL := 0.025 # 발목 뼈가 가장 낮은 높이에서 이만큼 안에 있으면 디딘 것으로 본다(m)
+const TOE_TOL := 0.012 # 발가락 뼈의 같은 값(m)
+const MODELS := {"full": "res://assets/hero/hero.glb", "lod": "res://assets/hero/hero-8k.glb"}
+
+var speeds := {"walk": 1.145, "run": 3.251} # 모션 캡처의 빠르기(m/s), scores.json에서 온다
+
+var yaw := 0.0
+var target_yaw := 0.0
+var speed := 0.0 # 화면에 보이는 빠르기(m/s)
+var state := "idle"
+var w := {"idle": 1.0, "walk": 0.0, "run": 0.0}
+var phase := 0.0
+var moving := "" # 걷거나 뛰는 중이면 그 동작
+var stop_wait := 0.0
+var lock = null # {key, world}: 지난 프레임에 고정한 디딘 점
+var kind := "full"
+var rig: Dictionary = {}
+var rigs := {}
+var world # World: 바위와 울타리
+
+func _ready() -> void:
+	var f := FileAccess.open("res://data/hero.json", FileAccess.READ)
+	if f:
+		var info = JSON.parse_string(f.get_as_text())
+		if info is Dictionary and info.has("speeds"):
+			for k in info.speeds: speeds[k] = float(info.speeds[k])
+
+func use_rig(k: String) -> void:
+	var prev_idle := 0.0
+	if not rig.is_empty():
+		prev_idle = rig.idle_time
+		rig.root.visible = false
+	if not rigs.has(k):
+		rigs[k] = _load_rig(k)
+	rig = rigs[k]
+	kind = k
+	rig.root.visible = true
+	rig.idle_time = prev_idle # 서 있기를 이어서 바꾼다
+	lock = null
+	_apply_pose(0.0)
+
+func _load_rig(k: String) -> Dictionary:
+	var root: Node3D = load(MODELS[k]).instantiate()
+	# 애니메이션은 장면 트리 안에서만 뼈에 적용되므로 먼저 붙인다. 두 모델을 다 붙여 두고 보이는 것만 바꾼다.
+	add_child(root)
+	var saved_tf := transform
+	transform = Transform3D.IDENTITY # 걸음은 주인공의 좌표에서 읽는다
+	var ap: AnimationPlayer = root.find_children("*", "AnimationPlayer", true, false)[0]
+	var sk: Skeleton3D = root.find_children("*", "Skeleton3D", true, false)[0]
+	for m in root.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = m
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		# 뼈로 움직인 살은 처음의 경계 상자를 벗어나므로 넉넉히 잡는다
+		mi.extra_cull_margin = 1.5
+		_tune_skin(mi)
+	var bones := {}
+	for n in ["hips", "foot.L", "foot.R", "toe.L", "toe.R"]:
+		bones[n] = sk.find_bone(n)
+	var r := {"root": root, "ap": ap, "sk": sk, "bones": bones, "idle_time": 0.0, "dur": {}, "offs": {}, "pass": {}, "low": {}}
+	for a in ["idle", "walk", "run"]:
+		ap.get_animation(a).loop_mode = Animation.LOOP_LINEAR
+		r.dur[a] = ap.get_animation(a).length
+	# 걸음의 박자를 읽는다
+	var low := {"L": 9.0, "R": 9.0, "toeL": 9.0, "toeR": 9.0}
+	for a in ["walk", "run"]:
+		var g := _read_gait(r, a)
+		r.offs[a] = g.lead
+		r.pass[a] = g.pass
+		for key in low: low[key] = min(low[key], g.low[key])
+	r.low = low
+	transform = saved_tf
+	# 세 동작을 섞는 트리: idle과 walk를 섞고, 그것과 run을 섞는다. 걷기와 뛰기의 시간은 박자로 직접 정한다.
+	var tree := AnimationTree.new()
+	tree.name = "Mixer"
+	var bt := AnimationNodeBlendTree.new()
+	for a in ["idle", "walk", "run"]:
+		var an := AnimationNodeAnimation.new()
+		an.animation = a
+		bt.add_node(a, an)
+		var seek := AnimationNodeTimeSeek.new()
+		bt.add_node(a + "_seek", seek)
+		bt.connect_node(a + "_seek", 0, a)
+	var b1 := AnimationNodeBlend2.new()
+	var b2 := AnimationNodeBlend2.new()
+	bt.add_node("iw", b1)
+	bt.add_node("all", b2)
+	bt.connect_node("iw", 0, "idle_seek")
+	bt.connect_node("iw", 1, "walk_seek")
+	bt.connect_node("all", 0, "iw")
+	bt.connect_node("all", 1, "run_seek")
+	bt.connect_node("output", 0, "all")
+	tree.tree_root = bt
+	tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	root.add_child(tree)
+	tree.anim_player = tree.get_path_to(ap)
+	tree.root_node = tree.get_path_to(root)
+	tree.active = true
+	r.tree = tree
+	return r
+
+# 살의 재질: 가져온 재질은 거칠기 1이라 피부가 분필처럼 보인다. 피부답게 조금 윤이 나게 한다.
+func _tune_skin(mi: MeshInstance3D) -> void:
+	var mat = mi.mesh.surface_get_material(0)
+	if not (mat is StandardMaterial3D): return
+	var m: StandardMaterial3D = mat.duplicate()
+	m.roughness = 0.62
+	m.metallic_specular = 0.42
+	m.rim_enabled = true
+	m.rim = 0.18
+	m.rim_tint = 0.6
+	m.subsurf_scatter_enabled = Settings.sss
+	m.subsurf_scatter_strength = 0.22
+	m.subsurf_scatter_skin_mode = true
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	mi.material_override = m
+
+# 한 주기를 고르게 나눠 두 발이 골반보다 얼마나 앞에 있는지 잰다.
+# lead: 왼발이 가장 앞에 오는 때(0~1). pass: 두 발이 나란히 지나는 때(박자의 값).
+func _read_gait(r: Dictionary, a: String) -> Dictionary:
+	var ap: AnimationPlayer = r.ap
+	var sk: Skeleton3D = r.sk
+	var b: Dictionary = r.bones
+	ap.play(a)
+	var n := 120
+	var zl := []
+	var zr := []
+	var low := {"L": 9.0, "R": 9.0, "toeL": 9.0, "toeR": 9.0}
+	var dur: float = r.dur[a]
+	for i in n:
+		ap.seek(dur * i / n, true)
+		var h := _bone_pos(sk, b["hips"])
+		var l := _bone_pos(sk, b["foot.L"])
+		var rr := _bone_pos(sk, b["foot.R"])
+		zl.append(l.z - h.z)
+		zr.append(rr.z - h.z)
+		low.L = min(low.L, l.y)
+		low.R = min(low.R, rr.y)
+		low.toeL = min(low.toeL, _bone_pos(sk, b["toe.L"]).y)
+		low.toeR = min(low.toeR, _bone_pos(sk, b["toe.R"]).y)
+	ap.stop()
+	var lead := float(zl.find(zl.max())) / n
+	var passes := []
+	for i in n:
+		var d0: float = zl[i] - zr[i]
+		var d1: float = zl[(i + 1) % n] - zr[(i + 1) % n]
+		if d0 * d1 <= 0 and d0 != d1:
+			passes.append(fposmod((i + d0 / (d0 - d1)) / n - lead, 1.0))
+	return {"lead": lead, "pass": passes, "low": low}
+
+# 뼈의 자리(세계 좌표). 걸음을 읽을 때는 주인공을 원점에 두므로 주인공의 좌표와 같다.
+static func _bone_pos(sk: Skeleton3D, i: int) -> Vector3:
+	return sk.global_transform * sk.get_bone_global_pose(i).origin
+
+# 뼈의 자리(세계 좌표)
+func bone_world(n: String) -> Vector3:
+	var sk: Skeleton3D = rig.sk
+	return sk.global_transform * sk.get_bone_global_pose(rig.bones[n]).origin
+
+func _apply_pose(dt: float) -> void:
+	var tree: AnimationTree = rig.tree
+	rig.idle_time = fmod(rig.idle_time + dt, rig.dur.idle)
+	tree.set("parameters/idle_seek/seek_request", rig.idle_time)
+	for a in ["walk", "run"]:
+		tree.set("parameters/%s_seek/seek_request" % a, fmod(phase + rig.offs[a], 1.0) * rig.dur[a])
+	var iw: float = w.idle + w.walk
+	tree.set("parameters/iw/blend_amount", w.walk / iw if iw > 1e-6 else 0.0)
+	tree.set("parameters/all/blend_amount", w.run)
+	tree.advance(0.0)
+
+# 한 프레임을 넘긴다. stick: {x, y, m, run} (화면 기준: x는 오른쪽, y는 아래), cam_yaw: 카메라의 방향
+func step(dt: float, stick: Dictionary, cam_yaw: float) -> void:
+	var want := "idle"
+	if stick.m > PlayerInput.DEAD:
+		want = "run" if stick.run else "walk"
+		# 조이스틱의 위는 카메라가 보는 쪽이다
+		var fwd := Vector2(-sin(cam_yaw), -cos(cam_yaw))
+		var right := Vector2(cos(cam_yaw), -sin(cam_yaw))
+		var mv: Vector2 = fwd * -stick.y + right * stick.x
+		# 울타리나 바위에 닿은 채 그쪽으로 밀면, 막힌 쪽을 빼고 남은 방향으로 비켜 걷는다. 거의 정면이면 선다.
+		var d = world.steer(Vector2(position.x, position.z), mv, BODY_RADIUS) if world else mv.normalized()
+		if d == null: want = "idle"
+		else: target_yaw = atan2(d.x, d.y)
+
+	var gait: float = w.walk + w.run
+	if want != "idle":
+		if moving == "" and gait < 0.05:
+			var p: Array = rig.pass[want]
+			phase = p[0] if p.size() > 0 else 0.0
+		moving = want
+		stop_wait = 0.0
+
+	var dy := wrapf(target_yaw - yaw, -PI, PI)
+	var turn := clampf(dy * (1.0 - exp(-TURN_RATE * dt)), -MAX_TURN * dt, MAX_TURN * dt)
+	yaw = wrapf(yaw + turn, -PI, PI)
+
+	var adv := 0.0
+	if gait > 1e-4:
+		adv = (w.walk / rig.dur.walk + w.run / rig.dur.run) / gait * dt
+		phase = fmod(phase + adv, 1.0)
+
+	# 멈출 때는 하던 걸음을 이어 가다가 두 발이 나란히 지나는 때에 선다
+	if want == "idle" and moving != "":
+		stop_wait += dt
+		var passes: Array = rig.pass["run" if w.run > w.walk else "walk"]
+		var prev := phase - adv
+		var crossed := false
+		for q in passes:
+			if fposmod(q - prev, 1.0) <= adv: crossed = true
+		if crossed or gait < 0.05 or stop_wait > 0.8: moving = ""
+	var target := moving if moving != "" else "idle"
+	state = target
+
+	var k := 1.0 - exp(-dt / BLEND_T)
+	for n in ["idle", "walk", "run"]:
+		w[n] += ((1.0 if n == target else 0.0) - w[n]) * k
+
+	# 이 프레임의 자세를 만든다. 몸의 자리는 아직 지난 프레임의 것이고, 방향만 새것이다.
+	rotation.y = yaw
+	_apply_pose(dt)
+
+	var before := position
+	var plant = _planted_point("")
+	if plant != null and lock != null and lock.key == plant.key:
+		position.x += lock.world.x - plant.world.x
+		position.z += lock.world.z - plant.world.z
+	else:
+		var v0: float = w.walk * speeds.walk + w.run * speeds.run
+		position.x += sin(yaw) * v0 * dt
+		position.z += cos(yaw) * v0 * dt
+	if world:
+		var p2: Vector2 = world.push_out(Vector2(position.x, position.z), BODY_RADIUS)
+		position.x = p2.x
+		position.z = p2.y
+	lock = null
+	if plant != null:
+		lock = {"key": plant.key, "world": _planted_point(plant.key).world}
+	var moved := Vector2(position.x - before.x, position.z - before.z).length() / maxf(dt, 1e-6)
+	speed += (moved - speed) * (1.0 - exp(-dt / 0.25))
+
+# 땅을 디딘 점: 발목(발꿈치 쪽)이나 발가락 뼈가 걷기와 뛰기에서의 가장 낮은 높이 가까이에 있으면 디딘 것으로 본다.
+# 지난 프레임에 고정한 점이 아직 디뎌 있으면 그 점을 계속 쓴다.
+func _planted_point(only: String):
+	if only != "":
+		var side := only.substr(0, 1)
+		var part := only.substr(1)
+		return {"key": only, "world": bone_world(("foot." if part == "heel" else "toe.") + side)}
+	var cands := []
+	for side in ["L", "R"]:
+		var heel := bone_world("foot." + side)
+		var toe := bone_world("toe." + side)
+		var lh: float = rig.low[side]
+		var lt: float = rig.low["toe" + side]
+		if heel.y < lh + HEEL_TOL: cands.append({"key": side + "heel", "world": heel, "h": heel.y - lh})
+		elif toe.y < lt + TOE_TOL: cands.append({"key": side + "toe", "world": toe, "h": toe.y - lt})
+	if cands.is_empty(): return null
+	if lock != null:
+		for c in cands:
+			if c.key == lock.key: return c
+	cands.sort_custom(func(a, b): return a.h < b.h)
+	return cands[0]
+
+func place(x: float, z: float, y: float) -> void:
+	position = Vector3(x, 0, z)
+	yaw = y
+	target_yaw = y
+	rotation.y = y
+	lock = null
+
+func feet() -> Dictionary:
+	var out := {}
+	for n in ["foot.L", "foot.R", "toe.L", "toe.R"]:
+		var p := bone_world(n)
+		out[n] = [p.x, p.y, p.z]
+	return out

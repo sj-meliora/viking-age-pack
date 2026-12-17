@@ -14,6 +14,7 @@
 - [`tests/`](tests): 생성 도구를 시험한 기록. Meshy의 시험 결과는 [`tests/meshy/README.md`](tests/meshy/README.md)에 있다. Blender의 스크립트만으로 처음부터 만든 시험은 [`tests/blender-scratch/README.md`](tests/blender-scratch/README.md)에 있다.
 
 - [`pipeline/`](pipeline): 입력 그림에서 모델을 만드는 Blender 스크립트와 인물별 설정, 단계별 결과. 쓰는 법과 평가 방법은 [`pipeline/README.md`](pipeline/README.md)에 있다.
+- [`game/`](game): 주인공이 걷고 뛰는 안드로이드 시험용 게임(Godot 4.8). 조작, 화질, 빌드와 릴리즈는 [`game/README.md`](game/README.md)에 있다. APK는 [`.github/workflows/hero-walk-android.yml`](.github/workflows/hero-walk-android.yml)이 만든다.
 
 폴더를 새로 만들면 이 목록에 추가한다.
 
