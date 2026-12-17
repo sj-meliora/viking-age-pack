@@ -32,6 +32,7 @@
 | [`people/hero-clothed-t-back.png`](people/hero-clothed-t-back.png) | 옷 입은 주인공의 T 자세, 뒷모습. 사용자가 `hero-body-t-back.png`와 `hero-clothed-t.png`를 첨부하고 아래의 "옷 입은 주인공"의 2번 프롬프트로 제미나이에서 만들었다. `hero-body-t-back.png`와 픽셀까지 겹친다. 출처와 사용 조건은 `hero-body.png`와 같다. |
 | [`people/hero-clothed-t-left.png`](people/hero-clothed-t-left.png) | 옷 입은 주인공의 T 자세, 왼쪽 옆모습. 사용자가 `hero-body-t-left.png`와 `hero-clothed-t.png`를 첨부하고 아래의 "옷 입은 주인공"의 2번 프롬프트로 제미나이에서 만들었다. `hero-body-t-left.png`와 픽셀까지 겹친다. 출처와 사용 조건은 `hero-body.png`와 같다. |
 | [`people/hero-clothed-a-left.png`](people/hero-clothed-a-left.png) | 옷 입은 주인공의 A 자세, 왼쪽 옆모습. 사용자가 `hero-body-a-left.png`와 `hero-clothed-t.png`를 첨부하고 아래의 "옷 입은 주인공"의 2번 프롬프트로 제미나이에서 만들었다. `hero-body-a-left.png`와 픽셀까지 겹친다. 출처와 사용 조건은 `hero-body.png`와 같다. |
+| [`people/hero-clothed-a.png`](people/hero-clothed-a.png) | 옷 입은 주인공의 A 자세, 앞모습. 서 있기의 옷을 판정할 때 견주는 그림이다. 사용자가 `hero-body-a.png`와 `hero-clothed-t.png`를 첨부하고 아래의 "옷 입은 주인공"의 2번 프롬프트로 제미나이에서 만들었다. `hero-body-a.png`와 픽셀까지 겹친다. 출처와 사용 조건은 `hero-body.png`와 같다. |
 | [`people/mother.png`](people/mother.png) | 어머니 |
 | [`people/son.png`](people/son.png) | 큰아들 |
 | [`people/daughter.png`](people/daughter.png) | 딸 |
@@ -440,7 +441,7 @@
 | `people/hero-clothed-a-left.png` | A 자세, 왼쪽 옆모습 (소매의 바깥쪽 면) | `hero-body-a-left.png`, `hero-clothed-t.png` | 2 |
 | `people/hero-clothed-a.png` | A 자세, 앞모습 (판정에 견주는 그림) | `hero-body-a.png`, `hero-clothed-t.png` | 2 |
 
-아래의 프롬프트는 Claude가 제안한 것이다. 1번과 2번의 T 자세(뒷모습, 왼쪽 옆모습), A 자세의 왼쪽 옆모습은 써 봤고, A 자세의 앞모습은 아직 써 보지 않았다.
+아래의 프롬프트는 Claude가 제안한 것이다. 다섯 장 모두 써 봤다. 결과는 각 프롬프트의 아래에 적었다.
 
 옷의 묘사 (1번 프롬프트에 붙인다):
 
@@ -521,6 +522,12 @@
 - **맨몸 그림과 겹친다.** 그림의 크기(1752 × 2336), 머리 꼭대기의 높이, 앞쪽으로 들린 팔과 손의 자리가 `hero-body-a-left.png`와 같다. 머리의 픽셀의 평균 차이는 4.5로 T 자세의 그림들(2 안팎)보다 조금 크다. 발끝은 신발의 밑창만큼 2픽셀 낮다.
 - **T 자세의 옆모습과 맞는다.** 튜닉은 앞으로 0.4~3.5 cm, 뒤로 0.5~4.2 cm 뜨고, 허리띠 아래로는 앞으로 4~6 cm, 뒤로 6~8.5 cm 뜬다. 아랫단 0.69~0.72 m, 각반의 위 끝 0.44~0.47 m, 허리띠 1.06~1.12 m다. 소매는 위팔에서 맨몸보다 두껍다(팔이 차지하는 넓이가 25% 크다).
 - 허리띠의 끝은 이 그림에서도 튜닉의 앞면에 붙어 있고, 왼다리의 갈색 띠도 같은 자리에 있다.
+
+2번을 A 자세의 앞모습에 써 본 결과 (`hero-clothed-a.png`):
+
+- **맨몸 그림과 픽셀까지 겹친다.** 그림의 크기, 머리 꼭대기, 두 손끝과 손의 자리가 `hero-body-a.png`와 같다. 머리와 손의 픽셀의 평균 차이는 1~2다. 발끝은 신발의 밑창만큼 6픽셀(0.5 cm) 낮다.
+- **T 자세의 앞모습과 거의 같다.** 튜닉의 몸통의 폭은 같은 높이에서 T 자세와 1 cm 안에서 같다. 팔을 내려도 몸통의 천이 바뀌지 않았다. 아랫단 0.68~0.69 m, 허리띠 1.04~1.10 m, 바지가 보이는 곳 0.45~0.68 m, 각반 0.17~0.45 m도 T 자세와 같다.
+- **손과 아랫단은 떨어져 있다.** 손의 가장 낮은 곳이 0.85 m이고, 그 높이에서 손과 튜닉의 옆선 사이가 20 cm쯤 떨어져 있다.
 
 다른 방향에서는 아래의 줄만 바꾼다.
 
