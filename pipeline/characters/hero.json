@@ -354,7 +354,8 @@
   "torso_weight_smooth": 30,
   "pec_release": 0.9,
   "pec_release_span": [0.45, 1.4],
-  "pec_release_comment": "pec_release_span: 대흉근에서 팔의 가중치를 줄이는 범위(위팔뼈 머리까지의 가로 거리에 대한 비율). 0.95까지만 줄이면 대흉근의 바깥 끝이 팔을 따라가다가 아래 경계의 골에서 갈비뼈 쪽과 갈라져서, A 자세에서도 골의 끝이 톱니처럼 깨지고 팔을 흔들면 깃털 같은 주름이 생겼다. 1.4까지 넓혔다. A 자세의 사진과 견준 상체 윤곽은 바뀌지 않았다. (Claude가 정한 결정)",
+  "pec_release_soft": 0.04,
+  "pec_release_comment": "pec_release_span: 대흉근에서 팔의 가중치를 줄이는 범위(위팔뼈 머리까지의 가로 거리에 대한 비율). 0.95까지만 줄이면 대흉근의 바깥 끝이 팔을 따라가다가 아래 경계의 골에서 갈비뼈 쪽과 갈라져서, A 자세에서도 골의 끝이 톱니처럼 깨지고 팔을 흔들면 깃털 같은 주름이 생겼다. 1.4까지 넓혔다. 넓히자 줄이는 구역의 앞뒤 경계가 삼각근의 앞쪽 윗면을 지나며 가중치의 단을 만들어서, 그 경계를 pec_release_soft(m)의 폭으로 흐리게 했다. A 자세의 사진과 견준 상체 윤곽은 바뀌지 않았다. (Claude가 정한 결정)",
   "upper_arm_twist": {"comment": "위팔의 비틀림 뼈(rig.py): 위팔뼈의 축 위 head(비율)에서 팔꿈치까지. 위팔의 가중치를 축의 from~to에서 이 뼈로 넘긴다. 모션 캡처의 위팔뼈가 축 둘레로 크게 비틀려서(뛰기 42~59도) 어깨와 겨드랑이의 살이 함께 돌며 구겨졌다. (Claude가 정한 결정)", "head": 0.4, "from": 0.15, "to": 0.8},
   "deltoid_relax": {"comment": "A 자세로 바꿀 때 삼각근을 늦춘다(rig.py). T 자세에서 뭉친 삼각근의 두께가 팔을 내린 뒤에도 남아서, A 자세의 앞모습 사진(hero-body-a.png)과 견주면 어깨 끝에서 위팔의 위쪽까지 바깥쪽이 1.2~2.3 cm 더 나왔다. 위팔의 축에서 잰 바깥쪽 면을 축 쪽으로 depth(m)만큼 당긴다. axis_knots(m, 위팔의 축을 따라 위팔뼈 머리에서 잰 거리)와 axis_values가 축을 따라 당기는 비율이고, around_deg는 바깥쪽에서 앞뒤로 퍼지는 각도다. 옮기는 양은 메시의 이웃끼리 고르게 퍼뜨리고(smooth_iterations), 옮긴 자리의 면을 다듬는다(surface_smooth). 값은 사진에 맞춰 Claude가 정했다.", "depth": 0.020, "axis_knots": [-0.10, 0.0, 0.07, 0.12], "axis_values": [0.0, 1.0, 1.0, 0.0], "around_deg": 75, "smooth_iterations": 12, "surface_smooth": 8},
   "ponytail": {

@@ -350,10 +350,21 @@ if RC.get("pec_release", 0):
         keep = np.clip((s - lo) / (hi - lo), 0, 1)
         keep = keep * keep * (3 - 2 * keep)
         zc = (z_ap - 0.12 * H, z_sh + 0.02 * H)
-        inz = (co[:, 2] > zc[0]) & (co[:, 2] < zc[1])
-        front_ = co[:, 1] < arm_bones[sd]["gh"][1]
-        m = (co[:, 0] * sg > 0) & inz & front_
-        k = 1 - RC["pec_release"] * (1 - keep[m])
+        soft = RC.get("pec_release_soft", 0)
+        if soft:
+            # 구역의 앞뒤와 위아래 경계를 soft(m)의 폭으로 흐리게 한다. 범위를 위팔뼈 머리보다 바깥까지 넓히면 끊긴
+            # 경계가 삼각근의 앞쪽 윗면을 지나며 가중치의 단을 만들어서, 서 있기에서도 그 줄을 따라 면이 접혔다.
+            # (삼각근에서 줄이기를 거두는 것도 시험했지만, 가중치가 더 급하게 바뀌어서 접힌 면이 늘었다.)
+            sm = lambda x: (lambda t: t * t * (3 - 2 * t))(np.clip(x, 0, 1))
+            gate = sm((arm_bones[sd]["gh"][1] - co[:, 1]) / soft + 0.5) \
+                * sm((co[:, 2] - zc[0]) / soft + 0.5) * sm((zc[1] - co[:, 2]) / soft + 0.5)
+            m = (co[:, 0] * sg > 0) & (gate > 0)
+            k = 1 - RC["pec_release"] * (1 - keep[m]) * gate[m]
+        else:
+            inz = (co[:, 2] > zc[0]) & (co[:, 2] < zc[1])
+            front_ = co[:, 1] < arm_bones[sd]["gh"][1]
+            m = (co[:, 0] * sg > 0) & inz & front_
+            k = 1 - RC["pec_release"] * (1 - keep[m])
         moved = W[m][:, aix].sum(1) * (1 - k)
         W[np.ix_(m, aix)] *= k[:, None]
         tw = W[m][:, torso_ix]
