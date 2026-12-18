@@ -1,13 +1,13 @@
 {
  "shape_and_texture": {
-  "front": 0.9543,
-  "left": 0.889,
+  "front": 0.9525,
+  "left": 0.8906,
   "left_head": 0.9449,
-  "tex_front": 3.95,
-  "tex_left": 9.73,
-  "tex_back": 5.34,
-  "tex_total": 6.34,
-  "total": 0.9496,
+  "tex_front": 3.89,
+  "tex_left": 9.7,
+  "tex_back": 5.28,
+  "tex_total": 6.29,
+  "total": 0.9487,
   "tris": 90000
  },
  "motion": {
@@ -35,19 +35,39 @@
    },
    "blink_s": [
     1.6
-   ]
+   ],
+   "foot_toe_out": {
+    "L": {
+     "before": 7.51,
+     "after": 8.0
+    },
+    "R": {
+     "before": 7.76,
+     "after": 8.0
+    }
+   },
+   "foot_toe_out_after_plant": {
+    "L": {
+     "before": 8.0,
+     "after": 8.0
+    },
+    "R": {
+     "before": 8.0,
+     "after": 8.0
+    }
+   }
   },
   "walk": {
-   "speed": 1.148,
+   "speed": 1.144,
    "frames": 35,
    "source": [
     47,
     181
    ],
-   "foot_slip_m_s": 0.202,
+   "foot_slip_m_s": 0.212,
    "foot_penetration_m": 0.0,
    "before_plant": {
-    "foot_slip_m_s": 0.066,
+    "foot_slip_m_s": 0.064,
     "foot_penetration_m": 0.0
    },
    "symmetry": {
@@ -57,9 +77,9 @@
      "ponytail.01": 20.9,
      "upper_arm.L": 20.6,
      "upper_arm.R": 20.6,
-     "toe.L": 12.1,
      "toe.R": 12.1,
-     "foot.R": 11.3
+     "toe.L": 12.1,
+     "foot.L": 9.9
     }
    },
    "pelvis": {
@@ -73,7 +93,7 @@
     ]
    },
    "sway": {
-    "hips_cm": 1.34,
+    "hips_cm": 1.35,
     "shoulders_cm": 2.65
    },
    "arm_carry": {
@@ -85,19 +105,39 @@
      26.7,
      29.1
     ]
+   },
+   "foot_toe_out": {
+    "L": {
+     "before": 8.72,
+     "after": 5.0
+    },
+    "R": {
+     "before": 8.0,
+     "after": 5.0
+    }
+   },
+   "foot_toe_out_after_plant": {
+    "L": {
+     "before": 5.65,
+     "after": 5.0
+    },
+    "R": {
+     "before": 6.35,
+     "after": 5.0
+    }
    }
   },
   "run": {
-   "speed": 3.021,
+   "speed": 2.905,
    "frames": 25,
    "source": [
     32,
     119
    ],
-   "foot_slip_m_s": 0.125,
+   "foot_slip_m_s": 0.054,
    "foot_penetration_m": 0.0,
    "before_plant": {
-    "foot_slip_m_s": 0.231,
+    "foot_slip_m_s": 0.38,
     "foot_penetration_m": 0.0
    },
    "symmetry": {
@@ -105,10 +145,10 @@
     "share": 0.5,
     "mean_mismatch_deg": {
      "ponytail.01": 26.0,
-     "foot.L": 19.9,
-     "foot.R": 19.9,
-     "toe.L": 16.8,
-     "toe.R": 16.8,
+     "toe.L": 16.7,
+     "toe.R": 16.7,
+     "foot.L": 12.0,
+     "foot.R": 12.0,
      "forearm_twist.L": 9.8
     }
    },
@@ -127,6 +167,26 @@
      17.0,
      24.5
     ]
+   },
+   "foot_toe_out": {
+    "L": {
+     "before": 2.53,
+     "after": 3.0
+    },
+    "R": {
+     "before": 1.92,
+     "after": 3.0
+    }
+   },
+   "foot_toe_out_after_plant": {
+    "L": {
+     "before": 3.04,
+     "after": 3.04
+    },
+    "R": {
+     "before": 3.05,
+     "after": 3.0
+    }
    }
   }
  },
@@ -1077,5 +1137,363 @@
     19.2
    ]
   }
+ },
+ "feet": {
+  "note": "발의 모양을 사진의 가까운 발에 맞추고(foot_fit.py), 발끝이 바깥으로 벌어진 각도를 사람의 범위로 모은 판(motion.py의 aim_toes). toe_out은 발꿈치에서 발끝으로 가는 선, ankle_axis는 발목에서 발볼로 가는 선(모션 캡처와 같은 정의), 바깥이 +(도). 디딘 프레임은 발바닥이 평평하게 땅에 닿은 프레임이다(foot_angle_eval.py).",
+  "toe_out_before": {
+   "REST": {
+    "L": {
+     "stance_toe_out": 23.0,
+     "stance_ankle_axis": 24.97,
+     "swing_toe_out": null,
+     "stance_ankle_twist": 22.54
+    },
+    "R": {
+     "stance_toe_out": 23.0,
+     "stance_ankle_axis": 24.9,
+     "swing_toe_out": null,
+     "stance_ankle_twist": 22.58
+    }
+   },
+   "idle": {
+    "L": {
+     "stance_toe_out": 38.01,
+     "stance_ankle_axis": 40.15,
+     "swing_toe_out": null,
+     "stance_ankle_twist": 40.89
+    },
+    "R": {
+     "stance_toe_out": 43.68,
+     "stance_ankle_axis": 45.37,
+     "swing_toe_out": null,
+     "stance_ankle_twist": 46.29
+    }
+   },
+   "walk": {
+    "L": {
+     "stance_toe_out": 19.34,
+     "stance_ankle_axis": 20.52,
+     "swing_toe_out": 24.96,
+     "stance_ankle_twist": 24.57
+    },
+    "R": {
+     "stance_toe_out": 19.04,
+     "stance_ankle_axis": 20.15,
+     "swing_toe_out": 24.81,
+     "stance_ankle_twist": 24.31
+    }
+   },
+   "run": {
+    "L": {
+     "stance_toe_out": 28.43,
+     "stance_ankle_axis": 30.42,
+     "swing_toe_out": 27.29,
+     "stance_ankle_twist": 27.98
+    },
+    "R": {
+     "stance_toe_out": 28.43,
+     "stance_ankle_axis": 30.36,
+     "swing_toe_out": 27.29,
+     "stance_ankle_twist": 27.94
+    }
+   }
+  },
+  "toe_out": {
+   "REST": {
+    "L": {
+     "stance_toe_out": 10.0,
+     "stance_ankle_axis": 10.94,
+     "swing_toe_out": null,
+     "stance_ankle_twist": 9.51
+    },
+    "R": {
+     "stance_toe_out": 10.0,
+     "stance_ankle_axis": 10.9,
+     "swing_toe_out": null,
+     "stance_ankle_twist": 9.55
+    }
+   },
+   "idle": {
+    "L": {
+     "stance_toe_out": 8.0,
+     "stance_ankle_axis": 9.28,
+     "swing_toe_out": null,
+     "stance_ankle_twist": 10.85
+    },
+    "R": {
+     "stance_toe_out": 8.0,
+     "stance_ankle_axis": 8.66,
+     "swing_toe_out": null,
+     "stance_ankle_twist": 10.58
+    }
+   },
+   "walk": {
+    "L": {
+     "stance_toe_out": 4.98,
+     "stance_ankle_axis": 5.01,
+     "swing_toe_out": 10.06,
+     "stance_ankle_twist": 10.22
+    },
+    "R": {
+     "stance_toe_out": 5.0,
+     "stance_ankle_axis": 5.0,
+     "swing_toe_out": 10.08,
+     "stance_ankle_twist": 10.23
+    }
+   },
+   "run": {
+    "L": {
+     "stance_toe_out": 2.44,
+     "stance_ankle_axis": 2.39,
+     "swing_toe_out": 2.18,
+     "stance_ankle_twist": 0.67
+    },
+    "R": {
+     "stance_toe_out": 3.0,
+     "stance_ankle_axis": 2.91,
+     "swing_toe_out": 2.74,
+     "stance_ankle_twist": 1.21
+    }
+   }
+  },
+  "fit_bare_before": {
+   "mode": "bare",
+   "photo_toe_out": 23,
+   "turned_deg": 0,
+   "front_iou_feet": 0.7759,
+   "side_heel_cm": 2.66,
+   "side_toe_cm": -1.01,
+   "side_top_mean_abs_cm": 0.54,
+   "side_top_mean_cm": 0.31,
+   "side_top_cols": 147,
+   "back_widths_cm": [
+    {
+     "z": 0.01,
+     "R": {
+      "photo": 7.26,
+      "model": 4.41
+     },
+     "L": {
+      "photo": 7.35,
+      "model": 4.41
+     }
+    },
+    {
+     "z": 0.02,
+     "R": {
+      "photo": 8.36,
+      "model": 6.07
+     },
+     "L": {
+      "photo": 8.46,
+      "model": 6.16
+     }
+    },
+    {
+     "z": 0.04,
+     "R": {
+      "photo": 11.77,
+      "model": 9.1
+     },
+     "L": {
+      "photo": 11.49,
+      "model": 8.92
+     }
+    },
+    {
+     "z": 0.06,
+     "R": {
+      "photo": 12.5,
+      "model": 12.87
+     },
+     "L": {
+      "photo": 12.04,
+      "model": 12.69
+     }
+    },
+    {
+     "z": 0.08,
+     "R": {
+      "photo": 10.94,
+      "model": 12.78
+     },
+     "L": {
+      "photo": 10.57,
+      "model": 12.78
+     }
+    },
+    {
+     "z": 0.1,
+     "R": {
+      "photo": 7.72,
+      "model": 8.73
+     },
+     "L": {
+      "photo": 7.54,
+      "model": 8.64
+     }
+    }
+   ]
+  },
+  "fit_bare": {
+   "mode": "bare",
+   "photo_toe_out": 19.3,
+   "turned_deg": 9.3,
+   "front_iou_feet": 0.814,
+   "side_heel_cm": 0.18,
+   "side_toe_cm": -0.27,
+   "side_top_mean_abs_cm": 0.19,
+   "side_top_mean_cm": 0.04,
+   "side_top_cols": 139,
+   "back_widths_cm": [
+    {
+     "z": 0.01,
+     "R": {
+      "photo": 7.26,
+      "model": 5.97
+     },
+     "L": {
+      "photo": 7.35,
+      "model": 5.97
+     }
+    },
+    {
+     "z": 0.02,
+     "R": {
+      "photo": 8.36,
+      "model": 7.35
+     },
+     "L": {
+      "photo": 8.46,
+      "model": 7.35
+     }
+    },
+    {
+     "z": 0.04,
+     "R": {
+      "photo": 11.77,
+      "model": 9.56
+     },
+     "L": {
+      "photo": 11.49,
+      "model": 9.47
+     }
+    },
+    {
+     "z": 0.06,
+     "R": {
+      "photo": 12.5,
+      "model": 12.69
+     },
+     "L": {
+      "photo": 12.04,
+      "model": 12.59
+     }
+    },
+    {
+     "z": 0.08,
+     "R": {
+      "photo": 10.94,
+      "model": 10.75
+     },
+     "L": {
+      "photo": 10.57,
+      "model": 10.75
+     }
+    },
+    {
+     "z": 0.1,
+     "R": {
+      "photo": 7.72,
+      "model": 7.63
+     },
+     "L": {
+      "photo": 7.54,
+      "model": 7.63
+     }
+    }
+   ]
+  },
+  "fit_shoes_before": {
+   "mode": "clothed",
+   "photo_toe_out": 23,
+   "turned_deg": 0,
+   "front_iou_feet": 0.7667,
+   "side_heel_cm": 2.11,
+   "side_toe_cm": -1.92,
+   "side_top_mean_abs_cm": 2.41,
+   "side_top_mean_cm": 2.41,
+   "side_top_cols": 119
+  },
+  "fit_shoes": {
+   "mode": "clothed",
+   "photo_toe_out": 19.3,
+   "turned_deg": 9.3,
+   "front_iou_feet": 0.8605,
+   "side_heel_cm": -0.27,
+   "side_toe_cm": -1.1,
+   "side_top_mean_abs_cm": 1.0,
+   "side_top_mean_cm": 1.0,
+   "side_top_cols": 119
+  },
+  "heel_strike_walk_mm": {
+   "note": "걷기에서 왼발이 땅에 닿는 동안(20~29번째 프레임) 발꿈치의 높이(mm). 발을 사진에 맞춘 뒤 발꿈치가 한 번 튀어 올랐고(fit_only), 골반을 내리는 프레임을 늘려(motion.plant.landing_frames) 줄였다.",
+   "before": [
+    120.0,
+    73.8,
+    37.0,
+    13.3,
+    3.0,
+    1.9,
+    -2.3,
+    -4.0,
+    -0.9,
+    0.5
+   ],
+   "fit_only": [
+    102.8,
+    61.1,
+    28.7,
+    9.1,
+    3.6,
+    11.4,
+    5.2,
+    -3.4,
+    -0.6,
+    0.7
+   ],
+   "now": [
+    102.8,
+    61.1,
+    28.7,
+    9.1,
+    3.6,
+    7.5,
+    2.2,
+    -3.4,
+    -0.6,
+    0.7
+   ]
+  },
+  "game_locked_slip": {
+   "note": "게임의 동작 시험에서, 게임이 몸을 고정한 디딘 점(발목 또는 발볼)만 잰 수평 빠르기(m/s). 시험의 slip_p90은 땅 가까이에 있는 모든 뼈를 세어서, 땅에 닿기 직전의 공중의 발꿈치도 들어간다.",
+   "walk": {
+    "median": 0.0,
+    "p90": 0.0
+   },
+   "run": {
+    "median": 0.0,
+    "p90": 0.0
+   },
+   "circle": {
+    "median": 0.0,
+    "p90": 0.0
+   },
+   "fence": {
+    "median": 0.0,
+    "p90": 2.061
+   }
+  },
+  "reference": "pipeline/mocap/foot-angle-reference.json"
  }
 }

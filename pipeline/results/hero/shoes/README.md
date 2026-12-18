@@ -13,12 +13,15 @@
 
 ## 파일
 
-`photo-vs-model.jpg`, `closeup.jpg`, `shoe-eval.json`은 지금의 판(발등을 10 cm까지 메우고, 다리의 옆선을 고친 판)이다. `vamp-before-after.jpg`와 `smooth-compare.jpg`는 다리의 옆선을 고치기 전에 구웠다. 게임용 GLB는 [`../outfit`](../outfit)에 있다.
+`photo-vs-model.jpg`, `closeup.jpg`, `shoe-eval.json`은 지금의 판(발을 사진에 다시 맞추고, 발등을 8.5 cm까지 메운 판)이다. `vamp-before-after.jpg`와 `smooth-compare.jpg`는 다리의 옆선과 발을 고치기 전에 구웠다. 게임용 GLB는 [`../outfit`](../outfit)에 있다.
 
 | 파일 | 내용 |
 |---|---|
 | `photo-vs-model.jpg` | 옷 그림(A 자세의 앞, 왼쪽 옆)과 텍스처를 입힌 모델(앞, 왼쪽 옆, 뒤)에서 높이 0~0.24 m만 잘라 세 배로 키운 것 ([`garment_photo.py`](../../../humanoid/garment_photo.py), 표본 128). 그림의 옆모습은 비스듬히 위에서 본 것이라, 모델의 옆모습과 각도가 다르다 |
-| `closeup.jpg` | 쉬는 자세의 왼쪽 신발을 가까이 구운 그림. 왼쪽부터 앞, 35도, 왼쪽 옆, 뒤. 게임용으로 내보낸 낮은 신발(삼각형 5,999, 끈은 텍스처)이다 |
+| `closeup.jpg` | 쉬는 자세의 왼쪽 신발을 가까이 구운 그림. 왼쪽부터 앞, 35도, 왼쪽 옆, 뒤. 게임용으로 내보낸 낮은 신발(삼각형 6,000, 끈은 텍스처)이다 |
+| `photo-before-after.jpg` | 신발의 윤곽(빨강)을 옷 그림(A 자세의 앞, 왼쪽 옆)에 겹친 그림. 옷 그림의 카메라로 원근을 넣어 그렸다([`foot_fit.py`](../../../humanoid/foot_fit.py) `clothed`). 윗줄이 발 작업의 전, 아랫줄이 뒤 |
+| `walk-feet-before-after.gif`, `walk-feet-before-after.jpg` | 걷기의 두 발(앞, 35도, 옆). 왼쪽이 발 작업의 전, 오른쪽이 뒤. jpg는 고르게 나눈 프레임의 띠다 |
+| `run-feet-before-after.gif`, `run-feet-before-after.jpg` | 뛰기의 두 발. 나머지는 위와 같다 |
 | `vamp-before-after.jpg` | 발등을 메우기 전과 뒤. 쉬는 자세, 걷기의 5번째와 12번째, 뛰기의 4번째 프레임에서 왼쪽 신발을 옆과 30도에서 본 것. 텍스처를 굽기 전의 높은 신발(끈은 메시)이다 |
 | `smooth-compare.jpg` | 신발의 겉면을 고르게 편 정도(σ)를 견준 그림. 발등을 메우기 전의 판으로 구웠다 |
 | `shoe-eval.json` | 발의 살과 각반이 신발을 뚫은 프레임과 깊이, 가죽이 늘어나고 줄어든 비율 ([`shoe_eval.py`](../../../humanoid/shoe_eval.py)) |
@@ -28,6 +31,7 @@
 ```
 python3 pipeline/humanoid/shoes.py      out/hero-body.blend out/hero-legs.blend out/hero-shoes.blend
 python3 pipeline/humanoid/shoe_eval.py  out/hero-shoes.blend out/hero-body.blend out/shoe-eval.json
+python3 pipeline/humanoid/foot_fit.py   pipeline/characters/hero.json out/hero-shoes.blend out/shoe-fit clothed
 SAVE_BLEND=out/hero-outfit.blend python3 pipeline/humanoid/outfit_export.py out/hero-shoes.blend out/check.glb
 SAMPLES=128 python3 pipeline/humanoid/garment_photo.py out/hero-outfit.blend out/photo.jpg
 ```

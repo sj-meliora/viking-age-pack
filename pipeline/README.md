@@ -151,7 +151,7 @@ A 자세의 앞뒤 사진과 같은 자세로 구운 모델을 나란히 놓은 
 - **목의 앞과 뒤 (`body.midline_depth`, `body.neck_blend`)**: 어깨 위에서 두께를 줄이는 처리가 고리 전체를 얇게 해서, 옆모습에서 목과 가슴이 만나는 곳과 승모근이 사진보다 들어갔다. 가운데 선에서 가까운 곳만 옆모습에서 잰 두께로 되돌리고, 어깨의 옆은 얇은 채로 둔다. 목의 밑동 앞에 생긴 가로 주름과 깊어진 쇄골 사이의 오목한 곳은 그 둘레만 다듬어서 고쳤다.
 - **승모근의 비탈 (`body.trap_reduce`)**: 아버지는 사용자의 판정("승모근은 줄인다")에 따라 목에서 어깨로 내려가는 비탈을 앞모습의 그림보다 낮추었고(0.36), 주인공은 이 값을 그대로 가져왔었다. 주인공의 사진은 승모근이 높아서, 목과 어깨 사이(가운데에서 11~17 cm)의 윤곽이 T 자세의 사진보다 1~1.7 cm 낮았다. 주인공은 0으로 해서 그림의 윤곽을 따르게 했다(Claude가 정한 결정). 차이는 대부분 5 mm 안으로 줄었고(한 곳은 1.1 cm), 앞모습의 윤곽의 점수가 0.952에서 0.954로 올랐다. 비스듬히 볼 때 목 둘레에 깃 같은 턱이 생기지 않는 것을 회색 모델로 확인했다. 아버지의 값은 바꾸지 않았다. 그림은 아래의 "뼈대"에 있는 A 자세의 사진과 겹친 그림에 함께 넣었다.
 - **손가락 (`body.finger_bend`, `motion.hands`)**: 사진의 손가락은 곧게 펴져 있는데, 모델은 아버지의 값을 따라 마디마다 14, 34, 54도로 굽어서 갈고리처럼 보였다. 형태의 굽힘은 0, 4, 8도로 줄이고, 동작에서는 해부학의 쉬는 손(검지에서 새끼로 갈수록 더 굽는다)을 넣는다. 걷기와 서 있기는 느슨하게 편 손이고, 뛰기는 가볍게 쥔 손이다. 그래도 걸을 때 손가락이 벌어진 갈퀴처럼 보여서 세 가지를 더 고쳤다. 손가락이 벌어진 각도를 검지에서 새끼까지 3, 1, -1, -3도로 모으고(`body.finger_fan`), 마디마다 끝으로 갈수록 가늘게 하고(`body.finger_taper`, 0.95, 0.85, 0.72), 느슨한 손의 끝 마디를 해부학의 쉬는 손(끝 마디 10~15도)에 맞춰 덜 굽혔다(`motion.hands.relaxed`).
-- **발의 방향 (`body.foot_toe_out`)**: 사진의 발은 발끝이 바깥으로 약 23도 돌아가 있다. 앞모습에서 잰 발의 바깥 끝과 옆모습에서 잰 발의 길이로 구했다. 모델은 발 윤곽의 가운데로 방향을 정해서 10.7도였다. 발목을 중심으로 23도 돌린다. 돌린 뒤에 옆모습에 비친 발의 길이(발끝이 발목에서 앞으로 16.5 cm, 발꿈치가 뒤로 10.4 cm)가 사진과 맞는다.
+- **발의 방향 (`body.foot_toe_out`)**: 사진의 발은 발끝이 바깥으로 약 23도 돌아가 있다. 앞모습에서 잰 발의 바깥 끝과 옆모습에서 잰 발의 길이로 구했다. 모델은 발 윤곽의 가운데로 방향을 정해서 10.7도였다. 발목을 중심으로 23도 돌린다. 돌린 뒤에 옆모습에 비친 발의 길이(발끝이 발목에서 앞으로 16.5 cm, 발꿈치가 뒤로 10.4 cm)가 사진과 맞는다. (PR #13의 "발의 모양과 발끝 각도"에서 사진을 원근으로 다시 재서 19.3도를 얻었고, 걷고 뛸 때 발이 오리발처럼 보여서 쉬는 자세는 10도로 줄였다.)
 - **종아리와 발목 (`body.calf_depth`, `body.ankle_depth_cap`)**: 옆에서 본 종아리의 뒷선이 사진보다 1~2.5 cm 들어가 있었다. 피부의 윤곽에서 잰 뒷선의 깊이(발목에서 앞으로 둔 선부터, cm):
 
   | 높이 (m) | 0.20 | 0.24 | 0.28 | 0.32 | 0.36 | 0.40 | 0.45 |
@@ -1239,8 +1239,8 @@ outfit_export.py는 한 판에 30초쯤 걸린다. `SAVE_BLEND=<경로>`를 주�
 
 1. **채운다**: 발목 아래의 몸을 1.5 mm 복셀로 채운다. 기둥마다 아래에서 쏜 빛이 살을 지난 횟수로 안팎을 가린다. 신발 속에 들어가는 각반의 단면 안쪽도 채운다.
 2. **메운다**: 이 덩어리를 1.5 cm만큼 부풀렸다가 다시 깎아서(닫기), 발가락 사이와 발목뼈 둘레의 오목한 곳을 메운다.
-3. **발등을 메운다**: 발의 앞뒤 방향으로 세운 단면마다, 높이 10 cm 아래를 볼록 껍질로 메운다. 발끝에서 끈의 아래 끝까지 가죽이 비스듬히 올라간다. 메우지 않으면 발등이 낮고 발목 앞에서 꺾여서 양말처럼 보였다.
-4. **고르게 편다**: 거리장을 σ 7 mm로 고르게 펴서 발가락의 굴곡을 지운다. 그 뒤 여유(옆 8.5 mm, 발등 6 mm, 뒤꿈치 5 mm)만큼 바깥의 면을 marching cubes로 뽑는다. 옷 그림에서 신발의 폭은 발보다 한쪽에 0.8~1.1 cm 컸다.
+3. **발등을 메운다**: 발의 앞뒤 방향으로 세운 단면마다, 높이 8.5 cm 아래를 볼록 껍질로 메운다(처음에는 10 cm였고, 발을 사진에 다시 맞춘 뒤 신발의 발등이 높아서 낮췄다). 발끝에서 끈의 아래 끝까지 가죽이 비스듬히 올라간다. 메우지 않으면 발등이 낮고 발목 앞에서 꺾여서 양말처럼 보였다.
+4. **고르게 편다**: 거리장을 σ 7 mm로 고르게 펴서 발가락의 굴곡을 지운다. 그 뒤 여유(옆 8.5 mm, 발등 3 mm, 뒤꿈치 5 mm)만큼 바깥의 면을 marching cubes로 뽑는다. 옷 그림에서 신발의 폭은 발보다 한쪽에 0.8~1.1 cm 컸다.
 5. **발목 둘레와 앞코, 바닥**: 발목 위로 올라가면 여유를 줄여서 각반에서 2.5 mm만 띄우고, 각반에서 잰 거리와 둥글게 합친다. 발끝 둘레는 앞으로 1.25 cm까지 밀어 둥글게 뾰족한 코를 만든다. 바닥은 평평하게 자르고, 위 끝은 그림의 높이(0.172 m)에서 앞이 조금 낮게 기운 평면으로 자른다.
 6. **끈**: 발등 앞의 터진 곳을 두 가닥이 X자로 엮고, 위 끝의 매듭에서 나비 고리 둘과 늘어진 끝 둘이 처진다. 끈의 반지름은 1.7 mm다. 게임용 신발에서는 끈을 텍스처(색과 굴곡)에 구워 넣는다.
 7. **뼈대에 묶는다**: 가장 가까운 발의 살 8개의 가중치를 거리로 섞은 뒤, 신발의 면을 따라 30번 고르게 편다. 메운 발등에서 발목을 굽힐 때 가죽이 한 줄로 접히지 않게 하려는 것이다. 신발 속의 각반은 신발의 가중치를 따른다. 그래서 걷고 뛰어도 각반이 신발 밖으로 나오지 않는다.
@@ -1401,6 +1401,101 @@ outfit_export.py는 한 판에 30초쯤 걸린다. `SAVE_BLEND=<경로>`를 주�
 - **뛰기의 발 미끄러짐 지표**: `motion.py`가 재는 뛰기의 미끄러짐이 0에서 0.125 m/s가 되었다. 발이 땅에 닿기 바로 전의 한 프레임에서, 발꿈치의 높이가 11~12 mm라 기준(12 mm)보다 낮아 "디딘 발"로 세어진 것이다. 디딘 발이 미끄러진 것은 아니어서 동작은 고치지 않았다. 게임의 동작 시험에서는 중앙값이 0이다.
 - **각반의 깊이**: 정강이 아래(0.20~0.28 m)에서 각반의 앞뒤 두께가 옷 그림보다 1.0~1.6 cm 두껍다(고치기 전 1.8~2.3 cm).
 - **그 전의 그림**: 다리의 형태가 바뀌었으므로, 다리를 보여 주는 그 전의 그림은 다리가 지금보다 두껍다. 바지와 신발의 그림은 다시 만들었다. 무엇을 다시 만들었는지는 [`results/hero/README.md`](results/hero/README.md)의 끝에 있다.
+
+## 발의 모양과 발끝 각도
+
+사용자가 다리의 옆선을 고친 판(PR #13)을 보고 판정했다.
+
+> "초록색 점 찍는 것처럼 발도 좀 잘 만들어봐. 그리고 발의 각도가 바깥으로 벌어진, 팔자걸음인데, 사진은 그렇게 나오긴 했지만 발의 각도는 사진을 따라가기보다는 좀더 자연스럽도록 안으로 닫혀야해. 바깥으로 벌어진 발모양이 유지되면서 뛰니까 오리발 끼고 뛰는것같어."
+
+![발을 사진에 겹친 그림](results/hero/foot-photo-before-after.jpg)
+
+![회색으로 구운 발](results/hero/foot-clay-before-after.jpg)
+
+![발끝이 벌어진 각도: 사람들과 주인공](results/hero/foot-toe-out.png)
+
+![걷기의 발 (왼쪽이 고치기 전)](results/hero/shoes/walk-feet-before-after.gif)
+
+![뛰기의 발 (왼쪽이 고치기 전)](results/hero/shoes/run-feet-before-after.gif)
+
+### 원인
+
+- **원근을 무시한 견줌**: 사진은 원근으로 찍혀서, 왼쪽 옆모습에서 건너편 오른발의 바닥이 가까운 왼발의 바닥보다 11 cm쯤 높이 비친다. 그 전에는 모델을 정사영으로 그려서 견줬기 때문에, 발등이 실제보다 4 cm쯤 낮아 보였고 두 발의 윤곽이 섞였다.
+- **긴 발**: 다리의 옆선을 고치며 발이 2.6 cm 뒤로 가자, 옆모습에서 모델의 발꿈치가 사진보다 2.7 cm 뒤에, 발끝이 1.0 cm 앞에 있었다. 발이 사진보다 3.7 cm 길었다.
+- **벌어진 발끝**: 쉬는 자세의 발을 사진에 맞춰 23도 돌려 두었다. 동작은 이 발에 모션 캡처의 사람이 발을 돌린 각도를 더했다. 서 있기의 원본 사람은 발을 15~17도 벌리고 서서, 디딘 발이 서 있기에서 38~44도, 걷기에서 19도, 뛰기에서 28도 바깥을 향했다. 모션 캡처의 사람들은 걷기에서 중앙값이 0도다(아래의 표).
+
+### 고친 것 (Claude가 정한 결정)
+
+1. **사진의 카메라로 견준다** ([`foot_fit.py`](humanoid/foot_fit.py)): 수평인 카메라가 몸의 가운데에서 2.95 m 떨어져 0.948 m 높이에 있고, 초점 거리가 3125 픽셀이라고 두고 모델을 그린다. 이렇게 두면 건너편 발의 높이 차이와 머리 꼭대기, 발바닥의 자리가 함께 맞는다. 옆모습에서는 다리의 옆선처럼 가까운 발만 본다. 열마다 바닥에서 위로 올라가며 사진의 윤곽이 끊기는 자리를 가까운 발의 위 윤곽(그림의 초록 점)으로 찾고, 건너편 발과 붙은 열은 뺀다. 사진의 발은 19.3도 벌어져 있어서, 견줄 때만 모델의 발을 그 각도로 돌린다.
+2. **발의 형태** ([`hero.json`](characters/hero.json)의 `body.foot_*`): 발의 길이(`foot_length` 24.6 cm)와 발목에서 발꿈치까지의 거리(`heel_back`)는 옆모습의 발꿈치와 발끝에, 발등의 높이는 가까운 발의 위 윤곽에, 발꿈치의 폭은 뒷모습에 맞췄다(`foot_profile`). 발의 폭은 1.15배, 발가락의 굵기는 1.12배로 했다. 발가락이 가까운 발의 위 윤곽보다 0.8~1.0 cm 높아서, 폭은 두고 높이만 0.7배로 낮췄다(`foot_toe_height`, 0.8배와 견줘 골랐다).
+3. **쉬는 자세의 발 방향** (`body.foot_toe_out`): 23도에서 10도로 줄였다. 무릎이 앞을 볼 때 발이 바깥으로 도는 각도(넓적다리와 발의 각도)가 흔히 10도쯤이다.
+4. **동작의 발끝 각도** ([`motion.py`](humanoid/motion.py)의 `aim_toes`, `motion.clips[].foot_toe_out`): 발바닥이 평평하게 땅에 닿은 프레임들에서 발꿈치에서 발끝으로 가는 선의 평균이 목표가 되도록, 발과 발가락을 모든 프레임에서 같은 각도만큼 발목을 중심으로 수직축으로 돌린다. 같은 각도로 돌리므로 디딘 발이 미끄러지지 않는다. 발을 땅에 묶기 전과 뒤에 한 번씩 맞춘다. 목표는 서 있기 8도, 걷기 5도, 뛰기 3도다.
+5. **사람들의 기준값** ([`foot_angle_reference.py`](humanoid/foot_angle_reference.py), [`mocap/foot-angle-reference.json`](mocap/foot-angle-reference.json)): 팔 흔들기의 기준과 같은 CMU 모션 캡처에서, 디딘 동안 발목에서 발볼로 가는 선이 나아가는 방향에서 벌어진 각도를 발마다 쟀다. 걷기는 27명의 발 61개, 뛰기는 8명의 발 18개다.
+6. **신발** ([`shoes.py`](humanoid/shoes.py)): 발이 바뀌자 신발의 발등이 옷 그림보다 1.6 cm 높았다. 발등을 메우는 높이(`vamp_z`)를 10 cm에서 8.5 cm로, 발등의 여유(`m_top`)를 6 mm에서 3 mm로 줄였다. 여유를 0으로 하면 발의 살이 신발 밖으로 1.6 mm 나와서 3 mm로 두었다.
+7. **땅에 닿을 때 튀던 발꿈치** (`motion.plant.landing_frames`): 발꿈치가 뒤로 가자, 걷기에서 발이 땅에 닿기 직전의 두 프레임에서 다리를 다 펴도 7 mm 모자랐다. 골반은 디딘 프레임에서만 내려서, 발꿈치가 땅에 닿았다가 8 mm 튀어 오른 뒤 다시 닿았다. 닿기 직전의 2 프레임에서도 골반을 내리게 해서 4 mm로 줄였다.
+
+### 평가
+
+맨발을 사진에 겹친 값 ([`foot_fit.py`](humanoid/foot_fit.py) `bare`, `scores.json`의 `feet`):
+
+| 지표 | 고치기 전 | 이번 |
+|---|---|---|
+| 앞모습 두 발의 IoU | 0.776 | 0.814 |
+| 옆모습 발꿈치의 자리 (+는 모델이 사진보다 뒤) | +2.7 cm | +0.2 cm |
+| 옆모습 발끝의 자리 | -1.0 cm | -0.3 cm |
+| 가까운 발의 위 윤곽과의 차이 (평균, 절댓값의 평균) | +0.31, 0.54 cm | +0.04, 0.19 cm |
+
+신발을 옷 그림에 겹친 값 (`clothed`):
+
+| 지표 | 고치기 전 | 이번 |
+|---|---|---|
+| 앞모습 두 신발의 IoU | 0.767 | 0.861 |
+| 옆모습 발꿈치의 자리 | +2.1 cm | -0.3 cm |
+| 옆모습 발끝의 자리 | -1.9 cm | -1.1 cm |
+| 위 윤곽과의 차이 (평균) | +2.4 cm | +1.0 cm |
+
+발끝이 바깥으로 벌어진 각도 ([`foot_angle_eval.py`](humanoid/foot_angle_eval.py), 두 발의 평균, 도). 디딘 발은 발바닥이 평평하게 닿은 프레임의 평균이다.
+
+| | 고치기 전 | 이번 | 사람들의 중앙값 (가운데 절반) |
+|---|---|---|---|
+| 쉬는 자세 | 23.0 | 10.0 | |
+| 서 있기 | 40.8 (왼발 38.0, 오른발 43.7) | 8.0 | |
+| 걷기: 디딘 발 | 19.2 | 5.0 | |
+| 걷기: 디딘 발 (발목에서 발볼로 가는 선) | 20.3 | 5.0 | 0.1 (-4.5 ~ 4.2) |
+| 걷기: 떠 있는 발 | 24.9 | 10.1 | |
+| 뛰기: 디딘 발 | 28.4 | 2.7 | |
+| 뛰기: 디딘 발 (발목에서 발볼로 가는 선) | 30.4 | 2.7 | -4.1 (-7.8 ~ 11.0) |
+| 뛰기: 떠 있는 발 | 27.3 | 2.5 | |
+
+걷기에서 왼발이 땅에 닿는 동안 발꿈치의 높이 (프레임 23~28, mm):
+
+| | 23 | 24 | 25 | 26 | 27 | 28 |
+|---|---|---|---|---|---|---|
+| 고치기 전 | 13.3 | 3.0 | 1.9 | -2.3 | -4.0 | -0.9 |
+| 발만 고친 판 | 9.1 | 3.6 | 11.4 | 5.2 | -3.4 | -0.6 |
+| 이번 | 9.1 | 3.6 | 7.5 | 2.2 | -3.4 | -0.6 |
+
+- **동작 지표**: 범위를 벗어난 지표가 없다([`motion-eval.json`](results/hero/motion-eval.json)). 닿기 직전의 내림을 이웃 프레임의 큰 값으로 넓혀서 튐을 다 없앤 시험도 했는데, 걷기에서 땅에 닿는 순간의 무릎 굽힘이 22.6도로 기준(0~22도)을 넘어서 쓰지 않았다.
+- **빠르기**: 디딘 발로 잰 걷기의 빠르기는 1.148에서 1.144 m/s로 거의 같다. 뛰기는 3.021에서 2.905 m/s가 되어, 골반으로 잰 값(2.87 m/s)과 맞았다. 왜 바뀌었는지는 따로 확인하지 않았다.
+- **신발** ([`shoe_eval.py`](humanoid/shoe_eval.py)): 발의 살과 각반이 신발 밖으로 나온 프레임은 여전히 없다. 신발 겉면과 가장 가까운 살은 뛰기에서 0.6 mm 안쪽이다(고치기 전 1.6 mm). 가죽이 가장 많이 줄어든 비율(뛰기)은 0.35에서 0.39로, 늘어난 비율(상위 1%)은 1.24에서 1.30이 되었다.
+- **그대로인 것**: 발목 위의 꺾임(옷 10.2~10.7 mm, 3.7 mm), 접힌 넓이(1 cm² 안), 옷 밖으로 보이는 맨살(뛰기의 한 방향에서 0.4 cm²)은 고치기 전과 같다. 모델과 사진의 IoU는 앞 0.954 → 0.953, 왼쪽 옆 0.889 → 0.891이다.
+- **게임** ([`game/README.md`](../game/README.md)): 걷기 1.089 m/s, 뛰기 2.720 m/s다(고치기 전 1.095, 2.821). 뛰기의 시험 기준의 아래 끝을 2.8에서 2.6 m/s로 내렸다. 게임은 동작의 빠르기(뛰기 2.905 m/s)의 0.94배쯤으로 나아간다(출발과 방향 바꾸기). 게임이 몸을 고정한 디딘 점만 재면, 걷기와 뛰기, 원 돌기에서 미끄러짐이 0이다. 시험의 미끄러짐(땅 가까이 있는 모든 뼈의 수평 빠르기)은 걷기에서 중앙값 0.018, 상위 10% 1.08 m/s로 커졌다(고치기 전 0, 0.40). 땅에 닿기 직전에 1~2 cm 위에서 앞으로 나가는 발꿈치가 함께 세어진 것이다. 몸을 고정하는 발이 바뀌는 프레임은 고치기 전과 한 프레임 안에서 같다.
+
+### Claude가 정한 결정과 트레이드오프
+
+- **발끝 각도는 사진 대신 사람들의 범위를 따른다**: 걷고 뛸 때 발이 나아가는 방향을 향한다. 대신 서 있을 때 발이 사진(19.3도)보다 모여 있다(8도).
+- **걷기 5도**: 사람들의 가운데 절반의 바깥 끝(4.2도) 가까이이고, 10~90%(-7.0~8.7도) 안이다. 쉬는 자세(10도), 서 있기(8도)와 많이 다르지 않게 했다. 0도는 시험하지 않았다. 바꾸려면 `motion.clips[].foot_toe_out`만 고치면 된다.
+- **뛰기 3도**: 사람들의 중앙값은 -4.1도로 발끝이 조금 안을 향한다. 그러나 8명뿐이고 가운데 절반이 -7.8~11.0도로 넓어서, 안으로 돌리지 않고 거의 앞을 향하게 했다.
+- **신발의 발등 여유 3 mm**: 신발의 위 윤곽이 옷 그림보다 1.0 cm 높다. 0으로 한 시험에서는 0.1 cm 더 낮아졌지만 발의 살이 1.6 mm 나왔다.
+- **발꿈치의 튐을 4 mm까지만 줄임**: 무릎이 기준 안에 있다. 대신 걷기에서 발이 닿는 순간 발꿈치가 두 프레임(1/15초) 동안 4 mm 들렸다가 다시 닿는다.
+
+### 남은 한계 (Claude가 본 것)
+
+- **발꿈치 아래의 폭**: 뒷모습에서 높이 1~4 cm의 폭이 사진보다 좁다(1 cm에서 사진 7.3 cm, 모델 6.0 cm; 4 cm에서 11.6, 9.5 cm). 6 cm 위는 맞는다. 이번에는 고치지 않았다.
+- **신발의 발등**: 여전히 옷 그림보다 1.0 cm 높다. 옷 그림의 신발은 사진의 맨발보다 0.5 cm쯤 높아서, 모델의 신발이 발에서 0.5 cm 더 떠 있다.
+- **시험의 미끄러짐 지표**: `motion.py`의 걷기 미끄러짐(0.212 m/s)과 게임 시험의 상위 10%는 땅에 닿기 직전의 발꿈치를 함께 센다. 디딘 발이 미끄러진 것은 아니다.
+- **울타리 구간**: 게임 시험에서 울타리에 막힌 채 뛰는 구간의 미끄러짐이 0.007에서 0.372 m/s가 되었다. 게임이 몸을 디딘 점에 맞춘 뒤 울타리가 몸을 밀어내서, 디딘 발도 함께 밀린다. 이 값은 다리의 작은 변화에도 크게 바뀐다(다리의 옆선 작업 전 0.266). 동작이 아니라 막힌 채 뛰게 두는 게임의 문제라 이번에는 고치지 않았다.
+- **그 전의 그림**: 발이 바뀌었으므로, 발을 보여 주는 그 전의 그림은 발이 지금보다 길고 바깥으로 벌어져 있다. 무엇을 다시 만들었는지는 [`results/hero/README.md`](results/hero/README.md)의 끝에 있다.
 
 ## 맨몸의 텍스처: 아버지
 
@@ -1599,6 +1694,9 @@ python3 pipeline/humanoid/rig.py         pipeline/characters/hero.json out body 
 python3 pipeline/humanoid/motion.py      pipeline/characters/hero.json out body   # 동작을 만든다
 python3 pipeline/humanoid/motion_eval.py pipeline/characters/hero.json out body   # 동작을 사람의 범위와 원본에 견준다
 python3 pipeline/humanoid/arm_reference.py <BVH 폴더> pipeline/mocap/arm-swing-reference.json --download   # 걷기의 팔 흔들기의 기준값을 다시 잰다
+python3 pipeline/humanoid/foot_angle_reference.py <BVH 폴더> pipeline/mocap/foot-angle-reference.json --download   # 걷고 뛸 때의 발끝 각도의 기준값을 다시 잰다
+python3 pipeline/humanoid/foot_angle_eval.py out/hero-body.blend out/analysis.json out/foot-angle.json   # 발끝 각도를 잰다
+python3 pipeline/humanoid/foot_fit.py pipeline/characters/hero.json out/hero-body.blend out/foot-bare bare   # 맨발을 사진과 견준다
 python3 pipeline/humanoid/deform_eval.py out/hero-body.blend idle,walk,run       # 접힌 면의 넓이를 잰다
 python3 pipeline/humanoid/shoulder_eval.py out/hero-body.blend idle:1,20,40,60,80,100 out/shoulder.json   # 어깨선을 팔을 내린 사진과 견준다
 python3 pipeline/humanoid/pec_eval.py    out/hero-body.blend out/pec.json            # 대흉근 아래 경계의 골을 잰다
@@ -1624,6 +1722,7 @@ python3 pipeline/humanoid/legwear_profile.py  pipeline/results/hero/legwear/legs
 python3 pipeline/humanoid/legwear.py          out/hero-body.blend out/hero-belt.blend pipeline/results/hero/legwear/legs.json out/hero-legs.blend   # 바지와 각반을 입힌다
 python3 pipeline/humanoid/shoes.py            out/hero-body.blend out/hero-legs.blend out/hero-shoes.blend   # 신발을 신긴다
 python3 pipeline/humanoid/shoe_eval.py        out/hero-shoes.blend out/hero-body.blend out/shoe-eval.json   # 살과 각반이 신발을 뚫는지, 가죽의 늘어남을 잰다
+python3 pipeline/humanoid/foot_fit.py         pipeline/characters/hero.json out/hero-shoes.blend out/foot-shoes clothed   # 신발을 옷 그림과 견준다
 python3 pipeline/humanoid/outfit_export.py    out/hero-shoes.blend pipeline/results/hero/outfit/hero-outfit.glb   # 옷에 텍스처를 입히고 게임용 옷에 주름을 구워 GLB로 내보낸다
 python3 pipeline/humanoid/outfit_export.py    out/hero-shoes.blend pipeline/results/hero/outfit/hero-outfit-lod.glb '{"body_tris": 4500, "tunic_tris": 6000, "tunic_size": 1024, "trousers_tris": 5000, "trousers_size": 1024, "shoes_tris": 2500, "shoes_size": 512}'   # 가벼운 판
 ```
@@ -1655,7 +1754,10 @@ rig.py는 evaluate.py가 쓴 `analysis.json`의 관절을 읽는다. export.py�
 | [`humanoid/pec_eval.py`](humanoid/pec_eval.py) | 쉬는 자세에서 가슴 앞면의 세로 단면을 재서 대흉근 아래 경계의 골 깊이와 기울기의 꺾임을 낸다. |
 | [`humanoid/bvh.py`](humanoid/bvh.py) | BVH(모션 캡처)를 읽는다. motion.py와 motion_eval.py, arm_reference.py가 쓴다. |
 | [`humanoid/arm_reference.py`](humanoid/arm_reference.py) | 여러 사람의 걷기 모션 캡처에서 팔을 앞뒤로 흔드는 모양(손목의 앞끝과 뒤끝, 위팔과 팔꿈치의 각도)을 재서 기준값을 만든다. |
-| [`humanoid/render_anim.py`](humanoid/render_anim.py) | 동작을 프레임마다 구워서 GIF와 띠를 만든다. |
+| [`humanoid/render_anim.py`](humanoid/render_anim.py) | 동작을 프레임마다 구워서 GIF와 띠를 만든다. 카메라의 높이(`EL`, m)와 방향(`AZ`), 확대(`ZOOM`), 가운데의 높이(`CZ`)를 환경 변수로 준다. |
+| [`humanoid/foot_fit.py`](humanoid/foot_fit.py) | 사진의 카메라(원근)로 발이나 신발을 그려서 맨몸 사진이나 옷 그림과 견준다. 옆모습은 가까운 발의 위 윤곽과 발꿈치, 발끝의 자리를, 앞모습은 두 발의 IoU를, 뒷모습은 발꿈치의 폭을 잰다. |
+| [`humanoid/foot_angle_eval.py`](humanoid/foot_angle_eval.py) | 동작마다 발끝이 바깥으로 벌어진 각도를 디딘 발과 떠 있는 발로 나눠 잰다. |
+| [`humanoid/foot_angle_reference.py`](humanoid/foot_angle_reference.py) | 여러 사람의 걷기와 뛰기 모션 캡처에서 디딘 발의 발끝 각도를 재서 기준값을 만든다. |
 | [`humanoid/export.py`](humanoid/export.py) | GLB로 내보낸다. 면의 수를 주면 줄인 모델에 색과 노멀을 구워서 내보낸다. |
 | [`humanoid/garment_profile.py`](humanoid/garment_profile.py) | 옷 입은 그림과 맨몸 그림의 윤곽을 견주어 옷의 두께, 아랫단, 소매의 굵기를 잰다. |
 | [`humanoid/garment.py`](humanoid/garment.py) | 옷(지금은 튜닉)의 형태를 만들고, 몸과 같은 뼈대에 가중치를 넣어 묶고, 옷에 덮인 몸의 면을 지운다. |
@@ -1738,7 +1840,10 @@ python3 pipeline/humanoid/improve.py pipeline/characters/father.json out smooth_
 | `body.nape_trim` | 목의 밑동 뒤에서 등 위쪽의 가운데를 앞으로 깎는 깊이. 높이마다의 깊이(`z_dy`, m)와 옆으로 줄어드는 폭(`sigma_x`). 메시를 한 덩어리로 합치기 전에 깎는다. |
 | `body.finger_bend` | 형태에서 손가락의 마디마다의 굽힘(도). 기본은 [14, 34, 54]이다. |
 | `body.finger_fan`, `body.finger_taper` | 검지에서 새끼까지 손가락이 벌어진 각도(도), 손가락의 마디마다의 굵기의 비율(기본 [0.95, 0.88, 0.78]) |
-| `body.foot_toe_out` | 발끝이 바깥으로 돌아간 각도(도). 없으면 발 윤곽의 가운데로 정한다. |
+| `body.foot_toe_out` | 쉬는 자세의 발끝이 바깥으로 돌아간 각도(도). 없으면 발 윤곽의 가운데로 정한다. |
+| `body.foot_length`, `body.heel_back`, `body.foot_profile` | 발의 길이(m), 발목에서 발꿈치까지의 거리(발 길이에 대한 비), 발꿈치에서 잰 자리마다의 반폭과 높이와 장심이 뜨는 정도. 주면 그림에서 잰 값 대신 쓴다. |
+| `body.foot_width`, `body.foot_toe_thick`, `body.foot_toe_height` | 발의 폭, 발가락의 굵기, 발가락의 높이에만 곱하는 배율 |
+| `body.foot_fit.photo_toe_out` | 사진의 발이 벌어진 각도(도). foot_fit.py가 견줄 때만 모델의 발을 이 각도로 돌린다. |
 | `body.calf_depth`, `body.ankle_depth_cap` | 종아리의 앞뒤 두께의 배율(기본 1.2), 발목 둘레의 앞뒤 두께의 상한(폭에 대한 배율, 기본 1.35) |
 | `body.texture.left_arms_yield`, `left_arms_hand_detail` | 앞이나 뒤의 그림이 잘 보는 면에서 `left_arms`의 그림이 물러나는 문턱, 손에서 남기는 잔무늬의 비율 |
 | `body.texture.left_thin_lines` | 옆모습의 그림에서 지울 가는 밝은 세로 줄의 높이와 폭과 밝기 차이 |
@@ -1752,12 +1857,13 @@ python3 pipeline/humanoid/improve.py pipeline/characters/father.json out smooth_
 | `rig.blink` | 눈의 틈의 자리와 크기, 눈꺼풀의 범위 |
 | `motion.clips` | 동작마다 모션 캡처의 파일과 종류, 서 있기의 길이와 고개의 비용(`head_range`, `head_center`), 깜빡임의 시각(`blink`) |
 | `motion.ponytail` | 묶은 머리의 진자: 되돌아가는 힘, 마찰, 공기의 저항, 꺾이는 각도의 한계, 쉬는 자세보다 뒤로 들어 매다는 각도(`lift_deg`), 뒷목과 등의 살과 띄우는 거리(`clearance`, m) |
-| `motion.plant` | 디딘 발을 묶는 방법: 묶는 점을 바꾸는 문턱, 발끝으로 차고 나가는 디딤(`toe_off`, 높이를 디딤의 끝에서 재는 `relative`), 떠 있는 발의 높이, 발끝의 점의 자리(`tip`), 디딘 발을 띄우지 않기(`pin_no_float`), 발가락과 발의 기울기 맞추기(`toe_level`), 늘린 디딤에서도 골반을 내리기(`reach_toe_off`) |
+| `motion.plant` | 디딘 발을 묶는 방법: 묶는 점을 바꾸는 문턱, 발끝으로 차고 나가는 디딤(`toe_off`, 높이를 디딤의 끝에서 재는 `relative`), 떠 있는 발의 높이, 발끝의 점의 자리(`tip`), 디딘 발을 띄우지 않기(`pin_no_float`), 발가락과 발의 기울기 맞추기(`toe_level`), 늘린 디딤에서도 골반을 내리기(`reach_toe_off`), 땅에 닿기 직전의 떠 있는 프레임에서도 골반을 내리는 프레임 수(`landing_frames`) |
 | `motion.arm_clear` | 팔이 몸을 뚫지 않게 위팔을 돌리는 처리: 누르는 깊이(`press`, 동작마다 바꿀 수 있다), 둘째 풀이를 시간에 따라 다듬는 폭(`smooth2`), 장애물의 아래 끝(`obstacle_z`, 키에 대한 비율), 손과 아래팔을 팔꿈치에서 돌리는 셋째 풀이(`hand_pass`), 장애물로 잡는 살의 팔 가중치의 상한(`obstacle_arm_max`, 동작마다 바꿀 수 있다. 없으면 한 뼈에만 묶인 살만 잡는다) |
 | `motion.clips[].arm_swing` | 위팔의 앞뒤 흔들림을 평균에서 벗어난 만큼 키우는 배수(`factor`)와, 흔들기의 가운데를 옮기는 각도(`shift`, 도, -가 뒤) |
 | `motion.clips[].symmetry` | 고리 동작의 좌우를 맞춘다: 반 주기 뒤의 짝을 거울에 비춘 회전과 섞는 비율(`share`, 0.5이면 똑같다), 맞추는 뼈(`bones`: `all`은 골반과 다리까지, `upper`는 몸통과 팔만) |
 | `motion.clips[].neck` | 목의 뿌리에서 머리까지의 앞뒤 기울기를 쉬는 자세에 `lean`(도)을 더한 값으로 맞춘다. 머리는 거꾸로 돌려서 시선을 지킨다. |
 | `motion.clips[].forearm_swing` | 팔꿈치의 굽힘이 위팔의 앞뒤 흔들림을 따르게 한다: 뒤로 보냈을 때(`min`)와 앞으로 왔을 때(`max`)의 굽힘(도), 늦추는 프레임 수(`lag`) |
+| `motion.clips[].foot_toe_out` | 디딘 발의 발끝이 바깥으로 벌어진 각도의 목표(도). 발바닥이 평평하게 닿은 프레임의 평균을 이 값으로 맞춘다(`aim_toes`). 없으면 쉬는 자세의 발에 모션 캡처의 사람이 발을 돌린 각도를 더한다. |
 | `motion.clips[].breath` | 숨쉬기: 고리 안의 숨의 수(`cycles`), 들숨의 비율(`inhale`), 가슴과 윗가슴을 펴는 각도(`chest`, `upper_chest`), 빗장뼈를 올리는 각도(`shoulder`) |
 | `motion.hands` | 동작마다 쓰는 손의 모양(`clips`의 `hand`)과 손가락의 마디마다의 굽힘 |
 

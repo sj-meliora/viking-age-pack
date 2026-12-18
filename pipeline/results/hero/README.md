@@ -18,7 +18,7 @@
 |---|---|
 | `hero.glb` | 원래 모델. 삼각형 94,370, 텍스처 2048, 뼈 60개, 동작 3개, 눈 깜빡임(morph target) |
 | `hero-8k.glb` | 줄인 모델. 삼각형 8,000, 색 텍스처와 노멀 맵 2048, 깜빡임 없음 |
-| `scores.json` | 윤곽과 색의 점수, A 자세의 사진과 견준 상체의 윤곽, 동작마다 고른 프레임과 빠르기와 발의 미끄러짐, 어깨의 높이(둘째 작업)와 목과 팔과 묶은 머리의 값(셋째 작업, `neck_arm_ponytail`), 두 팔과 두 다리의 좌우 차이(넷째 작업, `arm_symmetry`), 걷기에서 팔을 앞과 뒤로 보내는 거리와 같은 폭으로 흔드는 사람들의 분포(다섯째 작업, `arm_back_swing`), 가슴의 골과 몸통의 폭과 걸음새의 전후(PR #10 뒤의 작업, `chest_shoulder_gait`), 발목 위의 꺾임과 왼다리의 앞뒤 두께(다리의 옆선 작업, `ankle`) |
+| `scores.json` | 윤곽과 색의 점수, A 자세의 사진과 견준 상체의 윤곽, 동작마다 고른 프레임과 빠르기와 발의 미끄러짐, 어깨의 높이(둘째 작업)와 목과 팔과 묶은 머리의 값(셋째 작업, `neck_arm_ponytail`), 두 팔과 두 다리의 좌우 차이(넷째 작업, `arm_symmetry`), 걷기에서 팔을 앞과 뒤로 보내는 거리와 같은 폭으로 흔드는 사람들의 분포(다섯째 작업, `arm_back_swing`), 가슴의 골과 몸통의 폭과 걸음새의 전후(PR #10 뒤의 작업, `chest_shoulder_gait`), 발목 위의 꺾임과 왼다리의 앞뒤 두께(다리의 옆선 작업, `ankle`), 발을 사진에 맞춘 값과 발끝 각도와 걷기의 발꿈치 높이(발 작업, `feet`) |
 | `motion-eval.json` | 동작의 지표(자세, 관절의 각도, 어깨의 높이, 걸음, 튐, 파고듦)를 모델과 원본 모션 캡처에서 잰 값과 범위를 벗어난 지표 ([`motion_eval.py`](../../humanoid/motion_eval.py)) |
 | `deform-eval.json` | 동작마다 선형 스키닝이 접은 면의 넓이(cm²)를 어깨, 엉덩이, 그 밖으로 나눈 값 ([`deform_eval.py`](../../humanoid/deform_eval.py)) |
 | `shoulder-eval.json` | 서 있기의 어깨선과 어깨의 바깥 윤곽을 팔을 내린 앞모습 사진과 견준 값(cm) ([`shoulder_eval.py`](../../humanoid/shoulder_eval.py)) |
@@ -75,6 +75,9 @@
 | `chest-neck-before-after.jpg` | 텍스처를 입혀 가까이 그린 가슴과 목(앞, 35도). 왼쪽 두 칸이 PR #11의 첫 판(4 cm), 오른쪽 두 칸이 지금이고, 위에서부터 서 있기, 걷기, 뛰기 |
 | `leg-photo-before-after.jpg` | 쉬는 자세의 왼다리 윤곽(빨강)을 왼쪽 옆모습 사진에 겹친 그림. 초록 점은 사진에서 찾은 카메라에 가까운 왼다리의 앞선이다. 왼쪽이 다리의 옆선 작업의 전, 오른쪽이 뒤 |
 | `leg-side-before-after.jpg` | 옆에서 본 왼다리(회색; 서 있기, 걷기의 10·18번째, 뛰기의 5·12번째 프레임). 윗줄이 다리의 옆선 작업의 전, 아랫줄이 뒤 |
+| `foot-photo-before-after.jpg` | 쉬는 자세의 왼발 윤곽(빨강)을 사진에 겹친 그림. 초록 점은 사진에서 찾은 가까운 왼발의 윤곽이다. 왼쪽부터 앞, 왼쪽 옆이고, 윗줄이 발 작업의 전, 아랫줄이 뒤 |
+| `foot-clay-before-after.jpg` | 쉬는 자세의 발(회색; 앞, 35도, 옆, 위). 윗줄이 발 작업의 전, 아랫줄이 뒤 |
+| `foot-toe-out.png` | 디딘 발의 발끝이 바깥으로 벌어진 각도. 회색은 CMU 모션 캡처의 사람들(걷기 27명의 발 61개, 뛰기 8명의 발 18개), 띠는 가운데 절반, 주황은 발 작업의 전, 파랑은 뒤 |
 | `idle.jpg`, `walk.jpg`, `run.jpg`, `ponytail-run.jpg`, `blink.jpg` | 동작을 고르게 나눈 프레임의 띠. 걷기와 뛰기는 위에서부터 앞, 왼쪽 옆, 오른쪽 옆이다(넷째 작업부터) |
 | `idle.gif`, `walk.gif`, `run.gif`, `blink.gif` | 동작의 움직이는 그림 (크기를 줄였다). 걷기와 뛰기는 왼쪽부터 앞, 왼쪽 옆, 오른쪽 옆이다(넷째 작업부터) |
 | `lod-90k-vs-8k.jpg` | 원래 모델(윗줄)과 줄인 모델(아랫줄) |
@@ -94,3 +97,5 @@ PR #10 뒤의 작업(가슴의 가로줄, 어깨의 폭, 전사의 걸음새)에
 PR #11에 더한 작업(어깨 2.5 cm, 목의 가중치)에서 다시 만든 것은 두 GLB, `scores.json`의 `chest_shoulder_gait`와 `neck_weights`, `motion-eval.json`, `deform-eval.json`, `shoulder-eval.json`, `pec-eval.json`, 위의 새 그림 여섯 개, 그리고 서 있기와 걷기와 뛰기의 띠와 GIF다. 어깨를 4 cm에서 2.5 cm로 줄였으므로, PR #10 뒤의 작업의 전후 그림(`chest-line-before-after.jpg`, `torso-game-before-after.jpg`, `gait-*-before-after.jpg`, `game-walk-run-before-after.jpg`, `fold-run-before-after.jpg`)에서 "뒤"는 어깨가 지금보다 한쪽에 1.5 cm 넓다. `ponytail-run.jpg`와 `blink.jpg`는 다시 굽지 않았다.
 
 다리의 옆선 작업(PR #13, 발목 위의 꺾임과 넓적다리)에서 다시 만든 것은 두 GLB, `scores.json`의 `shape_and_texture`와 `motion`과 `ankle`, `motion-eval.json`, `deform-eval.json`, `leg-photo-before-after.jpg`, `leg-side-before-after.jpg`, 그리고 걷기와 뛰기의 띠와 GIF(`walk`, `run`)다. 정강이와 무릎, 넓적다리의 앞선을 1.5~5.5 cm 뒤로 옮기고 종아리를 얇게 했으므로, 다리를 보여 주는 그 전의 그림(`body.jpg`, `body-clay.jpg`, `photo-vs-model.jpg`, `body-side-before-after.jpg`, `feet-before-after.jpg`, `pose-*-before-after.jpg`, `gait-*-before-after.jpg`, `idle.jpg`, `idle.gif` 등)은 다리가 지금보다 두껍고 발이 2.6 cm 앞에 있다.
+
+발 작업(PR #13, 발의 모양과 발끝 각도)에서 다시 만든 것은 두 GLB, `scores.json`의 `shape_and_texture`와 `motion`과 `feet`, `motion-eval.json`, `deform-eval.json`, `foot-photo-before-after.jpg`, `foot-clay-before-after.jpg`, `foot-toe-out.png`, 그리고 걷기와 뛰기의 띠와 GIF(`walk`, `run`)다. 발을 3.7 cm 짧게 하고 발꿈치를 뒤로, 발끝을 낮고 좁게 다시 만들었고, 쉬는 자세의 발끝 각도를 23도에서 10도로, 디딘 발의 각도를 걷기 5도와 뛰기 3도로 모았다. 그래서 발을 보여 주는 그 전의 그림(`feet-before-after.jpg`, `idle-feet-before-after.jpg`, `feet-run-before-after.jpg`, `walk-left-heel-before-after.jpg`, `toe-off-before-after.jpg`, `leg-side-before-after.jpg`, `idle.jpg`, `idle.gif` 등)은 발이 지금보다 길고 바깥으로 벌어져 있다.

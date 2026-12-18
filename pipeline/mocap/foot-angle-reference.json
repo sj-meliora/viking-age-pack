@@ -1,0 +1,582 @@
+{
+ "comment": "foot_angle_reference.py가 잰 값. 발목에서 발볼로 가는 선이 나아가는 방향에서 바깥으로 벌어진 각도(도)의 발마다의 중앙값. pct는 10, 25, 50, 75, 90번째 백분위수다.",
+ "walk": {
+  "feet": 61,
+  "people": 27,
+  "pct": [
+   -7.0,
+   -4.5,
+   0.1,
+   4.2,
+   8.7
+  ],
+  "rows": [
+   {
+    "clip": "02_01",
+    "side": "L",
+    "deg": 4.49,
+    "stance_frames": 112,
+    "speed": 1.15
+   },
+   {
+    "clip": "02_01",
+    "side": "R",
+    "deg": -1.59,
+    "stance_frames": 116,
+    "speed": 1.15
+   },
+   {
+    "clip": "05_01",
+    "side": "L",
+    "deg": 9.59,
+    "stance_frames": 208,
+    "speed": 0.92
+   },
+   {
+    "clip": "05_01",
+    "side": "R",
+    "deg": 4.21,
+    "stance_frames": 226,
+    "speed": 0.92
+   },
+   {
+    "clip": "06_01",
+    "side": "L",
+    "deg": -6.98,
+    "stance_frames": 164,
+    "speed": 1.04
+   },
+   {
+    "clip": "06_01",
+    "side": "R",
+    "deg": 0.09,
+    "stance_frames": 177,
+    "speed": 1.04
+   },
+   {
+    "clip": "07_01",
+    "side": "L",
+    "deg": 4.47,
+    "stance_frames": 109,
+    "speed": 1.31
+   },
+   {
+    "clip": "07_01",
+    "side": "R",
+    "deg": -5.72,
+    "stance_frames": 87,
+    "speed": 1.31
+   },
+   {
+    "clip": "07_02",
+    "side": "L",
+    "deg": 4.71,
+    "stance_frames": 113,
+    "speed": 1.27
+   },
+   {
+    "clip": "07_02",
+    "side": "R",
+    "deg": -7.02,
+    "stance_frames": 99,
+    "speed": 1.27
+   },
+   {
+    "clip": "08_01",
+    "side": "L",
+    "deg": -0.96,
+    "stance_frames": 79,
+    "speed": 1.46
+   },
+   {
+    "clip": "08_01",
+    "side": "R",
+    "deg": -15.31,
+    "stance_frames": 94,
+    "speed": 1.46
+   },
+   {
+    "clip": "08_02",
+    "side": "L",
+    "deg": 2.05,
+    "stance_frames": 92,
+    "speed": 1.45
+   },
+   {
+    "clip": "08_02",
+    "side": "R",
+    "deg": -13.25,
+    "stance_frames": 103,
+    "speed": 1.45
+   },
+   {
+    "clip": "10_04",
+    "side": "L",
+    "deg": -5.74,
+    "stance_frames": 179,
+    "speed": 1.13
+   },
+   {
+    "clip": "10_04",
+    "side": "R",
+    "deg": 3.99,
+    "stance_frames": 125,
+    "speed": 1.13
+   },
+   {
+    "clip": "111_34",
+    "side": "L",
+    "deg": -13.82,
+    "stance_frames": 397,
+    "speed": 0.75
+   },
+   {
+    "clip": "111_34",
+    "side": "R",
+    "deg": -2.72,
+    "stance_frames": 365,
+    "speed": 0.75
+   },
+   {
+    "clip": "113_25",
+    "side": "L",
+    "deg": -17.31,
+    "stance_frames": 139,
+    "speed": 0.98
+   },
+   {
+    "clip": "113_25",
+    "side": "R",
+    "deg": -14.36,
+    "stance_frames": 210,
+    "speed": 0.98
+   },
+   {
+    "clip": "114_13",
+    "side": "L",
+    "deg": 4.25,
+    "stance_frames": 950,
+    "speed": 0.82
+   },
+   {
+    "clip": "114_13",
+    "side": "R",
+    "deg": 4.24,
+    "stance_frames": 878,
+    "speed": 0.82
+   },
+   {
+    "clip": "120_20",
+    "side": "R",
+    "deg": 8.66,
+    "stance_frames": 75,
+    "speed": 0.7
+   },
+   {
+    "clip": "12_01",
+    "side": "L",
+    "deg": -6.2,
+    "stance_frames": 175,
+    "speed": 0.91
+   },
+   {
+    "clip": "12_01",
+    "side": "R",
+    "deg": -5.66,
+    "stance_frames": 195,
+    "speed": 0.91
+   },
+   {
+    "clip": "133_21",
+    "side": "L",
+    "deg": 5.59,
+    "stance_frames": 106,
+    "speed": 1.26
+   },
+   {
+    "clip": "133_21",
+    "side": "R",
+    "deg": 7.7,
+    "stance_frames": 91,
+    "speed": 1.26
+   },
+   {
+    "clip": "141_19",
+    "side": "L",
+    "deg": -0.19,
+    "stance_frames": 277,
+    "speed": 1.41
+   },
+   {
+    "clip": "141_19",
+    "side": "R",
+    "deg": 10.11,
+    "stance_frames": 252,
+    "speed": 1.41
+   },
+   {
+    "clip": "143_32",
+    "side": "L",
+    "deg": 1.99,
+    "stance_frames": 164,
+    "speed": 1.55
+   },
+   {
+    "clip": "143_32",
+    "side": "R",
+    "deg": 11.18,
+    "stance_frames": 144,
+    "speed": 1.55
+   },
+   {
+    "clip": "16_15",
+    "side": "L",
+    "deg": -3.94,
+    "stance_frames": 143,
+    "speed": 1.1
+   },
+   {
+    "clip": "16_15",
+    "side": "R",
+    "deg": -2.96,
+    "stance_frames": 191,
+    "speed": 1.1
+   },
+   {
+    "clip": "16_16",
+    "side": "L",
+    "deg": 0.16,
+    "stance_frames": 174,
+    "speed": 1.01
+   },
+   {
+    "clip": "16_16",
+    "side": "R",
+    "deg": -0.78,
+    "stance_frames": 198,
+    "speed": 1.01
+   },
+   {
+    "clip": "26_01",
+    "side": "L",
+    "deg": 1.63,
+    "stance_frames": 153,
+    "speed": 0.81
+   },
+   {
+    "clip": "26_01",
+    "side": "R",
+    "deg": -1.72,
+    "stance_frames": 162,
+    "speed": 0.81
+   },
+   {
+    "clip": "32_01",
+    "side": "L",
+    "deg": 2.67,
+    "stance_frames": 70,
+    "speed": 0.8
+   },
+   {
+    "clip": "32_01",
+    "side": "R",
+    "deg": 10.9,
+    "stance_frames": 137,
+    "speed": 0.8
+   },
+   {
+    "clip": "35_01",
+    "side": "L",
+    "deg": -4.7,
+    "stance_frames": 125,
+    "speed": 1.25
+   },
+   {
+    "clip": "35_01",
+    "side": "R",
+    "deg": -4.5,
+    "stance_frames": 108,
+    "speed": 1.25
+   },
+   {
+    "clip": "35_02",
+    "side": "L",
+    "deg": -5.16,
+    "stance_frames": 131,
+    "speed": 1.23
+   },
+   {
+    "clip": "35_02",
+    "side": "R",
+    "deg": -3.3,
+    "stance_frames": 132,
+    "speed": 1.23
+   },
+   {
+    "clip": "38_01",
+    "side": "L",
+    "deg": -1.27,
+    "stance_frames": 111,
+    "speed": 1.14
+   },
+   {
+    "clip": "38_01",
+    "side": "R",
+    "deg": -2.66,
+    "stance_frames": 91,
+    "speed": 1.14
+   },
+   {
+    "clip": "39_01",
+    "side": "L",
+    "deg": -1.27,
+    "stance_frames": 147,
+    "speed": 1.46
+   },
+   {
+    "clip": "39_01",
+    "side": "R",
+    "deg": -0.66,
+    "stance_frames": 108,
+    "speed": 1.46
+   },
+   {
+    "clip": "43_01",
+    "side": "L",
+    "deg": 4.32,
+    "stance_frames": 141,
+    "speed": 1.3
+   },
+   {
+    "clip": "43_01",
+    "side": "R",
+    "deg": 2.71,
+    "stance_frames": 127,
+    "speed": 1.3
+   },
+   {
+    "clip": "45_01",
+    "side": "L",
+    "deg": 4.05,
+    "stance_frames": 132,
+    "speed": 0.98
+   },
+   {
+    "clip": "45_01",
+    "side": "R",
+    "deg": 9.88,
+    "stance_frames": 180,
+    "speed": 0.98
+   },
+   {
+    "clip": "46_01",
+    "side": "L",
+    "deg": 6.1,
+    "stance_frames": 161,
+    "speed": 0.88
+   },
+   {
+    "clip": "46_01",
+    "side": "R",
+    "deg": 13.5,
+    "stance_frames": 162,
+    "speed": 0.88
+   },
+   {
+    "clip": "49_01",
+    "side": "L",
+    "deg": 0.09,
+    "stance_frames": 244,
+    "speed": 0.89
+   },
+   {
+    "clip": "49_01",
+    "side": "R",
+    "deg": 1.73,
+    "stance_frames": 283,
+    "speed": 0.89
+   },
+   {
+    "clip": "55_04",
+    "side": "L",
+    "deg": 1.85,
+    "stance_frames": 142,
+    "speed": 1.07
+   },
+   {
+    "clip": "55_04",
+    "side": "R",
+    "deg": 3.1,
+    "stance_frames": 178,
+    "speed": 1.07
+   },
+   {
+    "clip": "69_01",
+    "side": "L",
+    "deg": -8.01,
+    "stance_frames": 132,
+    "speed": 0.92
+   },
+   {
+    "clip": "69_01",
+    "side": "R",
+    "deg": 0.5,
+    "stance_frames": 72,
+    "speed": 0.92
+   },
+   {
+    "clip": "81_03",
+    "side": "L",
+    "deg": -6.33,
+    "stance_frames": 176,
+    "speed": 1.03
+   },
+   {
+    "clip": "81_03",
+    "side": "R",
+    "deg": -2.35,
+    "stance_frames": 155,
+    "speed": 1.03
+   }
+  ]
+ },
+ "run": {
+  "feet": 18,
+  "people": 8,
+  "pct": [
+   -9.5,
+   -7.8,
+   -4.1,
+   11.0,
+   19.5
+  ],
+  "rows": [
+   {
+    "clip": "02_03",
+    "side": "L",
+    "deg": -5.39,
+    "stance_frames": 12,
+    "speed": 2.21
+   },
+   {
+    "clip": "02_03",
+    "side": "R",
+    "deg": -10.75,
+    "stance_frames": 10,
+    "speed": 2.21
+   },
+   {
+    "clip": "09_01",
+    "side": "L",
+    "deg": -8.09,
+    "stance_frames": 9,
+    "speed": 2.54
+   },
+   {
+    "clip": "09_06",
+    "side": "L",
+    "deg": -6.69,
+    "stance_frames": 6,
+    "speed": 2.44
+   },
+   {
+    "clip": "16_35",
+    "side": "R",
+    "deg": 9.39,
+    "stance_frames": 13,
+    "speed": 2.22
+   },
+   {
+    "clip": "16_36",
+    "side": "L",
+    "deg": -10.07,
+    "stance_frames": 6,
+    "speed": 2.32
+   },
+   {
+    "clip": "16_45",
+    "side": "L",
+    "deg": 0.36,
+    "stance_frames": 7,
+    "speed": 2.53
+   },
+   {
+    "clip": "35_22",
+    "side": "R",
+    "deg": -2.72,
+    "stance_frames": 6,
+    "speed": 2.7
+   },
+   {
+    "clip": "38_03",
+    "side": "L",
+    "deg": -9.21,
+    "stance_frames": 23,
+    "speed": 2.29
+   },
+   {
+    "clip": "38_03",
+    "side": "R",
+    "deg": -6.97,
+    "stance_frames": 31,
+    "speed": 2.29
+   },
+   {
+    "clip": "127_03",
+    "side": "L",
+    "deg": -8.09,
+    "stance_frames": 12,
+    "speed": 2.53
+   },
+   {
+    "clip": "127_03",
+    "side": "R",
+    "deg": 11.54,
+    "stance_frames": 6,
+    "speed": 2.53
+   },
+   {
+    "clip": "127_06",
+    "side": "L",
+    "deg": -6.12,
+    "stance_frames": 10,
+    "speed": 3.04
+   },
+   {
+    "clip": "127_06",
+    "side": "R",
+    "deg": 15.35,
+    "stance_frames": 15,
+    "speed": 3.04
+   },
+   {
+    "clip": "143_04",
+    "side": "L",
+    "deg": -1.64,
+    "stance_frames": 31,
+    "speed": 2.54
+   },
+   {
+    "clip": "143_04",
+    "side": "R",
+    "deg": 23.84,
+    "stance_frames": 18,
+    "speed": 2.54
+   },
+   {
+    "clip": "77_10",
+    "side": "L",
+    "deg": 17.6,
+    "stance_frames": 22,
+    "speed": 2.78
+   },
+   {
+    "clip": "77_10",
+    "side": "R",
+    "deg": 26.85,
+    "stance_frames": 21,
+    "speed": 2.78
+   }
+  ]
+ }
+}

@@ -49,3 +49,13 @@
 - **넣지 않은 파일**: 받은 BVH는 저장소에 넣지 않았다. `python3 pipeline/humanoid/arm_reference.py <BVH 폴더> pipeline/mocap/arm-swing-reference.json --download`를 실행하면 같은 곳(una-dinosauria/cmu-mocap)에서 받아서 다시 잰다.
 - **사용 조건**: 위의 "출처와 사용 조건"과 같다. JSON에는 잰 값만 있고 동작의 기록은 들어 있지 않다.
 - **고른 방법 (Claude가 정한 결정)**: 뛰기나 특별한 걸음(뒤로 걷기, 짐을 들고 걷기, 다친 걸음 등)이 아니라 설명이 그냥 "walk"인 기록을 골랐다. 한 사람이 결과를 좌우하지 않도록 사람마다 하나씩 고르고, 기록이 적은 사람만 둘을 넣었다.
+
+
+## 발끝 각도의 기준값
+
+[`foot-angle-reference.json`](foot-angle-reference.json)은 여러 사람이 걷고 뛸 때 디딘 발의 발끝이 바깥으로 벌어진 각도를 잰 값이다. 주인공의 발끝을 사진 대신 사람들의 범위에 맞출 때 기준으로 썼다([`../README.md`](../README.md)의 "발의 모양과 발끝 각도").
+
+- **잰 기록**: 걷기는 위의 "팔 흔들기의 기준값"과 같은 기록이고, 뛰기는 CMU의 설명이 "run"이나 "jog"인 16개다. 뛰기의 기록 이름은 [`../humanoid/foot_angle_reference.py`](../humanoid/foot_angle_reference.py)의 `RUN`에 있다. 걷기는 0.7~2.0 m/s, 뛰기는 2.0 m/s가 넘는 구간에서 디딘 프레임이 6개 넘는 발만 남아서, 걷기는 27명의 발 61개, 뛰기는 8명의 발 18개다.
+- **잰 값**: 발목에서 발볼로 가는 선이 골반이 나아가는 방향에서 바깥으로 벌어진 각도(도)의 발마다의 중앙값이다. 걷기의 중앙값은 0.1도(가운데 절반 -4.5~4.2도), 뛰기는 -4.1도(-7.8~11.0도)다.
+- **넣지 않은 파일**: 받은 BVH는 저장소에 넣지 않았다. `python3 pipeline/humanoid/foot_angle_reference.py <BVH 폴더> pipeline/mocap/foot-angle-reference.json --download`를 실행하면 같은 곳에서 받아서 다시 잰다.
+- **사용 조건**: 위의 "출처와 사용 조건"과 같다. JSON에는 잰 값만 있고 동작의 기록은 들어 있지 않다.

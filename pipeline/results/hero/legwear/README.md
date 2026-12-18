@@ -13,7 +13,7 @@
 
 ## 파일
 
-그림과 값은 모두 다리의 옆선을 고친 지금의 판이다. 게임용 GLB는 [`../outfit`](../outfit)에 있다.
+`photo-vs-model.jpg`, `walk.gif`, `run.gif`, `walk-strip.jpg`, `run-strip.jpg`, `trousers-vis.*`는 발을 사진에 다시 맞춘 지금의 판이다([`pipeline/README.md`](../../../README.md)의 "발의 모양과 발끝 각도"). `legs.json`, `side-before-after.jpg`, `trousers-eval.json`은 다리의 옆선을 고친 판에서 만들었다. 발의 작업은 바지와 각반의 형태를 바꾸지 않았다. 게임용 GLB는 [`../outfit`](../outfit)에 있다.
 
 | 파일 | 내용 |
 |---|---|
@@ -35,8 +35,8 @@ OUTER=trousers INNER=bare python3 pipeline/humanoid/garment_eval.py out/bare.ble
 INNER=trousers python3 pipeline/humanoid/garment_vis_eval.py out/hero-shoes.blend out/trousers idle:10 walk:2 run:1
 SAVE_BLEND=out/hero-outfit.blend python3 pipeline/humanoid/outfit_export.py out/hero-shoes.blend out/check.glb
 SAMPLES=128 python3 pipeline/humanoid/garment_photo.py out/hero-outfit.blend out/photo.jpg
-AZ=30,90,180 RES=420 SAMPLES=32 ZOOM=2.0 CZ=0.24 SPEED=1.145 python3 pipeline/humanoid/render_anim.py out/hero-outfit.blend walk out/walk
-AZ=30,90,180 RES=420 SAMPLES=32 ZOOM=2.0 CZ=0.24 SPEED=3.017 python3 pipeline/humanoid/render_anim.py out/hero-outfit.blend run out/run
+AZ=30,90,180 RES=420 SAMPLES=32 ZOOM=2.0 CZ=0.24 SPEED=1.144 python3 pipeline/humanoid/render_anim.py out/hero-outfit.blend walk out/walk
+AZ=30,90,180 RES=420 SAMPLES=32 ZOOM=2.0 CZ=0.24 SPEED=2.905 python3 pipeline/humanoid/render_anim.py out/hero-outfit.blend run out/run
 ```
 
 - `hero-body.blend`는 가리지 않은 맨몸이고, `hero-belt.blend`는 [`../belt/README.md`](../belt/README.md)의 허리띠까지 입힌 파일이다.

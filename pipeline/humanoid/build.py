@@ -1361,6 +1361,11 @@ def build_foot_detail(heel, toe, fwd, sidev, sg, L, ft):
     prof = [(0.00, 0.064, 0.145, 0.0), (0.03, 0.090, 0.195, 0.0), (0.10, 0.108, 0.245, 0.0), (0.26, 0.120, 0.31, 0.25),
             (0.40, 0.135, 0.29, 1.0), (0.54, 0.158, 0.225, 0.8), (0.66, 0.183, 0.158, 0.2), (0.75, 0.190, 0.115, 0.0),
             (0.82, 0.182, 0.098, 0.0)]
+    # 설정의 foot_profile이 있으면 그것을 쓴다: 옆모습 그림의 가까운 발에 맞춘 발등의 높이(foot_fit.py).
+    if cfg.get("foot_profile"):
+        prof = [tuple(r) for r in cfg["foot_profile"]]
+    fw = cfg.get("foot_width", 1.0)  # 발의 폭에 곱하는 값 (앞모습 그림의 발에 맞춘다)
+    prof = [(t, hw * fw, hh, ar) for t, hw, hh, ar in prof]
     n = 24
     rings = []
     for t, hw, hh, arch in prof:
@@ -1383,8 +1388,11 @@ def build_foot_detail(heel, toe, fwd, sidev, sg, L, ft):
     # 발가락: (안쪽으로 치우친 정도, 시작하는 자리, 길이, 굵기, 벌어지는 각도)
     toes = ((0.60, 0.795, 0.205, 0.064, 3), (0.14, 0.800, 0.205, 0.043, 0), (-0.17, 0.785, 0.180, 0.040, -3),
             (-0.45, 0.760, 0.158, 0.037, -6), (-0.70, 0.730, 0.135, 0.034, -10))
-    hw_ball = 0.188 * L
+    hw_ball = 0.188 * L * fw
+    tk = cfg.get("foot_toe_thick", 1.0)  # 발가락의 굵기에 곱하는 값
+    th = cfg.get("foot_toe_height", 1.0)  # 발가락의 높이에만 곱하는 값 (폭은 그대로 두고 발가락의 위 윤곽을 낮춘다)
     for mfrac, t0, ln, r, fan in toes:
+        r *= tk
         f = math.radians(fan)
         d = (fwd * math.cos(f) + sidev * (ms * math.sin(f))).normalized()
         a = Vector((d.y, -d.x, 0))
@@ -1393,7 +1401,7 @@ def build_foot_detail(heel, toe, fwd, sidev, sg, L, ft):
         # (길이에서의 자리, 폭, 높이, 들린 정도): 마디에서 조금 들리고, 끝의 살은 둥글게 부푼다.
         for q, kw, kh, lift in ((-0.25, 1.0, 1.0, 0.25), (0.15, 0.98, 0.95, 0.30), (0.45, 0.92, 0.86, 0.22),
                                 (0.75, 1.04, 0.90, 0.0), (0.93, 0.88, 0.74, 0.0), (1.0, 0.50, 0.45, 0.05)):
-            rv = 0.92 * r * L * kh
+            rv = 0.92 * r * L * kh * th
             cz = rv + lift * r * L
             rg.append(add_ring(root + d * (q * ln * L) + Vector((0, 0, cz)), a, UP, r * L * kw, rv, {ft: 1}, 10))
         skin(rg)

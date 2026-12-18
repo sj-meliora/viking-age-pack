@@ -13,12 +13,12 @@
 
 ## 파일
 
-GLB와 텍스처, `photo-vs-model.jpg`, `skin-vis.*`는 다리의 옆선을 고친 지금의 판이다([`pipeline/README.md`](../../../README.md)의 "다리의 옆선"). 게임 화면의 그림(`game-*`)은 그 전의 판이라, 다리가 지금보다 조금 두껍다. `detail-photo-vs-model.jpg`, `chest-bridge-before-after.jpg`, `garment-eval.json`, `belt-eval.json`은 튜닉과 허리띠만 입힌 판에서 만들었다. 바지와 신발은 튜닉과 허리띠의 형태를 바꾸지 않았다.
+GLB와 텍스처, `photo-vs-model.jpg`, `skin-vis.*`는 발을 사진에 다시 맞춘 지금의 판이다([`pipeline/README.md`](../../../README.md)의 "발의 모양과 발끝 각도"). 게임 화면의 그림(`game-*`)은 다리의 옆선을 고치기 전의 판이라, 다리가 지금보다 조금 두껍고 발이 길며 바깥으로 벌어져 있다. `detail-photo-vs-model.jpg`, `chest-bridge-before-after.jpg`, `garment-eval.json`, `belt-eval.json`은 튜닉과 허리띠만 입힌 판에서 만들었다. 바지와 신발은 튜닉과 허리띠의 형태를 바꾸지 않았다.
 
 | 파일 | 내용 |
 |---|---|
-| `hero-outfit.glb` | 게임의 원본 모델. 옷에 덮인 살을 지운 몸(삼각형 29,050), 튜닉(20,000), 허리띠(3,452), 바지와 각반(14,000), 신발(5,999)을 뼈 68개에 묶고, 동작(idle, walk, run)을 넣었다. 튜닉과 바지는 2048, 허리띠와 신발은 1024 텍스처(색, 노멀, AO)다. 27.8 MB |
-| `hero-outfit-lod.glb` | 게임의 가벼운 판. 몸 4,500, 튜닉 6,000, 허리띠 3,452, 바지 4,999, 신발 2,499 삼각형이다. 몸은 2048, 튜닉과 바지와 허리띠는 1024, 신발은 512 텍스처다. 13.5 MB |
+| `hero-outfit.glb` | 게임의 원본 모델. 옷에 덮인 살을 지운 몸(삼각형 29,462), 튜닉(20,000), 허리띠(3,452), 바지와 각반(14,000), 신발(6,000)을 뼈 68개에 묶고, 동작(idle, walk, run)을 넣었다. 튜닉과 바지는 2048, 허리띠와 신발은 1024 텍스처(색, 노멀, AO)다. 28.4 MB |
+| `hero-outfit-lod.glb` | 게임의 가벼운 판. 몸 4,500, 튜닉 6,000, 허리띠 3,452, 바지 4,999, 신발 2,500 삼각형이다. 몸은 2048, 튜닉과 바지와 허리띠는 1024, 신발은 512 텍스처다. 14.6 MB |
 | `photo-vs-model.jpg` | 옷 입은 그림(A 자세의 앞, 왼쪽 옆)과 텍스처를 입힌 모델(앞, 왼쪽 옆, 뒤). 그늘이 옅은 밝은 빛으로 구웠다 ([`garment_photo.py`](../../../humanoid/garment_photo.py), 표본 128) |
 | `detail-photo-vs-model.jpg` | 목깃, 허리띠, 가슴의 천을 그림과 모델에서 같은 크기로 잘라 나란히 놓은 것 |
 | `chest-bridge-before-after.jpg` | 텍스처 없이 구운 앞가슴. 윗줄은 고치기 전, 아랫줄은 앞가슴의 오목한 곳을 메운 판이다. 왼쪽부터 앞, 비스듬한 앞, 왼쪽 옆 ([`garment.py`](../../../humanoid/garment.py)의 `bridge`) |
