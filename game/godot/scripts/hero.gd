@@ -14,9 +14,9 @@ const MAX_TURN := 7.0 # 몸을 돌리는 가장 큰 각속도(rad/초)
 const BODY_RADIUS := 0.3 # 바위를 비켜 갈 때 쓰는 몸의 반지름(m)
 const HEEL_TOL := 0.025 # 발목 뼈가 가장 낮은 높이에서 이만큼 안에 있으면 디딘 것으로 본다(m)
 const TOE_TOL := 0.012 # 발가락 뼈의 같은 값(m)
-# 옷(tunic: 튜닉과 허리띠, bare: 맨몸)마다 원본과 가벼운 판이 있다. 모델은 tools/sync_assets.sh가 가져온다.
+# 옷(outfit: 튜닉, 허리띠, 바지와 각반, 신발. bare: 맨몸)마다 원본과 가벼운 판이 있다. 모델은 tools/sync_assets.sh가 가져온다.
 const MODELS := {
-	"tunic": {"full": "res://assets/hero/hero-tunic.glb", "lod": "res://assets/hero/hero-tunic-lod.glb"},
+	"outfit": {"full": "res://assets/hero/hero-outfit.glb", "lod": "res://assets/hero/hero-outfit-lod.glb"},
 	"bare": {"full": "res://assets/hero/hero.glb", "lod": "res://assets/hero/hero-8k.glb"},
 }
 
@@ -31,7 +31,7 @@ var phase := 0.0
 var moving := "" # 걷거나 뛰는 중이면 그 동작
 var stop_wait := 0.0
 var lock = null # {key, world}: 지난 프레임에 고정한 디딘 점
-var outfit := "tunic"
+var outfit := "outfit"
 var kind := "full"
 var rig: Dictionary = {}
 var rigs := {}
@@ -121,9 +121,9 @@ func _load_rig(path: String) -> Dictionary:
 
 # 재질을 손본다. 가져온 재질은 면마다(surface) 하나씩이고, 이름은 Blender의 재질 이름이다.
 # - 살(hero-body): 가져온 재질은 거칠기 1이라 분필처럼 보인다. 피부답게 조금 윤이 나게 하고 빛 번짐(SSS)을 켠다.
-# - 튜닉(tunic): 축융한 양모라 반사를 약하게 둔다. 엔진의 기본 반사(0.5)는 어두운 파랑 위에 회색 막을 씌운다.
-#   천의 잔털이 빛을 받는 모습은 가장자리 빛(rim)으로 흉내 낸다.
-# - 가죽(leather)과 놋쇠(brass): 가져온 값(거칠기, 금속성)을 그대로 쓴다.
+# - 튜닉(tunic)과 바지(trousers): 축융한 양모라 반사를 약하게 둔다. 엔진의 기본 반사(0.5)는 어두운 천 위에 회색 막을
+#   씌운다. 천의 잔털이 빛을 받는 모습은 가장자리 빛(rim)으로 흉내 낸다.
+# - 가죽(leather), 놋쇠(brass), 신발(shoes): 가져온 값(거칠기, 금속성, 반사)을 그대로 쓴다.
 # (Claude가 정한 결정, game/README.md)
 func _tune_materials(mi: MeshInstance3D) -> void:
 	for i in mi.mesh.get_surface_count():
@@ -142,7 +142,7 @@ func _tune_materials(mi: MeshInstance3D) -> void:
 			m.subsurf_scatter_strength = 0.22
 			m.subsurf_scatter_skin_mode = true
 			m.set_meta("skin", true)
-		elif n.begins_with("tunic"):
+		elif n.begins_with("tunic") or n.begins_with("trousers"):
 			m.metallic_specular = 0.15
 			m.rim_enabled = true
 			m.rim = 0.25

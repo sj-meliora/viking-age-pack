@@ -1147,12 +1147,12 @@ belt.py와 belt_strap.py는 같은 입력에서 같은 결과를 낸다. 두 번
 4. **게임용으로 줄이고 굽는다**: 튜닉을 줄이고, 한 꼭짓점의 영향을 뼈 4개로 자르고, UV를 새로 편다. 높은 튜닉의 색, 굴곡(주름, 천의 결, 띠의 두께), AO를 그 UV에 굽는다. 허리띠는 삼각형이 3,452개라 줄이지 않고 제 메시에 굽는다. 가벼운 판은 몸도 export.py와 같은 방법으로 줄여서 굽는다.
 5. **GLB 하나로 내보낸다**: 가린 몸, 튜닉, 허리띠를 한 뼈대(뼈 68개)에 묶어서 동작(서 있기, 걷기, 뛰기)과 함께 내보낸다. 맨몸의 GLB는 그대로 둔다.
 
-| 파일 | 몸 | 튜닉 | 허리띠 | 텍스처 | 크기 |
+| 파일 (이 절의 판, 지금은 없음) | 몸 | 튜닉 | 허리띠 | 텍스처 | 크기 |
 |---|---|---|---|---|---|
-| [`hero-tunic.glb`](results/hero/outfit/hero-tunic.glb) | 62,882 (줄이지 않음) | 20,000 | 3,452 | 튜닉 2048(색, 노멀, AO), 허리띠 1024 | 19.0 MB |
-| [`hero-tunic-lod.glb`](results/hero/outfit/hero-tunic-lod.glb) | 4,499 | 6,000 | 3,452 | 몸 2048, 튜닉 1024, 허리띠 1024 | 11.3 MB |
+| `hero-tunic.glb` | 62,882 (줄이지 않음) | 20,000 | 3,452 | 튜닉 2048(색, 노멀, AO), 허리띠 1024 | 19.0 MB |
+| `hero-tunic-lod.glb` | 4,499 | 6,000 | 3,452 | 몸 2048, 튜닉 1024, 허리띠 1024 | 11.3 MB |
 
-삼각형의 수다. 게임에서 옷과 모델을 고르는 법과 재질은 [`game/README.md`](../game/README.md)에 있다.
+삼각형의 수다. 바지와 신발을 더한 뒤로는 `hero-outfit.glb`와 `hero-outfit-lod.glb`가 이 두 파일을 대신한다(다음 절). 게임에서 옷과 모델을 고르는 법과 재질은 [`game/README.md`](../game/README.md)에 있다.
 
 ### 평가
 
@@ -1199,12 +1199,124 @@ outfit_export.py는 한 판에 30초쯤 걸린다. `SAVE_BLEND=<경로>`를 주�
 
 ### 남은 한계 (Claude가 본 것)
 
-- **바지, 각반, 신발이 없다**: 다리는 맨살이다. 다음 옷이다.
+- **바지, 각반, 신발**: 이 절에서는 다리가 맨살이었다. 다음 절에서 입혔다.
 - **버클의 모양**: 그림의 버클은 가시가 달린 D자인데, 모델은 네모난 틀이다.
 - **게임 화면의 세로줄**: 이 환경(CPU로 그리는 Vulkan)에서 구운 게임 화면에서는, 그늘진 튜닉의 등에 가는 세로줄이 약하게 보인다. 그림자, 노멀 맵, SSAO, 텍스처 거르기를 하나씩 꺼도 남았고, 색 텍스처를 빼거나 빛 계산을 끈 그림과 Blender에서 구운 그림에는 없었다. 이 환경의 그리기에서 생기는 것으로 보지만, 원인은 가리지 못했다. 폰에서는 확인하지 못했다.
 - **그늘진 천**: 해를 등진 쪽의 튜닉은 거의 검은 남색으로 보인다. 어두운 천이라 물리적으로는 맞지만, 게임의 주변광이 약해서 결이 잘 보이지 않는다.
 - **뒤에서 본 아랫단**: 뛸 때 아랫단의 양옆이 둥근 자루처럼 보인다(튜닉 절의 한계와 같다).
 - **천의 흔들림**: 천은 뼈를 따라 움직일 뿐이라, 뛸 때 아랫단과 늘어진 끝이 뒤로 날리지 않는다.
+
+## 주인공의 옷: 바지, 각반, 신발
+
+사용자가 튜닉과 허리띠의 텍스처를 판정한 뒤, 같은 PR에서 바지와 신발로 이어 가기로 했다. Claude는 바지와 각반을 먼저 만들고 신발을 이어서 만들었다. 신발은 각반의 아래 끝을 덮으므로, 각반이 정해진 뒤에야 신발의 발목 둘레를 맞출 수 있기 때문이다. 이 절의 방법과 값은 모두 Claude가 정한 결정이다.
+
+![다리: 옷 그림과 모델](results/hero/legwear/photo-vs-model.jpg)
+
+![신발: 옷 그림과 모델](results/hero/shoes/photo-vs-model.jpg)
+
+![신발을 가까이 본 것 (게임용 신발)](results/hero/shoes/closeup.jpg)
+
+다리를 가까이 구운 걷기와 뛰기는 [`results/hero/legwear/walk.gif`](results/hero/legwear/walk.gif)와 [`run.gif`](results/hero/legwear/run.gif)에 있다. 옷 전체와 게임 화면의 그림은 [`results/hero/outfit/`](results/hero/outfit)에 있다.
+
+### 바지와 각반을 만든 방법
+
+1. **그림에서 잰다** ([`humanoid/legwear_profile.py`](humanoid/legwear_profile.py)): A 자세의 옷 그림과 맨몸 그림에서 다리의 윤곽을 높이마다 견준다.
+   - 앞모습에서는 두 다리의 바깥쪽과 안쪽 두께를, 왼쪽 옆모습에서는 다리의 앞쪽과 뒤쪽 두께를 잰다. 옆모습에서는 두 다리가 겹쳐 보이므로 둘을 합친 윤곽이다.
+   - 색으로 각반(회색)의 위 끝과 아래 끝을 찾는다. 앞모습에서 0.175~0.445 m, 옆모습에서 0.18~0.44 m였다. 튜닉의 아랫단은 0.795 m다.
+   - 바지가 살에서 뜬 두께는 무릎 아래에서 한쪽 0.5~1.2 cm, 넓적다리에서 1~3.7 cm다. 0.66 m 위는 튜닉에 가려서 잴 수 없으므로, 0.76 m에서 1 cm가 되도록 잇는다.
+2. **형태를 만든다** ([`humanoid/legwear.py`](humanoid/legwear.py)):
+   - 다리마다 몸을 1 cm 높이마다 가로로 잘라 단면의 볼록 껍질을 구하고, 잰 두께(바깥, 안, 앞, 뒤)만큼 넓혀서 관을 만든다. 볼록 껍질이라 오금 같은 오목한 곳은 천이 건너간다.
+   - 사타구니 위는 두 다리를 하나로 감싼 관으로 덮는다. 튜닉 속이라 보이지 않는 곳이다. 이 관을 사타구니보다 낮게 내리면 두 넓적다리 사이를 치마처럼 건너서, 사타구니에서 2 cm 위부터 둔다.
+   - 세 관을 4 mm 복셀로 합치고, 발목과 허리를 평면으로 잘라 열고, 다듬는다. 다듬기가 볼록한 곳을 줄이므로, 살에서 3 mm보다 가까워진 곳은 다시 밖으로 민다.
+3. **잔 모양을 형태로 넣는다**: 0.63 m 아래의 면을 한 번 나눠서 담는다. 게임용 바지에서는 노멀 맵으로 구워진다.
+   - 각반의 감은 띠: 한 바퀴에 3.6 cm씩 올라가고, 띠의 아래 끝이 앞 띠 위에 2.5 mm 얹힌다.
+   - 각반 위로 부푼 천: 각반의 위 끝 바로 위에서 천이 5 mm 부풀고, 세로 주름 여섯 개가 7.5 cm 높이로 진다. 그림처럼 바지를 각반 속에 넣어 묶은 모양이다.
+   - 무릎: 오금에 가로 주름 셋, 무릎 앞에 얕은 주름 둘을 넣는다. 천이 매끈한 관으로 보이지 않게 3~8 cm의 얕은 굴곡도 넣는다.
+4. **뼈대에 묶는다**: 바지의 꼭짓점에서 안쪽으로 쏜 빛이 닿는 살의 가중치를 받는다. 이웃과 크게 다른 곳(사타구니)은 넓게 고르게 이어서 뛸 때의 늘어남을 넓게 나눈다. 튜닉 속에서 튜닉 가까이 있는 곳은 가장 가까운 튜닉의 점의 가중치를 따른다. 그러면 뛸 때 튜닉이 눌려 들어가도 바지가 같이 움직여서 튜닉 밖으로 나오지 않는다.
+5. **덮인 살을 지운다**: 바지에 덮인 몸의 면 21,179개를 지운다. 발목의 열린 끝에서 3 cm 안의 살은 남긴다.
+
+### 신발을 만든 방법 ([`humanoid/shoes.py`](humanoid/shoes.py))
+
+1. **채운다**: 발목 아래의 몸을 1.5 mm 복셀로 채운다. 기둥마다 아래에서 쏜 빛이 살을 지난 횟수로 안팎을 가린다. 신발 속에 들어가는 각반의 단면 안쪽도 채운다.
+2. **메운다**: 이 덩어리를 1.5 cm만큼 부풀렸다가 다시 깎아서(닫기), 발가락 사이와 발목뼈 둘레의 오목한 곳을 메운다.
+3. **발등을 메운다**: 발의 앞뒤 방향으로 세운 단면마다, 높이 10 cm 아래를 볼록 껍질로 메운다. 발끝에서 끈의 아래 끝까지 가죽이 비스듬히 올라간다. 메우지 않으면 발등이 낮고 발목 앞에서 꺾여서 양말처럼 보였다.
+4. **고르게 편다**: 거리장을 σ 7 mm로 고르게 펴서 발가락의 굴곡을 지운다. 그 뒤 여유(옆 8.5 mm, 발등 6 mm, 뒤꿈치 5 mm)만큼 바깥의 면을 marching cubes로 뽑는다. 옷 그림에서 신발의 폭은 발보다 한쪽에 0.8~1.1 cm 컸다.
+5. **발목 둘레와 앞코, 바닥**: 발목 위로 올라가면 여유를 줄여서 각반에서 2.5 mm만 띄우고, 각반에서 잰 거리와 둥글게 합친다. 발끝 둘레는 앞으로 1.25 cm까지 밀어 둥글게 뾰족한 코를 만든다. 바닥은 평평하게 자르고, 위 끝은 그림의 높이(0.172 m)에서 앞이 조금 낮게 기운 평면으로 자른다.
+6. **끈**: 발등 앞의 터진 곳을 두 가닥이 X자로 엮고, 위 끝의 매듭에서 나비 고리 둘과 늘어진 끝 둘이 처진다. 끈의 반지름은 1.7 mm다. 게임용 신발에서는 끈을 텍스처(색과 굴곡)에 구워 넣는다.
+7. **뼈대에 묶는다**: 가장 가까운 발의 살 8개의 가중치를 거리로 섞은 뒤, 신발의 면을 따라 30번 고르게 편다. 메운 발등에서 발목을 굽힐 때 가죽이 한 줄로 접히지 않게 하려는 것이다. 신발 속의 각반은 신발의 가중치를 따른다. 그래서 걷고 뛰어도 각반이 신발 밖으로 나오지 않는다.
+8. **덮인 살을 지운다**: 신발에 덮인 몸의 면 10,539개를 지운다.
+
+### 텍스처와 게임용 모델
+
+[`humanoid/outfit_export.py`](humanoid/outfit_export.py)가 튜닉과 같은 방법으로 만든다. 그림을 투영하지 않고 노이즈로 천과 가죽을 만들고, 높은 옷에서 면을 줄인 게임용 옷으로 색, 굴곡, AO를 굽는다.
+
+- **바지와 각반**: 갈색과 회색에 튜닉과 같은 잔 얼룩과 큰 얼룩을 넣는다. 각반은 띠의 아래 끝 밑을 어둡게, 아래 끝을 조금 밝게 칠하고, 위 끝의 접힌 단은 조금 갈색으로 칠한다.
+- **신발**: 가죽에 잔결과 큰 얼룩을 넣고 은은한 윤을 준다(거칠기 0.4). 밑창, 밑창 위의 어두운 테, 터진 곳, 끈 구멍을 칠한다.
+
+색은 그림과 같은 빛([`garment_photo.py`](humanoid/garment_photo.py))에서 구운 모델의 중앙값이 그림과 맞도록 정했다.
+
+| 앞모습의 중앙값 (sRGB) | 그림 | 모델 |
+|---|---|---|
+| 바지 | 72, 49, 36 | 71, 49, 36 |
+| 각반 | 54, 54, 54 | 53, 53, 53 |
+| 신발 | 96, 70, 62 | 97, 71, 63 |
+
+옆모습의 그림은 빛이 달라서 바지와 각반이 앞모습보다 밝다(88, 61, 49와 65). 모델은 앞모습과 같은 빛이라 견주지 않았다. 신발의 옆모습은 그림 93, 67, 60, 모델 92, 66, 58이다.
+
+| 파일 | 몸 | 튜닉 | 허리띠 | 바지와 각반 | 신발 | 크기 |
+|---|---|---|---|---|---|---|
+| [`hero-outfit.glb`](results/hero/outfit/hero-outfit.glb) | 29,031 (줄이지 않음) | 19,999 | 3,452 | 13,999 (2048) | 5,999 (1024) | 27.5 MB |
+| [`hero-outfit-lod.glb`](results/hero/outfit/hero-outfit-lod.glb) | 4,500 | 6,000 | 3,452 | 4,999 (1024) | 2,499 (512) | 13.9 MB |
+
+삼각형의 수이고, 괄호 안은 텍스처의 크기다. 높은 바지는 삼각형 22만 개, 높은 신발은 2만 2천 개다. 몸은 다리와 발의 살을 지워서, 줄이지 않아도 29,031개다.
+
+### 평가
+
+신발 ([`results/hero/shoes/shoe-eval.json`](results/hero/shoes/shoe-eval.json)): 옷의 파일에서는 발의 살을 지웠으므로, 가리지 않은 몸을 같은 뼈대에 묶어서 잰다.
+
+| 지표 | 서 있기 | 걷기 | 뛰기 |
+|---|---|---|---|
+| 발의 살이나 각반이 신발 밖으로 2 mm 넘게 나온 프레임 | 0 | 0 | 0 |
+| 살이 신발 겉에 가장 가까이 간 거리 (mm, 음수는 안쪽) | -1.5 | -1.5 | -1.4 |
+| 가죽이 늘어난 비율 (상위 1%, 가장 큰 값) | 1.16, 1.39 | 1.13, 1.50 | 1.27, 1.88 |
+| 가죽이 가장 많이 줄어든 비율 | 0.58 | 0.48 | 0.11 |
+
+뛰기에서 가장 많이 줄어든 곳은 발목을 가장 많이 굽히는 프레임의 끈 아래 끝이다. 발등을 메우기 전에는 0.28이었다. 메운 가죽이 발목 앞에서 접히는 것이라, 실제 신발의 주름과 같은 자리다. 그림에서는 새로 접힌 면이 보이지 않았다([`vamp-before-after.jpg`](results/hero/shoes/vamp-before-after.jpg)).
+
+바지 ([`results/hero/legwear/`](results/hero/legwear)의 `trousers-eval.json`, `trousers-vis.json`):
+
+| 지표 | 서 있기 | 걷기 | 뛰기 |
+|---|---|---|---|
+| 가리지 않은 몸이 바지를 뚫은 넓이, 평균 (최대, 가장 깊은 곳) | 3.2 cm² (12.9 cm², 13 mm) | 146 cm² (218 cm², 41 mm) | 223 cm² (271 cm², 43 mm) |
+| 바지가 늘어난 비율 (상위 1%, 가장 큰 값) | 1.15, 3.02 | 1.48, 5.85 | 1.80, 7.53 |
+| 모서리가 가장 많이 늘어난 길이 | 0.8 cm | 1.5 cm | 2.1 cm |
+| 튜닉을 뚫고 보이는 바지, 가장 많이 보인 방향 | 0.0 cm² | 0.4 cm² | 1.2 cm² |
+| 옷 밖으로 보이는 맨살, 가장 많이 보인 방향 | 0.0 cm² | 0.0 cm² | 1.6 cm² |
+
+- **뚫림의 자리**: 걷기에서 가리지 않은 몸이 바지를 뚫은 곳은 대부분 튜닉 속의 넓적다리 안쪽과 사타구니다(가장 깊은 곳 41 mm). 튜닉 밖에서는 오금(14 mm까지)과 아랫단 바로 밑의 넓적다리 안쪽(23 mm까지)이다.
+- **보이지 않는 까닭**: 이 살은 모두 지웠으므로 게임에서는 보이지 않는다. 지우지 않으면 걷고 뛸 때 살이 바지 밖으로 나온다. 가까이 구운 걷기의 그림에서는 오금에 천의 작은 주름만 보였다.
+- **맨살**: 옷 밖으로 보이는 맨살은 목둘레(3.0~3.8 cm²)를 빼면 뛰기의 한 방향에서 1.6 cm²뿐이다.
+- **아랫단 밑의 바지**: 걷고 뛸 때 튜닉의 아랫단 밑으로 보이는 넓적다리의 바지(9.8~13.2 cm²)는 본래 보이는 곳이라, 튜닉을 뚫고 보이는 바지로 세지 않는다.
+
+게임에서는 바지와 신발까지 입힌 원본 모델로 동작 시험을 돌렸다. 값은 튜닉만 입힌 판과 소수 셋째 자리까지 같고, 기준을 모두 지킨다.
+
+### Claude가 정한 결정과 트레이드오프
+
+- **덮인 살을 지운다**: 걷고 뛰어도 살이 바지와 신발 밖으로 나오지 않는다. 대신 옷마다 그 옷에 맞게 지운 몸이 따로 필요하다. 튜닉과 같은 방법이다.
+- **바지의 관을 볼록 껍질로 만든다**: 오금과 사타구니에서 천이 살의 굴곡을 따라 파고들지 않는다. 대신 무릎 뒤의 주름은 형태로 따로 넣어야 했다.
+- **튜닉 속의 바지가 튜닉의 가중치를 따른다**: 뛸 때 바지가 튜닉 밖으로 나오지 않는다(1.2 cm²까지). 대신 튜닉 속의 바지가 더 늘어난다. 뛰기에서 늘어난 비율의 상위 1%가 1.80이다. 튜닉 속이라 보이지 않는다.
+- **신발의 겉면을 σ 7 mm로 편다**: 발가락의 굴곡이 신발에 남지 않는다. 대신 그림의 신발보다 앞코가 덜 또렷하다. 3, 5, 7 mm를 견준 그림은 [`smooth-compare.jpg`](results/hero/shoes/smooth-compare.jpg)에 있다.
+- **발등을 10 cm까지 메운다**: 발끝에서 끈까지 비스듬히 올라가서 양말처럼 보이지 않는다. 대신 발목을 가장 많이 굽힐 때 끈 아래 끝의 가죽이 더 접힌다(줄어든 비율 0.28 → 0.11). 12 cm나 14 cm로 메우면 앞코가 뭉툭하고 발등이 곧은 경사가 되어 쐐기처럼 보였다.
+- **끈을 게임용 신발의 텍스처에 굽는다**: 신발의 면을 늘리지 않는다. 대신 옆에서 보면 끈의 두께가 보이지 않는다. 끈의 반지름은 1.7 mm다. 1.2 mm에서는 그림의 끈보다 가늘어서 잘 보이지 않았다.
+- **가벼운 판의 바지 5천, 신발 2천 5백 삼각형**: 파일이 원본의 절반(13.9 MB)이고, 게임 화면의 거리에서는 원본과 거의 같아 보인다([`game-full-vs-lod.jpg`](results/hero/outfit/game-full-vs-lod.jpg)). 대신 텍스처가 작다(바지 1024, 신발 512). 카메라를 신발 가까이 당겨서 견주지는 않았다.
+
+### 남은 한계 (Claude가 본 것)
+
+- **신발의 모양**: 그림의 신발은 발등이 높고 앞코가 둥글게 들린 낮은 발목 신이다. 모델은 앞코가 낮고 평평하며, 발목 둘레가 각반을 따라 곧게 올라간다.
+- **끈**: 모델의 끈은 가지런한 X자다. 그림에는 느슨한 나비 매듭과 길게 늘어진 끝이 있다.
+- **각반의 띠**: 모델의 띠는 가로로 감겼다. 그림의 띠는 비스듬히 엇갈려 감겼고, 위 끝에 갈색 띠가 있다.
+- **천의 흔들림**: 바지와 각반, 신발은 뼈를 따라 움직일 뿐이다. 뛸 때 천이 흔들리지 않는다.
+- **파일의 크기**: 원본 GLB가 27.5 MB로 커서, APK도 그만큼 커진다.
 
 ## 맨몸의 텍스처: 아버지
 
@@ -1384,7 +1496,7 @@ Claude가 본 것:
 ## 쓰는 법
 
 ```
-pip install bpy pillow numpy scipy
+pip install bpy pillow numpy scipy scikit-image   # scikit-image는 신발(shoes.py)의 겉면을 뽑을 때만 쓴다
 python3 pipeline/humanoid/build.py    pipeline/characters/father.json out summer   # 모델을 만든다. 맨몸은 summer 자리에 body를 쓴다
 python3 pipeline/humanoid/texture.py  pipeline/characters/father.json out body     # 텍스처를 입힌다. 설정에 texture가 있는 몸이나 복장에만 쓴다
 python3 pipeline/humanoid/evaluate.py pipeline/characters/father.json out summer   # 점수와 겹친 그림을 낸다
@@ -1424,9 +1536,15 @@ AZ=0,90,180 RES=360 SAMPLES=16 python3 pipeline/humanoid/render_anim.py out/hero
 python3 pipeline/humanoid/belt.py             out/hero-body.blend out/hero-tunic.blend out/belt-skin.blend   # 허리띠를 두르고 튜닉의 허리를 누른다
 python3 pipeline/humanoid/belt_strap.py       out/belt-skin.blend out/hero-belt.blend   # 늘어진 끝에 뼈를 넣고 동작에 굽는다
 python3 pipeline/humanoid/belt_eval.py        out/hero-belt.blend out/belt-eval.json idle:8 walk:1 run:1   # 허리띠와 튜닉의 겹침, 허리띠의 늘어남을 잰다
-python3 pipeline/humanoid/outfit_export.py    out/hero-belt.blend pipeline/results/hero/outfit/hero-tunic.glb   # 옷에 텍스처를 입히고 게임용 튜닉에 주름을 구워 GLB로 내보낸다
-python3 pipeline/humanoid/outfit_export.py    out/hero-belt.blend pipeline/results/hero/outfit/hero-tunic-lod.glb '{"body_tris": 4500, "tunic_tris": 6000, "tunic_size": 1024, "body_size": 2048}'   # 가벼운 판
+python3 pipeline/humanoid/legwear_profile.py  pipeline/results/hero/legwear/legs.json   # 옷 그림에서 바지와 각반의 두께와 높이를 잰다
+python3 pipeline/humanoid/legwear.py          out/hero-body.blend out/hero-belt.blend pipeline/results/hero/legwear/legs.json out/hero-legs.blend   # 바지와 각반을 입힌다
+python3 pipeline/humanoid/shoes.py            out/hero-body.blend out/hero-legs.blend out/hero-shoes.blend   # 신발을 신긴다
+python3 pipeline/humanoid/shoe_eval.py        out/hero-shoes.blend out/hero-body.blend out/shoe-eval.json   # 살과 각반이 신발을 뚫는지, 가죽의 늘어남을 잰다
+python3 pipeline/humanoid/outfit_export.py    out/hero-shoes.blend pipeline/results/hero/outfit/hero-outfit.glb   # 옷에 텍스처를 입히고 게임용 옷에 주름을 구워 GLB로 내보낸다
+python3 pipeline/humanoid/outfit_export.py    out/hero-shoes.blend pipeline/results/hero/outfit/hero-outfit-lod.glb '{"body_tris": 4500, "tunic_tris": 6000, "tunic_size": 1024, "trousers_tris": 5000, "trousers_size": 1024, "shoes_tris": 2500, "shoes_size": 512}'   # 가벼운 판
 ```
+
+garment_eval.py는 `OUTER`(바깥 옷, 기본 tunic)와 `INNER`(그 안에 있어야 하는 것, 기본 hero-body)로 다른 짝을 잰다. garment_vis_eval.py는 `INNER=trousers`로 튜닉 밖으로 보이는 바지를 센다. 옷의 파일에서는 옷에 덮인 살을 지웠으므로, 살이 바지를 뚫는지 재려면 가리지 않은 몸을 `bare`라는 이름으로 같은 뼈대에 묶은 파일에 `OUTER=trousers INNER=bare`를 준다.
 
 허리띠를 두른 파일에도 위의 평가와 그림 스크립트를 그대로 쓴다. 이때 garment_still.py와 garment_vis_eval.py는 허리띠를 옷으로 다루고, garment_still.py는 허리띠를 제 재질(가죽, 놋쇠)로 굽는다. 동작을 바꾸면 belt_strap.py를 다시 돌려서 늘어진 끝을 다시 구워야 한다.
 
@@ -1464,7 +1582,11 @@ rig.py는 evaluate.py가 쓴 `analysis.json`의 관절을 읽는다. export.py�
 | [`humanoid/belt.py`](humanoid/belt.py) | 튜닉 위에 허리띠(띠, 버클, 겹친 끝, 고리, 늘어진 끝과 끝장식)를 두르고, 띠 밑의 튜닉을 눌러 조이고, 뼈대에 묶는다. |
 | [`humanoid/belt_strap.py`](humanoid/belt_strap.py) | 허리띠의 늘어진 끝에 뼈 여덟 개를 넣고, 프레임마다 튜닉의 앞 윤곽을 따라 늘어뜨려서 동작에 굽는다. |
 | [`humanoid/belt_eval.py`](humanoid/belt_eval.py) | 동작 중에 튜닉이 허리띠 앞으로 나온 넓이, 튜닉에 덮인 허리띠의 넓이, 허리띠의 부분마다 늘어나고 줄어든 비율을 잰다. |
-| [`humanoid/outfit_export.py`](humanoid/outfit_export.py) | 튜닉과 허리띠에 텍스처(천의 결, 목깃과 소맷부리의 띠, 가죽, 놋쇠)를 입히고, 면을 줄인 게임용 튜닉에 주름을 노멀 맵으로 구워서, 몸과 함께 GLB 하나로 내보낸다. |
+| [`humanoid/legwear_profile.py`](humanoid/legwear_profile.py) | 옷 입은 그림과 맨몸 그림의 다리 윤곽을 견주어 바지와 각반의 두께를 재고, 색으로 각반의 높이를 찾는다. |
+| [`humanoid/legwear.py`](humanoid/legwear.py) | 바지와 각반의 형태와 잔 모양(감은 띠, 각반 위로 부푼 천, 오금의 주름)을 만들고, 뼈대에 묶고, 바지에 덮인 살을 지운다. |
+| [`humanoid/shoes.py`](humanoid/shoes.py) | 발을 복셀로 채워 거리장을 만들고, 메우고 펴서 신발의 겉면을 뽑는다. 끈을 엮고, 뼈대에 묶고, 신발에 덮인 살을 지운다. scikit-image를 쓴다. |
+| [`humanoid/shoe_eval.py`](humanoid/shoe_eval.py) | 동작 중에 발의 살과 각반이 신발을 뚫는지와 가죽이 늘어나고 줄어든 비율을 잰다. |
+| [`humanoid/outfit_export.py`](humanoid/outfit_export.py) | 튜닉, 허리띠, 바지와 각반, 신발에 텍스처(천의 결, 목깃과 소맷부리의 띠, 각반의 띠, 가죽, 놋쇠, 끈)를 입히고, 면을 줄인 게임용 옷에 주름을 노멀 맵으로 구워서, 몸과 함께 GLB 하나로 내보낸다. |
 | [`mocap/`](mocap) | 모션 캡처(CMU)와 출처, 사용 조건. |
 | [`templates/`](templates) | 해부학적 기본 메시(MakeHuman, CC0)와 출처, 사용 조건. |
 | [`parts.md`](parts.md) | 부위와 소품별 지침. Claude가 그림을 읽고 결과를 점검할 때 쓴다. |

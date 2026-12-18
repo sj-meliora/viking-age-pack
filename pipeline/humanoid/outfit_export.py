@@ -1,10 +1,12 @@
-"""옷 입은 주인공을 게임용 GLB로 내보낸다. 튜닉과 허리띠의 텍스처도 여기서 만든다.
+"""옷 입은 주인공을 게임용 GLB로 내보낸다. 튜닉, 허리띠, 바지와 각반, 신발의 텍스처도 여기서 만든다.
 
 쓰는 법:
-    python3 pipeline/humanoid/outfit_export.py <hero-belt.blend> <out.glb> [설정]
+    python3 pipeline/humanoid/outfit_export.py <옷.blend> <out.glb> [설정]
 
-<hero-belt.blend>는 belt_strap.py가 만든 파일이다(가린 몸, 튜닉, 허리띠, 뼈 68개). 설정은 JSON 파일이나
-dict 문자열로 주고, 아래 C의 값을 덮어쓴다. 원래의 blend는 바꾸지 않는다.
+<옷.blend>는 belt_strap.py(가린 몸, 튜닉, 허리띠, 뼈 68개), legwear.py(바지와 각반을 더함), shoes.py(신발을
+더함) 가운데 하나가 만든 파일이다. 파일에 있는 옷만 내보낸다. 바지와 신발은 그 파일 옆의 `<이름>-legwear.json`,
+`<이름>-shoes.json`을 함께 읽는다. 설정은 JSON 파일이나 dict 문자열로 주고, 아래 C의 값을 덮어쓴다.
+원래의 blend는 바꾸지 않는다.
 
 방법 (Claude가 정한 결정):
 1. 튜닉 (높은 튜닉에서 낮은 튜닉으로 굽는다)
@@ -24,6 +26,17 @@ dict 문자열로 주고, 아래 C의 값을 덮어쓴다. 원래의 blend는 �
      버클의 왼쪽 띠에 구멍 하나를 뚫는다(색과 굴곡).
    - 놋쇠: 얼룩진 녹(patina)과, 늘어진 끝의 끝장식에 새긴 무늬(보로노이의 경계를 판 골)를 넣는다.
 3. 몸: body_tris를 주면 export.py와 같은 방법으로 줄이고 색과 굴곡을 굽는다. 0이면 원래의 UV와 텍스처를 쓴다.
+4. 바지와 각반 (높은 바지에서 낮은 바지로 굽는다)
+   - 색: 바지의 갈색과 각반의 회색은, 그림과 같은 빛에서 구운 모델의 중앙값이 그림과 맞도록 정했다(wool).
+     천의 결은 튜닉과 같은 방법의 잔 얼룩과 큰 얼룩이다.
+   - 각반의 띠: legwear.py가 꼭짓점마다 남긴 감은 띠의 자리(한 바퀴 안의 위치)로, 띠의 아래 끝 밑을 어둡게,
+     아래 끝을 조금 밝게 칠한다. 띠의 턱은 형태에 들어 있어서 노멀 맵으로 구워진다. 위 끝의 접힌 단은 조금 갈색이다.
+   - AO는 바지 자신만으로 잰다(2 cm 안). 낮은 바지는 trousers_tris까지 줄여서 색, 굴곡, AO를 굽는다.
+5. 신발 (높은 신발에서 낮은 신발로 굽는다)
+   - 가죽: 그림의 색에 잔결과 큰 얼룩을 넣고, 은은한 윤(rough 0.4)을 준다. 바닥에서 sole_h까지는 어두운 밑창,
+     그 위에는 어두운 테를 칠하고, 발등의 터진 곳과 끈 구멍을 어둡게 칠한다.
+   - 끈: shoes.py가 만든 끈의 메시를 높은 신발에 함께 두고 색과 굴곡을 낮은 신발에 굽는다. 끈의 메시는 내보내지 않는다.
+   - 낮은 신발은 shoes_tris까지 줄여서 색, 굴곡, AO를 굽는다. 재질은 양면으로 그린다(열린 위 끝의 안쪽이 보인다).
 """
 import ast
 import json
@@ -81,6 +94,22 @@ C = {
         "fine": {"scale": 380.0, "amp": 1.2}, "mid": {"scale": 45.0, "amp": 0.5},
         "bump_fine": 0.00012, "rough": 0.93, "spec": 0.15, "ao_dist": 0.02,
     },
+    # 신발 (shoes.py가 만든 파일에 shoes가 있을 때). 끈은 낮은 신발의 텍스처(색과 굴곡)에 구워 넣고, 끈의 메시는 내보내지 않는다.
+    "shoes_tris": 6000,
+    "shoes_size": 1024,
+    "shoe": {
+        # 신발의 가죽 (sRGB). 그림과 같은 빛(garment_photo.py)에서 구운 모델의 중앙값이 그림과 맞도록 정했다.
+        # 옆모습은 모델 (92, 66, 58), 그림 (91, 65, 57)이다. 앞모습은 윤 때문에 모델이 조금 밝다 (99, 76, 69 대 94, 71, 63).
+        # 처음 값(84, 58, 49)에서는 모델의 앞모습이 (93, 74, 68)로 붉은 기가 적었다.
+        "color": [88, 53, 40],
+        "sole": [38, 27, 22], "sole_h": 0.004, "aa": 0.0004,   # 밑창과 그 높이 (바닥에서)
+        "welt_w": 0.0012, "welt_dark": 0.55,                    # 밑창 위의 어두운 테
+        "slit_w": 0.0008, "slit_dark": 0.35,                    # 끈을 꿴 터진 곳
+        "eyelet_r": 0.0017, "eyelet_dark": 0.4,                 # 끈 구멍
+        "lace": [58, 37, 29],                                   # 끈
+        "grain": {"scale": 700.0, "amp": 0.15}, "mottle": {"scale": 30.0, "amp": 0.35},   # 잔결이 0.3이면 가까이서 모래처럼 보였다
+        "bump_grain": 0.00002, "rough": 0.4, "spec": 0.35, "ao_dist": 0.02,   # 그림의 가죽은 매끈하고 은은히 윤이 난다
+    },
     "leather": {
         "color": [56, 38, 32],     # 그림의 가죽 (sRGB 중앙값)
         "grain": {"scale": 650.0, "amp": 0.5}, "mottle": {"scale": 38.0, "amp": 0.45},
@@ -123,6 +152,8 @@ tunic = bpy.data.objects["tunic"]
 belt = bpy.data.objects["belt"]
 trousers = bpy.data.objects.get("trousers")
 LGW = json.load(open(src.replace(".blend", "-legwear.json"))) if trousers else None
+shoes = bpy.data.objects.get("shoes")
+SHJ = json.load(open(src.replace(".blend", "-shoes.json"))) if shoes else None
 parts = np.load(src.replace(".blend", "-belt-parts.npy"))
 
 # 쉬는 자세로 둔다. 굽는 동안에는 NLA의 동작을 끄고, 내보내기 직전에 다시 켠다.
@@ -555,7 +586,7 @@ def final_material(name, imgs, rough, metal=0.0, double=False, spec=0.5):
 
 # 원래의 재질은 이름을 바꿔 두어, 새로 만드는 재질이 같은 이름(tunic, leather, brass, hero-body)을 쓰게 한다.
 for m in list(bpy.data.materials):
-    if m.name in ("tunic", "leather", "brass", "trousers", "leggings") or (m.name == "hero-body" and C["body_tris"]):
+    if m.name in ("tunic", "leather", "brass", "trousers", "leggings", "shoes", "laces") or (m.name == "hero-body" and C["body_tris"]):
         m.name = m.name + "-src"
 
 outdir = os.path.dirname(os.path.abspath(out))
@@ -714,6 +745,106 @@ if trousers is not None:
     bpy.data.objects.remove(thigh)
     print(f"바지: 삼각형 {tris0_tr} → {tris_tr}, 그림 {RS} (색, 굴곡, AO), {time.time() - t0:.0f}초")
 
+# 신발: 높은 신발(끈 포함)을 복사해 두고, 끈을 뺀 신발을 줄여서 굽는다
+tris_sh = 0
+
+
+def shoe_material():
+    hc = C["shoe"]
+    m, nt, k = bake_material("shoe-procedural")
+    pos = node(nt, "ShaderNodeTexCoord").outputs["Object"]
+    xyz = node(nt, "ShaderNodeSeparateXYZ")
+    put(xyz.inputs[0], pos)
+    x, z = xyz.outputs["X"], xyz.outputs["Z"]
+    grain = noise(nt, pos, hc["grain"]["scale"], detail=4.0, rough=0.6)
+    mottle = noise(nt, pos, hc["mottle"]["scale"], detail=3.0, rough=0.55)
+    mot = math_op(nt, "ADD", math_op(nt, "MULTIPLY_ADD", math_op(nt, "SUBTRACT", grain, 0.5), hc["grain"]["amp"], 1.0),
+                  math_op(nt, "MULTIPLY", math_op(nt, "SUBTRACT", mottle, 0.5), hc["mottle"]["amp"]))
+    top = SHJ["sole_z"] + hc["sole_h"]
+    is_sole = smooth(nt, z, top - hc["aa"], top + hc["aa"], 1.0, 0.0)
+    welt = smooth(nt, math_op(nt, "ABSOLUTE", math_op(nt, "SUBTRACT", z, top + hc["welt_w"])), hc["welt_w"] * 0.4, hc["welt_w"], 1.0, 0.0)
+    # 끈을 꿴 터진 곳: 발목의 가운데를 지나 끈의 방향(d)을 품은 수직면에 가까운 앞쪽의 가는 줄
+    left = smooth(nt, x, -0.001, 0.001, 0.0, 1.0)
+    line = None
+    for side, info in SHJ["slit"].items():
+        c, d = info["c"], info["d"]
+        rel = vec_op(nt, "SUBTRACT", pos, (c[0], c[1], 0.0))
+        across = math_op(nt, "ABSOLUTE", vec_op(nt, "DOT_PRODUCT", rel, (-d[1], d[0], 0.0)))
+        front = smooth(nt, vec_op(nt, "DOT_PRODUCT", rel, (d[0], d[1], 0.0)), 0.005, 0.015, 0.0, 1.0)
+        l_ = math_op(nt, "MULTIPLY", math_op(nt, "MULTIPLY", smooth(nt, across, hc["slit_w"] * 0.4, hc["slit_w"], 1.0, 0.0), front),
+                     smooth(nt, z, info["z0"], info["z0"] + 0.003, 0.0, 1.0))
+        l_ = math_op(nt, "MULTIPLY", l_, left if side == "L" else math_op(nt, "SUBTRACT", 1.0, left))
+        line = l_ if line is None else math_op(nt, "ADD", line, l_)
+    dmin = None
+    for side, info in SHJ["slit"].items():
+        for e in info["eyelets"]:
+            dd = vec_op(nt, "LENGTH", vec_op(nt, "SUBTRACT", pos, tuple(e)))
+            dmin = dd if dmin is None else math_op(nt, "MINIMUM", dmin, dd)
+    eye = smooth(nt, dmin, hc["eyelet_r"] * 0.6, hc["eyelet_r"], 1.0, 0.0)
+    shade = math_op(nt, "MULTIPLY", math_op(nt, "MULTIPLY_ADD", welt, -(1 - hc["welt_dark"]), 1.0),
+                    math_op(nt, "MULTIPLY", math_op(nt, "MULTIPLY_ADD", line, -(1 - hc["slit_dark"]), 1.0),
+                            math_op(nt, "MULTIPLY_ADD", eye, -(1 - hc["eyelet_dark"]), 1.0)))
+    leather = lerp(nt, is_sole, vec_op(nt, "SCALE", lin(hc["color"]), scale=mot), vec_op(nt, "SCALE", lin(hc["sole"]), scale=mot))
+    leather = vec_op(nt, "SCALE", leather, scale=shade)
+    is_lace = smooth(nt, attr(nt, "part"), 0.4, 0.6, 0.0, 1.0)
+    lace = vec_op(nt, "SCALE", lin(hc["lace"]), scale=math_op(nt, "MULTIPLY_ADD", math_op(nt, "SUBTRACT", grain, 0.5), 0.3, 1.0))
+    col = lerp(nt, is_lace, leather, lace)
+    put(k["emit"].inputs["Color"], col)
+    h = math_op(nt, "ADD", math_op(nt, "MULTIPLY", math_op(nt, "SUBTRACT", grain, 0.5), 2 * hc["bump_grain"]),
+                math_op(nt, "MULTIPLY", math_op(nt, "ADD", line, eye), -0.0004))
+    put(k["bump"].inputs["Height"], math_op(nt, "MULTIPLY", h, math_op(nt, "SUBTRACT", 1.0, is_lace)))
+    put(k["bsdf"].inputs["Base Color"], col)
+    k["bsdf"].inputs["Roughness"].default_value = hc["rough"]
+    k["bsdf"].inputs["Specular IOR Level"].default_value = hc["spec"]
+    ao_emit = node(nt, "ShaderNodeEmission", name="ao_emit")
+    put(ao_emit.inputs["Color"], vec_op(nt, "SCALE", (1.0, 1.0, 1.0), scale=attr(nt, "ao")))
+    return m
+
+
+if shoes is not None:
+    t0 = time.time()
+    shigh = shoes.copy()
+    shigh.data = shoes.data.copy()
+    shigh.name = "shoes-high"
+    sc.collection.objects.link(shigh)
+    aos = vertex_ao(shigh, (shigh,), C["shoe"]["ao_dist"]) if C["ao"]["on"] else np.ones(len(shigh.data.vertices))
+    a = shigh.data.attributes.new("ao", "FLOAT", "POINT")
+    a.data.foreach_set("value", aos.astype(np.float32))
+    spm = shoe_material()
+    shigh.data.materials.clear()
+    shigh.data.materials.append(spm)
+    # 낮은 신발: 끈의 면을 지우고 줄인다
+    bm_s = bmesh.new()
+    bm_s.from_mesh(shoes.data)
+    bmesh.ops.delete(bm_s, geom=[f for f in bm_s.faces if f.material_index == 1], context="FACES")
+    bmesh.ops.delete(bm_s, geom=[v for v in bm_s.verts if not v.link_faces], context="VERTS")
+    bm_s.to_mesh(shoes.data)
+    bm_s.free()
+    if "part" in shoes.data.attributes:
+        shoes.data.attributes.remove(shoes.data.attributes["part"])
+    tris0_sh, tris_sh = reduce(shoes, C["shoes_tris"])
+    for p in shoes.data.polygons:
+        p.use_smooth = True
+    unwrap(shoes)
+    tmps = bpy.data.materials.new("shoes-bake")
+    tmps.use_nodes = True
+    shoes.data.materials.clear()
+    shoes.data.materials.append(tmps)
+    SS = C["shoes_size"]
+    simgs = {"color": new_image("shoes-color", SS, "sRGB"), "normal": new_image("shoes-normal", SS, "Non-Color"),
+             "ao": new_image("shoes-ao", SS, "Non-Color")}
+    select_only(shigh, shoes, active=shoes)
+    for kind in ("color", "normal", "ao"):
+        if kind == "ao" and not C["ao"]["on"]:
+            simgs.pop("ao")
+            continue
+        do_bake(kind, [spm], [tmps], simgs[kind], True)
+        save_png(simgs[kind], f"shoes-{kind}")
+    shoes.data.materials.clear()
+    shoes.data.materials.append(final_material("shoes", simgs, C["shoe"]["rough"], double=True, spec=C["shoe"]["spec"]))
+    bpy.data.objects.remove(shigh)
+    print(f"신발: 삼각형 {tris0_sh} → {tris_sh} (끈은 텍스처로), 그림 {SS} (색, 굴곡, AO), {time.time() - t0:.0f}초")
+
 # 몸
 tris0_b = tris_body = sum(len(p.vertices) - 2 for p in body.data.polygons)
 if C["body_tris"] and tris0_b > C["body_tris"]:
@@ -751,7 +882,7 @@ if os.environ.get("SAVE_BLEND"):
 
 for t in rig.animation_data.nla_tracks:
     t.mute = False
-select_only(*[o for o in (body, tunic, belt, trousers) if o is not None], rig, active=rig)
+select_only(*[o for o in (body, tunic, belt, trousers, shoes) if o is not None], rig, active=rig)
 bpy.ops.export_scene.gltf(
     filepath=out,
     export_format="GLB",
@@ -769,6 +900,7 @@ bpy.ops.export_scene.gltf(
     export_yup=True,
 )
 size = os.path.getsize(out)
-print(f"{out}: 몸 {tris_body}, 튜닉 {tris_t}, 허리띠 {tris_b}, 바지 {tris_tr} 삼각형 (합 {tris_body + tris_t + tris_b + tris_tr}), "
+print(f"{out}: 몸 {tris_body}, 튜닉 {tris_t}, 허리띠 {tris_b}, 바지 {tris_tr}, 신발 {tris_sh} 삼각형 "
+      f"(합 {tris_body + tris_t + tris_b + tris_tr + tris_sh}), "
       f"뼈 {len(rig.data.bones)}, 동작 {[t.name for t in rig.animation_data.nla_tracks]}, {size / 1e6:.2f} MB, "
       f"모두 {time.time() - t_start:.0f}초")

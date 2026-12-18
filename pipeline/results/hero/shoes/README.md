@@ -1,0 +1,37 @@
+# 주인공의 신발
+
+[`pipeline/README.md`](../../../README.md)의 "주인공의 옷: 바지, 각반, 신발"에서 쓰는 그림과 값이다. 모두 이 repo의 스크립트로 만들었다.
+
+## 출처와 사용 조건
+
+| 들어 있는 것 | 출처 | 사용 조건 |
+|---|---|---|
+| 신발의 폭과 높이, 위 끝의 기울기, 가죽과 끈의 색 | 사용자가 제미나이로 만들어서 넣은 옷 입은 주인공의 그림 ([`inputs/README.md`](../../../../inputs/README.md)) | 공개해도 된다(사용자가 정함). 이 그림으로 만든 모델에도 같은 조건을 따른다. |
+| 발의 형태, 뼈대, 동작, 각반 | 위의 폴더의 주인공과 바지, 각반 ([`../README.md`](../README.md), [`../legwear/README.md`](../legwear/README.md)) | 같은 조건을 따른다. |
+
+가죽의 텍스처는 그림을 투영하지 않고 [`outfit_export.py`](../../../humanoid/outfit_export.py)가 노이즈로 만든다.
+
+## 파일
+
+그림과 값은 모두 지금의 판(발등을 10 cm까지 메운 판)이다. 게임용 GLB는 [`../outfit`](../outfit)에 있다.
+
+| 파일 | 내용 |
+|---|---|
+| `photo-vs-model.jpg` | 옷 그림(A 자세의 앞, 왼쪽 옆)과 텍스처를 입힌 모델(앞, 왼쪽 옆, 뒤)에서 높이 0~0.24 m만 잘라 세 배로 키운 것 ([`garment_photo.py`](../../../humanoid/garment_photo.py), 표본 128). 그림의 옆모습은 비스듬히 위에서 본 것이라, 모델의 옆모습과 각도가 다르다 |
+| `closeup.jpg` | 쉬는 자세의 왼쪽 신발을 가까이 구운 그림. 왼쪽부터 앞, 35도, 왼쪽 옆, 뒤. 게임용으로 내보낸 낮은 신발(삼각형 5,999, 끈은 텍스처)이다 |
+| `vamp-before-after.jpg` | 발등을 메우기 전과 뒤. 쉬는 자세, 걷기의 5번째와 12번째, 뛰기의 4번째 프레임에서 왼쪽 신발을 옆과 30도에서 본 것. 텍스처를 굽기 전의 높은 신발(끈은 메시)이다 |
+| `smooth-compare.jpg` | 신발의 겉면을 고르게 편 정도(σ)를 견준 그림. 발등을 메우기 전의 판으로 구웠다 |
+| `shoe-eval.json` | 발의 살과 각반이 신발을 뚫은 프레임과 깊이, 가죽이 늘어나고 줄어든 비율 ([`shoe_eval.py`](../../../humanoid/shoe_eval.py)) |
+
+## 만든 순서
+
+```
+python3 pipeline/humanoid/shoes.py      out/hero-body.blend out/hero-legs.blend out/hero-shoes.blend
+python3 pipeline/humanoid/shoe_eval.py  out/hero-shoes.blend out/hero-body.blend out/shoe-eval.json
+SAVE_BLEND=out/hero-outfit.blend python3 pipeline/humanoid/outfit_export.py out/hero-shoes.blend out/check.glb
+SAMPLES=128 python3 pipeline/humanoid/garment_photo.py out/hero-outfit.blend out/photo.jpg
+```
+
+- `hero-legs.blend`는 [`../legwear/README.md`](../legwear/README.md)의 바지와 각반까지 입힌 파일이다.
+- shoes.py는 [scikit-image](https://scikit-image.org)를 쓴다(`pip install scikit-image`).
+- `photo-vs-model.jpg`는 `photo.jpg`의 다섯 칸에서 높이 0~0.24 m를 잘라 붙였다. blend 파일은 올리지 않았고, 위의 순서로 다시 만든다.

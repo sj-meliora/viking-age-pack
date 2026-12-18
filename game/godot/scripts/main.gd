@@ -36,7 +36,7 @@ func _ready() -> void:
 	hero = Hero.new()
 	hero.world = world
 	add_child(hero)
-	hero.use_rig("tunic", "full")
+	hero.use_rig("outfit", "full")
 	camera = Camera3D.new()
 	camera.fov = 48
 	camera.near = 0.1
@@ -85,7 +85,7 @@ func _build_ui() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(spacer)
-	btn_outfit = _button(row, "옷: 튜닉", _on_outfit)
+	btn_outfit = _button(row, "옷: 입음", _on_outfit)
 	btn_model = _button(row, "모델: 원본", _on_model)
 	btn_quality = _button(row, "", _on_quality)
 	btn_swap = _button(row, "조작 좌우 바꾸기", func(): input.set_swapped(not input.swapped))
@@ -137,8 +137,8 @@ func _hide_hint() -> void:
 	tw.tween_property(hint, "modulate:a", 0.0, 1.0)
 
 func _on_outfit() -> void:
-	hero.use_rig("bare" if hero.outfit == "tunic" else "tunic", hero.kind)
-	btn_outfit.text = "옷: 튜닉" if hero.outfit == "tunic" else "옷: 맨몸"
+	hero.use_rig("bare" if hero.outfit == "outfit" else "outfit", hero.kind)
+	btn_outfit.text = "옷: 입음" if hero.outfit == "outfit" else "옷: 맨몸"
 
 func _on_model() -> void:
 	hero.use_rig(hero.outfit, "lod" if hero.kind == "full" else "full")
