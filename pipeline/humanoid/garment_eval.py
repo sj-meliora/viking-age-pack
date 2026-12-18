@@ -1,11 +1,13 @@
 """튜닉의 변형을 잰다: 몸이 옷을 뚫는 정도와 천의 늘어남.
 실행: python3 pipeline/humanoid/garment_eval.py <blend> <out.json> [action[:step] ...]
+- 환경 변수 OUTER(바깥 옷, 기본 tunic)와 INNER(그 안에 있어야 하는 것, 기본 hero-body)로 다른 짝을 잰다.
+  예: OUTER=trousers(살이 바지를 뚫는지), OUTER=tunic INNER=trousers(바지가 튜닉을 뚫는지).
 - 쉬는 자세에서 옷 안에 있던 몸의 꼭짓점(아랫단과 목둘레, 소맷부리에서 3 cm 넘게 떨어진 곳)만 본다.
 - 프레임마다 그 꼭짓점이 옷 밖으로 2 mm 넘게 나오면 '뚫림'으로 센다. 뚫린 곳에서 가장 가까운 옷의 점이
   옷의 가장자리에서 3 cm 안이면 '가장자리로 나옴'으로 따로 센다(예: 넓적다리가 아랫단 밑으로 나옴).
 - 천의 늘어남: 모서리의 길이가 쉬는 자세의 몇 배인지.
 """
-import json, sys, collections
+import json, os, sys, collections
 import bpy, bmesh
 import numpy as np
 from mathutils.bvhtree import BVHTree
@@ -14,7 +16,7 @@ blend, out = sys.argv[1:3]
 acts = sys.argv[3:] or ["idle:4", "walk:1", "run:1"]
 bpy.ops.wm.open_mainfile(filepath=blend)
 sc = bpy.context.scene; rig = bpy.data.objects["rig"]
-body = bpy.data.objects["hero-body"]; tun = bpy.data.objects["tunic"]
+body = bpy.data.objects[os.environ.get("INNER", "hero-body")]; tun = bpy.data.objects[os.environ.get("OUTER", "tunic")]
 ad = rig.animation_data
 for t in ad.nla_tracks: t.mute = True
 gnames = [g.name for g in body.vertex_groups]

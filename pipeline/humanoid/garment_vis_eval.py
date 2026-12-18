@@ -1,7 +1,9 @@
 """옷 밖으로 보이는 맨살을 카메라에서 센다.
 쉬는 자세에서 옷 안에 있던 살을 빨강(아랫단에서 8 cm 안은 노랑)으로 칠하고, 옷은 파랑, 나머지 살은 초록으로 칠한다.
 프레임마다 여섯 방향(60도 간격)에서 그려, 보이는 빨강의 넓이(cm²)를 센다. 노랑은 아랫단 밑으로 넓적다리가 나오는 것이라 따로 센다.
-실행: python3 pipeline/humanoid/garment_vis_eval.py <blend> <out-prefix> [action:step ...]"""
+실행: python3 pipeline/humanoid/garment_vis_eval.py <blend> <out-prefix> [action:step ...]
+환경 변수 INNER(기본 hero-body)로 다른 안쪽 옷을 잰다. 예: INNER=trousers면 튜닉 밖으로 보이는 바지를 센다.
+이때 몸은 초록(보여도 되는 것)으로 칠한다."""
 import sys, os, math, json
 import bpy, numpy as np
 from mathutils import Vector
@@ -10,7 +12,7 @@ from PIL import Image
 blend, out = sys.argv[1:3]
 acts = sys.argv[3:] or ["idle:10", "walk:2", "run:2"]
 bpy.ops.wm.open_mainfile(filepath=blend)
-sc = bpy.context.scene; rig = bpy.data.objects["rig"]; body = bpy.data.objects["hero-body"]; tun = bpy.data.objects["tunic"]
+sc = bpy.context.scene; rig = bpy.data.objects["rig"]; body = bpy.data.objects[os.environ.get("INNER", "hero-body")]; tun = bpy.data.objects["tunic"]
 ad = rig.animation_data
 for t in ad.nla_tracks: t.mute = True
 HEM = float(os.environ.get("HEM", "0.69"))
@@ -52,9 +54,9 @@ def emit(rgb):
     nt.links.new(e.outputs[0], o.inputs[0]); return m
 body.data.materials.clear(); body.data.materials.append(emit_attr())
 tun.data.materials.clear(); tun.data.materials.append(emit((0, 0, 1)))
-for o in bpy.data.objects:  # 허리띠 같은 다른 옷도 옷(파랑)으로 센다
+for o in bpy.data.objects:  # 허리띠 같은 다른 옷도 옷(파랑)으로 센다. INNER가 몸이 아니면 몸은 초록
     if o.type == "MESH" and o not in (body, tun):
-        o.data.materials.clear(); o.data.materials.append(emit((0, 0, 1)))
+        o.data.materials.clear(); o.data.materials.append(emit((0, 1, 0) if o.name == "hero-body" else (0, 0, 1)))
 # 옷의 안쪽 면(뒷면)도 파랑으로 보이게 둔다
 sc.render.engine = "CYCLES"; sc.cycles.samples = 1; sc.cycles.use_denoising = False; sc.render.filter_size = 0.01
 sc.view_settings.view_transform = "Standard"

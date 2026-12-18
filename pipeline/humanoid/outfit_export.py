@@ -66,6 +66,21 @@ C = {
         "spec": 0.15,              # 반사의 세기 (Principled의 Specular IOR Level). 0.5면 어두운 파랑 위에 회색이 끼었다
     },
     "ao": {"on": True, "dist": 0.025, "rays": 24, "seed": 3},
+    # 바지와 각반 (legwear.py가 만든 파일에 trousers가 있을 때)
+    "trousers_tris": 14000,
+    "trousers_size": 2048,
+    "wool": {
+        # 색은 그림과 같은 빛(garment_photo.py)에서 구운 모델의 앞모습 중앙값이 그림(바지 74, 51, 38, 각반 54)과
+        # 맞도록 정했다. 처음 값(70, 47, 34와 48)에서는 모델이 (64, 45, 36)과 50으로 어두웠다.
+        "brown": [81, 54, 37],     # 바지
+        "grey": [53, 53, 53],      # 각반
+        "top": [60, 55, 49],       # 각반의 위 끝에 접혀 넘어간 단 (그림의 옆모습에서 조금 갈색이 돈다)
+        "top_w": 0.012,
+        "edge_w": 0.12, "edge_dark": 0.78,   # 띠의 아래 끝 밑(앞 띠가 덮인 곳)의 그늘: 한 바퀴에 대한 폭과 밝기
+        "rim_w": 0.05, "rim_light": 1.08,    # 띠의 아래 끝의 밝은 테
+        "fine": {"scale": 380.0, "amp": 1.2}, "mid": {"scale": 45.0, "amp": 0.5},
+        "bump_fine": 0.00012, "rough": 0.93, "spec": 0.15, "ao_dist": 0.02,
+    },
     "leather": {
         "color": [56, 38, 32],     # 그림의 가죽 (sRGB 중앙값)
         "grain": {"scale": 650.0, "amp": 0.5}, "mottle": {"scale": 38.0, "amp": 0.45},
@@ -106,6 +121,8 @@ rig = next(o for o in bpy.data.objects if o.type == "ARMATURE")
 body = bpy.data.objects["hero-body"]
 tunic = bpy.data.objects["tunic"]
 belt = bpy.data.objects["belt"]
+trousers = bpy.data.objects.get("trousers")
+LGW = json.load(open(src.replace(".blend", "-legwear.json"))) if trousers else None
 parts = np.load(src.replace(".blend", "-belt-parts.npy"))
 
 # 쉬는 자세로 둔다. 굽는 동안에는 NLA의 동작을 끄고, 내보내기 직전에 다시 켠다.
@@ -267,24 +284,22 @@ a = tunic.data.attributes.new("d_trim", "FLOAT", "POINT")
 a.data.foreach_set("value", d_trim.astype(np.float32))
 print(f"  띠({C['cloth']['band'] * 100:.1f} cm) 안의 꼭짓점 {int((d_trim < C['cloth']['band']).sum())}")
 
-# ---- 튜닉의 AO: 꼭짓점마다 반구로 빛살을 쏜다 (튜닉과 허리띠만)
-ao = np.ones(len(co_t))
-if C["ao"]["on"]:
+# ---- AO: 꼭짓점마다 반구로 빛살을 쏜다
+def vertex_ao(target, occluders, dist):
     t0 = time.time()
-    dg = bpy.context.evaluated_depsgraph_get()
     verts, polys = [], []
-    for ob in (tunic, belt):
+    for ob in occluders:
         me = ob.data
         off = len(verts)
         mw = ob.matrix_world
         verts += [mw @ v.co for v in me.vertices]
         polys += [[off + i for i in p.vertices] for p in me.polygons]
     bvh = BVHTree.FromPolygons(verts, polys)
-    mw = tunic.matrix_world
-    nrm = np.array([(mw.to_3x3() @ v.normal).normalized() for v in tunic.data.vertices])
-    pw = np.array([mw @ v.co for v in tunic.data.vertices])
+    mw = target.matrix_world
+    nrm = np.array([(mw.to_3x3() @ v.normal).normalized() for v in target.data.vertices])
+    pw = np.array([mw @ v.co for v in target.data.vertices])
     rng = np.random.default_rng(C["ao"]["seed"])
-    R, D = C["ao"]["rays"], C["ao"]["dist"]
+    R = C["ao"]["rays"]
     # 코사인 가중 반구의 방향 (꼭짓점마다 돌려서 줄무늬를 막는다)
     u1, u2 = rng.random((len(pw), R)), rng.random((len(pw), R))
     r = np.sqrt(u1)
@@ -300,20 +315,25 @@ if C["ao"]["on"]:
         hcount = 0
         for k in range(R):
             d = tx[i] * lx[i, k] + ty[i] * ly[i, k] + nrm[i] * lz[i, k]
-            if bvh.ray_cast(o, Vector(d), D)[0] is not None:
+            if bvh.ray_cast(o, Vector(d), dist)[0] is not None:
                 hcount += 1
         hit[i] = hcount / R
-    ao = 1.0 - hit
+    ao_ = 1.0 - hit
     # 꼭짓점 사이의 빛살 잡음을 이웃과 한 번 섞어 줄인다
-    E = np.array([e.vertices for e in tunic.data.edges])
-    s = np.zeros(len(ao))
-    cnt = np.zeros(len(ao))
-    np.add.at(s, E[:, 0], ao[E[:, 1]])
-    np.add.at(s, E[:, 1], ao[E[:, 0]])
+    E = np.array([e.vertices for e in target.data.edges])
+    s_ = np.zeros(len(ao_))
+    cnt = np.zeros(len(ao_))
+    np.add.at(s_, E[:, 0], ao_[E[:, 1]])
+    np.add.at(s_, E[:, 1], ao_[E[:, 0]])
     np.add.at(cnt, E[:, 0], 1)
     np.add.at(cnt, E[:, 1], 1)
-    ao = 0.5 * ao + 0.5 * s / np.maximum(cnt, 1)
-    print(f"튜닉의 AO: 평균 {ao.mean():.3f}, 하위 5% {np.percentile(ao, 5):.3f}, {time.time() - t0:.0f}초")
+    ao_ = 0.5 * ao_ + 0.5 * s_ / np.maximum(cnt, 1)
+    print(f"{target.name}의 AO: 평균 {ao_.mean():.3f}, 하위 5% {np.percentile(ao_, 5):.3f}, {time.time() - t0:.0f}초")
+    return ao_
+
+
+# 튜닉의 AO는 튜닉과 허리띠만 가림으로 넣는다 (움직이면 바뀌는 몸과 팔의 가림은 게임의 SSAO가 맡는다)
+ao = vertex_ao(tunic, (tunic, belt), C["ao"]["dist"]) if C["ao"]["on"] else np.ones(len(co_t))
 a = tunic.data.attributes.new("ao", "FLOAT", "POINT")
 a.data.foreach_set("value", ao.astype(np.float32))
 
@@ -535,7 +555,7 @@ def final_material(name, imgs, rough, metal=0.0, double=False, spec=0.5):
 
 # 원래의 재질은 이름을 바꿔 두어, 새로 만드는 재질이 같은 이름(tunic, leather, brass, hero-body)을 쓰게 한다.
 for m in list(bpy.data.materials):
-    if m.name in ("tunic", "leather", "brass") or (m.name == "hero-body" and C["body_tris"]):
+    if m.name in ("tunic", "leather", "brass", "trousers", "leggings") or (m.name == "hero-body" and C["body_tris"]):
         m.name = m.name + "-src"
 
 outdir = os.path.dirname(os.path.abspath(out))
@@ -616,6 +636,84 @@ print(f"허리띠의 면: 가죽 {int((mat_idx == 0).sum())}, 놋쇠 {int((mat_i
 tris_b = sum(len(p.vertices) - 2 for p in belt_me.polygons)
 print(f"허리띠: 삼각형 {tris_b}, 그림 {BS}, {time.time() - t0:.0f}초")
 
+# 바지와 각반: 높은 바지를 복사해 두고 줄여서 굽는다
+tris_tr = 0
+
+
+def trousers_material():
+    wc = C["wool"]
+    m, nt, k = bake_material("trousers-procedural")
+    pos = node(nt, "ShaderNodeTexCoord").outputs["Object"]
+    z = node(nt, "ShaderNodeSeparateXYZ")
+    put(z.inputs[0], pos)
+    zz = z.outputs["Z"]
+    top = LGW["legging"]["top"]
+    is_tr = smooth(nt, zz, top - 0.0008, top + 0.0008)               # 1: 바지, 0: 각반
+    is_top = smooth(nt, zz, top - wc["top_w"] - 0.0015, top - wc["top_w"] + 0.0015)  # 각반의 위 끝의 단
+    leg = lerp(nt, is_top, lin(wc["grey"]), lin(wc["top"]))
+    base = lerp(nt, is_tr, leg, lin(wc["brown"]))
+    # 띠의 위상 f (0: 띠의 아래 끝, 1로 갈수록 위로). 아래 끝 바로 밑(f가 1에 가까운 곳)은 그늘, 아래 끝은 밝은 테
+    ang = math_op(nt, "ARCTAN2", attr(nt, "wrap_s"), attr(nt, "wrap_c"))
+    f = math_op(nt, "FLOORED_MODULO", math_op(nt, "DIVIDE", ang, 2 * math.pi), 1.0)
+    shade = math_op(nt, "MULTIPLY", smooth(nt, f, 1 - wc["edge_w"], 1.0, 1.0, wc["edge_dark"]),
+                    smooth(nt, f, 0.0, wc["rim_w"], wc["rim_light"], 1.0))
+    on_wrap = math_op(nt, "MULTIPLY", math_op(nt, "SUBTRACT", 1.0, is_tr), math_op(nt, "SUBTRACT", 1.0, is_top))
+    shade = math_op(nt, "ADD", 1.0, math_op(nt, "MULTIPLY", math_op(nt, "SUBTRACT", shade, 1.0), on_wrap))
+    fine = noise(nt, pos, wc["fine"]["scale"], detail=3.0, rough=0.6)
+    mid = noise(nt, pos, wc["mid"]["scale"], detail=2.0, rough=0.5)
+    mot = math_op(nt, "ADD", math_op(nt, "MULTIPLY_ADD", math_op(nt, "SUBTRACT", fine, 0.5), wc["fine"]["amp"], 1.0),
+                  math_op(nt, "MULTIPLY", math_op(nt, "SUBTRACT", mid, 0.5), wc["mid"]["amp"]))
+    col = vec_op(nt, "SCALE", base, scale=math_op(nt, "MULTIPLY", mot, shade))
+    put(k["emit"].inputs["Color"], col)
+    put(k["bump"].inputs["Height"], math_op(nt, "MULTIPLY", math_op(nt, "SUBTRACT", fine, 0.5), 2 * wc["bump_fine"]))
+    put(k["bsdf"].inputs["Base Color"], col)
+    k["bsdf"].inputs["Roughness"].default_value = wc["rough"]
+    k["bsdf"].inputs["Specular IOR Level"].default_value = wc["spec"]
+    ao_emit = node(nt, "ShaderNodeEmission", name="ao_emit")
+    put(ao_emit.inputs["Color"], vec_op(nt, "SCALE", (1.0, 1.0, 1.0), scale=attr(nt, "ao")))
+    return m
+
+
+if trousers is not None:
+    t0 = time.time()
+    aot = vertex_ao(trousers, (trousers,), C["wool"]["ao_dist"]) if C["ao"]["on"] else np.ones(len(trousers.data.vertices))
+    a = trousers.data.attributes.new("ao", "FLOAT", "POINT")
+    a.data.foreach_set("value", aot.astype(np.float32))
+    thigh = trousers.copy()
+    thigh.data = trousers.data.copy()
+    thigh.name = "trousers-high"
+    sc.collection.objects.link(thigh)
+    tpm = trousers_material()
+    thigh.data.materials.clear()
+    thigh.data.materials.append(tpm)
+    for p in thigh.data.polygons:
+        p.use_smooth = True
+    tris0_tr, tris_tr = reduce(trousers, C["trousers_tris"])
+    for p in trousers.data.polygons:
+        p.use_smooth = True
+    for a_ in ("ao", "wrap_c", "wrap_s"):
+        if a_ in trousers.data.attributes:
+            trousers.data.attributes.remove(trousers.data.attributes[a_])
+    unwrap(trousers)
+    tmpt = bpy.data.materials.new("trousers-bake")
+    tmpt.use_nodes = True
+    trousers.data.materials.clear()
+    trousers.data.materials.append(tmpt)
+    RS = C["trousers_size"]
+    trimgs = {"color": new_image("trousers-color", RS, "sRGB"), "normal": new_image("trousers-normal", RS, "Non-Color"),
+              "ao": new_image("trousers-ao", RS, "Non-Color")}
+    select_only(thigh, trousers, active=trousers)
+    for kind in ("color", "normal", "ao"):
+        if kind == "ao" and not C["ao"]["on"]:
+            trimgs.pop("ao")
+            continue
+        do_bake(kind, [tpm], [tmpt], trimgs[kind], True)
+        save_png(trimgs[kind], f"trousers-{kind}")
+    trousers.data.materials.clear()
+    trousers.data.materials.append(final_material("trousers", trimgs, C["wool"]["rough"], double=True, spec=C["wool"]["spec"]))
+    bpy.data.objects.remove(thigh)
+    print(f"바지: 삼각형 {tris0_tr} → {tris_tr}, 그림 {RS} (색, 굴곡, AO), {time.time() - t0:.0f}초")
+
 # 몸
 tris0_b = tris_body = sum(len(p.vertices) - 2 for p in body.data.polygons)
 if C["body_tris"] and tris0_b > C["body_tris"]:
@@ -653,7 +751,7 @@ if os.environ.get("SAVE_BLEND"):
 
 for t in rig.animation_data.nla_tracks:
     t.mute = False
-select_only(body, tunic, belt, rig, active=rig)
+select_only(*[o for o in (body, tunic, belt, trousers) if o is not None], rig, active=rig)
 bpy.ops.export_scene.gltf(
     filepath=out,
     export_format="GLB",
@@ -671,6 +769,6 @@ bpy.ops.export_scene.gltf(
     export_yup=True,
 )
 size = os.path.getsize(out)
-print(f"{out}: 몸 {tris_body}, 튜닉 {tris_t}, 허리띠 {tris_b} 삼각형 (합 {tris_body + tris_t + tris_b}), "
+print(f"{out}: 몸 {tris_body}, 튜닉 {tris_t}, 허리띠 {tris_b}, 바지 {tris_tr} 삼각형 (합 {tris_body + tris_t + tris_b + tris_tr}), "
       f"뼈 {len(rig.data.bones)}, 동작 {[t.name for t in rig.animation_data.nla_tracks]}, {size / 1e6:.2f} MB, "
       f"모두 {time.time() - t_start:.0f}초")
