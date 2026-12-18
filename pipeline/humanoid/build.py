@@ -88,6 +88,33 @@ if zs_leg:
     for k in ("leg_front", "leg_back"):
         pad = np.pad(prof[k], 3, mode="edge")
         prof[k] = np.convolve(pad, ker / ker.sum(), mode="valid")
+    nl = cfg.get("leg_front_near")
+    if nl:
+        # 옆모습에서 두 다리가 앞뒤로 엇갈려 서 있으면 윤곽의 앞선은 건너편 다리의 앞선이라서, 다리가 앞뒤로
+        # 두꺼워진다. 가까운 다리의 앞선(윤곽 안의 밝기의 경계)을 찾아서, 두 앞선의 차이만큼 앞선을 뒤로 옮긴다.
+        # 차이는 높이를 따라 고르게 하고, 찾기 어려운 발목 아래에서는 그 위의 값을 그대로 쓴다. (사용자의 판정:
+        # 발목 위가 앞으로 튀어나오고 뒤로 쑥 들어가서 발목이 부러진 사람 같다)
+        zl = np.asarray(zs_leg)
+        near = np.nanmean([p["leg_front_near"] for _, p in sides.values()], axis=0)
+        uni = np.mean([p["leg_front"] for _, p in sides.values()], axis=0)
+        z0, z1 = nl["z_valid"]
+        ok = (zl >= z0) & (zl <= z1) & np.isfinite(near)
+        d = np.where(ok, near - uni, np.nan)
+        o = np.argsort(zl)
+        zs_, ds_ = zl[o], d[o]
+        good = np.isfinite(ds_)
+        dd = np.interp(zs_, zs_[good], ds_[good])  # 범위 밖에서는 끝의 값을 그대로 쓴다
+        from scipy.ndimage import median_filter, gaussian_filter1d
+        step_ = float(np.median(np.diff(zs_)))
+        dd = median_filter(dd, size=max(3, int(round(nl.get("median", 0.04) / step_)) | 1), mode="nearest")
+        dd = gaussian_filter1d(dd, nl.get("smooth", 0.03) / step_, mode="nearest")
+        dd = np.maximum(dd, 0.0)  # 앞선을 앞으로 내지는 않는다
+        wgt = np.clip((nl["z_end"] - zs_) / (nl["z_end"] - nl["z_full"]), 0, 1)
+        wgt = wgt * wgt * (3 - 2 * wgt)
+        shift = np.empty_like(dd); shift[o] = dd * wgt
+        prof["leg_front"] = prof["leg_front"] + shift
+        print("가까운 다리의 앞선으로 옮긴 거리(cm):", " ".join("z%.2f %.1f" % (zl[i], shift[i] * 100)
+                                                 for i in range(0, len(zl), max(1, len(zl) // 12))))
 
 # 뼈의 높이. 윤곽에서 찾은 경계와 키에 대한 비율로 정한다.
 Z_NECK = front.z(F["head_bot"]) - 0.010 * H

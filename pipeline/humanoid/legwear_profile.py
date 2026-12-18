@@ -2,7 +2,8 @@
 실행: python3 pipeline/humanoid/legwear_profile.py <out.json>  (repo의 맨 위 폴더에서)
 
 - 앞모습(A 자세): 높이마다 두 다리의 바깥쪽과 안쪽 두께
-- 옆모습(A 자세, 왼쪽 옆): 높이마다 다리 전체의 앞쪽과 뒤쪽 두께 (두 다리가 겹쳐 보이므로 둘을 합친 윤곽)
+- 옆모습(A 자세, 왼쪽 옆): 높이마다 다리의 앞쪽과 뒤쪽 두께. 뒤쪽과 무릎 위의 앞쪽은 두 다리를 합친 윤곽에서,
+  정강이의 앞쪽은 가까운 다리의 앞선에서 잰다
 - 색으로 바지(갈색), 각반(회색), 신발(가죽)의 경계 높이를 찾는다
 """
 import sys, json
@@ -71,6 +72,23 @@ for z in np.arange(0.06, 0.80, 0.01):
         side.append({"z": round(z, 3), "front": round((sb[0] / b2.S - sc[0] / c2.S), 4),
                      "back": round((sc[1] / c2.S - sb[1] / b2.S), 4),
                      "body_w": round((sb[1] - sb[0]) / b2.S, 4), "cloth_w": round((sc[1] - sc[0]) / c2.S, 4)})
+# 옆모습의 두 다리는 앞뒤로 엇갈려 있어서, 윤곽의 앞선은 건너편 다리(와 그 신발)의 앞선이다. 정강이에서는
+# 가까운 다리의 앞선(윤곽 안의 밝기의 경계)을 두 그림에서 찾아 그 차이를 앞쪽의 두께로 쓴다. 발목 아래는
+# 건너편 신발이 섞여서 찾을 수 없으므로 NEAR_Z[0]의 값을 그대로 쓴다. (사용자의 판정: 발목 위가 앞으로
+# 튀어나와서 발목이 부러진 사람 같다. 윤곽으로 재면 발목 위의 앞쪽 두께가 2~4 cm로 부풀었다)
+from analyze import near_leg_front
+NEAR_Z = (0.18, 0.46)
+zq = np.array([r["z"] for r in side])
+nb, _ = near_leg_front(b2, "left", zq)
+nc, _ = near_leg_front(c2, "left", zq)
+fe = nb / b2.S - nc / c2.S
+ok = (zq >= NEAR_Z[0]) & (zq <= NEAR_Z[1]) & np.isfinite(fe)
+from scipy.ndimage import median_filter
+fe_ok = median_filter(fe[ok], size=5, mode="nearest")
+for r, z in zip(side, zq):
+    if z > NEAR_Z[1]: continue
+    r["front_union"] = r["front"]
+    r["front"] = round(float(np.interp(z, zq[ok], fe_ok)), 4)
 out["side"] = side
 
 

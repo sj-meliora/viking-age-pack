@@ -42,6 +42,10 @@ C = {
     "vis_top": 0.66,       # 이 높이 위는 튜닉에 가려 그림에서 잴 수 없다: hidden의 두께로 잇는다
     "hidden": 0.010, "hidden_at": 0.76,
     "pelvis_ease": 0.008,
+    # 감은 각반은 다리의 오목한 곳(아킬레스힘줄 위, 정강이 아래)을 따라 들어가지 않고 팽팽하게 건넌다. 옷 그림의
+    # 가까운 다리도 뒷선이 종아리에서 신발까지 곧다. 높이마다 링의 각 방향으로, 위아래로 볼록하게 감싼 선까지 민다.
+    # z0~z1(m) 안에서, 한 자리를 max(m)보다 많이 밀지 않는다. (사용자의 판정: 발목 위가 뒤로 쑥 들어갔다)
+    "bridge": {"on": True, "z0": 0.115, "z1": None, "max": 0.025},   # z1이 None이면 각반의 위 끝
     "legging": {"top": None, "bottom": None, "lip_h": 0.012, "lip": 0.0015},  # None이면 legs.json의 값
     "voxel": 0.004,
     "smooth_iters": 10,
@@ -179,6 +183,39 @@ def leg_ring(side, z):
     return out
 
 
+def bridge_rings(rings):
+    """링의 방향마다 높이를 따라 바깥쪽 끝을 위로 볼록한 껍질까지 민다 (오목한 곳을 건넌다)."""
+    B = C["bridge"]
+    if not B["on"] or len(rings) < 3: return rings, 0.0
+    R = np.array(rings, float)
+    z = R[:, 0, 2]
+    z1 = B["z1"] if B["z1"] is not None else LG["top"]
+    idx = np.where((z >= B["z0"] - 1e-6) & (z <= z1 + 1e-6))[0]
+    if len(idx) < 3: return rings, 0.0
+    n = R.shape[1]
+    most = 0.0
+    for k in range(n):
+        th = 2 * math.pi * k / n
+        u = np.array([math.cos(th), math.sin(th)])
+        sv = R[idx, k, :2] @ u
+        zz = z[idx]
+        # 위로 볼록한 껍질 (단조 사슬)
+        hull = []
+        for i in range(len(zz)):
+            while len(hull) >= 2:
+                a, b = hull[-2], hull[-1]
+                if (zz[b] - zz[a]) * (sv[i] - sv[a]) - (sv[b] - sv[a]) * (zz[i] - zz[a]) >= 0:
+                    hull.pop()
+                else:
+                    break
+            hull.append(i)
+        top = np.interp(zz, zz[hull], sv[hull])
+        fill = np.clip(top - sv, 0, B["max"])
+        R[idx, k, :2] += fill[:, None] * u
+        most = max(most, float(fill.max()))
+    return [list(map(tuple, r)) for r in R], most
+
+
 def pelvis_ring(z):
     m = low & (np.abs(V[:, 2] - z) < 0.006)
     pts = V[m][:, :2]
@@ -225,6 +262,8 @@ for side in ("L", "R"):
         r = leg_ring(side, z)
         if r: rings.append(r)
         z += C["step"]
+    rings, most = bridge_rings(rings)
+    print("각반이 오목한 곳을 건넌 거리 (%s): 가장 많이 %.1f mm" % (side, most * 1000))
     Rs = smooth_rings(rings)
     centers[side] = np.array([[ring[:, 2].mean(), ring[:, 0].mean(), ring[:, 1].mean()] for ring in Rs])
     tubes.append(tube_mesh("leg_" + side, Rs))

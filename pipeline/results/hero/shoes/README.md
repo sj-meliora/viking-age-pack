@@ -13,7 +13,7 @@
 
 ## 파일
 
-그림과 값은 모두 지금의 판(발등을 10 cm까지 메운 판)이다. 게임용 GLB는 [`../outfit`](../outfit)에 있다.
+`photo-vs-model.jpg`, `closeup.jpg`, `shoe-eval.json`은 지금의 판(발등을 10 cm까지 메우고, 다리의 옆선을 고친 판)이다. `vamp-before-after.jpg`와 `smooth-compare.jpg`는 다리의 옆선을 고치기 전에 구웠다. 게임용 GLB는 [`../outfit`](../outfit)에 있다.
 
 | 파일 | 내용 |
 |---|---|

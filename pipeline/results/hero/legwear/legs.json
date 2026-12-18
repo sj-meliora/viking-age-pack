@@ -2006,290 +2006,331 @@
 "side": [
 {
 "z": 0.06,
-"front": 0.0062,
+"front": 0.0109,
 "back": 0.0028,
 "body_w": 0.218,
-"cloth_w": 0.227
+"cloth_w": 0.227,
+"front_union": 0.0062
 },
 {
 "z": 0.07,
-"front": 0.008,
+"front": 0.0109,
 "back": 0.0046,
 "body_w": 0.196,
-"cloth_w": 0.2087
+"cloth_w": 0.2087,
+"front_union": 0.008
 },
 {
 "z": 0.08,
-"front": 0.0117,
+"front": 0.0109,
 "back": 0.0055,
 "body_w": 0.1722,
-"cloth_w": 0.1895
+"cloth_w": 0.1895,
+"front_union": 0.0117
 },
 {
 "z": 0.09,
-"front": 0.0126,
+"front": 0.0109,
 "back": 0.0064,
 "body_w": 0.1521,
-"cloth_w": 0.1711
+"cloth_w": 0.1711,
+"front_union": 0.0126
 },
 {
 "z": 0.1,
-"front": 0.0236,
+"front": 0.0109,
 "back": 0.0073,
 "body_w": 0.131,
-"cloth_w": 0.162
+"cloth_w": 0.162,
+"front_union": 0.0236
 },
 {
 "z": 0.11,
-"front": -0.014,
+"front": 0.0109,
 "back": 0.0064,
 "body_w": 0.2675,
-"cloth_w": 0.2599
+"cloth_w": 0.2599,
+"front_union": -0.014
 },
 {
 "z": 0.12,
-"front": 0.0061,
+"front": 0.0109,
 "back": 0.0046,
 "body_w": 0.2822,
-"cloth_w": 0.2929
+"cloth_w": 0.2929,
+"front_union": 0.0061
 },
 {
 "z": 0.13,
-"front": 0.007,
+"front": 0.0109,
 "back": 0.0037,
 "body_w": 0.2812,
-"cloth_w": 0.292
+"cloth_w": 0.292,
+"front_union": 0.007
 },
 {
 "z": 0.14,
-"front": 0.029,
+"front": 0.0109,
 "back": 0.0046,
 "body_w": 0.2574,
-"cloth_w": 0.291
+"cloth_w": 0.291,
+"front_union": 0.029
 },
 {
 "z": 0.15,
-"front": 0.0483,
+"front": 0.0109,
 "back": 0.0046,
 "body_w": 0.2281,
-"cloth_w": 0.281
+"cloth_w": 0.281,
+"front_union": 0.0483
 },
 {
 "z": 0.16,
-"front": 0.0391,
+"front": 0.0109,
 "back": 0.0055,
 "body_w": 0.1979,
-"cloth_w": 0.2425
+"cloth_w": 0.2425,
+"front_union": 0.0391
 },
 {
 "z": 0.17,
-"front": 0.0181,
+"front": 0.0109,
 "back": 0.0046,
 "body_w": 0.1805,
-"cloth_w": 0.2032
+"cloth_w": 0.2032,
+"front_union": 0.0181
 },
 {
 "z": 0.18,
-"front": 0.0172,
+"front": 0.0109,
 "back": 0.0064,
 "body_w": 0.1649,
-"cloth_w": 0.1885
+"cloth_w": 0.1885,
+"front_union": 0.0172
 },
 {
 "z": 0.19,
-"front": 0.0255,
+"front": 0.01,
 "back": 0.0046,
 "body_w": 0.1466,
-"cloth_w": 0.1766
+"cloth_w": 0.1766,
+"front_union": 0.0255
 },
 {
 "z": 0.2,
-"front": 0.0273,
+"front": 0.009,
 "back": 0.0055,
 "body_w": 0.1365,
-"cloth_w": 0.1693
+"cloth_w": 0.1693,
+"front_union": 0.0273
 },
 {
 "z": 0.21,
-"front": 0.0273,
+"front": 0.0081,
 "back": 0.0046,
 "body_w": 0.1319,
-"cloth_w": 0.1638
+"cloth_w": 0.1638,
+"front_union": 0.0273
 },
 {
 "z": 0.22,
-"front": 0.0145,
+"front": 0.0081,
 "back": 0.0037,
 "body_w": 0.1301,
-"cloth_w": 0.1483
+"cloth_w": 0.1483,
+"front_union": 0.0145
 },
 {
 "z": 0.23,
-"front": 0.0117,
+"front": 0.0081,
 "back": 0.0055,
 "body_w": 0.1283,
-"cloth_w": 0.1455
+"cloth_w": 0.1455,
+"front_union": 0.0117
 },
 {
 "z": 0.24,
-"front": 0.0127,
+"front": 0.0081,
 "back": 0.0037,
 "body_w": 0.1273,
-"cloth_w": 0.1437
+"cloth_w": 0.1437,
+"front_union": 0.0127
 },
 {
 "z": 0.25,
-"front": 0.0108,
+"front": 0.0072,
 "back": 0.0028,
 "body_w": 0.1283,
-"cloth_w": 0.1419
+"cloth_w": 0.1419,
+"front_union": 0.0108
 },
 {
 "z": 0.26,
-"front": 0.0108,
+"front": 0.0081,
 "back": 0.0028,
 "body_w": 0.1283,
-"cloth_w": 0.1419
+"cloth_w": 0.1419,
+"front_union": 0.0108
 },
 {
 "z": 0.27,
-"front": 0.0108,
+"front": 0.0063,
 "back": 0.0055,
 "body_w": 0.1283,
-"cloth_w": 0.1446
+"cloth_w": 0.1446,
+"front_union": 0.0108
 },
 {
 "z": 0.28,
-"front": 0.0099,
+"front": 0.0063,
 "back": 0.0055,
 "body_w": 0.1292,
-"cloth_w": 0.1446
+"cloth_w": 0.1446,
+"front_union": 0.0099
 },
 {
 "z": 0.29,
-"front": 0.0099,
+"front": 0.0054,
 "back": 0.0055,
 "body_w": 0.1301,
-"cloth_w": 0.1455
+"cloth_w": 0.1455,
+"front_union": 0.0099
 },
 {
 "z": 0.3,
-"front": 0.0099,
+"front": 0.0063,
 "back": 0.0055,
 "body_w": 0.131,
-"cloth_w": 0.1464
+"cloth_w": 0.1464,
+"front_union": 0.0099
 },
 {
 "z": 0.31,
-"front": 0.0108,
+"front": 0.0054,
 "back": 0.0073,
 "body_w": 0.1338,
-"cloth_w": 0.1519
+"cloth_w": 0.1519,
+"front_union": 0.0108
 },
 {
 "z": 0.32,
-"front": 0.0099,
+"front": 0.0054,
 "back": 0.0055,
 "body_w": 0.1365,
-"cloth_w": 0.1519
+"cloth_w": 0.1519,
+"front_union": 0.0099
 },
 {
 "z": 0.33,
-"front": 0.0081,
+"front": 0.0054,
 "back": 0.0037,
 "body_w": 0.1411,
-"cloth_w": 0.1528
+"cloth_w": 0.1528,
+"front_union": 0.0081
 },
 {
 "z": 0.34,
-"front": 0.0072,
+"front": 0.0063,
 "back": 0.0028,
 "body_w": 0.1438,
-"cloth_w": 0.1538
+"cloth_w": 0.1538,
+"front_union": 0.0072
 },
 {
 "z": 0.35,
-"front": 0.009,
+"front": 0.0054,
 "back": 0.0037,
 "body_w": 0.1475,
-"cloth_w": 0.1602
+"cloth_w": 0.1602,
+"front_union": 0.009
 },
 {
 "z": 0.36,
-"front": 0.0072,
+"front": 0.0063,
 "back": 0.0028,
 "body_w": 0.1512,
-"cloth_w": 0.1611
+"cloth_w": 0.1611,
+"front_union": 0.0072
 },
 {
 "z": 0.37,
 "front": 0.0063,
 "back": 0.0046,
 "body_w": 0.1539,
-"cloth_w": 0.1647
+"cloth_w": 0.1647,
+"front_union": 0.0063
 },
 {
 "z": 0.38,
-"front": 0.0081,
+"front": 0.0063,
 "back": 0.0037,
 "body_w": 0.1557,
-"cloth_w": 0.1675
+"cloth_w": 0.1675,
+"front_union": 0.0081
 },
 {
 "z": 0.39,
 "front": 0.0072,
 "back": 0.0046,
 "body_w": 0.1567,
-"cloth_w": 0.1684
+"cloth_w": 0.1684,
+"front_union": 0.0072
 },
 {
 "z": 0.4,
-"front": 0.0053,
+"front": 0.0072,
 "back": 0.0046,
 "body_w": 0.1594,
-"cloth_w": 0.1693
+"cloth_w": 0.1693,
+"front_union": 0.0053
 },
 {
 "z": 0.41,
-"front": 0.0053,
+"front": 0.0063,
 "back": 0.0055,
 "body_w": 0.1585,
-"cloth_w": 0.1693
+"cloth_w": 0.1693,
+"front_union": 0.0053
 },
 {
 "z": 0.42,
-"front": 0.0081,
+"front": 0.0054,
 "back": 0.0046,
 "body_w": 0.1585,
-"cloth_w": 0.1711
+"cloth_w": 0.1711,
+"front_union": 0.0081
 },
 {
 "z": 0.43,
-"front": 0.0072,
+"front": 0.0054,
 "back": 0.0046,
 "body_w": 0.1576,
-"cloth_w": 0.1693
+"cloth_w": 0.1693,
+"front_union": 0.0072
 },
 {
 "z": 0.44,
-"front": 0.0072,
+"front": 0.0054,
 "back": 0.0037,
 "body_w": 0.1557,
-"cloth_w": 0.1666
+"cloth_w": 0.1666,
+"front_union": 0.0072
 },
 {
 "z": 0.45,
-"front": 0.0081,
+"front": 0.0118,
 "back": 0.0055,
 "body_w": 0.1548,
-"cloth_w": 0.1684
+"cloth_w": 0.1684,
+"front_union": 0.0081
 },
 {
 "z": 0.46,
-"front": 0.0072,
+"front": 0.0118,
 "back": 0.0064,
 "body_w": 0.1521,
-"cloth_w": 0.1657
+"cloth_w": 0.1657,
+"front_union": 0.0072
 },
 {
 "z": 0.47,

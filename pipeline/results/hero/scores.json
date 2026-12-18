@@ -1,13 +1,13 @@
 {
  "shape_and_texture": {
-  "front": 0.9541,
-  "left": 0.9263,
-  "left_head": 0.9448,
-  "tex_front": 4.27,
-  "tex_left": 9.62,
-  "tex_back": 5.4,
-  "tex_total": 6.43,
-  "total": 0.9494,
+  "front": 0.9543,
+  "left": 0.889,
+  "left_head": 0.9449,
+  "tex_front": 3.95,
+  "tex_left": 9.73,
+  "tex_back": 5.34,
+  "tex_total": 6.34,
+  "total": 0.9496,
   "tris": 90000
  },
  "motion": {
@@ -28,8 +28,8 @@
     "cycles": 1,
     "max_move_mm": {
      "neck": 3.1,
-     "upper_arm.L": 5.8,
-     "upper_arm.R": 5.8,
+     "upper_arm.L": 5.6,
+     "upper_arm.R": 5.6,
      "head": 3.1
     }
    },
@@ -38,21 +38,29 @@
    ]
   },
   "walk": {
-   "speed": 1.145,
+   "speed": 1.148,
    "frames": 35,
    "source": [
     47,
     181
    ],
-   "foot_slip_m_s": 0.2,
+   "foot_slip_m_s": 0.202,
    "foot_penetration_m": 0.0,
    "before_plant": {
-    "foot_slip_m_s": 0.062,
+    "foot_slip_m_s": 0.066,
     "foot_penetration_m": 0.0
    },
    "symmetry": {
     "bones": "all",
-    "share": 0.5
+    "share": 0.5,
+    "mean_mismatch_deg": {
+     "ponytail.01": 20.9,
+     "upper_arm.L": 20.6,
+     "upper_arm.R": 20.6,
+     "toe.L": 12.1,
+     "toe.R": 12.1,
+     "foot.R": 11.3
+    }
    },
    "pelvis": {
     "list": [
@@ -66,35 +74,43 @@
    },
    "sway": {
     "hips_cm": 1.34,
-    "shoulders_cm": 2.63
+    "shoulders_cm": 2.65
    },
    "arm_carry": {
     "L": [
-     27.3,
-     29.7
+     26.1,
+     28.5
     ],
     "R": [
-     28.2,
-     30.6
+     26.7,
+     29.1
     ]
    }
   },
   "run": {
-   "speed": 3.017,
+   "speed": 3.021,
    "frames": 25,
    "source": [
     32,
     119
    ],
-   "foot_slip_m_s": 0.0,
+   "foot_slip_m_s": 0.125,
    "foot_penetration_m": 0.0,
    "before_plant": {
-    "foot_slip_m_s": 0.233,
+    "foot_slip_m_s": 0.231,
     "foot_penetration_m": 0.0
    },
    "symmetry": {
     "bones": "all",
-    "share": 0.5
+    "share": 0.5,
+    "mean_mismatch_deg": {
+     "ponytail.01": 26.0,
+     "foot.L": 19.9,
+     "foot.R": 19.9,
+     "toe.L": 16.8,
+     "toe.R": 16.8,
+     "forearm_twist.L": 9.8
+    }
    },
    "pelvis": {
     "list": [
@@ -104,12 +120,12 @@
    },
    "arm_carry": {
     "L": [
-     17.9,
-     25.4
+     16.7,
+     24.2
     ],
     "R": [
-     18.5,
-     26.0
+     17.0,
+     24.5
     ]
    }
   }
@@ -947,6 +963,119 @@
      1.09
     ]
    }
+  }
+ },
+ "ankle": {
+  "note": "발목 위가 꺾여 보이던 것과, 넓적다리가 먼 다리를 따르던 것을 고친 판. 정강이 뼈를 기준으로 발목 위 2~14 cm의 앞선이 12~30 cm의 앞선을 곧게 늘인 선보다 앞으로 나온 거리(bulge_mm)와, 2~30 cm의 뒷선을 바깥으로 볼록하게 감싼 선까지의 가장 큰 거리(hollow_mm)의 평균. 옷은 신발의 끈을 빼고 쟀다.",
+  "outfit_before": {
+   "idle": {
+    "bulge_mm": 6.2,
+    "hollow_mm": 16.8
+   },
+   "walk": {
+    "bulge_mm": 6.3,
+    "hollow_mm": 17.0
+   },
+   "run": {
+    "bulge_mm": 6.4,
+    "hollow_mm": 16.8
+   }
+  },
+  "outfit": {
+   "idle": {
+    "bulge_mm": 3.3,
+    "hollow_mm": 3.7
+   },
+   "walk": {
+    "bulge_mm": 3.4,
+    "hollow_mm": 3.7
+   },
+   "run": {
+    "bulge_mm": 4.0,
+    "hollow_mm": 3.7
+   }
+  },
+  "body_before": {
+   "idle": {
+    "bulge_mm": 4.0,
+    "hollow_mm": 16.4
+   },
+   "walk": {
+    "bulge_mm": 4.4,
+    "hollow_mm": 16.5
+   },
+   "run": {
+    "bulge_mm": 4.9,
+    "hollow_mm": 16.2
+   }
+  },
+  "body": {
+   "idle": {
+    "bulge_mm": 3.8,
+    "hollow_mm": 8.9
+   },
+   "walk": {
+    "bulge_mm": 4.2,
+    "hollow_mm": 8.9
+   },
+   "run": {
+    "bulge_mm": 3.0,
+    "hollow_mm": 8.9
+   }
+  },
+  "left_iou_before": 0.9263,
+  "left_iou": 0.889,
+  "left_iou_note": "옆모습 사진의 두 다리가 앞뒤로 엇갈려 서서, 사진의 윤곽은 두 다리를 합친 것이다. 정강이와 무릎, 넓적다리의 앞선을 카메라에 가까운 왼다리에 맞추면서, 먼 오른다리가 앞으로 나온 만큼 왼쪽 옆의 IoU가 내려갔다.",
+  "leg_depth_cm": {
+   "note": "쉬는 자세에서 왼다리의 앞뒤 두께(cm). photo_near는 옆모습 사진(hero-body-a-left.png)에서 찾은 가까운 다리의 앞선과 윤곽의 뒷선 사이의 거리다.",
+   "z": [
+    0.2,
+    0.3,
+    0.4,
+    0.5,
+    0.56,
+    0.62,
+    0.66,
+    0.7,
+    0.74,
+    0.78
+   ],
+   "before": [
+    9.6,
+    13.2,
+    15.0,
+    14.9,
+    15.1,
+    17.3,
+    18.7,
+    20.3,
+    21.3,
+    21.8
+   ],
+   "after": [
+    8.4,
+    10.3,
+    12.5,
+    12.7,
+    13.6,
+    15.7,
+    17.1,
+    18.5,
+    20.2,
+    21.6
+   ],
+   "photo_near": [
+    8.3,
+    10.1,
+    12.5,
+    12.3,
+    13.6,
+    15.5,
+    17.1,
+    18.2,
+    18.8,
+    19.2
+   ]
   }
  }
 }
