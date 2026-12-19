@@ -20,6 +20,9 @@ func _ready() -> void:
 		main._apply_quality()
 	if args.has("model") and args.model == "lod": main._on_model()
 	if args.has("outfit") and args.outfit == "bare": main._on_outfit()
+	# --grass=0: 풀을 숨겨서 신발처럼 풀에 가려지는 곳의 재질을 본다
+	if args.get("grass", "") == "0":
+		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
 	if args.get("test", "") != "motion":
 		for i in 30: await RenderingServer.frame_post_draw
@@ -70,6 +73,11 @@ func _shots() -> void:
 		["near", Vector3(0, 0, 0), 0.4, [0.2, 0.1, 2.0], IDLE, 1.0],
 		["near-back", Vector3(0, 0, 0), 0.4, [0.2 + PI, 0.1, 2.0], IDLE, 1.0],
 		["near-run", Vector3(-8, 0, -6), 0.6, [3.6, 0.1, 2.0], _stick(0, -1, 1.0), 2.0],
+		# 신발을 보는 시험용 그림. 게임의 카메라는 발까지 내려다보지 않으므로, 마지막 칸(몸의 방향에 더한 yaw, pitch,
+		# 거리)으로 발목 높이를 겨눈다. 풀에 가려지므로 --grass=0과 함께 쓴다.
+		["feet", Vector3(0, 0, 0), 0.4, [0.3, 0.12, 2.6], IDLE, 1.0, [0.5, 0.3, 0.9]],
+		["feet-side", Vector3(0, 0, 0), 0.4, [0.3, 0.12, 2.6], IDLE, 1.0, [1.57, 0.15, 0.9]],
+		["feet-run", Vector3(-8, 0, -6), 0.6, [3.6, 0.1, 2.0], _stick(0, -1, 1.0), 2.0, [1.3, 0.2, 1.2]],
 	]
 	var only: String = args.get("only", "")
 	for v in views:
@@ -82,8 +90,17 @@ func _shots() -> void:
 			main.cam.yaw = v[3][0] if v[4].m == 0.0 else main.hero.yaw + PI + 0.9
 			_step(1.0 / 30.0, v[4])
 			t += 1.0 / 30.0
-		for i in 3: await _draw_frame(0.0001, v[4])
+		for i in 3:
+			_step(0.0001, v[4])
+			if v.size() > 6: _feet_cam(v[6])
+			await RenderingServer.frame_post_draw
 		_save(out.path_join(v[0] + ".png"))
+
+func _feet_cam(c: Array) -> void:
+	var t: Vector3 = main.hero.position + Vector3(0, 0.1, 0)
+	var yaw: float = main.hero.yaw + c[0]
+	var p: Vector3 = t + Vector3(sin(yaw) * cos(c[1]), sin(c[1]), cos(yaw) * cos(c[1])) * c[2]
+	main.camera.look_at_from_position(p, t)
 
 func _frames() -> void:
 	var out: String = args.get("out", "user://frames")

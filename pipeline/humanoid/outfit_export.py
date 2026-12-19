@@ -33,10 +33,16 @@
      아래 끝을 조금 밝게 칠한다. 띠의 턱은 형태에 들어 있어서 노멀 맵으로 구워진다. 위 끝의 접힌 단은 조금 갈색이다.
    - AO는 바지 자신만으로 잰다(2 cm 안). 낮은 바지는 trousers_tris까지 줄여서 색, 굴곡, AO를 굽는다.
 5. 신발 (높은 신발에서 낮은 신발로 굽는다)
-   - 가죽: 그림의 색에 잔결과 큰 얼룩을 넣고, 은은한 윤(rough 0.4)을 준다. 바닥에서 sole_h까지는 어두운 밑창,
-     그 위에는 어두운 테를 칠하고, 발등의 터진 곳과 끈 구멍을 어둡게 칠한다.
+   - 가죽: 그림의 색에 잔결과 큰 얼룩, 넓은 색의 얼룩, 기름이 밴 어두운 얼룩을 넣는다. 바닥에서 sole_h까지는
+     어두운 밑창, 그 위에는 어두운 테를 칠하고, 발등의 터진 곳과 끈 구멍을 어둡게 칠한다.
+   - 길든 가죽: 발볼(발이 접히는 곳) 위의 넓고 얕은 접힘과 드문드문한 가는 줄, 발목 앞의 비스듬한 접힘,
+     목의 얕은 접힘, 겉면의 잔 굴곡을 굴곡에 넣는다. 앞코와 뒤축은 닳아서 밝고 덜 거칠게, 위를 향한 발등은
+     조금 밝게, 밑창 위의 1.6 cm는 흙이 묻어 어둡고 거칠게 한다. 자리는 신발마다 바닥의 꼭짓점에서 구한
+     발의 축(발꿈치에서 앞코까지 0~1)으로 정한다.
+   - 거칠기: 무광의 가죽(0.72)에 결과 얼룩, 주름, 닳음, 흙을 더해 텍스처(shoes-rough)로 굽는다. 처음 판은
+     거칠기 0.4로 고르게 두어서 매끈한 유광 가죽처럼 보였다(사용자의 판정). 게임은 반사를 0.3으로 둔다(hero.gd).
    - 끈: shoes.py가 만든 끈의 메시를 높은 신발에 함께 두고 색과 굴곡을 낮은 신발에 굽는다. 끈의 메시는 내보내지 않는다.
-   - 낮은 신발은 shoes_tris까지 줄여서 색, 굴곡, AO를 굽는다. 재질은 양면으로 그린다(열린 위 끝의 안쪽이 보인다).
+   - 낮은 신발은 shoes_tris까지 줄여서 색, 굴곡, AO, 거칠기를 굽는다. 재질은 양면으로 그린다(열린 위 끝의 안쪽이 보인다).
 """
 import ast
 import json
@@ -99,16 +105,34 @@ C = {
     "shoes_size": 1024,
     "shoe": {
         # 신발의 가죽 (sRGB). 그림과 같은 빛(garment_photo.py)에서 구운 모델의 중앙값이 그림과 맞도록 정했다.
-        # 옆모습은 모델 (92, 66, 58), 그림 (91, 65, 57)이다. 앞모습은 윤 때문에 모델이 조금 밝다 (99, 76, 69 대 94, 71, 63).
-        # 처음 값(84, 58, 49)에서는 모델의 앞모습이 (93, 74, 68)로 붉은 기가 적었다.
-        "color": [88, 53, 40],
+        # 유광이던 처음 판은 (88, 53, 40)이었다. 무광으로 바꾸자 흰 반사가 빠져서 모델이 그림보다 붉고 진해져서
+        # (채도 0.38~0.41 대 그림 0.33~0.36) 다시 맞췄다.
+        "color": [90, 59, 47],
         "sole": [38, 27, 22], "sole_h": 0.004, "aa": 0.0004,   # 밑창과 그 높이 (바닥에서)
         "welt_w": 0.0012, "welt_dark": 0.55,                    # 밑창 위의 어두운 테
         "slit_w": 0.0008, "slit_dark": 0.35,                    # 끈을 꿴 터진 곳
         "eyelet_r": 0.0017, "eyelet_dark": 0.4,                 # 끈 구멍
         "lace": [58, 37, 29],                                   # 끈
         "grain": {"scale": 700.0, "amp": 0.15}, "mottle": {"scale": 30.0, "amp": 0.35},   # 잔결이 0.3이면 가까이서 모래처럼 보였다
-        "bump_grain": 0.00002, "rough": 0.4, "spec": 0.35, "ao_dist": 0.02,   # 그림의 가죽은 매끈하고 은은히 윤이 난다
+        # 아래의 얼룩과 굴곡은 노이즈를 -1~1로 넓혀서 쓴다(Blender의 노이즈는 대부분 0.3~0.7에 모여서, 그대로 쓰면 거의 보이지 않았다)
+        "tone": {"scale": 6.0, "amp": 0.15},     # 넓은 색의 얼룩
+        "oil": {"scale": 11.0, "cut": [0.52, 0.64], "dark": 0.16, "rough": -0.06},   # 기름이 밴 어두운 얼룩 (노이즈가 cut을 넘는 곳)
+        "pebble": {"scale": 160.0, "amp": 0.00004},   # 가죽 겉면의 잔 굴곡 (매끈한 플라스틱처럼 보이지 않게)
+        "bump_grain": 0.00003,
+        # 거칠기 (Claude가 정한 결정). 처음에는 0.4로 고르게 두어서 매끈한 유광 가죽처럼 보였다(사용자의 판정).
+        "rough": 0.72, "rough_range": [0.5, 0.92], "rough_grain": 0.05, "rough_mottle": 0.05,
+        "sole_rough": 0.85, "lace_rough": 0.8,
+        "spec": 0.3, "ao_dist": 0.02,
+        # 주름. 자리(u)는 발꿈치에서 앞코까지를 0~1로 잰 값이다.
+        # 첫 판은 0.9 cm 간격의 가는 줄을 고르게 새겨서 홈을 판 것처럼 보였다. 넓고 얕은 접힘에 드문드문 가는 줄을 얹는다.
+        "crease": {"vamp": [0.63, 0.77], "vamp_period": 0.017, "vamp_arc": 10.0,   # 발볼(발이 접히는 곳) 위의 넓은 접힘 (가운데가 앞코 쪽으로 휜다)
+                   "fine_period": 0.0065, "fine_depth": 0.00006,                # 그 위의 가는 줄
+                   "instep": [0.34, 0.52], "instep_period": 0.014, "instep_tilt": 35.0,   # 발목 앞의 비스듬한 접힘
+                   "shaft_period": 0.016,                                # 목의 얕은 가로 접힘
+                   "depth": 0.0005, "shaft_depth": 0.00015, "dark": 0.1, "rough": 0.06},
+        "wear": {"toe": [0.76, 0.95], "heel": [0.10, 0.02], "heel_z": 0.06, "light": 0.16, "rough": -0.12},   # 닳아서 밝고 덜 거친 곳
+        "rub": {"nz": [0.45, 0.85], "light": 0.06},              # 위를 향한 발등이 조금 밝다
+        "dirt": {"h": 0.016, "dark": 0.22, "rough": 0.1},
     },
     "leather": {
         "color": [56, 38, 32],     # 그림의 가죽 (sRGB 중앙값)
@@ -409,10 +433,10 @@ def cloth_material():
     return m
 
 
-def set_ao_mode(mat):
+def set_ao_mode(mat, name="ao_emit"):
     nt = mat.node_tree
     outn = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
-    nt.links.new(nt.nodes["ao_emit"].outputs[0], outn.inputs["Surface"])
+    nt.links.new(nt.nodes[name].outputs[0], outn.inputs["Surface"])
 
 
 # ---- 2. 허리띠의 재질
@@ -509,8 +533,8 @@ def target_node(mat, img):
 
 def do_bake(kind, mats_src, mats_dst, img, s2a, lowobj=None):
     for m in mats_src:
-        if kind == "ao":
-            set_ao_mode(m)
+        if kind in ("ao", "rough"):
+            set_ao_mode(m, kind + "_emit")
         else:
             set_mode(m, "color" if kind == "color" else "normal")
     for m in mats_dst:
@@ -518,7 +542,7 @@ def do_bake(kind, mats_src, mats_dst, img, s2a, lowobj=None):
     kw = dict(margin=8)
     if s2a:
         kw.update(use_selected_to_active=True, cage_extrusion=C["cage"], max_ray_distance=C["ray"])
-    if kind in ("color", "ao"):
+    if kind in ("color", "ao", "rough"):
         bpy.ops.object.bake(type="EMIT", **kw)
     else:
         bpy.ops.object.bake(type="NORMAL", normal_space="TANGENT", **kw)
@@ -571,6 +595,13 @@ def final_material(name, imgs, rough, metal=0.0, double=False, spec=0.5):
     nm = node(nt, "ShaderNodeNormalMap")
     nt.links.new(tn.outputs["Color"], nm.inputs["Color"])
     nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
+    if "rough" in imgs:
+        # glTF의 metallicRoughness 텍스처는 G 채널을 거칠기로 읽는다
+        tr = node(nt, "ShaderNodeTexImage")
+        tr.image = imgs["rough"]
+        sr = node(nt, "ShaderNodeSeparateColor")
+        nt.links.new(tr.outputs["Color"], sr.inputs["Color"])
+        nt.links.new(sr.outputs[1], bsdf.inputs["Roughness"])
     if "ao" in imgs:
         from io_scene_gltf2.blender.com.material_helpers import create_settings_group, get_gltf_node_name
         grp = bpy.data.node_groups.get(get_gltf_node_name()) or create_settings_group(get_gltf_node_name())
@@ -749,6 +780,35 @@ if trousers is not None:
 tris_sh = 0
 
 
+def shoe_frames(ob):
+    """신발마다 발의 축. 바닥 가까이(3 cm 아래)의 꼭짓점의 주성분이 축이고, 앞(-Y)을 향하게 한다.
+    heel은 축 위의 가장 뒤의 점, L은 발꿈치에서 앞코까지의 길이, lat은 바깥을 향한 가로 방향이다."""
+    co = np.array([v.co for v in ob.data.vertices])
+    out = {}
+    for side, sg in (("L", 1), ("R", -1)):
+        p_ = co[(sg * co[:, 0] > 0) & (co[:, 2] < 0.03)][:, :2]
+        m_ = p_.mean(0)
+        ax = np.linalg.eigh(np.cov((p_ - m_).T))[1][:, -1]
+        if ax[1] > 0:
+            ax = -ax
+        lat = np.array([-ax[1], ax[0]])
+        if sg * lat[0] < 0:
+            lat = -lat
+        t = (p_ - m_) @ ax
+        out[side] = dict(heel=m_ + ax * t.min(), ax=ax, lat=lat, L=float(t.max() - t.min()))
+    return out
+
+
+def mixf(nt, f, a, b):
+    """f가 0이면 a, 1이면 b (실수)"""
+    return math_op(nt, "MULTIPLY_ADD", math_op(nt, "SUBTRACT", b, a), f, a)
+
+
+def window(nt, v, lo, hi, edge):
+    """v가 lo에서 hi 사이일 때 1, 바깥으로 edge만큼 부드럽게 줄어든다"""
+    return math_op(nt, "MULTIPLY", smooth(nt, v, lo - edge, lo + edge, 0.0, 1.0), smooth(nt, v, hi - edge, hi + edge, 1.0, 0.0))
+
+
 def shoe_material():
     hc = C["shoe"]
     m, nt, k = bake_material("shoe-procedural")
@@ -760,6 +820,14 @@ def shoe_material():
     mottle = noise(nt, pos, hc["mottle"]["scale"], detail=3.0, rough=0.55)
     mot = math_op(nt, "ADD", math_op(nt, "MULTIPLY_ADD", math_op(nt, "SUBTRACT", grain, 0.5), hc["grain"]["amp"], 1.0),
                   math_op(nt, "MULTIPLY", math_op(nt, "SUBTRACT", mottle, 0.5), hc["mottle"]["amp"]))
+    def wide(scale, detail=2.0, rough=0.5, lo=0.3, hi=0.7):
+        """노이즈를 -1~1로 넓힌다"""
+        return smooth(nt, noise(nt, pos, scale, detail=detail, rough=rough), lo, hi, -1.0, 1.0)
+    tone = wide(hc["tone"]["scale"])
+    mot = math_op(nt, "MULTIPLY", mot, math_op(nt, "MULTIPLY_ADD", tone, hc["tone"]["amp"], 1.0))
+    oc = hc["oil"]
+    oil = smooth(nt, noise(nt, pos, oc["scale"], detail=3.0, rough=0.55), oc["cut"][0], oc["cut"][1], 0.0, 1.0)
+    mot = math_op(nt, "MULTIPLY", mot, math_op(nt, "MULTIPLY_ADD", oil, -oc["dark"], 1.0))
     top = SHJ["sole_z"] + hc["sole_h"]
     is_sole = smooth(nt, z, top - hc["aa"], top + hc["aa"], 1.0, 0.0)
     welt = smooth(nt, math_op(nt, "ABSOLUTE", math_op(nt, "SUBTRACT", z, top + hc["welt_w"])), hc["welt_w"] * 0.4, hc["welt_w"], 1.0, 0.0)
@@ -784,18 +852,114 @@ def shoe_material():
     shade = math_op(nt, "MULTIPLY", math_op(nt, "MULTIPLY_ADD", welt, -(1 - hc["welt_dark"]), 1.0),
                     math_op(nt, "MULTIPLY", math_op(nt, "MULTIPLY_ADD", line, -(1 - hc["slit_dark"]), 1.0),
                             math_op(nt, "MULTIPLY_ADD", eye, -(1 - hc["eyelet_dark"]), 1.0)))
+    # 길든 가죽: 발의 축으로 잰 자리(u, 발꿈치 0 ~ 앞코 1)에 주름, 닳음, 흙을 둔다
+    FR = shoe_frames(shoes)
+    nrm = node(nt, "ShaderNodeNewGeometry").outputs["Normal"]
+    nxyz = node(nt, "ShaderNodeSeparateXYZ")
+    put(nxyz.inputs[0], nrm)
+    nz = nxyz.outputs["Z"]
+    side_v = {}
+    for side in ("L", "R"):
+        f = FR[side]
+        rel = vec_op(nt, "SUBTRACT", pos, (float(f["heel"][0]), float(f["heel"][1]), 0.0))
+        side_v[side] = (math_op(nt, "MULTIPLY", vec_op(nt, "DOT_PRODUCT", rel, (float(f["ax"][0]), float(f["ax"][1]), 0.0)), 1.0 / f["L"]),
+                        vec_op(nt, "DOT_PRODUCT", nrm, (float(f["ax"][0]), float(f["ax"][1]), 0.0)))
+    u = mixf(nt, left, side_v["R"][0], side_v["L"][0])
+    fwd = mixf(nt, left, side_v["R"][1], side_v["L"][1])
+    Lm = 0.5 * (FR["L"]["L"] + FR["R"]["L"])
+    cz = hc["crease"]
+
+    def lines(phase, sharp):
+        """sin의 꼭대기를 가는 줄로. sharp가 1에 가까울수록 가늘다."""
+        return smooth(nt, math_op(nt, "SINE", phase), sharp, 1.0, 0.0, 1.0)
+
+    def breakup(scale):
+        return smooth(nt, noise(nt, pos, scale, detail=2.0, rough=0.5), 0.38, 0.62, 0.0, 1.0)
+
+    def fade(scale):
+        """주름의 세기를 자리마다 0.25~1로 바꾼다"""
+        return smooth(nt, noise(nt, pos, scale, detail=2.0, rough=0.5), 0.35, 0.65, 0.25, 1.0)
+    upper = math_op(nt, "SUBTRACT", 1.0, is_sole)
+    # 발볼 위의 넓은 접힘: 위를 향한 면에서, 발의 축에 가로로. 가로로 벗어날수록 발꿈치 쪽으로 휜다.
+    latv = {}
+    for side in ("L", "R"):
+        f = FR[side]
+        rel = vec_op(nt, "SUBTRACT", pos, (float(f["heel"][0]), float(f["heel"][1]), 0.0))
+        latv[side] = vec_op(nt, "DOT_PRODUCT", rel, (float(f["lat"][0]), float(f["lat"][1]), 0.0))
+    lat_c = mixf(nt, left, latv["R"], latv["L"])
+    arc = math_op(nt, "MULTIPLY", math_op(nt, "MULTIPLY", lat_c, lat_c), cz["vamp_arc"])
+    along = math_op(nt, "ADD", math_op(nt, "MULTIPLY", u, Lm), arc)
+    ph_v = math_op(nt, "ADD", math_op(nt, "MULTIPLY", along, 2 * math.pi / cz["vamp_period"]),
+                   math_op(nt, "MULTIPLY", wide(9.0), 2.0))
+    reg_v = math_op(nt, "MULTIPLY", window(nt, u, cz["vamp"][0], cz["vamp"][1], 0.05),
+                    math_op(nt, "MULTIPLY", smooth(nt, nz, 0.2, 0.6), smooth(nt, z, 0.018, 0.035)))
+    c_v = math_op(nt, "MULTIPLY", math_op(nt, "MULTIPLY", lines(ph_v, 0.25), reg_v), fade(15.0))
+    # 그 위의 가는 줄: 드문드문 끊긴다
+    ph_f = math_op(nt, "ADD", math_op(nt, "MULTIPLY", along, 2 * math.pi / cz["fine_period"]),
+                   math_op(nt, "MULTIPLY", wide(30.0), 2.5))
+    c_f = math_op(nt, "MULTIPLY", math_op(nt, "MULTIPLY", lines(ph_f, 0.75), reg_v), breakup(26.0))
+    # 발목 앞의 비스듬한 주름: 앞을 향한 면에서
+    tl = math.radians(cz["instep_tilt"])
+    ph_i = math_op(nt, "ADD", math_op(nt, "MULTIPLY", math_op(nt, "MULTIPLY_ADD", u, Lm * math.sin(tl), math_op(nt, "MULTIPLY", z, math.cos(tl))),
+                                      2 * math.pi / cz["instep_period"]),
+                   math_op(nt, "MULTIPLY", noise(nt, pos, 30.0, detail=2.0, rough=0.5), 3.0))
+    reg_i = math_op(nt, "MULTIPLY", window(nt, u, cz["instep"][0], cz["instep"][1], 0.04),
+                    math_op(nt, "MULTIPLY", window(nt, z, 0.055, 0.11, 0.012), smooth(nt, fwd, 0.05, 0.35)))
+    c_i = math_op(nt, "MULTIPLY", math_op(nt, "MULTIPLY", lines(ph_i, 0.3), reg_i), fade(14.0))
+    # 목의 얕은 가로 주름
+    ph_s = math_op(nt, "ADD", math_op(nt, "MULTIPLY", z, 2 * math.pi / cz["shaft_period"]),
+                   math_op(nt, "MULTIPLY", noise(nt, pos, 18.0, detail=2.0, rough=0.5), 4.0))
+    reg_s = math_op(nt, "MULTIPLY", window(nt, z, 0.085, 0.15, 0.015), math_op(nt, "SUBTRACT", 1.0, reg_i))
+    c_s = math_op(nt, "MULTIPLY", math_op(nt, "MULTIPLY", lines(ph_s, 0.2), reg_s), fade(10.0))
+    crease = math_op(nt, "MULTIPLY", math_op(nt, "MINIMUM", math_op(nt, "ADD", c_v, c_i), 1.0), upper)
+    shaft_c = math_op(nt, "MULTIPLY", c_s, upper)
+    fine_c = math_op(nt, "MULTIPLY", c_f, upper)
+    # 닳은 앞코와 뒤축
+    wc = hc["wear"]
+    patch = smooth(nt, noise(nt, pos, 14.0, detail=3.0, rough=0.55), 0.3, 0.7, 0.3, 1.0)
+    w_toe = smooth(nt, u, wc["toe"][0], wc["toe"][1])
+    w_heel = math_op(nt, "MULTIPLY", smooth(nt, u, wc["heel"][0], wc["heel"][1]), smooth(nt, z, wc["heel_z"], wc["heel_z"] * 0.5))
+    wear = math_op(nt, "MULTIPLY", math_op(nt, "MULTIPLY", math_op(nt, "MAXIMUM", w_toe, math_op(nt, "MULTIPLY", w_heel, 0.6)), patch), upper)
+    # 밑창 위의 흙
+    dc = hc["dirt"]
+    dirt = math_op(nt, "MULTIPLY", smooth(nt, z, top + dc["h"], top + dc["h"] * 0.3),
+                   smooth(nt, noise(nt, pos, 20.0, detail=3.0, rough=0.6), 0.25, 0.75, 0.5, 1.0))
+    rb = hc["rub"]
+    rub = math_op(nt, "MULTIPLY", math_op(nt, "MULTIPLY", smooth(nt, nz, rb["nz"][0], rb["nz"][1]), smooth(nt, u, 0.45, 0.7)), upper)
+    look = math_op(nt, "MULTIPLY_ADD", rub, rb["light"], 1.0)
+    look = math_op(nt, "MULTIPLY", look, math_op(nt, "MULTIPLY_ADD", fine_c, -cz["dark"], 1.0))
+    look = math_op(nt, "MULTIPLY", look, math_op(nt, "MULTIPLY", math_op(nt, "MULTIPLY_ADD", crease, -cz["dark"], 1.0),
+                                                 math_op(nt, "MULTIPLY_ADD", shaft_c, -0.5 * cz["dark"], 1.0)))
+    look = math_op(nt, "MULTIPLY", look, math_op(nt, "MULTIPLY", math_op(nt, "MULTIPLY_ADD", wear, wc["light"], 1.0),
+                                                 math_op(nt, "MULTIPLY_ADD", dirt, -dc["dark"], 1.0)))
     leather = lerp(nt, is_sole, vec_op(nt, "SCALE", lin(hc["color"]), scale=mot), vec_op(nt, "SCALE", lin(hc["sole"]), scale=mot))
-    leather = vec_op(nt, "SCALE", leather, scale=shade)
+    leather = vec_op(nt, "SCALE", leather, scale=math_op(nt, "MULTIPLY", shade, look))
     is_lace = smooth(nt, attr(nt, "part"), 0.4, 0.6, 0.0, 1.0)
     lace = vec_op(nt, "SCALE", lin(hc["lace"]), scale=math_op(nt, "MULTIPLY_ADD", math_op(nt, "SUBTRACT", grain, 0.5), 0.3, 1.0))
     col = lerp(nt, is_lace, leather, lace)
     put(k["emit"].inputs["Color"], col)
     h = math_op(nt, "ADD", math_op(nt, "MULTIPLY", math_op(nt, "SUBTRACT", grain, 0.5), 2 * hc["bump_grain"]),
                 math_op(nt, "MULTIPLY", math_op(nt, "ADD", line, eye), -0.0004))
+    h = math_op(nt, "ADD", h, math_op(nt, "ADD", math_op(nt, "MULTIPLY", crease, -cz["depth"]),
+                                      math_op(nt, "MULTIPLY", shaft_c, -cz["shaft_depth"])))
+    h = math_op(nt, "ADD", h, math_op(nt, "ADD", math_op(nt, "MULTIPLY", fine_c, -cz["fine_depth"]),
+                                      math_op(nt, "MULTIPLY", wide(hc["pebble"]["scale"], detail=3.0, rough=0.6), hc["pebble"]["amp"])))
     put(k["bump"].inputs["Height"], math_op(nt, "MULTIPLY", h, math_op(nt, "SUBTRACT", 1.0, is_lace)))
     put(k["bsdf"].inputs["Base Color"], col)
-    k["bsdf"].inputs["Roughness"].default_value = hc["rough"]
+    # 거칠기: 무광의 가죽에 결, 얼룩, 주름(거칠게), 닳음(덜 거칠게), 흙(거칠게)
+    r = math_op(nt, "MULTIPLY_ADD", math_op(nt, "SUBTRACT", grain, 0.5), 2 * hc["rough_grain"], hc["rough"])
+    r = math_op(nt, "MULTIPLY_ADD", math_op(nt, "SUBTRACT", mottle, 0.5), -2 * hc["rough_mottle"], r)
+    r = math_op(nt, "MULTIPLY_ADD", math_op(nt, "ADD", crease, shaft_c), cz["rough"], r)
+    r = math_op(nt, "MULTIPLY_ADD", wear, wc["rough"], r)
+    r = math_op(nt, "MULTIPLY_ADD", dirt, dc["rough"], r)
+    r = math_op(nt, "MULTIPLY_ADD", oil, oc["rough"], r)
+    r = math_op(nt, "MINIMUM", math_op(nt, "MAXIMUM", r, hc["rough_range"][0]), hc["rough_range"][1])
+    r = mixf(nt, is_sole, r, hc["sole_rough"])
+    r = mixf(nt, is_lace, r, hc["lace_rough"])
+    put(k["bsdf"].inputs["Roughness"], r)
     k["bsdf"].inputs["Specular IOR Level"].default_value = hc["spec"]
+    rough_emit = node(nt, "ShaderNodeEmission", name="rough_emit")
+    put(rough_emit.inputs["Color"], vec_op(nt, "SCALE", (1.0, 1.0, 1.0), scale=r))
     ao_emit = node(nt, "ShaderNodeEmission", name="ao_emit")
     put(ao_emit.inputs["Color"], vec_op(nt, "SCALE", (1.0, 1.0, 1.0), scale=attr(nt, "ao")))
     return m
@@ -832,9 +996,9 @@ if shoes is not None:
     shoes.data.materials.append(tmps)
     SS = C["shoes_size"]
     simgs = {"color": new_image("shoes-color", SS, "sRGB"), "normal": new_image("shoes-normal", SS, "Non-Color"),
-             "ao": new_image("shoes-ao", SS, "Non-Color")}
+             "ao": new_image("shoes-ao", SS, "Non-Color"), "rough": new_image("shoes-rough", SS, "Non-Color")}
     select_only(shigh, shoes, active=shoes)
-    for kind in ("color", "normal", "ao"):
+    for kind in ("color", "normal", "ao", "rough"):
         if kind == "ao" and not C["ao"]["on"]:
             simgs.pop("ao")
             continue
@@ -843,7 +1007,7 @@ if shoes is not None:
     shoes.data.materials.clear()
     shoes.data.materials.append(final_material("shoes", simgs, C["shoe"]["rough"], double=True, spec=C["shoe"]["spec"]))
     bpy.data.objects.remove(shigh)
-    print(f"신발: 삼각형 {tris0_sh} → {tris_sh} (끈은 텍스처로), 그림 {SS} (색, 굴곡, AO), {time.time() - t0:.0f}초")
+    print(f"신발: 삼각형 {tris0_sh} → {tris_sh} (끈은 텍스처로), 그림 {SS} (색, 굴곡, AO, 거칠기), {time.time() - t0:.0f}초")
 
 # 몸
 tris0_b = tris_body = sum(len(p.vertices) - 2 for p in body.data.polygons)

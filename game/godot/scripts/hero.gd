@@ -123,7 +123,9 @@ func _load_rig(path: String) -> Dictionary:
 # - 살(hero-body): 가져온 재질은 거칠기 1이라 분필처럼 보인다. 피부답게 조금 윤이 나게 하고 빛 번짐(SSS)을 켠다.
 # - 튜닉(tunic)과 바지(trousers): 축융한 양모라 반사를 약하게 둔다. 엔진의 기본 반사(0.5)는 어두운 천 위에 회색 막을
 #   씌운다. 천의 잔털이 빛을 받는 모습은 가장자리 빛(rim)으로 흉내 낸다.
-# - 가죽(leather), 놋쇠(brass), 신발(shoes): 가져온 값(거칠기, 금속성, 반사)을 그대로 쓴다.
+# - 신발(shoes): 거칠기는 가져온 그림(무광의 길든 가죽)을 쓰고, 반사는 Blender의 값(Specular IOR Level 0.3)에 맞춰 0.3으로
+#   낮춘다. 엔진은 glTF의 반사 확장(KHR_materials_specular)을 읽지 않아서 기본값 0.5가 되고, 가죽이 번들거려 보였다.
+# - 가죽(leather), 놋쇠(brass): 가져온 값(거칠기, 금속성, 반사)을 그대로 쓴다.
 # (Claude가 정한 결정, game/README.md)
 func _tune_materials(mi: MeshInstance3D) -> void:
 	for i in mi.mesh.get_surface_count():
@@ -147,6 +149,8 @@ func _tune_materials(mi: MeshInstance3D) -> void:
 			m.rim_enabled = true
 			m.rim = 0.25
 			m.rim_tint = 0.5
+		elif n.begins_with("shoes"):
+			m.metallic_specular = 0.3
 		mi.set_surface_override_material(i, m)
 
 # 화질을 바꾸면 살의 빛 번짐을 켜거나 끈다

@@ -49,7 +49,7 @@
 
 | 옷 | 원본 | 가벼운 판 |
 |---|---|---|
-| 튜닉, 허리띠, 바지와 각반, 신발 (처음 값) | `outfit/hero-outfit.glb`: 몸 29,462 + 튜닉 20,000 + 허리띠 3,452 + 바지 14,000 + 신발 6,000 삼각형, 뼈 68개, 28.4 MB | `outfit/hero-outfit-lod.glb`: 몸 4,500 + 튜닉 6,000 + 허리띠 3,452 + 바지 4,999 + 신발 2,500 삼각형, 14.6 MB |
+| 튜닉, 허리띠, 바지와 각반, 신발 (처음 값) | `outfit/hero-outfit.glb`: 몸 29,462 + 튜닉 20,000 + 허리띠 3,452 + 바지 14,000 + 신발 6,000 삼각형, 뼈 68개, 29.1 MB | `outfit/hero-outfit-lod.glb`: 몸 4,500 + 튜닉 6,000 + 허리띠 3,452 + 바지 4,999 + 신발 2,500 삼각형, 14.8 MB |
 | 맨몸 | `hero.glb`: 94,000 삼각형, 뼈 60개 | `hero-8k.glb`: 8,000 삼각형 |
 
 옷을 입힌 GLB의 몸은 옷에 덮인 살을 지운 것이다. 옷의 주름과 각반의 띠, 신발의 끈은 노멀 맵으로, 천의 접힌 곳의 그늘은 AO 텍스처로 구워 두었다. 만드는 법은 [`pipeline/README.md`](../pipeline/README.md)의 "주인공의 옷: 텍스처와 게임용 모델"과 "주인공의 옷: 바지, 각반, 신발"에 있다.
@@ -59,7 +59,8 @@
 - **모든 면:** 텍스처를 이방성 거르기로 읽는다. 비스듬히 보이는 천과 살이 흐려지지 않게 하려는 것이다.
 - **살(hero-body):** 가져온 재질은 거칠기 1이라 분필처럼 보인다. 거칠기 0.62, 반사 0.42로 조금 윤이 나게 하고, 가장자리 빛(0.18)과 빛 번짐(SSS, 0.22)을 켠다. 빛 번짐은 화질에 따라 켜고 끈다.
 - **튜닉(tunic)과 바지(trousers):** 축융한 양모라 반사를 0.15로 약하게 둔다. 엔진의 기본 반사(0.5)는 어두운 천 위에 회색 막을 씌웠다. 천의 잔털이 빛을 받는 모습은 가장자리 빛(0.25)으로 흉내 낸다.
-- **가죽(leather), 놋쇠(brass), 신발(shoes):** 가져온 값을 그대로 쓴다. 신발의 가죽은 은은히 윤이 나게(거칠기 0.4) 내보냈다.
+- **신발(shoes):** 거칠기는 가져온 그림(무광의 길든 가죽, 대부분 0.66~0.85)을 쓰고, 반사를 0.3으로 낮춘다. 엔진은 glTF의 반사 확장(`KHR_materials_specular`)을 읽지 않아서 기본값 0.5를 쓰고, 그러면 가죽이 번들거려 보였다. 0.3은 Blender의 값(Specular IOR Level 0.3)에 맞춘 것이다.
+- **가죽(leather), 놋쇠(brass):** 가져온 값을 그대로 쓴다.
 
 ## 걸음 (three.js 시제품에서 옮김)
 
@@ -99,12 +100,13 @@ tools/sync_assets.sh                          # 주인공의 모델과 빠르기
 godot --headless --path . --import            # 불러들이기
 godot --headless --path . -- --test=motion --out=/tmp/motion.json
 python3 tools/check_motion.py /tmp/motion.json
-tools/godot.sh -- --test=shots --out=/tmp/shots   # 정해 둔 장면 열 장 (Xvfb와 lavapipe로 그림). --only=near,near-back으로 고른다
+tools/godot.sh -- --test=shots --out=/tmp/shots   # 정해 둔 장면 열세 장 (Xvfb와 lavapipe로 그림). --only=near,near-back으로 고른다
+tools/godot.sh -- --test=shots --only=feet,feet-side,feet-run --grass=0 --out=/tmp/feet   # 신발을 보는 그림
 tools/godot.sh -- --test=frames --clip=walk --out=/tmp/walk
 tools/godot.sh -- --test=touch --out=/tmp/touch   # 터치를 흉내 내서 조작을 시험
 ```
 
-시험은 옷(튜닉, 허리띠, 바지와 각반, 신발)을 입은 원본 모델로 돌린다. `--outfit=bare`를 더하면 맨몸으로 돌린다. 장면 가운데 `near`, `near-back`, `near-run`은 카메라를 가장 당긴 거리에서 옷의 재질을 보는 그림이다.
+시험은 옷(튜닉, 허리띠, 바지와 각반, 신발)을 입은 원본 모델로 돌린다. `--outfit=bare`를 더하면 맨몸으로 돌린다. 장면 가운데 `near`, `near-back`, `near-run`은 카메라를 가장 당긴 거리에서 옷의 재질을 보는 그림이다. 게임의 카메라는 발까지 내려다보지 않아서, `feet`, `feet-side`, `feet-run`은 시험에서만 카메라를 발목 높이로 겨눈다. 신발은 풀에 가려지므로 `--grass=0`(풀을 숨김)과 함께 쓴다.
 
 ### 동작 시험의 값 (옷을 입은 원본 모델, 1/60초 간격)
 
@@ -151,5 +153,5 @@ tools/godot.sh -- --test=touch --out=/tmp/touch   # 터치를 흉내 내서 조�
 - **실제 기기에서는 아직 재지 않았다.** 이 환경의 그림은 CPU로 그린 것(lavapipe)이라 fps와 GPU 시간은 뜻이 없다. 두 기기에서 30 fps가 나오는지, 자동 화질이 몇 %에 머무는지는 폰에서 확인해야 한다.
 - 출발할 때 발이 잠깐 미끄러진다(위의 표).
 - 울타리 밖 30 m부터는 풀잎이 없고 땅의 색만 있다.
-- 옷을 입힌 원본 모델이 28.4 MB라서, 바지와 신발을 넣기 전보다 APK가 커진다.
+- 옷을 입힌 원본 모델이 29.1 MB라서, 바지와 신발을 넣기 전보다 APK가 커진다.
 - 이 환경에서 구운 그림에서는 그늘진 튜닉의 등에 가는 세로줄이 약하게 보인다. Blender에서 구운 그림에는 없어서 이 환경의 그리기에서 생기는 것으로 보지만, 원인은 가리지 못했다([`pipeline/README.md`](../pipeline/README.md)의 "주인공의 옷: 텍스처와 게임용 모델"). 폰에서 확인해야 한다.
