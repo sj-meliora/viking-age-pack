@@ -1,4 +1,5 @@
 // 풀잎 다발: 바람에 흔들리고, 주인공이 지나가면 옆으로 눕는다.
+// 색은 참고 그림(references/farm-spring.jpg)의 풀밭처럼 채도가 낮은 누런 풀빛이다.
 // 메시의 UV.y는 잎의 높이(0은 뿌리, 1은 끝), INSTANCE_CUSTOM은 다발마다의 무작위 값이다.
 shader_type spatial;
 render_mode cull_disabled, world_vertex_coords, diffuse_lambert_wrap, specular_schlick_ggx;
@@ -6,10 +7,10 @@ render_mode cull_disabled, world_vertex_coords, diffuse_lambert_wrap, specular_s
 global uniform vec3 hero_pos;
 global uniform float wind_strength;
 
-uniform vec3 base_color : source_color = vec3(0.09, 0.15, 0.04);
-uniform vec3 tip_a : source_color = vec3(0.30, 0.42, 0.13);
-uniform vec3 tip_b : source_color = vec3(0.46, 0.52, 0.20);
-uniform vec3 dry : source_color = vec3(0.62, 0.58, 0.32);
+uniform vec3 base_color : source_color = vec3(0.19, 0.21, 0.07);
+uniform vec3 tip_a : source_color = vec3(0.40, 0.44, 0.14);
+uniform vec3 tip_b : source_color = vec3(0.50, 0.50, 0.17);
+uniform vec3 dry : source_color = vec3(0.60, 0.55, 0.29);
 uniform sampler2D patch_noise : repeat_enable, filter_linear_mipmap;
 uniform float fade_start = 16.0;
 uniform float fade_end = 26.0;
@@ -64,7 +65,7 @@ void fragment() {
 	float h = v_h;
 	vec3 col = mix(base_color, v_col, smoothstep(0.0, 0.85, h));
 	// 다발의 아래쪽은 서로 가려서 어둡다
-	float ao = mix(0.35, 1.0, smoothstep(0.0, 0.7, h));
+	float ao = mix(0.55, 1.0, smoothstep(0.0, 0.7, h));
 	ALBEDO = col * ao;
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.12;

@@ -36,6 +36,7 @@ var kind := "full"
 var rig: Dictionary = {}
 var rigs := {}
 var world # World: 바위와 울타리
+var inside := false # 집 안에 있으면 실내의 빛(층 2)을 받는다
 
 func _ready() -> void:
 	var f := FileAccess.open("res://data/hero.json", FileAccess.READ)
@@ -58,6 +59,7 @@ func use_rig(o: String, k: String) -> void:
 	rig.root.visible = true
 	rig.idle_time = prev_idle # 서 있기를 이어서 바꾼다
 	lock = null
+	_apply_layers()
 	_apply_pose(0.0)
 
 func _load_rig(path: String) -> Dictionary:
@@ -279,6 +281,7 @@ func step(dt: float, stick: Dictionary, cam_yaw: float) -> void:
 		var p2: Vector2 = world.push_out(Vector2(position.x, position.z), BODY_RADIUS)
 		position.x = p2.x
 		position.z = p2.y
+		_update_indoors()
 	lock = null
 	if plant != null:
 		lock = {"key": plant.key, "world": _planted_point(plant.key).world}
@@ -296,8 +299,8 @@ func _planted_point(only: String):
 	for side in ["L", "R"]:
 		var heel := bone_world("foot." + side)
 		var toe := bone_world("toe." + side)
-		var lh: float = rig.low[side]
-		var lt: float = rig.low["toe" + side]
+		var lh: float = rig.low[side] + position.y # 집 안에서는 흙바닥 위를 디딘다
+		var lt: float = rig.low["toe" + side] + position.y
 		if heel.y < lh + HEEL_TOL: cands.append({"key": side + "heel", "world": heel, "h": heel.y - lh})
 		elif toe.y < lt + TOE_TOL: cands.append({"key": side + "toe", "world": toe, "h": toe.y - lt})
 	if cands.is_empty(): return null
@@ -313,10 +316,25 @@ func place(x: float, z: float, y: float) -> void:
 	target_yaw = y
 	rotation.y = y
 	lock = null
+	if world: _update_indoors()
+
+# 집 안에 들어오면 바닥의 높이에 서고, 실내의 빛을 받는다. 바깥에서는 화덕의 빛이 벽을 뚫고 닿지 않게 끈다.
+func _update_indoors() -> void:
+	position.y = world.floor_y(position.x, position.z)
+	var now: bool = world.indoors(position.x, position.z)
+	if now == inside: return
+	inside = now
+	_apply_layers()
+
+func _apply_layers() -> void:
+	var mask := 1 | (2 if inside else 0) # 2: world.INTERIOR_LAYER
+	for k in rigs:
+		for m in rigs[k].root.find_children("*", "MeshInstance3D", true, false):
+			(m as MeshInstance3D).layers = mask
 
 func feet() -> Dictionary:
 	var out := {}
 	for n in ["foot.L", "foot.R", "toe.L", "toe.R"]:
 		var p := bone_world(n)
-		out[n] = [p.x, p.y, p.z]
+		out[n] = [p.x, p.y - position.y, p.z] # 높이는 디딘 바닥에서 잰다
 	return out
