@@ -30,9 +30,18 @@ def main(path):
             bad.append(f"{seg}: 디딘 발의 미끄러짐 중앙값 {v['slip_median']} m/s가 {slip} 초과")
     if r["fence"]["states"].get("idle", 0) == 0:
         bad.append("fence: 울타리에 막혀도 서지 않음")
-    for k in ["idle", "walk", "run", "walk-again", "run2", "circle", "fence"]:
+    # 롱하우스: 몸이 벽과 버팀목에 1 cm 넘게 파고들지 않고, 비스듬히 부딪히면 벽을 따라 계속 가고, 문을 향해 걸으면 선다
+    for k in ("house-slide", "house-door"):
+        if r[k]["min_clear_m"] < -0.01:
+            bad.append(f"{k}: 몸이 집에 {-r[k]['min_clear_m']:.3f} m 파고듦")
+    if r["house-slide"]["travel_m_s"] < 1.0:
+        bad.append(f"house-slide: 벽을 따라 미끄러지지 않음 ({r['house-slide']['travel_m_s']} m/s)")
+    if r["house-door"]["states"].get("idle", 0) == 0:
+        bad.append("house-door: 벽에 막혀도 서지 않음")
+    for k in ["idle", "walk", "run", "walk-again", "run2", "circle", "fence", "house-slide", "house-door"]:
         v = r[k]
-        print(f"{k:11s} {v['travel_m_s']:6.3f} m/s  미끄러짐 중앙값 {v['slip_median']:.3f}  p90 {v['slip_p90']:.3f}  {v['states']}")
+        extra = f"  몸과 집 사이 최소 {v['min_clear_m']:.3f} m" if "min_clear_m" in v else ""
+        print(f"{k:11s} {v['travel_m_s']:6.3f} m/s  미끄러짐 중앙값 {v['slip_median']:.3f}  p90 {v['slip_p90']:.3f}  {v['states']}{extra}")
     for b in bad:
         print(f"::error::{b}")
     return 1 if bad else 0

@@ -4,6 +4,7 @@ extends Node
 #   --test=frames --out=폴더 --clip=walk|run  움직이는 그림의 프레임을 저장한다
 #   --test=motion --out=파일.json   그리지 않고 고정된 시간 간격으로 걷고 뛰어서 발 미끄러짐 등을 잰다
 #   --test=touch  --out=폴더        화면 터치를 흉내 내서 조작이 되는지 본다
+#   --test=perf   --out=파일.json   장면마다 그리는 물체, draw call, 삼각형의 수를 잰다 (무엇이 무거운지 찾는다)
 
 var main
 var args := {}
@@ -31,6 +32,7 @@ func _ready() -> void:
 		"frames": await _frames()
 		"motion": _motion()
 		"touch": await _touch()
+		"perf": await _perf()
 	get_tree().quit()
 
 func _stick(x: float, y: float, m: float) -> Dictionary:
@@ -78,6 +80,12 @@ func _shots() -> void:
 		["feet", Vector3(0, 0, 0), 0.4, [0.3, 0.12, 2.6], IDLE, 1.0, [0.5, 0.3, 0.9]],
 		["feet-side", Vector3(0, 0, 0), 0.4, [0.3, 0.12, 2.6], IDLE, 1.0, [1.57, 0.15, 0.9]],
 		["feet-run", Vector3(-8, 0, -6), 0.6, [3.6, 0.1, 2.0], _stick(0, -1, 1.0), 2.0, [1.3, 0.2, 1.2]],
+		# 롱하우스 (world.gd의 HOUSE_POS): 앞에서 본 집과 마당, 문 앞, 박공, 집 뒤에서 카메라가 벽에 막히는 자리
+		["house", Vector3(-1.5, 0, -2.0), 0.2, [0.25, 0.16, 9.0], IDLE, 1.0],
+		["house-door", Vector3(-1.9, 0, -6.2), 0.4, [0.55, 0.12, 4.2], IDLE, 1.0],
+		["house-gable", Vector3(9.8, 0, -8.6), 1.3, [1.45, 0.14, 5.0], IDLE, 1.0],
+		["house-walk", Vector3(-6.0, 0, -5.6), PI / 2.0, [0.2, 0.18, 4.4], _stick(1, 0, 0.5), 2.0],
+		["house-clip", Vector3(1.5, 0, -15.4), PI, [0.0, 0.22, 4.2], IDLE, 1.0],
 	]
 	var only: String = args.get("only", "")
 	for v in views:
@@ -95,6 +103,8 @@ func _shots() -> void:
 			if v.size() > 6: _feet_cam(v[6])
 			await RenderingServer.frame_post_draw
 		_save(out.path_join(v[0] + ".png"))
+		if args.get("mask", "") == "1" and v[0].begins_with("house"):
+			await _house_mask(out.path_join(v[0] + "-mask.png"))
 
 func _feet_cam(c: Array) -> void:
 	var t: Vector3 = main.hero.position + Vector3(0, 0.1, 0)
@@ -130,6 +140,15 @@ func _motion() -> void:
 		["circle", _stick(0.6, -0.8, 0.5), 6.0, [0.0, 0.0, 0.0]],
 		["fence", _stick(0, -1, 1.0), 6.0, [0.0, 12.0, 0.0]],
 	]
+	# 롱하우스: 박공의 벽에 비스듬히 뛰어들어 벽을 따라 미끄러지고 버팀목을 비켜 도는지, 문을 향해 걸으면 벽 앞에서
+	# 서는지 본다. 몸이 벽과 버팀목에 파고든 깊이도 잰다.
+	var w = main.world
+	var gs: Vector2 = w.from_house(10.0, -3.4)
+	var gd: Vector2 = w.from_house(-1.0, 1.0) - w.from_house(0, 0)
+	var ds: Vector2 = w.from_house(-2.4, 6.0)
+	var dd: Vector2 = w.from_house(-2.4, 0.0) - ds
+	segs.append(["house-slide", _stick(0, -1, 1.0), 4.0, [gs.x, gs.y, atan2(gd.x, gd.y)]])
+	segs.append(["house-door", _stick(0, -1, 0.5), 5.0, [ds.x, ds.y, atan2(dd.x, dd.y)]])
 	var report := {}
 	for s in segs:
 		if s[3] != null:
@@ -139,12 +158,17 @@ func _motion() -> void:
 		var t := 0.0
 		var prev = h.feet()
 		var p0 := h.position
+		var min_clear := INF
 		while t < s[2] - 1e-9:
 			# 조이스틱의 위가 늘 몸의 앞이 되도록 카메라를 몸 뒤에 둔다 (circle은 카메라를 고정)
 			if s[0] != "circle": main.cam.yaw = h.yaw + PI
 			h.step(dt, s[1], main.cam.yaw)
 			var f = h.feet()
 			frames.append({"state": h.state, "speed": h.speed, "feet": f, "prev": prev})
+			if s[0].begins_with("house"): min_clear = minf(min_clear, _house_clear(Vector2(h.position.x, h.position.z)))
+			if args.get("trace", "") == s[0] and frames.size() % 10 == 0:
+				var l: Vector2 = main.world.to_house(h.position.x, h.position.z)
+				print("trace %.2f local (%.2f, %.2f) %s speed %.2f" % [t, l.x, l.y, h.state, h.speed])
 			prev = f
 			t += dt
 		# 디딘 발의 미끄러짐: 땅에 닿은 뼈(가장 낮은 높이 가까이)의 수평 빠르기
@@ -166,6 +190,7 @@ func _motion() -> void:
 			"slip_p90": snappedf(slips[int(slips.size() * 0.9)], 0.001) if slips.size() > 0 else 0.0,
 			"planted_frames": slips.size(),
 		}
+		if s[0].begins_with("house"): report[s[0]]["min_clear_m"] = snappedf(min_clear, 0.001)
 	report["model"] = h.kind
 	report["outfit"] = h.outfit
 	var out: String = args.get("out", "user://motion.json")
@@ -173,6 +198,17 @@ func _motion() -> void:
 	f.store_string(JSON.stringify(report, "  "))
 	f.close()
 	print(JSON.stringify(report))
+
+# 몸의 가장자리에서 집의 벽과 버팀목까지의 가장 짧은 거리(m). 음수면 몸이 파고들었다.
+func _house_clear(p: Vector2) -> float:
+	var best := INF
+	for o in main.world.obstacles:
+		if not (o.has("box") or o.has("seg")): continue
+		var nr: Array = main.world._nearest(o, p)
+		var d: float = (p - nr[0]).length()
+		d = -d if nr[2] else d - nr[1]
+		best = minf(best, d - Hero.BODY_RADIUS)
+	return best
 
 # 화면을 터치해서 조이스틱과 카메라, 버튼이 되는지 본다. 터치는 Input.parse_input_event로 넣는다.
 func _touch() -> void:
@@ -259,3 +295,82 @@ func _mouse_ev(p: Vector2, pressed: bool) -> void:
 	e.global_position = p
 	e.pressed = pressed
 	Input.parse_input_event(e)
+
+# 그리는 양을 잰다. 이 환경의 GPU(lavapipe)로는 시간을 믿을 수 없으므로, 물체와 draw call, 삼각형의 수를 센다.
+# 장면마다 한 가지씩 숨겨서, 그 몫이 얼마인지 본다.
+func _perf() -> void:
+	var out: String = args.get("out", "user://perf.json")
+	var views := [["play", Vector3(0, 0, 0), 0.0, [0.55, 0.22, 4.2]], ["wide", Vector3(2, 0, -4), 2.6, [2.2, 0.32, 9.0]],
+		["toward-house", Vector3(0, 0, 0), PI, [0.0, 0.22, 4.2]]]
+	var hide := {"all": [], "no-grass": main.world.grass_chunks}
+	for k in main.world.perf_groups: hide["no-" + k] = main.world.perf_groups[k]
+	var report := {}
+	for v in views:
+		main.hero.place(v[1].x, v[1].z, v[2])
+		_set_cam(v[3][0], v[3][1], v[3][2])
+		for h in hide:
+			for n in hide[h]: n.visible = false
+			for i in 4:
+				_step(0.0001, IDLE)
+				await RenderingServer.frame_post_draw
+			var r := {}
+			for key in ["objects", "draw_calls", "primitives"]:
+				var id: int = {"objects": RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME,
+					"draw_calls": RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME,
+					"primitives": RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME}[key]
+				r[key] = RenderingServer.get_rendering_info(id)
+			report["%s/%s" % [v[0], h]] = r
+			print(v[0], " ", h, " ", r)
+			for n in hide[h]: n.visible = true
+	var f := FileAccess.open(out, FileAccess.WRITE)
+	f.store_string(JSON.stringify(report, " "))
+
+# 집의 재질 가림 그림: 판자(빨강), 뗏장(초록), 지붕의 풀 카드(파랑), 돌(노랑)을 빛 없이 칠하고 나머지는 숨긴다.
+# pipeline/structures/compare.py가 이 그림으로 게임 화면에서 벽과 지붕의 색을 잰다.
+func _house_mask(path: String) -> void:
+	var w = main.world
+	var shown := []
+	for c in w.get_children():
+		if c != w.house and c is Node3D and c.visible:
+			c.visible = false
+			shown.append(c)
+	main.hero.visible = false
+	var env: Environment = w.env
+	var saved := [env.background_mode, env.background_color, env.fog_enabled, env.ssao_enabled, env.glow_enabled,
+		env.adjustment_enabled, env.tonemap_mode]
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color.BLACK
+	env.fog_enabled = false
+	env.ssao_enabled = false
+	env.glow_enabled = false
+	env.adjustment_enabled = false
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	var cols := {"wood": Color(1, 0, 0), "turf": Color(0, 1, 0), "grass": Color(0, 0, 1), "stone": Color(1, 1, 0)}
+	var mis: Array = w.house.find_children("*", "MeshInstance3D", true, false)
+	for mi in mis:
+		var key := "wood"
+		for k in cols:
+			if mi.name.begins_with(k): key = k
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = cols[key]
+		if key == "grass":
+			var src: StandardMaterial3D = mi.get_surface_override_material(0)
+			m.albedo_texture = src.albedo_texture
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+			m.alpha_scissor_threshold = src.alpha_scissor_threshold
+			m.albedo_color = Color(0, 0, 50) # 텍스처의 색을 지우고 파랑만 남긴다
+		mi.material_overlay = null
+		mi.material_override = m
+	for i in 3: await RenderingServer.frame_post_draw
+	_save(path)
+	for mi in mis: mi.material_override = null
+	for c in shown: c.visible = true
+	main.hero.visible = true
+	env.background_mode = saved[0]
+	env.background_color = saved[1]
+	env.fog_enabled = saved[2]
+	env.ssao_enabled = saved[3]
+	env.glow_enabled = saved[4]
+	env.adjustment_enabled = saved[5]
+	env.tonemap_mode = saved[6]

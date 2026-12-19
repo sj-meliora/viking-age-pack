@@ -11,6 +11,7 @@ var camera: Camera3D
 var input: PlayerInput
 var cam := {"yaw": 0.55, "pitch": 0.22, "dist": 4.2, "target": Vector3(0, 1.1, 0)}
 var paused := false # 시험에서 한 프레임씩 넘길 때 멈춘다
+var cam_clear := 1.0 # 카메라가 집에 막혀 당겨진 비율 (1이면 막히지 않음)
 
 # 화면 위의 글과 버튼
 var status_label: Label
@@ -184,9 +185,14 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	cam.target = want if snap else cam.target.lerp(want, 1.0 - exp(-dt * 9.0))
 	var c := cos(cam.pitch)
 	var p: Vector3 = cam.target + Vector3(sin(cam.yaw) * c, sin(cam.pitch), cos(cam.yaw) * c) * cam.dist
+	# 카메라가 집 속으로 들어가지 않게 당긴다. 당길 때는 바로, 물러날 때는 천천히 움직인다.
+	var clear := world.camera_clear(cam.target, p)
+	cam_clear = clear if (snap or clear < cam_clear) else lerpf(cam_clear, clear, 1.0 - exp(-dt * 3.0))
+	p = cam.target.lerp(p, cam_clear)
 	# 카메라가 언덕 속으로 들어가지 않게 한다
 	p.y = maxf(p.y, world.height(p.x, p.z) + 0.3)
 	camera.look_at_from_position(p, cam.target)
+	world.update_grass(p)
 
 func _update_auto(dt: float) -> void:
 	var ms := RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
