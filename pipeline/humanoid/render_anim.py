@@ -104,6 +104,7 @@ cam.data.type = "ORTHO"
 # ZOOM과 CZ로 한 곳을 크게 볼 수 있다. (예: 머리와 묶은 머리는 ZOOM=4 CZ=0.9)
 ZOOM = float(os.environ.get("ZOOM", "1"))
 CZ = float(os.environ.get("CZ", "0.52"))
+EL = float(os.environ.get("EL", "0.9"))  # 카메라를 겨눈 곳보다 이만큼(m) 위에 둔다 (6 m 떨어진 곳에서). 발의 방향은 EL=2.5쯤에서 잘 보인다.
 cam.data.ortho_scale = H * 1.18 / ZOOM
 
 frames = list(range(f0, f1 + 1, STEP))
@@ -114,7 +115,7 @@ for f in frames:
     for az in AZ:
         a = math.radians(az)
         target = Vector((0, 0, H * CZ))
-        cam.location = target + Vector((math.sin(a) * 6, -math.cos(a) * 6, 0.9))
+        cam.location = target + Vector((math.sin(a) * 6, -math.cos(a) * 6, EL))
         cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
         p = f"{out}.tmp.png"
         sc.render.filepath = p

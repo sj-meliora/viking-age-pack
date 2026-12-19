@@ -344,6 +344,34 @@ def _robust_fit(z, f, sign, thr, deg=5):
     return _smooth(out, 3)
 
 
+def near_leg_front(v, facing, zs, min_gap=0.012, back_room=0.065, sigma=1.5):
+    """옆모습에서 카메라에 가까운 다리의 앞선(화면의 x, px)을 높이마다 찾는다. 못 찾으면 nan.
+
+    두 다리가 앞뒤로 엇갈려 서 있으면 윤곽의 앞선은 건너편 다리의 앞선이다. 가까운 다리는 건너편 다리를
+    가리므로, 그 앞선은 윤곽 안에서 밝기가 가로로 가장 크게 바뀌는 자리로 보인다. 윤곽의 앞선에서
+    min_gap(m)보다 뒤, 뒷선에서 back_room(m)보다 앞에서 찾는다. 돌려주는 값의 둘째는 경계의 세기다.
+    """
+    from scipy.ndimage import gaussian_filter
+    g = gaussian_filter(v.rgb.astype(float).mean(2), sigma)
+    gx = np.abs(np.gradient(g, axis=1))
+    xs, st = [], []
+    for z in zs:
+        r = int(round(v.row(z)))
+        segs = [t for t in v.segs(r) if t[1] - t[0] > 0.03 * v.S]
+        if not segs:
+            xs.append(np.nan); st.append(0.0); continue
+        a, b = segs[0][0], segs[-1][1]
+        if facing == "left":  # 화면 왼쪽이 앞
+            lo, hi = int(a + min_gap * v.S), int(b - back_room * v.S)
+        else:
+            lo, hi = int(a + back_room * v.S), int(b - min_gap * v.S)
+        if hi <= lo:
+            xs.append(np.nan); st.append(0.0); continue
+        row = gx[r - 2:r + 3, lo:hi].mean(0)
+        xs.append(float(lo + int(np.argmax(row)))); st.append(float(row.max()))
+    return np.array(xs), np.array(st)
+
+
 def analyze_side(v, facing, zs_head, zs_torso, zs_leg=None):
     """옆모습에서 머리와 몸통의 앞쪽 끝과 뒤쪽 끝을 잰다. 돌려주는 값은 y(m)다.
 
@@ -379,5 +407,7 @@ def analyze_side(v, facing, zs_head, zs_torso, zs_leg=None):
     if zs_leg is not None:  # 두 다리를 모으고 선 옆모습에서만 쓴다.
         lf, lb = np.array([ext(z) for z in zs_leg]).T
         extra = dict(leg_front=y(_smooth(lf, 5)), leg_back=y(_smooth(lb, 5)))
+        nx, ns = near_leg_front(v, facing, zs_leg)
+        extra.update(leg_front_near=y(sg * nx), leg_front_near_strength=ns)
     return dict(**extra, head_front=y(hf), head_back=y(hb), torso_front=y(tf), torso_back=y(tb),
                 f0=f0, sign=sg)

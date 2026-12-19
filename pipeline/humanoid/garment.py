@@ -33,15 +33,19 @@ C = {
     "loft_top": 1.40,      # 단면으로 만드는 몸통의 위 끝. 그 위(어깨, 목둘레)는 살을 부풀린 껍질로 만든다
     "loft_taper": [1.30, 1.40],
     "shell": {"torso": 0.009, "arm": 0.010, "arm_far": 0.10, "arm_far_t": 0.003, "neck": 0.006, "neck_z": 1.52, "cut_z": 0.80},  # 살을 법선 방향으로 부풀린 두께 (m)
-    "lat_arm_zone": [1.27, 1.47, 0.02],  # 팔과 몸통이 앞모습에서 겹치는 높이: 옆 두께를 이 값으로 둔다
+    "lat_arm_zone": [1.27, 1.47, 0.015],  # 팔과 몸통이 앞모습에서 겹치는 높이: 옆 두께를 이 값으로 둔다
+    # 높이(z)마다 그림에서 잰 두께에 곱하는 값 (사이는 선형). 그림의 허리띠 위 두께는 띠 위로 부푼 천까지 잰 값이라,
+    # 그대로 매끈한 관으로 만들면 한 치수 큰 옷처럼 보였다. 띠 위로 부푼 천은 belt.py가 따로 만든다
+    "ease_scale": [[1.08, 1.0], [1.14, 0.55], [1.45, 0.55]],
+    "ease_min": 0.012,     # ease_scale을 곱한 뒤의 가장 작은 두께
     "top_band": 0.012,     # 어깨 위에서 천이 살 위로 뜨는 높이
-    "sleeve_off": [[0.0, 0.010], [0.3, 0.018], [0.6, 0.020], [1.0, 0.016], [1.6, 0.012], [2.0, 0.009]],  # 팔의 마디 (0 어깨, 1 팔꿈치, 2 손목)
+    "sleeve_off": [[0.0, 0.010], [0.3, 0.014], [0.6, 0.014], [1.0, 0.016], [1.6, 0.012], [2.0, 0.009]],  # 팔의 마디 (0 어깨, 1 팔꿈치, 2 손목). 위팔은 품을 줄임
     "sleeve_end": 0.0,     # 손목에서 소맷부리까지 (m, +는 손 쪽)
     "sleeve_start": 0.02,  # 위팔의 소매 관은 어깨관절에서 이만큼 떨어진 곳부터 (어깨의 위는 껍질이 덮는다)
     "sleeve_smooth": [8, 8],  # 소매의 반지름을 고르게 펴는 창 (고리 수, 고리 하나 = 1 cm). 4이면 소매에 가로 띠가 보였다
     "voxel": 0.005,
     "smooth_iters": 14, "smooth_lambda": 1.0,  # 합친 겉면을 다듬는 횟수. 8이면 가슴과 위팔에 이음매가 더 보였다
-    "target_faces": 16000,
+    "target_faces": 60000,  # 1만 6천이면 허리띠가 모은 주름이 얼룩처럼 보였다
     "torso_arm_max": 0.5,  # 몸통의 천이 가중치를 받을 살: 팔의 가중치가 이보다 작은 곳
     "k_nearest": 6,
     "weight_src": "ray",   # ray: 안쪽으로 쏜 빛이 닿는 살, part: 부위별로 가장 가까운 살
@@ -50,6 +54,11 @@ C = {
     "color": [0.037, 0.088, 0.205],  # 옷 그림의 파랑 (sRGB 54, 84, 125)을 선형으로
     "mask": {"on": True, "margin": 0.04, "margin_neck": 0.07, "zmin": 0.92},
     "skirt_smooth": {"z_top": 0.95, "iters": 40, "hips_share": 0.0},
+    # 앞가슴의 오목한 곳(복장뼈의 골, 대흉근 아래의 턱)을 천이 건너가게 한다. 높이마다 앞쪽의 볼록 껍질(가로)과,
+    # x마다 앞쪽의 볼록 껍질(세로)까지 천을 앞으로만 민다. 껍질이 살을 그대로 따라서 가슴 가운데에 세로 줄이 보였다.
+    "bridge": {"on": True, "zh": [1.22, 1.52], "zv": [1.12, 1.47], "x": 0.16, "fall": 0.03, "smooth": 20},
+    "iter_ref_verts": 16000,  # 가중치를 펴는 횟수(conflict_iters, seam_iters, skirt_smooth.iters)는 꼭짓점이 이만큼일 때의 값이다.
+                              # 꼭짓점이 많으면 모서리가 짧아져서 같은 횟수로 펴지는 거리가 줄므로, 횟수에 (꼭짓점의 수 / 이 값)을 곱한다
 }
 if len(sys.argv) > 4:
     C.update(json.load(open(sys.argv[4])))
@@ -115,6 +124,11 @@ def ring_at(z):
         if za0 <= z <= za1:
             lat = za_v
         dep = (depB(z) if math.sin(th) > 0 else depF(z))
+        es = np.array(C["ease_scale"], float)
+        k_es = float(np.interp(z, es[:, 0], es[:, 1]))
+        if k_es != 1.0:
+            lat = max(C["ease_min"], lat * k_es) if lat > C["ease_min"] else lat
+            dep = max(C["ease_min"], dep * k_es) if dep > C["ease_min"] else dep
         off = cx2 * lat + sy2 * dep
         # 위 끝에 가까울수록 두께를 살 껍질(shell)의 두께로 줄여, 단면 몸통이 끝나는 곳에 턱이 생기지 않게 한다
         lt0, lt1 = C["loft_taper"]
@@ -347,6 +361,70 @@ if nf > C["target_faces"]:
     bpy.ops.object.modifier_apply(modifier=d.name)
 bpy.ops.object.shade_smooth()
 
+# ---- 앞가슴의 오목한 곳을 건너는 천
+def lower_hull(u, w):
+    """점 (u, w)의 아래쪽 볼록 껍질을 u의 함수로 돌려준다 (w가 작을수록 앞)"""
+    o = np.argsort(u)
+    H = []
+    for p in zip(u[o], w[o]):
+        while len(H) >= 2 and (H[-1][0] - H[-2][0]) * (p[1] - H[-2][1]) - (H[-1][1] - H[-2][1]) * (p[0] - H[-2][0]) <= 0:
+            H.pop()
+        H.append(p)
+    H = np.array(H)
+    return lambda q: np.interp(q, H[:, 0], H[:, 1])
+
+
+bc_ = C["bridge"]
+if bc_["on"]:
+    P0 = np.array([v.co for v in tun.data.vertices])
+    P = P0.copy()
+    E = np.array([e.vertices for e in tun.data.edges])
+
+    def ramp(v, a, b):
+        return np.clip((v - a) / (b - a), 0, 1)
+    f = bc_["fall"]
+    zlo, zhi = min(bc_["zh"][0], bc_["zv"][0]), max(bc_["zh"][1], bc_["zv"][1])
+    wgt = ramp(bc_["x"] - np.abs(P0[:, 0]), 0, f) * ramp(P0[:, 2] - zlo, 0, f) * ramp(zhi - P0[:, 2], 0, f)
+
+    def hull_push(P):
+        """지금의 형태에서 가로와 세로의 앞쪽 볼록 껍질까지 앞으로 밀 거리 (음수)"""
+        dy = np.zeros(len(P))
+        for z in np.arange(bc_["zh"][0], bc_["zh"][1] + 1e-9, 0.004):
+            m = np.abs(P[:, 2] - z) <= 0.002
+            if m.sum() < 20:
+                continue
+            Q = P[m]
+            mid = 0.5 * (Q[:, 1].min() + Q[:, 1].max())
+            F = (Q[:, 1] < mid) & (np.abs(Q[:, 0]) < bc_["x"] + 0.08)
+            h = lower_hull(Q[F, 0], Q[F, 1])
+            idx = np.where(m)[0][(Q[:, 1] < mid) & (np.abs(Q[:, 0]) < bc_["x"])]
+            dy[idx] = np.minimum(dy[idx], h(P[idx, 0]) - P[idx, 1])
+        for x in np.arange(-bc_["x"], bc_["x"] + 1e-9, 0.004):
+            m = (np.abs(P[:, 0] - x) <= 0.002) & (P[:, 2] > bc_["zv"][0] - 0.03) & (P[:, 2] < bc_["zv"][1] + 0.03) & (P[:, 1] < 0)
+            if m.sum() < 10:
+                continue
+            h = lower_hull(P[m, 2], P[m, 1])
+            idx = np.where(m & (P[:, 2] >= bc_["zv"][0]) & (P[:, 2] <= bc_["zv"][1]))[0]
+            dy[idx] = np.minimum(dy[idx], h(P[idx, 2]) - P[idx, 1])
+        return dy
+
+    # 가로의 껍질까지 민 뒤 세로의 껍질까지 민다. 칸(4 mm)의 계단은 민 거리를 이웃과 고르게 펴서 없앤다(앞으로만 민다).
+    # 겉면의 y 자체를 펴면 껍질이 원래의 겉면에 닿는 곳에서 꺾여 새 주름이 생겼고, 밀기와 펴기를 되풀이하면
+    # 원래의 골이 다시 살아났다.
+    d = hull_push(P) * wgt
+    P[:, 1] += d
+    d = np.minimum(d, (hull_push(P) + d) * wgt)
+    for _ in range(bc_["smooth"]):
+        s_ = np.zeros(len(P)); c_ = np.zeros(len(P))
+        np.add.at(s_, E[:, 0], d[E[:, 1]]); np.add.at(s_, E[:, 1], d[E[:, 0]])
+        np.add.at(c_, E[:, 0], 1); np.add.at(c_, E[:, 1], 1)
+        d = np.minimum(0.0, 0.5 * d + 0.5 * s_ / np.maximum(c_, 1))
+    P[:, 1] = P0[:, 1] + d
+    dy = P[:, 1] - P0[:, 1]
+    for v in tun.data.vertices:
+        v.co.y = P[v.index, 1]
+    print(f"앞가슴의 오목한 곳을 메움: 꼭짓점 {int((dy < -0.0005).sum())}, 가장 많이 민 거리 {-dy.min() * 1000:.1f} mm")
+
 # ---- 가중치
 # 몸통의 천은 몸통의 살(팔의 가중치가 0.5 미만)에서만, 소매의 천은 그쪽 팔의 살에서만 가중치를 받는다.
 # 가장 가까운 면에서 받으면 겨드랑이 둘레의 천이 팔의 가중치를 받아, 팔이 내려갈 때 몸통 안으로 들어간다.
@@ -395,12 +473,26 @@ if C["weight_src"] == "ray":
     print("빛으로 가중치를 받은 꼭짓점:", hit, "/", len(TV))
 
 # 이웃 관계
+import scipy.sparse as sps
 nbr = [[] for _ in range(len(TV))]
 for e in tun.data.edges:
     a_, b_ = e.vertices; nbr[a_].append(b_); nbr[b_].append(a_)
+_E = np.array([tuple(e.vertices) for e in tun.data.edges]).reshape(-1, 2)
+_A = sps.coo_matrix((np.ones(2 * len(_E)), (np.r_[_E[:, 0], _E[:, 1]], np.r_[_E[:, 1], _E[:, 0]])), shape=(len(TV), len(TV))).tocsr()
+_deg = np.asarray(_A.sum(1)).ravel()
+_A = sps.diags(1.0 / np.maximum(_deg, 1)) @ _A
+def nbr_mean(TW):
+    """이웃의 평균. 이웃이 없는 꼭짓점은 제 값"""
+    avg = _A @ TW
+    avg[_deg == 0] = TW[_deg == 0]
+    return avg
+ISC = max(1.0, len(TV) / C["iter_ref_verts"])
+def n_iter(n):
+    return int(round(n * ISC))
+print("가중치를 펴는 횟수에 곱하는 값: %.2f (꼭짓점 %d)" % (ISC, len(TV)))
 def smooth(TW, act, alpha, iters):
-    for _ in range(iters):
-        avg = np.array([TW[nb].mean(0) if nb else TW[i] for i, nb in enumerate(nbr)])
+    for _ in range(n_iter(iters)):
+        avg = nbr_mean(TW)
         TW = np.where(act[:, None], TW * (1 - alpha[:, None]) + avg * alpha[:, None], TW)
     return TW
 # 몸통과 소매의 이음매: 이음매에서 seam_band 안의 꼭짓점만 고르게 편다
@@ -421,8 +513,8 @@ if C["conflict_r"] > 0:
     if hot.any():
         dz, _ = cKDTree(TV[hot]).query(TV)
         R = dz < C["conflict_r"]
-        for _ in range(C["conflict_iters"]):
-            avg = np.array([TW[nb].mean(0) if nb else TW[i] for i, nb in enumerate(nbr)])
+        for _ in range(n_iter(C["conflict_iters"])):
+            avg = nbr_mean(TW)
             TW[R] = avg[R]
         print("가중치를 이은 꼭짓점:", int(R.sum()), "(튀는 곳", int(hot.sum()), ")")
 # 치맛자락: 가랑이 아래의 가중치를 이웃끼리 고르게 편다

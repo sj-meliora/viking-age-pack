@@ -1,0 +1,922 @@
+{
+ "skin": 5292,
+ "legging": 5430,
+ "idle": {
+  "summary": {
+   "frames": 27,
+   "skin_out_frames": 0,
+   "skin_out_max": 0,
+   "legging_out_frames": 0,
+   "legging_out_max": 0,
+   "skin_max_mm": -1.627,
+   "legging_max_mm": -1.6,
+   "stretch_p99": 1.053,
+   "stretch_max": 1.19,
+   "squash_min": 0.751
+  },
+  "frames": [
+   {
+    "frame": 1,
+    "skin_out": 0,
+    "skin_max_mm": -1.6349895158782601,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000478062778711,
+    "stretch_p99": 1.0474790334701538,
+    "stretch_max": 1.1788737773895264,
+    "squash_min": 0.7732399702072144
+   },
+   {
+    "frame": 5,
+    "skin_out": 0,
+    "skin_max_mm": -1.6462854109704494,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000312753021717,
+    "stretch_p99": 1.0386912822723389,
+    "stretch_max": 1.1495542526245117,
+    "squash_min": 0.8168677091598511
+   },
+   {
+    "frame": 9,
+    "skin_out": 0,
+    "skin_max_mm": -1.6459686448797584,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000403556972742,
+    "stretch_p99": 1.0333951711654663,
+    "stretch_max": 1.1304810047149658,
+    "squash_min": 0.8443259596824646
+   },
+   {
+    "frame": 13,
+    "skin_out": 0,
+    "skin_max_mm": -1.645179814659059,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000311588868499,
+    "stretch_p99": 1.030318021774292,
+    "stretch_max": 1.1205239295959473,
+    "squash_min": 0.8615389466285706
+   },
+   {
+    "frame": 17,
+    "skin_out": 0,
+    "skin_max_mm": -1.6458623576909304,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000340692698956,
+    "stretch_p99": 1.0300040245056152,
+    "stretch_max": 1.119789481163025,
+    "squash_min": 0.8629981875419617
+   },
+   {
+    "frame": 21,
+    "skin_out": 0,
+    "skin_max_mm": -1.6458267346024513,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000382602214813,
+    "stretch_p99": 1.0288041830062866,
+    "stretch_max": 1.1152348518371582,
+    "squash_min": 0.870088517665863
+   },
+   {
+    "frame": 25,
+    "skin_out": 0,
+    "skin_max_mm": -1.6452703857794404,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000280156731606,
+    "stretch_p99": 1.0294673442840576,
+    "stretch_max": 1.1182355880737305,
+    "squash_min": 0.8675624132156372
+   },
+   {
+    "frame": 29,
+    "skin_out": 0,
+    "skin_max_mm": -1.643550000153482,
+    "legging_out": 0,
+    "legging_max_mm": -1.600021030753851,
+    "stretch_p99": 1.028798222541809,
+    "stretch_max": 1.1135146617889404,
+    "squash_min": 0.8699662685394287
+   },
+   {
+    "frame": 33,
+    "skin_out": 0,
+    "skin_max_mm": -1.6435151919722557,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000197501853108,
+    "stretch_p99": 1.0303664207458496,
+    "stretch_max": 1.1189137697219849,
+    "squash_min": 0.8625850081443787
+   },
+   {
+    "frame": 37,
+    "skin_out": 0,
+    "skin_max_mm": -1.6433147247880697,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000197501853108,
+    "stretch_p99": 1.0329554080963135,
+    "stretch_max": 1.1271166801452637,
+    "squash_min": 0.8489415645599365
+   },
+   {
+    "frame": 41,
+    "skin_out": 0,
+    "skin_max_mm": -1.6426590736955404,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000197501853108,
+    "stretch_p99": 1.0317809581756592,
+    "stretch_max": 1.1225165128707886,
+    "squash_min": 0.8555436730384827
+   },
+   {
+    "frame": 45,
+    "skin_out": 0,
+    "skin_max_mm": -1.6431636177003384,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000117175281048,
+    "stretch_p99": 1.0303577184677124,
+    "stretch_max": 1.1210812330245972,
+    "squash_min": 0.8623672127723694
+   },
+   {
+    "frame": 49,
+    "skin_out": 0,
+    "skin_max_mm": -1.643347553908825,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000090399757028,
+    "stretch_p99": 1.0279593467712402,
+    "stretch_max": 1.112442135810852,
+    "squash_min": 0.8751338720321655
+   },
+   {
+    "frame": 53,
+    "skin_out": 0,
+    "skin_max_mm": -1.642596093006432,
+    "legging_out": 0,
+    "legging_max_mm": -1.600003452040255,
+    "stretch_p99": 1.0292407274246216,
+    "stretch_max": 1.1168032884597778,
+    "squash_min": 0.8680965900421143
+   },
+   {
+    "frame": 57,
+    "skin_out": 0,
+    "skin_max_mm": -1.644385396502912,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000198666006327,
+    "stretch_p99": 1.0291786193847656,
+    "stretch_max": 1.1169073581695557,
+    "squash_min": 0.8684147596359253
+   },
+   {
+    "frame": 61,
+    "skin_out": 0,
+    "skin_max_mm": -1.6458017053082585,
+    "legging_out": 0,
+    "legging_max_mm": -1.600029063411057,
+    "stretch_p99": 1.0291932821273804,
+    "stretch_max": 1.1161710023880005,
+    "squash_min": 0.8680978417396545
+   },
+   {
+    "frame": 65,
+    "skin_out": 0,
+    "skin_max_mm": -1.646321383304894,
+    "legging_out": 0,
+    "legging_max_mm": -1.600029761902988,
+    "stretch_p99": 1.0284757614135742,
+    "stretch_max": 1.1127351522445679,
+    "squash_min": 0.8723713159561157
+   },
+   {
+    "frame": 69,
+    "skin_out": 0,
+    "skin_max_mm": -1.6473233699798584,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000439645722508,
+    "stretch_p99": 1.0280734300613403,
+    "stretch_max": 1.1110819578170776,
+    "squash_min": 0.8741673827171326
+   },
+   {
+    "frame": 73,
+    "skin_out": 0,
+    "skin_max_mm": -1.6481946222484112,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000434989109635,
+    "stretch_p99": 1.029785394668579,
+    "stretch_max": 1.1182316541671753,
+    "squash_min": 0.8644958138465881
+   },
+   {
+    "frame": 77,
+    "skin_out": 0,
+    "skin_max_mm": -1.6494925366714597,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000509494915605,
+    "stretch_p99": 1.0303184986114502,
+    "stretch_max": 1.1176478862762451,
+    "squash_min": 0.8624728918075562
+   },
+   {
+    "frame": 81,
+    "skin_out": 0,
+    "skin_max_mm": -1.6503838123753667,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000618925318122,
+    "stretch_p99": 1.0323503017425537,
+    "stretch_max": 1.122721791267395,
+    "squash_min": 0.8523717522621155
+   },
+   {
+    "frame": 85,
+    "skin_out": 0,
+    "skin_max_mm": -1.6501343343406916,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000629402697086,
+    "stretch_p99": 1.0399280786514282,
+    "stretch_max": 1.1480422019958496,
+    "squash_min": 0.8134897947311401
+   },
+   {
+    "frame": 89,
+    "skin_out": 0,
+    "skin_max_mm": -1.643841271288693,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000681789591908,
+    "stretch_p99": 1.0444552898406982,
+    "stretch_max": 1.1625148057937622,
+    "squash_min": 0.7891957759857178
+   },
+   {
+    "frame": 93,
+    "skin_out": 0,
+    "skin_max_mm": -1.6472478164359927,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000702744349837,
+    "stretch_p99": 1.0425368547439575,
+    "stretch_max": 1.1593401432037354,
+    "squash_min": 0.8001555800437927
+   },
+   {
+    "frame": 97,
+    "skin_out": 0,
+    "skin_max_mm": -1.639393623918295,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000699251890182,
+    "stretch_p99": 1.0461559295654297,
+    "stretch_max": 1.1714566946029663,
+    "squash_min": 0.7818684577941895
+   },
+   {
+    "frame": 101,
+    "skin_out": 0,
+    "skin_max_mm": -1.6269510379061103,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000528121367097,
+    "stretch_p99": 1.0525763034820557,
+    "stretch_max": 1.1896296739578247,
+    "squash_min": 0.7511721849441528
+   },
+   {
+    "frame": 105,
+    "skin_out": 0,
+    "skin_max_mm": -1.630136976018548,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000589821487665,
+    "stretch_p99": 1.0501681566238403,
+    "stretch_max": 1.1862581968307495,
+    "squash_min": 0.7617355585098267
+   }
+  ]
+ },
+ "walk": {
+  "summary": {
+   "frames": 35,
+   "skin_out_frames": 0,
+   "skin_out_max": 0,
+   "legging_out_frames": 0,
+   "legging_out_max": 0,
+   "skin_max_mm": -1.018,
+   "legging_max_mm": -1.599,
+   "stretch_p99": 1.138,
+   "stretch_max": 1.49,
+   "squash_min": 0.678
+  },
+  "frames": [
+   {
+    "frame": 1,
+    "skin_out": 0,
+    "skin_max_mm": -1.651632715947926,
+    "legging_out": 0,
+    "legging_max_mm": -1.6001889016479254,
+    "stretch_p99": 1.0657017230987549,
+    "stretch_max": 1.1867402791976929,
+    "squash_min": 0.7985669374465942
+   },
+   {
+    "frame": 2,
+    "skin_out": 0,
+    "skin_max_mm": -1.6254018992185593,
+    "legging_out": 0,
+    "legging_max_mm": -1.600080169737339,
+    "stretch_p99": 1.0630090236663818,
+    "stretch_max": 1.2217683792114258,
+    "squash_min": 0.7576076984405518
+   },
+   {
+    "frame": 3,
+    "skin_out": 0,
+    "skin_max_mm": -1.61498854868114,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000019386410713,
+    "stretch_p99": 1.0631418228149414,
+    "stretch_max": 1.238261342048645,
+    "squash_min": 0.7362093329429626
+   },
+   {
+    "frame": 4,
+    "skin_out": 0,
+    "skin_max_mm": -1.6101651126518846,
+    "legging_out": 0,
+    "legging_max_mm": -1.5999615425243974,
+    "stretch_p99": 1.0641286373138428,
+    "stretch_max": 1.2438546419143677,
+    "squash_min": 0.7271817326545715
+   },
+   {
+    "frame": 5,
+    "skin_out": 0,
+    "skin_max_mm": -1.6054664738476276,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000457108020782,
+    "stretch_p99": 1.0652284622192383,
+    "stretch_max": 1.2497764825820923,
+    "squash_min": 0.7183730006217957
+   },
+   {
+    "frame": 6,
+    "skin_out": 0,
+    "skin_max_mm": -1.6009717946872115,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000724863260984,
+    "stretch_p99": 1.070404291152954,
+    "stretch_max": 1.2527142763137817,
+    "squash_min": 0.7062387466430664
+   },
+   {
+    "frame": 7,
+    "skin_out": 0,
+    "skin_max_mm": -1.598020549863577,
+    "legging_out": 0,
+    "legging_max_mm": -1.5999501338228583,
+    "stretch_p99": 1.0782804489135742,
+    "stretch_max": 1.2550569772720337,
+    "squash_min": 0.6989332437515259
+   },
+   {
+    "frame": 8,
+    "skin_out": 0,
+    "skin_max_mm": -1.6024550423026085,
+    "legging_out": 0,
+    "legging_max_mm": -1.599647686816752,
+    "stretch_p99": 1.0909403562545776,
+    "stretch_max": 1.25128972530365,
+    "squash_min": 0.6887672543525696
+   },
+   {
+    "frame": 9,
+    "skin_out": 0,
+    "skin_max_mm": -1.6208358574658632,
+    "legging_out": 0,
+    "legging_max_mm": -1.5998349990695715,
+    "stretch_p99": 1.0858325958251953,
+    "stretch_max": 1.3536685705184937,
+    "squash_min": 0.7320601344108582
+   },
+   {
+    "frame": 10,
+    "skin_out": 0,
+    "skin_max_mm": -1.295473542995751,
+    "legging_out": 0,
+    "legging_max_mm": -1.599938259460032,
+    "stretch_p99": 1.076997995376587,
+    "stretch_max": 1.4378044605255127,
+    "squash_min": 0.7960705757141113
+   },
+   {
+    "frame": 11,
+    "skin_out": 0,
+    "skin_max_mm": -1.01803382858634,
+    "legging_out": 0,
+    "legging_max_mm": -1.60015479195863,
+    "stretch_p99": 1.071930170059204,
+    "stretch_max": 1.4897671937942505,
+    "squash_min": 0.8283341526985168
+   },
+   {
+    "frame": 12,
+    "skin_out": 0,
+    "skin_max_mm": -1.525116036646068,
+    "legging_out": 0,
+    "legging_max_mm": -1.6002290649339557,
+    "stretch_p99": 1.079343557357788,
+    "stretch_max": 1.4132912158966064,
+    "squash_min": 0.8339468240737915
+   },
+   {
+    "frame": 13,
+    "skin_out": 0,
+    "skin_max_mm": -1.6686753369867802,
+    "legging_out": 0,
+    "legging_max_mm": -1.6002343036234379,
+    "stretch_p99": 1.132312297821045,
+    "stretch_max": 1.3936395645141602,
+    "squash_min": 0.6947314143180847
+   },
+   {
+    "frame": 14,
+    "skin_out": 0,
+    "skin_max_mm": -1.6566832782700658,
+    "legging_out": 0,
+    "legging_max_mm": -1.6001318581402302,
+    "stretch_p99": 1.0590866804122925,
+    "stretch_max": 1.2573801279067993,
+    "squash_min": 0.8742420077323914
+   },
+   {
+    "frame": 15,
+    "skin_out": 0,
+    "skin_max_mm": -1.6512172296643257,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000893665477633,
+    "stretch_p99": 1.084128975868225,
+    "stretch_max": 1.360378623008728,
+    "squash_min": 0.8277206420898438
+   },
+   {
+    "frame": 16,
+    "skin_out": 0,
+    "skin_max_mm": -1.6454465221613646,
+    "legging_out": 0,
+    "legging_max_mm": -1.600058050826192,
+    "stretch_p99": 1.1149519681930542,
+    "stretch_max": 1.3542371988296509,
+    "squash_min": 0.7213236093521118
+   },
+   {
+    "frame": 17,
+    "skin_out": 0,
+    "skin_max_mm": -1.6355831176042557,
+    "legging_out": 0,
+    "legging_max_mm": -1.5999694587662816,
+    "stretch_p99": 1.0884352922439575,
+    "stretch_max": 1.2655935287475586,
+    "squash_min": 0.7807430624961853
+   },
+   {
+    "frame": 18,
+    "skin_out": 0,
+    "skin_max_mm": -1.6134901670739055,
+    "legging_out": 0,
+    "legging_max_mm": -1.5998072922229767,
+    "stretch_p99": 1.0612143278121948,
+    "stretch_max": 1.1908427476882935,
+    "squash_min": 0.8063749074935913
+   },
+   {
+    "frame": 19,
+    "skin_out": 0,
+    "skin_max_mm": -1.59166578669101,
+    "legging_out": 0,
+    "legging_max_mm": -1.599581795744598,
+    "stretch_p99": 1.0606261491775513,
+    "stretch_max": 1.233742356300354,
+    "squash_min": 0.75566565990448
+   },
+   {
+    "frame": 20,
+    "skin_out": 0,
+    "skin_max_mm": -1.5841226559132338,
+    "legging_out": 0,
+    "legging_max_mm": -1.5995078720152378,
+    "stretch_p99": 1.061848521232605,
+    "stretch_max": 1.2517565488815308,
+    "squash_min": 0.7368205785751343
+   },
+   {
+    "frame": 21,
+    "skin_out": 0,
+    "skin_max_mm": -1.5800829278305173,
+    "legging_out": 0,
+    "legging_max_mm": -1.5994599089026451,
+    "stretch_p99": 1.0629345178604126,
+    "stretch_max": 1.2578325271606445,
+    "squash_min": 0.7310602068901062
+   },
+   {
+    "frame": 22,
+    "skin_out": 0,
+    "skin_max_mm": -1.5760083915665746,
+    "legging_out": 0,
+    "legging_max_mm": -1.5994171844795346,
+    "stretch_p99": 1.0633231401443481,
+    "stretch_max": 1.2645705938339233,
+    "squash_min": 0.7245423197746277
+   },
+   {
+    "frame": 23,
+    "skin_out": 0,
+    "skin_max_mm": -1.5717000933364034,
+    "legging_out": 0,
+    "legging_max_mm": -1.5993592096492648,
+    "stretch_p99": 1.068577766418457,
+    "stretch_max": 1.2696123123168945,
+    "squash_min": 0.7198979258537292
+   },
+   {
+    "frame": 24,
+    "skin_out": 0,
+    "skin_max_mm": -1.5677398769184947,
+    "legging_out": 0,
+    "legging_max_mm": -1.599324168637395,
+    "stretch_p99": 1.0786141157150269,
+    "stretch_max": 1.2726185321807861,
+    "squash_min": 0.7189778685569763
+   },
+   {
+    "frame": 25,
+    "skin_out": 0,
+    "skin_max_mm": -1.5711848391219974,
+    "legging_out": 0,
+    "legging_max_mm": -1.599374576471746,
+    "stretch_p99": 1.0915013551712036,
+    "stretch_max": 1.2635403871536255,
+    "squash_min": 0.7309122681617737
+   },
+   {
+    "frame": 26,
+    "skin_out": 0,
+    "skin_max_mm": -1.5878552803769708,
+    "legging_out": 0,
+    "legging_max_mm": -1.5995539724826813,
+    "stretch_p99": 1.0887194871902466,
+    "stretch_max": 1.2307555675506592,
+    "squash_min": 0.7612869739532471
+   },
+   {
+    "frame": 27,
+    "skin_out": 0,
+    "skin_max_mm": -1.3888125540688634,
+    "legging_out": 0,
+    "legging_max_mm": -1.5997982118278742,
+    "stretch_p99": 1.0794366598129272,
+    "stretch_max": 1.2859680652618408,
+    "squash_min": 0.8066568970680237
+   },
+   {
+    "frame": 28,
+    "skin_out": 0,
+    "skin_max_mm": -1.1223062174394727,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000175382941961,
+    "stretch_p99": 1.0759285688400269,
+    "stretch_max": 1.3186757564544678,
+    "squash_min": 0.804731547832489
+   },
+   {
+    "frame": 29,
+    "skin_out": 0,
+    "skin_max_mm": -1.633835374377668,
+    "legging_out": 0,
+    "legging_max_mm": -1.6001419862732291,
+    "stretch_p99": 1.083731770515442,
+    "stretch_max": 1.2498304843902588,
+    "squash_min": 0.8297631740570068
+   },
+   {
+    "frame": 30,
+    "skin_out": 0,
+    "skin_max_mm": -1.718435320071876,
+    "legging_out": 0,
+    "legging_max_mm": -1.6003537457436323,
+    "stretch_p99": 1.1381707191467285,
+    "stretch_max": 1.3574143648147583,
+    "squash_min": 0.6865769028663635
+   },
+   {
+    "frame": 31,
+    "skin_out": 0,
+    "skin_max_mm": -1.6599333612248302,
+    "legging_out": 0,
+    "legging_max_mm": -1.6001397743821144,
+    "stretch_p99": 1.0601415634155273,
+    "stretch_max": 1.1754564046859741,
+    "squash_min": 0.8448076248168945
+   },
+   {
+    "frame": 32,
+    "skin_out": 0,
+    "skin_max_mm": -1.6578990034759045,
+    "legging_out": 0,
+    "legging_max_mm": -1.6002183547243476,
+    "stretch_p99": 1.0859564542770386,
+    "stretch_max": 1.2460954189300537,
+    "squash_min": 0.7856338620185852
+   },
+   {
+    "frame": 33,
+    "skin_out": 0,
+    "skin_max_mm": -1.6927054384723306,
+    "legging_out": 0,
+    "legging_max_mm": -1.600510673597455,
+    "stretch_p99": 1.118132472038269,
+    "stretch_max": 1.3096024990081787,
+    "squash_min": 0.6776286959648132
+   },
+   {
+    "frame": 34,
+    "skin_out": 0,
+    "skin_max_mm": -1.6792947426438332,
+    "legging_out": 0,
+    "legging_max_mm": -1.6004657372832298,
+    "stretch_p99": 1.0903857946395874,
+    "stretch_max": 1.2473658323287964,
+    "squash_min": 0.7261308431625366
+   },
+   {
+    "frame": 35,
+    "skin_out": 0,
+    "skin_max_mm": -1.651632715947926,
+    "legging_out": 0,
+    "legging_max_mm": -1.6001889016479254,
+    "stretch_p99": 1.0657017230987549,
+    "stretch_max": 1.1867402791976929,
+    "squash_min": 0.7985669374465942
+   }
+  ]
+ },
+ "run": {
+  "summary": {
+   "frames": 25,
+   "skin_out_frames": 0,
+   "skin_out_max": 0,
+   "legging_out_frames": 0,
+   "legging_out_max": 0,
+   "skin_max_mm": -0.618,
+   "legging_max_mm": -1.598,
+   "stretch_p99": 1.3,
+   "stretch_max": 1.779,
+   "squash_min": 0.387
+  },
+  "frames": [
+   {
+    "frame": 1,
+    "skin_out": 0,
+    "skin_max_mm": -1.4667481882497668,
+    "legging_out": 0,
+    "legging_max_mm": -1.5999808674678206,
+    "stretch_p99": 1.1934422254562378,
+    "stretch_max": 1.5169024467468262,
+    "squash_min": 0.4555491805076599
+   },
+   {
+    "frame": 2,
+    "skin_out": 0,
+    "skin_max_mm": -1.4846260892227292,
+    "legging_out": 0,
+    "legging_max_mm": -1.5996666625142097,
+    "stretch_p99": 1.171696662902832,
+    "stretch_max": 1.4918885231018066,
+    "squash_min": 0.48589640855789185
+   },
+   {
+    "frame": 3,
+    "skin_out": 0,
+    "skin_max_mm": -0.8829496800899506,
+    "legging_out": 0,
+    "legging_max_mm": -1.5996632864698768,
+    "stretch_p99": 1.1406654119491577,
+    "stretch_max": 1.4956064224243164,
+    "squash_min": 0.670427680015564
+   },
+   {
+    "frame": 4,
+    "skin_out": 0,
+    "skin_max_mm": -0.6177883478812873,
+    "legging_out": 0,
+    "legging_max_mm": -1.599716953933239,
+    "stretch_p99": 1.1098289489746094,
+    "stretch_max": 1.5278193950653076,
+    "squash_min": 0.7599208950996399
+   },
+   {
+    "frame": 5,
+    "skin_out": 0,
+    "skin_max_mm": -1.4829592546448112,
+    "legging_out": 0,
+    "legging_max_mm": -1.5997778391465545,
+    "stretch_p99": 1.2016853094100952,
+    "stretch_max": 1.537474274635315,
+    "squash_min": 0.5783592462539673
+   },
+   {
+    "frame": 6,
+    "skin_out": 0,
+    "skin_max_mm": -1.6259541735053062,
+    "legging_out": 0,
+    "legging_max_mm": -1.5997464070096612,
+    "stretch_p99": 1.286906123161316,
+    "stretch_max": 1.7794139385223389,
+    "squash_min": 0.3867337703704834
+   },
+   {
+    "frame": 7,
+    "skin_out": 0,
+    "skin_max_mm": -1.6242903657257557,
+    "legging_out": 0,
+    "legging_max_mm": -1.5995976282283664,
+    "stretch_p99": 1.2537779808044434,
+    "stretch_max": 1.6983106136322021,
+    "squash_min": 0.43717947602272034
+   },
+   {
+    "frame": 8,
+    "skin_out": 0,
+    "skin_max_mm": -1.6234065406024456,
+    "legging_out": 0,
+    "legging_max_mm": -1.599626149982214,
+    "stretch_p99": 1.216278076171875,
+    "stretch_max": 1.6024012565612793,
+    "squash_min": 0.508834958076477
+   },
+   {
+    "frame": 9,
+    "skin_out": 0,
+    "skin_max_mm": -1.622999319806695,
+    "legging_out": 0,
+    "legging_max_mm": -1.599558861926198,
+    "stretch_p99": 1.2125588655471802,
+    "stretch_max": 1.592076063156128,
+    "squash_min": 0.5188130736351013
+   },
+   {
+    "frame": 10,
+    "skin_out": 0,
+    "skin_max_mm": -1.5727883437648416,
+    "legging_out": 0,
+    "legging_max_mm": -1.598939299583435,
+    "stretch_p99": 1.2153385877609253,
+    "stretch_max": 1.5966662168502808,
+    "squash_min": 0.5172652006149292
+   },
+   {
+    "frame": 11,
+    "skin_out": 0,
+    "skin_max_mm": -1.5191765269264579,
+    "legging_out": 0,
+    "legging_max_mm": -1.5985850477591157,
+    "stretch_p99": 1.2023699283599854,
+    "stretch_max": 1.5700483322143555,
+    "squash_min": 0.5406202673912048
+   },
+   {
+    "frame": 12,
+    "skin_out": 0,
+    "skin_max_mm": -1.4840627554804087,
+    "legging_out": 0,
+    "legging_max_mm": -1.5982206678017974,
+    "stretch_p99": 1.1923482418060303,
+    "stretch_max": 1.5265533924102783,
+    "squash_min": 0.5030449628829956
+   },
+   {
+    "frame": 13,
+    "skin_out": 0,
+    "skin_max_mm": -1.464960863813758,
+    "legging_out": 0,
+    "legging_max_mm": -1.5979702584445477,
+    "stretch_p99": 1.1782509088516235,
+    "stretch_max": 1.5484347343444824,
+    "squash_min": 0.4175227880477905
+   },
+   {
+    "frame": 14,
+    "skin_out": 0,
+    "skin_max_mm": -1.4857685891911387,
+    "legging_out": 0,
+    "legging_max_mm": -1.598323811776936,
+    "stretch_p99": 1.1587141752243042,
+    "stretch_max": 1.5178641080856323,
+    "squash_min": 0.44370055198669434
+   },
+   {
+    "frame": 15,
+    "skin_out": 0,
+    "skin_max_mm": -1.0997309582307935,
+    "legging_out": 0,
+    "legging_max_mm": -1.5992275439202785,
+    "stretch_p99": 1.1318527460098267,
+    "stretch_max": 1.3502720594406128,
+    "squash_min": 0.656532883644104
+   },
+   {
+    "frame": 16,
+    "skin_out": 0,
+    "skin_max_mm": -0.8503981516696513,
+    "legging_out": 0,
+    "legging_max_mm": -1.5998827293515205,
+    "stretch_p99": 1.1053225994110107,
+    "stretch_max": 1.3904054164886475,
+    "squash_min": 0.7704504132270813
+   },
+   {
+    "frame": 17,
+    "skin_out": 0,
+    "skin_max_mm": -1.6265315935015678,
+    "legging_out": 0,
+    "legging_max_mm": -1.6001651529222727,
+    "stretch_p99": 1.2149009704589844,
+    "stretch_max": 1.4991776943206787,
+    "squash_min": 0.6315640807151794
+   },
+   {
+    "frame": 18,
+    "skin_out": 0,
+    "skin_max_mm": -1.6746720066294074,
+    "legging_out": 0,
+    "legging_max_mm": -1.5996345318853855,
+    "stretch_p99": 1.300377607345581,
+    "stretch_max": 1.6843535900115967,
+    "squash_min": 0.4651135802268982
+   },
+   {
+    "frame": 19,
+    "skin_out": 0,
+    "skin_max_mm": -1.673094229772687,
+    "legging_out": 0,
+    "legging_max_mm": -1.599901239387691,
+    "stretch_p99": 1.269655466079712,
+    "stretch_max": 1.6172056198120117,
+    "squash_min": 0.5113677382469177
+   },
+   {
+    "frame": 20,
+    "skin_out": 0,
+    "skin_max_mm": -1.6689711483195424,
+    "legging_out": 0,
+    "legging_max_mm": -1.6001601470634341,
+    "stretch_p99": 1.2286771535873413,
+    "stretch_max": 1.5241878032684326,
+    "squash_min": 0.5838371515274048
+   },
+   {
+    "frame": 21,
+    "skin_out": 0,
+    "skin_max_mm": -1.6703498549759388,
+    "legging_out": 0,
+    "legging_max_mm": -1.6001928597688675,
+    "stretch_p99": 1.2231606245040894,
+    "stretch_max": 1.5156571865081787,
+    "squash_min": 0.594817042350769
+   },
+   {
+    "frame": 22,
+    "skin_out": 0,
+    "skin_max_mm": -1.612454536370933,
+    "legging_out": 0,
+    "legging_max_mm": -1.6000951873138547,
+    "stretch_p99": 1.2236326932907104,
+    "stretch_max": 1.5235588550567627,
+    "squash_min": 0.5945099592208862
+   },
+   {
+    "frame": 23,
+    "skin_out": 0,
+    "skin_max_mm": -1.5463086310774088,
+    "legging_out": 0,
+    "legging_max_mm": -1.6001327894628048,
+    "stretch_p99": 1.2114568948745728,
+    "stretch_max": 1.5027450323104858,
+    "squash_min": 0.5580576062202454
+   },
+   {
+    "frame": 24,
+    "skin_out": 0,
+    "skin_max_mm": -1.4968233881518245,
+    "legging_out": 0,
+    "legging_max_mm": -1.5998106682673097,
+    "stretch_p99": 1.2020671367645264,
+    "stretch_max": 1.4704759120941162,
+    "squash_min": 0.5120494365692139
+   },
+   {
+    "frame": 25,
+    "skin_out": 0,
+    "skin_max_mm": -1.4667481882497668,
+    "legging_out": 0,
+    "legging_max_mm": -1.5999808674678206,
+    "stretch_p99": 1.1934422254562378,
+    "stretch_max": 1.5169024467468262,
+    "squash_min": 0.4555491805076599
+   }
+  ]
+ }
+}

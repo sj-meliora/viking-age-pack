@@ -1,5 +1,6 @@
 """옷 그림(A 자세 앞, 왼쪽 옆, 뒤)과 모델을 같은 배율로 나란히 놓는다. 모델의 팔은 그림의 팔 각도에 맞춰 내린다.
-실행: python3 pipeline/humanoid/garment_photo.py <blend> <out.jpg> [팔을 더 내릴 각도(도)]"""
+실행: python3 pipeline/humanoid/garment_photo.py <blend> <out.jpg> [팔을 더 내릴 각도(도)]
+환경 변수 SAMPLES: Cycles의 표본 수 (기본 24)"""
 import sys, os, math
 import bpy, numpy as np
 from mathutils import Vector, Matrix
@@ -24,7 +25,7 @@ for side, sgn in (("L", 1), ("R", -1)):
 for m in bpy.data.objects["hero-body"].data.materials:
     b = m.node_tree.nodes.get("Principled BSDF")
     if b: b.inputs["Roughness"].default_value = 0.9
-sc.render.engine = "CYCLES"; sc.cycles.samples = 24; sc.cycles.use_denoising = False
+sc.render.engine = "CYCLES"; sc.cycles.samples = int(os.environ.get("SAMPLES", "24")); sc.cycles.use_denoising = False   # 윤이 나는 가죽은 표본이 적으면 잡음이 낀다
 sc.view_settings.view_transform = "Standard"
 w = bpy.data.worlds.new("w"); w.use_nodes = True
 w.node_tree.nodes["Background"].inputs[0].default_value = (0.9, 0.9, 0.9, 1); w.node_tree.nodes["Background"].inputs[1].default_value = 0.9; sc.world = w

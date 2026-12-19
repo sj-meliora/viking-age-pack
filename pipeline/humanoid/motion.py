@@ -177,17 +177,30 @@ def retarget(clip):
     # 평평하게 놓이도록 기준을 잡는다. T 자세끼리 맞추면 두 사람의 발목의 높이가 달라서(발등의 기울기가 그 사람은
     # 12도, 이 인물은 18도) 디딘 발의 발볼이 2 cm쯤 뜬다. 서 있기도 같아서, 맞추지 않으면 발끝이 2~4 cm 들린 채로
     # 발꿈치로 서고 발 전체가 땅에서 1 cm 뜬다.
+    # 디딘 발의 발끝 각도(clip의 foot_toe_out, 도, 바깥이 +): 주면 그 순간의 발을 발꿈치에서 발끝으로 가는 선이
+    # 이 각도가 되게 놓는다(디딘 동안의 평균은 발을 묶기 전에 aim_toes가 다시 맞춘다). 그 순간에 대한 모션 캡처의
+    # 발의 움직임은 그대로 둔다. 주지 않으면 쉬는 자세의 발에 모션 캡처의 사람이 발을 돌린 각도를 더한다. 쉬는 자세의 발은 사진의 발보다 덜 벌렸고(body.foot_toe_out),
+    # 서 있기의 모션 캡처의 사람은 발을 15~17도 벌리고 서서, 더하면 40도 넘게 벌어진다. (Claude가 정한 결정)
     if clip.get("kind") in ("cycle", "idle"):
         for sd, S_ in (("L", "Left"), ("R", "Right")):
             # 발바닥 전체로 선 순간: 발목과 발볼의 관절이 함께 가장 낮은 프레임.
             zf = sum(P[i0, idx[S_ + j], 2] * (1 - f[:, 0]) + P[i1, idx[S_ + j], 2] * f[:, 0]
                      - P[a:e + 1, idx[S_ + j], 2].min() for j in ("Foot", "ToeBase"))
             ts = int(np.argmin(zf))
+            tgt = clip.get("foot_toe_out")
+            if tgt is not None:
+                sg = 1 if sd == "L" else -1
+                ft_ = info["joints"]["feet"][sd]
+                hv = np.array(ft_["toe"]) - np.array(ft_["heel"])
+                rest_out = math.degrees(math.atan2(sg * hv[0], -hv[1]))
             for bn, sj in (("foot." + sd, S_ + "Foot"), ("toe." + sd, S_ + "ToeBase")):
                 D = resample_rot(G[:, idx[sj]]) @ G0[idx[sj]].T
-                fdir = D[ts] @ TP[bn][:, 1]
-                tdir = TP[bn][:, 1]
-                yaw = math.atan2(fdir[0], -fdir[1]) - math.atan2(tdir[0], -tdir[1])
+                if tgt is None:
+                    fdir = D[ts] @ TP[bn][:, 1]
+                    tdir = TP[bn][:, 1]
+                    yaw = math.atan2(fdir[0], -fdir[1]) - math.atan2(tdir[0], -tdir[1])
+                else:
+                    yaw = math.radians(sg * (tgt - rest_out))
                 C = D[ts].T @ axis_angle_mat((0, 0, 1), yaw)
                 WP[bn] = D @ C @ TP[bn]
 
@@ -483,6 +496,57 @@ def heel_rise(WP, heads, target, E, ons, L1, L2, cfg, cyclic, m):
     return out
 
 
+def toe_out_flat(WP, hips_pos):
+    """발바닥이 평평하게 땅에 닿은 프레임(발꿈치 2.5 cm, 발볼 3 cm 아래)에서 발꿈치에서 발끝으로 가는 선이 바깥으로
+    벌어진 각도(도)의 평균과 그 프레임들. 평가(foot_angle_eval.py)와 같은 정의다."""
+    heads = fk(WP, hips_pos)
+    out = {}
+    for sd, sg in (("L", 1), ("R", -1)):
+        sp = sole_points(WP, heads, sd)
+        flat = (sp[:, 0, 2] < 0.025) & (sp[:, 1, 2] < 0.03)
+        # 발의 축: build.py가 적은 발꿈치에서 발끝으로 가는 선을 발뼈를 따라 옮긴다. 발끝의 점(sole_points의
+        # 발끝)은 가장 앞의 발가락, 곧 엄지의 끝이어서 이 선보다 2도쯤 안쪽을 향한다.
+        bn = "foot." + sd
+        ft = info["joints"]["feet"][sd]
+        d = np.einsum("nab,b->na", WP[bn] @ RR[bn].T, np.array(ft["toe"]) - np.array(ft["heel"]))
+        a = np.degrees(np.arctan2(sg * d[:, 0], -d[:, 1]))
+        out[sd] = (float(a[flat].mean()) if flat.any() else None, flat)
+    return out
+
+
+def aim_toes(WP, hips_pos, target):
+    """디딘 발의 발끝 각도를 목표(도)에 맞춘다 (Claude가 정한 결정).
+
+    retarget은 발바닥 전체로 선 한 순간의 발을 목표에 놓는다. 그런데 디딘 동안 발이 수직축으로 조금씩 돌고(걷기는
+    7도에서 13도까지), 그 뒤의 좌우 맞춤(symmetrize_cycle)도 각도를 바꾼다. 그래서 발을 묶기 전에, 발바닥이 평평한
+    프레임들의 평균이 목표가 되도록 발과 발가락을 모든 프레임에서 같은 각도만큼 발목을 중심으로 수직축으로 돌린다.
+    같은 각도를 돌리므로 디딘 동안 발이 땅에서 미끄러지지 않고, 높이도 바뀌지 않는다."""
+    res = {}
+    for it in range(3):
+        m = toe_out_flat(WP, hips_pos)
+        done = True
+        for sd, sg in (("L", 1), ("R", -1)):
+            a, flat = m[sd]
+            if a is None:
+                continue
+            res.setdefault(sd, {"before": round(a, 2)})
+            res[sd]["after"] = round(a, 2)
+            dlt = target - a
+            if abs(dlt) < 0.05:
+                continue
+            done = False
+            Rz = axis_angle_mat((0, 0, 1), math.radians(sg * dlt))
+            for bn in ("foot." + sd, "toe." + sd):
+                WP[bn] = Rz @ WP[bn]
+        if done:
+            break
+    m = toe_out_flat(WP, hips_pos)
+    for sd in res:
+        res[sd]["after"] = round(m[sd][0], 2)
+    print(f"  디딘 발의 발끝 각도를 {target}도로: " + ", ".join(f"{sd} {v['before']} → {v['after']}" for sd, v in res.items()))
+    return res
+
+
 def plant_feet(WP, hips_pos, speed, contact, cyclic=True):
     """디딘 발을 땅에 고정한다 (발을 고정하는 IK).
 
@@ -663,6 +727,19 @@ def plant_feet(WP, hips_pos, speed, contact, cyclic=True):
         need = reach - PLANT.get("reach", 0.995) * (L1[sd] + L2[sd])
         # 디딘 발만 골반을 내려서 닿게 한다. 떠 있는 발은 다리를 펴는 데서 그친다. 한 번에 4 cm 넘게 내리지 않는다.
         st0 = ONS[sd] if PLANT.get("reach_toe_off") else np.array(contact[sd][:m], bool)
+        land = PLANT.get("landing_frames", 0)
+        if land:
+            # 땅에 닿기 직전의 떠 있는 land 프레임에서도 골반을 내려서 발이 닿게 한다. 발을 사진에 맞춰 발꿈치가
+            # 뒤로 간 뒤, 걷기에서 발등을 젖히고 내려앉는 두 프레임에 다리를 다 펴도 발목이 7 mm 모자라서,
+            # 발꿈치가 땅 가까이 내려갔다가 8 mm 튀어 오른 뒤 다시 닿았다.
+            st0 = st0.copy()
+            starts = [i for i in range(m) if st0[i] and not st0[(i - 1) % m] and (cyclic or i > 0)]
+            for s0 in starts:
+                for k in range(1, land + 1):
+                    j = s0 - k
+                    if (j < 0 and not cyclic) or st0[j % m]:
+                        break
+                    st0[j % m] = True
         # reach_toe_off: 발끝으로 차고 나가며 늘린 디딤에서도 골반을 내린다. 뛰기의 두 발이 늘린 디딤에서 다리를 다
         # 펴고도 땅에 닿지 못했다(오른발은 발끝이 3.4 cm 떴다가 다음 프레임에 다시 내려왔다. 내리면 2.7 cm).
         st = np.r_[st0, [bool(st0[0])] if cyclic else []][:n]
@@ -1790,6 +1867,7 @@ def clear_arms(WP, hips_pos, cfg, cyclic):
                 depth_mm_after_smooth={k: round(1000 * v, 1) for k, v in worst1.items()}, max_turn_deg=deg)
 
 
+
 results = {}
 for clip in MC["clips"]:
     WP, hips_pos, heads, meta = retarget(clip)
@@ -1868,6 +1946,8 @@ for clip in MC["clips"]:
         meta["forearm_swing"] = swing_forearms(WP, hips_pos, clip["forearm_swing"], cyc)
     if clip.get("elbow"):
         meta["elbow"] = open_elbows(WP, hips_pos, clip["elbow"])
+    if clip.get("foot_toe_out") is not None:
+        meta["foot_toe_out"] = aim_toes(WP, hips_pos, clip["foot_toe_out"])
     if clip.get("plant_feet", True):
         before = slip(WP, hips_pos)
         WP, hips_pos = plant_feet(WP, hips_pos, meta["speed"], meta.pop("contact"),
@@ -1876,6 +1956,13 @@ for clip in MC["clips"]:
         meta["foot_slip_m_s"], meta["foot_penetration_m"] = after
         meta["before_plant"] = dict(foot_slip_m_s=before[0], foot_penetration_m=before[1])
         print(f"  디딘 발의 미끄러짐 {before[0]} → {after[0]} m/s, 땅에 박힌 깊이 {before[1]} → {after[1]} m")
+    if clip.get("foot_toe_out") is not None:
+        # 발을 묶으면 디딘 프레임이 조금 바뀌어서 평균이 1~2도 어긋난다. 묶은 뒤에 한 번 더 맞춘다. 발목을 중심으로
+        # 모든 프레임에서 같은 각도만큼 돌리므로, 디딘 발이 미끄러지는 양은 거의 바뀌지 않는다(아래에서 다시 잰다).
+        meta["foot_toe_out_after_plant"] = aim_toes(WP, hips_pos, clip["foot_toe_out"])
+        if clip.get("plant_feet", True):
+            meta["foot_slip_m_s"], meta["foot_penetration_m"] = slip(WP, hips_pos)
+            print(f"  발끝을 맞춘 뒤 디딘 발의 미끄러짐 {meta['foot_slip_m_s']} m/s, 땅에 박힌 깊이 {meta['foot_penetration_m']} m")
     if clip.get("breath"):
         meta["breath"] = breathe(WP, hips_pos, clip["breath"], clip.get("kind") in ("cycle", "idle"))
     if MC.get("arm_clear") and clip.get("arm_clear", True):

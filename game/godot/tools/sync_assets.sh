@@ -1,11 +1,13 @@
 #!/bin/sh
-# 주인공의 모델과 빠르기를 pipeline/results/hero에서 game/godot으로 가져온다.
+# 주인공의 모델(맨몸과 옷 입은 모델, 각각 원본과 가벼운 판)과 빠르기를 pipeline/results/hero에서 game/godot으로 가져온다.
 # 가져온 파일은 git에 올리지 않는다(.gitignore). 모델을 다시 만들면 이 스크립트를 다시 돌린다.
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 src="$here/../../pipeline/results/hero"
 mkdir -p "$here/assets/hero" "$here/data"
 cp "$src/hero.glb" "$src/hero-8k.glb" "$here/assets/hero/"
+rm -f "$here/assets/hero"/hero-tunic*   # 옛 이름(튜닉과 허리띠만 입은 판)의 모델과, 그 모델에서 불러들인 텍스처
+cp "$src/outfit/hero-outfit.glb" "$src/outfit/hero-outfit-lod.glb" "$here/assets/hero/"
 python3 - "$src/scores.json" "$here/data/hero.json" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1]))["motion"]

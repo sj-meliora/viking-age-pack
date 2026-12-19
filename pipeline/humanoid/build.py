@@ -88,6 +88,33 @@ if zs_leg:
     for k in ("leg_front", "leg_back"):
         pad = np.pad(prof[k], 3, mode="edge")
         prof[k] = np.convolve(pad, ker / ker.sum(), mode="valid")
+    nl = cfg.get("leg_front_near")
+    if nl:
+        # 옆모습에서 두 다리가 앞뒤로 엇갈려 서 있으면 윤곽의 앞선은 건너편 다리의 앞선이라서, 다리가 앞뒤로
+        # 두꺼워진다. 가까운 다리의 앞선(윤곽 안의 밝기의 경계)을 찾아서, 두 앞선의 차이만큼 앞선을 뒤로 옮긴다.
+        # 차이는 높이를 따라 고르게 하고, 찾기 어려운 발목 아래에서는 그 위의 값을 그대로 쓴다. (사용자의 판정:
+        # 발목 위가 앞으로 튀어나오고 뒤로 쑥 들어가서 발목이 부러진 사람 같다)
+        zl = np.asarray(zs_leg)
+        near = np.nanmean([p["leg_front_near"] for _, p in sides.values()], axis=0)
+        uni = np.mean([p["leg_front"] for _, p in sides.values()], axis=0)
+        z0, z1 = nl["z_valid"]
+        ok = (zl >= z0) & (zl <= z1) & np.isfinite(near)
+        d = np.where(ok, near - uni, np.nan)
+        o = np.argsort(zl)
+        zs_, ds_ = zl[o], d[o]
+        good = np.isfinite(ds_)
+        dd = np.interp(zs_, zs_[good], ds_[good])  # 범위 밖에서는 끝의 값을 그대로 쓴다
+        from scipy.ndimage import median_filter, gaussian_filter1d
+        step_ = float(np.median(np.diff(zs_)))
+        dd = median_filter(dd, size=max(3, int(round(nl.get("median", 0.04) / step_)) | 1), mode="nearest")
+        dd = gaussian_filter1d(dd, nl.get("smooth", 0.03) / step_, mode="nearest")
+        dd = np.maximum(dd, 0.0)  # 앞선을 앞으로 내지는 않는다
+        wgt = np.clip((nl["z_end"] - zs_) / (nl["z_end"] - nl["z_full"]), 0, 1)
+        wgt = wgt * wgt * (3 - 2 * wgt)
+        shift = np.empty_like(dd); shift[o] = dd * wgt
+        prof["leg_front"] = prof["leg_front"] + shift
+        print("가까운 다리의 앞선으로 옮긴 거리(cm):", " ".join("z%.2f %.1f" % (zl[i], shift[i] * 100)
+                                                 for i in range(0, len(zl), max(1, len(zl) // 12))))
 
 # 뼈의 높이. 윤곽에서 찾은 경계와 키에 대한 비율로 정한다.
 Z_NECK = front.z(F["head_bot"]) - 0.010 * H
@@ -1334,6 +1361,11 @@ def build_foot_detail(heel, toe, fwd, sidev, sg, L, ft):
     prof = [(0.00, 0.064, 0.145, 0.0), (0.03, 0.090, 0.195, 0.0), (0.10, 0.108, 0.245, 0.0), (0.26, 0.120, 0.31, 0.25),
             (0.40, 0.135, 0.29, 1.0), (0.54, 0.158, 0.225, 0.8), (0.66, 0.183, 0.158, 0.2), (0.75, 0.190, 0.115, 0.0),
             (0.82, 0.182, 0.098, 0.0)]
+    # 설정의 foot_profile이 있으면 그것을 쓴다: 옆모습 그림의 가까운 발에 맞춘 발등의 높이(foot_fit.py).
+    if cfg.get("foot_profile"):
+        prof = [tuple(r) for r in cfg["foot_profile"]]
+    fw = cfg.get("foot_width", 1.0)  # 발의 폭에 곱하는 값 (앞모습 그림의 발에 맞춘다)
+    prof = [(t, hw * fw, hh, ar) for t, hw, hh, ar in prof]
     n = 24
     rings = []
     for t, hw, hh, arch in prof:
@@ -1356,8 +1388,11 @@ def build_foot_detail(heel, toe, fwd, sidev, sg, L, ft):
     # 발가락: (안쪽으로 치우친 정도, 시작하는 자리, 길이, 굵기, 벌어지는 각도)
     toes = ((0.60, 0.795, 0.205, 0.064, 3), (0.14, 0.800, 0.205, 0.043, 0), (-0.17, 0.785, 0.180, 0.040, -3),
             (-0.45, 0.760, 0.158, 0.037, -6), (-0.70, 0.730, 0.135, 0.034, -10))
-    hw_ball = 0.188 * L
+    hw_ball = 0.188 * L * fw
+    tk = cfg.get("foot_toe_thick", 1.0)  # 발가락의 굵기에 곱하는 값
+    th = cfg.get("foot_toe_height", 1.0)  # 발가락의 높이에만 곱하는 값 (폭은 그대로 두고 발가락의 위 윤곽을 낮춘다)
     for mfrac, t0, ln, r, fan in toes:
+        r *= tk
         f = math.radians(fan)
         d = (fwd * math.cos(f) + sidev * (ms * math.sin(f))).normalized()
         a = Vector((d.y, -d.x, 0))
@@ -1366,7 +1401,7 @@ def build_foot_detail(heel, toe, fwd, sidev, sg, L, ft):
         # (길이에서의 자리, 폭, 높이, 들린 정도): 마디에서 조금 들리고, 끝의 살은 둥글게 부푼다.
         for q, kw, kh, lift in ((-0.25, 1.0, 1.0, 0.25), (0.15, 0.98, 0.95, 0.30), (0.45, 0.92, 0.86, 0.22),
                                 (0.75, 1.04, 0.90, 0.0), (0.93, 0.88, 0.74, 0.0), (1.0, 0.50, 0.45, 0.05)):
-            rv = 0.92 * r * L * kh
+            rv = 0.92 * r * L * kh * th
             cz = rv + lift * r * L
             rg.append(add_ring(root + d * (q * ln * L) + Vector((0, 0, cz)), a, UP, r * L * kw, rv, {ft: 1}, 10))
         skin(rg)

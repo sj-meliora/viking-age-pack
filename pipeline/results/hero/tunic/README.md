@@ -11,6 +11,8 @@
 
 ## 파일
 
+`profiles.json` 말고는 허리띠를 두르기 전의 튜닉(꼭짓점 약 16,000)에서 만든 그림과 값이다. 그 뒤로 [`garment.py`](../../../humanoid/garment.py)의 기본값을 바꿔서, 지금의 튜닉은 허리띠 위의 품이 더 좁고 꼭짓점이 약 60,000이다. 지금의 튜닉은 [`../belt/`](../belt)에 있다.
+
 | 파일 | 내용 |
 |---|---|
 | `profiles.json` | 옷 입은 그림과 맨몸 그림의 윤곽에서 잰 옷의 두께(m). 높이마다의 옆 두께(`front_lat`)와 앞뒤 두께(`side_dep`), 아랫단(`hem_front`, `hem_side`), 소매(`sleeve_L`, `sleeve_R`) ([`garment_profile.py`](../../../humanoid/garment_profile.py)) |
