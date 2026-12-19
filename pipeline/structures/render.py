@@ -10,6 +10,10 @@
 - gable: 박공을 정면에서
 - back34: 뒤 오른쪽 위에서
 - eye: 문 앞에서 사람 눈높이로 (게임에서 주인공 뒤의 카메라와 비슷하다)
+- inside: 문 쪽 끝에서 집 안을 길게 (실내)
+- inside-door: 화덕 너머에서 문 쪽을 (실내, 문으로 들어오는 빛)
+- inside-roof: 화덕 옆에서 지붕 밑을 올려다본다 (실내)
+실내의 빛: 화덕에 따뜻한 점광원을 둔다. 바깥의 빛은 문과 창으로만 들어온다.
 
 빛: 흐린 날. 하늘에서 고르게 오는 빛에, 구름 너머의 해를 약하고 넓게 더한다. 땅은 짙은 흙색의 큰 판이다.
 """
@@ -21,12 +25,15 @@ from mathutils import Vector
 
 VIEWS = {
     # 이름: (카메라 위치, 바라볼 곳, 초점 거리 mm)
-    "front34": ((-13.5, -15.0, 7.5), (0.5, 0.0, 2.0), 35),
-    "side": ((0.0, -17.0, 1.7), (0.0, 0.0, 2.3), 35),
-    "gable": ((-17.0, 0.0, 1.7), (0.0, 0.0, 2.4), 40),
-    "back34": ((14.0, 14.5, 6.5), (0.0, 0.0, 2.0), 35),
-    "eye": ((-3.8, -7.5, 1.65), (-1.2, 0.0, 2.1), 28),
-    "head": ((-10.5, -5.5, 5.2), (-6.8, 0.0, 4.6), 45),
+    "front34": ((-16.0, -17.5, 8.5), (0.5, 0.0, 2.2), 35),
+    "side": ((0.0, -20.0, 1.7), (0.0, 0.0, 2.6), 35),
+    "gable": ((-20.0, 0.0, 1.7), (0.0, 0.0, 2.7), 40),
+    "back34": ((16.5, 17.0, 7.5), (0.0, 0.0, 2.2), 35),
+    "eye": ((-5.6, -8.5, 1.65), (-3.0, 0.0, 2.2), 28),
+    "head": ((-12.5, -6.2, 5.8), (-8.3, 0.0, 5.2), 45),
+    "inside": ((-7.2, 1.2, 1.75), (4.0, -0.4, 1.3), 16),
+    "inside-door": ((4.4, 0.7, 1.8), (-4.2, -2.9, 1.0), 18),
+    "inside-roof": ((2.6, -2.2, 1.4), (-1.0, 0.8, 4.6), 16),
 }
 
 
@@ -76,6 +83,18 @@ def setup(grey, size, samples):
     gm.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.05, 0.05, 0.035, 1)
     gm.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 1.0
     gp.data.materials.append(gm)
+    # 화덕의 불 (실내만 비춘다: 벽과 지붕에 가려진다)
+    if "interior_ember" in bpy.data.objects:
+        e = bpy.data.objects["interior_ember"]
+        vs = [e.matrix_world @ v.co for v in e.data.vertices]
+        c = sum(vs, Vector()) / len(vs)
+        pl = bpy.data.lights.new("hearth", "POINT")
+        pl.energy = 400
+        pl.color = (1.0, 0.55, 0.25)
+        pl.shadow_soft_size = 0.35
+        po = bpy.data.objects.new("hearth", pl)
+        po.location = (c.x, c.y, c.z + 0.45)
+        sc.collection.objects.link(po)
     # 풀 카드는 그림자를 드리우지 않는다 (게임과 같다: 카드의 그림자가 뗏장에 구멍처럼 보인다)
     if "grass" in bpy.data.objects:
         bpy.data.objects["grass"].visible_shadow = False

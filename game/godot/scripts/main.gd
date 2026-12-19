@@ -12,6 +12,12 @@ var input: PlayerInput
 var cam := {"yaw": 0.55, "pitch": 0.22, "dist": 4.2, "target": Vector3(0, 1.1, 0)}
 var paused := false # 시험에서 한 프레임씩 넘길 때 멈춘다
 var cam_clear := 1.0 # 카메라가 집에 막혀 당겨진 비율 (1이면 막히지 않음)
+var indoor_k := 0.0 # 카메라가 집 안에 있는 정도(0~1). 집 안에서는 노출을 올린다(눈이 어둠에 익는 것처럼).
+const EXPOSURE_OUT := 1.15
+const EXPOSURE_IN := 1.7
+var hero_in_k := 0.0 # 주인공이 집 안에 있는 정도(0~1)
+const INDOOR_DIST := 3.2 # 집 안에서 카메라의 거리의 상한(m)
+const INDOOR_PITCH := 0.14 # 집 안에서 더하는 카메라의 내려다보는 각(rad)
 
 # 화면 위의 글과 버튼
 var status_label: Label
@@ -170,6 +176,7 @@ func _process(dt: float) -> void:
 func step(dt: float) -> void:
 	var look := input.take_look()
 	hero.step(dt, input.vector(), cam.yaw)
+	world.tick(dt)
 	_update_camera(dt, false, look)
 	RenderingServer.global_shader_parameter_set("hero_pos", hero.position)
 	_update_auto(dt)
@@ -183,8 +190,13 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	cam.dist = clampf(cam.dist * look.zoom, 2.0, 9.0)
 	var want := Vector3(hero.position.x, 1.1, hero.position.z)
 	cam.target = want if snap else cam.target.lerp(want, 1.0 - exp(-dt * 9.0))
-	var c := cos(cam.pitch)
-	var p: Vector3 = cam.target + Vector3(sin(cam.yaw) * c, sin(cam.pitch), cos(cam.yaw) * c) * cam.dist
+	# 집 안에서는 카메라를 조금 당기고 조금 높여서, 좁은 칸에서도 주인공의 어깨 너머로 방을 내려다보게 한다
+	var in_k := 1.0 if hero.inside else 0.0
+	hero_in_k = in_k if snap else lerpf(hero_in_k, in_k, 1.0 - exp(-dt * 2.0))
+	var dist: float = lerpf(cam.dist, minf(cam.dist, INDOOR_DIST), hero_in_k)
+	var pitch: float = cam.pitch + INDOOR_PITCH * hero_in_k
+	var c := cos(pitch)
+	var p: Vector3 = cam.target + Vector3(sin(cam.yaw) * c, sin(pitch), cos(cam.yaw) * c) * dist
 	# 카메라가 집 속으로 들어가지 않게 당긴다. 당길 때는 바로, 물러날 때는 천천히 움직인다.
 	var clear := world.camera_clear(cam.target, p)
 	cam_clear = clear if (snap or clear < cam_clear) else lerpf(cam_clear, clear, 1.0 - exp(-dt * 3.0))
@@ -193,6 +205,9 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	p.y = maxf(p.y, world.height(p.x, p.z) + 0.3)
 	camera.look_at_from_position(p, cam.target)
 	world.update_grass(p)
+	var want_in := 1.0 if world.camera_inside(p) else 0.0
+	indoor_k = want_in if snap else lerpf(indoor_k, want_in, 1.0 - exp(-dt * 2.5))
+	world.env.tonemap_exposure = lerpf(EXPOSURE_OUT, EXPOSURE_IN, indoor_k)
 
 func _update_auto(dt: float) -> void:
 	var ms := RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())

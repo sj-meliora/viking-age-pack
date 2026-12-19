@@ -21,6 +21,9 @@ func _ready() -> void:
 		main._apply_quality()
 	if args.has("model") and args.model == "lod": main._on_model()
 	if args.has("outfit") and args.outfit == "bare": main._on_outfit()
+	# --hide=묶음,묶음: world.perf_groups의 묶음을 숨긴다 (예: interior로 실내의 빛을 끈 그림과 견준다)
+	for g in String(args.get("hide", "")).split(",", false):
+		for n in main.world.perf_groups.get(g, []): n.visible = false
 	# --grass=0: 풀을 숨겨서 신발처럼 풀에 가려지는 곳의 재질을 본다
 	if args.get("grass", "") == "0":
 		for c in main.world.grass_chunks: c.visible = false
@@ -80,13 +83,8 @@ func _shots() -> void:
 		["feet", Vector3(0, 0, 0), 0.4, [0.3, 0.12, 2.6], IDLE, 1.0, [0.5, 0.3, 0.9]],
 		["feet-side", Vector3(0, 0, 0), 0.4, [0.3, 0.12, 2.6], IDLE, 1.0, [1.57, 0.15, 0.9]],
 		["feet-run", Vector3(-8, 0, -6), 0.6, [3.6, 0.1, 2.0], _stick(0, -1, 1.0), 2.0, [1.3, 0.2, 1.2]],
-		# 롱하우스 (world.gd의 HOUSE_POS): 앞에서 본 집과 마당, 문 앞, 박공, 집 뒤에서 카메라가 벽에 막히는 자리
-		["house", Vector3(-1.5, 0, -2.0), 0.2, [0.25, 0.16, 9.0], IDLE, 1.0],
-		["house-door", Vector3(-1.9, 0, -6.2), 0.4, [0.55, 0.12, 4.2], IDLE, 1.0],
-		["house-gable", Vector3(9.8, 0, -8.6), 1.3, [1.45, 0.14, 5.0], IDLE, 1.0],
-		["house-walk", Vector3(-6.0, 0, -5.6), PI / 2.0, [0.2, 0.18, 4.4], _stick(1, 0, 0.5), 2.0],
-		["house-clip", Vector3(1.5, 0, -15.4), PI, [0.0, 0.22, 4.2], IDLE, 1.0],
 	]
+	views.append_array(_house_views())
 	var only: String = args.get("only", "")
 	for v in views:
 		if only != "" and not only.split(",").has(v[0]): continue
@@ -95,16 +93,47 @@ func _shots() -> void:
 		var t := 0.0
 		while t < v[5]:
 			# 카메라가 주인공의 뒤를 따라가도록 조이스틱의 위를 몸의 방향으로 둔다
-			main.cam.yaw = v[3][0] if v[4].m == 0.0 else main.hero.yaw + PI + 0.9
+			# 집의 장면에서 움직일 때는 카메라를 몸 바로 뒤에 두어서 곧게 걷게 하고, 찍을 때 정한 방향으로 돌린다
+			if v.size() > 7: main.cam.yaw = v[3][0] if v[4].m == 0.0 else main.hero.yaw + PI
+			else: main.cam.yaw = v[3][0] if v[4].m == 0.0 else main.hero.yaw + PI + 0.9
 			_step(1.0 / 30.0, v[4])
 			t += 1.0 / 30.0
+		if v.size() > 7 and v[4].m != 0.0: main.cam.yaw = main.hero.yaw + v[3][0] - v[2]
 		for i in 3:
 			_step(0.0001, v[4])
-			if v.size() > 6: _feet_cam(v[6])
+			if v.size() > 6 and v[6] != null: _feet_cam(v[6])
 			await RenderingServer.frame_post_draw
 		_save(out.path_join(v[0] + ".png"))
 		if args.get("mask", "") == "1" and v[0].begins_with("house"):
 			await _house_mask(out.path_join(v[0] + "-mask.png"))
+
+# 롱하우스의 장면. 자리와 방향을 집의 좌표(world.gd의 to_house)로 적고 세계의 좌표로 바꾼다.
+# 이름, 주인공의 자리(x, y)와 방향, 카메라(집의 좌표에서의 yaw, pitch, 거리), 조이스틱, 미리 움직이는 시간
+func _house_views() -> Array:
+	var w = main.world
+	var hv := [
+		# 바깥: 앞에서 본 집과 마당, 문 앞, 박공, 앞벽을 따라 걷기, 집 뒤에서 카메라가 벽에 막히는 자리
+		["house", Vector2(1.2, 9.0), 0.2, [0.25, 0.16, 9.0], IDLE, 1.0],
+		["house-door", Vector2(-4.2, 5.0), PI + 0.4, [0.55, 0.12, 4.2], IDLE, 1.0],
+		["house-gable", Vector2(9.9, -0.4), 1.3, [1.45, 0.14, 5.0], IDLE, 1.0],
+		["house-walk", Vector2(-1.0, 4.6), PI / 2.0, [0.2, 0.18, 4.4], _stick(0, -1, 0.5), 2.0],
+		["house-clip", Vector2(1.0, -5.6), PI, [0.0, 0.22, 4.2], IDLE, 1.0],
+		# 드나들기: 문으로 걸어 들어가는 도중(문턱)과 들어간 뒤. 카메라가 몸 뒤를 따른다.
+		["house-enter", Vector2(-4.2, 5.6), PI, [0.25, 0.18, 4.2], _stick(0, -1, 0.5), 1.9],
+		["house-enter2", Vector2(-4.2, 5.6), PI, [0.25, 0.18, 4.2], _stick(0, -1, 0.5), 3.6],
+		# 집 안: 화덕 쪽을 보는 넓은 칸, 문을 보는 쪽, 박공 벽에 몰린 카메라, 지붕의 뼈대, 뛰기
+		["in-hall", Vector2(-2.4, 0.6), PI / 2.0, [-PI / 2.0 + 0.25, 0.18, 4.2], IDLE, 1.0],
+		["in-door", Vector2(-4.0, 1.5), 0.2, [PI + 0.35, 0.16, 4.2], IDLE, 1.0],
+		["in-east", Vector2(4.6, 0.2), -PI / 2.0, [PI / 2.0 - 0.2, 0.16, 4.2], IDLE, 1.0],
+		["in-roof", Vector2(1.6, 1.0), PI / 2.0, [-PI / 2.0 + 0.7, 0.85, 3.6], IDLE, 1.0],
+		["in-run", Vector2(-6.4, -0.95), PI / 2.0, [0.5, 0.16, 4.2], _stick(0, -1, 1.0), 1.3],
+	]
+	var out := []
+	for v in hv:
+		var p: Vector2 = w.from_house(v[1].x, v[1].y)
+		var c: Array = v[3]
+		out.append([v[0], Vector3(p.x, 0, p.y), v[2] + w.HOUSE_YAW, [c[0] + w.HOUSE_YAW, c[1], c[2]], v[4], v[5], null, true])
+	return out
 
 func _feet_cam(c: Array) -> void:
 	var t: Vector3 = main.hero.position + Vector3(0, 0.1, 0)
@@ -145,10 +174,18 @@ func _motion() -> void:
 	var w = main.world
 	var gs: Vector2 = w.from_house(10.0, -3.4)
 	var gd: Vector2 = w.from_house(-1.0, 1.0) - w.from_house(0, 0)
-	var ds: Vector2 = w.from_house(-2.4, 6.0)
-	var dd: Vector2 = w.from_house(-2.4, 0.0) - ds
+	var ws: Vector2 = w.from_house(-1.6, 6.0)
+	var dn: Vector2 = w.from_house(0.0, -1.0) - w.from_house(0, 0) # 집의 -y (문에서 안쪽으로)
+	var es: Vector2 = w.from_house(-4.2, 6.0)
+	var rs: Vector2 = w.from_house(-6.5, 0.9)
+	var ex: Vector2 = w.from_house(1.0, 0.0) - w.from_house(0, 0)
 	segs.append(["house-slide", _stick(0, -1, 1.0), 4.0, [gs.x, gs.y, atan2(gd.x, gd.y)]])
-	segs.append(["house-door", _stick(0, -1, 0.5), 5.0, [ds.x, ds.y, atan2(dd.x, dd.y)]])
+	# 문 옆의 앞벽을 향해 걸으면 벽 앞에서 선다
+	segs.append(["house-wall", _stick(0, -1, 0.5), 5.0, [ws.x, ws.y, atan2(dn.x, dn.y)]])
+	# 문을 향해 걸으면 문으로 들어가서 집 안까지 걷는다
+	segs.append(["house-enter", _stick(0, -1, 0.5), 6.0, [es.x, es.y, atan2(dn.x, dn.y)]])
+	# 집 안에서 용마루를 따라 뛰면 화덕의 돌을 따라 비켜 가고, 박공 벽 앞에서 선다
+	segs.append(["house-inside", _stick(0, -1, 1.0), 5.0, [rs.x, rs.y, atan2(ex.x, ex.y)]])
 	var report := {}
 	for s in segs:
 		if s[3] != null:
@@ -190,7 +227,11 @@ func _motion() -> void:
 			"slip_p90": snappedf(slips[int(slips.size() * 0.9)], 0.001) if slips.size() > 0 else 0.0,
 			"planted_frames": slips.size(),
 		}
-		if s[0].begins_with("house"): report[s[0]]["min_clear_m"] = snappedf(min_clear, 0.001)
+		if s[0].begins_with("house"):
+			report[s[0]]["min_clear_m"] = snappedf(min_clear, 0.001)
+			var el: Vector2 = w.to_house(h.position.x, h.position.z)
+			report[s[0]]["end_local"] = [snappedf(el.x, 0.01), snappedf(el.y, 0.01)]
+			report[s[0]]["end_inside"] = w.indoors(h.position.x, h.position.z)
 	report["model"] = h.kind
 	report["outfit"] = h.outfit
 	var out: String = args.get("out", "user://motion.json")
@@ -302,8 +343,12 @@ func _perf() -> void:
 	var out: String = args.get("out", "user://perf.json")
 	var views := [["play", Vector3(0, 0, 0), 0.0, [0.55, 0.22, 4.2]], ["wide", Vector3(2, 0, -4), 2.6, [2.2, 0.32, 9.0]],
 		["toward-house", Vector3(0, 0, 0), PI, [0.0, 0.22, 4.2]]]
+	# 집 안: 화덕 쪽을 보는 장면과 문 쪽을 보는 장면 (_house_views의 in-hall, in-door)
+	for hv in _house_views():
+		if hv[0] in ["in-hall", "in-door"]: views.append([hv[0], hv[1], hv[2], hv[3]])
 	var hide := {"all": [], "no-grass": main.world.grass_chunks}
 	for k in main.world.perf_groups: hide["no-" + k] = main.world.perf_groups[k]
+	hide["no-hero"] = [main.hero]
 	var report := {}
 	for v in views:
 		main.hero.place(v[1].x, v[1].z, v[2])

@@ -41,9 +41,9 @@ import textures  # noqa: E402
 
 P = {
     "seed": 3,
-    "length": 13.0,
-    "width": 5.0,
-    "eave": 2.2,  # 벽의 윗면 (도리의 아랫면)
+    "length": 16.0,
+    "width": 6.0,
+    "eave": 2.4,  # 벽의 윗면 (도리의 아랫면)
     "plate_h": 0.18,  # 도리의 높이
     "pitch": 50.0,
     "overhang_side": 0.45,  # 긴 벽 밖으로 나온 지붕
@@ -53,14 +53,21 @@ P = {
     "sill_h": 0.24,
     "plank_w": [0.20, 0.32],
     "plank_gap": 0.014,
-    "door_x": -2.4,
-    "door_w": 0.95,
-    "door_top": 1.92,
-    "windows_front": [-4.4, 0.6, 3.9],
-    "windows_back": [-2.0, 2.6],
+    "door_x": -4.2,
+    "door_w": 1.15,  # 3인칭 카메라가 주인공을 따라 드나들 수 있는 폭
+    "door_top": 2.0,
+    "windows_front": [-6.6, 0.2, 4.6],
+    "windows_back": [-3.0, 1.8, 5.6],
     "window": [0.34, 0.30, 1.42],  # 폭, 높이, 아랫변의 높이
-    "louver_x": -3.4,
-    "posts_long": 6,
+    "louver_x": 0.8,  # 화덕 위
+    "posts_long": 7,
+    # 실내 (사용자가 집 안에 들어가서 침대, 식탁, 전리품을 두겠다고 했다)
+    "wall_t": 0.09,  # 바깥 판자에서 안벽까지의 두께
+    "inner_post_y": 1.55,  # 지붕을 받치는 안 기둥 두 줄의 자리 (가운데에서)
+    "inner_posts_x": [-6.0, -3.0, 0.0, 3.0, 6.0],
+    "tie_z": 3.2,  # 안 기둥을 잇는 가로보의 높이
+    "rafter_step": 1.0,
+    "hearth": [0.8, 2.6, 0.95],  # 화덕의 가운데 x, 길이, 폭
     "wood_tex": [2.0, 4.0],
     "turf_tex": [4.0, 4.0],
     "tufts_per_m2": 1.0,
@@ -77,8 +84,9 @@ def lin(c):
 class Part:
     """한 재질의 메시를 모은다. 꼭짓점은 부품 안에서만 나눠 쓴다."""
 
-    def __init__(self, name):
+    def __init__(self, name, mat=None):
         self.name = name
+        self.mat = mat or name
         self.V = []
         self.F = []  # (꼭짓점 번호, uv 목록, 색 목록)
         self.N = {}  # 면 번호 -> 꼭짓점별 노멀 (풀 카드)
@@ -269,6 +277,12 @@ def build(P):
         return ZB + (hw - abs(y)) * T
 
     wood, turf, grass, stone = Part("wood"), Part("turf"), Part("grass"), Part("stone")
+    # 실내: 바깥에서는 문과 창으로만 보인다. 게임이 따로 켜고 끄거나 실내의 빛만 받게 할 수 있게 객체를 나눈다.
+    iwood, floor_, istone, ember = Part("interior_wood", "wood"), Part("interior_floor", "floor"), \
+        Part("interior_stone", "stone"), Part("interior_ember", "ember")
+    # 안 기둥과 열어 둔 문짝은 따로 둔다. 게임이 카메라 가까이 온 기둥과 문짝을 비쳐 보이게 하기 위해서다.
+    iposts = Part("interior_posts", "wood")
+    WT = P["wall_t"]
     dark = (0.05, 0.045, 0.04, 1.0)
     info = {"posts": [], "rect": None}
 
@@ -281,8 +295,11 @@ def build(P):
 
     # 문지방과 바닥 돌 위의 밑둥 (굵은 각재)
     sill_col = mul(tint(0.82), 0.72)
+    dx0, dx1 = P["door_x"] - P["door_w"] / 2, P["door_x"] + P["door_w"] / 2
     for sy in (-1, 1):
-        box(wood, (0, sy * hw, SILL / 2), (hl + 0.08, 0, 0), (0, 0.11, 0), (0, 0, SILL / 2), sill_col, grain=0, tex=wt)
+        spans = [(-hl - 0.08, hl + 0.08)] if sy > 0 else [(-hl - 0.08, dx0 - 0.1), (dx1 + 0.1, hl + 0.08)]
+        for a, b in spans:
+            box(wood, ((a + b) / 2, sy * hw, SILL / 2), ((b - a) / 2, 0, 0), (0, 0.11, 0), (0, 0, SILL / 2), sill_col, grain=0, tex=wt)
     for sx in (-1, 1):
         box(wood, (sx * hl, 0, SILL / 2), (0.11, 0, 0), (0, hw - 0.11, 0), (0, 0, SILL / 2), sill_col, grain=1, tex=wt)
     # 모서리 기둥
@@ -373,10 +390,10 @@ def build(P):
         wood.face(ids, uvs, cols)
 
     def opening_recess(side, x0, x1, z0, z1, depth):
-        """문과 창의 어두운 속: 안쪽을 향한 다섯 면."""
-        yo, yi = side * (hw - 0.03), side * (hw - depth)
+        """문과 창: 바깥 판자에서 안벽까지 뚫린 통로의 네 면 (안쪽을 향한다)."""
+        yo, yi = side * (hw + 0.03), side * (hw - WT)
+        z0 = max(z0, 0.015)  # 문의 바닥은 땅보다 조금 높게 (땅과 겹쳐 깜박이지 않게)
         q = {
-            "back": [(x0, yi, z0), (x1, yi, z0), (x1, yi, z1), (x0, yi, z1)],
             "floor": [(x0, yo, z0), (x1, yo, z0), (x1, yi, z0), (x0, yi, z0)],
             "ceil": [(x0, yi, z1), (x1, yi, z1), (x1, yo, z1), (x0, yo, z1)],
             "l": [(x0, yo, z0), (x0, yi, z0), (x0, yi, z1), (x0, yo, z1)],
@@ -384,10 +401,8 @@ def build(P):
         }
         for k, pts in q.items():
             ids = [wood.v(p) for p in pts]
-            uvs = [(0, 0), (0.2, 0), (0.2, 0.2), (0, 0.2)]
-            cols = [(0.03, 0.027, 0.024, 1)] * 4
-            if k == "floor":
-                cols = [(0.06, 0.05, 0.04, 1)] * 2 + [(0.02, 0.018, 0.016, 1)] * 2
+            uvs = [(p[0] / wt[0], p[2] / wt[1]) if k in ("l", "r") else (p[0] / wt[0], p[1] / wt[1]) for p in pts]
+            cols = [mul(tint(0.75), 0.55)] * 4
             if side > 0:
                 ids, uvs, cols = ids[::-1], uvs[::-1], cols[::-1]
             wood.face(ids, uvs, cols)
@@ -405,7 +420,7 @@ def build(P):
         opens = []
         if side < 0:
             dx, dw = P["door_x"], P["door_w"]
-            opens.append((dx - dw / 2, dx + dw / 2, SILL, P["door_top"], "door"))
+            opens.append((dx - dw / 2, dx + dw / 2, 0.0, P["door_top"], "door"))
             for wx in P["windows_front"]:
                 opens.append((wx - win_w / 2, wx + win_w / 2, win_z, win_z + win_h, "win"))
         else:
@@ -436,14 +451,16 @@ def build(P):
                 if z0 > SILL + 0.05:
                     backing(side, 0, a, b, SILL, z0)
                 backing(side, 0, a, b, z1, EAVE)
-                opening_recess(side, x0, x1, z0, z1, 1.1 if kind == "door" else 0.25)
+                opening_recess(side, x0, x1, z0, z1, WT)
                 frame(side, x0, x1, z0, z1, t=0.1 if kind == "door" else 0.06)
                 if kind == "door":
-                    # 안으로 열어 둔 문짝: 경첩은 x0 쪽, 안벽을 따라 놓인다
-                    c = mul(tint(0.8), 0.55)
+                    # 안으로 열어 둔 문짝: 경첩은 x0 쪽, 벽에 수직으로 실내에 서 있다
+                    c = mul(tint(0.8), 0.6)
                     dw2 = (x1 - x0) * 0.98
-                    box(wood, (x0 + 0.04, side * (hw - 0.06 - dw2 / 2), (z0 + z1) / 2 - 0.01),
-                        (0.025, 0, 0), (0, dw2 / 2, 0), (0, 0, (z1 - z0) / 2 - 0.03), c, grain=2, tex=wt)
+                    y_in = side * (hw - WT - 0.02 - dw2 / 2)
+                    box(iposts, (x0 + 0.05, y_in, (z0 + z1) / 2), (0.025, 0, 0), (0, dw2 / 2, 0), (0, 0, (z1 - z0) / 2 - 0.02),
+                        c, grain=2, tex=wt)
+                    info["door_leaf"] = [[x0 + 0.05, side * (hw - WT)], [x0 + 0.05, side * (hw - WT - 0.02 - dw2)]]
     # 박공벽: 가운데 기둥을 사이에 두고 양쪽에 판자
     for sx in (-1, 1):
         collar_z = ZB + 0.5 * hw * T
@@ -459,21 +476,168 @@ def build(P):
         yc = hw - (collar_z - ZB) / T
         box(wood, (x + sx * 0.02, 0, collar_z), (0.06, 0, 0), (0, yc - 0.05, 0), (0, 0, 0.085), c, grain=1, tex=wt)
 
+    # ------------------------------------------------ 실내: 안벽
+    def inner_plank(axis, side, a0, a1, zt0, zt1, zb=0.0):
+        """안벽의 판자 하나 (실내를 향한 면). 아래 띠(흙이 묻은 곳)와 위를 나눠 꼭짓점 색을 준다."""
+        uo, vo = rnd(0, 1), rnd(0, 1)
+        col = tint(0.5, 0.12)
+        def mk(zt):
+            z1_ = min(zb + 0.35, zt)
+            return [zb, z1_, max(z1_, zt - 0.4), zt]
+        rows0, rows1 = mk(zt0), mk(zt1)
+
+        def P3(a, z):
+            return (a, side * (hw - WT), z) if axis == 0 else (side * (hl - WT), a, z)
+
+        def shade(z, zt):
+            k = 0.62 + 0.38 * min(1.0, max(0.0, (z - zb) / 0.35))  # 바닥의 흙
+            k *= 1.0 - 0.45 * min(1.0, max(0.0, (z - (zt - 0.9)) / 0.9))  # 위의 그을음
+            return k
+        flip = not ((axis == 0 and side > 0) or (axis == 1 and side < 0))
+        wpl = a1 - a0
+        for i in range(3):
+            if rows0[i + 1] - rows0[i] < 0.01 and rows1[i + 1] - rows1[i] < 0.01:
+                continue
+            q = [P3(a0, rows0[i]), P3(a1, rows1[i]), P3(a1, rows1[i + 1]), P3(a0, rows0[i + 1])]
+            za = [rows0[i], rows1[i], rows1[i + 1], rows0[i + 1]]
+            zt = [zt0, zt1, zt1, zt0]
+            ids = [iwood.v(p) for p in q]
+            uvs = [(uo, vo + za[0] / wt[1]), (uo + wpl / wt[0], vo + za[1] / wt[1]),
+                   (uo + wpl / wt[0], vo + za[2] / wt[1]), (uo, vo + za[3] / wt[1])]
+            cols = [mul(col, shade(za[k], zt[k])) for k in range(4)]
+            if flip:
+                ids, uvs, cols = ids[::-1], uvs[::-1], cols[::-1]
+            iwood.face(ids, uvs, cols)
+
+    ia, ib = -hl + 0.12, hl - 0.12  # 긴 벽의 안쪽 (모서리 기둥 사이)
+    for side in (-1, 1):
+        holes = []
+        if side < 0:
+            holes.append((P["door_x"] - P["door_w"] / 2, P["door_x"] + P["door_w"] / 2, 0.0, P["door_top"]))
+            holes += [(wx - win_w / 2, wx + win_w / 2, win_z, win_z + win_h) for wx in P["windows_front"]]
+        else:
+            holes += [(wx - win_w / 2, wx + win_w / 2, win_z, win_z + win_h) for wx in P["windows_back"]]
+        holes.sort()
+        for p0, p1 in planks_between(ia, ib):
+            hs_ = [h for h in holes if h[0] < p1 - 0.005 and h[1] > p0 + 0.005]
+            if not hs_:
+                inner_plank(0, side, p0, p1, EAVE, EAVE)
+                continue
+            # 열린 곳과 겹치는 판자는 열린 곳의 모서리에서 자르고, 열린 곳 위아래만 남긴다
+            h = hs_[0]
+            cuts = [p0] + [c for c in (h[0], h[1]) if p0 < c < p1] + [p1]
+            for c0, c1 in zip(cuts[:-1], cuts[1:]):
+                mid = (c0 + c1) / 2
+                if h[0] <= mid <= h[1]:
+                    if h[2] > 0.05:
+                        inner_plank(0, side, c0, c1, h[2], h[2])
+                    inner_plank(0, side, c0, c1, EAVE, EAVE, zb=h[3])
+                else:
+                    inner_plank(0, side, c0, c1, EAVE, EAVE)
+    ga, gb = -hw + 0.12, hw - 0.12
+    for sx in (-1, 1):
+        for p0, p1 in planks_between(ga, gb):
+            inner_plank(1, sx, p0, p1, roof_z(p0) + 0.01, roof_z(p1) + 0.01)
+
+    # ------------------------------------------------ 실내: 바닥, 기둥, 보, 서까래, 화덕
+    HX, HLn, HWd = P["hearth"]
+    fx0, fx1, fy0, fy1 = -hl + WT, hl - WT, -hw + WT, hw - WT
+    fnx, fny = 16, 6
+    fgrid = {}
+    for i in range(fnx + 1):
+        for j in range(fny + 1):
+            x = fx0 + (fx1 - fx0) * i / fnx
+            y = fy0 + (fy1 - fy0) * j / fny
+            z = 0.012 + 0.006 * mnoise.noise(Vector((x * 0.9, y * 0.9, 5.5)))
+            fgrid[(i, j)] = (x, y, z)
+    fid = {k: floor_.v(v) for k, v in fgrid.items()}
+
+    def floor_col(x, y):
+        dw_ = min(x - fx0, fx1 - x, y - fy0, fy1 - y)
+        k = 0.7 + 0.3 * min(1.0, dw_ / 1.0)  # 벽 밑은 어둡다
+        dh = math.hypot(max(0.0, abs(x - HX) - HLn / 2), max(0.0, abs(y) - HWd / 2))
+        a = max(0.0, 1.0 - dh / 1.3)  # 화덕 둘레의 재
+        n = mnoise.noise(Vector((x * 0.5, y * 0.5, 2.2)))
+        k *= 0.95 + 0.1 * n
+        return (k * (1 + 0.12 * a), k * (1 + 0.12 * a), k * (1 + 0.15 * a), 1.0)
+    for i in range(fnx):
+        for j in range(fny):
+            q = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
+            pts = [fgrid[k] for k in q]
+            floor_.face([fid[k] for k in q], [(p[0] / 2.0, p[1] / 2.0) for p in pts], [floor_col(p[0], p[1]) for p in pts])
+
+    PY_ = P["inner_post_y"]
+    pz_top = roof_z(PY_) - 0.2
+    info["inner_posts"] = []
+    for x in P["inner_posts_x"]:
+        for sy in (-1, 1):
+            xx = x + rnd(-0.05, 0.05)
+            col = mul(tint(0.7, 0.1), 0.7)
+            log(iposts, (xx, sy * PY_, -0.05), (xx, sy * PY_, pz_top + 0.05), 0.15, 0.13, col, sides=8, segs=2,
+                bow=rnd(0.0, 0.03), tex=wt)
+            info["inner_posts"].append([xx, sy * PY_, 0.17])
+        # 가로보
+        box(iwood, (x, 0, P["tie_z"]), (0.08, 0, 0), (0, PY_ + 0.12, 0), (0, 0, 0.1), mul(tint(0.7), 0.55), grain=1, tex=wt)
+    # 도리 (안 기둥 위)와 마룻대
+    for sy in (-1, 1):
+        box(iwood, (0, sy * PY_, pz_top + 0.1), (hl - WT, 0, 0), (0, 0.1, 0), (0, 0, 0.11), mul(tint(0.7), 0.5), grain=0, tex=wt)
+    box(iwood, (0, 0, roof_z(0) - 0.1), (hl - WT, 0, 0), (0, 0.09, 0), (0, 0, 0.1), mul(tint(0.7), 0.4), grain=0, tex=wt)
+    # 서까래: 처마 위 도리에서 마룻대까지
+    sinp = math.sin(math.radians(P["pitch"]))
+    xr = -hl + 0.5
+    while xr < hl - 0.3:
+        for sy in (-1, 1):
+            a = Vector((xr, sy * (hw - 0.02), roof_z(hw - 0.02)))
+            b = Vector((xr, 0.0, roof_z(0)))
+            d = b - a
+            inward = Vector((0, -sy * sinp, -cosp))
+            c = (a + b) / 2 + inward * 0.065
+            box(iwood, c, (0.05, 0, 0), d / 2, inward * 0.065, mul(tint(0.7), 0.42), grain=1, tex=wt, skip=("-z",))
+        xr += P["rafter_step"]
+
+    # 화덕: 테두리 돌, 재와 숯, 반쯤 탄 장작
+    per = 2 * (HLn + HWd)
+    n_st = int(per / 0.3)
+    for i in range(n_st):
+        t = (i + 0.5) / n_st * per
+        if t < HLn:
+            x, y = HX - HLn / 2 + t, -HWd / 2
+        elif t < HLn + HWd:
+            x, y = HX + HLn / 2, -HWd / 2 + (t - HLn)
+        elif t < 2 * HLn + HWd:
+            x, y = HX + HLn / 2 - (t - HLn - HWd), HWd / 2
+        else:
+            x, y = HX - HLn / 2, HWd / 2 - (t - 2 * HLn - HWd)
+        rock(istone, (x, y, 0.0), rnd(0.15, 0.2), rnd(0.12, 0.16), rnd(0.09, 0.14), mul((1, 1, 1, 1), rnd(0.6, 0.8)), seed=40 + i)
+    ex0, ex1, ey = HX - HLn / 2 + 0.12, HX + HLn / 2 - 0.12, HWd / 2 - 0.1
+    q = [(ex0, -ey, 0.05), (ex1, -ey, 0.05), (ex1, ey, 0.05), (ex0, ey, 0.05)]
+    ember.face([ember.v(p) for p in q], [(p[0], p[1]) for p in q], [(1, 1, 1, 1)] * 4)
+    for k_, (lx0, ly0, lx1, ly1) in enumerate([(-0.5, -0.2, 0.45, 0.12), (-0.2, 0.22, 0.6, -0.05), (0.15, -0.25, 0.75, 0.2)]):
+        log(iwood, (HX + lx0, ly0, 0.1), (HX + lx1, ly1, 0.13), 0.06, 0.05, (0.06, 0.05, 0.045, 1), sides=6, segs=1, tex=wt)
+    info["hearth"] = [HX, 0.0, HLn / 2 + 0.2, HWd / 2 + 0.17]  # 가운데 (x, y)와 반폭 (충돌)
+
     # ------------------------------------------------ 지붕
     tt = P["turf_tex"]
     x_lo, x_hi = -hl - OHg, hl + OHg
     y_edge = hw + OHs
     nx, ny = 24, 8  # 길이 방향 칸, 한쪽 비탈의 칸
-    # 지붕널 아랫면 (처마 밑과 박공 밖에서 보인다)
-    for sy in (-1, 1):
-        ids = [wood.v(p) for p in [(x_lo, sy * y_edge, roof_z(y_edge)), (x_hi, sy * y_edge, roof_z(y_edge)),
-                                    (x_hi, 0, roof_z(0)), (x_lo, 0, roof_z(0))]]
-        sl = y_edge / cosp
-        uvs = [(0, 0), (0, (x_hi - x_lo) / wt[1]), (sl / wt[0], (x_hi - x_lo) / wt[1]), (sl / wt[0], 0)]
-        cols = [mul(tint(0.7), 0.55)] * 2 + [mul(tint(0.7), 0.35)] * 2
+    # 지붕널 아랫면: 처마 밑과 박공 밖(바깥)과 벽 안(실내)으로 나눈다. 실내는 연기에 그을려 어둡다.
+    def underside(part, xa, xb, ya, yb, ca, cb, sy):
+        """비탈 sy의 아랫면 중 x는 xa~xb, |y|는 ya(아래)~yb(위)인 부분. ca, cb는 아래와 위의 밝기."""
+        pts = [(xa, sy * ya, roof_z(ya)), (xb, sy * ya, roof_z(ya)), (xb, sy * yb, roof_z(yb)), (xa, sy * yb, roof_z(yb))]
+        ids = [part.v(q) for q in pts]
+        uvs = [((y_edge - abs(q[1])) / cosp / wt[0], q[0] / wt[1]) for q in pts]
+        tc = tint(0.7)
+        cols = [mul(tc, ca)] * 2 + [mul(tc, cb)] * 2
         if sy < 0:
             ids, uvs, cols = ids[::-1], uvs[::-1], cols[::-1]
-        wood.face(ids, uvs, cols)
+        part.face(ids, uvs, cols)
+
+    for sy in (-1, 1):
+        underside(wood, x_lo, x_hi, y_edge, hw, 0.55, 0.5, sy)
+        underside(wood, x_lo, -hl, hw, 0, 0.5, 0.35, sy)
+        underside(wood, hl, x_hi, hw, 0, 0.5, 0.35, sy)
+        underside(iwood, -hl, hl, hw, 0, 0.36, 0.2, sy)
     thick_v = (BOARD + TURF) / cosp
 
     def turf_top(x, y):
@@ -600,8 +764,8 @@ def build(P):
         xs_p = [(-hl + 0.9) + (L - 1.8) * i / (nposts - 1) for i in range(nposts)]
         for x in xs_p:
             x += rnd(-0.18, 0.18)
-            if sy < 0 and abs(x - P["door_x"]) < 0.85:
-                x = P["door_x"] + math.copysign(0.95, x - P["door_x"])
+            if sy < 0 and abs(x - P["door_x"]) < P["door_w"] / 2 + 0.4:
+                x = P["door_x"] + math.copysign(P["door_w"] / 2 + 0.5, x - P["door_x"])
             g = (x + rnd(-0.1, 0.1), sy * (hw + rnd(1.05, 1.25)), -0.06)
             tp = (x, sy * (hw + 0.15), EAVE + 0.06)
             log(wood, g, tp, rnd(0.1, 0.115), rnd(0.08, 0.09), pc, sides=6, segs=2, bow=rnd(0.0, 0.035), tex=wt)
@@ -718,7 +882,9 @@ def build(P):
     info["rect"] = [L + 0.24, W + 0.24]  # 벽과 모서리 기둥을 감싸는 사각형 (x, y)
     info["roof_edge"] = [x_hi - x_lo, 2 * y_edge, float(roof_z(y_edge))]
     info["ridge"] = float(turf_top(0, 0))
-    return [wood, turf, grass, stone], info
+    info["inner"] = [hl - WT, hw - WT]  # 실내의 반폭 (안벽까지)
+    info["roof"] = {"zb": ZB, "slope": T, "hw": hw, "thick": thick_v}  # 지붕널 아랫면의 높이 = zb + (hw - |y|) * slope
+    return [wood, turf, grass, stone, iwood, iposts, floor_, istone, ember], info
 
 
 # ---------------------------------------------------------------- Blender 객체와 재질
@@ -753,7 +919,7 @@ def to_object(part, mat):
     return ob
 
 
-def material(name, tex_dir, color, normal=None, rough=0.9, alpha=False, spec=0.3, normal_strength=1.0, two_sided=True):
+def material(name, tex_dir, color, normal=None, rough=0.9, alpha=False, spec=0.3, normal_strength=1.0, two_sided=True, emit=None, emit_strength=1.0):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -779,6 +945,11 @@ def material(name, tex_dir, color, normal=None, rough=0.9, alpha=False, spec=0.3
         nm.inputs["Strength"].default_value = normal_strength
         nt.links.new(nimg.outputs["Color"], nm.inputs["Color"])
         nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
+    if emit:
+        eimg = nt.nodes.new("ShaderNodeTexImage")
+        eimg.image = bpy.data.images.load(os.path.join(tex_dir, emit))
+        nt.links.new(eimg.outputs["Color"], bsdf.inputs["Emission Color"])
+        bsdf.inputs["Emission Strength"].default_value = emit_strength
     if alpha:
         # glTF의 alphaMode MASK로 내보내는 모양: 1 - (alpha < cutoff)
         lt = nt.nodes.new("ShaderNodeMath")
@@ -809,11 +980,13 @@ def main(out, cfg):
         "turf": material("turf", tex_dir, "turf-color.jpg", "turf-normal.jpg", rough=0.95, spec=0.2),
         "grass": material("grass", tex_dir, "grass-color.png", None, rough=0.9, alpha=True, spec=0.2, two_sided=False),
         "stone": material("stone", tex_dir, "stone-color.jpg", "stone-normal.png", rough=0.85, spec=0.3),
+        "floor": material("floor", tex_dir, "floor-color.jpg", "floor-normal.jpg", rough=0.93, spec=0.2),
+        "ember": material("ember", tex_dir, "ember-color.jpg", None, rough=0.95, spec=0.1, emit="ember-emit.jpg", emit_strength=3.0),
     }
     obs = []
     tris = {}
     for p in parts:
-        ob = to_object(p, mats[p.name])
+        ob = to_object(p, mats[p.mat])
         obs.append(ob)
         tris[p.name] = sum(len(f[0]) - 2 for f in p.F)
     root = bpy.data.objects.new("longhouse", None)
@@ -832,10 +1005,36 @@ def main(out, cfg):
     ys = [v[1] for p in parts for v in p.V]
     zs = [v[2] for p in parts for v in p.V]
     # 게임(glTF, 위가 +Y)의 바닥 좌표 (x, z) = Blender의 (x, -y). 문은 +z 쪽 긴 벽에 있다.
+    hl, hw, WT = P["length"] / 2, P["width"] / 2, P["wall_t"]
+    dx0, dx1 = P["door_x"] - P["door_w"] / 2, P["door_x"] + P["door_w"] / 2
+    wc = hw - 0.03  # 벽의 가운뎃줄 (바깥 판자와 안벽 사이)
+    xc = hl - 0.03
+    g = lambda x, y: [round(x, 3), round(-y, 3)]
     info["game"] = {
         "rect": info["rect"],
-        "posts": [[round(x, 3), round(-y, 3)] for x, y in info["posts"]],
-        "door": [P["door_x"], round(P["width"] / 2 + 0.12, 3)],
+        "posts": [g(x, y) for x, y in info["posts"]],
+        "door": [P["door_x"], round(hw + 0.12, 3)],
+        # 충돌: 벽은 가운뎃줄의 선분과 반폭 r로 막는다. 문 자리는 비운다.
+        "walls": [[g(-xc, -wc), g(dx0, -wc)], [g(dx1, -wc), g(xc, -wc)], [g(-xc, wc), g(xc, wc)],
+                  [g(-xc, -wc), g(-xc, wc)], [g(xc, -wc), g(xc, wc)]],
+        "wall_r": 0.1,
+        "door_gap": [round(dx0, 3), round(dx1, 3), P["door_top"]],
+        "door_leaf": [g(*info["door_leaf"][0]), g(*info["door_leaf"][1])],
+        "inner_posts": [g(x, y) + [r] for x, y, r in info["inner_posts"]],
+        "hearth": g(info["hearth"][0], info["hearth"][1]) + [info["hearth"][2], info["hearth"][3]],
+        "inner": info["inner"],
+        "roof": info["roof"],
+        "eave": P["eave"],
+        "louver": [P["louver_x"], 0.0],
+        # 가구를 놓을 자리의 제안 (Claude가 정한 결정). 무엇을 어디에 둘지는 게임이 정한다.
+        # pos는 바닥의 (x, z), yaw는 +x에서 잰 각(도), size는 바닥에서 차지하는 (길이, 폭)이다.
+        "slots": {
+            "bed": {"pos": g(5.6, 2.25), "yaw": 0, "size": [2.0, 1.1], "note": "뒤 벽의 옆 칸, 화덕에서 먼 동쪽 끝"},
+            "table": {"pos": g(4.4, 0.0), "yaw": 0, "size": [1.8, 0.8], "note": "가운데 칸, 화덕의 동쪽"},
+            "loot": {"pos": g(hl - WT - 0.05, 0.0), "yaw": 180, "size": [1.6, 0.3], "height": 1.5,
+                     "note": "동쪽 박공의 안벽: 검과 방패를 거는 자리"},
+            "chest": {"pos": g(-6.4, 2.3), "yaw": 0, "size": [1.0, 0.6], "note": "문 쪽 끝의 뒤 벽 옆"},
+        },
     }
     info.update({
         "tris": tris, "tris_total": sum(tris.values()),

@@ -11,7 +11,7 @@ const FLAT_RADIUS := 21.0 # 이 안은 평평하다. 동작이 평평한 땅을 
 const HOUSE_POS := Vector3(0.5, 0.0, -10.0)
 const HOUSE_YAW := -0.12
 
-var obstacles := [] # 울타리 안의 바위({x, z, r}), 롱하우스의 벽({box})과 버팀목({seg})
+var obstacles := [] # 울타리 안의 바위({x, z, r}), 롱하우스의 벽과 문짝({seg, wall}), 버팀목과 안쪽 기둥({seg}), 화덕({box})
 var house: Node3D
 var house_tf := Transform3D()
 var house_info := {}
@@ -257,8 +257,20 @@ func _house_layout() -> void:
 		var out := (foot - wall).normalized()
 		obstacles.append({"seg": true, "a": from_house(foot.x, foot.y), "b": from_house(wall.x, wall.y), "r": 0.13,
 			"out": from_house(out.x, out.y) - from_house(0, 0)})
-	# 벽은 맨 뒤에 둔다. 길 막기에서 버팀목을 비킨 뒤에 벽을 따라 걷게 하기 위해서다.
-	obstacles.append({"box": true, "h": h})
+	# 안쪽 기둥: 길이가 0인 선으로 둔다. 바위({x, z, r})로 두면 풀과 꽃을 심을 때 바위로 센다.
+	for p in house_info.inner_posts:
+		var c := from_house(p[0], p[1])
+		obstacles.append({"seg": true, "a": c, "b": c, "r": p[2]})
+	# 화덕의 돌: 낮지만 밟고 지나가지 않게 막는다. 상자의 가운데와 반쪽 크기는 집의 좌표다.
+	var hr: Array = house_info.hearth
+	obstacles.append({"box": true, "c": Vector2(hr[0], hr[1]), "h": Vector2(hr[2], hr[3])})
+	# 벽과 문짝은 맨 뒤에 둔다. 길 막기에서 버팀목과 기둥을 비킨 뒤에 벽을 따라 걷게 하기 위해서다.
+	# 벽은 가운데 선과 두께의 반(wall_r)으로 적혀 있고, 앞벽은 문에서 끊긴다. 그래서 문으로 드나들 수 있다.
+	for wl in house_info.walls:
+		obstacles.append({"seg": true, "wall": true, "a": from_house(wl[0][0], wl[0][1]),
+			"b": from_house(wl[1][0], wl[1][1]), "r": house_info.wall_r})
+	var dl: Array = house_info.door_leaf # 안으로 열어 둔 문짝
+	obstacles.append({"seg": true, "wall": true, "a": from_house(dl[0][0], dl[0][1]), "b": from_house(dl[1][0], dl[1][1]), "r": 0.05})
 
 func house_half() -> Vector2:
 	return Vector2(house_info.rect[0], house_info.rect[1]) / 2.0
@@ -323,26 +335,163 @@ func _house() -> void:
 		# 지붕 위의 풀 카드는 그림자를 드리우지 않는다. 그림자가 지붕에 검은 줄을 긋는다.
 		if mi.name.begins_with("grass"):
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# 실내의 메시는 실내의 빛(층 2)만 받는다. 해의 빛은 모든 층에 닿으므로 문과 창으로 들어온 햇빛은 받는다.
+		var nm := String(mi.name)
+		if nm.begins_with("interior"):
+			mi.layers = INTERIOR_LAYER
+		for i in mi.get_surface_override_material_count():
+			var m = mi.get_surface_override_material(i)
+			if not (m is StandardMaterial3D): continue
+			# 안 기둥과 열어 둔 문짝: 카메라에서 1.1 m 안으로 들어오면 점점 비쳐 보이고, 0.4 m 안에서는 보이지 않는다.
+			# 카메라를 기둥 앞으로 당기면 주인공 바로 뒤로 튀므로, 기둥이 주인공을 가리지 않게 이렇게 한다.
+			if nm == "interior_posts":
+				m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER
+				m.distance_fade_min_distance = 0.4
+				m.distance_fade_max_distance = 1.1
+			# 숯불의 빛: 노출을 올린 실내에서 하얗게 번지지 않게 낮춘다
+			if nm == "interior_ember":
+				m.emission_energy_multiplier = 1.4
+	_interior()
 
-# 카메라: 주인공에서 카메라로 가는 선이 집에 처음 닿는 곳의 비율(0~1). 닿지 않으면 1이다.
+# 카메라: 주인공에서 카메라로 가는 선이 집의 벽이나 지붕에 처음 닿는 곳의 비율(0~1). 닿지 않으면 1이다.
+# 집 안에 있으면 카메라도 집 안에 머물고, 문을 지날 때는 문의 구멍으로 따라 나간다.
 func camera_clear(target: Vector3, p: Vector3) -> float:
 	if house == null: return 1.0
-	var n := 24
+	var n := 36
 	for i in range(1, n + 1):
 		var t := float(i) / n
-		if _in_house_volume(target.lerp(p, t)): return maxf(float(i - 1) / n - 0.03, 0.0)
+		if _house_solid(target.lerp(p, t)): return maxf(float(i - 1) / n - 0.02, 0.0)
 	return 1.0
 
-func _in_house_volume(p: Vector3) -> bool:
+# 카메라가 들어가면 안 되는 곳: 벽(문의 구멍은 뺀다)과 지붕. 면에서 CAM_MARGIN만큼 떨어뜨린다.
+# 문짝도 막는다. 창의 구멍과 안쪽 기둥, 들보는 막지 않는다. 작은 구멍으로 카메라를 내보내지 않고, 기둥이 지날
+# 때마다 카메라가 주인공 바로 뒤로 튀지 않게 하기 위해서다. 대신 카메라 가까이 온 기둥은 비쳐 보이게 한다(_house).
+const CAM_MARGIN := 0.22
+func _house_solid(p: Vector3) -> bool:
 	var l := to_house(p.x, p.z)
-	var h := house_half()
+	var ax := absf(l.x)
+	var ay := absf(l.y)
+	var h := house_half() # 바깥 벽면의 반
+	var inn: Array = house_info.inner # 안쪽 벽면의 반
+	var rf: Dictionary = house_info.roof
 	var edge: Array = house_info.roof_edge # 지붕의 길이, 폭, 처마 끝의 높이
-	var top: float = house_info.ridge + 0.6 # 용마루 위의 뗏장과 풀
-	if p.y < edge[2]:
-		return absf(l.x) < h.x + 0.25 and absf(l.y) < h.y + 0.25
-	# 박공의 널과 짐승 머리는 지붕 끝보다 0.6 m쯤, 처마 끝의 늘어진 풀은 0.2 m쯤 더 나온다. 여유를 더 둔다.
-	if p.y > top + 1.0 or absf(l.x) > edge[0] / 2.0 + 1.1: return false
-	return absf(l.y) < (edge[1] / 2.0 + 0.6) * (top + 1.0 - p.y) / (top + 1.0 - edge[2])
+	var m := CAM_MARGIN
+	var under: float = rf.zb + (rf.hw - ay) * rf.slope # 이 자리의 지붕널 아랫면 높이
+	# 지붕: 아랫면에서 m 아래부터 뗏장과 풀 위까지. 박공의 널과 짐승 머리, 처마 끝의 풀이 지붕 끝보다 더 나온다.
+	if ax < edge[0] / 2.0 + 1.1 and ay < edge[1] / 2.0 + 0.6:
+		if p.y > under - m and p.y < under + rf.thick + 0.7: return true
+	if p.y > under: return false
+	# 긴 벽 (앞벽의 문 구멍은 뺀다)
+	if ax < h.x + m and ay > inn[1] - m and ay < h.y + m:
+		var dg: Array = house_info.door_gap
+		var in_door: bool = l.y > 0.0 and l.x > dg[0] + 0.12 and l.x < dg[1] - 0.12 and p.y < dg[2] - 0.12
+		if not in_door: return true
+	# 박공의 벽
+	if ay < h.y + m and ax > inn[0] - m and ax < h.x + m: return true
+	# 안으로 열어 둔 문짝 (벽에 수직인 판)
+	var dl: Array = house_info.door_leaf
+	if p.y < house_info.door_gap[2] + m and absf(l.x - dl[0][0]) < m and l.y < dl[0][1] + m and l.y > dl[1][1] - m: return true
+	return false
+
+# 집 안(안쪽 벽면의 안과 문의 두께)인가. 주인공이 실내의 빛을 받을지와 바닥의 높이를 정한다.
+func indoors(x: float, z: float) -> bool:
+	if house_info.is_empty(): return false
+	var l := to_house(x, z)
+	var inn: Array = house_info.inner
+	if absf(l.x) < inn[0] and absf(l.y) < inn[1]: return true
+	var dg: Array = house_info.door_gap
+	return l.y > 0.0 and l.y < house_half().y + 0.02 and l.x > dg[0] and l.x < dg[1]
+
+# 주인공이 디디는 높이: 집 안은 흙바닥(pipeline/structures/longhouse.py, 높이 0.012 m 둘레)의 위다
+func floor_y(x: float, z: float) -> float:
+	return 0.012 if indoors(x, z) else 0.0
+
+# 카메라가 집 안에 있는가 (0 또는 1). 노출을 올리는 데 쓴다.
+func camera_inside(p: Vector3) -> bool:
+	if house_info.is_empty(): return false
+	var l := to_house(p.x, p.z)
+	var inn: Array = house_info.inner
+	var rf: Dictionary = house_info.roof
+	return absf(l.x) < inn[0] and absf(l.y) < inn[1] and p.y < rf.zb + (rf.hw - absf(l.y)) * rf.slope
+
+# ---------------------------------------------------------------- 실내의 빛
+
+# 집 안은 하늘의 빛을 받지 않는다. 반사 프로브가 실내의 주변광을 어둡고 따뜻한 색으로 바꾸고, 화덕의 불이
+# 실내를 비춘다. 둘 다 실내의 메시(이름이 interior_로 시작한다)와 집 안에 들어온 주인공에만 닿는다(빛의 층 2).
+# 그래서 화덕의 빛이 그림자 없이도 벽을 뚫고 바깥을 비추지 않는다. (Claude가 정한 결정, game/README.md)
+const INTERIOR_LAYER := 2
+var hearth_light: OmniLight3D
+var hearth_base := 0.0
+var fire_t := 0.0
+var fire_noise := FastNoiseLite.new()
+
+func _interior() -> void:
+	var inn: Array = house_info.inner
+	var hr: Array = house_info.hearth
+	var top: float = house_info.ridge
+	# 상자는 벽과 바닥, 지붕보다 PAD만큼 넓다. 상자의 가장자리(blend_distance)에서는 프로브가 옅어지므로, 안쪽 벽면이
+	# 가장자리에 놓이면 벽이 하늘의 주변광을 그대로 받는다. 상자가 덮는 바깥의 메시는 층 1이라 프로브를 받지 않는다.
+	var pad := 0.6
+	var cy := (top - 0.6) / 2.0
+	var probe := ReflectionProbe.new()
+	probe.size = Vector3(inn[0] * 2.0 + pad * 2.0, top + 0.6 + 0.4, inn[1] * 2.0 + pad * 2.0)
+	probe.transform = house_tf * Transform3D(Basis(), Vector3(0, cy + 0.2, 0))
+	probe.origin_offset = Vector3(hr[0], 1.4 - cy - 0.2, 0)
+	probe.interior = true
+	probe.box_projection = true
+	probe.ambient_mode = ReflectionProbe.AMBIENT_COLOR
+	probe.ambient_color = Color(0.40, 0.40, 0.41)
+	probe.ambient_color_energy = 0.38
+	probe.intensity = 0.35
+	probe.blend_distance = 0.4
+	probe.max_distance = 20.0
+	probe.update_mode = ReflectionProbe.UPDATE_ONCE
+	probe.reflection_mask = INTERIOR_LAYER
+	_add("interior", probe)
+	# 화덕의 불: 숯불 위 0.5 m. 그림자를 그리지 않는다.
+	hearth_light = OmniLight3D.new()
+	hearth_light.position = house_tf * Vector3(hr[0], 0.55, hr[1])
+	hearth_light.light_color = Color(1.0, 0.62, 0.34)
+	hearth_base = 1.7
+	hearth_light.light_energy = hearth_base
+	hearth_light.light_specular = 0.25
+	hearth_light.omni_range = 9.0
+	hearth_light.omni_attenuation = 1.15
+	hearth_light.shadow_enabled = false
+	hearth_light.light_cull_mask = INTERIOR_LAYER
+	_add("interior", hearth_light)
+	# 문으로 들어오는 하늘빛
+	var dg: Array = house_info.door_gap
+	var door := OmniLight3D.new()
+	door.position = house_tf * Vector3((dg[0] + dg[1]) / 2.0, 1.0, inn[1] - 0.45)
+	door.light_color = Color(0.72, 0.80, 0.92)
+	door.light_energy = 0.9
+	door.light_specular = 0.1
+	door.omni_range = 4.5
+	door.omni_attenuation = 1.4
+	door.shadow_enabled = false
+	door.light_cull_mask = INTERIOR_LAYER
+	_add("interior", door)
+	# 불꽃: 셰이더로 그리는 판 세 장을 60도씩 돌려 세운다
+	fire_noise.seed = 3
+	fire_noise.frequency = 1.0
+	var fm := _shader_mat("res://shaders/flame.gdshader")
+	var q := QuadMesh.new()
+	q.size = Vector2(0.62, 0.78)
+	for k in 3:
+		var mi := MeshInstance3D.new()
+		mi.mesh = q
+		mi.material_override = fm
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.transform = house_tf * Transform3D(Basis(Vector3.UP, PI * k / 3.0), Vector3(hr[0], 0.05 + 0.39, hr[1]))
+		_add("interior", mi)
+
+# 화덕의 불이 흔들린다
+func tick(dt: float) -> void:
+	if hearth_light == null: return
+	fire_t += dt
+	var f := 0.82 + 0.12 * fire_noise.get_noise_1d(fire_t * 7.0) + 0.06 * fire_noise.get_noise_1d(fire_t * 23.0 + 40.0)
+	hearth_light.light_energy = hearth_base * f
 
 # ---------------------------------------------------------------- 바위
 
@@ -771,13 +920,27 @@ func apply_quality(q: Dictionary) -> void:
 # 땅의 색이 풀빛이라 빈 곳이 드러나지 않는다. 덩어리마다 그리는 수만 바꾸므로 거의 비용이 없다. (Claude가 정한 결정)
 var _grass_cam := Vector2(INF, INF)
 
+# 카메라가 집 안에 있으면 벽 너머의 풀은 그리지 않는다. 문과 앞벽의 창으로 보이는 앞마당(문에서 13 m 안)과,
+# 뒷벽의 창으로 보이는 집 뒤(뒷벽에서 6 m 안)만 남긴다. 풀은 장면에서 가장 많은 삼각형이다. (Claude가 정한 결정)
+var _grass_inside := false
+
 func update_grass(cam_pos: Vector3, force := false) -> void:
 	var c := Vector2(cam_pos.x, cam_pos.z)
-	if not force and c.distance_to(_grass_cam) < 1.0: return
+	var inside := camera_inside(cam_pos)
+	if not force and inside == _grass_inside and c.distance_to(_grass_cam) < 1.0: return
 	_grass_cam = c
+	_grass_inside = inside
+	var door := Vector2.ZERO
+	if inside: door = from_house(house_info.door[0], house_info.door[1])
 	for i in grass_chunks.size():
-		var d: float = c.distance_to(grass_centers[i])
+		var gc: Vector2 = grass_centers[i]
+		var d: float = c.distance_to(gc)
 		var f := lerpf(1.0, 0.3, smoothstep(14.0, 32.0, d))
+		if inside:
+			var l := to_house(gc.x, gc.y)
+			var front: bool = l.y > 0.0 and gc.distance_to(door) < 13.0
+			var back: bool = l.y < 0.0 and l.y > -house_half().y - 6.0 and absf(l.x) < house_half().x + 3.0
+			if not (front or back): f = 0.0
 		grass_chunks[i].multimesh.visible_instance_count = int(grass_counts[i] * grass_level * f)
 
 # ---------------------------------------------------------------- 길 막기
@@ -795,7 +958,7 @@ func steer(pos: Vector2, mv: Vector2, body_r: float):
 		var n := to / dist
 		var dot := d.dot(n)
 		if dot <= 0: continue
-		if o.has("box"):
+		if o.has("box") or o.has("wall"):
 			if dot > 0.9: return null
 			d -= dot * n
 			continue
@@ -834,17 +997,19 @@ func push_out(pos: Vector2, body_r: float) -> Vector2:
 # pos가 장애물 속에 있는지
 func _nearest(o: Dictionary, pos: Vector2) -> Array:
 	if o.has("box"):
-		var l := to_house(pos.x, pos.y)
+		var l := to_house(pos.x, pos.y) - (o.c as Vector2)
 		var h: Vector2 = o.h
 		var q := Vector2(clampf(l.x, -h.x, h.x), clampf(l.y, -h.y, h.y))
 		var inside := absf(l.x) < h.x and absf(l.y) < h.y
 		if inside: # 가장 가까운 벽으로
 			if h.x - absf(l.x) < h.y - absf(l.y): q.x = signf(l.x) * h.x
 			else: q.y = signf(l.y) * h.y
+		q += o.c
 		return [from_house(q.x, q.y), 0.0, inside]
 	if o.has("seg"):
 		var a: Vector2 = o.a
 		var ab: Vector2 = o.b - a
-		var t := clampf((pos - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+		var l2 := ab.length_squared()
+		var t := clampf((pos - a).dot(ab) / l2, 0.0, 1.0) if l2 > 1e-9 else 0.0
 		return [a + ab * t, o.r, false]
 	return [Vector2(o.x, o.z), o.r, false]

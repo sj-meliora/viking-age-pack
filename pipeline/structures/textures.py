@@ -9,6 +9,8 @@
 - turf-color.jpg, turf-normal.jpg (1024 × 1024): 지붕의 뗏장. 가로 4 m × 세로 4 m. v는 비탈의 아래쪽이다.
 - grass-color.png (1024 × 512, RGBA): 지붕에 세우는 풀 다발의 카드 네 가지. 알파로 잎의 모양을 낸다.
 - stone-color.jpg, stone-normal.png (512 × 512): 이끼가 낀 회색 돌. 1 m × 1 m.
+- floor-color.jpg, floor-normal.jpg (1024 × 1024): 실내의 다져진 흙바닥. 2 m × 2 m. 짚 부스러기와 재, 잔돌이 섞인다.
+- ember-color.jpg, ember-emit.jpg (512 × 512): 화덕의 재와 숯. 빛나는 숯의 갈라진 틈은 따로 빛(emission) 그림에 둔다.
 
 방법 (Claude가 정한 결정):
 - 노이즈는 무작위 격자를 주기 경계로 3차 보간해서 키운 것을 옥타브마다 더한다. 그래서 그림의 끝과 끝이 이어진다.
@@ -260,6 +262,69 @@ def stone(rng, C, N=512):
     return rgb, nrm
 
 
+def floor(rng, C, N=1024):
+    """실내의 다져진 흙바닥. 2 m × 2 m (512 px/m). 짚 부스러기, 재가 흩어진 얼룩, 박힌 잔돌."""
+    big = tnoise(rng, N, N, (3, 3), 5, 0.55)
+    mid = tnoise(rng, N, N, (14, 14), 3, 0.5)
+    fine = tnoise(rng, N, N, (96, 96), 2, 0.5)
+    base = np.broadcast_to(srgb_to_lin(C["floor"]), (N, N, 3))
+    col = base * (1 + 0.16 * big + 0.08 * mid + 0.06 * fine)[..., None]
+    # 재가 흩어진 잿빛 얼룩
+    ash = np.clip((tnoise(rng, N, N, (5, 5), 4, 0.6) - 0.5) / 1.2, 0, 1)
+    col = mix(col, np.broadcast_to(srgb_to_lin(C["floor_ash"]), (N, N, 3)), ash * 0.35)
+    h = big * 0.3 + mid * 0.5 + fine * 0.35
+    # 짚 부스러기: 짧고 가는 선, 아무 방향
+    img = Image.new("L", (N, N), 0)
+    d = ImageDraw.Draw(img)
+    for _ in range(int(N * N / 900)):
+        x, y = rng.uniform(0, N, 2)
+        a = rng.uniform(0, np.pi)
+        ln = rng.uniform(6, 26)
+        dx, dy = np.cos(a) * ln, np.sin(a) * ln
+        v = int(rng.uniform(90, 255))
+        for ox in (-N, 0, N):
+            for oy in (-N, 0, N):
+                d.line([(x + ox, y + oy), (x + dx + ox, y + dy + oy)], fill=v, width=int(rng.integers(1, 3)))
+    straw = np.asarray(img, float) / 255.0
+    straw *= np.clip(0.5 + 0.5 * tnoise(rng, N, N, (6, 6), 3), 0, 1)
+    col = mix(col, np.broadcast_to(srgb_to_lin(C["floor_straw"]), (N, N, 3)), straw * 0.7)
+    # 박힌 잔돌
+    img = Image.new("L", (N, N), 0)
+    d = ImageDraw.Draw(img)
+    for _ in range(int(N * N / 6000)):
+        x, y = rng.uniform(0, N, 2)
+        r = rng.uniform(1.5, 5.5)
+        for ox in (-N, 0, N):
+            for oy in (-N, 0, N):
+                d.ellipse([x - r + ox, y - r * 0.8 + oy, x + r + ox, y + r * 0.8 + oy], fill=int(rng.uniform(120, 255)))
+    peb = gaussian_filter(np.asarray(img, float) / 255.0, 0.8, mode="wrap")
+    col = mix(col, np.broadcast_to(srgb_to_lin(C["stone"]), (N, N, 3)) * 0.9, np.clip(peb * 1.4, 0, 1) * 0.8)
+    h = h + straw * 0.8 + peb * 1.5
+    rgb = lin_to_srgb(col).round().clip(0, 255).astype(np.uint8)
+    nrm = normal_from_height(gaussian_filter(h, 0.7, mode="wrap"), 1.6)
+    return rgb, nrm
+
+
+def ember(rng, C, N=512):
+    """화덕의 재와 숯. 1 m × 1 m. 숯 덩이의 갈라진 틈이 빛난다. 빛은 따로 그린다(emission)."""
+    cells = tnoise(rng, N, N, (10, 10), 3, 0.45)
+    big = tnoise(rng, N, N, (3, 3), 4, 0.55)
+    coal = np.clip((tnoise(rng, N, N, (6, 6), 4, 0.6) + 0.2) / 1.2, 0, 1)  # 숯이 있는 곳 (0이면 재)
+    ash = np.broadcast_to(srgb_to_lin(C["ember_ash"]), (N, N, 3)) * (1 + 0.2 * big)[..., None]
+    char = np.broadcast_to(srgb_to_lin(C["ember_char"]), (N, N, 3)) * (1 + 0.3 * cells)[..., None]
+    col = mix(ash, char, coal)
+    # 갈라진 틈: 노이즈의 0 근처를 가는 선으로
+    crack = np.clip(1 - np.abs(tnoise(rng, N, N, (8, 8), 3, 0.5)) / 0.18, 0, 1) ** 2
+    glow = crack * coal * np.clip(0.4 + 0.6 * tnoise(rng, N, N, (4, 4), 3), 0, 1)
+    glow = gaussian_filter(glow, 1.2, mode="wrap")
+    glow = np.clip(glow / (glow.max() + 1e-9) * 1.3, 0, 1)
+    hot = np.broadcast_to(srgb_to_lin(C["ember_glow"]), (N, N, 3))
+    col = mix(col, hot * 0.6, glow * 0.6)
+    rgb = lin_to_srgb(col).round().clip(0, 255).astype(np.uint8)
+    emit = lin_to_srgb(hot * glow[..., None]).round().clip(0, 255).astype(np.uint8)
+    return rgb, emit
+
+
 DEFAULT = {
     "seed": 7,
     # sRGB. 참고 그림의 롱하우스와 같은 흐린 빛(render.py)에서 구운 그림의 벽과 지붕의 중앙값을
@@ -275,6 +340,12 @@ DEFAULT = {
     "flower_yellow": [206, 180, 72],
     "stone": [94, 92, 86],
     "stone_lichen": [118, 120, 96],
+    "floor": [74, 62, 48],
+    "floor_ash": [86, 82, 76],
+    "floor_straw": [150, 128, 82],
+    "ember_ash": [70, 66, 61],
+    "ember_char": [30, 27, 25],
+    "ember_glow": [255, 120, 40],
 }
 
 
@@ -295,6 +366,12 @@ def make_all(out, C=None, scale=1.0):
     s_rgb, s_n = stone(rng, C, int(512 * s))
     Image.fromarray(s_rgb).save(f"{out}/stone-color.jpg", quality=90)
     Image.fromarray(s_n).save(f"{out}/stone-normal.png")
+    f_rgb, f_n = floor(rng, C, int(1024 * s))
+    Image.fromarray(f_rgb).save(f"{out}/floor-color.jpg", quality=90)
+    Image.fromarray(f_n).save(f"{out}/floor-normal.jpg", quality=92)
+    e_rgb, e_em = ember(rng, C, int(512 * s))
+    Image.fromarray(e_rgb).save(f"{out}/ember-color.jpg", quality=90)
+    Image.fromarray(e_em).save(f"{out}/ember-emit.jpg", quality=90)
     return C
 
 
