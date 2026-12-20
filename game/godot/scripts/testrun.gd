@@ -127,9 +127,9 @@ func _house_views() -> Array:
 		["in-east", Vector2(4.6, 0.2), -PI / 2.0, [PI / 2.0 - 0.2, 0.16, 4.2], IDLE, 1.0],
 		["in-roof", Vector2(1.6, 1.0), PI / 2.0, [-PI / 2.0 + 0.7, 0.85, 3.6], IDLE, 1.0],
 		["in-run", Vector2(-6.4, -0.95), PI / 2.0, [0.5, 0.16, 4.2], _stick(0, -1, 1.0), 1.3],
-		# 가구: 침대 앞, 식탁 앞, 동쪽 박공의 전리품 거치대
-		["in-bed", Vector2(4.5, -1.2), PI, [-0.35, 0.22, 3.2], IDLE, 1.0],
-		["in-table", Vector2(4.5, 1.2), 0.0, [PI + 0.25, 0.22, 3.2], IDLE, 1.0],
+		# 가구: 뒤 벽의 두 침대(아이 침대, 부부 침대), 식탁과 긴 의자 둘, 동쪽 박공의 전리품 거치대
+		["in-bed", Vector2(3.0, -0.45), PI, [0.32, 0.3, 3.2], IDLE, 1.0],
+		["in-table", Vector2(4.5, 0.6), 0.0, [PI + 0.3, 0.3, 3.2], IDLE, 1.0],
 		["in-loot", Vector2(5.0, -1.1), PI / 2.0, [-PI / 2.0 - 0.05, 0.1, 3.2], IDLE, 1.0],
 	]
 	var out := []
@@ -196,6 +196,9 @@ func _motion() -> void:
 	var td: Vector2 = w.from_house(1.0, 1.5) - w.from_house(0, 0)
 	segs.append(["house-bed", _stick(0, -1, 0.5), 3.0, [bs.x, bs.y, atan2(dn.x, dn.y)]])
 	segs.append(["house-table", _stick(0, -1, 0.5), 3.0, [tsd.x, tsd.y, atan2(td.x, td.y)]])
+	# 화덕과 아이 침대 사이의 통로를 따라 걸으면 막히지 않고 아이 침대 옆까지 간다
+	var ks: Vector2 = w.from_house(-1.5, -1.0)
+	segs.append(["house-kids", _stick(0, -1, 0.5), 3.0, [ks.x, ks.y, atan2(ex.x, ex.y)]])
 	var report := {}
 	for s in segs:
 		if s[3] != null:

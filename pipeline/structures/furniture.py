@@ -8,14 +8,18 @@
   벽에 거는 것(전리품 거치대)은 원점이 벽면 위의 바닥 높이에 있고, 벽에서 +Z 쪽으로 나온다.
   거치대에 거는 것(방패, 검)은 원점이 거는 점이다.
 - furniture.blend: 모든 물체를 한 줄로 늘어놓은 Blender 파일 (그림을 굽는 데 쓴다).
-- furniture.json: 물체마다 삼각형 수, 크기, 게임이 쓰는 충돌 상자, 쓰는 자리, 거치대의 거는 점.
+- furniture.json: 물체마다 삼각형 수, 크기, 게임이 쓰는 충돌 상자, 쓰는 자리, 눕는 자리(침대), 앉는 자리(긴 의자),
+  그릇을 놓는 자리(식탁), 거치대의 거는 점.
 - tex/: furniture_tex.py가 그린 텍스처.
 
 물체 (Claude가 정한 결정, pipeline/structures/README.md에 이유를 적었다):
-- bed: 상자 침대. 2.0 × 1.0 m. 머리 쪽 기둥 끝을 짐승 머리 모양으로 깎았다. 짚 매트리스(리넨 자루), 베개,
+- bed-double: 부부 침대. 2.2 × 1.55 m. 머리 쪽 기둥 끝을 짐승 머리 모양으로 깎았다. 짚 매트리스(리넨 자루), 베개 둘,
   꼭두서니 빛 양모 담요, 발치의 양털 가죽.
-- table: 가대(trestle) 식탁. 1.8 × 0.75 m, 높이 0.74 m. 판자 세 장을 A자 다리 두 벌에 얹었다.
-- bench: 긴 의자. 1.6 × 0.32 m, 높이 0.45 m. 두꺼운 판자를 V자로 파낸 판자 다리에 얹었다 (참고 그림 work-training.jpg).
+- bed-children: 아이 셋이 함께 자는 침대. 1.8 × 1.4 m. 부부 침대보다 낮고, 기둥 끝이 둥근 꼭지다. 베개 셋,
+  대청 빛(잿빛 파랑) 양모 담요, 양털 가죽.
+- table: 가대(trestle) 식탁. 2.0 × 0.8 m, 높이 0.74 m. 판자 세 장을 A자 다리 두 벌에 얹었다. 가족 다섯이 마주 앉는다.
+- bench: 긴 의자. 2.0 × 0.32 m, 높이 0.45 m. 두꺼운 판자를 V자로 파낸 판자 다리에 얹었다 (참고 그림 work-training.jpg).
+  식탁의 양쪽에 하나씩 둔다.
 - loot-rack: 벽에 다는 전리품 거치대. 판자 네 장의 뒤판과 나무 못. 방패 하나, 검 하나, 양옆의 빈 못 둘을 건다.
 - shield: 둥근 방패. 지름 0.84 m. 붉은색과 크림색의 소용돌이(참고 그림), 쇠 꼭지, 가죽 테두리.
 - sword: 검. 길이 0.92 m. 홈이 있는 날, 쇠 날밑과 손잡이 끝, 가죽을 감은 손잡이.
@@ -26,6 +30,7 @@ import math
 import os
 import random
 import sys
+import zlib
 
 import bpy
 from mathutils import Vector, noise as mnoise
@@ -104,58 +109,89 @@ def cushion(part, cx, cy, z0, lx, ly, hz, nu=8, nv=4, bulge=0.4, lump=0.012, see
 
 # ---------------------------------------------------------------- 침대
 
-def bed():
-    """상자 침대. Blender 좌표: x가 길이(머리는 +x), y가 폭(쓰는 쪽은 -y, 게임의 +Z), z가 위."""
-    L, W = 2.0, 1.0
-    wood = Part("bed_wood", "oak")
-    cloth = Part("bed_linen", "linen")
-    wool = Part("bed_wool", "wool")
-    fur = Part("bed_fleece", "fleece")
+# 침대의 크기 (Claude가 정한 결정): 사람의 치수로 정한다. 주인공의 키는 1.85 m(머리카락과 신발까지 1.89 m)다.
+# - 부부 침대: 매트리스가 2.03 × 1.38 m. 키 1.85 m의 어른이 베개를 베고 누워도 발끝이 발판에 닿지 않고(키 + 0.15 m 남짓),
+#   어른 둘이 0.69 m씩 나눠 눕는다(요즘 더블 침대 1.35~1.4 m와 비슷하다).
+# - 아이 침대: 아이 셋이 함께 자는 침대. 매트리스가 1.63 × 1.23 m. 키 1.5 m(열두 살 안팎)까지 눕고, 셋이 0.41 m씩 나눈다.
+#   바이킹 시대에는 아이들이 한 잠자리에서 함께 잤다고 보고, 셋을 한 침대에 눕혔다.
+BEDS = {
+    "double": dict(L=2.2, W=1.55, head_top=1.02, foot_top=0.66, side=((0.12, 0.31), (0.31, 0.50)),
+                   head_rows=((0.12, 0.34), (0.34, 0.60), (0.60, 0.86)), foot_rows=((0.12, 0.34), (0.34, 0.56)),
+                   base_z=0.20, mat_h=0.20, heads=True, pillows=2, pillow_len=0.36, wool="wool", sleepers=2),
+    "children": dict(L=1.8, W=1.4, head_top=0.80, foot_top=0.56, side=((0.10, 0.27), (0.27, 0.44)),
+                     head_rows=((0.10, 0.30), (0.30, 0.52), (0.52, 0.70)), foot_rows=((0.10, 0.30), (0.30, 0.48)),
+                     base_z=0.16, mat_h=0.18, heads=False, pillows=3, pillow_len=0.30, wool="wool_kids", sleepers=3),
+}
+
+
+def bed(kind="double"):
+    """상자 침대. Blender 좌표: x가 길이(머리는 +x), y가 폭(쓰는 쪽은 -y, 게임의 +Z), z가 위.
+    kind = "double"(부부 침대: 머리 기둥 끝에 짐승 머리, 꼭두서니 빛 담요) 또는 "children"(아이 셋의 침대: 낮고,
+    기둥 끝이 둥근 꼭지, 대청 빛 담요)."""
+    B = BEDS[kind]
+    L, W = B["L"], B["W"]
+    pre = "bed_double" if kind == "double" else "bed_children"
+    wood = Part(f"{pre}_wood", "oak")
+    cloth = Part(f"{pre}_linen", "linen")
+    wool = Part(f"{pre}_wool", B["wool"])
+    fur = Part(f"{pre}_fleece", "fleece")
     hl, hw = L / 2, W / 2
     post = 0.045  # 기둥의 반폭
-    side_top = 0.50
-    # 네 기둥: 머리 쪽은 높고 끝에 짐승 머리, 발 쪽은 낮다
-    for sx, top in ((1, 1.02), (-1, 0.66)):
+    side_top = B["side"][-1][1]
+    # 네 기둥: 머리 쪽은 높고 발 쪽은 낮다
+    for sx, top in ((1, B["head_top"]), (-1, B["foot_top"])):
         for sy in (-1, 1):
             c = (sx * (hl - post), sy * (hw - post), top / 2)
             box(wood, c, (post, 0, 0), (0, post, 0), (0, 0, top / 2), tint(0.95), grain=2, tex=WOOD_TEX)
             # 기둥 머리: 뭉툭한 꼭대기
             box(wood, (c[0], c[1], top + 0.02), (post * 0.8, 0, 0), (0, post * 0.8, 0), (0, 0, 0.02), tint(1.0), grain=2, tex=WOOD_TEX)
-    # 머리 쪽 기둥의 짐승 머리: 안쪽(침대 쪽)을 보고 목을 굽힌다. 목, 머리, 주둥이의 세 토막.
-    for sy in (-1, 1):
-        x0, y0 = hl - post, sy * (hw - post)
-        z = 1.04
-        log(wood, (x0, y0, z), (x0 - 0.05, y0, z + 0.12), 0.040, 0.034, tint(1.0), sides=6, segs=1, tex=WOOD_TEX)
-        log(wood, (x0 - 0.05, y0, z + 0.12), (x0 - 0.15, y0, z + 0.14), 0.036, 0.026, tint(1.0), sides=6, segs=1, tex=WOOD_TEX)
-        log(wood, (x0 - 0.15, y0, z + 0.14), (x0 - 0.23, y0, z + 0.11), 0.024, 0.014, tint(1.0), sides=5, segs=1, tex=WOOD_TEX)
-        # 귀
-        log(wood, (x0 - 0.06, y0, z + 0.15), (x0 - 0.03, y0 + 0.012 * sy, z + 0.21), 0.012, 0.004, tint(1.0), sides=4, segs=1, tex=WOOD_TEX)
+            if not B["heads"]:
+                # 아이 침대: 기둥 끝에 둥근 꼭지
+                log(wood, (c[0], c[1], top + 0.04), (c[0], c[1], top + 0.07), 0.026, 0.034, tint(1.0), sides=6, segs=1, tex=WOOD_TEX)
+                log(wood, (c[0], c[1], top + 0.07), (c[0], c[1], top + 0.11), 0.034, 0.012, tint(1.0), sides=6, segs=1, tex=WOOD_TEX)
+    if B["heads"]:
+        # 머리 쪽 기둥의 짐승 머리: 안쪽(침대 쪽)을 보고 목을 굽힌다. 목, 머리, 주둥이의 세 토막.
+        for sy in (-1, 1):
+            x0, y0 = hl - post, sy * (hw - post)
+            z = B["head_top"] + 0.02
+            log(wood, (x0, y0, z), (x0 - 0.05, y0, z + 0.12), 0.040, 0.034, tint(1.0), sides=6, segs=1, tex=WOOD_TEX)
+            log(wood, (x0 - 0.05, y0, z + 0.12), (x0 - 0.15, y0, z + 0.14), 0.036, 0.026, tint(1.0), sides=6, segs=1, tex=WOOD_TEX)
+            log(wood, (x0 - 0.15, y0, z + 0.14), (x0 - 0.23, y0, z + 0.11), 0.024, 0.014, tint(1.0), sides=5, segs=1, tex=WOOD_TEX)
+            # 귀
+            log(wood, (x0 - 0.06, y0, z + 0.15), (x0 - 0.03, y0 + 0.012 * sy, z + 0.21), 0.012, 0.004, tint(1.0), sides=4, segs=1, tex=WOOD_TEX)
+        # 머리판 위의 가로대: 짐승 머리 사이를 잇는다
+        box(wood, (hl - post, 0, 0.90), (0.03, 0, 0), (0, hw - post, 0), (0, 0, 0.03), tint(1.0), grain=1, tex=WOOD_TEX)
     # 옆판 (긴 쪽), 머리판, 발판: 바닥에서 띄운 두꺼운 판자
     t = 0.028
     for sy in (-1, 1):
-        for z0, z1 in ((0.12, 0.31), (0.31, side_top)):
+        for z0, z1 in B["side"]:
             box(wood, (0, sy * (hw - post), (z0 + z1) / 2), (hl - 2 * post, 0, 0), (0, t, 0), (0, 0, (z1 - z0) / 2 - 0.004),
                 tint(0.95), grain=0, tex=WOOD_TEX)
-    for sx, top in ((1, 0.86), (-1, 0.56)):
-        rows = [(0.12, 0.34), (0.34, top)] if top < 0.7 else [(0.12, 0.34), (0.34, 0.60), (0.60, top)]
+    for sx, rows in ((1, B["head_rows"]), (-1, B["foot_rows"])):
         for z0, z1 in rows:
             box(wood, (sx * (hl - post), 0, (z0 + z1) / 2), (t, 0, 0), (0, hw - 2 * post, 0), (0, 0, (z1 - z0) / 2 - 0.004),
                 tint(0.95), grain=1, tex=WOOD_TEX)
-    # 머리판 위의 가로대: 짐승 머리 사이를 잇는다
-    box(wood, (hl - post, 0, 0.90), (0.03, 0, 0), (0, hw - post, 0), (0, 0, 0.03), tint(1.0), grain=1, tex=WOOD_TEX)
     # 바닥판 (매트리스 밑): 보이지 않는 곳이라 한 장
-    box(wood, (0, 0, 0.20), (hl - 2 * post, 0, 0), (0, hw - 2 * post, 0), (0, 0, 0.012), tint(0.8), grain=0, tex=WOOD_TEX,
+    base_z = B["base_z"]
+    box(wood, (0, 0, base_z), (hl - 2 * post, 0, 0), (0, hw - 2 * post, 0), (0, 0, 0.012), tint(0.8), grain=0, tex=WOOD_TEX,
         skip=("-z",))
     # 짚 매트리스: 틀 안을 채우고 옆판보다 조금 낮다
     mx0, mx1 = -hl + post + t + 0.01, hl - post - t - 0.01
     my = hw - post - t - 0.01
-    mtop = cushion(cloth, (mx0 + mx1) / 2, 0, 0.212, mx1 - mx0, 2 * my, 0.20, nu=10, nv=5, lump=0.014, seed=1, col=tint(1.0, 0.0))
-    mat_top = 0.212 + 0.20 * 1.05
-    # 베개: 머리 쪽
-    cushion(cloth, mx1 - 0.22, 0, mat_top - 0.03, 0.36, 2 * my - 0.12, 0.11, nu=6, nv=4, lump=0.01, seed=7, bulge=0.8,
-            col=tint(1.05, 0.0), round_=0.3)
+    mz0 = base_z + 0.012
+    mtop = cushion(cloth, (mx0 + mx1) / 2, 0, mz0, mx1 - mx0, 2 * my, B["mat_h"], nu=11, nv=7, lump=0.014, seed=1,
+                   col=tint(1.0, 0.0))
+    mat_top = mz0 + B["mat_h"] * 1.05
+    # 베개: 머리 쪽에 눕는 사람마다 하나
+    npil = B["pillows"]
+    plen = B["pillow_len"]
+    pw = (2 * my - 0.06) / npil
+    for k in range(npil):
+        py = -my + 0.03 + pw * (k + 0.5)
+        cushion(cloth, mx1 - plen / 2 - 0.04, py, mat_top - 0.03, plen, pw - 0.05, 0.11 if kind == "double" else 0.09,
+                nu=6, nv=4, lump=0.01, seed=7 + k, bulge=0.8, col=tint(1.05, 0.0), round_=0.3)
     # 담요: 발 쪽에서 베개 앞까지 매트리스 위에 덮고, 머리 쪽 끝을 한 번 접었다. 옆은 틀 안으로 처진다.
-    bx0, bx1 = mx0 - 0.005, mx1 - 0.44
+    bx0, bx1 = mx0 - 0.005, mx1 - plen - 0.08
     by = my + 0.005
 
     def blanket(u, v, z_add=0.0):
@@ -171,9 +207,10 @@ def bed():
         z += 0.008 * (0.5 + 0.5 * math.sin(x * 9.0 + y * 3.0)) * k
         return (x, y, z)
 
-    grid_surface(wool, 12, 8, blanket, lambda u, v: (v * 2 * by, 0.90 - (1 - u) * (bx1 - bx0)))
+    nbv = 10 if kind == "double" else 9
+    grid_surface(wool, 12, nbv, blanket, lambda u, v: (v * 2 * by, 0.90 - (1 - u) * (bx1 - bx0)))
     # 접은 끝: 담요의 머리 쪽 끝을 뒤로 한 번 접어 둥근 테를 만든다
-    nseg = 8
+    nseg = nbv
     ring_prev = None
     # 반 바퀴를 말아 올린 뒤 담요 위에 12 cm를 겹쳐 눕힌다. 그래야 말린 관의 안쪽이 보이지 않는다.
     for k in range(5):
@@ -196,14 +233,14 @@ def bed():
         ring_prev = pts
     # 담요의 발 쪽 끝은 발판 안으로 늘어뜨린다
     pts0 = [wool.v(blanket(0.0, j / nseg)) for j in range(nseg + 1)]
-    pts1 = [wool.v((blanket(0.0, j / nseg)[0] - 0.012, blanket(0.0, j / nseg)[1], 0.26)) for j in range(nseg + 1)]
+    pts1 = [wool.v((blanket(0.0, j / nseg)[0] - 0.012, blanket(0.0, j / nseg)[1], mz0 + 0.048)) for j in range(nseg + 1)]
     for j in range(nseg):
         wool.face([pts1[j], pts0[j], pts0[j + 1], pts1[j + 1]],
                   [(j / nseg * 2 * by, 0.90 - (bx1 - bx0) - 0.06), (j / nseg * 2 * by, 0.90 - (bx1 - bx0)),
                    ((j + 1) / nseg * 2 * by, 0.90 - (bx1 - bx0)), ((j + 1) / nseg * 2 * by, 0.90 - (bx1 - bx0) - 0.06)],
                   [mul(WHITE, 0.7)] + [WHITE] * 2 + [mul(WHITE, 0.7)])  # 발 쪽(-x)을 본다
     # 양털 가죽: 발치에 비스듬히 펼쳐 둔다. 짐승 가죽 모양의 울퉁불퉁한 윤곽.
-    cx, cy, rot = bx0 + 0.42, 0.02, math.radians(12)
+    cx, cy, rot = bx0 + 0.42, 0.02 if kind == "double" else -0.05, math.radians(12 if kind == "double" else -8)
     outline = []
     n = 18
     for k in range(n):
@@ -213,6 +250,7 @@ def bed():
         leg = 0.18 * max(0.0, math.cos(2 * (a - math.pi / 4))) ** 8 + 0.18 * max(0.0, math.cos(2 * (a + math.pi / 4))) ** 8
         rr = 1 + leg + 0.08 * math.sin(5 * a + 1.3)
         outline.append((rx * rr * math.cos(a), ry * rr * math.sin(a)))
+
     # 담요 위를 따르는 동심 고리로 짠다. 가운데는 털이 두툼하고 가장자리로 갈수록 얇아진다.
     def under(x, y):
         u = (x - bx0) / (bx1 - bx0)
@@ -232,6 +270,7 @@ def bed():
             tuft = 0.008 * mnoise.noise(Vector((x * 14.0, y * 14.0, 5.0))) * (1 - f ** 3)
             row.append(fur.v((x, y, under(x, y) + thick + tuft)))
         rings.append(row)
+
     def fuv(k, f):
         ox, oy = outline[k % n]
         return (0.5 + ox * f, 0.5 + oy * f)
@@ -254,11 +293,22 @@ def bed():
         b2 = fur.v((b.x, b.y, under(b.x, b.y) - 0.004))
         fur.face([a2, b2, rings[-1][j], rings[-1][k]], [fuv(k, 1.02), fuv(j, 1.02), fuv(j, 1.0), fuv(k, 1.0)],
                  [mul(WHITE, 0.6)] * 2 + [shade(1.0)] * 2)
+    # 눕는 자리: 베개 위의 머리 자리. 게임 좌표 (x, 높이, z)이고, 발은 -x 쪽이다. 0번이 쓰는 쪽(+Z)에 가깝다.
+    ns = B["sleepers"]
+    sleep = []
+    for k in range(ns):
+        py = -my + 0.03 + pw * (k + 0.5)
+        sleep.append({"head": [round(mx1 - plen / 2 - 0.04, 3), round(mat_top + 0.06, 3), round(-py, 3) + 0.0], "feet": [-1, 0, 0]})
+    sleep.sort(key=lambda s: -s["head"][2])
     info = {
-        "size": [L, W, 1.25],
+        "size": [L, W, round(B["head_top"] + (0.23 if B["heads"] else 0.11), 2)],
+        "kind": kind,
+        # 매트리스 (눕는 면)의 크기: 길이, 폭
+        "mattress": [round(mx1 - mx0, 3), round(2 * my, 3)],
         # 게임의 충돌 상자: 원점 기준의 (x, z) 반폭 (게임 좌표, z는 쓰는 쪽)
         "collide": {"c": [0.0, 0.0], "h": [hl, hw]},
         "use": {"pos": [0.0, hw + 0.45], "yaw": 180, "note": "침대 옆에 서서 침대를 본다"},
+        "sleep": sleep,
     }
     return [wood, cloth, wool, fur], info
 
@@ -274,9 +324,16 @@ def tilted_box(part, p0, p1, hx, hn, col, grain=2, tex=WOOD_TEX, side=(1, 0, 0))
 
 # ---------------------------------------------------------------- 식탁
 
+# 식탁의 크기 (Claude가 정한 결정): 가족 다섯(어른 둘, 아이 셋)이 마주 앉는다. 한쪽에 어른 셋(0.6 m씩)이 앉는 2.0 m로 하고,
+# 마주 앉은 두 사람의 그릇이 겹치지 않게 폭을 0.8 m로 했다. 벽 쪽 긴 의자에 아이 셋, 통로 쪽 긴 의자에 어른 둘이 앉는다.
+TABLE = (2.0, 0.8, 0.74)
+BENCH = (2.0, 0.32, 0.45)
+SEAT_X = (-0.65, 0.0, 0.65)
+
+
 def table():
     """가대 식탁. Blender 좌표: x가 길이, y가 폭(쓰는 쪽은 -y), z가 위. 판자 세 장을 A자 다리 두 벌에 얹었다."""
-    L, W, H = 1.8, 0.75, 0.74
+    L, W, H = TABLE
     wood = Part("table_wood", "oak")
     tt = 0.04  # 상판 두께
     # 상판: 판자 세 장. 길이와 끝이 조금씩 다르다
@@ -287,21 +344,26 @@ def table():
         box(wood, (dx, y, H - tt / 2), (L / 2 + rnd(-0.01, 0.01), 0, 0), (0, bw / 2 - 0.003, 0), (0, 0, tt / 2), tint(1.0),
             grain=0, tex=WOOD_TEX)
     # 가대 두 벌: 상판 밑의 가로대, 벌어진 다리 둘, 아래 가로대
+    tx = L / 2 - 0.28  # 가대의 자리: 끝에서 0.28 m 안쪽
     for sx in (-1, 1):
-        x = sx * 0.62
+        x = sx * tx
         zb = H - tt  # 가로대의 윗면
         box(wood, (x, 0, zb - 0.025), (0.03, 0, 0), (0, W / 2 - 0.03, 0), (0, 0, 0.025), tint(0.95), grain=1, tex=WOOD_TEX)
         for sy in (-1, 1):
-            tilted_box(wood, (x, sy * 0.30, 0.0), (x, sy * 0.15, zb - 0.05), 0.028, 0.022, tint(0.95))
-        box(wood, (x, 0, 0.26), (0.022, 0, 0), (0, 0.255, 0), (0, 0, 0.03), tint(0.95), grain=1, tex=WOOD_TEX)
+            tilted_box(wood, (x, sy * (W / 2 - 0.08), 0.0), (x, sy * 0.16, zb - 0.05), 0.028, 0.022, tint(0.95))
+        box(wood, (x, 0, 0.26), (0.022, 0, 0), (0, W / 2 - 0.13, 0), (0, 0, 0.03), tint(0.95), grain=1, tex=WOOD_TEX)
     # 두 가대를 잇는 긴 버팀대: 가로대를 꿰뚫고 나와 쐐기로 죈다
-    box(wood, (0, 0, 0.26), (0.62 + 0.09, 0, 0), (0, 0.022, 0), (0, 0, 0.026), tint(0.9), grain=0, tex=WOOD_TEX)
+    box(wood, (0, 0, 0.26), (tx + 0.09, 0, 0), (0, 0.022, 0), (0, 0, 0.026), tint(0.9), grain=0, tex=WOOD_TEX)
     for sx in (-1, 1):
-        box(wood, (sx * 0.68, 0, 0.26), (0.012, 0, 0), (0, 0.034, 0), (0, 0, 0.045), tint(1.05), grain=2, tex=WOOD_TEX)
+        box(wood, (sx * (tx + 0.06), 0, 0.26), (0.012, 0, 0), (0, 0.034, 0), (0, 0, 0.045), tint(1.05), grain=2, tex=WOOD_TEX)
+    # 그릇을 놓는 자리: 쓰는 쪽(+Z)과 뒤쪽(-Z)에 셋씩. 게임 좌표 (x, 높이, z)다.
+    places = [[x, H, round(sz * (W / 2 - 0.17), 3)] for sz in (1, -1) for x in SEAT_X]
     info = {
         "size": [L, W, H],
         "collide": {"c": [0.0, 0.0], "h": [L / 2, W / 2]},
-        "use": {"pos": [0.0, W / 2 + 0.45], "yaw": 180, "note": "식탁 앞에 서서 식탁을 본다"},
+        # 식탁의 양쪽에는 긴 의자가 놓이므로, 긴 의자(폭 0.32 m)의 뒤에 선다
+        "use": {"pos": [0.0, W / 2 + 0.75], "yaw": 180, "note": "식탁 앞(긴 의자의 뒤)에 서서 식탁을 본다"},
+        "places": places,
     }
     return [wood], info
 
@@ -310,7 +372,7 @@ def table():
 
 def bench():
     """긴 의자. 두꺼운 판자를 V자로 파낸 판자 다리 둘에 얹었다. 다리는 바깥으로 조금 벌어진다."""
-    L, D, H = 1.6, 0.32, 0.45
+    L, D, H = BENCH
     wood = Part("bench_wood", "oak")
     st = 0.06
     box(wood, (0, 0, H - st / 2), (L / 2, 0, 0), (0, D / 2, 0), (0, 0, st / 2), tint(1.0), grain=0, tex=WOOD_TEX)
@@ -321,7 +383,7 @@ def bench():
     # 다리의 윤곽 (s: 결을 따라 위로, n: 폭). 아래를 V자로 파내어 발이 둘이다
     outline = [(0, -hd), (top, -hd + 0.015), (top, hd - 0.015), (0, hd), (0, 0.05), (0.10, 0.0), (0, -0.05)]
     for sx in (-1, 1):
-        x0 = sx * 0.58
+        x0 = sx * (L / 2 - 0.22)
         su = Vector((-sx * math.sin(a), 0, math.cos(a)))
         sn = Vector((0, 1, 0))
         out = su.cross(sn).normalized()
@@ -333,7 +395,12 @@ def bench():
     info = {
         "size": [L, D, H],
         "collide": {"c": [0.0, 0.0], "h": [L / 2, D / 2]},
-        "use": {"pos": [0.0, D / 2 + 0.35], "yaw": 180, "note": "앉는 자리"},
+        # 앉은 사람은 쓰는 쪽(+Z, 식탁 쪽)을 본다. 쓰는 쪽에는 식탁이 있으므로, 뒤(-Z)에 서서 다리를 넘겨 앉는다.
+        "use": {"pos": [0.0, -(D / 2 + 0.35)], "yaw": 0, "note": "긴 의자의 뒤에 서서 다리를 넘겨 앉는다"},
+        # 뒤가 벽에 붙어 있으면 양 끝에서 다가간다
+        "use_ends": [[-(L / 2 + 0.35), 0.0], [L / 2 + 0.35, 0.0]],
+        # 앉는 자리 셋: 엉덩이가 닿는 점(게임 좌표 x, 높이, z). 앉은 사람은 쓰는 쪽(+Z)을 본다.
+        "seats": [[x, H, 0.0] for x in SEAT_X],
     }
     return [wood], info
 
@@ -512,13 +579,15 @@ def sword():
     return [steel, iron, grip], info
 
 
-OBJECTS = {"bed": bed, "table": table, "bench": bench, "loot-rack": loot_rack, "shield": shield, "sword": sword}
+OBJECTS = {"bed-double": lambda: bed("double"), "bed-children": lambda: bed("children"), "table": table, "bench": bench,
+           "loot-rack": loot_rack, "shield": shield, "sword": sword}
 
 MATS = {
     # 이름: (색, 노멀, 거칠기, 반사, 금속성)
     "oak": ("oak-color.jpg", "oak-normal.png", 0.72, 0.3, 0.0),
     "linen": ("linen-color.jpg", "linen-normal.jpg", 0.95, 0.15, 0.0),
     "wool": ("wool-color.jpg", "wool-normal.jpg", 0.97, 0.12, 0.0),
+    "wool_kids": ("wool-kids-color.jpg", "wool-normal.jpg", 0.97, 0.12, 0.0),
     "fleece": ("fleece-color.jpg", "fleece-normal.jpg", 0.98, 0.1, 0.0),
     "iron": ("iron-color.jpg", "iron-normal.jpg", 0.62, 0.5, 0.45),
     "steel": ("blade-color.jpg", "blade-normal.jpg", 0.32, 0.5, 1.0),
@@ -557,6 +626,10 @@ def main(out, names):
     info = {}
     xoff = 0.0
     for name in names:
+        # 물체마다 난수의 씨를 이름으로 정한다. 물체를 더하거나 순서를 바꿔도 다른 물체의 모양이 바뀌지 않는다.
+        seed = zlib.crc32(name.encode())
+        R.seed(seed)
+        lh.R.seed(seed)
         parts, meta = OBJECTS[name]()
         obs = []
         tris = {}
@@ -585,6 +658,7 @@ def main(out, names):
     path = os.path.join(out, "furniture.json")
     old = json.load(open(path)) if os.path.exists(path) else {}
     old.update(info)
+    old = {k: old[k] for k in OBJECTS if k in old}  # OBJECTS의 순서로 적고, 없앤 물체(예전의 한 사람 침대)는 지운다
     with open(path, "w") as f:
         json.dump(old, f, ensure_ascii=False, indent=1)
     print(json.dumps({k: (v["tris_total"], v["glb_mb"]) for k, v in info.items()}, ensure_ascii=False))

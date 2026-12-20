@@ -8,6 +8,8 @@
   어둡고 매끈하다. 결은 세로(v)로 난다.
 - wool-color.jpg, wool-normal.jpg (1024 × 1024): 꼭두서니로 물들인 양모 담요. 1 m × 1 m. 능직(트윌)의 사선 결과
   v를 따라 되풀이하는 띠(짙은 갈색, 크림색)가 있다.
+- wool-kids-color.jpg (1024 × 1024): 아이 침대의 담요. 결과 띠는 wool과 같고, 바탕을 대청으로 옅게 물들인 잿빛 파랑으로
+  칠했다. 노멀 맵은 wool-normal.jpg를 함께 쓴다.
 - linen-color.jpg, linen-normal.jpg (512 × 512): 물들이지 않은 거친 리넨. 0.5 m × 0.5 m. 매트리스와 베개의 자루.
 - fleece-color.jpg, fleece-normal.jpg (512 × 512): 양털 가죽의 털. 0.5 m × 0.5 m.
 - iron-color.jpg, iron-normal.jpg (512 × 512): 녹이 슨 쇠. 0.25 m × 0.25 m.
@@ -45,6 +47,10 @@ DEFAULT = {
     "wool": [124, 58, 44],
     "wool_dark": [62, 46, 36],
     "wool_light": [178, 160, 128],
+    # 아이 침대의 담요: 대청(woad)으로 옅게 물들인 잿빛 파랑. 부부 침대의 붉은 담요와 한눈에 구분된다.
+    "wool_kids": [84, 98, 114],
+    "wool_kids_dark": [46, 48, 54],
+    "wool_kids_light": [176, 162, 132],
     "linen": [160, 146, 118],
     "fleece": [190, 178, 154],
     "fleece_dark": [112, 98, 80],
@@ -71,8 +77,9 @@ def oak(rng, C, H=1024, W=512):
     return wood(rng, C2, H, W)
 
 
-def wool(rng, C, N=1024):
-    """능직 양모 담요. 1 m × 1 m. 사선의 결은 6 px(6 mm) 간격이다. v를 따라 띠가 되풀이한다."""
+def wool(rng, C, N=1024, keys=("wool",)):
+    """능직 양모 담요. 1 m × 1 m. 사선의 결은 6 px(6 mm) 간격이다. v를 따라 띠가 되풀이한다.
+    keys마다 같은 결과 띠에 다른 색을 칠한 그림을 하나씩 돌려준다. 노멀 맵은 하나다."""
     y, x = grid(N, N)
     twill = 0.5 + 0.5 * np.sin(2 * np.pi * (x + y) / 6.0)  # 사선 결
     weft = 0.5 + 0.5 * np.sin(2 * np.pi * y / 3.0)  # 가로 실
@@ -81,19 +88,21 @@ def wool(rng, C, N=1024):
     fade = tnoise(rng, N, N, (3, 3), 4, 0.55)  # 바랜 얼룩
     v = y / N
     # 띠: 바탕 0~0.62, 짙은 0.62~0.68, 크림 0.71~0.76, 짙은 0.79~0.83, 크림 0.86~0.88
-    base = srgb_to_lin(C["wool"])
-    dark = srgb_to_lin(C["wool_dark"])
-    light = srgb_to_lin(C["wool_light"])
-    col = np.broadcast_to(base, (N, N, 3)).copy()
-    for a, b, c in ((0.62, 0.68, dark), (0.71, 0.76, light), (0.79, 0.83, dark), (0.86, 0.88, light)):
-        m = ((v >= a) & (v < b)).astype(float)
-        m = np.broadcast_to(m, (N, N))
-        col = mix(col, np.broadcast_to(c, (N, N, 3)), m)
-    col = col * (1 + 0.10 * fade + 0.05 * slub + 0.06 * fuzz - 0.12 * (1 - twill))[..., None]
-    rgb = lin_to_srgb(col).round().clip(0, 255).astype(np.uint8)
+    rgbs = []
+    for k in keys:
+        base = srgb_to_lin(C[k])
+        dark = srgb_to_lin(C[k + "_dark"])
+        light = srgb_to_lin(C[k + "_light"])
+        col = np.broadcast_to(base, (N, N, 3)).copy()
+        for a, b, c in ((0.62, 0.68, dark), (0.71, 0.76, light), (0.79, 0.83, dark), (0.86, 0.88, light)):
+            m = ((v >= a) & (v < b)).astype(float)
+            m = np.broadcast_to(m, (N, N))
+            col = mix(col, np.broadcast_to(c, (N, N, 3)), m)
+        col = col * (1 + 0.10 * fade + 0.05 * slub + 0.06 * fuzz - 0.12 * (1 - twill))[..., None]
+        rgbs.append(lin_to_srgb(col).round().clip(0, 255).astype(np.uint8))
     h = 0.6 * twill + 0.25 * weft + 0.3 * fuzz + 0.2 * slub
     nrm = normal_from_height(gaussian_filter(h, 0.6, mode="wrap"), 1.2)
-    return rgb, nrm
+    return (rgbs[0] if len(keys) == 1 else rgbs), nrm
 
 
 def linen(rng, C, N=512):
@@ -232,7 +241,9 @@ def make_all(out, C=None, scale=1.0):
                 Image.fromarray(nrm).save(f"{out}/{name}-normal.png")
 
     save("oak", *oak(rng, C, int(1024 * s), int(512 * s)), njpg=False)
-    save("wool", *wool(rng, C, int(1024 * s)))
+    (w_red, w_kids), w_nrm = wool(rng, C, int(1024 * s), keys=("wool", "wool_kids"))
+    save("wool", w_red, w_nrm)
+    save("wool-kids", w_kids, None)
     save("linen", *linen(rng, C, int(512 * s)))
     save("fleece", *fleece(rng, C, int(512 * s)))
     save("iron", *iron(rng, C, int(512 * s)))
