@@ -128,6 +128,8 @@ func _shots() -> void:
 		["along-west", S, hy, [cy - 1.44, 0.05, 4.2], IDLE, 1.0],
 		["level", S, hy, [cy - 0.54, 0.04, 4.2], IDLE, 1.0],
 		["toward-house", S, 2.48, [2.48 + PI, 0.2, 5.0], IDLE, 1.0],
+		# 집 쪽의 벽: 마당에서 북쪽으로 고개를 들어 개울의 골과 걸린 골짜기의 입구를 본다
+		["north-up", S, 0.0, [0.0, -0.6, 4.2], IDLE, 1.0],
 	]
 	views.append_array(_house_views())
 	var only: String = args.get("only", "")
@@ -151,6 +153,28 @@ func _shots() -> void:
 		_save(out.path_join(v[0] + ".png"))
 		if args.get("mask", "") == "1" and v[0].begins_with("house"):
 			await _house_mask(out.path_join(v[0] + "-mask.png"))
+	# 물 위에서 본 양안: 주인공은 마당에 두고, 카메라만 피요르드의 물 위(높이 8 m)에 띄운다. 게임에서는 갈 수 없는
+	# 자리지만, 벽의 모양을 배에서 보듯 한눈에 보려고 쓴다. 이름, 카메라의 자리(지도의 x, y, 높이), 보는 곳(같은 꼴)
+	var boats := [
+		["boat-north", [0, -300, 8], [0, 400, 300]],
+		["boat-nw", [350, -330, 8], [-450, 250, 260]],
+		["boat-ne", [-350, -330, 8], [450, 250, 260]],
+		["boat-south", [0, -200, 8], [0, -900, 320]],
+	]
+	for b in boats:
+		if only != "" and not only.split(",").has(b[0]): continue
+		main.hero.place(S.x, S.z, hy)
+		_set_cam(cy, 0.14, 4.2)
+		var p := Vector3(b[1][0], b[1][2], -b[1][1])
+		var t := Vector3(b[2][0], b[2][2], -b[2][1])
+		var far0: float = main.camera.far
+		main.camera.far = 4000
+		for i in 3:
+			_step(0.0001, IDLE)
+			main.camera.look_at_from_position(p, t)
+			await RenderingServer.frame_post_draw
+		_save(out.path_join(b[0] + ".png"))
+		main.camera.far = far0
 
 # 롱하우스의 장면. 자리와 방향을 집의 좌표(world.gd의 to_house)로 적고 세계의 좌표로 바꾼다.
 # 이름, 주인공의 자리(x, y)와 방향, 카메라(집의 좌표에서의 yaw, pitch, 거리), 조이스틱, 미리 움직이는 시간

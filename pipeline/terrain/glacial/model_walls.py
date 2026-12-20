@@ -26,7 +26,7 @@ for x in np.arange(-900, 901, 10.0):
     h = G(np.full_like(dd, x), y0 - dd)
     m, _ = W.wall(h); m["x"] = float(x); rows["south"].append(m)
     if int(x) % 100 == 0: profiles["south"].append([float(x)] + h[: int(2500 / W.STEP)].round(1).tolist())
-    if abs(x) >= 250:
+    if True:  # 북쪽(집 쪽)도 농장 뒤까지 잰다. (처음에는 농장의 양옆 |x| < 250 m를 빼고 재서, 집 뒤의 골짜기를 놓쳤다.)
         yn = float(F.y_north(np.array(x)))
         yy = yn - 200 + np.arange(0, 400, 1.0)
         hh = G(np.full_like(yy, x), yy)
