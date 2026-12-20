@@ -1,0 +1,530 @@
+{
+ "format": "viking-age-pack tree impostor atlas 1",
+ "uv_origin": "top-left: uv = [x0, y0, x1, y1], 0~1, x는 오른쪽, y는 아래로 늘어난다",
+ "view": "GLB의 나무를 +Z(glTF, 위가 +Y)에서 -Z 쪽으로 본 옆모습, 직교 카메라. 칸의 오른쪽이 +X, 위가 +Y",
+ "color": {
+  "file": "impostor-color.png",
+  "size": [
+   2048,
+   2048
+  ],
+  "alpha": "곧은 알파(곱하지 않음). 투명한 곳의 색은 번져 있다",
+  "lighting": "없음. 바탕색 × 꼭짓점 색(수관 안쪽과 아래쪽의 그늘)"
+ },
+ "normal": {
+  "file": "impostor-normal.png",
+  "size": [
+   1024,
+   1024
+  ],
+  "space": "판의 접선 공간: +x 오른쪽, +y 위, +z 보는 사람 쪽 (OpenGL, 초록이 위). uv는 색과 같다"
+ },
+ "px_per_m": 38.5,
+ "below_ground_m": 0.3,
+ "cells": [
+  {
+   "name": "pine-a",
+   "species": "pine",
+   "variant": "a",
+   "near_glb": "pine.glb",
+   "uv": [
+    0.541992,
+    0.001953,
+    0.724609,
+    0.389648
+   ],
+   "px": [
+    1110,
+    4,
+    374,
+    794
+   ],
+   "size_m": [
+    9.7143,
+    20.6234
+   ],
+   "pivot": [
+    0.49,
+    0.98545
+   ],
+   "height_m": 20.184,
+   "crown_width_m": 9.465
+  },
+  {
+   "name": "pine-b",
+   "species": "pine",
+   "variant": "b",
+   "near_glb": "pine.glb",
+   "uv": [
+    0.001953,
+    0.426758,
+    0.143066,
+    0.729004
+   ],
+   "px": [
+    4,
+    874,
+    289,
+    619
+   ],
+   "size_m": [
+    7.5065,
+    16.0779
+   ],
+   "pivot": [
+    0.49424,
+    0.98134
+   ],
+   "height_m": 15.654,
+   "crown_width_m": 7.72
+  },
+  {
+   "name": "pine-c",
+   "species": "pine",
+   "variant": "c",
+   "near_glb": "pine.glb",
+   "uv": [
+    0.253906,
+    0.402832,
+    0.364258,
+    0.721191
+   ],
+   "px": [
+    520,
+    825,
+    226,
+    652
+   ],
+   "size_m": [
+    5.8701,
+    16.9351
+   ],
+   "pivot": [
+    0.52588,
+    0.98229
+   ],
+   "height_m": 16.494,
+   "crown_width_m": 5.613
+  },
+  {
+   "name": "pine-d",
+   "species": "pine",
+   "variant": "d",
+   "near_glb": null,
+   "uv": [
+    0.728516,
+    0.387695,
+    0.908203,
+    0.761719
+   ],
+   "px": [
+    1492,
+    794,
+    368,
+    766
+   ],
+   "size_m": [
+    9.5584,
+    19.8961
+   ],
+   "pivot": [
+    0.51316,
+    0.98492
+   ],
+   "height_m": 19.457,
+   "crown_width_m": 9.301
+  },
+  {
+   "name": "pine-e",
+   "species": "pine",
+   "variant": "e",
+   "near_glb": null,
+   "uv": [
+    0.541992,
+    0.393555,
+    0.680176,
+    0.746094
+   ],
+   "px": [
+    1110,
+    806,
+    283,
+    722
+   ],
+   "size_m": [
+    7.3506,
+    18.7532
+   ],
+   "pivot": [
+    0.53451,
+    0.984
+   ],
+   "height_m": 18.324,
+   "crown_width_m": 7.095
+  },
+  {
+   "name": "pine-f",
+   "species": "pine",
+   "variant": "f",
+   "near_glb": null,
+   "uv": [
+    0.385742,
+    0.001953,
+    0.538086,
+    0.393555
+   ],
+   "px": [
+    790,
+    4,
+    312,
+    802
+   ],
+   "size_m": [
+    8.1039,
+    20.8312
+   ],
+   "pivot": [
+    0.39759,
+    0.9856
+   ],
+   "height_m": 20.402,
+   "crown_width_m": 7.857
+  },
+  {
+   "name": "spruce-a",
+   "species": "spruce",
+   "variant": "a",
+   "near_glb": "spruce.glb",
+   "uv": [
+    0.001953,
+    0.001953,
+    0.118164,
+    0.422852
+   ],
+   "px": [
+    4,
+    4,
+    238,
+    862
+   ],
+   "size_m": [
+    6.1818,
+    22.3896
+   ],
+   "pivot": [
+    0.48966,
+    0.9866
+   ],
+   "height_m": 21.967,
+   "crown_width_m": 6.47
+  },
+  {
+   "name": "spruce-b",
+   "species": "spruce",
+   "variant": "b",
+   "near_glb": "spruce.glb",
+   "uv": [
+    0.146973,
+    0.411621,
+    0.24707,
+    0.711426
+   ],
+   "px": [
+    301,
+    843,
+    205,
+    614
+   ],
+   "size_m": [
+    5.3247,
+    15.9481
+   ],
+   "pivot": [
+    0.49768,
+    0.98119
+   ],
+   "height_m": 15.523,
+   "crown_width_m": 5.077
+  },
+  {
+   "name": "spruce-c",
+   "species": "spruce",
+   "variant": "c",
+   "near_glb": "spruce.glb",
+   "uv": [
+    0.728516,
+    0.001953,
+    0.838867,
+    0.383789
+   ],
+   "px": [
+    1492,
+    4,
+    226,
+    782
+   ],
+   "size_m": [
+    5.8701,
+    20.3117
+   ],
+   "pivot": [
+    0.50306,
+    0.98523
+   ],
+   "height_m": 19.869,
+   "crown_width_m": 5.612
+  },
+  {
+   "name": "spruce-d",
+   "species": "spruce",
+   "variant": "d",
+   "near_glb": null,
+   "uv": [
+    0.385742,
+    0.397461,
+    0.490723,
+    0.73291
+   ],
+   "px": [
+    790,
+    814,
+    215,
+    687
+   ],
+   "size_m": [
+    5.5844,
+    17.8442
+   ],
+   "pivot": [
+    0.51357,
+    0.98319
+   ],
+   "height_m": 17.424,
+   "crown_width_m": 5.332
+  },
+  {
+   "name": "spruce-e",
+   "species": "spruce",
+   "variant": "e",
+   "near_glb": null,
+   "uv": [
+    0.12207,
+    0.001953,
+    0.25,
+    0.407715
+   ],
+   "px": [
+    250,
+    4,
+    262,
+    831
+   ],
+   "size_m": [
+    6.8052,
+    21.5844
+   ],
+   "pivot": [
+    0.53092,
+    0.9861
+   ],
+   "height_m": 21.142,
+   "crown_width_m": 6.542
+  },
+  {
+   "name": "spruce-f",
+   "species": "spruce",
+   "variant": "f",
+   "near_glb": null,
+   "uv": [
+    0.253906,
+    0.001953,
+    0.381836,
+    0.398926
+   ],
+   "px": [
+    520,
+    4,
+    262,
+    813
+   ],
+   "size_m": [
+    6.8052,
+    21.1169
+   ],
+   "pivot": [
+    0.48948,
+    0.98579
+   ],
+   "height_m": 20.68,
+   "crown_width_m": 6.562
+  },
+  {
+   "name": "birch-a",
+   "species": "birch",
+   "variant": "a",
+   "near_glb": "birch.glb",
+   "uv": [
+    0.422363,
+    0.75,
+    0.558594,
+    0.966309
+   ],
+   "px": [
+    865,
+    1536,
+    279,
+    443
+   ],
+   "size_m": [
+    7.2468,
+    11.5065
+   ],
+   "pivot": [
+    0.47511,
+    0.97393
+   ],
+   "height_m": 11.077,
+   "crown_width_m": 7.5
+  },
+  {
+   "name": "birch-b",
+   "species": "birch",
+   "variant": "b",
+   "near_glb": "birch.glb",
+   "uv": [
+    0.271484,
+    0.736816,
+    0.418457,
+    0.989746
+   ],
+   "px": [
+    556,
+    1509,
+    301,
+    518
+   ],
+   "size_m": [
+    7.8182,
+    13.4545
+   ],
+   "pivot": [
+    0.51866,
+    0.9777
+   ],
+   "height_m": 13.014,
+   "crown_width_m": 7.813
+  },
+  {
+   "name": "birch-c",
+   "species": "birch",
+   "variant": "c",
+   "near_glb": "birch.glb",
+   "uv": [
+    0.5625,
+    0.75,
+    0.678223,
+    0.96582
+   ],
+   "px": [
+    1152,
+    1536,
+    237,
+    442
+   ],
+   "size_m": [
+    6.1558,
+    11.4805
+   ],
+   "pivot": [
+    0.53494,
+    0.97387
+   ],
+   "height_m": 11.043,
+   "crown_width_m": 6.065
+  },
+  {
+   "name": "birch-d",
+   "species": "birch",
+   "variant": "d",
+   "near_glb": null,
+   "uv": [
+    0.001953,
+    0.73291,
+    0.126465,
+    0.96582
+   ],
+   "px": [
+    4,
+    1501,
+    255,
+    477
+   ],
+   "size_m": [
+    6.6234,
+    12.3896
+   ],
+   "pivot": [
+    0.47619,
+    0.97579
+   ],
+   "height_m": 11.958,
+   "crown_width_m": 7.965
+  },
+  {
+   "name": "birch-e",
+   "species": "birch",
+   "variant": "e",
+   "near_glb": null,
+   "uv": [
+    0.146973,
+    0.725098,
+    0.267578,
+    0.998047
+   ],
+   "px": [
+    301,
+    1485,
+    247,
+    559
+   ],
+   "size_m": [
+    6.4156,
+    14.5195
+   ],
+   "pivot": [
+    0.45467,
+    0.97934
+   ],
+   "height_m": 14.099,
+   "crown_width_m": 6.289
+  },
+  {
+   "name": "birch-f",
+   "species": "birch",
+   "variant": "f",
+   "near_glb": null,
+   "uv": [
+    0.682129,
+    0.765625,
+    0.782715,
+    0.959961
+   ],
+   "px": [
+    1397,
+    1568,
+    206,
+    398
+   ],
+   "size_m": [
+    5.3506,
+    10.3377
+   ],
+   "pivot": [
+    0.54479,
+    0.97098
+   ],
+   "height_m": 9.902,
+   "crown_width_m": 5.767
+  }
+ ]
+}

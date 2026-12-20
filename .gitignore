@@ -11,3 +11,7 @@ game/godot/assets/furniture/
 game/godot/data/furniture.json
 game/godot/data/terrain.json
 game/godot/data/terrain.bin
+game/godot/assets/terrain/
+game/godot/assets/vegetation/
+game/godot/data/impostor.json
+game/godot/data/trees.json

@@ -40,7 +40,7 @@ NZ = int(round((N["y1"] - N["y0"]) / N["step"]))
 X0 = N["x0"]
 Z0 = -N["y1"]  # 게임의 z가 가장 작은 줄 (북쪽 끝)
 STEP = N["step"]
-RING_GROWTH = 0.07
+RING_GROWTH = 0.045
 RING_HALF_R = 1500.0
 RING_MAX_R = 2900.0
 SECTORS = 12
@@ -319,6 +319,92 @@ for dS in np.linspace(175, -2, 48):
     p = np.array([F.WATERFALL_X, max(h, 0.0), z]) + n * 8.0
     wf.append([round(float(v), 2) for v in p])
 
+# ---------------------------------------------------------------- 먼 땅의 상세 그림 (far.png)
+
+# 먼 고리의 메시는 지름 방향으로 20~60 m마다 점이 하나라서, 벽의 골과 갈비뼈가 메시만으로는 매끈해진다.
+# 그래서 농장을 가운데 둔 4,096 m 네모(2 m 간격, 2048 x 2048)에 높이를 다시 재서 그림으로 굽고, 땅의 셰이더가
+# 먼 땅을 칠할 때 읽는다. (Claude가 정한 결정)
+#   R, G: 땅의 법선의 x, z (0~1로 옮김. y는 셰이더가 되살린다)
+#   B: 골과 등성이 (0.5가 평평함. 높이를 24 m 둘레의 평균과 견준 값. 골은 어둡고 등성이는 밝다)
+#   A: 나무가 덮는 정도 (0~1)
+FAR_MAP_N = 2048
+FAR_MAP_SIZE = 4096.0
+fm = (np.arange(FAR_MAP_N) + 0.5) / FAR_MAP_N * FAR_MAP_SIZE - FAR_MAP_SIZE / 2
+FX, FZ = np.meshgrid(fm, fm)  # [j, i] = (z, x)
+FH = G(FX, FZ)
+# 메시보다 잔 굴곡(그림에만 넣는다): 골 속의 작은 골, 바위의 턱
+fy = -FZ
+wall = F.ss(50, 380, FH) * (1 - 0.5 * F.ss(850, 1150, FH))
+u2 = FX + F.smooth_noise(31, FX, fy * 0.3, 90, 14)
+fine = 1.8 * (np.abs(np.sin(u2 * math.pi / 26.0)) ** 0.8 - 0.6) + F.smooth_noise(33, FX, fy, 13, 0.5)
+ledge = 1.4 * F.ss(0.6, 1.0, np.mod(FH / 23.0 + F.smooth_noise(35, FX, fy, 160, 0.4), 1.0))
+FHd = FH + (fine + ledge) * wall
+dz, dx = np.gradient(FHd, FAR_MAP_SIZE / FAR_MAP_N)
+fn = np.stack([-dx, np.ones_like(dx), -dz], -1)
+fn /= np.linalg.norm(fn, axis=-1, keepdims=True)
+cav = FHd - ndimage.gaussian_filter(FHd, 6.0)
+# 나무는 잔 굴곡이 아니라 40 m 둘레로 편 비탈을 본다. 피요르드의 벽은 60도 안팎이라, 나무는 68도까지 붙는다. 바위 갈비뼈와 벼랑, 나무 한계선 위에는 나무가 없다.
+sz, sx = np.gradient(ndimage.gaussian_filter(FH, 20.0), FAR_MAP_SIZE / FAR_MAP_N)
+slope_deg = np.degrees(np.arctan(np.hypot(sx, sz)))
+frng = np.random.default_rng(43)
+blob = ndimage.gaussian_filter(frng.normal(size=FH.shape), 22.0, mode="wrap")
+blob = blob / blob.std() + 0.6 * ndimage.gaussian_filter(frng.normal(size=FH.shape), 6.0, mode="wrap") / 0.05
+blob = blob / blob.std()
+tl = 540 + F.smooth_noise(37, FX, fy, 600, 80) + 40 * blob
+cover = (1 - F.ss(tl - 40, tl + 40, FH)) * (1 - F.ss(56, 68, slope_deg + 5 * blob))
+cover *= 1 - 0.45 * F.ss(1.5, 5.0, cav)          # 바위 갈비뼈에는 나무가 적다
+cover *= F.ss(-0.5, 2.0, FH)                    # 물 밑과 물가의 띠
+cover *= 1 - 0.8 * F.ss(0.9, 1.6, blob)         # 숲 사이의 빈터와 돌 비탈
+far_img = np.stack([fn[..., 0] * 0.5 + 0.5, fn[..., 2] * 0.5 + 0.5, np.clip(0.5 + cav / 16.0, 0, 1), np.clip(cover, 0, 1)], -1)
+Image.fromarray((far_img * 255 + 0.5).astype(np.uint8), "RGBA").save(os.path.join(OUT, "far.png"), optimize=True)
+far_map = {"x0": -FAR_MAP_SIZE / 2, "z0": -FAR_MAP_SIZE / 2, "size": FAR_MAP_SIZE, "n": FAR_MAP_N}
+
+# 숲의 나무: 상세 지도의 숲(cover)과 가까운 격자의 숲의 바닥(splat의 A)을 따라 7 m 간격의 흔든 격자에 심는다.
+# 게임은 이 나무를 멀리서 쓰는 그림(pipeline/vegetation의 아틀라스)으로 그린다. 높이는 게임이 그리는 땅의 메시에서
+# 잰다: 먼 땅의 높이 격자(32 m)로 재면 60도 비탈에서 나무가 수 m 뜨거나 묻혔다. 걸을 수 있는 곳과 그 둘레 3 m,
+# 집 둘레, 물가에는 심지 않는다. 종은 바위 갈비뼈와 높은 곳에 소나무, 골과 비탈에 가문비나무, 낮은 물가와 개울가에
+# 자작나무를 많이 둔다. (Claude가 정한 결정)
+from scipy.interpolate import LinearNDInterpolator
+far_vs = np.concatenate([np.asarray(c[1]) for c in chunks if c[0].startswith("far")])
+mesh_h = LinearNDInterpolator(far_vs[:, [0, 2]], far_vs[:, 1])
+frs = np.random.default_rng(57)
+FOREST_SP = 7.0
+tx_, tz_ = np.meshgrid(np.arange(-950, 950, FOREST_SP), np.arange(-520, 760, FOREST_SP))
+tx_ = (tx_ + frs.uniform(-0.45, 0.45, tx_.shape) * FOREST_SP).ravel()
+tz_ = (tz_ + frs.uniform(-0.45, 0.45, tz_.shape) * FOREST_SP).ravel()
+ci = np.clip(((tx_ + FAR_MAP_SIZE / 2) / FAR_MAP_SIZE * FAR_MAP_N).astype(int), 0, FAR_MAP_N - 1)
+cj = np.clip(((tz_ + FAR_MAP_SIZE / 2) / FAR_MAP_SIZE * FAR_MAP_N).astype(int), 0, FAR_MAP_N - 1)
+p_tree = np.clip(cover[cj, ci], 0, 1) ** 1.2
+t_cav = cav[cj, ci]
+in_near = (tx_ > X0 + 1) & (tx_ < X0 + (NX - 1) * STEP - 1) & (tz_ > Z0 + 1) & (tz_ < Z0 + (NZ - 1) * STEP - 1)
+si = np.clip(((tx_ - X0) / SP).astype(int), 0, sw - 1)
+sj = np.clip(((tz_ - Z0) / SP).astype(int), 0, sh - 1)
+p_tree = np.where(in_near, splat_u8[sj, si, 3] / 255.0 * (1 - splat_u8[sj, si, 1] / 255.0), p_tree)
+keep = frs.random(tx_.size) < p_tree
+tx_, tz_, t_cav, in_near = tx_[keep], tz_[keep], t_cav[keep], in_near[keep]
+t_y = np.where(in_near, near_height(tx_, tz_), mesh_h(tx_, tz_))
+forest_trees = []
+for x, z, cv, y, nr in zip(tx_, tz_, t_cav, t_y, in_near):
+    if not np.isfinite(y):
+        continue
+    y = float(y)
+    if nr and any(mask_pts(x + ox, -z + oz) for ox, oz in ((0, 0), (3, 0), (-3, 0), (0, 3), (0, -3))):
+        continue
+    if y < 1.2 or math.hypot(x - F.HOUSE["x"], -z - F.HOUSE["y"]) < 22:
+        continue
+    r = frs.random()
+    if y < 70 and r < 0.35 + 0.25 * (y < 25):
+        sp_ = 2  # 자작나무
+    elif cv > 1.2 or y > 380 or r > 0.82:
+        sp_ = 0  # 소나무
+    else:
+        sp_ = 1  # 가문비나무
+    scale = frs.uniform(0.75, 1.12) * (0.7 if y > 450 else 1.0)
+    forest_trees.append((x, y - 0.4, z, sp_ * 6 + frs.integers(0, 6), scale))
+forest_trees = np.array(forest_trees, np.float32).reshape(-1, 5)
+print("forest trees", len(forest_trees), "species", np.bincount((forest_trees[:, 3] // 6).astype(int), minlength=3))
+del FX, FZ, FH, FHd, fn, dx, dz, sx, sz, cav, slope_deg, cover, far_img, blob
+
 # ---------------------------------------------------------------- 쓰기
 
 blob = bytearray()
@@ -352,13 +438,16 @@ fh_off = put(FH, np.float32)
 g_off = put(dens_u8, np.uint8)
 sp_off = put(splat_u8, np.uint8)
 wa_off = put(water_u8, np.uint8)
+fo_off = put(forest_trees, np.float32)
 open(os.path.join(OUT, "terrain.bin"), "wb").write(bytes(blob))
 
-# 처음 자리: 마당에 서서 선착장과 건너편 벽의 폭포 쪽(북쪽에서 155도)을 본다. 초안(-7, 5)에서 서쪽으로 3 m 옮겼다.
+# 처음 자리: 마당에 서서 피요르드를 따라 동남동(북쪽에서 124도)을 본다. 화면에 하늘과 물이 멀리 이어지고, 오른쪽에
+# 건너편 벽의 폭포가, 왼쪽에 집의 처마가 든다. 건너편 벽을 정면으로 보면(155도) 벽이 화면 위까지 차서 하늘이
+# 보이지 않았다. 자리는 초안(-7, 5)에서 서쪽으로 3 m 옮겼다.
 # 초안의 자리에서는 카메라를 가장 멀리(9 m) 당기면 카메라가 집의 서쪽 처마 바로 옆에 와서, 처마가 화면의 왼쪽을
 # 가렸다. (Claude가 정한 결정)
 START = (-10.0, 5.0)
-bear = math.radians(155.0)
+bear = math.radians(124.0)
 look = (math.sin(bear), -math.cos(bear))  # 게임의 (x, z)
 start_h = float(near_height(np.array(START[0]), np.array(-START[1])))
 
@@ -407,6 +496,9 @@ meta = {
     "trees": trees_out,
     "skyline": {"origin": W0.tolist(), "elev": skyline},
     "waterfall": wf,
+    "far_map": far_map,
+    # 숲의 나무: x, y, z, 아틀라스의 칸(종 × 6 + 변형, 종은 소나무 0, 가문비나무 1, 자작나무 2), 크기
+    "forest": {"n": int(len(forest_trees)), "stride": 5, "off": fo_off[0], "species": ["pine", "spruce", "birch"]},
     "stats": stats,
 }
 json.dump(meta, open(os.path.join(OUT, "terrain.json"), "w"), ensure_ascii=False, indent=1)

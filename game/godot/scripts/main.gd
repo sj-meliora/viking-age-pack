@@ -9,15 +9,21 @@ var world: World
 var hero: Hero
 var camera: Camera3D
 var input: PlayerInput
-var cam := {"yaw": 0.55, "pitch": 0.22, "dist": 4.2, "target": Vector3(0, 1.1, 0)}
+var cam := {"yaw": 0.55, "pitch": 0.14, "dist": 4.2, "target": Vector3(0, 1.1, 0)}
 var paused := false # 시험에서 한 프레임씩 넘길 때 멈춘다
 var cam_clear := 1.0 # 카메라가 집에 막혀 당겨진 비율 (1이면 막히지 않음)
+var cam_ground := 1.0 # 카메라가 땅에 막혀 당겨진 비율
 var indoor_k := 0.0 # 카메라가 집 안에 있는 정도(0~1). 집 안에서는 노출을 올린다(눈이 어둠에 익는 것처럼).
-const EXPOSURE_OUT := 1.15
 const EXPOSURE_IN := 1.7
 var hero_in_k := 0.0 # 주인공이 집 안에 있는 정도(0~1)
 const INDOOR_DIST := 3.2 # 집 안에서 카메라의 거리의 상한(m)
 const INDOOR_PITCH := 0.14 # 집 안에서 더하는 카메라의 내려다보는 각(rad)
+# 올려다보기 (Claude가 정한 결정): 손가락을 아래로 끌면 카메라가 땅 가까이 내려가며 하늘과 산꼭대기를 올려다본다.
+# 카메라의 자리는 PITCH_ORBIT_MIN까지만 내려가고, 그보다 더 올려다보면 자리는 두고 고개만 든다.
+# 땅에 닿으면 카메라를 위로 밀지 않고 주인공 쪽으로 당긴다. 위로 밀면 다시 내려다보게 되기 때문이다.
+const PITCH_MIN := -0.78
+const PITCH_ORBIT_MIN := -0.30
+const CAM_GROUND := 0.35 # 카메라와 땅 사이를 띄우는 높이(m)
 
 # 화면 위의 글과 버튼
 var status_label: Label
@@ -26,6 +32,7 @@ var btn_outfit: Button
 var btn_model: Button
 var btn_quality: Button
 var btn_swap: Button
+var btn_mood: Button
 
 # 자동 화질
 var render_scale := 1.0
@@ -52,6 +59,7 @@ func _ready() -> void:
 	camera.fov = 48
 	camera.near = 0.1
 	camera.far = 2500
+	camera.cull_mask = 0xFFFFF & ~world.REFLECT_LAYER # 물에 비친 그림만 그리는 판은 반사 카메라만 본다
 	add_child(camera)
 	_build_ui()
 	_apply_quality()
@@ -99,8 +107,10 @@ func _build_ui() -> void:
 	btn_outfit = _button(row, "옷: 입음", _on_outfit)
 	btn_model = _button(row, "모델: 원본", _on_model)
 	btn_quality = _button(row, "", _on_quality)
+	btn_mood = _button(row, "", _on_mood)
+	_mood_label()
 	btn_swap = _button(row, "조작 좌우 바꾸기", func(): input.set_swapped(not input.swapped))
-	input.blockers = [btn_outfit, btn_model, btn_quality, btn_swap]
+	input.blockers = [btn_outfit, btn_model, btn_quality, btn_mood, btn_swap]
 
 	hint = Label.new()
 	hint.text = "왼쪽: 움직이기 (끝까지 밀면 뛰기) · 오른쪽: 화면 돌리기 · 두 손가락: 당기고 밀기"
@@ -155,6 +165,14 @@ func _on_model() -> void:
 	hero.use_rig(hero.outfit, "lod" if hero.kind == "full" else "full")
 	btn_model.text = "모델: 원본" if hero.kind == "full" else "모델: 가벼운 판"
 
+# 날씨: 구름 사이로 해가 나는 날과 흐린 날을 바꿔 본다 (world.gd의 MOODS)
+func _on_mood() -> void:
+	world.apply_mood("cloud" if world.mood == "sun" else "sun")
+	_mood_label()
+
+func _mood_label() -> void:
+	btn_mood.text = "날씨: " + ("해" if world.mood == "sun" else "흐림")
+
 func _on_quality() -> void:
 	Settings.next_level()
 	_apply_quality()
@@ -190,7 +208,7 @@ func step(dt: float) -> void:
 func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom": 1.0}) -> void:
 	var px := 720.0 / maxf(get_viewport().get_visible_rect().size.y, 1.0) # 화면의 크기와 상관없이 같은 빠르기로 돈다
 	cam.yaw -= look.x * 0.0065 * px
-	cam.pitch = clampf(cam.pitch + look.y * 0.004 * px, 0.03, 1.1)
+	cam.pitch = clampf(cam.pitch + look.y * 0.004 * px, PITCH_MIN, 1.1)
 	cam.dist = clampf(cam.dist * look.zoom, 2.0, 9.0)
 	var want := Vector3(hero.position.x, hero.position.y + 1.1, hero.position.z)
 	cam.target = want if snap else cam.target.lerp(want, 1.0 - exp(-dt * 9.0))
@@ -199,19 +217,30 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	hero_in_k = in_k if snap else lerpf(hero_in_k, in_k, 1.0 - exp(-dt * 2.0))
 	var dist: float = lerpf(cam.dist, minf(cam.dist, INDOOR_DIST), hero_in_k)
 	var pitch: float = cam.pitch + INDOOR_PITCH * hero_in_k
-	var c := cos(pitch)
-	var p: Vector3 = cam.target + Vector3(sin(cam.yaw) * c, sin(pitch), cos(cam.yaw) * c) * dist
+	var orbit := maxf(pitch, PITCH_ORBIT_MIN)
+	var tilt := orbit - pitch # 자리를 더 내리지 않고 고개만 드는 각
+	var c := cos(orbit)
+	var p: Vector3 = cam.target + Vector3(sin(cam.yaw) * c, sin(orbit), cos(cam.yaw) * c) * dist
 	# 카메라가 집 속으로 들어가지 않게 당긴다. 당길 때는 바로, 물러날 때는 천천히 움직인다.
 	var clear := world.camera_clear(cam.target, p)
 	cam_clear = clear if (snap or clear < cam_clear) else lerpf(cam_clear, clear, 1.0 - exp(-dt * 3.0))
 	p = cam.target.lerp(p, cam_clear)
-	# 카메라가 언덕 속으로 들어가지 않게 한다
-	p.y = maxf(p.y, world.height(p.x, p.z) + 0.3)
+	# 카메라가 땅 속으로 들어가지 않게 한다. 올려다볼 때는 주인공 쪽으로 당기고, 그래도 막히면 위로 민다.
+	var k := 1.0
+	while k > 0.3:
+		var q: Vector3 = (cam.target as Vector3).lerp(p, k)
+		if q.y >= world.height(q.x, q.z) + CAM_GROUND: break
+		k -= 0.05
+	cam_ground = k if snap else (k if k < cam_ground else lerpf(cam_ground, k, 1.0 - exp(-dt * 3.0)))
+	p = cam.target.lerp(p, cam_ground)
+	p.y = maxf(p.y, world.height(p.x, p.z) + CAM_GROUND)
 	camera.look_at_from_position(p, cam.target)
+	if tilt > 0.0: camera.rotate_object_local(Vector3.RIGHT, tilt)
+	world.update_reflection(camera)
 	world.update_grass(p)
 	var want_in := 1.0 if world.camera_inside(p) else 0.0
 	indoor_k = want_in if snap else lerpf(indoor_k, want_in, 1.0 - exp(-dt * 2.5))
-	world.env.tonemap_exposure = lerpf(EXPOSURE_OUT, EXPOSURE_IN, indoor_k)
+	world.env.tonemap_exposure = lerpf(world.exposure_out, EXPOSURE_IN, indoor_k)
 
 func _update_auto(dt: float) -> void:
 	var ms := RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())

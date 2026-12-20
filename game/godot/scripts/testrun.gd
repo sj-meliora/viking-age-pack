@@ -28,11 +28,12 @@ func _ready() -> void:
 	if args.get("fog", "") == "0": main.world.env.fog_enabled = false
 	elif args.has("fog"): main.world.env.fog_density = float(args.fog)
 	if args.has("aerial"): main.world.env.fog_aerial_perspective = float(args.aerial)
-	# --sky=눈에 보이는 하늘의 밝기: 하늘과 물에 비친 하늘을 함께 바꿔 본다.
-	if args.has("sky"):
-		(main.world.env.sky.sky_material as ShaderMaterial).set_shader_parameter("view_energy", float(args.sky))
-		main.world.water_mat.set_shader_parameter("sky_view_energy", float(args.sky))
-	# --glod=시작,끝,끝의 비율: 풀을 성기게 하는 거리를 바꿔 본다
+	# --mood=분위기 (world.gd의 MOODS: sun, cloud)
+	if args.has("mood"):
+		main.world.apply_mood(str(args.mood))
+		main._mood_label()
+	# --mirror=1: 물을 거울로 그린다(비친 그림만 본다).
+	if args.get("mirror", "") == "1": main.world.water_mat.set_shader_parameter("debug_mirror", 1.0)
 	if args.has("glod"):
 		var g: PackedStringArray = str(args.glod).split(",")
 		main.world.GRASS_LOD0 = float(g[0])
@@ -89,8 +90,9 @@ func _shots() -> void:
 	var cy: float = st.cam_yaw
 	var views := [
 		# 이름, 주인공의 자리와 방향, 카메라(yaw, pitch, 거리), 조이스틱, 미리 움직이는 시간
-		# 처음 화면: 마당에서 선착장과 건너편 벽의 폭포 쪽을 본다
-		["play", S, hy, [cy, 0.22, 4.2], IDLE, 1.0],
+		# 처음 화면: 마당에서 피요르드를 따라 동남동을 본다. wall은 건너편 벽과 폭포를 정면으로 본다(옛 처음 화면).
+		["play", S, hy, [cy, 0.14, 4.2], IDLE, 1.0],
+		["wall", S, hy - 0.54, [cy - 0.54, 0.22, 4.2], IDLE, 1.0],
 		["close", S, 0.4, [0.3, 0.12, 2.6], IDLE, 1.0],
 		["back", S, 0.4, [0.3 + PI, 0.12, 2.6], IDLE, 1.0],
 		["wide", S, hy, [cy, 0.32, 9.0], IDLE, 1.0],
@@ -119,6 +121,12 @@ func _shots() -> void:
 		["west", Vector3(-36, 0, 12), -0.93, [-0.93 + PI, 0.16, 5.0], IDLE, 1.0],
 		["forest", Vector3(6, 0, -26), PI, [0.0, 0.2, 5.0], IDLE, 1.0],
 		["overview", S, hy, [cy, 0.95, 9.0], IDLE, 1.0],
+		# 올려다보기: 처음 자리에서 고개를 들어 건너편 벽의 꼭대기와 하늘을 본다. 피요르드를 따라 동쪽과 서쪽을 본다.
+		["sky-up", S, hy, [cy - 0.54, -0.55, 4.2], IDLE, 1.0],
+		["sky-up-max", S, hy, [cy - 0.54, -0.78, 4.2], IDLE, 1.0],
+		["along-east", S, hy, [cy, 0.05, 4.2], IDLE, 1.0],
+		["along-west", S, hy, [cy - 1.44, 0.05, 4.2], IDLE, 1.0],
+		["level", S, hy, [cy - 0.54, 0.04, 4.2], IDLE, 1.0],
 		["toward-house", S, 2.48, [2.48 + PI, 0.2, 5.0], IDLE, 1.0],
 	]
 	views.append_array(_house_views())
@@ -413,7 +421,7 @@ func _perf() -> void:
 	var out: String = args.get("out", "user://perf.json")
 	var st: Dictionary = main.world.terrain.start
 	var S := Vector3(st.pos[0], 0, st.pos[1])
-	var views := [["play", S, st.hero_yaw, [st.cam_yaw, 0.22, 4.2]], ["wide", S, st.hero_yaw, [st.cam_yaw, 0.32, 9.0]],
+	var views := [["play", S, st.hero_yaw, [st.cam_yaw, 0.14, 4.2]], ["wall", S, st.hero_yaw - 0.54, [st.cam_yaw - 0.54, 0.22, 4.2]], ["wide", S, st.hero_yaw, [st.cam_yaw, 0.32, 9.0]],
 		["toward-house", S, 2.48, [2.48 + PI, 0.22, 4.2]], ["fjord", Vector3(-3, 0, 24), 0.0, [PI, 0.12, 5.0]],
 		["east", Vector3(34, 0, 2), PI / 2.0, [-PI / 2.0, 0.16, 5.0]], ["forest", Vector3(6, 0, -26), PI, [0.0, 0.2, 5.0]]]
 	# 집 안: 화덕 쪽을 보는 장면과 문 쪽을 보는 장면 (_house_views의 in-hall, in-door)

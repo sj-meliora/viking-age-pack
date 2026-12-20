@@ -136,7 +136,22 @@ def heights_far(xs, ys):
     h = np.where(dN >= 0, hN, np.where(dS >= 0, hS, -np.minimum(-dN, -dS) * 0.6 - 2))
     ridge = smooth_noise(11, xs, ys, 420, 80) + smooth_noise(13, xs, ys, 160, 14)
     h = h + np.where(h > 40, ridge * ss(40, 200, h), 0)
+    h = h + erosion(xs, ys, h)
     return h
+
+
+def erosion(xs, ys, h):
+    """벽에 새긴 침식 지형: 비탈을 따라 내려오는 골짜기와 그 사이의 바위 갈비뼈, 잔 굴곡.
+    피요르드의 벽은 동서로 뻗어서 비탈이 남북을 향하므로, 골은 x를 따라 되풀이되고 y를 따라 구불구불 내려온다.
+    처음에는 낮은 사인파만 겹쳐서 벽이 찰흙 덩어리처럼 매끈했다. (Claude가 정한 결정)"""
+    wall = ss(50, 380, h) * (1 - 0.5 * ss(850, 1150, h))
+    warp = smooth_noise(21, xs, ys * 0.35, 260, 45)
+    u = xs + warp
+    g1 = np.abs(np.sin(u * math.pi / 165.0)) ** 0.55
+    g2 = np.abs(np.sin((u + smooth_noise(23, xs, ys, 120, 18)) * math.pi / 62.0)) ** 0.7
+    gul = 26.0 * (g1 - 0.75) + 9.0 * (g2 - 0.7)
+    rough = smooth_noise(25, xs, ys, 70, 7.0) + smooth_noise(27, xs, ys, 28, 2.5)
+    return (gul + rough) * wall
 
 
 # ---------------------------------------------------------------- 게임의 땅

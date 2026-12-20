@@ -18,7 +18,6 @@ var house_tf := Transform3D()
 var house_info := {}
 var env: Environment
 var sun: DirectionalLight3D
-var sky_cover: Texture2D
 var water_mat: ShaderMaterial
 var grass_chunks: Array[MultiMeshInstance3D] = []
 var grass_counts := [] # 덩어리마다 만든 풀 다발의 수
@@ -58,6 +57,7 @@ func build() -> void:
 	_terrain()
 	_water()
 	_waterfall()
+	_water_reflection()
 	_house()
 	_rocks()
 	_trees()
@@ -104,37 +104,11 @@ func _environment() -> void:
 	# 땅, 롱하우스의 색에 견줘서 정했다. (Claude가 정한 결정, game/README.md)
 	env = Environment.new()
 	var sky := Sky.new()
-	# 하늘은 엔진의 ProceduralSkyMaterial과 같은 식을 쓰되, 눈에 보이는 하늘만 따로 어둡게 그린다(shaders/sky.gdshader).
+	# 하늘: 하늘의 색, 해, 흘러가는 뭉게구름(shaders/sky.gdshader). 색과 구름의 양은 분위기(MOODS)가 정한다.
 	var sm := ShaderMaterial.new()
 	sm.shader = load("res://shaders/sky.gdshader")
-	sm.set_shader_parameter("sky_top_color", SKY_TOP)
-	sm.set_shader_parameter("sky_horizon_color", SKY_HORIZON)
-	sm.set_shader_parameter("sky_curve", SKY_CURVE)
-	# 아래쪽 반구는 땅에서 되비치는 빛이다. 흙과 마른 풀빛으로 두어서, 벽처럼 옆을 향한 면이 하늘의 푸른빛만 받지 않게 한다.
-	sm.set_shader_parameter("ground_bottom_color", Color(0.30, 0.26, 0.17))
-	sm.set_shader_parameter("ground_horizon_color", Color(0.64, 0.62, 0.56))
-	# 구름: 밝기가 다른 잿빛 구름이 하늘을 거의 다 덮는다
-	var cn := FastNoiseLite.new()
-	cn.seed = 9
-	cn.frequency = 0.010
-	cn.fractal_octaves = 6
-	var ct := NoiseTexture2D.new()
-	ct.width = 1024
-	ct.height = 512
-	ct.seamless = true
-	ct.noise = cn
-	var ramp := Gradient.new()
-	ramp.set_color(0, Color(0.95, 0.97, 1.0, 0.55))
-	ramp.set_color(1, Color(0.72, 0.76, 0.82, 1.0))
-	ramp.set_offset(0, 0.30)
-	ramp.set_offset(1, 0.80)
-	ramp.add_point(0.55, Color(0.86, 0.89, 0.94, 0.9))
-	ct.color_ramp = ramp
-	sky_cover = ct
-	sm.set_shader_parameter("sky_cover", ct)
-	# 눈에 보이는 하늘의 밝기. 땅과 집을 비추는 하늘의 빛은 그대로 두고, 하늘만 참고 그림의 하늘(sRGB 205~220)에
-	# 맞게 어둡게 한다. (Claude가 정한 결정)
-	sm.set_shader_parameter("view_energy", SKY_VIEW_ENERGY)
+	sm.set_shader_parameter("cloud_tex", load("res://assets/sky/clouds.png"))
+	sky_mat = sm
 	sky.sky_material = sm
 	sky.radiance_size = Sky.RADIANCE_SIZE_256
 	env.background_mode = Environment.BG_SKY
@@ -144,7 +118,6 @@ func _environment() -> void:
 	env.ambient_light_energy = 1.45
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.15
 	env.tonemap_white = 6.0
 	# 빛이 닿지 않는 틈의 그늘. 해가 약하므로 흐린 날의 형태는 이 그늘이 많이 만든다.
 	env.ssao_enabled = true
@@ -161,34 +134,21 @@ func _environment() -> void:
 	env.glow_bloom = 0.02
 	env.glow_hdr_threshold = 1.2
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
-	# 멀리 있는 것일수록 잿빛 하늘에 묻힌다 (피요르드의 습한 공기). 참고 그림처럼 건너편의 벽(눈에서 0.6~1.2 km)은
-	# 숲의 색이 보이게 20~35%만 묻히고, 피요르드를 따라 2~3 km 밖의 산등성이는 푸른 잿빛으로 겹겹이 옅어진다.
+	# 멀리 있는 것일수록 하늘의 빛에 묻힌다 (피요르드의 습한 공기). 짙기와 색은 분위기가 정한다.
 	# 이 엔진의 안개는 짙기 1당 거리 1 m에 지수로 2.2쯤 쌓인다(이 환경에서 안개를 끈 그림과 견줘 잰 값).
-	# 처음에 둔 0.0012는 벽의 숲과 벼랑이 거의 다 묻혀서 하늘과 구분되지 않았다. (Claude가 정한 결정)
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_light_color = Color(0.72, 0.76, 0.80)
-	env.fog_density = FOG_DENSITY
-	env.fog_aerial_perspective = 0.45
-	env.fog_sun_scatter = 0.0
 	env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.08
-	env.adjustment_contrast = 1.03
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
-	# 구름 뒤의 해: 차갑고 약하다. 하늘에 해의 원반을 그리지 않는다. 오후의 해(서남서, 높이 38도)라서, 처음 화면
-	# (남남동의 선착장과 건너편 벽)을 오른쪽 옆에서 비춘다. 북쪽을 보는 건너편의 벽은 그늘이다. (Claude가 정한 결정)
+	# 해. 방향, 색, 세기, 그림자의 짙기는 분위기가 정한다.
 	sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-38, -65, 0)
-	sun.light_color = Color(1.0, 0.96, 0.90)
-	sun.light_energy = 0.8
 	sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	sun.light_angular_distance = 0.8
 	sun.shadow_enabled = true
-	sun.shadow_opacity = 0.75
 	sun.shadow_bias = 0.03
 	sun.shadow_normal_bias = 1.2
 	sun.shadow_blur = 1.6
@@ -197,15 +157,78 @@ func _environment() -> void:
 	sun.directional_shadow_max_distance = 36.0
 	sun.directional_shadow_blend_splits = true
 	add_child(sun)
+	apply_mood(mood)
+
+# 분위기: 하늘, 구름, 해, 안개, 노출을 한데 묶은 값이다. 계절이나 날씨를 더할 때 이 묶음을 늘린다.
+# "sun"은 구름 사이로 해가 나는 늦여름 오후(참고 그림 farm-summer.jpg), "cloud"는 구름이 하늘을 거의 덮은 밝은
+# 흐린 날(farm-spring.jpg)이다. 해는 오후의 서남서에 있어서 처음 화면을 오른쪽 옆에서 비춘다. (Claude가 정한 결정)
+const MOODS := {
+	"sun": {
+		"zenith": Color(0.33, 0.52, 0.80), "horizon": Color(0.74, 0.82, 0.90), "horizon_power": 3.0,
+		"ground_h": Color(0.52, 0.52, 0.45), "ground_b": Color(0.26, 0.24, 0.17),
+		"cloud_cover": 0.42, "cloud_soft": 0.10, "cloud_opacity": 1.0,
+		"cloud_lit": Color(1.0, 0.99, 0.97), "cloud_shade": Color(0.60, 0.65, 0.73),
+		"sun_rot": Vector3(-36, -62, 0), "sun_color": Color(1.0, 0.94, 0.84), "sun_energy": 2.4, "sun_glow": 0.6,
+		"sun_disc": 30.0, "shadow_opacity": 0.92, "cloud_shadow": 0.5,
+		"fog_color": Color(0.70, 0.78, 0.86), "fog_density": 0.00010, "aerial": 0.55, "sun_scatter": 0.08,
+		"exposure": 0.95, "saturation": 1.05, "contrast": 1.04,
+	},
+	"cloud": {
+		"zenith": Color(0.56, 0.62, 0.70), "horizon": Color(0.80, 0.83, 0.87), "horizon_power": 2.0,
+		"ground_h": Color(0.60, 0.59, 0.54), "ground_b": Color(0.30, 0.26, 0.17),
+		"cloud_cover": 0.80, "cloud_soft": 0.30, "cloud_opacity": 0.92,
+		"cloud_lit": Color(0.90, 0.91, 0.93), "cloud_shade": Color(0.62, 0.65, 0.70),
+		"sun_rot": Vector3(-38, -65, 0), "sun_color": Color(1.0, 0.96, 0.90), "sun_energy": 0.9, "sun_glow": 0.25,
+		"sun_disc": 0.0, "shadow_opacity": 0.7, "cloud_shadow": 0.0,
+		"fog_color": Color(0.74, 0.77, 0.81), "fog_density": 0.00016, "aerial": 0.45, "sun_scatter": 0.0,
+		"exposure": 1.1, "saturation": 1.06, "contrast": 1.03,
+	},
+}
+var mood := "sun"
+var sky_mat: ShaderMaterial
+var terrain_mat: ShaderMaterial
+var terrain_refl_mat: ShaderMaterial
+var forest_mat: ShaderMaterial
+var exposure_out := 1.0
+
+func apply_mood(name: String) -> void:
+	mood = name
+	var m: Dictionary = MOODS[name]
+	sun.rotation_degrees = m.sun_rot
+	sun.light_color = m.sun_color
+	sun.light_energy = m.sun_energy
+	sun.shadow_opacity = m.shadow_opacity
+	var sd: Vector3 = sun.transform.basis.z.normalized()
+	var sm := sky_mat
+	sm.set_shader_parameter("sun_dir", sd)
+	sm.set_shader_parameter("zenith_color", m.zenith)
+	sm.set_shader_parameter("horizon_color", m.horizon)
+	sm.set_shader_parameter("horizon_power", m.horizon_power)
+	sm.set_shader_parameter("ground_horizon_color", m.ground_h)
+	sm.set_shader_parameter("ground_bottom_color", m.ground_b)
+	sm.set_shader_parameter("sun_color", m.sun_color)
+	sm.set_shader_parameter("sun_glow", m.sun_glow)
+	sm.set_shader_parameter("sun_disc_energy", m.sun_disc)
+	for k in ["cloud_cover", "cloud_soft", "cloud_opacity", "cloud_lit", "cloud_shade"]:
+		sm.set_shader_parameter(k, m[k])
+	env.fog_light_color = m.fog_color
+	env.fog_density = m.fog_density
+	env.fog_aerial_perspective = m.aerial
+	env.fog_sun_scatter = m.sun_scatter
+	env.adjustment_saturation = m.saturation
+	env.adjustment_contrast = m.contrast
+	exposure_out = m.exposure
+	env.tonemap_exposure = exposure_out
+	RenderingServer.global_shader_parameter_set("sun_dir", sd)
+	# 땅과 물에 지는 구름의 그늘은 하늘과 같은 구름을 읽는다
+	RenderingServer.global_shader_parameter_set("cloud_params", Vector4(m.cloud_cover, m.cloud_soft, 9000.0, 2200.0))
+	RenderingServer.global_shader_parameter_set("cloud_wind", Vector2(9.0, 3.0))
+	for tmat in [terrain_mat, terrain_refl_mat, forest_mat]:
+		if tmat != null: tmat.set_shader_parameter("cloud_shadow_k", m.cloud_shadow)
+	if refl_env != null: _sync_refl_env()
 
 # ---------------------------------------------------------------- 땅과 피요르드
 
-# 하늘의 색. 물(shaders/water.gdshader)도 같은 값으로 하늘을 비춘다.
-const SKY_TOP := Color(0.58, 0.64, 0.73)
-const SKY_HORIZON := Color(0.80, 0.84, 0.89)
-const SKY_CURVE := 0.18
-const SKY_VIEW_ENERGY := 0.5
-const FOG_DENSITY := 0.00015
 
 func _load_terrain() -> void:
 	terrain = JSON.parse_string(FileAccess.get_file_as_string("res://data/terrain.json"))
@@ -294,6 +317,11 @@ func _terrain() -> void:
 	var sp: Dictionary = terrain.splat
 	tm.set_shader_parameter("splat", _tex_from(sp, Image.FORMAT_RGBA8, 4))
 	tm.set_shader_parameter("splat_rect", Vector4(sp.x0, sp.z0, sp.w, sp.h))
+	if terrain.has("far_map") and ResourceLoader.exists("res://assets/terrain/far.png"):
+		var fm: Dictionary = terrain.far_map
+		tm.set_shader_parameter("far_map", load("res://assets/terrain/far.png"))
+		tm.set_shader_parameter("far_rect", Vector4(fm.x0, fm.z0, fm.size, fm.size))
+	terrain_mat = tm
 	if not house_info.is_empty():
 		tm.set_shader_parameter("house", Vector4(house_pos.x, house_pos.z, cos(house_yaw), sin(house_yaw)))
 		tm.set_shader_parameter("house_half", house_half())
@@ -301,6 +329,10 @@ func _terrain() -> void:
 		tm.set_shader_parameter("path_a", pth[0])
 		tm.set_shader_parameter("path_b", pth[1])
 		tm.set_shader_parameter("path_c", pth[2])
+	terrain_refl_mat = tm.duplicate()
+	var rs := Shader.new()
+	rs.code = (tm.shader as Shader).code.replace("shader_type spatial;", "shader_type spatial;\n#define REFLECT_PASS")
+	terrain_refl_mat.shader = rs
 	for c in terrain.chunks:
 		var arr := []
 		arr.resize(Mesh.ARRAY_MAX)
@@ -315,7 +347,15 @@ func _terrain() -> void:
 		# 땅은 그림자를 드리우지 않는다. 한 조각이 넓어서, 그림자를 그릴 때마다 조각 전체를 다시 그리기 때문이다.
 		# 받는 그림자는 그대로다.
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if String(c.name).begins_with("far"): mi.layers = 1 | FAR_LAYER
 		_add("terrain", mi)
+		# 물에 비친 그림을 그리는 판: 같은 메시를 물 밑을 잘라내는 셰이더로 그린다 (반사 카메라만 본다)
+		var mr := MeshInstance3D.new()
+		mr.mesh = mesh
+		mr.material_override = terrain_refl_mat
+		mr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mr.layers = REFLECT_LAYER
+		_add("water", mr)
 
 # 물: 피요르드 전체를 덮는 판 하나. 흐린 하늘과 건너편의 산을 비추고, 물가에서는 얕아져 자갈이 비친다.
 func _water() -> void:
@@ -330,51 +370,100 @@ func _water() -> void:
 	m.set_shader_parameter("depth_tex", _tex_from(wa, Image.FORMAT_L8, 1))
 	m.set_shader_parameter("depth_rect", Vector4(wa.x0, wa.z0, wa.w, wa.h))
 	m.set_shader_parameter("depth_max", wa.depth_m)
-	# 물 위의 한 점에서 본 산등성이의 높이각(방위각 1도마다). 비친 빛이 산에 막히는지 본다.
-	var sk: Array = terrain.skyline.elev
-	var img := Image.create(sk.size(), 1, false, Image.FORMAT_RF)
-	for i in sk.size(): img.set_pixel(i, 0, Color(sk[i], 0, 0))
-	m.set_shader_parameter("skyline", ImageTexture.create_from_image(img))
 	m.set_shader_parameter("ripple", detail_normal)
 	m.set_shader_parameter("noise_a", noise_a)
-	m.set_shader_parameter("sky_top", SKY_TOP)
-	m.set_shader_parameter("sky_horizon", SKY_HORIZON)
-	m.set_shader_parameter("sky_curve", SKY_CURVE)
-	m.set_shader_parameter("sky_cover", sky_cover)
-	m.set_shader_parameter("sky_view_energy", SKY_VIEW_ENERGY)
+	m.set_shader_parameter("noise_b", noise_b)
 	mi.material_override = m
+	mi.layers = 1 | WATER_LAYER
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_add("water", mi)
 
-# 폭포: 건너편 벽의 골을 타고 물까지 내리는 흰 띠
+# 물에 비치는 산과 하늘: 물의 면(높이 0)에 대칭인 자리에 반사 카메라를 두고, 땅과 폭포, 하늘을 화면의 절반
+# 크기로 매 프레임 따로 그린다(평면 반사). 물의 셰이더가 물의 한 점을 이 카메라에 투영한 자리를 읽으면, 그 점에서
+# 비친 산과 하늘이 된다. 반사 카메라는 물 밑을 잘라낸 땅만 본다(REFLECT_LAYER). 사람과 집, 풀은 비치지 않는다.
+# 집 안에 있으면 그리지 않는다. (Claude가 정한 결정, game/README.md)
+const FAR_LAYER := 4 # 층 3: 먼 땅과 폭포
+const WATER_LAYER := 8 # 층 4: 물
+const REFLECT_LAYER := 16 # 층 5: 반사 카메라만 보는 것 (물 밑을 잘라낸 땅, 폭포)
+var refl_vp: SubViewport
+var refl_cam: Camera3D
+var refl_env: Environment
+var refl_scale := 0.5
+
+func _water_reflection() -> void:
+	refl_vp = SubViewport.new()
+	refl_vp.size = Vector2i(640, 288)
+	refl_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	refl_vp.msaa_3d = Viewport.MSAA_DISABLED
+	refl_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	refl_vp.positional_shadow_atlas_size = 0
+	refl_vp.use_hdr_2d = true # 빛의 세기를 그대로 담아, 물의 셰이더가 내는 빛(EMISSION)으로 쓴다
+	add_child(refl_vp)
+	refl_cam = Camera3D.new()
+	refl_cam.cull_mask = REFLECT_LAYER
+	refl_cam.near = 0.5
+	refl_cam.far = 8000.0
+	refl_env = env.duplicate()
+	_sync_refl_env()
+	refl_cam.environment = refl_env
+	refl_vp.add_child(refl_cam)
+	water_mat.set_shader_parameter("refl_tex", refl_vp.get_texture())
+	water_mat.set_shader_parameter("refl_on", 1.0)
+
+func _sync_refl_env() -> void:
+	# 반사에는 빛을 그대로 담는다: 노출과 색 보정, 번짐은 물을 그릴 때 화면 전체와 함께 한 번만 한다
+	refl_env.fog_light_color = env.fog_light_color
+	refl_env.fog_density = env.fog_density
+	refl_env.fog_aerial_perspective = env.fog_aerial_perspective
+	refl_env.fog_sun_scatter = env.fog_sun_scatter
+	refl_env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	refl_env.tonemap_exposure = 1.0
+	refl_env.adjustment_enabled = false
+	refl_env.glow_enabled = false
+	refl_env.ssao_enabled = false
+	refl_env.ssil_enabled = false
+
+func update_reflection(c: Camera3D) -> void:
+	if refl_vp == null: return
+	var on := not _grass_inside
+	refl_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+	if not on: return
+	var vs := get_viewport().get_visible_rect().size
+	var want := Vector2i(maxi(64, int(vs.x * refl_scale)), maxi(32, int(vs.y * refl_scale)))
+	if refl_vp.size != want: refl_vp.size = want
+	var t := c.global_transform
+	var p := t.origin
+	p.y = -p.y
+	var f := -t.basis.z
+	f.y = -f.y
+	refl_cam.fov = c.fov + 6.0 # 잔물결로 흔든 자리도 그림 안에 들도록 조금 넓게 본다
+	refl_cam.global_transform = Transform3D(Basis.looking_at(f, Vector3.UP), p)
+	var vpm := refl_cam.get_camera_projection() * Projection(refl_cam.global_transform.affine_inverse())
+	water_mat.set_shader_parameter("refl_vp", vpm)
+
+# 폭포: 물줄기는 땅의 셰이더가 건너편 벽의 겉면에 그린다(terrain.gdshader의 wf). 여기서는 그 자리를 넘기고,
+# 물에 떨어지는 바닥에 물보라(빛을 받는 흰 안개)를 세운다. (Claude가 정한 결정)
+var waterfall_base := Vector3.ZERO
+
 func _waterfall() -> void:
 	var pts: Array = terrain.waterfall
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var along := 0.0
-	var rows := []
-	for i in pts.size():
-		var p := Vector3(pts[i][0], pts[i][1], pts[i][2])
-		if i > 0: along += p.distance_to(Vector3(pts[i - 1][0], pts[i - 1][1], pts[i - 1][2]))
-		var t := float(i) / (pts.size() - 1)
-		var half := lerpf(4.0, 9.0, t * t) # 아래로 갈수록 퍼진다
-		rows.append([p - Vector3(half, 0, 0), p + Vector3(half, 0, 0), along])
-	for i in rows.size() - 1:
-		var a: Array = rows[i]
-		var b: Array = rows[i + 1]
-		var quad := [[a[0], 0.0, a[2]], [a[1], 1.0, a[2]], [b[1], 1.0, b[2]], [b[0], 0.0, b[2]]]
-		for tri in [[0, 1, 2], [0, 2, 3]]:
-			for q in tri:
-				st.set_uv(Vector2(quad[q][1], quad[q][2] / 40.0))
-				st.set_normal(Vector3(0, 0.5, -1).normalized())
-				st.add_vertex(quad[q][0])
+	var top: Array = pts[0]
+	var bot: Array = pts[pts.size() - 1]
+	var wfv := Vector4(top[0], bot[2], top[2], top[1])
+	terrain_mat.set_shader_parameter("wf", wfv)
+	terrain_refl_mat.set_shader_parameter("wf", wfv)
+	waterfall_base = Vector3(bot[0], 0.0, bot[2])
+	if water_mat != null: water_mat.set_shader_parameter("wf_base", waterfall_base)
+	var q := QuadMesh.new()
+	q.size = Vector2(70, 46)
 	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
+	mi.mesh = q
 	var m := ShaderMaterial.new()
-	m.shader = load("res://shaders/waterfall.gdshader")
+	m.shader = load("res://shaders/mist.gdshader")
 	m.set_shader_parameter("noise_b", noise_b)
-	m.set_shader_parameter("total", along / 40.0)
 	mi.material_override = m
+	mi.position = waterfall_base + Vector3(0, 16, 4)
+	mi.layers = 1 | FAR_LAYER | REFLECT_LAYER
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_add("water", mi)
 
@@ -588,6 +677,7 @@ func _interior() -> void:
 	probe.max_distance = 20.0
 	probe.update_mode = ReflectionProbe.UPDATE_ONCE
 	probe.reflection_mask = INTERIOR_LAYER
+	probe.cull_mask = 0xFFFFF & ~REFLECT_LAYER
 	_add("interior", probe)
 	# 화덕의 불: 숯불 위 0.5 m. 그림자를 그리지 않는다.
 	hearth_light = OmniLight3D.new()
@@ -694,7 +784,11 @@ func _furniture_node(asset: String, tf: Transform3D) -> Node3D:
 	return node
 
 # 화덕의 불이 흔들린다
+var cloud_t := 0.0
+
 func tick(dt: float) -> void:
+	cloud_t += dt
+	RenderingServer.global_shader_parameter_set("cloud_time", cloud_t)
 	if hearth_light == null: return
 	fire_t += dt
 	var f := 0.82 + 0.12 * fire_noise.get_noise_1d(fire_t * 7.0) + 0.06 * fire_noise.get_noise_1d(fire_t * 23.0 + 40.0)
@@ -779,112 +873,140 @@ func _place_rock(meshes: Array, mat: Material, x: float, z: float, s: float, obs
 	if obstacle:
 		obstacles.append({"x": x, "z": z, "r": s * 0.95})
 
-# ---------------------------------------------------------------- 자작나무
+# ---------------------------------------------------------------- 나무
 
-# 잎 그림: 작은 잎을 여러 장 그려 넣는다.
-func _leaf_texture() -> ImageTexture:
-	var size := 256
-	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0.2, 0.3, 0.1, 0.0))
-	var lr := RandomNumberGenerator.new()
-	lr.seed = 4
-	for k in 150:
-		var cx := lr.randf_range(18, size - 18)
-		var cy := lr.randf_range(18, size - 18)
-		# 가운데에 잎이 몰려 있고 가장자리는 성기다
-		var dc := Vector2(cx - size / 2.0, cy - size / 2.0).length() / (size / 2.0)
-		if lr.randf() < dc * dc: continue
-		var a := lr.randf_range(8.0, 15.0)
-		var b := a * lr.randf_range(0.55, 0.7)
-		var ang := lr.randf() * TAU
-		var ca := cos(ang)
-		var sa := sin(ang)
-		var col := Color(0.28, 0.42, 0.10).lerp(Color(0.52, 0.62, 0.20), lr.randf())
-		col = col.lerp(Color(0.62, 0.58, 0.22), lr.randf() * 0.25)
-		var lit := lr.randf_range(0.8, 1.1)
-		for py in range(int(cy - a - 1), int(cy + a + 2)):
-			for px in range(int(cx - a - 1), int(cx + a + 2)):
-				if px < 0 or py < 0 or px >= size or py >= size: continue
-				var dx := px - cx
-				var dy := py - cy
-				var u := dx * ca + dy * sa
-				var v := -dx * sa + dy * ca
-				var bb := b * (1.0 - 0.55 * maxf(0.0, u / a)) # 끝이 뾰족한 잎
-				if (u / a) * (u / a) + (v / bb) * (v / bb) < 1.0:
-					var vein := 1.0 - 0.18 * exp(-v * v * 1.5)
-					var shade := lit * (0.85 + 0.15 * (u / a)) * vein
-					img.set_pixel(px, py, Color(col.r * shade, col.g * shade, col.b * shade, 1.0))
-	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
+# 나무는 pipeline/vegetation이 만든다(소나무, 가문비나무, 자작나무 각 세 가지 모델과, 여섯 가지씩 옆에서 구운 그림).
+# - 가까운 나무(terrain.trees: 마당의 자작나무, 개울가, 숲 비탈의 아래 끝)는 모델(GLB)로 심는다. 그림자를 드리운다.
+# - 숲의 나무(terrain.forest, bake.py가 땅의 메시 위에 심는다)는 카메라를 향해 서는 판에 구운 그림을 붙여서
+#   MultiMesh 한 덩어리(450 m 칸)씩 그린다. 판은 해와 하늘의 빛을 구운 노멀로 받는다. 칸을 150 m로 잡으면 처음
+#   화면에서 그리기 호출이 86번(물에 비친 그림 포함) 들어서 크게 잡았다. (Claude가 정한 결정)
+const TREE_SPECIES := ["pine", "spruce", "birch"]
+const FOREST_TILE := 450.0
+var tree_meshes := {} # "pine-a" -> Mesh
 
-func _crown_mesh(seed: int) -> ArrayMesh:
-	var cr := RandomNumberGenerator.new()
-	cr.seed = seed
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var center := Vector3(0, 6.2, 0)
-	var rad := Vector3(2.3, 3.2, 2.3)
-	for k in 130:
-		var d := Vector3(cr.randf_range(-1, 1), cr.randf_range(-1, 1), cr.randf_range(-1, 1))
-		if d.length() > 1.0: d = d.normalized() * cr.randf()
-		var c := center + d * rad
-		var nrm := ((c - center) / rad + Vector3(0, 0.35, 0)).normalized()
-		var s := cr.randf_range(1.1, 1.7)
-		var ax := Vector3(cr.randf_range(-1, 1), cr.randf_range(-0.4, 0.4), cr.randf_range(-1, 1)).normalized()
-		var up := ax.cross(Vector3(cr.randf_range(-1, 1), 1.0, cr.randf_range(-1, 1))).normalized()
-		var right := ax.cross(up).normalized()
-		# 안쪽과 아래쪽의 잎은 그늘이 진다
-		var shade := clampf(0.35 + 0.5 * d.length() + 0.25 * d.y, 0.0, 1.0)
-		var corners := [c - right * s * 0.5 - up * s * 0.5, c + right * s * 0.5 - up * s * 0.5,
-			c + right * s * 0.5 + up * s * 0.5, c - right * s * 0.5 + up * s * 0.5]
-		var uvs := [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
-		for tri in [[0, 1, 2], [0, 2, 3]]:
-			for q in tri:
-				st.set_normal(nrm)
-				st.set_color(Color(shade, 0, 0))
-				st.set_uv(uvs[q])
-				st.add_vertex(corners[q])
-	return st.commit()
+func _tree_library() -> void:
+	for sp in TREE_SPECIES:
+		var path := "res://assets/vegetation/%s.glb" % sp
+		if not ResourceLoader.exists(path): continue
+		var scn: Node = (load(path) as PackedScene).instantiate()
+		for v in ["a", "b", "c"]:
+			var mi := scn.find_child("%s-%s" % [sp, v], true, false) as MeshInstance3D
+			if mi == null: continue
+			var mesh: Mesh = mi.mesh
+			for si in mesh.get_surface_count():
+				var m := mesh.surface_get_material(si) as BaseMaterial3D
+				if m == null: continue
+				# 꼭짓점 색(수관 안쪽의 그늘과 잎마다의 빛깔)을 바탕색에 곱한다
+				m.vertex_color_use_as_albedo = true
+				if m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+					# 잎: 카드는 뒷면을 따로 가지고 있다. 해를 등진 잎이 빛을 조금 통과시킨다.
+					m.backlight_enabled = true
+					m.backlight = Color(0.22, 0.26, 0.12)
+					m.alpha_antialiasing_mode = BaseMaterial3D.ALPHA_ANTIALIASING_OFF
+				m.metallic_specular = 0.2
+				m.roughness = 0.9
+			tree_meshes["%s-%s" % [sp, v]] = mesh
+		scn.free()
 
 func _trees() -> void:
-	var leaf_mat := ShaderMaterial.new()
-	leaf_mat.shader = load("res://shaders/leaves.gdshader")
-	leaf_mat.set_shader_parameter("leaf_tex", _leaf_texture())
-	var bark := ShaderMaterial.new()
-	bark.shader = load("res://shaders/bark.gdshader")
-	bark.set_shader_parameter("noise_a", noise_a)
-	bark.set_shader_parameter("noise_b", noise_b)
-	var crowns := [_crown_mesh(1), _crown_mesh(2), _crown_mesh(3)]
-	var trunk := CylinderMesh.new()
-	trunk.top_radius = 0.05
-	trunk.bottom_radius = 0.17
-	trunk.height = 8.5
-	trunk.radial_segments = 10
-	trunk.rings = 6
-	# 자작나무의 자리는 pipeline/terrain/bake.py가 정한다: 초안의 자작나무, 개울가, 숲 비탈의 아래 끝.
-	# 걸을 수 있는 범위 안의 나무는 줄기를 비켜 간다. 자리는 #17에서 다시 놓는다.
+	_tree_library()
+	if tree_meshes.is_empty(): return
+	# 가까운 나무: 자리의 숲의 바닥이 짙으면 가문비나무와 소나무, 풀밭과 마당에서는 자작나무를 많이 둔다
 	for it in terrain.trees:
 		var x: float = it[0]
 		var z: float = it[1]
-		var s := rng.randf_range(0.75, 1.2)
-		var root := Node3D.new()
-		root.position = Vector3(x, height(x, z) - 0.35, z)
-		root.rotation = Vector3(rng.randf_range(-0.06, 0.06), rng.randf() * TAU, rng.randf_range(-0.06, 0.06))
-		root.scale = Vector3.ONE * s
-		_add("trees", root)
-		var tm := MeshInstance3D.new()
-		tm.mesh = trunk
-		tm.position.y = trunk.height / 2.0
-		var bm: ShaderMaterial = bark.duplicate()
-		bm.set_shader_parameter("seed", rng.randf())
-		tm.material_override = bm
-		root.add_child(tm)
-		var cm := MeshInstance3D.new()
-		cm.mesh = crowns[rng.randi() % crowns.size()]
-		cm.material_override = leaf_mat
-		root.add_child(cm)
+		var forest := _splat_at(x, z).a
+		var r := rng.randf()
+		var sp := "birch"
+		if forest > 0.4:
+			sp = "spruce" if r < 0.55 else ("pine" if r < 0.9 else "birch")
+		elif r > 0.72:
+			sp = "pine"
+		var key := "%s-%s" % [sp, ["a", "b", "c"][rng.randi() % 3]]
+		if not tree_meshes.has(key): continue
+		var s := rng.randf_range(0.78, 1.05)
+		var mi := MeshInstance3D.new()
+		mi.mesh = tree_meshes[key]
+		mi.position = Vector3(x, height(x, z) - 0.15, z)
+		mi.rotation = Vector3(rng.randf_range(-0.03, 0.03), rng.randf() * TAU, rng.randf_range(-0.03, 0.03))
+		mi.scale = Vector3.ONE * s
+		_add("trees", mi)
 		if it[2]:
-			obstacles.append({"seg": true, "a": Vector2(x, z), "b": Vector2(x, z), "r": 0.17 * s + 0.08})
+			var tr := (0.16 if sp == "birch" else 0.24) * s
+			obstacles.append({"seg": true, "a": Vector2(x, z), "b": Vector2(x, z), "r": tr + 0.08})
+	_forest()
+
+func _splat_at(x: float, z: float) -> Color:
+	var sp: Dictionary = terrain.splat
+	var w := int(sp.px[0])
+	var h := int(sp.px[1])
+	var i := int((x - sp.x0) / sp.w * w)
+	var j := int((z - sp.z0) / sp.h * h)
+	if i < 0 or j < 0 or i >= w or j >= h: return Color(0, 0, 0, 0)
+	var o := int(sp.off) + (j * w + i) * 4
+	return Color(_tb[o] / 255.0, _tb[o + 1] / 255.0, _tb[o + 2] / 255.0, _tb[o + 3] / 255.0)
+
+func _forest() -> void:
+	if not terrain.has("forest") or not FileAccess.file_exists("res://data/impostor.json"): return
+	var im: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/impostor.json"))
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/impostor.gdshader")
+	mat.set_shader_parameter("color_tex", load("res://assets/vegetation/impostor-color.png"))
+	mat.set_shader_parameter("normal_tex", load("res://assets/vegetation/impostor-normal.png"))
+	mat.set_shader_parameter("cloud_shadow_k", MOODS[mood].cloud_shadow)
+	forest_mat = mat
+	# 칸의 번호: 종 × 6 + 변형(a~f). 아틀라스의 칸을 이름으로 찾는다.
+	var uvs := PackedVector4Array()
+	var geos := PackedVector4Array()
+	uvs.resize(24)
+	geos.resize(24)
+	for c in im.cells:
+		var k: int = TREE_SPECIES.find(String(c.species)) * 6 + "abcdef".find(String(c.variant))
+		if k < 0 or k >= 24: continue
+		uvs[k] = Vector4(c.uv[0], c.uv[1], c.uv[2], c.uv[3])
+		geos[k] = Vector4(c.size_m[0], c.size_m[1], c.pivot[0], c.pivot[1])
+	mat.set_shader_parameter("cell_uv", uvs)
+	mat.set_shader_parameter("cell_geo", geos)
+	# 판: 너비 1, 높이 1인 네모. UV는 칸 안의 자리(위가 0)다.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var corners := [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
+	for q in [0, 1, 2, 0, 2, 3]:
+		st.set_normal(Vector3(0, 0, 1))
+		st.set_uv(corners[q])
+		st.add_vertex(Vector3(corners[q].x, 1.0 - corners[q].y, 0))
+	var quad := st.commit()
+	var f: Dictionary = terrain.forest
+	var n := int(f.n)
+	var data := _bytes(int(f.off), n * 5 * 4).to_float32_array()
+	var tiles := {}
+	for t in n:
+		var x := data[t * 5]
+		var z := data[t * 5 + 2]
+		var key := Vector2i(floori(x / FOREST_TILE), floori(z / FOREST_TILE))
+		if not tiles.has(key): tiles[key] = []
+		tiles[key].append(t)
+	for key in tiles:
+		var ids: Array = tiles[key]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = quad
+		mm.instance_count = ids.size()
+		for i in ids.size():
+			var t: int = ids[i]
+			var s := data[t * 5 + 4]
+			var b := Basis().scaled(Vector3(s, s, s))
+			mm.set_instance_transform(i, Transform3D(b, Vector3(data[t * 5], data[t * 5 + 1], data[t * 5 + 2])))
+			mm.set_instance_custom_data(i, Color(data[t * 5 + 3] / 255.0, rng.randf(), 0, 0))
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# 판은 카메라를 향해 돌므로, 엔진이 칸의 크기를 알 수 있게 넉넉한 상자를 준다
+		mi.custom_aabb = AABB(Vector3(key.x * FOREST_TILE - 20, -50, key.y * FOREST_TILE - 20), Vector3(FOREST_TILE + 40, 1300, FOREST_TILE + 40))
+		mi.layers = 1 | FAR_LAYER | REFLECT_LAYER
+		_add("forest", mi)
 
 # ---------------------------------------------------------------- 풀
 
@@ -1063,6 +1185,7 @@ func noise_hint(x: float, z: float) -> float:
 func apply_quality(q: Dictionary) -> void:
 	grass_level = q.grass
 	update_grass(_grass_cam3, true)
+	refl_scale = q.reflect
 	env.ssao_enabled = q.ssao
 	env.ssil_enabled = q.ssil
 	env.glow_enabled = q.glow
