@@ -1,5 +1,7 @@
 #!/bin/sh
-# 주인공의 모델(맨몸과 옷 입은 모델, 각각 원본과 가벼운 판)과 빠르기를 pipeline/results/hero에서 game/godot으로 가져온다.
+# 주인공의 모델(맨몸과 옷 입은 모델, 각각 원본과 가벼운 판)과 빠르기를 pipeline/results/hero에서,
+# 롱하우스의 모델과 충돌 정보를 pipeline/results/longhouse에서, 가구의 모델과 충돌 상자, 거는 점을
+# pipeline/results/furniture에서 game/godot으로 가져온다.
 # 가져온 파일은 git에 올리지 않는다(.gitignore). 모델을 다시 만들면 이 스크립트를 다시 돌린다.
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -13,4 +15,16 @@ import json, sys
 m = json.load(open(sys.argv[1]))["motion"]
 json.dump({"speeds": {k: m[k]["speed"] for k in ("walk", "run")}}, open(sys.argv[2], "w"), indent=2)
 PY
-echo "synced: $(ls "$here/assets/hero"/*.glb | wc -l) models, speeds -> data/hero.json"
+house="$here/../../pipeline/results/longhouse"
+mkdir -p "$here/assets/longhouse"
+cp "$house/longhouse.glb" "$here/assets/longhouse/"
+python3 - "$house/longhouse.json" "$here/data/longhouse.json" <<'PY'
+import json, sys
+j = json.load(open(sys.argv[1]))
+json.dump(dict(j["game"], ridge=j["ridge"], roof_edge=j["roof_edge"]), open(sys.argv[2], "w"), indent=1)
+PY
+furn="$here/../../pipeline/results/furniture"
+mkdir -p "$here/assets/furniture"
+cp "$furn"/*.glb "$here/assets/furniture/"
+cp "$furn/furniture.json" "$here/data/furniture.json"
+echo "synced: $(ls "$here/assets/hero"/*.glb | wc -l) hero models, longhouse, $(ls "$here/assets/furniture"/*.glb | wc -l) furniture, speeds -> data/hero.json"
