@@ -39,8 +39,8 @@ uniform vec4 far_rect = vec4(-2048.0, -2048.0, 4096.0, 4096.0);
 // wf는 (골의 x, 아래 끝의 z, 위 끝의 z, 위 끝의 높이)다.
 uniform vec4 wf = vec4(0.0, 0.0, 0.0, -1.0);
 uniform float cloud_shadow_k = 0.5; // 구름의 그늘이 해의 빛을 가리는 정도 (흐린 날은 0)
-uniform float tree_line = 560.0;
-uniform float snow_line = 780.0;
+uniform float tree_line = 600.0;
+uniform float snow_line = 1150.0;
 
 // 롱하우스의 마당 (world.gd의 yard_grass와 같은 자리): 처마 밑의 젖은 흙, 문 앞에서 나가는 길과 자갈
 uniform vec4 house = vec4(0.0, 0.0, 1.0, 0.0); // 가운데의 x, z와 돌린 각의 cos, sin
@@ -63,6 +63,13 @@ float seg_dist(vec2 p, vec2 a, vec2 b) {
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnorm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+
+// 세 방향으로 읽어 법선으로 섞은 노이즈 (가파른 벽에서 무늬가 늘어나지 않는다)
+float tri_r(sampler2D t, vec3 wp, vec3 n, float s, float o) {
+	vec3 w = pow(abs(n), vec3(4.0));
+	w /= (w.x + w.y + w.z);
+	return texture(t, wp.zy * s + o).r * w.x + texture(t, wp.xz * s + o).r * w.y + texture(t, wp.xy * s + o).r * w.z;
 }
 
 void fragment() {
@@ -142,8 +149,6 @@ void fragment() {
 	// ---- 먼 산: pipeline/terrain/bake.py가 구운 상세 지도(far_map, 2 m/화소)의 굴곡과 숲으로 칠한다.
 	// 지도 밖(2 km 너머)은 메시의 높이와 경사로 칠한다.
 	float f1 = texture(noise_a, p * 0.0021).r;
-	float f2 = texture(noise_a, p * 0.0093 + 0.5).r;
-	float f3 = texture(noise_b, p * 0.041).r;
 	float h = wpos.y;
 	vec2 fuv = (p - far_rect.xy) / far_rect.zw;
 	vec2 fe = min(fuv, 1.0 - fuv) * far_rect.zw;
@@ -151,6 +156,10 @@ void fragment() {
 	vec4 fm = texture(far_map, clamp(fuv, 0.0, 1.0));
 	vec2 fxz = fm.rg * 2.0 - 1.0;
 	vec3 fn = normalize(mix(nw, vec3(fxz.x, sqrt(max(1.0 - dot(fxz, fxz), 0.0)), fxz.y), w_map));
+	// 빙하가 깎은 벽은 45~65도라서, 위에서 내려다본 좌표로 노이즈를 읽으면 무늬가 세로로 늘어나 번져 보였다.
+	// 벽의 결과 얼룩은 세 방향(동서를 보는 면, 땅, 남북을 보는 면)으로 읽어 법선으로 섞는다. (Claude가 정한 결정)
+	float f2 = tri_r(noise_a, wpos, fn, 0.0093, 0.5);
+	float f3 = tri_r(noise_b, wpos, fn, 0.041, 0.0);
 	float fslope = 1.0 - fn.y;
 	float cav = mix(0.0, (fm.b - 0.5) * 16.0, w_map); // 둘레보다 높으면(갈비뼈) +, 낮으면(골) - (m)
 	float tl = tree_line + (f1 - 0.5) * 160.0;
@@ -174,7 +183,7 @@ void fragment() {
 	vec3 cl = cliff * (0.78 + 0.4 * f3) * mix(0.9, 1.08, f2);
 	float strata = texture(noise_b, vec2(p.x * 0.004 + p.y * 0.002, h * 0.045)).r;
 	cl *= 0.86 + 0.24 * strata;
-	cl = mix(cl, rust, smoothstep(0.55, 0.8, texture(noise_a, p * 0.017 + 0.2).r) * 0.45);
+	cl = mix(cl, rust, smoothstep(0.55, 0.8, tri_r(noise_a, wpos, fn, 0.017, 0.2)) * 0.45);
 	float streak = texture(noise_b, vec2(p.x * 0.06 + p.y * 0.03, h * 0.0035)).r;
 	float wetline = smoothstep(-0.5, -2.5, cav) * 0.7 + smoothstep(0.62, 0.8, streak) * 0.45;
 	cl = mix(cl, cliff * 0.42, clamp(wetline, 0.0, 0.85));

@@ -13,7 +13,7 @@
 - 가까운 땅은 1 m 간격의 고른 격자다. 칸마다 같은 대각선으로 나누므로, 게임의 height()가 같은 삼각형으로
   높이를 찾아 발이 그려진 땅과 맞는다.
 - 먼 땅은 가까운 격자의 둘레(528점)에서 바깥으로 퍼지는 고리다. 고리 사이의 간격은 1 m에서 시작해 거리의
-  7%씩 늘고, 1.5 km 밖에서는 고리의 점을 반으로 줄인다. 첫 고리가 격자의 둘레와 같은 점이라 틈이 없다.
+  3.2%씩 늘고, 1.9 km 밖에서는 고리의 점을 반으로 줄인다. 첫 고리가 격자의 둘레와 같은 점이라 틈이 없다.
 - 카메라 뒤의 조각은 그리지 않도록, 가까운 격자는 4조각, 먼 고리는 12조각으로 나눈다.
 """
 import json
@@ -40,8 +40,10 @@ NZ = int(round((N["y1"] - N["y0"]) / N["step"]))
 X0 = N["x0"]
 Z0 = -N["y1"]  # 게임의 z가 가장 작은 줄 (북쪽 끝)
 STEP = N["step"]
-RING_GROWTH = 0.045
-RING_HALF_R = 1500.0
+# 고리의 간격: 건너편 벽의 어깨(농장에서 1.3~1.6 km)가 각지지 않도록 그 둘레를 촘촘하게 둔다. 그 전에는 간격이 거리의
+# 4.5%(1.5 km에서 68 m)이고 1.5 km 밖에서 점을 반으로 줄여서, 어깨가 둥근 언덕의 윤곽이 되었다. (Claude가 정한 결정)
+RING_GROWTH = 0.032
+RING_HALF_R = 1900.0
 RING_MAX_R = 2900.0
 SECTORS = 12
 
@@ -306,13 +308,20 @@ for k in range(sky_n):
     h = G(px, pz)
     skyline.append(round(float(np.max(np.arctan2(h, dist))), 4))
 
-# ---------------------------------------------------------------- 폭포: 건너편 벽의 골을 타고 내린다
+# ---------------------------------------------------------------- 폭포: 걸린 골짜기의 입구에서 떨어진다
 
-# 그려진 메시는 고리 사이(이 거리에서 30 m 남짓)를 곧게 잇는다. 아래쪽이 오목한 벽이라 메시가 높이 함수보다 몇 m
-# 앞으로 나오므로, 폭포의 띠를 벽의 법선을 따라 8 m 앞에 띄운다. 600 m 밖에서는 붙어 보인다.
+# 남쪽 벽의 걸린 골짜기 바닥이 벽에 닿는 입구(물가에서 오르다가 비탈이 15도 밑으로 누운 곳)에서, 그 아래의 벼랑을
+# 따라 물까지 떨어진다. 그려진 메시는 고리 사이를 곧게 잇는다. 메시가 높이 함수보다 몇 m 앞으로 나올 수 있으므로,
+# 폭포의 띠를 벽의 법선을 따라 8 m 앞에 띄운다. 600 m 밖에서는 붙어 보인다.
 wf = []
 y_s = float(F.y_south(np.array(F.WATERFALL_X)))
-for dS in np.linspace(175, -2, 48):
+_hl = [hv[2] for hv in F.HANGING if hv[0] == "S" and hv[1] == F.WATERFALL_X][0]
+_dd = np.arange(0.0, 1500.0, 2.0)
+_ph = G(np.full_like(_dd, F.WATERFALL_X), -(y_s - _dd))
+_gr = np.gradient(ndimage.uniform_filter1d(_ph, 9), 2.0)
+D_LIP = float(_dd[np.nonzero((_ph > 0.6 * _hl) & (_gr < math.tan(math.radians(15.0))))[0][0]])
+print("waterfall lip", D_LIP, "m from the shore, height", round(float(np.interp(D_LIP, _dd, _ph)), 1))
+for dS in np.linspace(D_LIP, -2, 64):
     z = -(y_s - dS)
     h = float(G(np.array([F.WATERFALL_X]), np.array([z]))[0])
     n = normals(np.array([F.WATERFALL_X]), np.array([z]), 6.0)[0]
@@ -334,24 +343,28 @@ FX, FZ = np.meshgrid(fm, fm)  # [j, i] = (z, x)
 FH = G(FX, FZ)
 # 메시보다 잔 굴곡(그림에만 넣는다): 골 속의 작은 골, 바위의 턱
 fy = -FZ
-wall = F.ss(50, 380, FH) * (1 - 0.5 * F.ss(850, 1150, FH))
-u2 = FX + F.smooth_noise(31, FX, fy * 0.3, 90, 14)
-fine = 1.8 * (np.abs(np.sin(u2 * math.pi / 26.0)) ** 0.8 - 0.6) + F.smooth_noise(33, FX, fy, 13, 0.5)
-ledge = 1.4 * F.ss(0.6, 1.0, np.mod(FH / 23.0 + F.smooth_noise(35, FX, fy, 160, 0.4), 1.0))
-FHd = FH + (fine + ledge) * wall
+# 벽(25~40도보다 가파른 곳)에는 빙하가 닦은 바위판의 잔 굴곡과, 편마암의 결을 따라 난 얕은 턱을 넣는다. 그 전에는
+# 26 m 간격의 세로 잔골을 넣어서, 강물이 판 비탈처럼 보였다. 고원에는 둥근 잔 굴곡만 넣는다. (Claude가 정한 결정)
+_sz0, _sx0 = np.gradient(ndimage.gaussian_filter(FH, 2.0), FAR_MAP_SIZE / FAR_MAP_N)
+wall = F.ss(25, 40, np.degrees(np.arctan(np.hypot(_sx0, _sz0))))
+slab = F.fractal(31, FX, fy, 6, 120, 1.5, beta=3.0)
+ledge = 1.2 * F.ss(0.6, 1.0, np.mod(FH / 23.0 + F.fractal(35, FX, fy, 60, 600, 0.5), 1.0))
+FHd = FH + (slab + ledge) * wall + F.fractal(39, FX, fy, 6, 200, 0.8) * (1 - wall)
 dz, dx = np.gradient(FHd, FAR_MAP_SIZE / FAR_MAP_N)
 fn = np.stack([-dx, np.ones_like(dx), -dz], -1)
 fn /= np.linalg.norm(fn, axis=-1, keepdims=True)
 cav = FHd - ndimage.gaussian_filter(FHd, 6.0)
-# 나무는 잔 굴곡이 아니라 40 m 둘레로 편 비탈을 본다. 피요르드의 벽은 60도 안팎이라, 나무는 68도까지 붙는다. 바위 갈비뼈와 벼랑, 나무 한계선 위에는 나무가 없다.
-sz, sx = np.gradient(ndimage.gaussian_filter(FH, 20.0), FAR_MAP_SIZE / FAR_MAP_N)
+# 나무는 잔 굴곡이 아니라 10 m 둘레로 편 비탈을 본다. 벽의 평균은 45도라서, 나무는 덜 가파른 아래쪽과 벼랑 띠
+# 사이의 턱, 폭포 아래의 비탈에 붙고, 55도를 넘는 벼랑에는 드물다. 나무 한계선(600 m 안팎) 위의 벽과
+# 고원에는 나무가 없다. (Claude가 정한 결정)
+sz, sx = np.gradient(ndimage.gaussian_filter(FH, 5.0), FAR_MAP_SIZE / FAR_MAP_N)
 slope_deg = np.degrees(np.arctan(np.hypot(sx, sz)))
 frng = np.random.default_rng(43)
 blob = ndimage.gaussian_filter(frng.normal(size=FH.shape), 22.0, mode="wrap")
 blob = blob / blob.std() + 0.6 * ndimage.gaussian_filter(frng.normal(size=FH.shape), 6.0, mode="wrap") / 0.05
 blob = blob / blob.std()
-tl = 540 + F.smooth_noise(37, FX, fy, 600, 80) + 40 * blob
-cover = (1 - F.ss(tl - 40, tl + 40, FH)) * (1 - F.ss(56, 68, slope_deg + 5 * blob))
+tl = 600 + F.smooth_noise(37, FX, fy, 600, 80) + 40 * blob
+cover = (1 - F.ss(tl - 40, tl + 40, FH)) * (1 - F.ss(48, 60, slope_deg + 6 * blob))
 cover *= 1 - 0.45 * F.ss(1.5, 5.0, cav)          # 바위 갈비뼈에는 나무가 적다
 cover *= F.ss(-0.5, 2.0, FH)                    # 물 밑과 물가의 띠
 cover *= 1 - 0.8 * F.ss(0.9, 1.6, blob)         # 숲 사이의 빈터와 돌 비탈
@@ -403,7 +416,7 @@ for x, z, cv, y, nr in zip(tx_, tz_, t_cav, t_y, in_near):
     forest_trees.append((x, y - 0.4, z, sp_ * 6 + frs.integers(0, 6), scale))
 forest_trees = np.array(forest_trees, np.float32).reshape(-1, 5)
 print("forest trees", len(forest_trees), "species", np.bincount((forest_trees[:, 3] // 6).astype(int), minlength=3))
-del FX, FZ, FH, FHd, fn, dx, dz, sx, sz, cav, slope_deg, cover, far_img, blob
+del FX, FZ, FH, FHd, fn, dx, dz, sx, sz, cav, slope_deg, cover, far_img, blob, wall, slab, ledge, _sz0, _sx0
 
 # ---------------------------------------------------------------- 쓰기
 

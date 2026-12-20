@@ -15,3 +15,6 @@ game/godot/assets/terrain/
 game/godot/assets/vegetation/
 game/godot/data/impostor.json
 game/godot/data/trees.json
+
+# 실제 피요르드의 높이 타일과 측정 결과 (pipeline/terrain/glacial/fetch_dem.py가 내려받는다. 재는 데에만 쓴다)
+pipeline/terrain/glacial/dem/

@@ -100,7 +100,16 @@ def heights(xs, ys, with_noise=True):
     return h, d
 
 
-# ---------------------------------------------------------------- 피요르드 전체 (초안과 같다)
+# ---------------------------------------------------------------- 피요르드 전체: 빙하가 깎은 골짜기
+
+# 양쪽 벽은 실제 피요르드에서 잰 단면을 따른다. 노르웨이의 피요르드 네 곳(게이랑에르, 네뢰위, 아울란, 뤼세)의 공개
+# 표고 자료에서 벽을 가로로 자른 단면 1,150개를 잰 값이 기준이다(pipeline/terrain/README.md의 "빙하가 깎은 벽").
+#   - 물가에서 벽 윗선(어깨)까지는 거의 곧은 비탈이다. 벽의 평균 기울기는 중앙값 43도(게이랑에르 47도)이고,
+#     아래와 위의 기울기가 비슷하다. 벼랑의 띠에서는 60도를 넘는다.
+#   - 어깨는 900~1,000 m에 있고, 그 너머는 기울기 12~16도의 둥근 언덕과 골이 이어지는 고원이다.
+#   - 옆 골짜기는 피요르드 바닥까지 내려오지 못하고 벽의 중간에 걸려 있어서, 그 입구에서 폭포가 떨어진다.
+# 그 전의 벽은 아래가 가파르고 위로 갈수록 둥글게 누워 산꼭대기로 이어졌고, 80 m 높이의 굴곡과 강물이 판 골과
+# 갈비뼈를 새겨서, 가파른 보통의 산처럼 보였다. (Claude가 정한 결정)
 
 def y_north(x):
     w = ss(80, 220, np.abs(x))
@@ -112,46 +121,191 @@ def y_south(x):
     return -560 + 60 * np.sin((x - 300) / 450) + 25 * np.sin(x / 170)
 
 
+def hash1(n, seed):
+    """정수 n마다 0~1의 값."""
+    v = np.sin(np.asarray(n, float) * 12.9898 + seed * 78.233) * 43758.5453
+    return v - np.floor(v)
+
+
+def smin(a, b, k):
+    """부드러운 최솟값: 골짜기와 벽이 만나는 곳의 모서리를 둥글린다."""
+    hh = np.clip(0.5 + 0.5 * (b - a) / k, 0.0, 1.0)
+    return b * (1 - hh) + a * hh - k * hh * (1 - hh)
+
+
+_FIELDS = {}
+
+
+def fractal(seed, x, y, lmin, lmax, amp, beta=3.4):
+    """좌표의 함수인 프랙털 노이즈(표준편차 amp). 주기 12 km 남짓의 고르게 섞인 무작위 마당을 FFT로 한 번 만들고,
+    파장 lmin~lmax의 성분만 남겨서 3차 보간으로 읽는다. 힘 스펙트럼은 파수의 -beta 제곱이라 실제 땅처럼 큰 굴곡이
+    크고 잔 굴곡이 작다. 사인파를 겹친 노이즈와 달리 격자 무늬가 생기지 않는다."""
+    key = (seed, lmin, lmax, beta)
+    if key not in _FIELDS:
+        n = 1024
+        cell = lmin / 2.0
+        rng = np.random.default_rng(seed)
+        k = np.hypot(np.fft.fftfreq(n)[None, :], np.fft.fftfreq(n)[:, None]) / cell  # 1/m
+        k[0, 0] = 1.0
+        a = k ** (-beta / 2) * (1 - np.exp(-(k * lmax) ** 2))
+        a[0, 0] = 0.0
+        f = np.fft.ifft2(a * np.exp(2j * math.pi * rng.random((n, n)))).real
+        # 3차 보간의 앞처리(스플라인 거르기)는 한 번만 한다. 부를 때마다 하면 1024 x 1024를 매번 걸러서 느리다.
+        _FIELDS[key] = (ndimage.spline_filter(f / f.std(), order=3, mode="grid-wrap"), cell, n)
+    f, cell, n = _FIELDS[key]
+    xs = np.asarray(x, float) / cell
+    ys = np.asarray(y, float) / cell
+    xs, ys = np.broadcast_arrays(xs, ys)
+    v = ndimage.map_coordinates(f, [np.mod(ys, n).ravel(), np.mod(xs, n).ravel()], order=3, mode="grid-wrap", prefilter=False)
+    return v.reshape(xs.shape) * amp
+
+
+FACE_DEG = 45.0
 WATERFALL_X = 230.0
+# 걸린 골짜기: (벽, x, 입구의 높이(m), 바닥의 반폭, 골짜기의 반폭). 남쪽 벽의 첫째 골짜기에서 폭포가 떨어진다.
+HANGING = [("S", WATERFALL_X, 560.0, 55.0, 310.0),
+           ("S", -660.0, 650.0, 40.0, 250.0),
+           ("N", 640.0, 580.0, 45.0, 290.0)]
+
+
+def wall(d, x, ys, side):
+    """물가에서 뭍으로 d(m) 들어간 곳의 높이. side는 "S"(건너편 벽) 또는 "N"(뒷산)."""
+    sd = 101 if side == "S" else 202
+    yl = np.full_like(np.asarray(x, float), sd * 997.0)                      # x만의 노이즈를 읽는 줄
+    hb = (950.0 if side == "S" else 900.0) + fractal(sd, x, yl, 300, 3000, 55)  # 어깨의 높이
+    face = math.radians(FACE_DEG) + np.radians(fractal(sd + 1, x, yl, 300, 2000, 2.5))
+    db = hb / np.tan(face)                                                    # 어깨까지의 거리
+    # 벽 전체가 물가와 나란히 조금씩 들고 나는 버팀벽 (빙하가 잘라 낸 등성이의 밑동)
+    shift = fractal(sd + 2, x, yl, 120, 1200, 34)
+    # 물가(d = 0)에서는 0이고 위로 220 m에 걸쳐 커진다. 물가에서 바로 옮기면 물가에 높이 20~40 m의 턱과 물높이의 평평한
+    # 턱이 번갈아 생겨서, 벽 밑동이 톱니처럼 보였다.
+    de = d - shift * ss(0, 220, d)
+    t = np.clip(de / db, 0, 1)
+    h = hb * (t + 0.08 * np.sin(math.pi * t))
+    # 벼랑의 띠: 높이 150 m 안팎마다 가파른 벼랑과 덜 가파른 턱이 번갈아 온다 (편마암의 결). 띠는 기울고 끊긴다.
+    per = 210 + fractal(sd + 4, x, yl, 300, 2000, 25)
+    ph = fractal(sd + 5, x, ys, 400, 3000, 55)
+    mixk = 0.5 * np.clip(0.2 + fractal(sd + 6, x, ys, 250, 1500, 0.7), 0, 1)
+    q = (h + ph) / per
+    stair = (np.floor(q) + ss(0.35, 1.0, q - np.floor(q))) * per - ph
+    h = h + mixk * (stair - h) * ss(30, 110, h) * (1 - ss(hb - 140, hb - 40, h))
+    # 바위의 굴곡: 벽에서 튀어나온 바위 덩어리와 우묵한 곳 (수십 m). 벽의 밑과 어깨로 갈수록 줄인다.
+    h = h + fractal(sd + 10, x, ys, 24, 320, 13.0) * ss(0.04, 0.2, t) * (1 - ss(0.85, 1.0, t))
+    # 어깨와 고원: 벽 위에서 둥글게 눕고, 그 너머는 천천히 오른다. 고원에는 빙하가 둥글게 닦은 언덕과 우묵한 곳.
+    beyond = np.maximum(de - db, 0)
+    # 어깨는 반지름 50 m 남짓으로 날카롭게 꺾인다 (벽 위 끝의 기울기 0.75에서 고원의 0.1로)
+    plat = 0.65 * 50.0 * (1 - np.exp(-beyond / 50.0)) + 0.10 * beyond
+    knobs = fractal(sd + 7, x, ys, 80, 1600, 60, beta=3.8)
+    plat = plat + knobs * ss(0, 400, beyond)
+    massif = 430 * ss(500, 1700, beyond) * np.clip(0.55 + fractal(sd + 8, x, ys, 300, 3000, 0.45), 0.1, 1.2)
+    h = np.where(de < db, h, hb + plat + massif)
+    # 눈사태 골: 어깨에서 시작해 비탈을 곧게 내려오는 얕은 골. 간격은 120~330 m로 고르지 않고, 셋 가운데 하나쯤만 깊다.
+    # 같은 간격으로 늘어선 골과 그 밑의 부채꼴 더미가 벽 밑동에 아치를 줄지어 만들어서, 간격을 어긋나게 하고 더미는 없앴다.
+    u = x + fractal(sd + 9, x, ys * 0.25, 120, 900, 14)
+    u = u + fractal(sd + 14, u, float(sd), 300, 3000, 90)
+    per_g = 210.0
+    kk = np.floor(u / per_g)
+    fr = u / per_g - kk - 0.5 - 0.7 * (hash1(kk, sd) - 0.5)
+    on = ss(0.55, 0.75, hash1(kk, sd + 3))
+    amp = on * (0.35 + 0.65 * hash1(kk, sd + 7))
+    wg = 8.0 + 12.0 * hash1(kk, sd + 11)
+    # 골의 위쪽 끝도 골마다 다르다 (어깨 바로 밑 ~ 벽의 중간)
+    top = 0.6 + 0.35 * hash1(kk, sd + 13)
+    gul = 26.0 * amp * np.exp(-(fr * per_g / wg) ** 2)
+    h = h - gul * ss(0.05, 0.25, t) * (1 - ss(top - 0.08, top + 0.04, t)) * (de < db + 30)
+    # 걸린 골짜기: 바닥이 평평하고 옆이 가파른 U자 골짜기가 벽의 중간에서 끝난다
+    for s_, xv, hl, rf, rw in HANGING:
+        if s_ != side:
+            continue
+        dl = hl / hb * db                                   # 입구가 벽에 닿는 거리 (대략)
+        # 골짜기는 안쪽으로 갈수록 조금 휘고, 바닥에도 빙하가 닦은 둥근 턱이 있다
+        bend = fractal(sd + 12, de, np.full_like(de, xv), 200, 2500, 90) * ss(0, 600, de - dl)
+        r = np.abs(x - xv - bend)
+        floor = hl + 0.06 * np.maximum(de - dl, 0) + fractal(sd + 13, x, ys, 60, 800, 12) * ss(0, 200, de - dl)
+        uv = floor + (hb + 90 - hl) * (np.maximum(r - rf, 0) / (rw - rf)) ** 1.7
+        # 골짜기의 옆면은 고원처럼 둥근 굴곡이 있고, 반듯한 관이 되지 않도록 폭이 들쭉날쭉하다
+        uv = uv + (fractal(sd + 7, x, ys, 80, 1600, 60, beta=3.8) + fractal(sd + 27, x, ys, 60, 600, 25)
+                   + fractal(sd + 10, x, ys, 24, 320, 9.0)) * ss(0, 150, r - rf)
+        inside = ss(dl - 60, dl + 20, de)
+        h = np.where(inside > 0, smin(h, uv * inside + h * (1 - inside) + 1e-3, 25.0), h)
+        # 입구 아래의 우묵한 벽: 떨어지는 물이 벽을 파서 옆의 벽보다 우묵하다.
+        # (벽 전체를 가파르게 하면 입구가 양옆의 벽보다 튀어나와 혀처럼 되었다.)
+        # 입구에서 높이의 55%까지는 80도의 벼랑이라 물이 곧게 떨어지고, 그 아래는 돌 부스러기와 숲의 비탈(약 28도)이다.
+        # (처음에는 입구에서 물가까지 고르게 굽은 비탈로 두어서, 폭포가 45도로 비스듬히 흘러내렸다.)
+        hc = 0.45 * hl
+        dc = dl - (hl - hc) / math.tan(math.radians(80.0))
+        alc = np.where(de >= dc, hc + (hl - hc) * np.clip((de - dc) / (dl - dc), 0, 1),
+                       hc * np.clip(de / dc, 0, 1) ** 1.15)
+        wa = np.exp(-(np.abs(x - xv) / (rf + 45.0)) ** 2) * (de < dl + 5)
+        h = h * (1 - wa) + np.minimum(h, alc) * wa
+        # 입구를 물줄기가 깎은 좁은 골과, 그 아래 벽에 물이 흘러내린 얕은 골
+        h = h - 16 * np.exp(-(r / 11.0) ** 2) * ss(dl - 15, dl + 30, de) * (1 - ss(dl + 250, dl + 600, de))
+        h = h - 7 * np.exp(-(r / 15.0) ** 2) * (1 - ss(dl - 10, dl + 10, de)) * ss(0, 40, de)
+    return h
+
+
+def _north(xs, ys):
+    """북쪽 뭍의 높이 (물 밖). 농장 둘레는 가까운 땅의 함수로 이어진다."""
+    dN = ys - y_north(xs)
+    near, _ = heights(np.clip(xs, -200, 200), ys, False)
+    wf = (1 - ss(100, 200, np.abs(xs))) * (1 - ss(110, 200, dN))
+    # 뒷산: 농장 뒤에서는 벽이 농장의 단 뒤(물가에서 100 m)에서 시작한다. 단의 높이는 물가에서 40 m에 걸쳐 오른다.
+    # (처음에는 단의 높이를 물가에서 바로 더해서, 농장의 양옆(|x| 100~330 m)의 물가에 높이 10 m 남짓의 턱이 생겼다.)
+    terr = 100.0 * (1 - ss(140, 330, np.abs(xs)))
+    h0 = 17.0 * (1 - ss(140, 330, np.abs(xs))) * ss(0, 40, dN)
+    hN = h0 + wall(dN - terr, xs, ys, "N")
+    # 개울이 내려오는 옆 골짜기 (북북동): 바닥이 천천히 오르는 U자 골짜기
+    vx = 57 + 0.5 * np.maximum(ys - 40, 0) + fractal(230, ys, np.full_like(ys, 57.0), 200, 2500, 70) * ss(150, 600, ys)
+    rv = np.abs(xs - vx)
+    vfloor = 8 + 0.16 * np.maximum(ys - 70, 0)
+    rf = 30 + 0.02 * np.maximum(ys, 0)
+    rw = 260 + 0.05 * np.maximum(ys, 0)
+    hv = (vfloor + 520 * (np.maximum(rv - rf, 0) / rw) ** 1.7
+          + (fractal(202 + 7, xs, ys, 80, 1600, 60, beta=3.8) + fractal(229, xs, ys, 60, 600, 25)
+             + fractal(212, xs, ys, 24, 320, 9.0)) * ss(0, 150, rv - rf))
+    hN = np.where(ys > 60, smin(hN, hv + (1 - ss(60, 140, ys)) * 400, 25.0), hN)
+    return near * wf + hN * (1 - wf)
+
+
+FJORD_DEPTH = 150.0
 
 
 def heights_far(xs, ys):
     xs = np.asarray(xs, float)
     ys = np.asarray(ys, float)
+    xs, ys = np.broadcast_arrays(xs, ys)
     dN = ys - y_north(xs)
     dS = y_south(xs) - ys
-    near, _ = heights(np.clip(xs, -200, 200), ys, False)
-    wf = (1 - ss(100, 200, np.abs(xs))) * (1 - ss(110, 200, dN))
-    # 뒷산: 초안은 520 m 안에서 665 m를 올라 가운데가 67도였다. 숲이 덮이도록 760 m에 걸쳐 오르게 한다
-    # (가운데 53도). (Claude가 정한 결정)
-    hN = 25 * ss(0, 30, dN) + 640 * ss(0, 760, dN) ** 1.2 + 380 * ss(600, 1200, dN)
-    hN = near * wf + hN * (1 - wf)
-    # 개울이 내려오는 옆 골짜기 (북동쪽)
-    vx = 57 + 0.5 * np.maximum(ys - 40, 0)
-    vw = 22 + 0.22 * np.maximum(ys, 0)
-    hN = hN - 320 * np.exp(-((xs - vx) / vw) ** 2) * ss(90, 420, dN)
-    # 건너편 벽: 처음 300 m에서 350 m쯤 오르고(평균 49도, 가운데 58도), 그 위로 1,000 m 남짓까지 오른다. 초안은 300 m에서
-    # 640 m(평균 65도)를 올라서 벽 전체가 벼랑이 되었다. 참고 그림의 벽처럼 아래쪽에 숲이 덮이도록 낮췄다. (Claude가 정한 결정)
-    hS = 640 * ss(-5, 600, dS) ** 0.9 + 400 * ss(450, 1000, dS)
-    h = np.where(dN >= 0, hN, np.where(dS >= 0, hS, -np.minimum(-dN, -dS) * 0.6 - 2))
-    ridge = smooth_noise(11, xs, ys, 420, 80) + smooth_noise(13, xs, ys, 160, 14)
-    h = h + np.where(h > 40, ridge * ss(40, 200, h), 0)
-    h = h + erosion(xs, ys, h)
+    h = np.zeros(xs.shape)
+    m = dN >= 0
+    h[m] = _north(xs[m], ys[m])
+    m = (dN < 0) & (dS >= 0)
+    h[m] = wall(dS[m], xs[m], ys[m], "S")
+    # 물 밑: 가까운 물가의 비탈을 그대로 이어받아 내려가다가, 깊이 150 m 남짓에서 바닥으로 눕는다. 빙하가 판 골짜기는
+    # 벽이 물 밑으로도 이어진다. (처음에는 물 밑을 31도의 고른 비탈로 두고 물가에서 2 m 내려서, 51도의 벽과 물가에서
+    # 꺾이고 끊겼다. 그 꺾임을 먼 땅의 메시가 비스듬히 지나서 벽 밑동에 톱니 무늬가 생겼다.) (Claude가 정한 결정)
+    m = (dN < 0) & (dS < 0)
+    if m.any():
+        x, y, dn, ds = xs[m], ys[m], -dN[m], -dS[m]
+        north = dn < ds
+        dep = np.where(north, dn, ds)
+        s0 = np.empty(x.shape)
+        if north.any():
+            xn = x[north]
+            s0[north] = _north(xn, y_north(xn) + 4.0) / 4.0
+        if (~north).any():
+            xs_ = x[~north]
+            s0[~north] = wall(np.full_like(xs_, 4.0), xs_, y_south(xs_) - 4.0, "S") / 4.0
+        s0 = np.clip(s0, 0.12, 1.6)
+        hw = -FJORD_DEPTH * (1 - np.exp(-s0 * dep / FJORD_DEPTH))
+        # 농장 둘레의 물 밑은 뭍과 같이 가까운 땅의 함수로 이어진다 (곶의 바위가 물속으로 이어진다)
+        wn = np.where(north, 1 - ss(100, 200, np.abs(x)), 0.0)
+        if (wn > 0).any():
+            k = wn > 0
+            near, _ = heights(x[k], y[k], False)
+            hw[k] = near * wn[k] + hw[k] * (1 - wn[k])
+        h[m] = hw
     return h
-
-
-def erosion(xs, ys, h):
-    """벽에 새긴 침식 지형: 비탈을 따라 내려오는 골짜기와 그 사이의 바위 갈비뼈, 잔 굴곡.
-    피요르드의 벽은 동서로 뻗어서 비탈이 남북을 향하므로, 골은 x를 따라 되풀이되고 y를 따라 구불구불 내려온다.
-    처음에는 낮은 사인파만 겹쳐서 벽이 찰흙 덩어리처럼 매끈했다. (Claude가 정한 결정)"""
-    wall = ss(50, 380, h) * (1 - 0.5 * ss(850, 1150, h))
-    warp = smooth_noise(21, xs, ys * 0.35, 260, 45)
-    u = xs + warp
-    g1 = np.abs(np.sin(u * math.pi / 165.0)) ** 0.55
-    g2 = np.abs(np.sin((u + smooth_noise(23, xs, ys, 120, 18)) * math.pi / 62.0)) ** 0.7
-    gul = 26.0 * (g1 - 0.75) + 9.0 * (g2 - 0.7)
-    rough = smooth_noise(25, xs, ys, 70, 7.0) + smooth_noise(27, xs, ys, 28, 2.5)
-    return (gul + rough) * wall
 
 
 # ---------------------------------------------------------------- 게임의 땅
