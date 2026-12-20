@@ -1,7 +1,8 @@
 #!/bin/sh
 # 주인공의 모델(맨몸과 옷 입은 모델, 각각 원본과 가벼운 판)과 빠르기를 pipeline/results/hero에서,
 # 롱하우스의 모델과 충돌 정보를 pipeline/results/longhouse에서, 가구의 모델과 충돌 상자, 거는 점을
-# pipeline/results/furniture에서 game/godot으로 가져온다.
+# pipeline/results/furniture에서, 땅의 높이와 층, 걸을 수 있는 범위, 바위와 나무의 자리를 pipeline/results/terrain에서
+# game/godot으로 가져온다.
 # 가져온 파일은 git에 올리지 않는다(.gitignore). 모델을 다시 만들면 이 스크립트를 다시 돌린다.
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -27,4 +28,6 @@ furn="$here/../../pipeline/results/furniture"
 mkdir -p "$here/assets/furniture"
 cp "$furn"/*.glb "$here/assets/furniture/"
 cp "$furn/furniture.json" "$here/data/furniture.json"
-echo "synced: $(ls "$here/assets/hero"/*.glb | wc -l) hero models, longhouse, $(ls "$here/assets/furniture"/*.glb | wc -l) furniture, speeds -> data/hero.json"
+terr="$here/../../pipeline/results/terrain"
+cp "$terr/terrain.json" "$terr/terrain.bin" "$here/data/"
+echo "synced: $(ls "$here/assets/hero"/*.glb | wc -l) hero models, longhouse, $(ls "$here/assets/furniture"/*.glb | wc -l) furniture, terrain, speeds -> data/hero.json"

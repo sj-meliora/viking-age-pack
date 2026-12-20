@@ -1,6 +1,6 @@
 __pycache__/
 
-# 주인공 걷기 게임 (game/): 빌드 결과, Godot의 불러들인 캐시, pipeline에서 가져온 모델(주인공, 롱하우스, 가구)
+# 주인공 걷기 게임 (game/): 빌드 결과, Godot의 불러들인 캐시, pipeline에서 가져온 모델(주인공, 롱하우스, 가구)과 땅
 game/build/
 game/godot/.godot/
 game/godot/assets/hero/
@@ -9,3 +9,5 @@ game/godot/assets/longhouse/
 game/godot/data/longhouse.json
 game/godot/assets/furniture/
 game/godot/data/furniture.json
+game/godot/data/terrain.json
+game/godot/data/terrain.bin

@@ -44,6 +44,10 @@ func _ready() -> void:
 	hero.world = world
 	add_child(hero)
 	hero.use_rig("outfit", "full")
+	# 처음 자리: 마당에 서서 선착장과 건너편 벽의 폭포 쪽을 본다 (pipeline/terrain/bake.py가 정한다)
+	var st: Dictionary = world.terrain.start
+	hero.place(st.pos[0], st.pos[1], st.hero_yaw)
+	cam.yaw = st.cam_yaw
 	camera = Camera3D.new()
 	camera.fov = 48
 	camera.near = 0.1
@@ -188,7 +192,7 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	cam.yaw -= look.x * 0.0065 * px
 	cam.pitch = clampf(cam.pitch + look.y * 0.004 * px, 0.03, 1.1)
 	cam.dist = clampf(cam.dist * look.zoom, 2.0, 9.0)
-	var want := Vector3(hero.position.x, 1.1, hero.position.z)
+	var want := Vector3(hero.position.x, hero.position.y + 1.1, hero.position.z)
 	cam.target = want if snap else cam.target.lerp(want, 1.0 - exp(-dt * 9.0))
 	# 집 안에서는 카메라를 조금 당기고 조금 높여서, 좁은 칸에서도 주인공의 어깨 너머로 방을 내려다보게 한다
 	var in_k := 1.0 if hero.inside else 0.0

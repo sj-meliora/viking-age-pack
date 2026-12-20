@@ -1,22 +1,25 @@
 class_name World
 extends Node3D
-# 주인공이 걷고 뛰는 공간: 울타리를 두른 풀밭과 둘레의 언덕, 자작나무, 바위, 먼 산.
-# 바깥의 그림이나 에셋 없이 모두 코드와 셰이더로 만든다. (Claude가 정한 결정, game/README.md)
+# 주인공이 걷고 뛰는 공간: 피요르드 북쪽 물가의 농장. 땅과 물, 건너편의 벽, 바위와 나무의 자리는
+# pipeline/terrain/bake.py가 구운 data/terrain.json과 data/terrain.bin에서 읽고, 색과 물결은 셰이더로 그린다.
+# 바깥의 그림이나 에셋은 쓰지 않는다. (Claude가 정한 결정, game/README.md)
 
-const FENCE_RADIUS := 19.2
-const WALK_RADIUS := 18.2 # 주인공이 걸을 수 있는 둥근 땅의 반지름(m)
-const FLAT_RADIUS := 21.0 # 이 안은 평평하다. 동작이 평평한 땅을 전제로 하기 때문이다.
-# 롱하우스의 자리: 처음 카메라가 보는 쪽(-z)에 두고, 문이 있는 긴 벽이 풀밭의 가운데를 향하게 한다.
-# 조금 돌려서 울타리의 둥근 선과 나란하지 않게 한다. (Claude가 정한 결정, game/README.md)
-const HOUSE_POS := Vector3(0.5, 0.0, -10.0)
-const HOUSE_YAW := -0.12
+# 롱하우스의 자리: 물가에서 45 m, 물보다 2.5 m 높은 집터. 긴 쪽이 등고선을 따르고 문은 물을 본다.
+# 값은 terrain.json에서 읽는다 (배치 초안, 사용자가 판정함).
+var house_pos := Vector3.ZERO
+var house_yaw := 0.0
 
-var obstacles := [] # 울타리 안의 바위({x, z, r}), 롱하우스의 벽과 문짝({seg, wall}), 버팀목과 안쪽 기둥({seg}), 화덕({box})
+var obstacles := [] # 바위와 나무({x, z, r}), 롱하우스의 벽과 문짝({seg, wall}), 버팀목과 안쪽 기둥({seg}), 화덕({box})
+var bounds := [] # 걸을 수 있는 범위의 테두리({seg, wall}). 물가, 곶의 벼랑, 개울 골짜기, 숲 비탈의 발치를 따른다.
+var _bound_cells := {} # 4 m 칸 → 그 칸 가까이의 테두리 선. 프레임마다 모든 선을 보지 않으려고 쓴다.
+const BOUND_CELL := 4.0
 var house: Node3D
 var house_tf := Transform3D()
 var house_info := {}
 var env: Environment
 var sun: DirectionalLight3D
+var sky_cover: Texture2D
+var water_mat: ShaderMaterial
 var grass_chunks: Array[MultiMeshInstance3D] = []
 var grass_counts := [] # 덩어리마다 만든 풀 다발의 수
 var grass_centers := [] # 덩어리의 가운데 (x, z)
@@ -24,9 +27,23 @@ var grass_level := 1.0 # 화질이 정한 풀의 비율
 var noise_a: NoiseTexture2D # 큰 얼룩
 var noise_b: NoiseTexture2D # 잔 얼룩
 var detail_normal: NoiseTexture2D
-var hnoise := FastNoiseLite.new() # 언덕
-var mnoise := FastNoiseLite.new() # 먼 산
+var hnoise := FastNoiseLite.new() # 들꽃의 무리
 var rng := RandomNumberGenerator.new()
+# 땅 (data/terrain.json, data/terrain.bin)
+var terrain := {}
+var _tb := PackedByteArray()
+var _near_h := PackedFloat32Array() # 가까운 격자(1 m)의 높이. 메시와 같은 삼각형으로 높이를 찾는다.
+var _n0 := Vector2.ZERO
+var _ns := 1.0
+var _nn := Vector2i.ZERO
+var _far_h := PackedFloat32Array() # 먼 땅(32 m 격자)의 높이
+var _f0 := Vector2.ZERO
+var _fs := 32.0
+var _fn := Vector2i.ZERO
+var _grass_d := PackedByteArray() # 풀의 밀도(0.5 m 격자, 0~255)
+var _g0 := Vector2.ZERO
+var _gs := 0.5
+var _gn := Vector2i.ZERO
 var perf_groups := {} # 시험(--test=perf)에서 하나씩 숨겨 보는 묶음: 이름 → 노드 목록
 
 func build() -> void:
@@ -34,18 +51,15 @@ func build() -> void:
 	hnoise.seed = 11
 	hnoise.frequency = 0.018
 	hnoise.fractal_octaves = 4
-	mnoise.seed = 5
-	mnoise.noise_type = FastNoiseLite.TYPE_PERLIN
-	mnoise.frequency = 0.0026
-	mnoise.fractal_type = FastNoiseLite.FRACTAL_RIDGED
-	mnoise.fractal_octaves = 5
 	_textures()
+	_load_terrain()
 	_environment()
 	_house_layout()
 	_terrain()
+	_water()
+	_waterfall()
 	_house()
 	_rocks()
-	_fence()
 	_trees()
 	_grass()
 	_flowers()
@@ -90,13 +104,15 @@ func _environment() -> void:
 	# 땅, 롱하우스의 색에 견줘서 정했다. (Claude가 정한 결정, game/README.md)
 	env = Environment.new()
 	var sky := Sky.new()
-	var sm := ProceduralSkyMaterial.new()
-	sm.sky_top_color = Color(0.58, 0.64, 0.73)
-	sm.sky_horizon_color = Color(0.80, 0.84, 0.89)
-	sm.sky_curve = 0.18
+	# 하늘은 엔진의 ProceduralSkyMaterial과 같은 식을 쓰되, 눈에 보이는 하늘만 따로 어둡게 그린다(shaders/sky.gdshader).
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://shaders/sky.gdshader")
+	sm.set_shader_parameter("sky_top_color", SKY_TOP)
+	sm.set_shader_parameter("sky_horizon_color", SKY_HORIZON)
+	sm.set_shader_parameter("sky_curve", SKY_CURVE)
 	# 아래쪽 반구는 땅에서 되비치는 빛이다. 흙과 마른 풀빛으로 두어서, 벽처럼 옆을 향한 면이 하늘의 푸른빛만 받지 않게 한다.
-	sm.ground_bottom_color = Color(0.30, 0.26, 0.17)
-	sm.ground_horizon_color = Color(0.64, 0.62, 0.56)
+	sm.set_shader_parameter("ground_bottom_color", Color(0.30, 0.26, 0.17))
+	sm.set_shader_parameter("ground_horizon_color", Color(0.64, 0.62, 0.56))
 	# 구름: 밝기가 다른 잿빛 구름이 하늘을 거의 다 덮는다
 	var cn := FastNoiseLite.new()
 	cn.seed = 9
@@ -114,13 +130,17 @@ func _environment() -> void:
 	ramp.set_offset(1, 0.80)
 	ramp.add_point(0.55, Color(0.86, 0.89, 0.94, 0.9))
 	ct.color_ramp = ramp
-	sm.sky_cover = ct
-	sm.sky_cover_modulate = Color(1, 1, 1, 1)
+	sky_cover = ct
+	sm.set_shader_parameter("sky_cover", ct)
+	# 눈에 보이는 하늘의 밝기. 땅과 집을 비추는 하늘의 빛은 그대로 두고, 하늘만 참고 그림의 하늘(sRGB 205~220)에
+	# 맞게 어둡게 한다. (Claude가 정한 결정)
+	sm.set_shader_parameter("view_energy", SKY_VIEW_ENERGY)
 	sky.sky_material = sm
 	sky.radiance_size = Sky.RADIANCE_SIZE_256
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	# (주변광을 하늘에서만 받으므로 이 엔진은 이 값을 쓰지 않는다. 밝기는 하늘의 색이 정한다.)
 	env.ambient_light_energy = 1.45
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
@@ -141,12 +161,15 @@ func _environment() -> void:
 	env.glow_bloom = 0.02
 	env.glow_hdr_threshold = 1.2
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
-	# 멀리 있는 것일수록 잿빛 하늘에 묻힌다 (바닷가의 습한 공기)
+	# 멀리 있는 것일수록 잿빛 하늘에 묻힌다 (피요르드의 습한 공기). 참고 그림처럼 건너편의 벽(눈에서 0.6~1.2 km)은
+	# 숲의 색이 보이게 20~35%만 묻히고, 피요르드를 따라 2~3 km 밖의 산등성이는 푸른 잿빛으로 겹겹이 옅어진다.
+	# 이 엔진의 안개는 짙기 1당 거리 1 m에 지수로 2.2쯤 쌓인다(이 환경에서 안개를 끈 그림과 견줘 잰 값).
+	# 처음에 둔 0.0012는 벽의 숲과 벼랑이 거의 다 묻혀서 하늘과 구분되지 않았다. (Claude가 정한 결정)
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_light_color = Color(0.70, 0.73, 0.76)
-	env.fog_density = 0.0016
-	env.fog_aerial_perspective = 0.55
+	env.fog_light_color = Color(0.72, 0.76, 0.80)
+	env.fog_density = FOG_DENSITY
+	env.fog_aerial_perspective = 0.45
 	env.fog_sun_scatter = 0.0
 	env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true
@@ -156,9 +179,10 @@ func _environment() -> void:
 	we.environment = env
 	add_child(we)
 
-	# 구름 뒤의 해: 높고, 차갑고, 약하다. 하늘에 해의 원반을 그리지 않는다.
+	# 구름 뒤의 해: 차갑고 약하다. 하늘에 해의 원반을 그리지 않는다. 오후의 해(서남서, 높이 38도)라서, 처음 화면
+	# (남남동의 선착장과 건너편 벽)을 오른쪽 옆에서 비춘다. 북쪽을 보는 건너편의 벽은 그늘이다. (Claude가 정한 결정)
 	sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-50, 40, 0)
+	sun.rotation_degrees = Vector3(-38, -65, 0)
 	sun.light_color = Color(1.0, 0.96, 0.90)
 	sun.light_energy = 0.8
 	sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
@@ -174,79 +198,192 @@ func _environment() -> void:
 	sun.directional_shadow_blend_splits = true
 	add_child(sun)
 
-# ---------------------------------------------------------------- 땅과 먼 산
+# ---------------------------------------------------------------- 땅과 피요르드
 
-# 땅의 높이: 울타리 둘레까지는 평평하고, 그 밖으로 언덕이 솟고, 멀리 산이 둘러싼다.
+# 하늘의 색. 물(shaders/water.gdshader)도 같은 값으로 하늘을 비춘다.
+const SKY_TOP := Color(0.58, 0.64, 0.73)
+const SKY_HORIZON := Color(0.80, 0.84, 0.89)
+const SKY_CURVE := 0.18
+const SKY_VIEW_ENERGY := 0.5
+const FOG_DENSITY := 0.00015
+
+func _load_terrain() -> void:
+	terrain = JSON.parse_string(FileAccess.get_file_as_string("res://data/terrain.json"))
+	_tb = FileAccess.get_file_as_bytes("res://data/terrain.bin")
+	var n: Dictionary = terrain.near
+	_n0 = Vector2(n.x0, n.z0)
+	_ns = n.step
+	_nn = Vector2i(int(n.nx), int(n.nz))
+	_near_h = _bytes(int(n.off), _nn.x * _nn.y * 4).to_float32_array()
+	var f: Dictionary = terrain.far
+	_f0 = Vector2(f.x0, f.z0)
+	_fs = f.step
+	_fn = Vector2i(int(f.nx), int(f.nz))
+	_far_h = _bytes(int(f.off), _fn.x * _fn.y * 4).to_float32_array()
+	var g: Dictionary = terrain.grass
+	_g0 = Vector2(g.x0, g.z0)
+	_gs = g.step
+	_gn = Vector2i(int(g.nx), int(g.nz))
+	_grass_d = _bytes(int(g.off), _gn.x * _gn.y)
+	var hp: Array = terrain.house.pos
+	house_pos = Vector3(hp[0], hp[1], hp[2])
+	house_yaw = terrain.house.yaw
+	# 걸을 수 있는 범위의 테두리: 벽처럼 막는다. 거의 정면으로 가면 서고, 비스듬히 가면 따라 걷는다.
+	var loop: Array = terrain.boundary
+	for i in loop.size():
+		var a := Vector2(loop[i][0], loop[i][1])
+		var b := Vector2(loop[(i + 1) % loop.size()][0], loop[(i + 1) % loop.size()][1])
+		var o := {"seg": true, "wall": true, "a": a, "b": b, "r": 0.0}
+		bounds.append(o)
+		var lo := Vector2(minf(a.x, b.x), minf(a.y, b.y)) - Vector2.ONE * 1.5
+		var hi := Vector2(maxf(a.x, b.x), maxf(a.y, b.y)) + Vector2.ONE * 1.5
+		for cx in range(floori(lo.x / BOUND_CELL), floori(hi.x / BOUND_CELL) + 1):
+			for cz in range(floori(lo.y / BOUND_CELL), floori(hi.y / BOUND_CELL) + 1):
+				var key := Vector2i(cx, cz)
+				if not _bound_cells.has(key): _bound_cells[key] = []
+				_bound_cells[key].append(o)
+
+func _bytes(off: int, n: int) -> PackedByteArray:
+	return _tb.slice(off, off + n)
+
+# 땅의 높이. 걸을 수 있는 곳과 그 둘레(가까운 격자)는 그려진 메시와 같은 삼각형으로 찾는다. 그래서 발이 그려진
+# 땅에 맞는다. 그 밖은 32 m 격자에서 겹선형으로 찾는다 (그려진 메시와 몇 m까지 다를 수 있다).
 func height(x: float, z: float) -> float:
-	var r := sqrt(x * x + z * z)
-	if r < FLAT_RADIUS: return 0.0
-	var near := smoothstep(FLAT_RADIUS, 75.0, r)
-	var hills := near * (2.0 + 7.0 * near) * (hnoise.get_noise_2d(x, z) * 0.5 + 0.5)
-	var far := smoothstep(170.0, 560.0, r)
-	var m := mnoise.get_noise_2d(x, z) * 0.5 + 0.5
-	var mountains := far * (25.0 + 150.0 * m * m)
-	return hills + mountains
+	var fx := (x - _n0.x) / _ns
+	var fz := (z - _n0.y) / _ns
+	if fx >= 0.0 and fz >= 0.0 and fx <= _nn.x - 1 and fz <= _nn.y - 1:
+		var i := mini(int(fx), _nn.x - 2)
+		var j := mini(int(fz), _nn.y - 2)
+		var u := fx - i
+		var v := fz - j
+		var k := j * _nn.x + i
+		var h00 := _near_h[k]
+		var h10 := _near_h[k + 1]
+		var h01 := _near_h[k + _nn.x]
+		var h11 := _near_h[k + _nn.x + 1]
+		if u >= v: return h00 + u * (h10 - h00) + v * (h11 - h10)
+		return h00 + v * (h01 - h00) + u * (h11 - h01)
+	fx = clampf((x - _f0.x) / _fs, 0.0, _fn.x - 1.001)
+	fz = clampf((z - _f0.y) / _fs, 0.0, _fn.y - 1.001)
+	var fi := int(fx)
+	var fj := int(fz)
+	var fu := fx - fi
+	var fv := fz - fj
+	var q := fj * _fn.x + fi
+	var top := lerpf(_far_h[q], _far_h[q + 1], fu)
+	var bot := lerpf(_far_h[q + _fn.x], _far_h[q + _fn.x + 1], fu)
+	return lerpf(top, bot, fv)
+
+# 풀이 날 확률(0~1): 뭍이고, 자갈과 바위, 흙, 숲의 바닥이 아니고, 바위와 나무 밑이 아닌 곳 (bake.py가 굽는다)
+func grass_density(x: float, z: float) -> float:
+	var i := int((x - _g0.x) / _gs)
+	var j := int((z - _g0.y) / _gs)
+	if i < 0 or j < 0 or i >= _gn.x or j >= _gn.y: return 0.0
+	return _grass_d[j * _gn.x + i] / 255.0
+
+func _tex_from(info: Dictionary, format: int, bpp: int) -> ImageTexture:
+	var w := int(info.px[0])
+	var h := int(info.px[1])
+	var img := Image.create_from_data(w, h, false, format, _bytes(int(info.off), w * h * bpp))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
 
 func _terrain() -> void:
-	# 둥근 격자: 가운데는 촘촘하고 멀어질수록 성기다. 이음매 없이 먼 산까지 한 장으로 잇는다.
-	var radii := [0.0]
-	var r := 0.0
-	while r < 1400.0:
-		var step: float = 0.9 if r < 30.0 else r * 0.045
-		r += step
-		radii.append(r)
-	var seg := 320
-	var verts := PackedVector3Array()
-	var norms := PackedVector3Array()
-	var idx := PackedInt32Array()
-	var eps := 0.4
-	for ri in radii.size():
-		var rr: float = radii[ri]
-		for s in seg:
-			var a := TAU * s / seg
-			var x := cos(a) * rr
-			var z := sin(a) * rr
-			var e := maxf(eps, rr * 0.01)
-			var hx := height(x + e, z) - height(x - e, z)
-			var hz := height(x, z + e) - height(x, z - e)
-			verts.append(Vector3(x, height(x, z), z))
-			norms.append(Vector3(-hx, 2.0 * e, -hz).normalized())
-	for ri in radii.size() - 1:
-		for s in seg:
-			var a0 := ri * seg + s
-			var a1 := ri * seg + (s + 1) % seg
-			var b0 := (ri + 1) * seg + s
-			var b1 := (ri + 1) * seg + (s + 1) % seg
-			idx.append_array([a0, b0, a1, a1, b0, b1])
-	var arr := []
-	arr.resize(Mesh.ARRAY_MAX)
-	arr[Mesh.ARRAY_VERTEX] = verts
-	arr[Mesh.ARRAY_NORMAL] = norms
-	arr[Mesh.ARRAY_INDEX] = idx
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
+	# 땅의 메시: 가까운 격자(1 m) 4조각과, 그 둘레에서 3 km 밖까지 퍼지는 고리 12조각. 카메라 뒤의 조각은 그리지 않는다.
 	var tm := _shader_mat("res://shaders/terrain.gdshader")
+	var sp: Dictionary = terrain.splat
+	tm.set_shader_parameter("splat", _tex_from(sp, Image.FORMAT_RGBA8, 4))
+	tm.set_shader_parameter("splat_rect", Vector4(sp.x0, sp.z0, sp.w, sp.h))
 	if not house_info.is_empty():
-		tm.set_shader_parameter("house", Vector4(HOUSE_POS.x, HOUSE_POS.z, cos(HOUSE_YAW), sin(HOUSE_YAW)))
+		tm.set_shader_parameter("house", Vector4(house_pos.x, house_pos.z, cos(house_yaw), sin(house_yaw)))
 		tm.set_shader_parameter("house_half", house_half())
 		var pth := house_path()
 		tm.set_shader_parameter("path_a", pth[0])
 		tm.set_shader_parameter("path_b", pth[1])
 		tm.set_shader_parameter("path_c", pth[2])
-	mi.material_override = tm
-	# 땅은 그림자를 드리우지 않는다. 언덕은 그림자를 그리는 거리(36 m) 밖에 있는데, 한 덩어리의 메시라서
-	# 그림자를 드리우게 하면 그림자를 그릴 때마다 땅 전체(삼각형 약 7만 7천 개)를 다시 그린다. 받는 그림자는 그대로다.
+	for c in terrain.chunks:
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = _bytes(int(c.pos[0]), int(c.pos[1])).to_vector3_array()
+		arr[Mesh.ARRAY_NORMAL] = _bytes(int(c.nrm[0]), int(c.nrm[1])).to_vector3_array()
+		arr[Mesh.ARRAY_INDEX] = _bytes(int(c.idx[0]), int(c.idx[1])).to_int32_array()
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = tm
+		# 땅은 그림자를 드리우지 않는다. 한 조각이 넓어서, 그림자를 그릴 때마다 조각 전체를 다시 그리기 때문이다.
+		# 받는 그림자는 그대로다.
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_add("terrain", mi)
+
+# 물: 피요르드 전체를 덮는 판 하나. 흐린 하늘과 건너편의 산을 비추고, 물가에서는 얕아져 자갈이 비친다.
+func _water() -> void:
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(7000, 7000)
+	var mi := MeshInstance3D.new()
+	mi.mesh = pm
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/water.gdshader")
+	water_mat = m
+	var wa: Dictionary = terrain.water
+	m.set_shader_parameter("depth_tex", _tex_from(wa, Image.FORMAT_L8, 1))
+	m.set_shader_parameter("depth_rect", Vector4(wa.x0, wa.z0, wa.w, wa.h))
+	m.set_shader_parameter("depth_max", wa.depth_m)
+	# 물 위의 한 점에서 본 산등성이의 높이각(방위각 1도마다). 비친 빛이 산에 막히는지 본다.
+	var sk: Array = terrain.skyline.elev
+	var img := Image.create(sk.size(), 1, false, Image.FORMAT_RF)
+	for i in sk.size(): img.set_pixel(i, 0, Color(sk[i], 0, 0))
+	m.set_shader_parameter("skyline", ImageTexture.create_from_image(img))
+	m.set_shader_parameter("ripple", detail_normal)
+	m.set_shader_parameter("noise_a", noise_a)
+	m.set_shader_parameter("sky_top", SKY_TOP)
+	m.set_shader_parameter("sky_horizon", SKY_HORIZON)
+	m.set_shader_parameter("sky_curve", SKY_CURVE)
+	m.set_shader_parameter("sky_cover", sky_cover)
+	m.set_shader_parameter("sky_view_energy", SKY_VIEW_ENERGY)
+	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_add("terrain", mi)
+	_add("water", mi)
+
+# 폭포: 건너편 벽의 골을 타고 물까지 내리는 흰 띠
+func _waterfall() -> void:
+	var pts: Array = terrain.waterfall
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var along := 0.0
+	var rows := []
+	for i in pts.size():
+		var p := Vector3(pts[i][0], pts[i][1], pts[i][2])
+		if i > 0: along += p.distance_to(Vector3(pts[i - 1][0], pts[i - 1][1], pts[i - 1][2]))
+		var t := float(i) / (pts.size() - 1)
+		var half := lerpf(4.0, 9.0, t * t) # 아래로 갈수록 퍼진다
+		rows.append([p - Vector3(half, 0, 0), p + Vector3(half, 0, 0), along])
+	for i in rows.size() - 1:
+		var a: Array = rows[i]
+		var b: Array = rows[i + 1]
+		var quad := [[a[0], 0.0, a[2]], [a[1], 1.0, a[2]], [b[1], 1.0, b[2]], [b[0], 0.0, b[2]]]
+		for tri in [[0, 1, 2], [0, 2, 3]]:
+			for q in tri:
+				st.set_uv(Vector2(quad[q][1], quad[q][2] / 40.0))
+				st.set_normal(Vector3(0, 0.5, -1).normalized())
+				st.add_vertex(quad[q][0])
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/waterfall.gdshader")
+	m.set_shader_parameter("noise_b", noise_b)
+	m.set_shader_parameter("total", along / 40.0)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_add("water", mi)
 
 # ---------------------------------------------------------------- 롱하우스
 
 # 집의 자리와 충돌 정보를 읽는다. 땅의 색, 풀, 바위가 이 정보로 집을 비키므로 가장 먼저 부른다.
 # 충돌 정보(벽의 사각형, 버팀목이 땅에 닿는 자리)는 pipeline/structures/longhouse.py가 모델과 함께 적는다.
 func _house_layout() -> void:
-	house_tf = Transform3D(Basis(Vector3.UP, HOUSE_YAW), HOUSE_POS)
+	house_tf = Transform3D(Basis(Vector3.UP, house_yaw), house_pos)
 	var f := FileAccess.open("res://data/longhouse.json", FileAccess.READ)
 	house_info = JSON.parse_string(f.get_as_text())
 	var h := house_half()
@@ -284,10 +421,11 @@ func from_house(x: float, z: float) -> Vector2:
 	var w := house_tf * Vector3(x, 0, z)
 	return Vector2(w.x, w.z)
 
-# 문 앞에서 풀밭의 가운데로 나가는, 사람이 다녀서 풀이 닳은 길 (세계의 x, z)
+# 문 앞에서 마당으로 나가는, 사람이 다녀서 풀이 닳은 길 (세계의 x, z). 물가로 내려가는 길은 #18에서 만든다.
 func house_path() -> Array:
 	var h := house_half()
-	return [from_house(house_info.door[0], h.y + 0.1), from_house(house_info.door[0] - 0.4, h.y + 3.2), Vector2(-1.6, -1.2)]
+	return [from_house(house_info.door[0], h.y + 0.1), from_house(house_info.door[0] + 0.6, h.y + 4.0),
+		from_house(house_info.door[0] + 4.6, h.y + 9.5)]
 
 # 벽의 사각형에서 margin 안쪽인가
 func in_house(x: float, z: float, margin: float) -> bool:
@@ -368,7 +506,8 @@ func camera_clear(target: Vector3, p: Vector3) -> float:
 # 문짝도 막는다. 창의 구멍과 안쪽 기둥, 들보는 막지 않는다. 작은 구멍으로 카메라를 내보내지 않고, 기둥이 지날
 # 때마다 카메라가 주인공 바로 뒤로 튀지 않게 하기 위해서다. 대신 카메라 가까이 온 기둥은 비쳐 보이게 한다(_house).
 const CAM_MARGIN := 0.22
-func _house_solid(p: Vector3) -> bool:
+func _house_solid(pw: Vector3) -> bool:
+	var p := Vector3(pw.x, pw.y - house_pos.y, pw.z) # 높이는 집터에서 잰다
 	var l := to_house(p.x, p.z)
 	var ax := absf(l.x)
 	var ay := absf(l.y)
@@ -403,9 +542,10 @@ func indoors(x: float, z: float) -> bool:
 	var dg: Array = house_info.door_gap
 	return l.y > 0.0 and l.y < house_half().y + 0.02 and l.x > dg[0] and l.x < dg[1]
 
-# 주인공이 디디는 높이: 집 안은 흙바닥(pipeline/structures/longhouse.py, 높이 0.012 m 둘레)의 위다
+# 주인공이 디디는 높이: 집 안은 흙바닥(pipeline/structures/longhouse.py, 집터에서 0.012 m 둘레)의 위이고,
+# 바깥은 땅이다
 func floor_y(x: float, z: float) -> float:
-	return 0.012 if indoors(x, z) else 0.0
+	return house_pos.y + 0.012 if indoors(x, z) else height(x, z)
 
 # 카메라가 집 안에 있는가 (0 또는 1). 노출을 올리는 데 쓴다.
 func camera_inside(p: Vector3) -> bool:
@@ -413,7 +553,7 @@ func camera_inside(p: Vector3) -> bool:
 	var l := to_house(p.x, p.z)
 	var inn: Array = house_info.inner
 	var rf: Dictionary = house_info.roof
-	return absf(l.x) < inn[0] and absf(l.y) < inn[1] and p.y < rf.zb + (rf.hw - absf(l.y)) * rf.slope
+	return absf(l.x) < inn[0] and absf(l.y) < inn[1] and p.y - house_pos.y < rf.zb + (rf.hw - absf(l.y)) * rf.slope
 
 # ---------------------------------------------------------------- 실내의 빛
 
@@ -527,7 +667,7 @@ func _furniture() -> void:
 		if a.has("use"):
 			var u3 := house_tf * local * Vector3(a.use.pos[0], 0, a.use.pos[1])
 			use = u3
-			use_yaw = HOUSE_YAW + yaw + deg_to_rad(float(a.use.get("yaw", 180)))
+			use_yaw = house_yaw + yaw + deg_to_rad(float(a.use.get("yaw", 180)))
 		furniture[slot] = {"node": node, "asset": asset, "use": Vector2(use.x, use.z), "yaw": use_yaw}
 
 func _furniture_node(asset: String, tf: Transform3D) -> Node3D:
@@ -617,21 +757,11 @@ func _rocks() -> void:
 	var meshes := []
 	for i in 5: meshes.append(_rock_mesh(100 + i))
 	var mat := _shader_mat("res://shaders/rock.gdshader")
-	# 울타리 안의 바위는 주인공이 비켜 간다
-	var inside := [[6.5, 3.0, 0.75], [-5.0, 8.5, 0.55], [-11.0, -4.0, 0.9], [3.0, -12.5, 0.6], [12.5, -7.0, 0.45],
-		[-3.5, -6.5, 0.38], [10.0, 9.5, 0.7], [-14.5, 6.0, 0.5]]
-	for it in inside:
+	# 바위의 자리는 pipeline/terrain/bake.py가 정한다: 해변의 돌, 곶의 발치, 개울 골짜기, 풀밭에 박힌 바위.
+	# 걸을 수 있는 범위에 걸친 바위는 주인공이 비켜 간다. 자리는 #17에서 다시 놓는다.
+	for it in terrain.rocks:
 		if in_house(it[0], it[1], it[2] + 1.5): continue
-		_place_rock(meshes, mat, it[0], it[1], it[2], true)
-	# 울타리 밖의 바위와 큰 바위
-	var placed := 0
-	while placed < 46:
-		var a := rng.randf() * TAU
-		var r := rng.randf_range(FENCE_RADIUS + 2.0, 120.0)
-		var s := rng.randf_range(0.5, 1.6) * (1.0 + r / 40.0)
-		if rng.randf() < 0.12: s *= 2.2
-		_place_rock(meshes, mat, cos(a) * r, sin(a) * r, s, false)
-		placed += 1
+		_place_rock(meshes, mat, it[0], it[1], it[2], it[4])
 
 func _place_rock(meshes: Array, mat: Material, x: float, z: float, s: float, obstacle: bool) -> void:
 	var mi := MeshInstance3D.new()
@@ -648,51 +778,6 @@ func _place_rock(meshes: Array, mat: Material, x: float, z: float, s: float, obs
 	_add("rocks", mi)
 	if obstacle:
 		obstacles.append({"x": x, "z": z, "r": s * 0.95})
-
-# ---------------------------------------------------------------- 울타리
-
-func _fence() -> void:
-	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/wood.gdshader")
-	mat.set_shader_parameter("noise_b", noise_b)
-	var n := int(round(TAU * FENCE_RADIUS / 2.6))
-	var post := BoxMesh.new()
-	post.size = Vector3(0.13, 1.25, 0.13)
-	var rail := BoxMesh.new()
-	rail.size = Vector3(0.07, 0.09, 1.0)
-	var mm_post := MultiMesh.new()
-	mm_post.transform_format = MultiMesh.TRANSFORM_3D
-	mm_post.mesh = post
-	mm_post.instance_count = n
-	var mm_rail := MultiMesh.new()
-	mm_rail.transform_format = MultiMesh.TRANSFORM_3D
-	mm_rail.mesh = rail
-	mm_rail.instance_count = n * 2
-	var tops := []
-	for i in n:
-		var a := TAU * (i + rng.randf_range(-0.12, 0.12)) / n
-		var p := Vector3(cos(a) * FENCE_RADIUS, 0.55, sin(a) * FENCE_RADIUS)
-		var b := Basis(Vector3.UP, -a + rng.randf_range(-0.3, 0.3))
-		b = Basis(Vector3(1, 0, 0), rng.randf_range(-0.04, 0.04)) * b
-		mm_post.set_instance_transform(i, Transform3D(b, p))
-		tops.append(p)
-	for i in n:
-		var p0: Vector3 = tops[i]
-		var p1: Vector3 = tops[(i + 1) % n]
-		for j in 2:
-			var y := 0.38 + 0.42 * j + rng.randf_range(-0.03, 0.03)
-			var a0 := Vector3(p0.x, y, p0.z)
-			var a1 := Vector3(p1.x, y + rng.randf_range(-0.04, 0.04), p1.z)
-			var mid := (a0 + a1) * 0.5
-			var dirv := a1 - a0
-			var b := Basis.looking_at(dirv.normalized(), Vector3.UP)
-			b = b * Basis.from_scale(Vector3(1, 1, dirv.length() + 0.12))
-			mm_rail.set_instance_transform(i * 2 + j, Transform3D(b, mid))
-	for mm in [mm_post, mm_rail]:
-		var mi := MultiMeshInstance3D.new()
-		mi.multimesh = mm
-		mi.material_override = mat
-		_add("fence", mi)
 
 # ---------------------------------------------------------------- 자작나무
 
@@ -776,30 +861,30 @@ func _trees() -> void:
 	trunk.height = 8.5
 	trunk.radial_segments = 10
 	trunk.rings = 6
-	# 자작나무 숲: 몇 무리로 모여 난다
-	var groves := [[-28.0, 14.0, 7], [31.0, -6.0, 6], [6.0, 36.0, 8], [-18.0, -34.0, 6], [44.0, 30.0, 5], [-52.0, -8.0, 7], [22.0, -52.0, 6]]
-	for g in groves:
-		for k in int(g[2]):
-			var x: float = g[0] + rng.randf_range(-7, 7)
-			var z: float = g[1] + rng.randf_range(-7, 7)
-			if sqrt(x * x + z * z) < FENCE_RADIUS + 3.5: continue
-			var s := rng.randf_range(0.75, 1.2)
-			var root := Node3D.new()
-			root.position = Vector3(x, height(x, z) - 0.35, z)
-			root.rotation = Vector3(rng.randf_range(-0.06, 0.06), rng.randf() * TAU, rng.randf_range(-0.06, 0.06))
-			root.scale = Vector3.ONE * s
-			_add("trees", root)
-			var tm := MeshInstance3D.new()
-			tm.mesh = trunk
-			tm.position.y = trunk.height / 2.0
-			var bm: ShaderMaterial = bark.duplicate()
-			bm.set_shader_parameter("seed", rng.randf())
-			tm.material_override = bm
-			root.add_child(tm)
-			var cm := MeshInstance3D.new()
-			cm.mesh = crowns[rng.randi() % crowns.size()]
-			cm.material_override = leaf_mat
-			root.add_child(cm)
+	# 자작나무의 자리는 pipeline/terrain/bake.py가 정한다: 초안의 자작나무, 개울가, 숲 비탈의 아래 끝.
+	# 걸을 수 있는 범위 안의 나무는 줄기를 비켜 간다. 자리는 #17에서 다시 놓는다.
+	for it in terrain.trees:
+		var x: float = it[0]
+		var z: float = it[1]
+		var s := rng.randf_range(0.75, 1.2)
+		var root := Node3D.new()
+		root.position = Vector3(x, height(x, z) - 0.35, z)
+		root.rotation = Vector3(rng.randf_range(-0.06, 0.06), rng.randf() * TAU, rng.randf_range(-0.06, 0.06))
+		root.scale = Vector3.ONE * s
+		_add("trees", root)
+		var tm := MeshInstance3D.new()
+		tm.mesh = trunk
+		tm.position.y = trunk.height / 2.0
+		var bm: ShaderMaterial = bark.duplicate()
+		bm.set_shader_parameter("seed", rng.randf())
+		tm.material_override = bm
+		root.add_child(tm)
+		var cm := MeshInstance3D.new()
+		cm.mesh = crowns[rng.randi() % crowns.size()]
+		cm.material_override = leaf_mat
+		root.add_child(cm)
+		if it[2]:
+			obstacles.append({"seg": true, "a": Vector2(x, z), "b": Vector2(x, z), "r": 0.17 * s + 0.08})
 
 # ---------------------------------------------------------------- 풀
 
@@ -842,22 +927,26 @@ func _grass() -> void:
 	mat.shader = load("res://shaders/grass.gdshader")
 	mat.set_shader_parameter("patch_noise", noise_a)
 	var mesh := _clump_mesh()
+	# 풀은 땅의 풀 밀도(bake.py가 굽는다: 자갈, 바위, 흙, 물 밑에는 나지 않고 숲의 바닥에서는 성기다)를 따라
+	# 8 m 덩어리로 심는다. 집 둘레에서는 처마 밑과 문 앞의 길이 성기다.
 	var chunk := 8.0
-	var half := 4 # 가운데에서 네 칸씩, 8 m 덩어리 8 × 8개 (64 × 64 m)
-	for cx in range(-half, half):
-		for cz in range(-half, half):
-			var x0 := cx * chunk
-			var z0 := cz * chunk
+	var g: Dictionary = terrain.grass
+	var gx0: float = g.x0
+	var gz0: float = g.z0
+	var nx := int(ceil(g.nx * g.step / chunk))
+	var nz := int(ceil(g.nz * g.step / chunk))
+	var hp := Vector2(house_pos.x, house_pos.z)
+	for cx in nx:
+		for cz in nz:
+			var x0 := gx0 + cx * chunk
+			var z0 := gz0 + cz * chunk
 			var pts := []
 			var tries := int(chunk * chunk * 18.0)
 			for k in tries:
 				var x := x0 + rng.randf() * chunk
 				var z := z0 + rng.randf() * chunk
-				var r := sqrt(x * x + z * z)
-				var keep := 1.0 if r < FENCE_RADIUS + 1.0 else clampf(1.0 - (r - FENCE_RADIUS) / 12.0, 0.0, 1.0) * 0.6 + 0.1
-				if r > 30.0 or rng.randf() > keep: continue
-				if _in_rock(x, z, 0.0): continue
-				if rng.randf() > yard_grass(x, z): continue
+				if rng.randf() >= grass_density(x, z): continue
+				if hp.distance_to(Vector2(x, z)) < 22.0 and rng.randf() > yard_grass(x, z): continue
 				pts.append(Vector3(x, height(x, z), z))
 			if pts.is_empty(): continue
 			pts.shuffle() # 화질을 낮출 때 앞쪽 일부만 그려도 고르게 성기도록
@@ -879,12 +968,6 @@ func _grass() -> void:
 			grass_chunks.append(mi)
 			grass_counts.append(pts.size())
 			grass_centers.append(Vector2(x0 + chunk / 2.0, z0 + chunk / 2.0))
-
-func _in_rock(x: float, z: float, margin: float) -> bool:
-	for o in obstacles:
-		if not o.has("x"): continue
-		if Vector2(x - o.x, z - o.z).length() < o.r * 0.8 + margin: return true
-	return false
 
 # 들꽃: 흰 꽃과 노란 꽃이 풀 사이에 드문드문 핀다
 func _flowers() -> void:
@@ -939,14 +1022,17 @@ void fragment() {
 """
 	mat.shader = sh
 	var pts := []
-	for k in 1400:
-		var a := rng.randf() * TAU
-		var r := sqrt(rng.randf()) * 30.0
-		var x := cos(a) * r
-		var z := sin(a) * r
-		if _in_rock(x, z, 0.1): continue
+	# 걸을 수 있는 범위의 풀밭에 무리 지어 핀다
+	var lo := Vector2(INF, INF)
+	var hi := -lo
+	for q in terrain.boundary:
+		lo = Vector2(minf(lo.x, q[0]), minf(lo.y, q[1]))
+		hi = Vector2(maxf(hi.x, q[0]), maxf(hi.y, q[1]))
+	for k in 2600:
+		var x := rng.randf_range(lo.x, hi.x)
+		var z := rng.randf_range(lo.y, hi.y)
+		if grass_density(x, z) < 0.9: continue
 		if yard_grass(x, z) < 0.9: continue
-		# 꽃은 무리를 지어 핀다
 		if noise_hint(x, z) < 0.0: continue
 		pts.append(Vector3(x, height(x, z), z))
 	var mm := MultiMesh.new()
@@ -976,33 +1062,43 @@ func noise_hint(x: float, z: float) -> float:
 
 func apply_quality(q: Dictionary) -> void:
 	grass_level = q.grass
-	update_grass(Vector3.ZERO, true)
+	update_grass(_grass_cam3, true)
 	env.ssao_enabled = q.ssao
 	env.ssil_enabled = q.ssil
 	env.glow_enabled = q.glow
 	sun.shadow_blur = 1.6 if q.soft_shadow else 0.8
 	RenderingServer.directional_shadow_atlas_set_size(q.shadow_size, true)
 
-# 먼 풀은 성기게 그린다: 카메라에서 14 m까지는 모두, 32 m에서는 30%만 그린다. 먼 풀 다발은 화면에서 몇 픽셀이고,
-# 땅의 색이 풀빛이라 빈 곳이 드러나지 않는다. 덩어리마다 그리는 수만 바꾸므로 거의 비용이 없다. (Claude가 정한 결정)
+# 먼 풀은 성기게 그린다: 카메라에서 14 m까지는 모두, 그 밖은 점점 줄여 그린다. 먼 풀 다발은 화면에서 몇 픽셀이고,
+# 땅의 색이 풀빛이라 빈 곳이 드러나지 않는다. 풀의 셰이더가 26 m 밖의 잎을 0으로 줄이므로, 덩어리의 가운데가
+# 32 m보다 멀면 그리지 않는다. 덩어리마다 그리는 수만 바꾸므로 거의 비용이 없다. (Claude가 정한 결정)
 var _grass_cam := Vector2(INF, INF)
+var _grass_cam3 := Vector3.ZERO
 
 # 카메라가 집 안에 있으면 벽 너머의 풀은 그리지 않는다. 문과 앞벽의 창으로 보이는 앞마당(문에서 13 m 안)과,
 # 뒷벽의 창으로 보이는 집 뒤(뒷벽에서 6 m 안)만 남긴다. 풀은 장면에서 가장 많은 삼각형이다. (Claude가 정한 결정)
 var _grass_inside := false
+
+# 덩어리의 가운데까지의 거리로 풀을 성기게 한다. 풀잎은 셰이더에서 16~26 m에 희미해지므로, 그 구간에 맞춰
+# 10 m부터 26 m까지 20%로 줄인다. 처음에는 14~32 m에서 30%로 줄였는데, 피요르드의 넓은 풀밭에서 처음 화면의
+# 삼각형이 main보다 22% 많았다. (Claude가 정한 결정)
+var GRASS_LOD0 := 10.0
+var GRASS_LOD1 := 26.0
+var GRASS_FAR_K := 0.2
 
 func update_grass(cam_pos: Vector3, force := false) -> void:
 	var c := Vector2(cam_pos.x, cam_pos.z)
 	var inside := camera_inside(cam_pos)
 	if not force and inside == _grass_inside and c.distance_to(_grass_cam) < 1.0: return
 	_grass_cam = c
+	_grass_cam3 = cam_pos
 	_grass_inside = inside
 	var door := Vector2.ZERO
 	if inside: door = from_house(house_info.door[0], house_info.door[1])
 	for i in grass_chunks.size():
 		var gc: Vector2 = grass_centers[i]
 		var d: float = c.distance_to(gc)
-		var f := lerpf(1.0, 0.3, smoothstep(14.0, 32.0, d))
+		var f := lerpf(1.0, GRASS_FAR_K, smoothstep(GRASS_LOD0, GRASS_LOD1, d)) if d < 32.0 else 0.0
 		if inside:
 			var l := to_house(gc.x, gc.y)
 			var front: bool = l.y > 0.0 and gc.distance_to(door) < 13.0
@@ -1012,11 +1108,12 @@ func update_grass(cam_pos: Vector3, force := false) -> void:
 
 # ---------------------------------------------------------------- 길 막기
 
-# 울타리와 집의 벽은 거의 정면으로 막히면 서고, 비스듬히 막히면 따라 걷는다. 바위와 버팀목은 옆으로 비켜 돈다.
+# 걸을 수 있는 범위의 테두리와 집의 벽은 거의 정면으로 막히면 서고, 비스듬히 막히면 따라 걷는다.
+# 바위와 나무, 버팀목은 옆으로 비켜 돈다.
 # 반환값: 걸을 방향(Vector2, x와 z), 또는 서야 하면 null
 func steer(pos: Vector2, mv: Vector2, body_r: float):
 	var d := mv.normalized()
-	for o in obstacles:
+	for o in obstacles + near_bounds(pos):
 		var nr := _nearest(o, pos)
 		if nr[2]: continue # 벽 속에 들어간 경우는 push_out이 내보낸다
 		var to: Vector2 = nr[0] - pos
@@ -1036,17 +1133,11 @@ func steer(pos: Vector2, mv: Vector2, body_r: float):
 		if o.has("out") and (nr[0] as Vector2).distance_to(o.a) > 0.02:
 			side = 1.0 if Vector2(n.y, -n.x).dot(o.out) >= 0 else -1.0
 		d = Vector2(n.y * side, -n.x * side)
-	var r := pos.length()
-	if r > WALK_RADIUS - 0.05:
-		var n := pos / r
-		var dot := d.dot(n)
-		if dot > 0.9: return null
-		if dot > 0: d -= dot * n
 	if d.length() < 1e-3: return null
 	return d.normalized()
 
 func push_out(pos: Vector2, body_r: float) -> Vector2:
-	for o in obstacles:
+	for o in obstacles + near_bounds(pos):
 		var nr := _nearest(o, pos)
 		var c: Vector2 = nr[0]
 		if nr[2]:
@@ -1056,9 +1147,24 @@ func push_out(pos: Vector2, body_r: float) -> Vector2:
 		var d := dv.length()
 		var m: float = nr[1] + body_r
 		if d < m and d > 1e-6: pos = c + dv / d * m
-	var r := pos.length()
-	if r > WALK_RADIUS: pos *= WALK_RADIUS / r
 	return pos
+
+# pos 가까이(1.5 m 안)의 테두리 선
+func near_bounds(pos: Vector2) -> Array:
+	return _bound_cells.get(Vector2i(floori(pos.x / BOUND_CELL), floori(pos.y / BOUND_CELL)), [])
+
+# 걸을 수 있는 범위 안인가 (테두리의 다각형 안)
+func in_bounds(x: float, z: float) -> bool:
+	var inside := false
+	var loop: Array = terrain.boundary
+	var j := loop.size() - 1
+	for i in loop.size():
+		var a: Array = loop[i]
+		var b: Array = loop[j]
+		if (a[1] > z) != (b[1] > z) and x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]:
+			inside = not inside
+		j = i
+	return inside
 
 # 장애물에서 pos에 가장 가까운 점, 그 점에서 몸의 가운데가 떨어져야 하는 거리(몸의 반지름은 빼고),
 # pos가 장애물 속에 있는지

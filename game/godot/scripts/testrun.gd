@@ -24,6 +24,23 @@ func _ready() -> void:
 	# --hide=묶음,묶음: world.perf_groups의 묶음을 숨긴다 (예: interior로 실내의 빛을 끈 그림과 견준다)
 	for g in String(args.get("hide", "")).split(",", false):
 		for n in main.world.perf_groups.get(g, []): n.visible = false
+	# --fog=0: 안개를 끄고 먼 산의 색을 본다. --fog=값: 안개의 짙기를 바꿔 본다.
+	if args.get("fog", "") == "0": main.world.env.fog_enabled = false
+	elif args.has("fog"): main.world.env.fog_density = float(args.fog)
+	if args.has("aerial"): main.world.env.fog_aerial_perspective = float(args.aerial)
+	# --sky=눈에 보이는 하늘의 밝기: 하늘과 물에 비친 하늘을 함께 바꿔 본다.
+	if args.has("sky"):
+		(main.world.env.sky.sky_material as ShaderMaterial).set_shader_parameter("view_energy", float(args.sky))
+		main.world.water_mat.set_shader_parameter("sky_view_energy", float(args.sky))
+	# --glod=시작,끝,끝의 비율: 풀을 성기게 하는 거리를 바꿔 본다
+	if args.has("glod"):
+		var g: PackedStringArray = str(args.glod).split(",")
+		main.world.GRASS_LOD0 = float(g[0])
+		main.world.GRASS_LOD1 = float(g[1])
+		main.world.GRASS_FAR_K = float(g[2])
+	if args.has("fogc"):
+		var c: PackedStringArray = str(args.fogc).split(",")
+		main.world.env.fog_light_color = Color(float(c[0]), float(c[1]), float(c[2]))
 	# --grass=0: 풀을 숨겨서 신발처럼 풀에 가려지는 곳의 재질을 본다
 	if args.get("grass", "") == "0":
 		for c in main.world.grass_chunks: c.visible = false
@@ -65,24 +82,44 @@ func _set_cam(yaw: float, pitch: float, dist: float) -> void:
 func _shots() -> void:
 	var out: String = args.get("out", "user://shots")
 	DirAccess.make_dir_recursive_absolute(out)
+	# 처음 자리(마당)와 처음 화면의 방향 (pipeline/terrain/bake.py가 정한다)
+	var st: Dictionary = main.world.terrain.start
+	var S := Vector3(st.pos[0], 0, st.pos[1])
+	var hy: float = st.hero_yaw
+	var cy: float = st.cam_yaw
 	var views := [
 		# 이름, 주인공의 자리와 방향, 카메라(yaw, pitch, 거리), 조이스틱, 미리 움직이는 시간
-		["play", Vector3(0, 0, 0), 0.0, [0.55, 0.22, 4.2], IDLE, 1.0],
-		["close", Vector3(0, 0, 0), 0.4, [0.3, 0.12, 2.6], IDLE, 1.0],
-		["back", Vector3(0, 0, 0), 0.4, [0.3 + PI, 0.12, 2.6], IDLE, 1.0],
-		["wide", Vector3(2, 0, -4), 2.6, [2.2, 0.32, 9.0], IDLE, 1.0],
-		["walk", Vector3(-6, 0, 4), 1.2, [2.4, 0.2, 4.2], _stick(0, -1, 0.5), 2.0],
-		["run", Vector3(-8, 0, -6), 0.6, [3.6, 0.18, 4.6], _stick(0, -1, 1.0), 2.0],
-		["low", Vector3(5, 0, 5), -2.4, [0.7, 0.04, 5.0], IDLE, 1.0],
+		# 처음 화면: 마당에서 선착장과 건너편 벽의 폭포 쪽을 본다
+		["play", S, hy, [cy, 0.22, 4.2], IDLE, 1.0],
+		["close", S, 0.4, [0.3, 0.12, 2.6], IDLE, 1.0],
+		["back", S, 0.4, [0.3 + PI, 0.12, 2.6], IDLE, 1.0],
+		["wide", S, hy, [cy, 0.32, 9.0], IDLE, 1.0],
+		["walk", Vector3(-20, 0, 2), 1.2, [2.4, 0.2, 4.2], _stick(0, -1, 0.5), 2.0],
+		["run", Vector3(-12, 0, -8), 0.6, [3.6, 0.18, 4.6], _stick(0, -1, 1.0), 2.0],
+		["low", S, -2.4, [0.7, 0.04, 5.0], IDLE, 1.0],
 		# 옷의 결과 재질을 보는 가까운 그림 (게임에서 카메라를 가장 당긴 거리)
-		["near", Vector3(0, 0, 0), 0.4, [0.2, 0.1, 2.0], IDLE, 1.0],
-		["near-back", Vector3(0, 0, 0), 0.4, [0.2 + PI, 0.1, 2.0], IDLE, 1.0],
-		["near-run", Vector3(-8, 0, -6), 0.6, [3.6, 0.1, 2.0], _stick(0, -1, 1.0), 2.0],
+		["near", S, 0.4, [0.2, 0.1, 2.0], IDLE, 1.0],
+		["near-back", S, 0.4, [0.2 + PI, 0.1, 2.0], IDLE, 1.0],
+		["near-run", Vector3(-12, 0, -8), 0.6, [3.6, 0.1, 2.0], _stick(0, -1, 1.0), 2.0],
 		# 신발을 보는 시험용 그림. 게임의 카메라는 발까지 내려다보지 않으므로, 마지막 칸(몸의 방향에 더한 yaw, pitch,
 		# 거리)으로 발목 높이를 겨눈다. 풀에 가려지므로 --grass=0과 함께 쓴다.
-		["feet", Vector3(0, 0, 0), 0.4, [0.3, 0.12, 2.6], IDLE, 1.0, [0.5, 0.3, 0.9]],
-		["feet-side", Vector3(0, 0, 0), 0.4, [0.3, 0.12, 2.6], IDLE, 1.0, [1.57, 0.15, 0.9]],
-		["feet-run", Vector3(-8, 0, -6), 0.6, [3.6, 0.1, 2.0], _stick(0, -1, 1.0), 2.0, [1.3, 0.2, 1.2]],
+		["feet", S, 0.4, [0.3, 0.12, 2.6], IDLE, 1.0, [0.5, 0.3, 0.9]],
+		["feet-side", S, 0.4, [0.3, 0.12, 2.6], IDLE, 1.0, [1.57, 0.15, 0.9]],
+		["feet-run", Vector3(-12, 0, -8), 0.6, [3.6, 0.1, 2.0], _stick(0, -1, 1.0), 2.0, [1.3, 0.2, 1.2]],
+		# 피요르드: 물가에서 건너편 벽, 자갈 해변을 따라, 비탈을 오르는 발, 동쪽의 개울 골짜기, 서쪽의 곶,
+		# 집 뒤의 숲 비탈, 위에서 내려다본 마당, 집 쪽
+		["fjord", Vector3(-3, 0, 24), 0.0, [PI, 0.12, 5.0], IDLE, 1.0],
+		["shore", Vector3(10, 0, 26), 1.3, [1.3 + PI + 0.9, 0.16, 5.0], IDLE, 1.0],
+		["slope", Vector3(33.5, 0, 7.7), -2.618, [-2.618 + PI / 2.0, 0.1, 3.0], IDLE, 1.0],
+		["slope-feet", Vector3(33.5, 0, 7.7), -2.618, [-2.618 + PI / 2.0, 0.1, 3.0], IDLE, 1.0, [PI / 2.0, 0.12, 1.1]],
+		# 비탈을 오르고 내리며 걷는 발 (동작 시험의 slope-up, slope-down과 같은 길). --grass=0과 함께 쓴다.
+		["slope-up-feet", Vector3(36.5, 0, 12.9), -2.618, [-2.618 + PI, 0.12, 4.2], _stick(0, -1, 0.5), 1.6, [PI / 2.0, 0.1, 1.6]],
+		["slope-down-feet", Vector3(30.6, 0, 2.6), 0.5236, [0.5236 + PI, 0.12, 4.2], _stick(0, -1, 0.5), 1.6, [PI / 2.0, 0.1, 1.6]],
+		["east", Vector3(34, 0, 2), PI / 2.0, [-PI / 2.0, 0.16, 5.0], IDLE, 1.0],
+		["west", Vector3(-36, 0, 12), -0.93, [-0.93 + PI, 0.16, 5.0], IDLE, 1.0],
+		["forest", Vector3(6, 0, -26), PI, [0.0, 0.2, 5.0], IDLE, 1.0],
+		["overview", S, hy, [cy, 0.95, 9.0], IDLE, 1.0],
+		["toward-house", S, 2.48, [2.48 + PI, 0.2, 5.0], IDLE, 1.0],
 	]
 	views.append_array(_house_views())
 	var only: String = args.get("only", "")
@@ -136,7 +173,7 @@ func _house_views() -> Array:
 	for v in hv:
 		var p: Vector2 = w.from_house(v[1].x, v[1].y)
 		var c: Array = v[3]
-		out.append([v[0], Vector3(p.x, 0, p.y), v[2] + w.HOUSE_YAW, [c[0] + w.HOUSE_YAW, c[1], c[2]], v[4], v[5], null, true])
+		out.append([v[0], Vector3(p.x, 0, p.y), v[2] + w.house_yaw, [c[0] + w.house_yaw, c[1], c[2]], v[4], v[5], null, true])
 	return out
 
 func _feet_cam(c: Array) -> void:
@@ -151,7 +188,7 @@ func _frames() -> void:
 	var clip: String = args.get("clip", "walk")
 	var m := 1.0 if clip == "run" else 0.5
 	var n := int(args.get("n", "48"))
-	main.hero.place(-6, 6 if clip == "walk" else -4, 2.3)
+	main.hero.place(-20, 2, PI / 2.0)
 	_set_cam(1.2, 0.16, 4.4)
 	var stick := _stick(0, -1, m)
 	for i in 60: _step(1.0 / 30.0, stick) # 걸음이 자리를 잡을 때까지
@@ -171,7 +208,11 @@ func _motion() -> void:
 		["stop", IDLE, 1.5, null], ["run-start2", _stick(0, -1, 1.0), 0.8, [0.0, 9.0, PI]],
 		["run2", _stick(0, -1, 1.0), 2.0, null], ["run-stop", IDLE, 1.5, null],
 		["circle", _stick(0.6, -0.8, 0.5), 6.0, [0.0, 0.0, 0.0]],
-		["fence", _stick(0, -1, 1.0), 6.0, [0.0, 12.0, 0.0]],
+		# 물가: 물을 향해 뛰면 걸을 수 있는 범위의 테두리(물가) 앞에서 선다
+		["shore", _stick(0, -1, 1.0), 6.0, [0.0, 20.0, 0.0]],
+		# 비탈: 걸을 수 있는 곳에서 가장 가파른 줄(5.7도, 10 m)을 걸어 오르고 내린다
+		["slope-start", _stick(0, -1, 0.5), 0.8, [36.5, 12.9, -2.618]], ["slope-up", _stick(0, -1, 0.5), 6.0, null],
+		["slope-start2", _stick(0, -1, 0.5), 0.8, [30.6, 2.6, 0.5236]], ["slope-down", _stick(0, -1, 0.5), 6.0, null],
 	]
 	# 롱하우스: 박공의 벽에 비스듬히 뛰어들어 벽을 따라 미끄러지고 버팀목을 비켜 도는지, 문을 향해 걸으면 벽 앞에서
 	# 서는지 본다. 몸이 벽과 버팀목에 파고든 깊이도 잰다.
@@ -214,7 +255,7 @@ func _motion() -> void:
 			if s[0] != "circle": main.cam.yaw = h.yaw + PI
 			h.step(dt, s[1], main.cam.yaw)
 			var f = h.feet()
-			frames.append({"state": h.state, "speed": h.speed, "feet": f, "prev": prev})
+			frames.append({"state": h.state, "speed": h.speed, "feet": f, "prev": prev, "y": h.position.y})
 			if s[0].begins_with("house"): min_clear = minf(min_clear, _house_clear(Vector2(h.position.x, h.position.z)))
 			if args.get("trace", "") == s[0] and frames.size() % 10 == 0:
 				var l: Vector2 = main.world.to_house(h.position.x, h.position.z)
@@ -231,6 +272,18 @@ func _motion() -> void:
 				if fr.feet[n][1] < lowv + tol and fr.prev[n][1] < lowv + tol:
 					slips.append(Vector2(fr.feet[n][0] - fr.prev[n][0], fr.feet[n][2] - fr.prev[n][2]).length() / dt)
 		slips.sort()
+		# 디딘 발이 땅에서 뜨거나(+) 묻힌(-) 높이(cm): 주인공은 몸의 가운데 밑의 땅 높이에 서므로, 디딘 발 밑의 땅이
+		# 그보다 낮으면 발이 뜨고 높으면 묻힌다. 평평한 땅에서는 0이다. 집 안은 흙바닥이 평평하므로 재지 않는다.
+		var gerr := []
+		for fr in frames:
+			for n in ["foot.L", "foot.R"]:
+				var lowv: float = h.rig.low[n.substr(n.length() - 1)]
+				if fr.feet[n][1] < lowv + Hero.HEEL_TOL and fr.prev[n][1] < lowv + Hero.HEEL_TOL:
+					if w.indoors(fr.feet[n][0], fr.feet[n][2]): continue
+					gerr.append((fr.y - w.height(fr.feet[n][0], fr.feet[n][2])) * 100.0)
+		var gabs := []
+		for e in gerr: gabs.append(absf(e))
+		gabs.sort()
 		var states := {}
 		for fr in frames: states[fr.state] = states.get(fr.state, 0) + 1
 		report[s[0]] = {
@@ -239,6 +292,8 @@ func _motion() -> void:
 			"slip_median": snappedf(slips[slips.size() / 2], 0.001) if slips.size() > 0 else 0.0,
 			"slip_p90": snappedf(slips[int(slips.size() * 0.9)], 0.001) if slips.size() > 0 else 0.0,
 			"planted_frames": slips.size(),
+			"ground_err_p95_cm": snappedf(gabs[int(gabs.size() * 0.95)], 0.01) if gabs.size() > 0 else 0.0,
+			"ground_err_max_cm": snappedf(gabs[-1], 0.01) if gabs.size() > 0 else 0.0,
 		}
 		if s[0].begins_with("house"):
 			report[s[0]]["min_clear_m"] = snappedf(min_clear, 0.001)
@@ -273,7 +328,9 @@ func _touch() -> void:
 	var vp_size := get_viewport().get_visible_rect().size
 	var res := {}
 	var h: Hero = main.hero
-	h.place(0, 0, 0)
+	var st: Dictionary = main.world.terrain.start
+	h.place(st.pos[0], st.pos[1], st.hero_yaw)
+	main.cam.yaw = st.cam_yaw
 	await _wait(0.5)
 	# 1. 왼쪽 아래를 누르고 위로 조금 민다: 걷기
 	var c := Vector2(vp_size.x * 0.18, vp_size.y * 0.7)
@@ -354,8 +411,11 @@ func _mouse_ev(p: Vector2, pressed: bool) -> void:
 # 장면마다 한 가지씩 숨겨서, 그 몫이 얼마인지 본다.
 func _perf() -> void:
 	var out: String = args.get("out", "user://perf.json")
-	var views := [["play", Vector3(0, 0, 0), 0.0, [0.55, 0.22, 4.2]], ["wide", Vector3(2, 0, -4), 2.6, [2.2, 0.32, 9.0]],
-		["toward-house", Vector3(0, 0, 0), PI, [0.0, 0.22, 4.2]]]
+	var st: Dictionary = main.world.terrain.start
+	var S := Vector3(st.pos[0], 0, st.pos[1])
+	var views := [["play", S, st.hero_yaw, [st.cam_yaw, 0.22, 4.2]], ["wide", S, st.hero_yaw, [st.cam_yaw, 0.32, 9.0]],
+		["toward-house", S, 2.48, [2.48 + PI, 0.22, 4.2]], ["fjord", Vector3(-3, 0, 24), 0.0, [PI, 0.12, 5.0]],
+		["east", Vector3(34, 0, 2), PI / 2.0, [-PI / 2.0, 0.16, 5.0]], ["forest", Vector3(6, 0, -26), PI, [0.0, 0.2, 5.0]]]
 	# 집 안: 화덕 쪽을 보는 장면과 문 쪽을 보는 장면 (_house_views의 in-hall, in-door)
 	for hv in _house_views():
 		if hv[0] in ["in-hall", "in-door"]: views.append([hv[0], hv[1], hv[2], hv[3]])
