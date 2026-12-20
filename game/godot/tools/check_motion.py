@@ -32,7 +32,7 @@ def main(path):
         bad.append("fence: 울타리에 막혀도 서지 않음")
     # 롱하우스: 몸이 벽, 버팀목, 기둥, 화덕에 1 cm 넘게 파고들지 않는다. 비스듬히 부딪히면 벽을 따라 계속 가고,
     # 문 옆의 벽을 향해 걸으면 서고, 문을 향해 걸으면 들어가서 집 안에서 끝나고, 집 안에서 뛰면 화덕을 비켜 간다.
-    house = ("house-slide", "house-wall", "house-enter", "house-inside")
+    house = ("house-slide", "house-wall", "house-enter", "house-inside", "house-bed", "house-table")
     for k in house:
         if r[k]["min_clear_m"] < -0.01:
             bad.append(f"{k}: 몸이 집에 {-r[k]['min_clear_m']:.3f} m 파고듦")
@@ -44,6 +44,13 @@ def main(path):
         bad.append(f"house-enter: 문으로 들어가지 못함 (끝 {r['house-enter']['end_local']}, {r['house-enter']['travel_m_s']} m/s)")
     if not r["house-inside"]["end_inside"] or r["house-inside"]["travel_m_s"] < 2.0:
         bad.append(f"house-inside: 집 안에서 막힘 (끝 {r['house-inside']['end_local']}, {r['house-inside']['travel_m_s']} m/s)")
+    # 가구: 침대(집의 z -2.8..-1.8)를 향해 걸으면 앞에서 서고, 식탁(z 1.625..2.375)은 가장자리를 따라 비켜 간다
+    if r["house-bed"]["states"].get("idle", 0) == 0 or r["house-bed"]["end_local"][1] < -1.8:
+        bad.append(f"house-bed: 침대 앞에서 서지 않음 (끝 {r['house-bed']['end_local']})")
+    # (식탁의 앞 가장자리를 따라 동쪽 끝(x 5.4)을 지나고, 식탁 속으로 들어가지 않는다)
+    if r["house-table"]["travel_m_s"] < 0.6 or r["house-table"]["end_local"][0] < 5.4 \
+            or r["house-table"]["end_local"][1] > 1.4:
+        bad.append(f"house-table: 식탁을 따라 비켜 가지 못함 (끝 {r['house-table']['end_local']}, {r['house-table']['travel_m_s']} m/s)")
     for k in ["idle", "walk", "run", "walk-again", "run2", "circle", "fence", *house]:
         v = r[k]
         extra = f"  몸과 집 사이 최소 {v['min_clear_m']:.3f} m  끝 {v['end_local']}" if "min_clear_m" in v else ""

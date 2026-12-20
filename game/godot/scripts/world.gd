@@ -352,6 +352,7 @@ func _house() -> void:
 			if nm == "interior_ember":
 				m.emission_energy_multiplier = 1.4
 	_interior()
+	_furniture()
 
 # 카메라: 주인공에서 카메라로 가는 선이 집의 벽이나 지붕에 처음 닿는 곳의 비율(0~1). 닿지 않으면 1이다.
 # 집 안에 있으면 카메라도 집 안에 머물고, 문을 지날 때는 문의 구멍으로 따라 나간다.
@@ -485,6 +486,72 @@ func _interior() -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.transform = house_tf * Transform3D(Basis(Vector3.UP, PI * k / 3.0), Vector3(hr[0], 0.05 + 0.39, hr[1]))
 		_add("interior", mi)
+
+# ---------------------------------------------------------------- 가구
+
+# 침대, 식탁, 긴 의자, 전리품 거치대와 거치대에 건 방패와 검. 가구는 따로 된 에셋이다(pipeline/structures/furniture.py).
+# 놓는 자리는 data/longhouse.json의 slots에, 물체마다의 충돌 상자와 쓰는 자리, 거는 점은 data/furniture.json에 있다.
+# 가구는 실내의 메시처럼 층 2에 두어 화덕의 빛과 실내의 프로브를 받는다.
+var furniture := {} # 자리 이름 → {node, asset, use: 세계의 (x, z), yaw: 쓰는 사람이 보는 방향(세계)}
+var furniture_info := {}
+
+func _furniture() -> void:
+	if not FileAccess.file_exists("res://data/furniture.json"): return
+	furniture_info = JSON.parse_string(FileAccess.get_file_as_string("res://data/furniture.json"))
+	var slots: Dictionary = house_info.get("slots", {})
+	for slot in slots:
+		var s: Dictionary = slots[slot]
+		var asset: String = s.get("asset", "")
+		if asset == "" or not furniture_info.has(asset): continue
+		var a: Dictionary = furniture_info[asset]
+		var yaw := deg_to_rad(float(s.get("yaw", 0)))
+		# 집의 좌표에서의 자리. 흙바닥(0.012 m) 위에 놓는다.
+		var local := Transform3D(Basis(Vector3.UP, yaw), Vector3(s.pos[0], 0.008, s.pos[1]))
+		var node := _furniture_node(asset, house_tf * local)
+		if node == null: continue
+		# 거치대의 거는 점에 방패와 검을 건다. 거는 점은 (x, 높이, 벽에서 나온 거리)다.
+		for mk in a.get("mounts", {}):
+			var m: Dictionary = a.mounts[mk]
+			if m.get("item") == null: continue
+			_furniture_node(m.item, house_tf * local * Transform3D(Basis(), Vector3(m.pos[0], m.pos[1], m.pos[2])))
+		# 충돌 상자: 집의 좌표에 축을 맞춘 상자다. yaw가 90도의 배수가 아니면 감싸는 상자로 넓힌다.
+		if a.has("collide"):
+			var c := Vector2(a.collide.c[0], a.collide.c[1]).rotated(-yaw) + Vector2(s.pos[0], s.pos[1])
+			var h := Vector2(a.collide.h[0], a.collide.h[1])
+			var cs := absf(cos(yaw))
+			var sn := absf(sin(yaw))
+			h = Vector2(h.x * cs + h.y * sn, h.x * sn + h.y * cs)
+			obstacles.insert(0, {"box": true, "c": c, "h": h, "furniture": slot})
+		var use := Vector3.ZERO
+		var use_yaw := 0.0
+		if a.has("use"):
+			var u3 := house_tf * local * Vector3(a.use.pos[0], 0, a.use.pos[1])
+			use = u3
+			use_yaw = HOUSE_YAW + yaw + deg_to_rad(float(a.use.get("yaw", 180)))
+		furniture[slot] = {"node": node, "asset": asset, "use": Vector2(use.x, use.z), "yaw": use_yaw}
+
+func _furniture_node(asset: String, tf: Transform3D) -> Node3D:
+	var path := "res://assets/furniture/%s.glb" % asset
+	if not ResourceLoader.exists(path): return null
+	var node: Node3D = load(path).instantiate()
+	node.transform = tf
+	_add("furniture", node)
+	for mi in node.find_children("*", "MeshInstance3D", true, false):
+		mi.layers = INTERIOR_LAYER
+		# 집 안에는 햇빛이 거의 들지 않는다. 해의 그림자 지도에 가구를 그리지 않아 그리는 횟수를 아낀다.
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for i in mi.mesh.get_surface_count():
+			var mat = mi.mesh.surface_get_material(i)
+			if not (mat is StandardMaterial3D): continue
+			var m: StandardMaterial3D = mat.duplicate()
+			# 꼭짓점 색(판자마다의 밝기, 담요와 양털의 그늘)을 텍스처의 색에 곱한다. glTF의 색은 선형이다.
+			m.vertex_color_use_as_albedo = true
+			m.vertex_color_is_srgb = false
+			m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+			# Godot은 glTF의 반사(KHR_materials_specular)를 읽지 않는다. 쇠가 아닌 것은 낮춘다.
+			if m.metallic < 0.5: m.metallic_specular = 0.25
+			mi.set_surface_override_material(i, m)
+	return node
 
 # 화덕의 불이 흔들린다
 func tick(dt: float) -> void:
