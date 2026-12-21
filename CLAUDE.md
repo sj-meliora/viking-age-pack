@@ -13,7 +13,8 @@
 - [`inputs/`](inputs): 3D 모델을 생성하는 도구에 넣는 입력 그림과, 그 그림을 만드는 프롬프트. 내용은 [`inputs/README.md`](inputs/README.md)에 있다.
 - [`tests/`](tests): 생성 도구를 시험한 기록. Meshy의 시험 결과는 [`tests/meshy/README.md`](tests/meshy/README.md)에 있다. Blender의 스크립트만으로 처음부터 만든 시험은 [`tests/blender-scratch/README.md`](tests/blender-scratch/README.md)에 있다.
 
-- [`pipeline/`](pipeline): 입력 그림에서 모델을 만드는 Blender 스크립트와 인물별 설정, 단계별 결과. 쓰는 법과 평가 방법은 [`pipeline/README.md`](pipeline/README.md)에 있다. 구조물(롱하우스)을 만드는 스크립트는 [`pipeline/structures/`](pipeline/structures)에 있다.
+- [`pipeline/`](pipeline): 입력 그림에서 모델을 만드는 Blender 스크립트와 인물별 설정, 단계별 결과. 쓰는 법과 평가 방법은 [`pipeline/README.md`](pipeline/README.md)에 있다. 구조물(롱하우스)을 만드는 스크립트는 [`pipeline/structures/`](pipeline/structures)에 있다. 게임의 배경인 피요르드의 땅을 굽는 스크립트는 [`pipeline/terrain/`](pipeline/terrain)에 있고, 실제 피요르드의 높이 자료로 벽을 재는 스크립트는 [`pipeline/terrain/glacial/`](pipeline/terrain/glacial)에 있다.
+- [`pipeline/vegetation/`](pipeline/vegetation): 피요르드의 비탈에 심는 나무(소나무, 가문비나무, 자작나무)의 GLB와 먼 나무의 그림(임포스터 아틀라스)을 만드는 스크립트. 쓰는 법과 결과는 [`pipeline/vegetation/README.md`](pipeline/vegetation/README.md)에 있다.
 - [`game/`](game): 주인공이 롱하우스가 있는 마당을 걷고 뛰는 안드로이드 시험용 게임(Godot 4.8). 에셋 묶음의 시험장이기도 하다. 조작, 화질, 배경과 빛, 빌드와 릴리즈는 [`game/README.md`](game/README.md)에 있다. APK는 [`.github/workflows/hero-walk-android.yml`](.github/workflows/hero-walk-android.yml)이 만든다.
 
 폴더를 새로 만들면 이 목록에 추가한다.

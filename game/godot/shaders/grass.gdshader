@@ -1,5 +1,6 @@
 // 풀잎 다발: 바람에 흔들리고, 주인공이 지나가면 옆으로 눕는다.
-// 색은 참고 그림(references/farm-spring.jpg)의 풀밭처럼 채도가 낮은 누런 풀빛이다.
+// 색은 참고 그림(references/farm-summer.jpg)의 풀밭처럼, 짙은 풀빛의 다발 사이에 누렇게 마른 무리가 얼룩진다.
+// 다발마다 키와 색이 다르고, 빽빽한 무리는 서로 가려서 어둡다.
 // 메시의 UV.y는 잎의 높이(0은 뿌리, 1은 끝), INSTANCE_CUSTOM은 다발마다의 무작위 값이다.
 shader_type spatial;
 render_mode cull_disabled, world_vertex_coords, diffuse_lambert_wrap, specular_schlick_ggx;
@@ -7,10 +8,10 @@ render_mode cull_disabled, world_vertex_coords, diffuse_lambert_wrap, specular_s
 global uniform vec3 hero_pos;
 global uniform float wind_strength;
 
-uniform vec3 base_color : source_color = vec3(0.19, 0.21, 0.07);
-uniform vec3 tip_a : source_color = vec3(0.40, 0.44, 0.14);
-uniform vec3 tip_b : source_color = vec3(0.50, 0.50, 0.17);
-uniform vec3 dry : source_color = vec3(0.60, 0.55, 0.29);
+uniform vec3 base_color : source_color = vec3(0.13, 0.17, 0.06);
+uniform vec3 tip_a : source_color = vec3(0.27, 0.36, 0.10);
+uniform vec3 tip_b : source_color = vec3(0.40, 0.43, 0.14);
+uniform vec3 dry : source_color = vec3(0.56, 0.50, 0.27);
 uniform sampler2D patch_noise : repeat_enable, filter_linear_mipmap;
 uniform float fade_start = 16.0;
 uniform float fade_end = 26.0;
@@ -52,23 +53,26 @@ void vertex() {
 
 	// 잎의 빛: 다발마다 끝의 색과 마른 정도가 조금씩 다르다
 	float patchv = texture(patch_noise, root.xz * 0.045).r;
-	vec3 tip = mix(tip_a, tip_b, clamp(patchv * 1.4 - 0.2 + (rnd - 0.5) * 0.4, 0.0, 1.0));
-	tip = mix(tip, dry, smoothstep(0.68, 0.9, patchv + rnd * 0.12) * 0.4);
+	float patch2 = texture(patch_noise, root.xz * 0.19 + 0.5).r;
+	vec3 tip = mix(tip_a, tip_b, clamp(patchv * 1.4 - 0.3 + (rnd - 0.5) * 0.5, 0.0, 1.0));
+	tip = mix(tip, dry, smoothstep(0.62, 0.88, patchv * 0.8 + patch2 * 0.35 + rnd * 0.1) * 0.4);
+	// 다발마다 밝기가 다르고, 빽빽한 무리(patch2가 낮은 곳)는 어둡다
+	tip *= mix(0.84, 1.06, rnd) * mix(0.86, 1.04, smoothstep(0.2, 0.6, patch2));
 	v_col = tip;
 	// 빛을 받는 방향은 잎의 면보다 위쪽에 가깝게 해서, 잎이 면마다 번쩍이지 않게 한다
-	NORMAL = normalize(mix(NORMAL, vec3(0.0, 1.0, 0.0), 0.65));
+	NORMAL = normalize(mix(NORMAL, vec3(0.0, 1.0, 0.0), 0.7));
 }
 
 void fragment() {
 	// 양면으로 그리는 잎의 뒷면도 앞면과 같은 법선을 쓴다 (Godot은 뒷면의 법선을 뒤집는다)
 	if (!FRONT_FACING) NORMAL = -NORMAL;
 	float h = v_h;
-	vec3 col = mix(base_color, v_col, smoothstep(0.0, 0.85, h));
+	vec3 col = mix(base_color, v_col, smoothstep(0.05, 0.9, h));
 	// 다발의 아래쪽은 서로 가려서 어둡다
-	float ao = mix(0.55, 1.0, smoothstep(0.0, 0.7, h));
+	float ao = mix(0.55, 1.0, smoothstep(0.0, 0.8, h));
 	ALBEDO = col * ao;
 	ROUGHNESS = 0.85;
-	SPECULAR = 0.12;
+	SPECULAR = 0.08;
 	BACKLIGHT = v_col * 0.3 * h;
 	AO = ao;
 }

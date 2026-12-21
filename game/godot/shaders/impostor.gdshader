@@ -1,0 +1,78 @@
+// 숲의 나무(멀리서 쓰는 그림): pipeline/vegetation이 나무 모델을 옆에서 구운 그림(아틀라스)을, 카메라를 향해 서는 판에
+// 붙인다. 판은 세로를 세운 채로 돌고(원통 빌보드), 구운 노멀 그림으로 해와 하늘의 빛을 받는다.
+// MultiMesh의 INSTANCE_CUSTOM.r은 칸의 번호다. 칸마다의 자리(cell_uv)와 크기, 밑동의 자리(cell_geo)는 world.gd가 넣는다.
+// (Claude가 정한 결정, game/README.md)
+shader_type spatial;
+render_mode world_vertex_coords, cull_disabled, diffuse_lambert_wrap, specular_disabled, depth_prepass_alpha;
+
+uniform sampler2D color_tex : source_color, filter_linear_mipmap_anisotropic;
+uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic;
+uniform vec4 cell_uv[24];  // x0, y0, x1, y1 (0~1, 위가 0)
+uniform vec4 cell_geo[24]; // 폭(m), 높이(m), 밑동의 x(0~1), 밑동의 y(0~1, 위가 0)
+uniform float tone = 1.0;
+uniform float cloud_shadow_k = 0.5; // 땅(terrain.gdshader)과 같은 구름의 그늘
+uniform vec3 trunk_far : source_color = vec3(0.09, 0.08, 0.06); // 멀리서 본 숲 속의 줄기(갓 사이의 그늘에 묻힌다)
+
+// 3D를 낮은 해상도로 그려 FSR로 키울 때 엔진이 낮추는 밉맵의 치우침(-log2(1/비율))을 되돌린다 (main.gd가 넣는다)
+global uniform float fsr_bias;
+
+#include "res://shaders/cloud_shadow.gdshaderinc"
+
+varying vec2 v_uv;
+varying float v_shade;
+varying float v_far;
+varying float v_cloud;
+
+void vertex() {
+	vec3 root = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	float s = length(MODEL_MATRIX[1].xyz);
+	int ci = int(INSTANCE_CUSTOM.r * 255.0 + 0.5);
+	vec4 uvr = cell_uv[ci];
+	vec4 g = cell_geo[ci];
+	vec3 to_cam = CAMERA_POSITION_WORLD - root;
+	to_cam.y = 0.0;
+	to_cam = normalize(to_cam + vec3(1e-4, 0.0, 0.0));
+	vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), to_cam));
+	// 메시의 UV(0~1)를 칸 안의 자리로 옮기고, 밑동이 뿌리에 오도록 판을 놓는다
+	vec2 q = UV; // x 오른쪽, y 아래
+	float x = (q.x - g.z) * g.x * s;
+	float y = (g.w - q.y) * g.y * s;
+	VERTEX = root + right * x + vec3(0.0, y, 0.0);
+	NORMAL = to_cam;
+	TANGENT = right;
+	BINORMAL = vec3(0.0, 1.0, 0.0);
+	v_uv = mix(uvr.xy, uvr.zw, q);
+	v_shade = INSTANCE_CUSTOM.g;
+	float d = distance(CAMERA_POSITION_WORLD, root);
+	v_far = smoothstep(90.0, 420.0, d);
+	v_cloud = cloud_shadow(root + vec3(0.0, g.y * s * 0.5, 0.0)) * smoothstep(90.0, 220.0, d) * cloud_shadow_k;
+}
+
+void fragment() {
+	// 멀리서는 한 단계 흐린 밉맵을 읽는다: 화소 하나만 한 줄기와 잎의 반점이 카메라가 움직일 때 화소의 경계를 넘나들며
+	// 깜박이지 않게 한다
+	float bias = v_far * 1.0 + fsr_bias;
+	vec4 c = texture(color_tex, v_uv, bias);
+	// 멀리서는 작은 밉맵의 알파가 묽어져 갓이 줄어들므로, 자르는 문턱을 낮춰 갓의 크기를 지킨다.
+	// 갓의 가장자리는 화소 하나의 폭으로 부드럽게 섞는다: 칼같이 자르면 카메라가 움직일 때 잘리는 화소가 프레임마다
+	// 바뀌어 숲이 깜박인다. 다 덮은 곳만 깊이를 미리 쓰고(depth_prepass_alpha), 가장자리는 섞어 그린다.
+	float cut = mix(0.5, 0.32, v_far);
+	float aa = clamp((c.a - cut) / max(fwidth(c.a), 1e-3) + 0.5, 0.0, 1.0);
+	if (aa < 0.01) discard;
+	ALPHA = aa;
+	vec3 col = c.rgb;
+	// 멀리서 보면 숲 속의 줄기는 이웃한 갓에 가려 그늘에 묻힌다: 소나무의 주황 줄기가 점으로 보이지 않게 한다
+	// 자작나무의 흰 줄기(밝고 빛깔이 옅음)도 함께 묻는다
+	float sat = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));
+	float lum0 = dot(col, vec3(0.3, 0.55, 0.15));
+	float pale = smoothstep(0.10, 0.04, sat) * smoothstep(0.22, 0.40, lum0);
+	float trunk = max(smoothstep(0.015, 0.09, col.r - col.g), pale) * v_far;
+	col = mix(col, trunk_far, trunk);
+	// 멀어질수록 잎의 빛이 공기에 흐려진다: 채도를 덜고 조금 어둡게 해서, 갓이 하나하나 밝은 점으로 튀지 않게 한다
+	float lum = dot(col, vec3(0.3, 0.55, 0.15));
+	col = mix(col, vec3(lum), 0.25 * v_far) * mix(1.0, 0.82, v_far);
+	ALBEDO = col * tone * mix(0.85, 1.08, v_shade) * (1.0 - v_cloud);
+	NORMAL_MAP = texture(normal_tex, v_uv, bias).rgb;
+	ROUGHNESS = 0.9;
+	BACKLIGHT = col * 0.25 * (1.0 - v_cloud);
+}

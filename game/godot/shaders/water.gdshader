@@ -1,0 +1,149 @@
+// 피요르드의 물: 바람이 피요르드를 따라 약하게 부는 날(초속 2~3 m)의 잔물결. 하늘과 건너편의 산을 물결에 부서뜨려 비추고,
+// 바람이 센 거친 얼룩과 잔잔한 면이 함께 흘러간다. 물은 탁해서 물가의 얕은 곳에서만 자갈이 흐리게 비치고, 흰 물거품이
+// 밀려왔다 빠진다.
+// - 잔물결: tools/make_waves.py가 물결의 스펙트럼으로 구운 기울기 그림(waves)을 두 크기로 서로 다른 방향과 빠르기로
+//   흘려 겹친다. 기울기의 RMS(slope_rms)는 이 바람에서 잰 물결의 기울기(Cox–Munk)에 맞췄다.
+// - 비친 하늘과 산: 평면 반사. world.gd가 물의 면에 대칭인 자리의 반사 카메라로 땅과 폭포, 하늘을 따로 그린다(refl_tex,
+//   빛의 세기 그대로). 이 셰이더는 물결에 기운 면에서 반사된 방향으로 refl_dist만큼 간 점을 그 카메라에 투영해 읽는다.
+//   화소보다 작은 물결은 반사된 방향을 흩뜨리므로, 그 기울기만큼 비친 그림을 위아래로 흐린다. 그래서 가까운 물은 물결에
+//   부서져 비치고, 먼 물은 길게 흐려져 비친다. 숲처럼 잔무늬가 깜박이는 것도 물에서는 흐려진다.
+//   흐림은 반사 그림의 수평선을 넘지 않는다: 넘으면 반사 카메라가 물 밑에서 본 땅을 읽어 먼 물이 잿빛 띠가 된다.
+// - 해의 반짝임은 물결의 기울기로 직접 계산한다. 엔진의 하늘 반사는 끈다(SPECULAR 0): 비친 하늘이 두 번 더해지지 않게.
+// - 얕은 정도는 pipeline/terrain/bake.py가 구운 물의 깊이(depth_tex, 0~depth_max m)로 정한다. 화면의 깊이 버퍼를
+//   읽지 않아서 폰에서도 가볍다.
+// (Claude가 정한 결정, game/README.md)
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
+
+uniform sampler2D depth_tex : repeat_disable, filter_linear;
+uniform vec4 depth_rect = vec4(-72.0, -70.0, 144.0, 120.0);
+uniform float depth_max = 8.0;
+// R, G: 기울기 (0.5가 0, 0과 1이 RMS의 ±4배). 비스듬히 본 물에서 한쪽만 선명하게 읽지 않도록(비등방성 필터를 쓰지 않는다)
+// 화소가 덮는 넓이 전체로 밉맵을 고른다: 화소보다 고운 물결이 남으면 카메라가 움직일 때 반짝이처럼 깜박인다.
+uniform sampler2D waves : repeat_enable, filter_linear_mipmap;
+uniform sampler2D noise_a : repeat_enable, filter_linear_mipmap;
+uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap;
+
+uniform vec3 deep : source_color = vec3(0.016, 0.040, 0.044);
+uniform vec3 shallow : source_color = vec3(0.070, 0.085, 0.068); // 얕은 물: 자갈 위의 올리브빛
+uniform float slope_rms = 0.11;   // 물결의 기울기 RMS (초속 2~3 m의 바람)
+uniform float wave_bias = 2.0;    // 물결 그림을 이만큼(두 단계) 흐린 밉맵에서 읽는다
+global uniform float fsr_bias;    // FSR이 낮춘 밉맵의 치우침을 되돌린다 (main.gd)
+uniform float clear_depth = 0.18; // 이 깊이(m)에서 바닥이 63% 가려진다
+uniform float edge_alpha = 0.62;  // 물가의 가장 얕은 물도 이만큼은 덮는다
+uniform float refl_dist = 450.0;  // 반사된 방향으로 이만큼(m) 간 점을 읽는다 (건너편 벽까지의 거리쯤)
+uniform float debug_mirror = 0.0; // 시험용: 1이면 물을 거울로 그려서 비친 것만 본다
+uniform sampler2D refl_tex : filter_linear, repeat_disable;
+uniform mat4 refl_vp;
+uniform float refl_on = 0.0;
+global uniform vec3 sun_dir;
+uniform vec3 sun_col = vec3(1.0, 0.94, 0.84);
+uniform float sun_glint = 1.6;
+uniform vec3 wf_base = vec3(0.0, -100.0, 0.0); // 폭포가 떨어지는 자리: 둘레에 거품과 물결이 인다
+
+varying vec3 wpos;
+
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+vec2 slope_at(sampler2D tex, vec2 uv, float bias) {
+	return (texture(tex, uv, bias).rg * 2.0 - 1.0) * 4.0;
+}
+
+vec3 refl_at(vec2 uv) {
+	return texture(refl_tex, clamp(uv, vec2(0.002), vec2(0.998))).rgb;
+}
+
+// 물의 점에서 dir 방향으로 refl_dist만큼 간 점이 반사 그림에 비치는 자리
+vec2 refl_uv(vec3 from, vec3 dir) {
+	vec4 cp = refl_vp * vec4(from + dir * refl_dist, 1.0);
+	vec2 uv = cp.xy / cp.w * 0.5 + 0.5;
+	return vec2(uv.x, 1.0 - uv.y);
+}
+
+// 반사 그림의 수평선(hy)을 넘지 않게 읽는다. up은 수평선에서 하늘 쪽의 방향(+1 또는 -1)이다.
+vec3 refl_above(vec2 uv, float hy, float up) {
+	if (up != 0.0) uv.y = hy + up * max((uv.y - hy) * up, 0.0);
+	return refl_at(uv);
+}
+
+void fragment() {
+	vec2 p = wpos.xz;
+	float t = TIME;
+	// 바람: 피요르드를 따라 서쪽에서 동쪽으로(세계의 +x). 물결 그림의 u가 바람 방향이다.
+	// 두 크기의 물결을 서로 다른 방향과 빠르기로 흘려 겹친다. 그림을 두 단계 흐린 밉맵에서 읽는다(wave_bias): 고운 물결은
+	// 반사를 읽는 자리를 프레임마다 크게 흔들어, 카메라가 움직일 때 비친 그림이 30 fps에서 반짝이처럼 깜박이기 때문이다
+	// (한 단계에서는 물가로 달릴 때 깜박이는 화소가 두 배였다). 그보다 작은 물결은 아래의 흐림(unres)이 맡는다.
+	float wb = wave_bias + fsr_bias;
+	vec2 s1 = slope_at(waves, p / 9.0 + vec2(t * 0.040, 0.0), wb);
+	mat2 r2 = mat2(vec2(0.940, 0.342), vec2(-0.342, 0.940)); // 20도 돌린 물결
+	vec2 s2 = transpose(r2) * slope_at(waves, (r2 * p) / 23.0 + vec2(t * 0.013, 0.31), wb);
+	// 바람결: 바람이 센 곳은 물결이 거칠어 어둡고, 잔잔한 곳은 매끈해 하늘을 또렷이 비춘다. 얼룩은 바람을 따라 흘러간다.
+	float gust = smoothstep(0.30, 0.74, texture(noise_a, p * 0.0042 - vec2(t * 0.0021, t * 0.0004)).r * 0.75
+		+ texture(noise_b, p * 0.0011 + vec2(t * 0.0003, 0.0)).r * 0.45);
+	float wind = mix(0.30, 1.25, gust);
+	vec2 sl = (s1 * 0.70 + s2 * 0.72) * slope_rms * wind;
+	vec3 nw = normalize(vec3(-sl.x, 1.0, -sl.y));
+	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
+
+	// 화소보다 작아서 그림에 담기지 못한 물결의 기울기: 화소가 덮는 물의 넓이가 클수록 많다
+	vec2 fp = fwidth(p);
+	float pix_m = max(fp.x, fp.y);
+	float unres = slope_rms * wind * 0.8 * sqrt(smoothstep(0.02, 3.0, pix_m));
+
+	vec3 v = normalize(CAMERA_POSITION_WORLD - wpos);
+	float fres = 0.02 + 0.98 * pow(1.0 - clamp(dot(nw, v), 0.0, 1.0), 5.0);
+
+	// 얕은 물: 바닥의 자갈이 물빛에 가려 흐리게 비친다
+	vec2 duv = (p - depth_rect.xy) / depth_rect.zw;
+	float depth = depth_max;
+	if (duv.x > 0.0 && duv.y > 0.0 && duv.x < 1.0 && duv.y < 1.0) depth = texture(depth_tex, duv).r * depth_max;
+	float sh = 1.0 - smoothstep(0.0, 2.5, depth);
+	vec3 body = mix(deep, shallow, sh);
+	float a = max(1.0 - exp(-depth / clear_depth), edge_alpha);
+
+	// 물가의 물거품: 물결이 밀려와 얕은 띠를 덮었다 빠진다
+	float swash = 0.5 + 0.5 * sin(t * 0.9 + p.x * 0.35 + p.y * 0.22 + texture(noise_a, p * 0.05).r * 6.0);
+	float edge = smoothstep(0.03 + swash * 0.09, 0.0, depth);
+	float lace = texture(noise_b, p * 0.35 + vec2(t * 0.02, 0.0)).r * 0.7 + texture(noise_b, p * 1.3 - vec2(0.0, t * 0.03)).r * 0.4;
+	float foam = edge * smoothstep(0.55, 0.8, lace + edge * 0.25) * 0.85;
+	if (wf_base.y > -50.0) {
+		float wd = length(p - wf_base.xz);
+		float churn = 1.0 - smoothstep(6.0, 34.0 + lace * 10.0, wd);
+		foam = max(foam, churn * smoothstep(0.35, 0.7, lace + churn * 0.3) * 0.8);
+	}
+
+	// 비친 산과 하늘: 물결에 기운 면에서 반사된 방향으로 refl_dist만큼 간 점을 반사 카메라에 투영한다.
+	// 잔잔한 면에서는 이 점이 물의 점과 같은 화소에 비치고, 기운 면에서는 그만큼 옆의 그림을 읽는다.
+	vec3 refl = vec3(0.0);
+	if (refl_on > 0.5) {
+		vec3 r = reflect(-v, nw);
+		r.y = max(r.y, 0.01);
+		vec2 ruv = refl_uv(wpos, normalize(r));
+		// 수평선: 같은 방위로 거의 수평하게 반사된 방향이 비치는 줄. 흐림이 이 줄을 넘으면 반사 카메라가 물 밑에서 본 땅을
+		// 읽어서 먼 물이 밝은 잿빛 띠가 된다. 그래서 흐리게 읽는 자리를 이 줄의 하늘 쪽에만 둔다.
+		float hy = refl_uv(wpos, normalize(vec3(r.x, 0.01, r.z))).y;
+		float up = sign(refl_uv(wpos, normalize(vec3(r.x, 0.3, r.z))).y - hy);
+		// 화소보다 작은 물결은 반사된 방향을 위아래로 흩뜨린다(앞뒤로 기운 물결이 반사의 높이를 크게 바꾼다):
+		// 그 기울기의 두 배만큼의 각도로 위아래로 흐린다. 반사 카메라의 세로 시야는 약 0.95 라디안이다.
+		float dv = clamp(1.6 * unres / 0.95, 0.003, 0.07);
+		vec2 o1 = vec2(dv * 0.12, dv * 0.45);
+		vec2 o2 = vec2(-dv * 0.2, dv * 1.25);
+		refl = refl_above(ruv + o1, hy, up) * 0.32 + refl_above(ruv - o1, hy, up) * 0.32
+			+ refl_above(ruv + o2, hy, up) * 0.18 + refl_above(ruv - o2, hy, up) * 0.18;
+	}
+	// 해의 반짝임: 물결이 해를 비추는 자리. 화소보다 작은 물결이 많으면 넓고 약하게 퍼진다.
+	vec3 hv = normalize(normalize(sun_dir) + v);
+	float e = mix(260.0, 60.0, smoothstep(0.0, 0.08, unres));
+	float glint = pow(max(dot(nw, hv), 0.0), e) * sun_glint * sqrt(e / 260.0) * (0.35 + gust);
+
+	float rf = fres * (1.0 - foam);
+	ALBEDO = mix(body * (1.0 - rf * refl_on), vec3(0.70, 0.73, 0.72), foam);
+	EMISSION = (refl * rf + sun_col * glint * (1.0 - foam)) * refl_on;
+	ALPHA = clamp(mix(a, 1.0, fres) + foam * 0.8, 0.0, 1.0);
+	ROUGHNESS = clamp(0.04 + unres * 2.0, 0.04, 0.4) + foam * 0.6;
+	METALLIC = 0.0;
+	SPECULAR = mix(mix(0.35, 0.1, foam), 0.0, refl_on);
+	if (debug_mirror > 0.5) { ALBEDO = vec3(0.0); EMISSION = refl; ROUGHNESS = 1.0; SPECULAR = 0.0; ALPHA = 1.0; }
+}

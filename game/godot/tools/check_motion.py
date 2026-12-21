@@ -28,8 +28,19 @@ def main(path):
             bad.append(f"{seg}: 나아간 빠르기 {v['travel_m_s']} m/s가 {lo}~{hi} 밖")
         if v["slip_median"] > slip:
             bad.append(f"{seg}: 디딘 발의 미끄러짐 중앙값 {v['slip_median']} m/s가 {slip} 초과")
-    if r["fence"]["states"].get("idle", 0) == 0:
-        bad.append("fence: 울타리에 막혀도 서지 않음")
+    if r["shore"]["states"].get("idle", 0) == 0:
+        bad.append("shore: 물가에 막혀도 서지 않음")
+    # 비탈: 걸을 수 있는 곳에서 가장 가파른 줄(5.7도)을 오르내려도 걷는 빠르기가 평지와 같고, 발이 미끄러지지 않는다.
+    # 디딘 발이 땅에서 뜨거나 묻힌 높이의 95번째 값이 3 cm 안이다(풀이 8~24 cm라 발끝이 가려지는 정도). (Claude가 정한 결정)
+    for k in ("slope-up", "slope-down"):
+        v = r[k]
+        if not 0.95 <= v["travel_m_s"] <= 1.2:
+            bad.append(f"{k}: 비탈을 걷는 빠르기 {v['travel_m_s']} m/s가 0.95~1.2 밖")
+        if v["slip_median"] > 0.03:
+            bad.append(f"{k}: 디딘 발의 미끄러짐 중앙값 {v['slip_median']} m/s가 0.03 초과")
+    for k in ("walk", "run", "circle", "slope-up", "slope-down"):
+        if r[k]["ground_err_p95_cm"] > 3.0:
+            bad.append(f"{k}: 디딘 발이 땅에서 {r[k]['ground_err_p95_cm']} cm 뜨거나 묻힘 (95번째 값, 3 cm 초과)")
     # 롱하우스: 몸이 벽, 버팀목, 기둥, 화덕에 1 cm 넘게 파고들지 않는다. 비스듬히 부딪히면 벽을 따라 계속 가고,
     # 문 옆의 벽을 향해 걸으면 서고, 문을 향해 걸으면 들어가서 집 안에서 끝나고, 집 안에서 뛰면 화덕을 비켜 간다.
     house = ("house-slide", "house-wall", "house-enter", "house-inside", "house-bed", "house-table", "house-kids")
@@ -55,10 +66,11 @@ def main(path):
     # (화덕(z -0.645까지)과 아이 침대(z -1.43부터) 사이를 지나 아이 침대 옆(x 1.2 너머)까지 간다)
     if r["house-kids"]["travel_m_s"] < 0.8 or r["house-kids"]["end_local"][0] < 1.2:
         bad.append(f"house-kids: 화덕 뒤의 통로가 막힘 (끝 {r['house-kids']['end_local']}, {r['house-kids']['travel_m_s']} m/s)")
-    for k in ["idle", "walk", "run", "walk-again", "run2", "circle", "fence", *house]:
+    for k in ["idle", "walk", "run", "walk-again", "run2", "circle", "shore", "slope-up", "slope-down", *house]:
         v = r[k]
         extra = f"  몸과 집 사이 최소 {v['min_clear_m']:.3f} m  끝 {v['end_local']}" if "min_clear_m" in v else ""
-        print(f"{k:11s} {v['travel_m_s']:6.3f} m/s  미끄러짐 중앙값 {v['slip_median']:.3f}  p90 {v['slip_p90']:.3f}  {v['states']}{extra}")
+        ge = f"  땅과의 차 p95 {v.get('ground_err_p95_cm', 0):.1f} cm"
+        print(f"{k:11s} {v['travel_m_s']:6.3f} m/s  미끄러짐 중앙값 {v['slip_median']:.3f}  p90 {v['slip_p90']:.3f}{ge}  {v['states']}{extra}")
     for b in bad:
         print(f"::error::{b}")
     return 1 if bad else 0

@@ -5,8 +5,8 @@ render_mode diffuse_burley;
 uniform sampler2D noise_a : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D detail_normal : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
-uniform vec3 stone_a : source_color = vec3(0.42, 0.41, 0.39);
-uniform vec3 stone_b : source_color = vec3(0.27, 0.27, 0.27);
+uniform vec3 stone_a : source_color = vec3(0.52, 0.50, 0.46);
+uniform vec3 stone_b : source_color = vec3(0.33, 0.33, 0.32);
 uniform vec3 moss : source_color = vec3(0.20, 0.27, 0.07);
 uniform vec3 lichen : source_color = vec3(0.68, 0.66, 0.52);
 uniform float moss_amount = 1.0;
@@ -37,10 +37,11 @@ void fragment() {
 	col *= 0.8 + 0.4 * n3;
 	// 위를 보는 면의 이끼, 옆면의 지의류 얼룩
 	float up = wnorm.y;
-	float m = smoothstep(0.35, 0.75, up + (n2 - 0.5) * 0.7) * moss_amount;
+	// 이끼는 비가 고이는 꼭대기에만 얼룩으로 앉는다
+	float m = smoothstep(0.72, 0.92, up + (n2 - 0.5) * 0.45) * smoothstep(0.35, 0.6, n1 + n3 * 0.3) * moss_amount;
 	col = mix(col, moss * (0.7 + 0.6 * n3), m);
-	float l = smoothstep(0.72, 0.8, n2 + n3 * 0.15) * (1.0 - m);
-	col = mix(col, lichen, l * 0.7);
+	float l = smoothstep(0.62, 0.78, n2 + n3 * 0.15) * (1.0 - m);
+	col = mix(col, lichen, l * 0.6);
 	// 땅에 닿는 아래쪽은 흙이 묻어 어둡다
 	col *= mix(0.55, 1.0, smoothstep(0.0, 0.35, wpos.y));
 	ALBEDO = col;
