@@ -4,6 +4,18 @@ extends Node3D
 const LABEL := {"idle": "서 있기", "walk": "걷기", "run": "뛰기"}
 const AUTO_LOW_MS := 18.0 # 자동 화질: GPU 시간이 이보다 짧으면 해상도를 올린다
 const AUTO_HIGH_MS := 27.0 # 이보다 길면 내린다 (30 fps의 한 프레임은 33 ms)
+# 자동 화질은 해상도를 바꿀 때마다 물결과 먼 숲의 잔무늬가 한 번에 바뀌어 화면이 떨린다(#27). 그래서 드물게만 바꾼다.
+# (Claude가 정한 결정)
+const AUTO_START := 0.5 # 처음 켤 때의 배율. 예전에는 1.0에서 시작해 켜자마자 10초 동안 매초 해상도를 낮췄다.
+const AUTO_DOWN_S := 2 # 이만큼 잇달아 무거우면 낮춘다(초)
+const AUTO_UP_S := 6 # 이만큼 잇달아 가벼우면 올린다(초). 올리는 것은 주인공이 움직일 때만 한다.
+const AUTO_HOLD_S := 15.0 # 한 번 바꾼 뒤에는 이만큼 바꾸지 않는다(초)
+const SETTINGS_PATH := "user://settings.cfg"
+# 30 fps 제한. Godot 4.8은 안드로이드에서 화면 버퍼를 다시 만들 때(켤 때, 다른 앱에서 돌아올 때) 이 제한을
+# 프레임 간격 조정기(Swappy)에 다시 알리지 않는다. 그러면 120 Hz 화면에서 프레임이 25, 33, 42 ms 간격으로 들쑥날쑥
+# 나가서, 게임 안의 시계로는 고른 30 fps인데도 화면이 떨린다. 그래서 1초마다 다시 알린다(#27, Claude가 정한 결정).
+const MAX_FPS := 30
+var pace_fps := MAX_FPS # 시험(testrun.gd)은 0으로 두고 프레임을 하나씩 넘긴다
 const FSR_SHARPNESS := 1.0 # FSR 선명화의 세기: 0이 가장 날카롭고 2가 가장 무르다 (Godot의 기본은 0.2)
 
 var world: World
@@ -46,6 +58,10 @@ var bench: Bench
 
 # 자동 화질
 var render_scale := 1.0
+var auto_heavy := 0 # 자동 화질: 잇달아 무거웠던 초
+var auto_light := 0 # 잇달아 가벼웠던 초
+var auto_hold := 0.0 # 해상도를 바꾼 뒤 지난 시간(초)
+var auto_ceiling := 1.0 # 이번에 켠 동안 무거웠던 배율 바로 아래. 이보다 위로는 다시 올리지 않아서 오르내림을 되풀이하지 않는다.
 var gpu_ms := 0.0
 var gpu_acc := 0.0
 var gpu_n := 0
@@ -300,6 +316,15 @@ func _apply_quality() -> void:
 	var q := Settings.preset()
 	world.apply_quality(q)
 	render_scale = q.scale
+	if Settings.level == "auto":
+		# 자동: 지난번에 자리 잡은 배율에서 시작한다. 처음 켤 때는 가장 낮은 배율에서 시작해 천천히 올린다.
+		var cfg := ConfigFile.new()
+		cfg.load(SETTINGS_PATH)
+		render_scale = clampf(float(cfg.get_value("auto", "scale", AUTO_START)), 0.5, 1.0)
+		auto_heavy = 0
+		auto_light = 0
+		auto_hold = 0.0
+		auto_ceiling = 1.0
 	_set_scale(render_scale)
 	btn_quality.text = "화질: " + Settings.LABEL[Settings.level]
 	# 피부의 빛 번짐(SSS)을 화질에 맞춰 켜고 끈다
@@ -318,6 +343,9 @@ func _set_scale(s: float) -> void:
 func _process(dt: float) -> void:
 	if paused: return
 	step(minf(dt, 0.05))
+
+func _reapply_pace() -> void:
+	if pace_fps > 0: Engine.max_fps = pace_fps
 
 func step(dt: float) -> void:
 	var look := input.take_look()
@@ -372,21 +400,38 @@ func _update_auto(dt: float) -> void:
 		gpu_acc += ms
 		gpu_n += 1
 	auto_t += dt
+	auto_hold += dt
 	if auto_t < 1.0: return
 	auto_t = 0.0
+	_reapply_pace()
 	if gpu_n > 0:
 		gpu_ms = gpu_acc / gpu_n
 	gpu_acc = 0.0
 	gpu_n = 0
 	if Settings.level != "auto": return
 	var fps := Engine.get_frames_per_second()
-	if gpu_ms > 0.0:
-		if gpu_ms > AUTO_HIGH_MS: render_scale -= 0.05
-		elif gpu_ms < AUTO_LOW_MS: render_scale += 0.05
-	elif fps < 27: # GPU 시간을 잴 수 없는 기기에서는 fps를 본다
-		render_scale -= 0.05
-	render_scale = clampf(render_scale, 0.5, 1.0)
+	var heavy := gpu_ms > AUTO_HIGH_MS if gpu_ms > 0.0 else fps < 27 # GPU 시간을 잴 수 없는 기기에서는 fps를 본다
+	var light := gpu_ms > 0.0 and gpu_ms < AUTO_LOW_MS and fps >= 29
+	auto_heavy = auto_heavy + 1 if heavy else 0
+	auto_light = auto_light + 1 if light else 0
+	if auto_hold < AUTO_HOLD_S: return
+	var s := render_scale
+	if auto_heavy >= AUTO_DOWN_S:
+		s -= 0.05
+		auto_ceiling = s
+	elif auto_light >= AUTO_UP_S and hero.speed > 0.5 and s + 0.05 <= auto_ceiling + 0.001:
+		s += 0.05
+	s = clampf(s, 0.5, 1.0)
+	if absf(s - render_scale) < 0.001: return
+	render_scale = s
 	_set_scale(render_scale)
+	auto_hold = 0.0
+	auto_heavy = 0
+	auto_light = 0
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("auto", "scale", render_scale)
+	cfg.save(SETTINGS_PATH)
 
 func _update_hud(dt: float) -> void:
 	hud_t += dt

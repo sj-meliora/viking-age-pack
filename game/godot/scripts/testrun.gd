@@ -22,6 +22,7 @@ func _ready() -> void:
 			var kv := a.substr(2).split("=", true, 1)
 			args[kv[0]] = kv[1]
 	Engine.max_fps = 0
+	main.pace_fps = 0 # 1초마다 30 fps 제한을 다시 거는 처리(main._reapply_pace)를 끈다
 	main.paused = true
 	if args.has("quality"):
 		while Settings.level != args.quality: Settings.next_level()
@@ -313,13 +314,28 @@ func _shore_run() -> void:
 	DirAccess.make_dir_recursive_absolute(out)
 	var n := int(args.get("n", "72"))
 	var dt := float(args.get("dt", str(1.0 / 30.0)))
-	main.hero.place(float(args.get("x0", "0")), float(args.get("z0", "16")), 0.0)
-	_set_cam(PI, float(args.get("pitch", "0.14")), float(args.get("dist", "4.2")))
 	var stick := IDLE if args.get("still", "") == "1" else _stick(0, -1, 1.0)
-	for i in int(args.get("warm", "20")): _step(dt, stick)
+	if args.get("from", "") == "start":
+		# --from=start: 게임을 켠 처음 자리와 처음 화면에서 서 있다가 곧바로 물가(화면 앞쪽)로 뛴다.
+		# 사용자가 "시작하자마자 물가를 향해 달려가면 떨린다"고 한 장면이다 (#27)
+		var st: Dictionary = main.world.terrain.start
+		main.hero.place(st.pos[0], st.pos[1], st.hero_yaw)
+		_set_cam(st.cam_yaw, 0.14, 4.2)
+		for i in int(args.get("warm", "0")): _step(dt, stick)
+	else:
+		main.hero.place(float(args.get("x0", "0")), float(args.get("z0", "16")), 0.0)
+		_set_cam(PI, float(args.get("pitch", "0.14")), float(args.get("dist", "4.2")))
+		for i in int(args.get("warm", "20")): _step(dt, stick)
+	# --scalewalk=1: 예전의 자동 화질처럼 1.0배에서 시작해 1초(30프레임)마다 0.05씩 0.5배까지 낮춘다
+	var walk: bool = args.get("scalewalk", "") == "1"
 	var rec := []
 	for i in n:
 		var d := dt
+		if walk:
+			var sc := maxf(0.5, 1.0 - 0.05 * floorf(i / 30.0))
+			if absf(sc - main.render_scale) > 0.001:
+				main.render_scale = sc
+				main._set_scale(sc)
 		if args.get("uneven", "") == "1" and i % 2 == 1: d = 1.0 / 24.0
 		# --camstep=값: 주인공은 세우고 카메라만 프레임마다 그만큼(m) 주인공 쪽으로 다가가게 한다
 		if args.has("camstep"): main.cam.dist -= float(args.camstep)
@@ -331,7 +347,8 @@ func _shore_run() -> void:
 		var f := -c.global_transform.basis.z
 		var h: Vector3 = main.hero.position
 		rec.append({"i": i, "dt": d, "cam": [c.global_position.x, c.global_position.y, c.global_position.z],
-			"fwd": [f.x, f.y, f.z], "hero": [h.x, h.y, h.z], "state": main.hero.state, "speed": main.hero.speed})
+			"fwd": [f.x, f.y, f.z], "hero": [h.x, h.y, h.z], "state": main.hero.state, "speed": main.hero.speed,
+			"scale": main.render_scale})
 	var fa := FileAccess.open(out.path_join("cams.json"), FileAccess.WRITE)
 	fa.store_string(JSON.stringify(rec))
 	fa.close()
