@@ -79,12 +79,18 @@ def git(*a, cwd=REPO):
 def work_id():
     """지금의 작업 트리의 이름: 커밋과, 커밋하지 않은 바뀐 내용의 해시"""
     sha = git("rev-parse", "HEAD")
-    diff = git("diff", "HEAD", "--", "game", "pipeline/results")
-    st = git("status", "--porcelain", "--", "game", "pipeline/results")
+    # 문서(.md)는 그림에 들지 않으므로 빼고 센다: 문서만 고쳐도 다시 굽지 않게
+    diff = git("diff", "HEAD", "--", "game", "pipeline/results", ":(exclude)*.md")
+    st = git("status", "--porcelain", "--", "game", "pipeline/results", ":(exclude)*.md")
     if not diff and not st:
         return sha, sha[:12]
     h = hashlib.sha1((diff + st).encode()).hexdigest()[:8]
     return sha, f"{sha[:12]}-dirty-{h}"
+
+
+# 굽는 방법(testrun.gd의 점검 경로)을 바꾸면 올린다. 캐시의 기준 판이 다른 값이면 다시 굽는다.
+# 2: 장면과 구간마다 주인공을 서 있는 처음 상태로 되돌린다 (#27, 앞 구간의 빠르기가 이어져 자리가 어긋났다)
+RENDER_VERSION = 2
 
 
 def checkout(sha):
@@ -122,7 +128,7 @@ def render(out, sha=None, quick=False):
                              f"--out={out / 'motion.json'}"], cwd=gdir, log=out / "motion.log")
     rc, _ = sh([sys.executable, "tools/check_motion.py", str(out / "motion.json")], cwd=gdir,
                log=out / "motion-check.log", check=False)
-    meta = {"sha": sha or git("rev-parse", "HEAD"), "work": None if sha else work_id()[1],
+    meta = {"sha": sha or git("rev-parse", "HEAD"), "work": None if sha else work_id()[1], "render_version": RENDER_VERSION,
             "date": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
             "quick": quick, "motion_ok": rc == 0, "seconds": {k: round(v) for k, v in times.items()}}
     json.dump(meta, open(out / "meta.json", "w"), indent=2)
@@ -130,8 +136,38 @@ def render(out, sha=None, quick=False):
     return out
 
 
+def seq_keys(run):
+    seq = Path(run) / "img" / "seq"
+    return {f"{p.parent.name}/{p.name}" for p in seq.glob("*/*") if (p / "cams.json").exists()} if seq.exists() else set()
+
+
+def fill_missing(base, new):
+    """새 판에 있고 기준 판에 없는 움직이는 구간(새로 더한 구간)을 기준의 커밋에서 마저 굽는다"""
+    base = Path(base)
+    meta = json.load(open(base / "meta.json"))
+    missing = sorted(seq_keys(new) - seq_keys(base))
+    if not missing or "dirty" in (meta.get("work") or ""):
+        return False
+    gdir = checkout(meta["sha"])
+    groups = {}
+    for k in missing:
+        qm, name = k.split("/")
+        groups.setdefault(qm, []).append(name)
+    for qm, names in groups.items():
+        q, m = qm.split("-")
+        sh(["sh", "tools/godot.sh", "--resolution", f"{RES[0]}x{RES[1]}", "--fixed-fps", "30", "--",
+            "--test=review", f"--qualities={q}", f"--moods={m}", f"--seq-mood={m}", "--views=none",
+            f"--seqs={','.join(names)}", f"--out={base / 'img'}"], cwd=gdir, log=base / f"fill-{qm}.log")
+        print(f"기준 판에 없던 구간을 구움: {qm} {', '.join(names)}")
+    (base / "metrics.json").unlink(missing_ok=True)
+    return True
+
+
 def cached_render(sha, quick=False):
     out = CACHE / "runs" / (sha[:12] + ("-quick" if quick else ""))
+    meta = out / "meta.json"
+    if meta.exists() and json.load(open(meta)).get("render_version", 1) != RENDER_VERSION:
+        shutil.rmtree(out)
     if not (out / "meta.json").exists():
         render(out, sha=sha, quick=quick)
     return out
@@ -294,6 +330,29 @@ def warp_to(img, fwd_src, fwd_dst):
     return ndimage.map_coordinates(img, [vs, us], order=1, mode="nearest").astype(np.float32)
 
 
+def warp_plane(img, cam_src, fwd_src, cam_dst, fwd_dst, level=0.0):
+    """물의 면(y = level)에 붙은 무늬가 카메라의 움직임만으로 옮겨 간 자리에 맞춘다. 물의 면에 닿지 않는 화소(수평선 위)는 NaN."""
+    H, W = img.shape
+    f = (H / 2) / np.tan(np.radians(FOV_V) / 2)
+    Rd, Rs = cam_basis(fwd_dst), cam_basis(fwd_src)
+    v, u = np.mgrid[0:H, 0:W].astype(np.float64)
+    c = np.stack([(u - W / 2 + 0.5) / f, -(v - H / 2 + 0.5) / f, -np.ones_like(u)], -1)
+    d = c @ Rd.T
+    cd, cs = np.asarray(cam_dst, float), np.asarray(cam_src, float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = (level - cd[1]) / d[..., 1]
+    ok = (d[..., 1] < -1e-4) & (t > 0)
+    P = cd + d * np.where(ok, t, 0)[..., None]
+    q = (P - cs) @ Rs
+    with np.errstate(divide="ignore", invalid="ignore"):
+        us = W / 2 - 0.5 + f * q[..., 0] / -q[..., 2]
+        vs = H / 2 - 0.5 - f * q[..., 1] / -q[..., 2]
+    ok &= q[..., 2] < 0
+    out = ndimage.map_coordinates(img, [np.where(ok, vs, 0), np.where(ok, us, 0)], order=1, mode="nearest").astype(np.float32)
+    out[~ok] = np.nan
+    return out
+
+
 def measure_seq(d):
     """움직이는 구간의 깜박임. 앞뒤 프레임을 카메라가 돈 만큼 되돌려 가운데 프레임에 맞춘 뒤 시간의 2차 차분을 잰다.
     카메라가 돌지 않는 구간은 그대로 잰다(tools/flicker.py와 같은 셈)."""
@@ -302,6 +361,7 @@ def measure_seq(d):
     n = len(meta["frames"])
     every = meta["every"]
     fwd = [f["fwd"] for f in meta["frames"]]
+    cams = [f["cam"] for f in meta["frames"]]
     fr = np.stack([np.asarray(Image.open(d / ("%03d.png" % i)).convert("L")).astype(np.float32) / 255
                    for i in range(n)])
     masks = {i: classify(load_rgb(d / ("m%03d.png" % i))) for i in range(0, n, every) if (d / ("m%03d.png" % i)).exists()}
@@ -309,6 +369,11 @@ def measure_seq(d):
     d2 = np.stack([np.abs(warp_to(fr[j - 1], fwd[j - 1], fwd[j]) - 2 * fr[j] + warp_to(fr[j + 1], fwd[j + 1], fwd[j]))
                    for j in range(1, n - 1)])
     d1 = np.stack([np.abs(fr[j + 1] - warp_to(fr[j], fwd[j], fwd[j + 1])) for j in range(n - 1)])
+    # 물: 잔물결과 거품, 얕은 바닥은 물의 면에 붙어 움직이고, 비친 먼 산은 카메라가 돈 만큼만 움직인다. 두 가지로 맞춰 보고
+    # 둘 가운데 작은 차이를 남긴다: 어느 쪽으로도 설명되지 않는 변화만 깜박임으로 센다.
+    d2p = np.stack([np.abs(warp_plane(fr[j - 1], cams[j - 1], fwd[j - 1], cams[j], fwd[j]) - 2 * fr[j]
+                           + warp_plane(fr[j + 1], cams[j + 1], fwd[j + 1], cams[j], fwd[j])) for j in range(1, n - 1)])
+    d2w = np.fmin(d2, d2p)
     edge = np.zeros(fr.shape[1:], bool)  # 되돌린 그림이 화면 밖을 읽은 가장자리는 뺀다
     edge[:, :8] = edge[:, -8:] = True
     acc = {g: [0, 0, 0.0] for g in GROUPS}
@@ -319,8 +384,10 @@ def measure_seq(d):
         cls = masks[k]
         hero = ndimage.binary_dilation(cls == CI["hero"], iterations=18)
         valid = ~hero & (cls != UNKNOWN) & ~edge
-        fl = d2[j] > 0.04
-        heat += d2[j] * valid
+        wat = cls == CI["water"]
+        dj = np.where(wat, d2w[j], d2[j])
+        fl = dj > 0.04
+        heat += dj * valid
         for g, names in GROUPS.items():
             m = np.isin(cls, [CI[x] for x in names]) & valid
             acc[g][0] += int(m.sum())
@@ -341,9 +408,14 @@ def measure_seq(d):
     return out
 
 
+# 재는 방법을 바꾸면 올린다. 판이 같아도 이 값이 다르면 metrics.json을 다시 잰다.
+# 2: 물의 화소는 물의 면을 따라서도 옮겨 견준다 (#27, 물가로 다가갈 때 물이 옮겨 가는 것을 깜박임으로 세지 않게)
+METRIC_VERSION = 2
+
+
 def measure(run):
     run = Path(run)
-    res = {"meta": json.load(open(run / "meta.json")), "stills": {}, "seqs": {}}
+    res = {"metric_version": METRIC_VERSION, "meta": json.load(open(run / "meta.json")), "stills": {}, "seqs": {}}
     img = run / "img"
     for qm in sorted(p for p in img.iterdir() if p.is_dir() and p.name != "seq"):
         for p in sorted(qm.glob("*.png")):
@@ -373,7 +445,11 @@ def measure(run):
 
 def get_metrics(run):
     p = Path(run) / "metrics.json"
-    return json.load(open(p)) if p.exists() else measure(run)
+    if p.exists():
+        m = json.load(open(p))
+        if m.get("metric_version") == METRIC_VERSION:
+            return m
+    return measure(run)
 
 
 def ref_range(ref, g, key):
@@ -597,11 +673,11 @@ def run_all(report=None, quick=False):
     new = CACHE / "runs" / (wid + ("-quick" if quick else ""))
     if not (new / "meta.json").exists():
         render(new, quick=quick)
-    measure(new)
+    get_metrics(new)
     bl = json.load(open(REVIEW_DIR / "baseline.json"))
     base = cached_render(bl["sha"], quick=quick)
-    if not (base / "metrics.json").exists():
-        measure(base)
+    fill_missing(base, new)
+    get_metrics(base)
     report = Path(report or CACHE / "reports" / datetime.datetime.now().strftime("%Y%m%d-%H%M"))
     flags = compare(base, new, report)
     return report, flags

@@ -1,12 +1,12 @@
 {
  "sha": "da24a9cc2aa0a26502a0b29d378e4bde6c709027",
  "accepted": "2026-12-21",
- "note": "첫 기준선: 점검 구조를 넣은 커밋(그림은 0.1.27과 같다)",
+ "note": "첫 기준선: 점검 구조를 넣은 커밋(그림은 0.1.27과 같다). 지표 2(물의 면을 따라 옮겨 견줌)로 다시 잼",
  "motion_ok": true,
  "seqs": {
   "high-sun/pan-wall": {
    "water": {
-    "flicker": 0.0844,
+    "flicker": 0.0805,
     "motion": 0.00913,
     "frac": 0.0867
    },
@@ -43,7 +43,7 @@
   },
   "high-sun/shore-close": {
    "water": {
-    "flicker": 0.1611,
+    "flicker": 0.057,
     "motion": 0.0249,
     "frac": 0.3574
    },
@@ -75,7 +75,7 @@
   },
   "high-sun/shore-run": {
    "water": {
-    "flicker": 0.0332,
+    "flicker": 0.0217,
     "motion": 0.00651,
     "frac": 0.1399
    },
@@ -154,7 +154,7 @@
     "frac": 0.0429
    },
    "water": {
-    "flicker": 0.0093,
+    "flicker": 0.0075,
     "motion": 0.00249,
     "frac": 0.0599
    },
@@ -191,7 +191,7 @@
   },
   "low-sun/pan-wall": {
    "water": {
-    "flicker": 0.1349,
+    "flicker": 0.1308,
     "motion": 0.01312,
     "frac": 0.0846
    },
@@ -228,7 +228,7 @@
   },
   "low-sun/shore-run": {
    "water": {
-    "flicker": 0.0408,
+    "flicker": 0.0297,
     "motion": 0.00715,
     "frac": 0.1385
    },

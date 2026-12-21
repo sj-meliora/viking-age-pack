@@ -1071,7 +1071,13 @@ func _grass() -> void:
 				if hp.distance_to(Vector2(x, z)) < 22.0 and rng.randf() > yard_grass(x, z): continue
 				pts.append(Vector3(x, height(x, z), z))
 			if pts.is_empty(): continue
-			pts.shuffle() # 화질을 낮출 때 앞쪽 일부만 그려도 고르게 성기도록
+			# 화질을 낮출 때 앞쪽 일부만 그려도 고르게 성기도록 섞는다. 전역 난수(시드를 정하지 않는다)로 섞으면 실행할 때마다
+			# 낮은 화질에서 보이는 풀이 달라져서, 덩어리의 난수로 섞는다 (#27)
+			for i in range(pts.size() - 1, 0, -1):
+				var j := rng.randi() % (i + 1)
+				var t = pts[i]
+				pts[i] = pts[j]
+				pts[j] = t
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.use_custom_data = true

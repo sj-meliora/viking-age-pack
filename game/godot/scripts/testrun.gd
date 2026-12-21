@@ -55,6 +55,19 @@ func _ready() -> void:
 	for kv in String(args.get("wparam", "")).split(",", false):
 		var pv: PackedStringArray = kv.split(":")
 		main.world.water_mat.set_shader_parameter(pv[0], float(pv[1]))
+	# --rfor=0: 숲을 물에 비치지 않게 한다. --rscale=값: 반사 그림의 해상도 비율 (#27에서 깜박임의 원인을 가른다)
+	if args.get("rfor", "") == "0":
+		for n in main.world.perf_groups.get("forest", []): n.layers &= ~main.world.REFLECT_LAYER
+	if args.has("rscale"): main.world.refl_scale = float(args.rscale)
+	# --rwf=0: 폭포와 물보라를 물에 비치지 않게 한다 (#27에서 깜박임의 원인을 가른다)
+	if args.get("rwf", "") == "0":
+		main.world.terrain_refl_mat.set_shader_parameter("wf", Vector4(0.0, 0.0, 0.0, -1.0))
+		for n in main.world.perf_groups.get("water", []):
+			if n is MeshInstance3D and (n as MeshInstance3D).mesh is QuadMesh: n.layers &= ~main.world.REFLECT_LAYER
+	# --fparam=이름:값,이름:값: 숲(멀리서 쓰는 그림)의 셰이더 값을 바꾼다 (#27, #28)
+	for kv in String(args.get("fparam", "")).split(",", false):
+		var fv: PackedStringArray = kv.split(":")
+		main.world.forest_mat.set_shader_parameter(fv[0], float(fv[1]))
 	if args.has("glod"):
 		var g: PackedStringArray = str(args.glod).split(",")
 		main.world.GRASS_LOD0 = float(g[0])
@@ -161,7 +174,21 @@ func _view_list() -> Array:
 	return views
 
 # 장면의 자리에 주인공과 카메라를 놓고, 정한 시간만큼 움직인 뒤 그림이 자리를 잡을 때까지 그린다
+# 주인공을 서 있는 처음 상태로 되돌린다. place()는 자리와 방향만 옮기고 빠르기와 걸음의 상태는 남겨서,
+# 앞에 어떤 장면이나 구간을 구웠는지에 따라 주인공과 카메라의 자리가 달라졌다 (#27에서 찾음: 0.44 m).
+func _reset_hero() -> void:
+	var h = main.hero
+	h.speed = 0.0
+	h.state = "idle"
+	h.w = {"idle": 1.0, "walk": 0.0, "run": 0.0}
+	h.phase = 0.0
+	h.moving = ""
+	h.stop_wait = 0.0
+	h.lock = null
+	for k in h.rigs: h.rigs[k].idle_time = 0.0
+
 func _pose_view(v: Array) -> void:
+	_reset_hero()
 	main.hero.place(v[1].x, v[1].z, v[2])
 	_set_cam(v[3][0], v[3][1], v[3][2])
 	var t := 0.0
@@ -707,7 +734,7 @@ func _review() -> void:
 	var moods: PackedStringArray = str(args.get("moods", "sun,cloud")).split(",", false)
 	var want_views: PackedStringArray = str(args.get("views", ",".join(REVIEW_VIEWS))).split(",", false)
 	var want_seqs: PackedStringArray = str(args.get("seqs", "shore-run,shore-close,pan-wall,yard-walk,still")).split(",", false)
-	var low_seqs: PackedStringArray = str(args.get("seq-low", "shore-run,pan-wall")).split(",", false)
+	var low_seqs: PackedStringArray = str(args.get("seq-low", "shore-run,shore-close,pan-wall")).split(",", false)
 	var seq_mood: String = args.get("seq-mood", "sun")
 	var every := int(args.get("mask-every", "3"))
 	var views := {}
@@ -741,6 +768,8 @@ func _review_seq(sq: Array, dir: String, every: int) -> void:
 	var dt := 1.0 / 30.0
 	var rec := []
 	for pass_i in 2:
+		# 가림 그림을 그리는 둘째 걸음도 첫째와 같은 상태에서 시작해야 그림과 가림 그림이 맞는다
+		_reset_hero()
 		main.hero.place(sq[1].x, sq[1].y, sq[2])
 		_set_cam(sq[3][0], sq[3][1], sq[3][2])
 		for i in 20: _step(dt, sq[4])
