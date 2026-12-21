@@ -36,7 +36,7 @@ uniform float refl_dist = 450.0;  // 반사된 방향으로 이만큼(m) 간 점
 uniform float debug_mirror = 0.0; // 시험용: 1이면 물을 거울로 그려서 비친 것만 본다
 uniform float foam_k = 1.0;       // 시험용: 물거품의 세기 (0이면 끈다)
 uniform float refl_min = 0.003;   // 비친 그림을 위아래로 흐리는 폭의 아래 끝 (반사 그림의 세로 길이에 대한 비율)
-uniform float wave_near = 1.0;    // 가까운 물은 물결 그림을 이만큼 더 흐린 밉맵에서 읽는다 (화소가 덮는 물이 5 cm에서 60 cm로 커지며 0이 된다, #27)
+uniform float wave_near = 0.0;    // 시험용: 가까운 물은 물결 그림을 이만큼 더 흐린 밉맵에서 읽는다 (화소가 덮는 물이 5 cm에서 60 cm로 커지며 0이 된다). 1이면 떨림이 줄지만 비친 폭포가 끈 같은 실선이 되어 쓰지 않는다 (#27)
 uniform float foam_soft = 0.15;   // 물거품의 가장자리를 이만큼 넓게 흐린다 (#27)
 uniform sampler2D refl_tex : filter_linear, repeat_disable;
 uniform mat4 refl_vp;
