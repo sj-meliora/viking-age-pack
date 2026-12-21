@@ -166,6 +166,8 @@ func _view_list() -> Array:
 		["slope-down-feet", Vector3(30.6, 0, 2.6), 0.5236, [0.5236 + PI, 0.12, 4.2], _stick(0, -1, 0.5), 1.6, [PI / 2.0, 0.1, 1.6]],
 		["east", Vector3(34, 0, 2), PI / 2.0, [-PI / 2.0, 0.16, 5.0], IDLE, 1.0],
 		["west", Vector3(-36, 0, 12), -0.93, [-0.93 + PI, 0.16, 5.0], IDLE, 1.0],
+		["cape", Vector3(-50, 0, 24), -1.0, [-1.0 + PI, 0.12, 5.0], IDLE, 1.0], # 서쪽 곶의 바위 덩어리를 가까이서 (#30)
+		["ridge", Vector3(-46, 0, -2), -1.5708, [-1.5708 + PI, 0.1, 5.0], IDLE, 1.0], # 마당 서쪽의 바위 등성이, 가파른 벽의 바위 판 (#30)
 		["forest", Vector3(6, 0, -26), PI, [0.0, 0.2, 5.0], IDLE, 1.0],
 		["overview", S, hy, [cy, 0.95, 9.0], IDLE, 1.0],
 		# 올려다보기: 처음 자리에서 고개를 들어 건너편 벽의 꼭대기와 하늘을 본다. 피요르드를 따라 동쪽과 서쪽을 본다.
@@ -643,7 +645,7 @@ func _hide_ui() -> void:
 # ---- 점검 구조 (tools/review.py, game/README.md의 "자가 점검 구조") ----
 # 엽서 장면: 풍경을 보는 정해 둔 장면. 이름은 _view_list의 이름이다.
 const REVIEW_VIEWS := ["play", "wall", "close", "fjord", "waterline", "shore", "forest", "sky-up", "toward-house",
-	"west", "along-west", "in-hall"]
+	"west", "along-west", "in-hall", "cape", "ridge"]
 # 움직이는 구간: 이름, 주인공의 자리(x, z)와 방향, 카메라(yaw, pitch, 거리), 조이스틱, 프레임 수,
 # 프레임마다 카메라의 yaw에 더하는 값. 주인공의 방향과 카메라의 yaw가 null이면 처음 자리와 처음 화면의 값을 쓴다.
 func _review_seqs() -> Array:

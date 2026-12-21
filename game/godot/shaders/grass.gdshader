@@ -9,9 +9,10 @@ render_mode cull_disabled, world_vertex_coords, diffuse_lambert_wrap, specular_s
 global uniform vec3 hero_pos;
 global uniform float wind_strength;
 
-uniform vec3 base_color : source_color = vec3(0.13, 0.17, 0.06);
-uniform vec3 tip_a : source_color = vec3(0.27, 0.36, 0.10);
-uniform vec3 tip_b : source_color = vec3(0.40, 0.43, 0.14);
+// 풀의 무리(#31)를 나누면서 화면의 풀이 어두워져서, 밑동과 끝을 조금 밝히고 밑동의 그늘을 줄였다 (L 35.6 → 37.7)
+uniform vec3 base_color : source_color = vec3(0.16, 0.21, 0.07);
+uniform vec3 tip_a : source_color = vec3(0.31, 0.41, 0.11);
+uniform vec3 tip_b : source_color = vec3(0.45, 0.48, 0.15);
 uniform vec3 dry : source_color = vec3(0.56, 0.50, 0.27);
 uniform sampler2D patch_noise : repeat_enable, filter_linear_mipmap;
 uniform float fade_start = 16.0;
@@ -70,7 +71,7 @@ void fragment() {
 	float h = v_h;
 	vec3 col = mix(base_color, v_col, smoothstep(0.05, 0.9, h));
 	// 다발의 아래쪽은 서로 가려서 어둡다
-	float ao = mix(0.55, 1.0, smoothstep(0.0, 0.8, h));
+	float ao = mix(0.68, 1.0, smoothstep(0.0, 0.8, h));
 	ALBEDO = col * ao;
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.08;

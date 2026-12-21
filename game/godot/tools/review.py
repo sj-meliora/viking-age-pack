@@ -516,13 +516,15 @@ def sheet(pairs, labels, out, width=1600, title=None):
     cw = width // 2
     rows = []
     for (a, b), lab in zip(pairs, labels):
-        ia, ib = Image.open(a).convert("RGB"), Image.open(b).convert("RGB")
-        h = int(ia.size[1] * cw / ia.size[0])
+        ib = Image.open(b).convert("RGB")
+        ia = Image.open(a).convert("RGB") if Path(a).exists() else None
+        h = int(ib.size[1] * cw / ib.size[0])
         row = Image.new("RGB", (width, h + 30), (20, 20, 20))
-        row.paste(ia.resize((cw - 2, h)), (0, 30))
+        if ia is not None:
+            row.paste(ia.resize((cw - 2, h)), (0, 30))
         row.paste(ib.resize((cw - 2, h)), (cw + 2, 30))
         d = ImageDraw.Draw(row)
-        d.text((8, 4), f"{lab}  기준", fill=(230, 230, 230), font=font)
+        d.text((8, 4), f"{lab}  기준" + ("" if ia is not None else " (기준선에 없는 장면)"), fill=(230, 230, 230), font=font)
         d.text((cw + 10, 4), f"{lab}  새 판", fill=(230, 230, 230), font=font)
         rows.append(row)
     H = sum(r.size[1] for r in rows) + (40 if title else 0)
@@ -610,12 +612,15 @@ def compare(base, new, out):
     imgs = []
     for qm in ["high-sun", "high-cloud", "low-sun"]:
         names = sorted({k.split("/")[1] for k in N["stills"] if k.startswith(qm + "/")})
-        pairs = [(base / "img" / qm / f"{n}.png", new / "img" / qm / f"{n}.png") for n in names
-                 if (base / "img" / qm / f"{n}.png").exists()]
-        if pairs:
-            for i in range(0, len(pairs), 6):
+        # 기준선에 없는 장면(새로 더한 장면)은 왼쪽을 비워 둔다. 이름표는 그림과 같은 목록에서 뽑는다.
+        # (처음에는 기준선에 있는 그림만 거르고 이름표는 거르기 전의 목록에서 뽑아서, 새 장면 뒤로 이름표가 한 칸씩 밀렸다.)
+        items = [(n, (base / "img" / qm / f"{n}.png", new / "img" / qm / f"{n}.png")) for n in names
+                 if (new / "img" / qm / f"{n}.png").exists()]
+        if items:
+            for i in range(0, len(items), 6):
                 p = out / f"compare-{qm}-{i // 6 + 1}.jpg"
-                sheet(pairs[i:i + 6], [names[j] for j in range(i, min(i + 6, len(pairs)))], p,
+                chunk = items[i:i + 6]
+                sheet([c[1] for c in chunk], [c[0] for c in chunk], p,
                       title=f"{qm}: 왼쪽 기준 {B['meta']['sha'][:8]}, 오른쪽 새 판")
                 imgs.append(p.name)
     heat = []
