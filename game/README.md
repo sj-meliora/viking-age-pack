@@ -315,9 +315,10 @@
 |---|---|
 | `godot/project.godot` | 프로젝트 설정(Forward+, 30 fps, 가로 화면) |
 | `godot/scripts/` | `main.gd`(카메라, 화면의 글과 버튼, 자동 화질), `hero.gd`(걸음), `input.gd`(조작), `world.gd`(피요르드의 땅과 물, 롱하우스와 마당, 가구, 길 막기, 빛), `settings.gd`(화질 단계), `testrun.gd`(시험) |
-| `godot/shaders/` | 땅(마당의 흙과 길, 먼 벽의 숲과 벼랑과 눈 포함), 하늘, 물, 폭포, 풀, 바위, 나무껍질, 나뭇잎, 울타리(지금은 쓰지 않는다. 바자울(#18)에서 다시 본다) |
-| `godot/tools/` | 모델 가져오기, 이 환경에서 Godot으로 그리기, 동작 시험의 기준 검사, 구름과 물결의 그림 만들기(`make_clouds.py`, `make_waves.py`), 물가로 뛸 때의 깜박임 재기(`flicker.py`) |
+| `godot/shaders/` | 자가 점검의 가림 그림(`review_mask.gdshaderinc`), 땅(마당의 흙과 길, 먼 벽의 숲과 벼랑과 눈 포함), 하늘, 물, 폭포, 풀, 바위, 나무껍질, 나뭇잎, 울타리(지금은 쓰지 않는다. 바자울(#18)에서 다시 본다) |
+| `godot/tools/` | 모델 가져오기, 이 환경에서 Godot으로 그리기, 동작 시험의 기준 검사, 구름과 물결의 그림 만들기(`make_clouds.py`, `make_waves.py`), 물가로 뛸 때의 깜박임 재기(`flicker.py`), 새 환경의 준비(`bootstrap.sh`), 자가 점검(`review.py`, 독립 평가자의 지시 `review_critic.md`) |
 | `design/` | 피요르드 배경의 배치 초안 지도와 그 스크립트 |
+| `review/` | 자가 점검의 기준선(`baseline.json`)과 참고 그림에서 견줄 상자(`reference_regions.json`) |
 | `godot/export_presets.cfg` | 안드로이드 내보내기 설정(arm64, 패키지 `io.github.sjmeliora.herowalk`) |
 | `../.github/workflows/hero-walk-android.yml` | APK를 만들어 릴리즈로 올리는 빌드 |
 
@@ -341,7 +342,38 @@ tools/godot.sh -- --test=frames --clip=walk --out=/tmp/walk
 tools/godot.sh -- --test=touch --out=/tmp/touch   # 터치를 흉내 내서 조작을 시험
 tools/godot.sh --fixed-fps 30 -- --test=shore-run --n=60 --out=/tmp/run   # 물가로 뛰며 프레임을 저장한다
 python3 tools/flicker.py /tmp/run 60                 # 물과 산의 숲에서 깜박이는 화소의 비율
+sh tools/bootstrap.sh                         # 새 환경에서 Godot, 가상 화면, 파이썬 꾸러미, 에셋을 갖춘다
+python3 tools/review.py run                   # 자가 점검: 지금의 판을 굽고 재서 기준선과 견준 보고를 쓴다
 ```
+
+### 자가 점검 구조 (#25, Claude가 정한 결정)
+
+사용자는 하루 두 번(오전 8시, 오후 7시) 결과를 본다. 그 사이에는 Claude가 이 구조로 혼자 굽고, 재고, 견줘서 판정한다.
+
+- **굽기 (`--test=review`):** 같은 자리, 같은 시각(`--fixed-fps 30`), 1280×576 화면에서 굽는다.
+  - **엽서 장면:** 12장면(`play`, `wall`, `close`, `fjord`, `waterline`, `shore`, `forest`, `sky-up`, `toward-house`, `west`, `along-west`, `in-hall`)을 높은 화질과 낮은 화질, 해와 흐림으로 굽는다.
+  - **움직이는 구간:** `shore-run`(물가로 뛰기), `shore-close`(물가에 서서 카메라를 천천히 돌림), `pan-wall`(벽 쪽으로 돌림), `yard-walk`(마당 걷기), `still`(가만히 둠)을 높은 화질로 굽는다. 낮은 화질에서는 `shore-run`과 `pan-wall`만 굽는다.
+  - **가림 그림:** 장면마다 겉면의 종류(하늘, 구름, 물, 벼랑, 숲, 풀, 땅, 집, 주인공 등 18가지)를 평평한 색으로 칠한 그림을 함께 굽는다. 셰이더마다 전역 값 `review_mask`를 보고 빛 없이 그 색만 낸다(`shaders/review_mask.gdshaderinc`). 움직이는 구간의 가림 그림은 같은 움직임을 한 번 더 되풀이해서 세 프레임마다 굽는다. 그래서 가림 그림이 깜박임을 재는 프레임의 시각을 흩뜨리지 않는다.
+- **재기 (`measure`):** 가림 그림으로 겉면을 나눠서 잰다.
+  - **깜박임:** 시간의 2차 차분이 0.04를 넘는 화소의 비율을 겉면마다 잰다(주인공의 둘레는 뺀다). `heat.png`에 깜박이는 자리를 그린다.
+  - **색:** 겉면마다 Lab의 밝기(L), 채도(C), 색상의 중앙값을 잰다. 참고 그림(`references/farm-spring.jpg`, `farm-summer.jpg`)의 같은 겉면을 상자로 정해 두고(`game/review/reference_regions.json`) 그 값과 견준다.
+  - **그 밖의 지표:** 결(라플라시안의 평균), 하얗게 날아간 화소와 검게 뭉개진 화소, 하늘의 띠 무늬, 벼랑에서 결이 없는 타일의 비율을 잰다.
+  - **그리는 양과 동작:** `--test=perf`의 삼각형과 그리기 호출, 동작 시험(`check_motion.py`)의 통과 여부도 담는다.
+- **견주기 (`compare`):** 기준선(`game/review/baseline.json`이 가리키는 커밋)과 견줘서 `report.md`를 쓴다. 나빠진 지표를 맨 앞에 모은다. 장면마다 기준과 새 판을 나란히 놓은 그림과, 깜박이는 자리를 견준 그림을 만든다.
+  - 깜박임은 0.3%p와 10%를 함께 넘게 늘면 나빠졌다고 본다.
+  - 그리는 양은 10% 넘게 늘면 나빠졌다고 본다.
+  - 색은 참고 그림의 범위(±25%)에서 2 넘게 더 멀어지면 나빠졌다고 본다.
+- **독립 평가 (`blind`):** 기준과 새 판을 장면마다 A, B로 섞은 그림을 만든다. 답(`key.json`)은 따로 둔다. 작업한 Claude의 결론을 모르는 서브에이전트에게 이 그림과 참고 그림, `tools/review_critic.md`의 지시만 주고 판정을 받는다.
+- **기준선 (`accept`):** 사용자가 판정한 판이나, 점검을 통과한 판을 기준선으로 삼는다. 기준선의 커밋은 캐시의 git worktree로 꺼내서 굽는다. 이때 지금의 `scripts/testrun.gd`를 덮어써서, 새로 더한 장면과 구간도 옛 판에서 굽는다.
+- **캐시:** 구운 판은 `REVIEW_CACHE`(기본 `~/.cache/viking-review`)에 커밋마다 남겨서 다시 굽지 않는다.
+
+**판정 규칙:**
+- **새 판을 받아들이는 조건:**
+  - 동작 시험이 통과한다.
+  - 나빠진 지표가 없거나, 그 까닭을 보고에 적었다.
+  - 독립 평가자가 새 판을 기준보다 낫다고 본 장면이 낫지 않다고 본 장면보다 많다.
+- **사용자의 판정이 앞선다:** 점검 시각에 사용자가 판정하면, 그 판정을 지표와 평가자의 판정보다 앞에 둔다.
+- **한계:** 이 환경은 CPU로 그려서(lavapipe) 폰과 색과 속도가 다르다. fps는 폰에서만 잰다(#26).
 
 집의 장면은 `house`(집과 마당), `house-door`(문 앞), `house-gable`(박공), `house-walk`(벽을 따라 걷기), `house-clip`(집 뒤에서 카메라가 당겨지는지), `house-enter`와 `house-enter2`(문 앞에서 1.9초, 3.6초 걸어 들어간 뒤), `in-hall`(긴 방과 화덕), `in-door`(안에서 본 문), `in-east`(동쪽 끝에서 본 방), `in-roof`(내려다본 화덕), `in-run`(안에서 뛰기), `in-bed`(두 침대 앞), `in-table`(식탁 앞), `in-loot`(전리품 거치대)이다. 장면의 자리는 집에 대한 좌표로 적어서, 집을 옮겨도 그대로 쓴다. `--hide=interior`처럼 무리(`world.gd`의 `perf_groups`)를 주면 그 무리를 숨기고 그린다. 실내의 빛을 끈 그림과 견줄 때 쓴다. `--test=perf`는 무리마다 하나씩 숨겨 가며 세고, 주인공(`no-hero`)도 따로 센다. 시험은 옷(튜닉, 허리띠, 바지와 각반, 신발)을 입은 원본 모델로 돌린다. `--outfit=bare`를 더하면 맨몸으로 돌린다. 장면 가운데 `near`, `near-back`, `near-run`은 카메라를 가장 당긴 거리에서 옷의 재질을 보는 그림이다. 게임의 카메라는 발까지 내려다보지 않아서, `feet`, `feet-side`, `feet-run`은 시험에서만 카메라를 발목 높이로 겨눈다. 신발은 풀에 가려지므로 `--grass=0`(풀을 숨김)과 함께 쓴다.
 

@@ -1,6 +1,7 @@
 // 바위: 세 방향에서 비춘 노이즈로 얼룩과 결을 만들고, 위를 보는 면에 이끼와 지의류를 얹는다.
 shader_type spatial;
 render_mode diffuse_burley;
+#include "res://shaders/review_mask.gdshaderinc"
 
 uniform sampler2D noise_a : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap_anisotropic;
@@ -51,4 +52,5 @@ void fragment() {
 	vec3 nz = texture(detail_normal, wpos.xy * 0.7).rgb;
 	NORMAL_MAP = nx * b.x + ny * b.y + nz * b.z;
 	NORMAL_MAP_DEPTH = 1.6;
+	if (review_mask > 0.5) { ALBEDO = vec3(0.0); ROUGHNESS = 1.0; METALLIC = 0.0; SPECULAR = 0.0; EMISSION = rm_color(RM_ROCKS); }
 }

@@ -7,6 +7,9 @@ extends Node
 #   --test=perf   --out=파일.json   장면마다 그리는 물체, draw call, 삼각형의 수를 잰다 (무엇이 무거운지 찾는다)
 #   --test=shore-run --out=폴더     게임처럼 물가를 향해 뛰면서 프레임과 카메라의 자리를 저장한다 (물에 비친 그림의 떨림을 본다)
 #                                   엔진에 --fixed-fps 30을 주면 물결의 시간(TIME)도 프레임마다 1/30초씩 흐른다
+#   --test=review --out=폴더        점검 구조(tools/review.py)의 그림: 엽서 장면과 움직이는 구간을, 화질과 날씨마다
+#                                   그림과 가림 그림(겉면의 종류를 색으로 칠한 그림)으로 저장한다. --fixed-fps 30과 함께 쓴다
+#   --ui=0                          조작 버튼과 글자를 숨기고 그린다
 
 var main
 var args := {}
@@ -23,6 +26,7 @@ func _ready() -> void:
 		main._apply_quality()
 	if args.has("model") and args.model == "lod": main._on_model()
 	# --ssao=0, --glow=0, --fxaa=0: 화면 효과를 하나씩 끄고 무엇이 깜박이는지 본다
+	if args.get("ui", "") == "0" or args.get("test", "") == "review": _hide_ui()
 	if args.get("ssao", "") == "0": main.world.env.ssao_enabled = false
 	if args.get("glow", "") == "0": main.world.env.glow_enabled = false
 	if args.get("fxaa", "") == "0": get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
@@ -66,6 +70,7 @@ func _ready() -> void:
 		"touch": await _touch()
 		"perf": await _perf()
 		"shore-run": await _shore_run()
+		"review": await _review()
 	get_tree().quit()
 
 func _stick(x: float, y: float, m: float) -> Dictionary:
@@ -92,9 +97,9 @@ func _set_cam(yaw: float, pitch: float, dist: float) -> void:
 	main.cam.dist = dist
 	main._update_camera(0.0, true)
 
-func _shots() -> void:
-	var out: String = args.get("out", "user://shots")
-	DirAccess.make_dir_recursive_absolute(out)
+# 정해 둔 장면의 목록: 이름, 주인공의 자리와 방향, 카메라(yaw, pitch, 거리), 조이스틱, 미리 움직이는 시간,
+# (발을 겨누는 카메라). _shots와 점검 구조(_review)가 함께 쓴다.
+func _view_list() -> Array:
 	# 처음 자리(마당)와 처음 화면의 방향 (pipeline/terrain/bake.py가 정한다)
 	var st: Dictionary = main.world.terrain.start
 	var S := Vector3(st.pos[0], 0, st.pos[1])
@@ -146,24 +151,37 @@ func _shots() -> void:
 		["north-up", S, 0.0, [0.0, -0.6, 4.2], IDLE, 1.0],
 	]
 	views.append_array(_house_views())
+	return views
+
+# 장면의 자리에 주인공과 카메라를 놓고, 정한 시간만큼 움직인 뒤 그림이 자리를 잡을 때까지 그린다
+func _pose_view(v: Array) -> void:
+	main.hero.place(v[1].x, v[1].z, v[2])
+	_set_cam(v[3][0], v[3][1], v[3][2])
+	var t := 0.0
+	while t < v[5]:
+		# 카메라가 주인공의 뒤를 따라가도록 조이스틱의 위를 몸의 방향으로 둔다
+		# 집의 장면에서 움직일 때는 카메라를 몸 바로 뒤에 두어서 곧게 걷게 하고, 찍을 때 정한 방향으로 돌린다
+		if v.size() > 7: main.cam.yaw = v[3][0] if v[4].m == 0.0 else main.hero.yaw + PI
+		else: main.cam.yaw = v[3][0] if v[4].m == 0.0 else main.hero.yaw + PI + 0.9
+		_step(1.0 / 30.0, v[4])
+		t += 1.0 / 30.0
+	if v.size() > 7 and v[4].m != 0.0: main.cam.yaw = main.hero.yaw + v[3][0] - v[2]
+	for i in 3:
+		_step(0.0001, v[4])
+		if v.size() > 6 and v[6] != null: _feet_cam(v[6])
+		await RenderingServer.frame_post_draw
+
+func _shots() -> void:
+	var out: String = args.get("out", "user://shots")
+	DirAccess.make_dir_recursive_absolute(out)
+	var st: Dictionary = main.world.terrain.start
+	var S := Vector3(st.pos[0], 0, st.pos[1])
+	var hy: float = st.hero_yaw
+	var cy: float = st.cam_yaw
 	var only: String = args.get("only", "")
-	for v in views:
+	for v in _view_list():
 		if only != "" and not only.split(",").has(v[0]): continue
-		main.hero.place(v[1].x, v[1].z, v[2])
-		_set_cam(v[3][0], v[3][1], v[3][2])
-		var t := 0.0
-		while t < v[5]:
-			# 카메라가 주인공의 뒤를 따라가도록 조이스틱의 위를 몸의 방향으로 둔다
-			# 집의 장면에서 움직일 때는 카메라를 몸 바로 뒤에 두어서 곧게 걷게 하고, 찍을 때 정한 방향으로 돌린다
-			if v.size() > 7: main.cam.yaw = v[3][0] if v[4].m == 0.0 else main.hero.yaw + PI
-			else: main.cam.yaw = v[3][0] if v[4].m == 0.0 else main.hero.yaw + PI + 0.9
-			_step(1.0 / 30.0, v[4])
-			t += 1.0 / 30.0
-		if v.size() > 7 and v[4].m != 0.0: main.cam.yaw = main.hero.yaw + v[3][0] - v[2]
-		for i in 3:
-			_step(0.0001, v[4])
-			if v.size() > 6 and v[6] != null: _feet_cam(v[6])
-			await RenderingServer.frame_post_draw
+		await _pose_view(v)
 		_save(out.path_join(v[0] + ".png"))
 		if args.get("mask", "") == "1" and v[0].begins_with("house"):
 			await _house_mask(out.path_join(v[0] + "-mask.png"))
@@ -499,6 +517,11 @@ func _perf() -> void:
 	var hide := {"all": [], "no-grass": main.world.grass_chunks}
 	for k in main.world.perf_groups: hide["no-" + k] = main.world.perf_groups[k]
 	hide["no-hero"] = [main.hero]
+	# --hides=all,no-grass처럼 고르면 그 경우만 센다 (자가 점검은 all만 센다)
+	if args.has("hides"):
+		var keep: PackedStringArray = str(args["hides"]).split(",")
+		for k in hide.keys():
+			if not k in keep: hide.erase(k)
 	var report := {}
 	for v in views:
 		main.hero.place(v[1].x, v[1].z, v[2])
@@ -569,3 +592,164 @@ func _house_mask(path: String) -> void:
 	env.glow_enabled = saved[4]
 	env.adjustment_enabled = saved[5]
 	env.tonemap_mode = saved[6]
+
+
+func _hide_ui() -> void:
+	for c in main.get_children():
+		if c is CanvasLayer: c.visible = false
+
+# ---- 점검 구조 (tools/review.py, game/README.md의 "자가 점검 구조") ----
+# 엽서 장면: 풍경을 보는 정해 둔 장면. 이름은 _view_list의 이름이다.
+const REVIEW_VIEWS := ["play", "wall", "close", "fjord", "waterline", "shore", "forest", "sky-up", "toward-house",
+	"west", "along-west", "in-hall"]
+# 움직이는 구간: 이름, 주인공의 자리(x, z)와 방향, 카메라(yaw, pitch, 거리), 조이스틱, 프레임 수,
+# 프레임마다 카메라의 yaw에 더하는 값. 주인공의 방향과 카메라의 yaw가 null이면 처음 자리와 처음 화면의 값을 쓴다.
+func _review_seqs() -> Array:
+	var st: Dictionary = main.world.terrain.start
+	var hy: float = st.hero_yaw
+	var cy: float = st.cam_yaw
+	var S := Vector2(st.pos[0], st.pos[1])
+	return [
+		# 물가로 달리기: 여섯째 판의 물을 고칠 때 쓴 장면과 같다(--test=shore-run의 기본값)
+		["shore-run", Vector2(0, 16), 0.0, [PI, 0.14, 4.2], _stick(0, -1, 1.0), 36, 0.0],
+		# 물가 바로 앞까지 뛰어가서 선다. 카메라는 가깝고 조금 내려다본다: 사용자가 "아주 가까이 가면 흔들린다"고 한 물 (#27)
+		["shore-close", Vector2(-3, 24.5), 0.0, [PI - 0.35, 0.30, 3.0], _stick(0, -1, 1.0), 48, 0.0],
+		# 처음 자리에서 건너편 벽을 따라 천천히 훑는다(프레임마다 0.003 rad, 화면 가운데에서 1화소쯤): 먼 숲과 벼랑 (#28)
+		["pan-wall", S, hy - 0.54, [cy - 0.95, 0.10, 4.2], IDLE, 36, 0.003],
+		# 마당을 걷는다: 풀과 가까운 땅
+		["yard-walk", S, hy, [cy, 0.16, 4.2], _stick(0, -1, 0.5), 36, 0.0],
+		# 처음 화면을 멈춘 채로 본다: 물결, 구름, 풀의 바람처럼 저절로 움직이는 것만 남는다
+		["still", S, hy, [cy, 0.14, 4.2], IDLE, 24, 0.0],
+	]
+
+var _mask_saved := {}
+var _mask_nodes := []
+var _mask_over := []
+
+# 가림 그림을 그릴 준비: 빛, 하늘의 빛, 안개, 화면 효과를 끄고 노출을 1로 둔다. 셰이더는 review_mask를 보고 겉면의
+# 종류를 색으로 칠한다(shaders/review_mask.gdshaderinc). 주인공은 빨강, 집과 가구는 자홍으로 덮는다.
+# 나머지 일반 재질(가까운 나무, 들꽃)은 빛이 없어 검게 나온다.
+func _mask_begin() -> void:
+	var e: Environment = main.world.env
+	_mask_saved = {"fog_enabled": e.fog_enabled, "volumetric_fog_enabled": e.volumetric_fog_enabled,
+		"glow_enabled": e.glow_enabled, "ssao_enabled": e.ssao_enabled, "ssil_enabled": e.ssil_enabled,
+		"ssr_enabled": e.ssr_enabled, "sdfgi_enabled": e.sdfgi_enabled, "tonemap_mode": e.tonemap_mode,
+		"tonemap_exposure": e.tonemap_exposure, "tonemap_white": e.tonemap_white,
+		"adjustment_enabled": e.adjustment_enabled, "ambient_light_source": e.ambient_light_source,
+		"reflected_light_source": e.reflected_light_source}
+	_mask_saved["aa"] = get_viewport().screen_space_aa
+	for k in ["fog_enabled", "volumetric_fog_enabled", "glow_enabled", "ssao_enabled", "ssil_enabled", "ssr_enabled",
+			"sdfgi_enabled", "adjustment_enabled"]:
+		e.set(k, false)
+	e.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	e.tonemap_exposure = 1.0
+	e.tonemap_white = 1.0
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
+	e.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	_mask_nodes = []
+	for n in get_tree().root.find_children("*", "Light3D", true, false) + \
+			get_tree().root.find_children("*", "ReflectionProbe", true, false):
+		if n.visible:
+			n.visible = false
+			_mask_nodes.append(n)
+	_mask_over = []
+	_mask_cover(main.hero, Color(1, 0, 0))
+	for g in ["house", "furniture"]:
+		for n in main.world.perf_groups.get(g, []): _mask_cover(n, Color(1, 0, 1))
+	RenderingServer.global_shader_parameter_set("review_mask", 1.0)
+
+func _mask_cover(root: Node, c: Color) -> void:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = c
+	m.disable_fog = true
+	var list: Array = root.find_children("*", "GeometryInstance3D", true, false)
+	if root is GeometryInstance3D: list.append(root)
+	for g in list:
+		_mask_over.append([g, g.material_override])
+		g.material_override = m
+
+func _mask_end() -> void:
+	RenderingServer.global_shader_parameter_set("review_mask", 0.0)
+	var e: Environment = main.world.env
+	for k in _mask_saved:
+		if k == "aa": get_viewport().screen_space_aa = _mask_saved[k]
+		else: e.set(k, _mask_saved[k])
+	for n in _mask_nodes: n.visible = true
+	for o in _mask_over: o[0].material_override = o[1]
+	_mask_nodes = []
+	_mask_over = []
+
+func _save_mask(path: String) -> void:
+	_mask_begin()
+	for i in 2: await RenderingServer.frame_post_draw
+	_save(path)
+	_mask_end()
+
+func _set_quality(q: String) -> void:
+	while Settings.level != q: Settings.next_level()
+	main._apply_quality()
+
+# 점검 구조의 그림. --qualities=high,low --moods=sun,cloud --views=이름,이름 --seqs=이름,이름 --seq-low=이름,이름
+# --mask-every=3. 폴더: <out>/<화질>-<날씨>/<장면>.png와 <장면>-mask.png,
+# <out>/seq/<화질>-<날씨>/<구간>/000.png …, m000.png …(가림 그림), cams.json
+func _review() -> void:
+	var out: String = args.get("out", "user://review")
+	var qualities: PackedStringArray = str(args.get("qualities", "high,low")).split(",", false)
+	var moods: PackedStringArray = str(args.get("moods", "sun,cloud")).split(",", false)
+	var want_views: PackedStringArray = str(args.get("views", ",".join(REVIEW_VIEWS))).split(",", false)
+	var want_seqs: PackedStringArray = str(args.get("seqs", "shore-run,shore-close,pan-wall,yard-walk,still")).split(",", false)
+	var low_seqs: PackedStringArray = str(args.get("seq-low", "shore-run,pan-wall")).split(",", false)
+	var seq_mood: String = args.get("seq-mood", "sun")
+	var every := int(args.get("mask-every", "3"))
+	var views := {}
+	for v in _view_list(): views[v[0]] = v
+	var t0 := Time.get_ticks_msec()
+	for q in qualities:
+		_set_quality(q)
+		for mood in moods:
+			main.world.apply_mood(mood)
+			main._mood_label()
+			var dir := out.path_join("%s-%s" % [q, mood])
+			DirAccess.make_dir_recursive_absolute(dir)
+			for name in want_views:
+				if not views.has(name):
+					push_warning("점검 구조: 없는 장면 " + name)
+					continue
+				await _pose_view(views[name])
+				_save(dir.path_join(name + ".png"))
+				await _save_mask(dir.path_join(name + "-mask.png"))
+			if mood != seq_mood: continue
+			for sq in _review_seqs():
+				if not want_seqs.has(sq[0]): continue
+				if q != qualities[0] and not low_seqs.has(sq[0]): continue
+				await _review_seq(sq, out.path_join("seq").path_join("%s-%s" % [q, mood]).path_join(sq[0]), every)
+	print("review done in %.0f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
+
+# 움직이는 구간 하나: 먼저 그림을 모두 그리고, 같은 걸음을 처음부터 되풀이하며 every 프레임마다 가림 그림을 그린다.
+# 가림 그림을 사이사이에 그리면 그만큼 물결과 구름의 시간이 더 흘러서, 깜박임을 재는 데 쓰는 고른 간격이 깨진다.
+func _review_seq(sq: Array, dir: String, every: int) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	var dt := 1.0 / 30.0
+	var rec := []
+	for pass_i in 2:
+		main.hero.place(sq[1].x, sq[1].y, sq[2])
+		_set_cam(sq[3][0], sq[3][1], sq[3][2])
+		for i in 20: _step(dt, sq[4])
+		for i in sq[5]:
+			main.cam.yaw += sq[6]
+			if pass_i == 0:
+				await _draw_frame(dt, sq[4])
+				_save(dir.path_join("%03d.png" % i))
+				var c: Camera3D = main.camera
+				var f := -c.global_transform.basis.z
+				var h: Vector3 = main.hero.position
+				rec.append({"i": i, "cam": [c.global_position.x, c.global_position.y, c.global_position.z],
+					"fwd": [f.x, f.y, f.z], "hero": [h.x, h.y, h.z], "speed": main.hero.speed})
+			else:
+				_step(dt, sq[4])
+				if i % every == 0: await _save_mask(dir.path_join("m%03d.png" % i))
+	var fa := FileAccess.open(dir.path_join("cams.json"), FileAccess.WRITE)
+	fa.store_string(JSON.stringify({"every": every, "frames": rec}))
+	fa.close()

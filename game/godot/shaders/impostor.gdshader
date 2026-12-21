@@ -14,6 +14,7 @@ uniform float cloud_shadow_k = 0.5; // 땅(terrain.gdshader)과 같은 구름의
 uniform vec3 trunk_far : source_color = vec3(0.09, 0.08, 0.06); // 멀리서 본 숲 속의 줄기(갓 사이의 그늘에 묻힌다)
 
 // 3D를 낮은 해상도로 그려 FSR로 키울 때 엔진이 낮추는 밉맵의 치우침(-log2(1/비율))을 되돌린다 (main.gd가 넣는다)
+#include "res://shaders/review_mask.gdshaderinc"
 global uniform float fsr_bias;
 
 #include "res://shaders/cloud_shadow.gdshaderinc"
@@ -60,6 +61,7 @@ void fragment() {
 	float aa = clamp((c.a - cut) / max(fwidth(c.a), 1e-3) + 0.5, 0.0, 1.0);
 	if (aa < 0.01) discard;
 	ALPHA = aa;
+	if (review_mask > 0.5) { if (aa < 0.5) discard; ALPHA = 1.0; }
 	vec3 col = c.rgb;
 	// 멀리서 보면 숲 속의 줄기는 이웃한 갓에 가려 그늘에 묻힌다: 소나무의 주황 줄기가 점으로 보이지 않게 한다
 	// 자작나무의 흰 줄기(밝고 빛깔이 옅음)도 함께 묻는다
@@ -75,4 +77,5 @@ void fragment() {
 	NORMAL_MAP = texture(normal_tex, v_uv, bias).rgb;
 	ROUGHNESS = 0.9;
 	BACKLIGHT = col * 0.25 * (1.0 - v_cloud);
+	if (review_mask > 0.5) { ALBEDO = vec3(0.0); ROUGHNESS = 1.0; METALLIC = 0.0; SPECULAR = 0.0; EMISSION = rm_color(RM_FOREST); }
 }

@@ -28,6 +28,7 @@ uniform vec3 deep : source_color = vec3(0.016, 0.040, 0.044);
 uniform vec3 shallow : source_color = vec3(0.070, 0.085, 0.068); // 얕은 물: 자갈 위의 올리브빛
 uniform float slope_rms = 0.11;   // 물결의 기울기 RMS (초속 2~3 m의 바람)
 uniform float wave_bias = 2.0;    // 물결 그림을 이만큼(두 단계) 흐린 밉맵에서 읽는다
+#include "res://shaders/review_mask.gdshaderinc"
 global uniform float fsr_bias;    // FSR이 낮춘 밉맵의 치우침을 되돌린다 (main.gd)
 uniform float clear_depth = 0.18; // 이 깊이(m)에서 바닥이 63% 가려진다
 uniform float edge_alpha = 0.62;  // 물가의 가장 얕은 물도 이만큼은 덮는다
@@ -146,4 +147,5 @@ void fragment() {
 	METALLIC = 0.0;
 	SPECULAR = mix(mix(0.35, 0.1, foam), 0.0, refl_on);
 	if (debug_mirror > 0.5) { ALBEDO = vec3(0.0); EMISSION = refl; ROUGHNESS = 1.0; SPECULAR = 0.0; ALPHA = 1.0; }
+	if (review_mask > 0.5) { ALBEDO = vec3(0.0); EMISSION = rm_color(RM_WATER); ROUGHNESS = 1.0; SPECULAR = 0.0; ALPHA = 1.0; }
 }

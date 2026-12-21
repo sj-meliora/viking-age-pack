@@ -5,6 +5,7 @@
 shader_type spatial;
 render_mode cull_disabled, world_vertex_coords, diffuse_lambert_wrap, specular_schlick_ggx;
 
+#include "res://shaders/review_mask.gdshaderinc"
 global uniform vec3 hero_pos;
 global uniform float wind_strength;
 
@@ -75,4 +76,5 @@ void fragment() {
 	SPECULAR = 0.08;
 	BACKLIGHT = v_col * 0.3 * h;
 	AO = ao;
+	if (review_mask > 0.5) { ALBEDO = vec3(0.0); ROUGHNESS = 1.0; METALLIC = 0.0; SPECULAR = 0.0; EMISSION = rm_color(RM_GRASS); }
 }

@@ -50,6 +50,7 @@ uniform vec2 path_b;
 uniform vec2 path_c;
 
 #include "res://shaders/cloud_shadow.gdshaderinc"
+#include "res://shaders/review_mask.gdshaderinc"
 
 varying vec3 wpos;
 varying vec3 wnorm;
@@ -191,7 +192,8 @@ void fragment() {
 	// 덜 가파른 턱에는 풀과 히스가 앉는다
 	vec3 ground_far = mix(heath * (0.8 + 0.4 * f3), heath_green * (0.85 + 0.3 * f2), smoothstep(0.4, 0.7, f2));
 	ground_far = mix(ground_far, heath_green * 1.1, (1.0 - smoothstep(tl - 200.0, tl, h)) * 0.6);
-	vec3 hi = mix(cl, ground_far, (1.0 - smoothstep(0.28, 0.46, fslope + (f3 - 0.5) * 0.1)) * 0.9);
+	float gw = (1.0 - smoothstep(0.28, 0.46, fslope + (f3 - 0.5) * 0.1)) * 0.9;
+	vec3 hi = mix(cl, ground_far, gw);
 	vec3 far_col = mix(hi, forest, thin);
 	// 물가의 띠: 젖은 바위와 자갈, 해초의 갈색
 	float shore_band = 1.0 - smoothstep(0.6, 3.0 + f3 * 3.0, h);
@@ -247,4 +249,17 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(nfar, 0.0)).xyz);
 	NORMAL_MAP = texture(detail_normal, p * 0.9).rgb;
 	NORMAL_MAP_DEPTH = mix(0.25, mix(0.7, 1.4, max(max(bare, rk), max(grav, sp.r))), w_near);
+	if (review_mask > 0.5) {
+		int cn = RM_GROUND;
+		if (max(rk, sp.g * (1.0 - 0.65 * sp.a * smoothstep(25.0, 60.0, cam_d))) > 0.5) cn = RM_NEAR_ROCK;
+		else if (sp.r > 0.5 && grav < 0.5) cn = RM_GRAVEL;
+		int cf = RM_HEATH;
+		if (wfall > 0.4) cf = RM_WATERFALL;
+		else if (sn > 0.5) cf = RM_SNOW;
+		else if (shore_band > 0.5) cf = RM_SHORE;
+		else if (thin > 0.5) cf = RM_FAR_FOREST;
+		else if (gw < 0.45) cf = RM_CLIFF;
+		ALBEDO = vec3(0.0); ROUGHNESS = 1.0; METALLIC = 0.0; SPECULAR = 0.0;
+		EMISSION = rm_color(w_near > 0.5 ? cn : cf);
+	}
 }

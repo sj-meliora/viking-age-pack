@@ -1,6 +1,7 @@
 // 폭포의 물보라: 바닥에서 피어오르는 흰 안개. 카메라를 향하는 판에 부드러운 얼룩을 그리고, 천천히 위로 흐른다.
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_disabled, diffuse_lambert, specular_disabled, unshaded;
+#include "res://shaders/review_mask.gdshaderinc"
 
 uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap;
 uniform vec3 mist_col : source_color = vec3(0.86, 0.89, 0.92);
@@ -16,6 +17,7 @@ void vertex() {
 }
 
 void fragment() {
+	if (review_mask > 0.5) discard;
 	vec2 uv = UV;
 	float r = length((uv - vec2(0.5, 0.72)) * vec2(1.6, 1.25));
 	float shape = 1.0 - smoothstep(0.15, 0.62, r);

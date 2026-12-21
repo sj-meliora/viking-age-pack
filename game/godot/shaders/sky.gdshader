@@ -10,6 +10,7 @@ shader_type sky;
 render_mode use_debanding;
 
 global uniform float cloud_time;
+#include "res://shaders/review_mask.gdshaderinc"
 
 uniform vec3 sun_dir = vec3(0.0, 0.6, 0.8); // 해가 있는 쪽 (단위 벡터)
 uniform vec4 zenith_color : source_color = vec4(0.36, 0.55, 0.82, 1.0);
@@ -46,6 +47,7 @@ float cloud_d(float n) {
 void sky() {
 	vec3 d = normalize(EYEDIR);
 	vec3 col;
+	float dens = 0.0;
 	if (d.y >= 0.0) {
 		float hz = pow(1.0 - d.y, horizon_power);
 		col = mix(zenith_color.rgb, horizon_color.rgb, hz);
@@ -58,7 +60,7 @@ void sky() {
 		if (!AT_CUBEMAP_PASS) wp -= cloud_wind * cloud_time;
 		vec2 uv = wp / cloud_scale;
 		float n = cloud_n(uv);
-		float dens = cloud_d(n);
+		dens = cloud_d(n);
 		if (dens > 0.0) {
 			vec2 ts = normalize(sun_dir.xz + vec2(1e-4)) * (260.0 / cloud_scale);
 			float n2 = cloud_n(uv + ts);
@@ -82,5 +84,6 @@ void sky() {
 		col = mix(ground_horizon_color.rgb, ground_bottom_color.rgb, clamp(1.0 - pow(1.0 - c, 50.0), 0.0, 1.0));
 	}
 	if (!AT_CUBEMAP_PASS) col *= view_energy;
+	if (review_mask > 0.5 && !AT_CUBEMAP_PASS) col = rm_color(dens > 0.5 ? RM_CLOUD : RM_SKY);
 	COLOR = col;
 }
