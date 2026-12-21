@@ -34,6 +34,10 @@ uniform float clear_depth = 0.18; // 이 깊이(m)에서 바닥이 63% 가려진
 uniform float edge_alpha = 0.62;  // 물가의 가장 얕은 물도 이만큼은 덮는다
 uniform float refl_dist = 450.0;  // 반사된 방향으로 이만큼(m) 간 점을 읽는다 (건너편 벽까지의 거리쯤)
 uniform float debug_mirror = 0.0; // 시험용: 1이면 물을 거울로 그려서 비친 것만 본다
+uniform float foam_k = 1.0;       // 시험용: 물거품의 세기 (0이면 끈다)
+uniform float refl_min = 0.003;   // 비친 그림을 위아래로 흐리는 폭의 아래 끝 (반사 그림의 세로 길이에 대한 비율)
+uniform float wave_near = 1.0;    // 가까운 물은 물결 그림을 이만큼 더 흐린 밉맵에서 읽는다 (화소가 덮는 물이 5 cm에서 60 cm로 커지며 0이 된다, #27)
+uniform float foam_soft = 0.15;   // 물거품의 가장자리를 이만큼 넓게 흐린다 (#27)
 uniform sampler2D refl_tex : filter_linear, repeat_disable;
 uniform mat4 refl_vp;
 uniform float refl_on = 0.0;
@@ -76,7 +80,11 @@ void fragment() {
 	// 두 크기의 물결을 서로 다른 방향과 빠르기로 흘려 겹친다. 그림을 두 단계 흐린 밉맵에서 읽는다(wave_bias): 고운 물결은
 	// 반사를 읽는 자리를 프레임마다 크게 흔들어, 카메라가 움직일 때 비친 그림이 30 fps에서 반짝이처럼 깜박이기 때문이다
 	// (한 단계에서는 물가로 달릴 때 깜박이는 화소가 두 배였다). 그보다 작은 물결은 아래의 흐림(unres)이 맡는다.
-	float wb = wave_bias + fsr_bias;
+	// 가까운 물은 한 단계 더 흐린다: 물가에 바짝 붙으면 물결의 등성이에 걸린 밝은 띠(건너편의 폭포, 벽 위의 하늘)가
+	// 화소 하나 폭의 줄로 비쳐, 카메라가 움직일 때 프레임마다 건너뛰며 떨렸다 (#27). 물결이 매끈할수록 띠가 넓어진다.
+	vec2 fp = fwidth(p);
+	float pix_m = max(fp.x, fp.y);
+	float wb = wave_bias + fsr_bias + wave_near * (1.0 - smoothstep(0.05, 0.6, pix_m));
 	vec2 s1 = slope_at(waves, p / 9.0 + vec2(t * 0.040, 0.0), wb);
 	mat2 r2 = mat2(vec2(0.940, 0.342), vec2(-0.342, 0.940)); // 20도 돌린 물결
 	vec2 s2 = transpose(r2) * slope_at(waves, (r2 * p) / 23.0 + vec2(t * 0.013, 0.31), wb);
@@ -89,8 +97,6 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 
 	// 화소보다 작아서 그림에 담기지 못한 물결의 기울기: 화소가 덮는 물의 넓이가 클수록 많다
-	vec2 fp = fwidth(p);
-	float pix_m = max(fp.x, fp.y);
 	float unres = slope_rms * wind * 0.8 * sqrt(smoothstep(0.02, 3.0, pix_m));
 
 	vec3 v = normalize(CAMERA_POSITION_WORLD - wpos);
@@ -108,7 +114,7 @@ void fragment() {
 	float swash = 0.5 + 0.5 * sin(t * 0.9 + p.x * 0.35 + p.y * 0.22 + texture(noise_a, p * 0.05).r * 6.0);
 	float edge = smoothstep(0.03 + swash * 0.09, 0.0, depth);
 	float lace = texture(noise_b, p * 0.35 + vec2(t * 0.02, 0.0)).r * 0.7 + texture(noise_b, p * 1.3 - vec2(0.0, t * 0.03)).r * 0.4;
-	float foam = edge * smoothstep(0.55, 0.8, lace + edge * 0.25) * 0.85;
+	float foam = edge * smoothstep(0.55 - foam_soft, 0.8 + foam_soft, lace + edge * 0.25) * 0.85 * foam_k;
 	if (wf_base.y > -50.0) {
 		float wd = length(p - wf_base.xz);
 		float churn = 1.0 - smoothstep(6.0, 34.0 + lace * 10.0, wd);
@@ -128,7 +134,7 @@ void fragment() {
 		float up = sign(refl_uv(wpos, normalize(vec3(r.x, 0.3, r.z))).y - hy);
 		// 화소보다 작은 물결은 반사된 방향을 위아래로 흩뜨린다(앞뒤로 기운 물결이 반사의 높이를 크게 바꾼다):
 		// 그 기울기의 두 배만큼의 각도로 위아래로 흐린다. 반사 카메라의 세로 시야는 약 0.95 라디안이다.
-		float dv = clamp(1.6 * unres / 0.95, 0.003, 0.07);
+		float dv = clamp(1.6 * unres / 0.95, refl_min, 0.07);
 		vec2 o1 = vec2(dv * 0.12, dv * 0.45);
 		vec2 o2 = vec2(-dv * 0.2, dv * 1.25);
 		refl = refl_above(ruv + o1, hy, up) * 0.32 + refl_above(ruv - o1, hy, up) * 0.32
