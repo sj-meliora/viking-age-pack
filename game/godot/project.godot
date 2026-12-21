@@ -48,6 +48,10 @@ environment/defaults/default_clear_color=Color(0.56, 0.62, 0.66, 1)
 
 [shader_globals]
 
+fsr_bias={
+"type": "float",
+"value": 0.0
+}
 hero_pos={
 "type": "vec3",
 "value": Vector3(0, 0, 0)

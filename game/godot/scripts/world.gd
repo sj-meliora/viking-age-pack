@@ -370,7 +370,7 @@ func _water() -> void:
 	m.set_shader_parameter("depth_tex", _tex_from(wa, Image.FORMAT_L8, 1))
 	m.set_shader_parameter("depth_rect", Vector4(wa.x0, wa.z0, wa.w, wa.h))
 	m.set_shader_parameter("depth_max", wa.depth_m)
-	m.set_shader_parameter("ripple", detail_normal)
+	m.set_shader_parameter("waves", load("res://assets/water/waves.png")) # tools/make_waves.py가 만든 물결의 기울기
 	m.set_shader_parameter("noise_a", noise_a)
 	m.set_shader_parameter("noise_b", noise_b)
 	mi.material_override = m

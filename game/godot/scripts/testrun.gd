@@ -5,6 +5,8 @@ extends Node
 #   --test=motion --out=파일.json   그리지 않고 고정된 시간 간격으로 걷고 뛰어서 발 미끄러짐 등을 잰다
 #   --test=touch  --out=폴더        화면 터치를 흉내 내서 조작이 되는지 본다
 #   --test=perf   --out=파일.json   장면마다 그리는 물체, draw call, 삼각형의 수를 잰다 (무엇이 무거운지 찾는다)
+#   --test=shore-run --out=폴더     게임처럼 물가를 향해 뛰면서 프레임과 카메라의 자리를 저장한다 (물에 비친 그림의 떨림을 본다)
+#                                   엔진에 --fixed-fps 30을 주면 물결의 시간(TIME)도 프레임마다 1/30초씩 흐른다
 
 var main
 var args := {}
@@ -20,6 +22,15 @@ func _ready() -> void:
 		while Settings.level != args.quality: Settings.next_level()
 		main._apply_quality()
 	if args.has("model") and args.model == "lod": main._on_model()
+	# --ssao=0, --glow=0, --fxaa=0: 화면 효과를 하나씩 끄고 무엇이 깜박이는지 본다
+	if args.get("ssao", "") == "0": main.world.env.ssao_enabled = false
+	if args.get("glow", "") == "0": main.world.env.glow_enabled = false
+	if args.get("fxaa", "") == "0": get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	if args.has("near"): main.camera.near = float(args.near)
+	# --scale=0.6: 3D를 그리는 해상도의 비율을 정한다 (폰의 자동 화질이 낮춘 해상도를 흉내 낸다)
+	if args.has("scale"):
+		main.render_scale = float(args.scale)
+		main._set_scale(main.render_scale)
 	if args.has("outfit") and args.outfit == "bare": main._on_outfit()
 	# --hide=묶음,묶음: world.perf_groups의 묶음을 숨긴다 (예: interior로 실내의 빛을 끈 그림과 견준다)
 	for g in String(args.get("hide", "")).split(",", false):
@@ -54,6 +65,7 @@ func _ready() -> void:
 		"motion": _motion()
 		"touch": await _touch()
 		"perf": await _perf()
+		"shore-run": await _shore_run()
 	get_tree().quit()
 
 func _stick(x: float, y: float, m: float) -> Dictionary:
@@ -111,6 +123,8 @@ func _shots() -> void:
 		# 피요르드: 물가에서 건너편 벽, 자갈 해변을 따라, 비탈을 오르는 발, 동쪽의 개울 골짜기, 서쪽의 곶,
 		# 집 뒤의 숲 비탈, 위에서 내려다본 마당, 집 쪽
 		["fjord", Vector3(-3, 0, 24), 0.0, [PI, 0.12, 5.0], IDLE, 1.0],
+		["waterline", Vector3(-3, 0, 28), 0.0, [PI, 0.42, 4.5], IDLE, 1.0], # 물가에서 내려다본 얕은 물과 잔물결
+		["waterline-side", Vector3(-3, 0, 28), 0.9, [PI + 0.9, 0.3, 4.5], IDLE, 1.0],
 		["shore", Vector3(10, 0, 26), 1.3, [1.3 + PI + 0.9, 0.16, 5.0], IDLE, 1.0],
 		["slope", Vector3(33.5, 0, 7.7), -2.618, [-2.618 + PI / 2.0, 0.1, 3.0], IDLE, 1.0],
 		["slope-feet", Vector3(33.5, 0, 7.7), -2.618, [-2.618 + PI / 2.0, 0.1, 3.0], IDLE, 1.0, [PI / 2.0, 0.12, 1.1]],
@@ -228,6 +242,37 @@ func _frames() -> void:
 		main.cam.yaw = main.hero.yaw + PI - 1.2
 		await _draw_frame(1.0 / 30.0, stick)
 		_save(out.path_join("%03d.png" % i))
+
+# 물가를 향해 뛴다: 게임과 같이 main.step으로 몸과 카메라를 움직인다. 카메라는 몸 뒤(북쪽)에서 물을 본다.
+#   --n=프레임 수, --dt=한 프레임의 시간, --uneven=1: 1/30초와 1/24초를 번갈아 (폰의 24~30 fps)
+#   --z0=시작 자리(게임의 z), --pitch=카메라의 높이각, --mirror=1과 함께 쓰면 비친 그림만 본다
+func _shore_run() -> void:
+	var out: String = args.get("out", "user://shore")
+	DirAccess.make_dir_recursive_absolute(out)
+	var n := int(args.get("n", "72"))
+	var dt := float(args.get("dt", str(1.0 / 30.0)))
+	main.hero.place(float(args.get("x0", "0")), float(args.get("z0", "16")), 0.0)
+	_set_cam(PI, float(args.get("pitch", "0.14")), float(args.get("dist", "4.2")))
+	var stick := IDLE if args.get("still", "") == "1" else _stick(0, -1, 1.0)
+	for i in int(args.get("warm", "20")): _step(dt, stick)
+	var rec := []
+	for i in n:
+		var d := dt
+		if args.get("uneven", "") == "1" and i % 2 == 1: d = 1.0 / 24.0
+		# --camstep=값: 주인공은 세우고 카메라만 프레임마다 그만큼(m) 주인공 쪽으로 다가가게 한다
+		if args.has("camstep"): main.cam.dist -= float(args.camstep)
+		# --aba=값: 카메라를 그만큼(m) 다가갔다가 되돌아오기를 되풀이한다 (같은 자리에서 그림이 같은지 본다)
+		if args.has("aba"): main.cam.dist = 6.0 - (float(args.aba) if i % 2 == 1 else 0.0)
+		await _draw_frame(d, stick)
+		_save(out.path_join("%03d.png" % i))
+		var c: Camera3D = main.camera
+		var f := -c.global_transform.basis.z
+		var h: Vector3 = main.hero.position
+		rec.append({"i": i, "dt": d, "cam": [c.global_position.x, c.global_position.y, c.global_position.z],
+			"fwd": [f.x, f.y, f.z], "hero": [h.x, h.y, h.z], "state": main.hero.state, "speed": main.hero.speed})
+	var fa := FileAccess.open(out.path_join("cams.json"), FileAccess.WRITE)
+	fa.store_string(JSON.stringify(rec))
+	fa.close()
 
 # 그리지 않고 1/60초씩 넘긴다. 구간마다 걷는 빠르기와 디딘 발의 미끄러짐을 잰다.
 func _motion() -> void:
