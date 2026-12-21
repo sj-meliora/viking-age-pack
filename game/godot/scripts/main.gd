@@ -33,6 +33,15 @@ var btn_model: Button
 var btn_quality: Button
 var btn_swap: Button
 var btn_mood: Button
+var btn_bench: Button
+var btn_photo: Button
+var ui_layer: CanvasLayer
+var ui_root: Control
+var toast: Label
+var result_panel: PanelContainer
+var result_label: Label
+var result_buttons: HBoxContainer
+var bench: Bench
 
 # 자동 화질
 var render_scale := 1.0
@@ -77,7 +86,9 @@ func _ready() -> void:
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
+	ui_layer = layer
 	var root := Control.new()
+	ui_root = root
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = _theme()
@@ -91,9 +102,13 @@ func _build_ui() -> void:
 	for side in ["left", "right", "top"]:
 		top.add_theme_constant_override("margin_" + side, 18)
 	root.add_child(top)
+	var col := VBoxContainer.new()
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_theme_constant_override("separation", 10)
+	top.add_child(col)
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top.add_child(row)
+	col.add_child(row)
 	var status := PanelContainer.new()
 	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(status)
@@ -110,7 +125,46 @@ func _build_ui() -> void:
 	btn_mood = _button(row, "", _on_mood)
 	_mood_label()
 	btn_swap = _button(row, "조작 좌우 바꾸기", func(): input.set_swapped(not input.swapped))
-	input.blockers = [btn_outfit, btn_model, btn_quality, btn_mood, btn_swap]
+	# 둘째 줄: 사진(조작 버튼을 뺀 화면을 폰의 사진 폴더에 저장)과 재기(정해 둔 길을 30초 돌며 fps를 잰다) (#26)
+	var row2 := HBoxContainer.new()
+	row2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(row2)
+	var spacer2 := Control.new()
+	spacer2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row2.add_child(spacer2)
+	btn_photo = _button(row2, "사진", func(): take_photo(false))
+	btn_bench = _button(row2, "재기 (30초)", start_bench)
+	input.blockers = [btn_outfit, btn_model, btn_quality, btn_mood, btn_swap, btn_photo, btn_bench]
+
+	toast = Label.new()
+	toast.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	toast.position.y -= 110
+	toast.add_theme_stylebox_override("normal", _panel_style(0.75))
+	toast.modulate.a = 0.0
+	root.add_child(toast)
+
+	result_panel = PanelContainer.new()
+	result_panel.set_anchors_preset(Control.PRESET_CENTER)
+	result_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	result_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	result_panel.add_theme_stylebox_override("panel", _panel_style(0.88))
+	result_panel.visible = false
+	root.add_child(result_panel)
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 14)
+	result_panel.add_child(rv)
+	result_label = Label.new()
+	result_label.add_theme_font_size_override("font_size", 26)
+	rv.add_child(result_label)
+	result_buttons = HBoxContainer.new()
+	result_buttons.alignment = BoxContainer.ALIGNMENT_END
+	result_buttons.add_theme_constant_override("separation", 10)
+	rv.add_child(result_buttons)
+	var b1 := _button(result_buttons, "결과를 사진으로 저장", func(): take_photo(true))
+	var b2 := _button(result_buttons, "닫기", func(): result_panel.visible = false)
+	input.blockers.append_array([b1, b2])
 
 	hint = Label.new()
 	hint.text = "왼쪽: 움직이기 (끝까지 밀면 뛰기) · 오른쪽: 화면 돌리기 · 두 손가락: 당기고 밀기"
@@ -151,6 +205,70 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 	parent.add_child(b)
 	if parent.get_child_count() > 3: parent.add_theme_constant_override("separation", 10)
 	return b
+
+# 폰의 fps를 재는 길을 돈다 (scripts/bench.gd). 도는 동안 조작은 쓰지 않는다.
+func start_bench() -> void:
+	if bench and bench.running: return
+	if bench == null:
+		bench = Bench.new()
+		bench.main = self
+		add_child(bench)
+		bench.finished.connect(_on_bench_done)
+	result_panel.visible = false
+	_hide_hint()
+	bench.start()
+
+func _on_bench_done(r: Dictionary) -> void:
+	result_label.text = Bench.text(r)
+	result_panel.visible = true
+	_update_hud(1.0)
+	print("bench ", JSON.stringify(r))
+	var f := FileAccess.open("user://bench-last.json", FileAccess.WRITE)
+	if f: f.store_string(JSON.stringify(r, " "))
+
+# 사진: 지금 화면을 폰의 사진 폴더(Pictures/HeroWalk)에 PNG로 저장한다. with_ui가 거짓이면 화면 위의 글과 버튼을 모두 빼고,
+# 참이면 결과 창만 남기고 그 창의 버튼은 뺀다. 저장하지 못하면 앱의 폴더에 저장하고 그 까닭을 띄운다.
+func take_photo(with_ui: bool) -> String:
+	var shown := []
+	if with_ui:
+		for c in ui_root.get_children():
+			if c != result_panel and c.visible:
+				shown.append(c)
+				c.visible = false
+		result_buttons.modulate.a = 0.0
+	else:
+		ui_layer.visible = false
+	for i in 2: await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	for c in shown: c.visible = true
+	result_buttons.modulate.a = 1.0
+	ui_layer.visible = true
+	var stamp := Time.get_datetime_string_from_system(false, false).replace("-", "").replace(":", "").replace("T", "-")
+	var name := "herowalk-%s%s.png" % [stamp, "-bench" if with_ui else ""]
+	var dir := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
+	var path := ""
+	var err := ERR_CANT_CREATE
+	if dir != "":
+		dir = dir.path_join("HeroWalk")
+		DirAccess.make_dir_recursive_absolute(dir)
+		path = dir.path_join(name)
+		err = img.save_png(path)
+	if err != OK:
+		var why := error_string(err)
+		path = OS.get_user_data_dir().path_join(name)
+		img.save_png(path)
+		show_toast("사진 폴더에 저장하지 못함(%s). 앱의 폴더에 저장: %s" % [why, path])
+	else:
+		show_toast("사진 저장: " + path)
+	print("photo ", path)
+	return path
+
+func show_toast(text: String) -> void:
+	toast.text = text
+	toast.modulate.a = 1.0
+	var tw := create_tween()
+	tw.tween_interval(3.0)
+	tw.tween_property(toast, "modulate:a", 0.0, 0.8)
 
 func _hide_hint() -> void:
 	if hint.modulate.a < 1.0: return
@@ -270,6 +388,9 @@ func _update_hud(dt: float) -> void:
 	hud_t += dt
 	if hud_t < 0.5: return
 	hud_t = 0.0
+	if bench and bench.running:
+		status_label.text = bench.progress()
+		return
 	var win := DisplayServer.window_get_size()
 	status_label.text = "%s %.1f m/s   %d fps   GPU %.0f ms   %d×%d의 %d%%" % [
 		LABEL[hero.state], hero.speed, Engine.get_frames_per_second(), gpu_ms, win.x, win.y, int(round(render_scale * 100))]

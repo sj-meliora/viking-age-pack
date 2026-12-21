@@ -9,6 +9,8 @@ extends Node
 #                                   엔진에 --fixed-fps 30을 주면 물결의 시간(TIME)도 프레임마다 1/30초씩 흐른다
 #   --test=review --out=폴더        점검 구조(tools/review.py)의 그림: 엽서 장면과 움직이는 구간을, 화질과 날씨마다
 #                                   그림과 가림 그림(겉면의 종류를 색으로 칠한 그림)으로 저장한다. --fixed-fps 30과 함께 쓴다
+#   --test=bench --out=폴더 [--seg=1.0]  폰의 "재기"(scripts/bench.gd)를 자리마다 seg초씩 돌리고, 결과 창과 "사진" 버튼으로
+#                                   저장한 그림을 확인한다
 #   --ui=0                          조작 버튼과 글자를 숨기고 그린다
 
 var main
@@ -49,6 +51,10 @@ func _ready() -> void:
 		main._mood_label()
 	# --mirror=1: 물을 거울로 그린다(비친 그림만 본다).
 	if args.get("mirror", "") == "1": main.world.water_mat.set_shader_parameter("debug_mirror", 1.0)
+	# --wparam=이름:값,이름:값: 물의 셰이더 값을 바꿔서 무엇이 깜박이는지 하나씩 끄고 잰다 (#27)
+	for kv in String(args.get("wparam", "")).split(",", false):
+		var pv: PackedStringArray = kv.split(":")
+		main.world.water_mat.set_shader_parameter(pv[0], float(pv[1]))
 	if args.has("glod"):
 		var g: PackedStringArray = str(args.glod).split(",")
 		main.world.GRASS_LOD0 = float(g[0])
@@ -71,6 +77,7 @@ func _ready() -> void:
 		"perf": await _perf()
 		"shore-run": await _shore_run()
 		"review": await _review()
+		"bench": await _bench()
 	get_tree().quit()
 
 func _stick(x: float, y: float, m: float) -> Dictionary:
@@ -753,3 +760,21 @@ func _review_seq(sq: Array, dir: String, every: int) -> void:
 	var fa := FileAccess.open(dir.path_join("cams.json"), FileAccess.WRITE)
 	fa.store_string(JSON.stringify({"every": every, "frames": rec}))
 	fa.close()
+
+# 폰의 "재기"와 "사진"을 이 환경에서 확인한다. 게임처럼 _process로 돌리고(멈추지 않는다), 결과를 out/bench.json에 적는다.
+func _bench() -> void:
+	var out: String = args.get("out", "user://bench")
+	DirAccess.make_dir_recursive_absolute(out)
+	main.paused = false
+	main.start_bench()
+	main.bench.seg_time = float(args.get("seg", "1.0"))
+	var r: Array = [null]
+	main.bench.finished.connect(func(x): r[0] = x)
+	while r[0] == null: await get_tree().process_frame
+	for i in 3: await RenderingServer.frame_post_draw
+	_save(out.path_join("result.png"))
+	var p1: String = await main.take_photo(true)
+	var p2: String = await main.take_photo(false)
+	var f := FileAccess.open(out.path_join("bench.json"), FileAccess.WRITE)
+	f.store_string(JSON.stringify({"result": r[0], "photo_result": p1, "photo_scene": p2}, " "))
+	f.close()
