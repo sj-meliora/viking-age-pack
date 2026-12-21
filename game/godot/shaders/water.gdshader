@@ -37,6 +37,8 @@ uniform float debug_mirror = 0.0; // 시험용: 1이면 물을 거울로 그려�
 uniform float foam_k = 1.0;       // 시험용: 물거품의 세기 (0이면 끈다)
 uniform float refl_min = 0.003;   // 비친 그림을 위아래로 흐리는 폭의 아래 끝 (반사 그림의 세로 길이에 대한 비율)
 uniform float wave_near = 0.0;    // 시험용: 가까운 물은 물결 그림을 이만큼 더 흐린 밉맵에서 읽는다 (화소가 덮는 물이 5 cm에서 60 cm로 커지며 0이 된다). 1이면 떨림이 줄지만 비친 폭포가 끈 같은 실선이 되어 쓰지 않는다 (#27)
+uniform float foam_patch = 1.0;  // 물가의 거품을 군데군데 모으는 몫 (#31)
+uniform vec3 foam_col : source_color = vec3(0.78, 0.80, 0.79); // 물거품의 빛 (#31: 0.70 선형(밝은 흰빛)에서 낮췄다)
 uniform float foam_soft = 0.15;   // 물거품의 가장자리를 이만큼 넓게 흐린다 (#27)
 uniform float wave_time = 1.0;    // 시험용: 물결이 흐르는 빠르기의 배율 (0이면 물결이 멈춘다)
 uniform float near_blur = 1.0;    // 물결 그림을 흐려 읽느라(wave_bias) 빠진 기울기를 비친 그림의 흐림으로 되돌리는 몫. 가까운 물에서 폭포가 흰 실선으로 떨리지 않게 한다 (#27, Claude가 정한 결정)
@@ -159,7 +161,9 @@ void fragment() {
 	float swash = 0.5 + 0.5 * sin(t * 0.9 + p.x * 0.35 + p.y * 0.22 + texture(noise_a, p * 0.05).r * 6.0);
 	float edge = smoothstep(0.03 + swash * 0.09, 0.0, depth);
 	float lace = texture(noise_b, p * 0.35 + vec2(t * 0.02, 0.0)).r * 0.7 + texture(noise_b, p * 1.3 - vec2(0.0, t * 0.03)).r * 0.4;
-	float foam = edge * smoothstep(0.55 - foam_soft, 0.8 + foam_soft, lace + edge * 0.25) * 0.85 * foam_k;
+	// 물가를 따라 거품이 모인 곳과 빠진 곳이 갈마든다: 한 줄로 고르게 이어진 흰 띠가 되지 않게 한다 (#31)
+	float fpatch = smoothstep(0.5, 0.85, texture(noise_a, p * 0.13 + vec2(t * 0.003, 0.0)).r * 0.75 + texture(noise_b, p * 0.21).r * 0.25 + swash * 0.2);
+	float foam = edge * mix(1.0, fpatch, foam_patch) * smoothstep(0.55 - foam_soft, 0.8 + foam_soft, lace + edge * 0.25) * 0.85 * foam_k;
 	if (wf_base.y > -50.0) {
 		float wd = length(p - wf_base.xz);
 		float churn = 1.0 - smoothstep(6.0, 34.0 + lace * 10.0, wd);
@@ -198,7 +202,7 @@ void fragment() {
 	float glint = pow(max(dot(nw, hv), 0.0), e) * sun_glint * sqrt(e / 260.0) * (0.35 + gust);
 
 	float rf = fres * (1.0 - foam);
-	ALBEDO = mix(body * (1.0 - rf * refl_on), vec3(0.70, 0.73, 0.72), foam);
+	ALBEDO = mix(body * (1.0 - rf * refl_on), foam_col, foam);
 	EMISSION = (refl * rf + sun_col * glint * (1.0 - foam)) * refl_on;
 	ALPHA = clamp(mix(a, 1.0, fres) + foam * 0.8, 0.0, 1.0);
 	ROUGHNESS = clamp(0.04 + unres * 2.0, 0.04, 0.4) + foam * 0.6;

@@ -64,6 +64,14 @@ func _ready() -> void:
 		main.world.terrain_refl_mat.set_shader_parameter("wf", Vector4(0.0, 0.0, 0.0, -1.0))
 		for n in main.world.perf_groups.get("water", []):
 			if n is MeshInstance3D and (n as MeshInstance3D).mesh is QuadMesh: n.layers &= ~main.world.REFLECT_LAYER
+	# --tparam=이름:값,이름:값: 땅의 셰이더 값을 바꾼다 (#31)
+	for kv in String(args.get("tparam", "")).split(",", false):
+		var tv: PackedStringArray = kv.split(":")
+		main.world.terrain_mat.set_shader_parameter(tv[0], float(tv[1]))
+	# --sparam=이름:값,이름:값: 하늘의 셰이더 값을 바꾼다 (#29)
+	for kv in String(args.get("sparam", "")).split(",", false):
+		var sv: PackedStringArray = kv.split(":")
+		main.world.sky_mat.set_shader_parameter(sv[0], float(sv[1]))
 	# --fparam=이름:값,이름:값: 숲(멀리서 쓰는 그림)의 셰이더 값을 바꾼다 (#27, #28)
 	for kv in String(args.get("fparam", "")).split(",", false):
 		var fv: PackedStringArray = kv.split(":")

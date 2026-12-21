@@ -321,6 +321,9 @@ func _terrain() -> void:
 		var fm: Dictionary = terrain.far_map
 		tm.set_shader_parameter("far_map", load("res://assets/terrain/far.png"))
 		tm.set_shader_parameter("far_rect", Vector4(fm.x0, fm.z0, fm.size, fm.size))
+	# 물가의 자갈 (tools/make_pebbles.py, #31)
+	tm.set_shader_parameter("peb_col", load("res://assets/ground/pebbles_col.png"))
+	tm.set_shader_parameter("peb_nrm", load("res://assets/ground/pebbles_nrm.png"))
 	terrain_mat = tm
 	if not house_info.is_empty():
 		tm.set_shader_parameter("house", Vector4(house_pos.x, house_pos.z, cos(house_yaw), sin(house_yaw)))

@@ -10,6 +10,14 @@ uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D detail_normal : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 // 가까운 곳의 층: R 자갈, G 바위, B 흙(개울 바닥), A 숲의 바닥. splat_rect는 (x0, z0, 폭, 깊이)다.
 uniform sampler2D splat : repeat_disable, filter_linear;
+// 물가의 자갈(tools/make_pebbles.py, 한 장이 2 m 사방): R 돌의 밝기, G 틈의 깊이, B 빛깔 / 노멀 맵 (#31)
+uniform sampler2D peb_col : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D peb_nrm : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform float peb_on = 1.0;    // 시험용: 0이면 옛 자갈(노이즈)로 그린다
+uniform float wrack_k = 1.0;   // 시험용: 물이 높을 때 닿는 줄에 밀려온 마른 해초의 세기
+uniform float peb_nk = 1.0;    // 자갈의 굴곡의 세기 (1.3에 밉맵을 낮추지 않으면 폰 조건에서 가까운 땅의 깜박임이 2.7배였고, 0.7은 돌이 납작한 그림처럼 보였다)
+uniform float peb_bias = 1.0;  // 자갈 그림을 이만큼 흐린 밉맵에서 읽는다: 0.5배로 그려 키우는 폰에서 돌의 가장자리가 반짝이지 않게 한다
+uniform float peb_fade = 28.0; // 이 거리(m)에서 자갈의 굴곡이 사라진다
 uniform vec4 splat_rect = vec4(-72.0, -70.0, 144.0, 120.0);
 
 uniform vec3 grass_a : source_color = vec3(0.15, 0.19, 0.06);
@@ -64,6 +72,9 @@ float seg_dist(vec2 p, vec2 a, vec2 b) {
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnorm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	// 땅의 메시에는 접선이 없다: 그림을 세계의 x, z로 읽으므로 접선은 +x, 종법선은 그림의 위쪽(-z)이다 (#31)
+	TANGENT = normalize(vec3(1.0, 0.0, 0.0) - NORMAL * NORMAL.x);
+	BINORMAL = normalize(cross(NORMAL, TANGENT));
 }
 
 // 세 방향으로 읽어 법선으로 섞은 노이즈 (가파른 벽에서 무늬가 늘어나지 않는다)
@@ -112,7 +123,25 @@ void fragment() {
 	float pebble = smoothstep(0.45, 0.7, texture(noise_b, p * 3.1).r);
 	vec3 grav_col = gravel * (0.62 + 0.55 * pebble) * (0.85 + 0.3 * n3);
 	float wet = 1.0 - smoothstep(0.05, 0.45 + n3 * 0.2, wpos.y);
-	grav_col *= mix(1.0, 0.62, wet);
+	// 물에 닳은 둥근 자갈: 2 m 한 장을 두 번(돌려서 크기를 달리해) 읽고, 큰 얼룩마다 한쪽을 골라 되풀이가 덜 보이게 한다 (#31)
+	vec2 pu1 = p * 0.5;
+	vec2 pu2 = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * p * 0.41 + vec2(0.37, 0.71);
+	float psel = smoothstep(0.46, 0.54, texture(noise_a, p * 0.09 + 0.5).r);
+	vec3 pc = mix(texture(peb_col, pu1, peb_bias).rgb, texture(peb_col, pu2, peb_bias).rgb, psel);
+	vec3 pstone = gravel * mix(vec3(0.97, 1.0, 1.03), vec3(1.1, 0.95, 0.78), pc.b) * (0.4 + 0.8 * pc.r); // 마른 자갈밭의 밝기를 옛 자갈에 맞춘다
+	pstone *= 0.55 + 0.45 * smoothstep(0.15, 0.6, pc.g); // 돌 사이의 틈은 그늘지고 잔자갈이 어둡다
+	pstone *= 0.85 + 0.3 * n1; // 물결에 쓸려 모인 곳마다 조금씩 다른 빛
+	// 젖은 띠: 물결이 닿는 곳은 짙고(물이 돌에 스며 빛을 덜 흩는다), 그 위로 축축한 띠가 옅어진다.
+	// 이 해변은 낮아서 자갈의 절반이 물보다 0.31 m 아래 높이에 있다: 높이로 0.1~0.3 m가 물가에서 몇 m의 띠가 된다.
+	float wet2 = 1.0 - smoothstep(0.0, 0.1 + n3 * 0.08, wpos.y);
+	float damp = 1.0 - smoothstep(0.06, 0.26 + n2 * 0.1, wpos.y);
+	pstone *= mix(1.0, 0.84, damp) * mix(1.0, 0.62, wet2);
+	// 물이 높을 때 닿은 줄: 밀려와 마른 해초가 띄엄띄엄 끊긴 검은 갈색 줄로 남는다 (해변 위쪽 끝의 중앙값 0.53 m 아래)
+	float wl = wpos.y - (0.42 + (n2 - 0.5) * 0.12);
+	float wrack = exp(-wl * wl / 0.0008) * smoothstep(0.45, 0.65, texture(noise_b, p * 0.6 + 0.2).r * 0.7 + n4 * 0.5) * wrack_k;
+	pstone = mix(pstone, vec3(0.035, 0.026, 0.014) * (0.8 + 0.4 * n4), wrack * 0.85);
+	grav_col = mix(grav_col * mix(1.0, 0.62, wet), pstone, peb_on);
+	wet = mix(wet, wet2, peb_on);
 	near_col = mix(near_col, grav_col, sp.r);
 	// 바위: 갈라진 틈은 어둡고, 위를 향한 면에는 잿빛 지의류와 이끼가 앉는다
 	float crack = 1.0 - smoothstep(0.0, 0.05, abs(texture(noise_b, p * 0.19).r - 0.5));
@@ -240,7 +269,7 @@ void fragment() {
 
 	vec3 col = mix(far_col, near_col, w_near);
 	ALBEDO = col;
-	float near_rough = mix(mix(mix(0.96, 0.85, max(rk, sp.g)), 0.78, yard), 0.7, wet * sp.r);
+	float near_rough = mix(mix(mix(0.96, 0.85, max(rk, sp.g)), 0.78, yard), mix(0.7, 0.42, peb_on), wet * sp.r);
 	ROUGHNESS = mix(mix(mix(0.95, 0.72, sn), 0.4, wfall), near_rough, w_near);
 	// 폭포의 흰 물은 그늘에서도 조금 밝다 (물보라가 하늘빛을 흩뿌린다)
 	EMISSION = vec3(0.10, 0.11, 0.12) * wfall * (1.0 - w_near);
@@ -249,6 +278,17 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(nfar, 0.0)).xyz);
 	NORMAL_MAP = texture(detail_normal, p * 0.9).rgb;
 	NORMAL_MAP_DEPTH = mix(0.25, mix(0.7, 1.4, max(max(bare, rk), max(grav, sp.r))), w_near);
+	// 자갈의 굴곡: 둘째 판은 돌려 읽었으므로 기울기를 되돌린다. 멀면 돌이 화소보다 작아져 반짝이므로 흐린다 (#31)
+	float pw = sp.r * peb_on * w_near * (1.0 - smoothstep(peb_fade * 0.35, peb_fade, cam_d)) * (1.0 - rk);
+	if (pw > 0.01) {
+		vec2 g1 = texture(peb_nrm, pu1, peb_bias).rg * 2.0 - 1.0;
+		vec2 g2 = texture(peb_nrm, pu2, peb_bias).rg * 2.0 - 1.0;
+		g2 = mat2(vec2(0.8, -0.6), vec2(0.6, 0.8)) * g2;
+		vec2 g = mix(g1, g2, psel) * peb_nk;
+		vec3 pn = vec3(g, sqrt(max(1.0 - dot(g, g), 0.05))) * 0.5 + 0.5;
+		NORMAL_MAP = mix(NORMAL_MAP, pn, pw);
+		NORMAL_MAP_DEPTH = mix(NORMAL_MAP_DEPTH, 1.0, pw);
+	}
 	if (review_mask > 0.5) {
 		int cn = RM_GROUND;
 		if (max(rk, sp.g * (1.0 - 0.65 * sp.a * smoothstep(25.0, 60.0, cam_d))) > 0.5) cn = RM_NEAR_ROCK;
