@@ -389,6 +389,11 @@ var refl_vp: SubViewport
 var refl_cam: Camera3D
 var refl_env: Environment
 var refl_scale := 0.5
+# 비친 그림을 8분의 1로 줄여 흐린 판 (shaders/refl_soft.gdshader). 물의 셰이더가 가까운 물에서 섞어 읽는다 (#27)
+const REFL_SOFT_DIV := 8
+var refl_soft_vp: SubViewport
+var refl_soft_rect: ColorRect
+var refl_soft_mat: ShaderMaterial
 
 func _water_reflection() -> void:
 	refl_vp = SubViewport.new()
@@ -409,6 +414,31 @@ func _water_reflection() -> void:
 	refl_vp.add_child(refl_cam)
 	water_mat.set_shader_parameter("refl_tex", refl_vp.get_texture())
 	water_mat.set_shader_parameter("refl_on", 1.0)
+	refl_soft_vp = SubViewport.new()
+	refl_soft_vp.size = Vector2i(80, 36)
+	refl_soft_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	refl_soft_vp.disable_3d = true
+	refl_soft_vp.use_hdr_2d = true
+	add_child(refl_soft_vp)
+	refl_soft_mat = ShaderMaterial.new()
+	refl_soft_mat.shader = load("res://shaders/refl_soft.gdshader")
+	refl_soft_mat.set_shader_parameter("src", refl_vp.get_texture())
+	refl_soft_rect = ColorRect.new()
+	refl_soft_rect.material = refl_soft_mat
+	refl_soft_rect.size = Vector2(refl_soft_vp.size)
+	refl_soft_vp.add_child(refl_soft_rect)
+	water_mat.set_shader_parameter("refl_soft", refl_soft_vp.get_texture())
+	_refl_resize(refl_vp.size)
+
+func _refl_resize(want: Vector2i) -> void:
+	refl_vp.size = want
+	var ws := Vector2i(maxi(8, want.x / REFL_SOFT_DIV), maxi(4, want.y / REFL_SOFT_DIV))
+	refl_soft_vp.size = ws
+	refl_soft_rect.size = Vector2(ws)
+	refl_soft_mat.set_shader_parameter("src_px", Vector2(1.0 / want.x, 1.0 / want.y))
+	refl_soft_mat.set_shader_parameter("sigma", 0.75 * REFL_SOFT_DIV)
+	# 물의 셰이더가 흐린 판을 섞는 정도를 정할 때 쓰는 흐린 폭(uv, 가로)
+	water_mat.set_shader_parameter("soft_w", 0.75 * REFL_SOFT_DIV / float(want.x))
 
 func _sync_refl_env() -> void:
 	# 반사에는 빛을 그대로 담는다: 노출과 색 보정, 번짐은 물을 그릴 때 화면 전체와 함께 한 번만 한다
@@ -427,10 +457,11 @@ func update_reflection(c: Camera3D) -> void:
 	if refl_vp == null: return
 	var on := not _grass_inside
 	refl_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+	refl_soft_vp.render_target_update_mode = refl_vp.render_target_update_mode
 	if not on: return
 	var vs := get_viewport().get_visible_rect().size
 	var want := Vector2i(maxi(64, int(vs.x * refl_scale)), maxi(32, int(vs.y * refl_scale)))
-	if refl_vp.size != want: refl_vp.size = want
+	if refl_vp.size != want: _refl_resize(want)
 	var t := c.global_transform
 	var p := t.origin
 	p.y = -p.y

@@ -643,6 +643,7 @@ func _review_seqs() -> Array:
 	var hy: float = st.hero_yaw
 	var cy: float = st.cam_yaw
 	var S := Vector2(st.pos[0], st.pos[1])
+	var W := Vector2(-5.0, 29.8)
 	return [
 		# 물가로 달리기: 여섯째 판의 물을 고칠 때 쓴 장면과 같다(--test=shore-run의 기본값)
 		["shore-run", Vector2(0, 16), 0.0, [PI, 0.14, 4.2], _stick(0, -1, 1.0), 36, 0.0],
@@ -654,6 +655,13 @@ func _review_seqs() -> Array:
 		["yard-walk", S, hy, [cy, 0.16, 4.2], _stick(0, -1, 0.5), 36, 0.0],
 		# 처음 화면을 멈춘 채로 본다: 물결, 구름, 풀의 바람처럼 저절로 움직이는 것만 남는다
 		["still", S, hy, [cy, 0.14, 4.2], IDLE, 24, 0.0],
+		# 물가에 붙어 서서 본다(주인공도 카메라도 멈춘다): 사용자가 "물가에 서 있어도 시야에 따라 계속 떨린다"고 한 물 (#27).
+		# 걸을 수 있는 땅의 남쪽 끝(z 30.1)에서 폭포 쪽, 해 쪽, 발밑의 물을 본다.
+		["shore-still-fall", W, 0.0, [-2.71, 0.14, 4.2], IDLE, 30, 0.0],
+		["shore-still-sun", W, 0.0, [2.06, 0.14, 4.2], IDLE, 30, 0.0],
+		["shore-still-down", W, 0.0, [PI - 0.35, 0.30, 3.0], IDLE, 30, 0.0],
+		# 물가에 서서 폭포 쪽을 천천히 돌아본다(프레임마다 0.01 rad, 손가락으로 천천히 끄는 빠르기): "시야에 따라 떨린다" (#27)
+		["shore-pan", W, 0.0, [-2.89, 0.14, 4.2], IDLE, 36, 0.01],
 	]
 
 var _mask_saved := {}
@@ -733,8 +741,8 @@ func _review() -> void:
 	var qualities: PackedStringArray = str(args.get("qualities", "high,low")).split(",", false)
 	var moods: PackedStringArray = str(args.get("moods", "sun,cloud")).split(",", false)
 	var want_views: PackedStringArray = str(args.get("views", ",".join(REVIEW_VIEWS))).split(",", false)
-	var want_seqs: PackedStringArray = str(args.get("seqs", "shore-run,shore-close,pan-wall,yard-walk,still")).split(",", false)
-	var low_seqs: PackedStringArray = str(args.get("seq-low", "shore-run,shore-close,pan-wall")).split(",", false)
+	var want_seqs: PackedStringArray = str(args.get("seqs", "shore-run,shore-close,pan-wall,yard-walk,still,shore-still-fall,shore-still-sun,shore-still-down,shore-pan")).split(",", false)
+	var low_seqs: PackedStringArray = str(args.get("seq-low", "shore-run,shore-close,pan-wall,shore-still-fall,shore-still-sun,shore-still-down,shore-pan")).split(",", false)
 	var seq_mood: String = args.get("seq-mood", "sun")
 	var every := int(args.get("mask-every", "3"))
 	var views := {}
@@ -742,6 +750,15 @@ func _review() -> void:
 	var t0 := Time.get_ticks_msec()
 	for q in qualities:
 		_set_quality(q)
+		# --scale=값: 그리는 해상도의 배율을 고정한다. 폰의 "자동" 화질은 0.5배까지 내려가 FSR로 키우므로,
+		# 폰과 같은 조건으로 물의 깜박임을 잴 때 쓴다 (#27).
+		if args.has("scale"):
+			main.render_scale = float(args.scale)
+			main._set_scale(main.render_scale)
+		if args.has("fsr-sharp"): get_viewport().fsr_sharpness = float(args["fsr-sharp"])
+		# --upscale=fsr2: 시간축으로 프레임을 모으는 FSR2로 키운다 (#27에서 폰의 깜박임을 견준다)
+		if args.get("upscale", "") == "fsr2": get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
+		if args.get("upscale", "") == "taa": get_viewport().use_taa = true
 		for mood in moods:
 			main.world.apply_mood(mood)
 			main._mood_label()

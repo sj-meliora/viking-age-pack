@@ -63,13 +63,25 @@ HIGH = "high"
 
 # ---------------------------------------------------------------- 그림을 굽는다
 
-def sh(cmd, cwd=None, log=None, check=True, env=None):
+def sh(cmd, cwd=None, log=None, check=True, env=None, timeout=None):
     t = time.time()
     with open(log, "w") if log else open(os.devnull, "w") as f:
-        r = subprocess.run(cmd, cwd=cwd, stdout=f, stderr=subprocess.STDOUT, env=env)
-    if check and r.returncode != 0:
-        raise SystemExit(f"실패 (rc {r.returncode}): {' '.join(map(str, cmd))}" + (f"\n  로그: {log}" if log else ""))
-    return r.returncode, time.time() - t
+        try:
+            rc = subprocess.run(cmd, cwd=cwd, stdout=f, stderr=subprocess.STDOUT, env=env, timeout=timeout).returncode
+        except subprocess.TimeoutExpired:
+            rc = 124  # 시간 안에 끝나지 않았다 (오류를 되풀이하며 멈추지 않고 도는 경우)
+    if check and rc != 0:
+        raise SystemExit(f"실패 (rc {rc}): {' '.join(map(str, cmd))}" + (f"\n  로그: {log}" if log else ""))
+    return rc, time.time() - t
+
+
+def korean_font(size):
+    """그림에 한국어 제목을 쓰는 글꼴 (Pillow의 기본 글꼴에는 한글이 없어서 네모로 깨진다)"""
+    for f in ("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+              "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"):
+        if os.path.exists(f):
+            return ImageFont.truetype(f, size)
+    return ImageFont.load_default(size=size)
 
 
 def git(*a, cwd=REPO):
@@ -149,6 +161,9 @@ def fill_missing(base, new):
     if not missing or "dirty" in (meta.get("work") or ""):
         return False
     gdir = checkout(meta["sha"])
+    # 캐시의 worktree에는 가져온 자료(.gitignore)가 없을 수 있다: 없으면 땅을 읽지 못해 오류를 되풀이하며 멈춘다
+    sh(["sh", "tools/sync_assets.sh"], cwd=gdir, log=base / "fill-sync.log")
+    sh([GODOT, "--headless", "--path", ".", "--import"], cwd=gdir, log=base / "fill-import.log", check=False)
     groups = {}
     for k in missing:
         qm, name = k.split("/")
@@ -157,7 +172,8 @@ def fill_missing(base, new):
         q, m = qm.split("-")
         sh(["sh", "tools/godot.sh", "--resolution", f"{RES[0]}x{RES[1]}", "--fixed-fps", "30", "--",
             "--test=review", f"--qualities={q}", f"--moods={m}", f"--seq-mood={m}", "--views=none",
-            f"--seqs={','.join(names)}", f"--out={base / 'img'}"], cwd=gdir, log=base / f"fill-{qm}.log")
+            f"--seqs={','.join(names)}", f"--out={base / 'img'}"], cwd=gdir, log=base / f"fill-{qm}.log",
+           check=False, timeout=600 + 300 * len(names))
         print(f"기준 판에 없던 구간을 구움: {qm} {', '.join(names)}")
     (base / "metrics.json").unlink(missing_ok=True)
     return True
@@ -496,7 +512,7 @@ def flag(base, new, lower_better=True, rel=0.10, abs_=0.003):
 
 def sheet(pairs, labels, out, width=1600, title=None):
     """(기준, 새판) 그림의 쌍을 한 줄에 둘씩 놓은 비교 그림"""
-    font = ImageFont.load_default(size=22) if hasattr(ImageFont, "load_default") else None
+    font = korean_font(22)
     cw = width // 2
     rows = []
     for (a, b), lab in zip(pairs, labels):
@@ -625,7 +641,7 @@ def blind(base, new, out, seed=None):
     out.mkdir(parents=True, exist_ok=True)
     rnd = random.Random(seed if seed is not None else time.time())
     key = {}
-    font = ImageFont.load_default(size=26)
+    font = korean_font(26)
     for qm in ["high-sun", "high-cloud", "low-sun"]:
         for p in sorted((new / "img" / qm).glob("*.png")):
             if p.name.endswith("-mask.png"):

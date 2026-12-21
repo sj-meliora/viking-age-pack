@@ -4,6 +4,7 @@ extends Node3D
 const LABEL := {"idle": "서 있기", "walk": "걷기", "run": "뛰기"}
 const AUTO_LOW_MS := 18.0 # 자동 화질: GPU 시간이 이보다 짧으면 해상도를 올린다
 const AUTO_HIGH_MS := 27.0 # 이보다 길면 내린다 (30 fps의 한 프레임은 33 ms)
+const FSR_SHARPNESS := 1.0 # FSR 선명화의 세기: 0이 가장 날카롭고 2가 가장 무르다 (Godot의 기본은 0.2)
 
 var world: World
 var hero: Hero
@@ -308,6 +309,9 @@ func _set_scale(s: float) -> void:
 	var vp := get_viewport()
 	vp.scaling_3d_scale = s
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if s < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
+	# FSR의 선명화를 기본(0.2)보다 약하게 한다: 0.5배로 그려 키우는 폰에서 기본 선명화가 물결, 모래, 그림자의 잡음을
+	# 화소 단위로 날 세워, 멈춰 서 있어도 화면이 자글자글 떨렸다(폰과 같은 조건에서 물의 깜박임이 절반이 됐다) (#27, Claude가 정한 결정)
+	vp.fsr_sharpness = FSR_SHARPNESS
 	# FSR은 텍스처를 더 선명한 밉맵에서 읽게 한다(-log2(1/비율)). 먼 숲과 물처럼 잔무늬가 깜박이는 셰이더는 이를 되돌린다.
 	RenderingServer.global_shader_parameter_set("fsr_bias", -log(s) / log(2.0) if s < 0.99 else 0.0)
 
