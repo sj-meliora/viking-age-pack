@@ -37,6 +37,11 @@ def shore(x):
             - 4.0 * np.exp(-((x - 60.0) / 7.0) ** 2))
 
 
+def shore_smooth(x):
+    """물가의 큰 굽이만 (곶과 삼각주를 뺀 물가). 숲 비탈과 벽은 이 줄에서 잰다."""
+    return -31.0 + 2.5 * (x / 50.0) ** 2
+
+
 def stream_x(y):
     """동쪽 개울의 가운뎃줄 x."""
     return 57.0 + 2.5 * np.sin(y / 13.0) + 0.04 * (y + 30)
@@ -57,7 +62,10 @@ def heights(xs, ys, with_noise=True):
     xs = np.asarray(xs, float)
     ys = np.asarray(ys, float)
     d = ys - shore(xs)
-    h = PROFILE(np.clip(d, -60, 700))
+    # 숲 비탈(물가에서 70 m 너머)은 곶과 삼각주를 뺀 물가에서 잰다. 물가에서 잰 거리를 그대로 쓰면 곶(물가가 13 m
+    # 내민 곳)이 숲 비탈과 벽 전체에 곧은 등성이로 밀려 올라가서, 집의 서쪽에 산꼭대기까지 곧은 줄이 생겼다.
+    ds = ys - shore_smooth(xs)
+    h = PROFILE(np.clip(d + (ds - d) * ss(70, 110, d), -60, 700))
     # 동쪽 개울이 만든 부채꼴 땅: 조금 낮고 평평하다
     fan = ss(24, 50, xs) * (1 - ss(40, 75, d)) * ss(2, 14, d)
     h = h - 0.7 * fan
@@ -65,7 +73,9 @@ def heights(xs, ys, with_noise=True):
     ang = np.arctan2(ys - KNOLL[1], xs - KNOLL[0])
     r = np.hypot(xs - KNOLL[0], ys - KNOLL[1]) * (1 + 0.12 * np.sin(3 * ang + 1.0) + 0.07 * np.sin(7 * ang))
     knoll = np.where((r < 13.0) & (d > -14), 1 - np.clip(r / 13.0, 0, 1) ** 2.5, 0.0)
-    ridge = ss(-53.5, -62.0, xs) * ss(-26, -6, ys)
+    # 등성이는 마당의 서쪽 끝(걸을 수 있는 땅의 경계)에만 두고, 숲 비탈에서는 비탈에 묻힌다. (처음에는 숲 비탈까지 15 m 높은
+    # 곧은 턱으로 이어져서, 집의 서쪽에 비탈을 따라 곧은 줄이 생겼다.) (Claude가 정한 결정)
+    ridge = ss(-53.5, -62.0, xs) * ss(-26, -6, ys) * (1 - ss(50, 95, ys))
     h = h + 11.0 * knoll + 15.0 * ridge
     # 바위의 굴곡: 매끈한 언덕이 아니라 턱과 골이 진 바위가 되도록, 곶과 등성이에만 잔 굴곡(파장 7 m와 3 m)과
     # 1.8 m 간격의 턱을 더한다. 걸을 수 있는 범위 밖이다. (Claude가 정한 결정)
@@ -81,10 +91,14 @@ def heights(xs, ys, with_noise=True):
     dx = np.abs(xs - stream_x(ys))
     dd = np.maximum(d, 0)
     bed = 0.15 + 0.03 * dd + 0.12 * np.maximum(dd - 60, 0)
-    k = ss(1.5, 7.5, dx)
+    # 숲 비탈(물가에서 80 m 너머)에서는 개울이 3 m 남짓의 얕은 골로 흐른다. (처음에는 마당에서처럼 바닥이 천천히 오르는
+    # 골을 그대로 이어서, 숲 비탈에 폭 15 m, 깊이 수십 m의 곧은 골이 패었다.)
+    slope_part = ss(80, 130, d)
+    bed = np.maximum(bed, h - 3.0) * slope_part + bed * (1 - slope_part)
+    k = ss(1.5, 7.5 + 4.5 * slope_part, dx)
     h = np.where((d > -1) & (h > bed), bed + (h - bed) * k, h)
-    # 개울 동쪽: 다시 오르는 비탈 (이웃의 땅)
-    h = h + 4.0 * ss(64, 80, xs) * ss(0, 30, d)
+    # 개울 동쪽: 다시 오르는 비탈 (이웃의 땅). 숲 비탈에서는 없앤다.
+    h = h + 4.0 * ss(64, 80, xs) * ss(0, 30, d) * (1 - ss(80, 130, d))
     if with_noise:
         # 잔물결: 초안(0.18 m, 파장 45 m)보다 낮춘다. 초안대로면 비탈이 최대 5도까지 더해져서, 발을 땅에 맞추는 처리가
         # 없는 주인공에게 가파르다. 집 둘레(마당)는 더 평평하다. (Claude가 정한 결정)
@@ -111,10 +125,12 @@ def heights(xs, ys, with_noise=True):
 # 그 전의 벽은 아래가 가파르고 위로 갈수록 둥글게 누워 산꼭대기로 이어졌고, 80 m 높이의 굴곡과 강물이 판 골과
 # 갈비뼈를 새겨서, 가파른 보통의 산처럼 보였다. (Claude가 정한 결정)
 
-def y_north(x):
+def y_north(x, smooth=False):
+    """북쪽 물가의 y. smooth이면 곶과 삼각주를 뺀 큰 굽이만 (벽은 이 줄에서 잰다)."""
     w = ss(80, 220, np.abs(x))
     far = -40 + 55 * np.sin((x + 100) / 380) + 30 * np.sin(x / 150 + 2) * ss(200, 400, np.abs(x))
-    return shore(np.clip(x, -90, 90)) * (1 - w) + far * w
+    near = shore_smooth(np.clip(x, -90, 90)) if smooth else shore(np.clip(x, -90, 90))
+    return near * (1 - w) + far * w
 
 
 def y_south(x):
@@ -163,14 +179,15 @@ def fractal(seed, x, y, lmin, lmax, amp, beta=3.4):
 FACE_DEG = 45.0
 WATERFALL_X = 230.0
 # 걸린 골짜기: (벽, x, 입구의 높이(m), 바닥의 반폭, 골짜기의 반폭, 입구 아래). 남쪽 벽의 첫째 골짜기에서 폭포가 떨어진다.
-# 입구 아래가 "fall"이면 물이 곧게 떨어지는 벼랑이고, "gorge"이면 물줄기가 벽을 파고 내려온 좁은 골이다.
-# 북쪽(집 쪽)의 골짜기는 농장의 개울이 내려오는 골짜기다. 개울은 입구에서 벽에 판 골을 따라 농장의 부채꼴 땅으로 내려온다.
+# 입구 아래가 "fall"이면 물이 곧게 떨어지는 벼랑이고, "dry"이면 입구 아래의 벽을 파지 않는다.
+# 북쪽(집 쪽)의 골짜기는 농장의 개울이 내려오는 골짜기다("dry"). 처음에는 개울이 입구에서 벽을 V자로 판 골을 따라
+# 농장의 부채꼴 땅으로 내려오게 했는데, 집의 동쪽에 산꼭대기까지 곧은 줄로 보여서 뺐다.
 # (처음에는 개울 골짜기를 물가에서 북북동으로 천천히 오르는 긴 골짜기로 파고, 그 동쪽 600 m에 걸린 골짜기를 따로 두어서,
 # 두 골짜기 사이의 등성이가 피라미드처럼 뾰족한 봉우리가 되었다. 집 쪽의 벽이 끊기고 울룩불룩해 보였다.) (Claude가 정한 결정)
 STREAM_LIP_X = 85.0
 HANGING = [("S", WATERFALL_X, 560.0, 55.0, 310.0, "fall"),
            ("S", -660.0, 650.0, 40.0, 250.0, "fall"),
-           ("N", STREAM_LIP_X, 520.0, 60.0, 480.0, "gorge")]
+           ("N", STREAM_LIP_X, 520.0, 60.0, 480.0, "dry")]
 
 
 def wall(d, x, ys, side):
@@ -239,17 +256,11 @@ def wall(d, x, ys, side):
         # (벽 전체를 가파르게 하면 입구가 양옆의 벽보다 튀어나와 혀처럼 되었다.)
         # 입구에서 높이의 55%까지는 80도의 벼랑이라 물이 곧게 떨어지고, 그 아래는 돌 부스러기와 숲의 비탈(약 28도)이다.
         # (처음에는 입구에서 물가까지 고르게 굽은 비탈로 두어서, 폭포가 45도로 비스듬히 흘러내렸다.)
-        if kind == "gorge":
-            # 개울의 골: 입구에서 벽의 발치까지 벽을 V자로 판다. 골의 바닥은 벽을 따라 내려오고, 발치에서 농장의 개울
-            # (stream_x)과 만난다. 위로 갈수록 넓고 깊다. 골의 가운뎃줄은 조금 굽이친다.
-            xg = xv + (stream_x(np.full_like(de, 110.0)) - xv) * (1 - ss(0, 300, de)) \
-                + fractal(sd + 15, de, np.full_like(de, xv), 60, 600, 7) * ss(20, 120, de)
-            rg = np.abs(x - xg)
-            wg_ = 14.0 + 0.06 * np.clip(de, 0, dl)
-            dg = 30.0 * ss(-30, 80, de) * (1 - ss(dl + 30, dl + 140, de))
-            h = h - dg * np.clip(1 - rg / wg_, 0, 1) ** 1.4
-            # 골짜기 바닥에 개울이 판 얕은 골
-            h = h - 12 * np.exp(-(r / 11.0) ** 2) * ss(dl - 15, dl + 30, de) * (1 - ss(dl + 250, dl + 600, de))
+        if kind == "dry":
+            # 골짜기 바닥에 개울이 판 얕은 골. 입구 아래의 벽은 파지 않는다. (처음에는 개울이 벽을 V자로 판 골(깊이 30 m)을
+            # 벽의 발치까지 내렸는데, 집의 동쪽에 산꼭대기까지 곧은 줄로 보였다. 사용자가 "집 옆의 두 줄짜리 벽"이 너무 눈에
+            # 띈다고 해서 뺐다.) (Claude가 정한 결정)
+            h = h - 5 * np.exp(-(r / 11.0) ** 2) * ss(dl - 15, dl + 30, de) * (1 - ss(dl + 250, dl + 600, de))
             continue
         hc = 0.45 * hl
         dc = dl - (hl - hc) / math.tan(math.radians(80.0))
@@ -265,7 +276,7 @@ def wall(d, x, ys, side):
 
 def _north(xs, ys):
     """북쪽 뭍의 높이 (물 밖). 농장 둘레는 가까운 땅의 함수로 이어진다."""
-    dN = ys - y_north(xs)
+    dN = ys - y_north(xs, smooth=True)
     near, _ = heights(np.clip(xs, -200, 200), ys, False)
     # 가까운 땅의 함수는 숲 비탈의 발치(물가에서 110 m)까지 쓰고, 160 m까지 벽으로 넘어간다. (처음에는 200 m까지 썼다.
     # 가까운 땅의 숲 비탈은 55도의 매끈한 비탈이라, 집 뒤에 나무도 굴곡도 없는 큰 바위 등처럼 보였다.)
