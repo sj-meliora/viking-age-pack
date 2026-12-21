@@ -16,6 +16,7 @@ const SETTINGS_PATH := "user://settings.cfg"
 # 나가서, 게임 안의 시계로는 고른 30 fps인데도 화면이 떨린다. 그래서 1초마다 다시 알린다(#27, Claude가 정한 결정).
 const MAX_FPS := 30
 var pace_fps := MAX_FPS # 시험(testrun.gd)은 0으로 두고 프레임을 하나씩 넘긴다
+const PHOTO_ALBUM := "HeroWalk" # 사진을 모으는 앨범(Pictures/HeroWalk)
 const FSR_SHARPNESS := 1.0 # FSR 선명화의 세기: 0이 가장 날카롭고 2가 가장 무르다 (Godot의 기본은 0.2)
 
 var world: World
@@ -94,6 +95,11 @@ func _ready() -> void:
 	t.timeout.connect(func(): _hide_hint())
 	# 시험 (game/tests/): 명령줄에 --test=... 가 있을 때만 붙는다
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--device-test="):
+			var dt = load("res://scripts/devicetest.gd").new()
+			dt.main = self
+			add_child(dt)
+			break
 		if a.begins_with("--test="):
 			var tr = load("res://scripts/testrun.gd").new()
 			tr.main = self
@@ -243,8 +249,8 @@ func _on_bench_done(r: Dictionary) -> void:
 	var f := FileAccess.open("user://bench-last.json", FileAccess.WRITE)
 	if f: f.store_string(JSON.stringify(r, " "))
 
-# 사진: 지금 화면을 폰의 사진 폴더(Pictures/HeroWalk)에 PNG로 저장한다. with_ui가 거짓이면 화면 위의 글과 버튼을 모두 빼고,
-# 참이면 결과 창만 남기고 그 창의 버튼은 뺀다. 저장하지 못하면 앱의 폴더에 저장하고 그 까닭을 띄운다.
+# 사진: 지금 화면을 PNG로 저장한다. with_ui가 거짓이면 화면 위의 글과 버튼을 모두 빼고,
+# 참이면 결과 창만 남기고 그 창의 버튼은 뺀다. 어디에 저장했는지는 save_picture가 정하고, 그 결과를 띄운다.
 func take_photo(with_ui: bool) -> String:
 	var shown := []
 	if with_ui:
@@ -262,23 +268,92 @@ func take_photo(with_ui: bool) -> String:
 	ui_layer.visible = true
 	var stamp := Time.get_datetime_string_from_system(false, false).replace("-", "").replace(":", "").replace("T", "-")
 	var name := "herowalk-%s%s.png" % [stamp, "-bench" if with_ui else ""]
-	var dir := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
-	var path := ""
-	var err := ERR_CANT_CREATE
-	if dir != "":
-		dir = dir.path_join("HeroWalk")
-		DirAccess.make_dir_recursive_absolute(dir)
-		path = dir.path_join(name)
-		err = img.save_png(path)
-	if err != OK:
-		var why := error_string(err)
-		path = OS.get_user_data_dir().path_join(name)
-		img.save_png(path)
-		show_toast("사진 폴더에 저장하지 못함(%s). 앱의 폴더에 저장: %s" % [why, path])
+	var r := save_picture(img.save_png_to_buffer(), name)
+	show_toast(r.msg)
+	print("photo ", JSON.stringify(r))
+	return r.path
+
+# 사진을 저장한다 (#26). 안드로이드에서는 갤러리에 보이도록 사진 모음(MediaStore)에 직접 넣는다.
+# 예전에는 Pictures/HeroWalk 폴더에 파일로 썼는데, 폰에서 저장되지 않았다. Godot 4.8은 그런 경로를
+# 사진 모음에 맡기지만 파일의 종류(image/png)를 알리지 않는다. 그래서 안드로이드의 사진 모음 API를
+# 직접 부르고(JavaClassWrapper), 안 되면 다운로드 폴더, 그다음 앱의 폴더에 저장한다. (Claude가 정한 결정)
+func save_picture(png: PackedByteArray, name: String) -> Dictionary:
+	var tried := []
+	if OS.get_name() == "Android":
+		var e := _save_mediastore(png, name)
+		if e == "":
+			return {"ok": true, "how": "mediastore", "path": "Pictures/%s/%s" % [PHOTO_ALBUM, name],
+				"msg": "사진 저장: 갤러리의 %s 앨범 (%s)" % [PHOTO_ALBUM, name], "tried": tried}
+		tried.append("사진 모음: " + e)
+		var dl := OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)
+		if dl != "":
+			var p := dl.path_join(name)
+			e = _save_file(p, png)
+			if e == "":
+				return {"ok": true, "how": "download", "path": p, "msg": "사진 저장: 내 파일의 다운로드 폴더 (%s)" % name, "tried": tried}
+			tried.append("다운로드: " + e)
 	else:
-		show_toast("사진 저장: " + path)
-	print("photo ", path)
-	return path
+		var pics := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
+		if pics != "":
+			var d := pics.path_join(PHOTO_ALBUM)
+			DirAccess.make_dir_recursive_absolute(d)
+			var p := d.path_join(name)
+			var e := _save_file(p, png)
+			if e == "":
+				return {"ok": true, "how": "file", "path": p, "msg": "사진 저장: " + p, "tried": tried}
+			tried.append("사진 폴더: " + e)
+	var up := OS.get_user_data_dir().path_join(name)
+	var e2 := _save_file(up, png)
+	return {"ok": e2 == "", "how": "app", "path": up, "tried": tried,
+		"msg": "사진 폴더에 저장하지 못함(%s). 앱의 폴더에 저장: %s" % ["; ".join(tried), up]}
+
+# 파일로 쓰고, 다시 읽어서 크기가 같은지 본다. 잘 되면 빈 글을, 아니면 까닭을 돌려준다.
+func _save_file(path: String, data: PackedByteArray) -> String:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null: return "열지 못함(%s)" % error_string(FileAccess.get_open_error())
+	f.store_buffer(data)
+	var err := f.get_error()
+	f.close()
+	if err != OK: return "쓰지 못함(%s)" % error_string(err)
+	var back := FileAccess.get_file_as_bytes(path).size()
+	if back != data.size(): return "다시 읽은 크기가 다름(%d/%d)" % [back, data.size()]
+	return ""
+
+# 안드로이드의 사진 모음에 PNG를 넣는다. 잘 되면 빈 글을, 아니면 까닭을 돌려준다.
+func _save_mediastore(png: PackedByteArray, name: String) -> String:
+	if not Engine.has_singleton("AndroidRuntime"): return "AndroidRuntime이 없음"
+	var rt = Engine.get_singleton("AndroidRuntime")
+	var activity = rt.getActivity()
+	if activity == null: return _java_why("activity")
+	var resolver = activity.getContentResolver()
+	if resolver == null: return _java_why("getContentResolver")
+	var media = JavaClassWrapper.wrap("android.provider.MediaStore$Images$Media")
+	if media == null: return "MediaStore.Images.Media를 찾지 못함"
+	var collection = media.getContentUri("external_primary")
+	if collection == null: return _java_why("getContentUri")
+	var cv_class = JavaClassWrapper.wrap("android.content.ContentValues")
+	if cv_class == null: return "ContentValues를 찾지 못함"
+	var values = cv_class.ContentValues()
+	if values == null: return _java_why("ContentValues()")
+	values.put("_display_name", name)
+	values.put("mime_type", "image/png")
+	values.put("relative_path", "Pictures/%s/" % PHOTO_ALBUM)
+	var why := _java_why("")
+	if why != "": return "ContentValues.put: " + why
+	var item = resolver.insert(collection, values)
+	if item == null: return _java_why("insert")
+	var out = resolver.openOutputStream(item)
+	if out == null: return _java_why("openOutputStream")
+	out.write(png)
+	out.flush()
+	out.close()
+	return _java_why("")
+
+# JavaClassWrapper가 잡아 둔 자바의 예외를 글로 바꾼다. 예외가 없으면 what이 비어 있을 때 빈 글을 돌려준다.
+func _java_why(what: String) -> String:
+	var ex = JavaClassWrapper.get_exception()
+	if ex != null: return ("%s: " % what if what != "" else "") + str(ex.toString())
+	return "%s가 null을 돌려줌" % what if what != "" else ""
 
 func show_toast(text: String) -> void:
 	toast.text = text

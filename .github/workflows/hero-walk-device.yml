@@ -1,0 +1,138 @@
+# 안드로이드 에뮬레이터에서 게임을 켜고, 폰에서만 확인할 수 있는 것을 시험한다 (지금은 사진 저장, #26).
+# 폰의 APK(hero-walk-android.yml)와 달리 에뮬레이터에서 도는 x86_64 판을 따로 만들고, 일회용 키로 서명한다.
+# 결과(시험 결과, 화면, logcat, 사진 모음에 들어간 파일)는 작업 결과(artifact)로 남긴다. (Claude가 정한 결정)
+name: hero-walk-device
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "game/godot/scripts/**"
+      - "game/godot/tools/device_test.sh"
+      - ".github/workflows/hero-walk-device.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hero-walk-device-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.8"
+  GODOT_RELEASE: "4.8-stable"
+
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Godot 편집기와 안드로이드 템플릿 (캐시)
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_RELEASE }}-android
+
+      - name: Godot 받기
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE}"
+          mkdir -p ~/godot && cd ~/godot
+          curl -sSfL -o editor.zip "$base/Godot_v${GODOT_RELEASE}_linux.x86_64.zip"
+          curl -sSfL -o templates.tpz "$base/Godot_v${GODOT_RELEASE}_export_templates.tpz"
+          curl -sSfL -o SHA512-SUMS.txt "$base/SHA512-SUMS.txt"
+          echo "$(grep " Godot_v${GODOT_RELEASE}_linux.x86_64.zip" SHA512-SUMS.txt | cut -d' ' -f1)  editor.zip" | sha512sum -c -
+          echo "$(grep " Godot_v${GODOT_RELEASE}_export_templates.tpz" SHA512-SUMS.txt | cut -d' ' -f1)  templates.tpz" | sha512sum -c -
+          unzip -q editor.zip && mv "Godot_v${GODOT_RELEASE}_linux.x86_64" godot && chmod +x godot
+          mkdir -p templates && unzip -q -j templates.tpz 'templates/android_*' 'templates/version.txt' -d templates
+          rm editor.zip templates.tpz
+
+      - name: Godot 설치와 Android SDK 패키지
+        run: |
+          set -eu
+          dest="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$dest" && cp ~/godot/templates/* "$dest/"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platform-tools" "build-tools;36.1.0" "platforms;android-36" > sdk.log
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-${GODOT_VERSION}.tres <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          SETTINGS
+
+      - name: 에셋 가져오기와 불러들이기
+        working-directory: game/godot
+        run: |
+          set -eu
+          tools/sync_assets.sh
+          ~/godot/godot --headless --path . --import > ../import.log 2>&1 || true
+          if grep -E "SCRIPT ERROR|Parse Error" ../import.log; then
+            grep -E -A2 "SCRIPT ERROR|Parse Error" ../import.log | sed 's/^/::error::/'
+            exit 1
+          fi
+
+      - name: 에뮬레이터용 APK 내보내기 (x86_64, 일회용 키)
+        working-directory: game/godot
+        run: |
+          set -eu
+          sed -i 's/^architectures\/arm64-v8a=true/architectures\/arm64-v8a=false/; s/^architectures\/x86_64=false/architectures\/x86_64=true/' export_presets.cfg
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.keystore" -storepass android -keypass android \
+            -alias test -keyalg RSA -keysize 2048 -validity 30 -dname "CN=device test" > /dev/null
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$RUNNER_TEMP/test.keystore"
+          export GODOT_ANDROID_KEYSTORE_RELEASE_USER=test
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=android
+          mkdir -p ../build
+          ~/godot/godot --headless --path . --export-release Android ../build/device-test.apk > ../export.log 2>&1 || true
+          if [ ! -s ../build/device-test.apk ]; then
+            grep -E "ERROR|error" ../export.log | head -20 | sed 's/^/::error::/'
+            exit 1
+          fi
+          ls -la ../build
+
+      - name: KVM 켜기
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: 에뮬레이터에서 기기 시험
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-animations: true
+          script: bash game/godot/tools/device_test.sh game/build/device-test.apk game/build/device
+
+      - name: 결과 판정 (사진이 갤러리의 HeroWalk 앨범에 들어가야 함)
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          r = json.load(open("game/build/device/result.json"))
+          print(json.dumps(r, ensure_ascii=False, indent=1))
+          print(open("game/build/device/mediastore.txt").read())
+          ok = r.get("mediastore") == "OK" and str(r.get("take_photo", "")).startswith("Pictures/HeroWalk/")
+          sys.exit(0 if ok else 1)
+          PY
+
+      - name: 결과를 작업 결과로 남기기
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: device-test
+          path: |
+            game/build/device
+            game/export.log
+          retention-days: 14
