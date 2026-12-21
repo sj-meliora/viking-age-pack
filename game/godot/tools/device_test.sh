@@ -12,8 +12,9 @@ adb install -r "$APK" > "$OUT/install.log" 2>&1 || { cat "$OUT/install.log"; exi
 ACT=$(adb shell cmd package resolve-activity --brief "$PKG" | tail -1 | tr -d '\r')
 echo "activity: $ACT"
 adb logcat -c
-# Godot은 command_line_params(문자열 배열)를 명령줄에 덧붙인다. "--" 뒤가 게임의 인자다.
-adb shell am start -W -n "$ACT" --esa command_line_params "--,--device-test=photo"
+# 시험의 인자(--device-test=photo)는 APK를 내보낼 때 command_line/extra_args로 넣는다.
+# Godot은 밖으로 열린 Activity에서는 인텐트로 받은 command_line_params를 보안상 지운다.
+adb shell am start -W -n "$ACT"
 found=0
 for i in $(seq 1 120); do
 	sleep 2
@@ -27,9 +28,18 @@ adb shell content query --uri content://media/external/images/media --projection
 adb shell ls -la /sdcard/Pictures/HeroWalk /sdcard/Download > "$OUT/ls.txt" 2>&1
 adb pull /sdcard/Pictures/HeroWalk "$OUT/pictures" > /dev/null 2>&1
 adb shell am force-stop "$PKG"
+# 결과물(artifact)을 내려받지 못하는 곳에서도 읽을 수 있게, 중요한 것은 작업 기록에도 찍는다.
+PIDS=$(grep -o "Start proc [0-9]*:$PKG" "$OUT/logcat.txt" | grep -o "[0-9]*" | sort -u | tr '\n' '|' | sed 's/|$//')
+echo "== 앱의 logcat (pid: $PIDS) =="
+if [ -n "$PIDS" ]; then grep -E "^[0-9-]+ [0-9:.]+ +($PIDS) " "$OUT/logcat.txt" | tail -150; fi
+echo "== 죽은 기록 =="
+grep -E " F (DEBUG|libc)|AndroidRuntime|FATAL" "$OUT/logcat.txt" | tail -40
+echo "== 사진 모음 =="
+cat "$OUT/mediastore.txt"
+cat "$OUT/ls.txt"
 if [ "$found" != 1 ]; then
-	echo "DEVICE_TEST 줄이 나오지 않았다. logcat의 godot 줄:"
-	grep -i "godot" "$OUT/logcat.txt" | tail -60
+	echo "DEVICE_TEST 줄이 나오지 않았다."
 	exit 1
 fi
+echo "== 결과 =="
 cat "$OUT/result.json"

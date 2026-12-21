@@ -87,6 +87,11 @@ jobs:
         run: |
           set -eu
           sed -i 's/^architectures\/arm64-v8a=true/architectures\/arm64-v8a=false/; s/^architectures\/x86_64=false/architectures\/x86_64=true/' export_presets.cfg
+          # 시험의 인자를 APK에 넣는다. 밖으로 열린 Activity는 인텐트의 인자를 보안상 지우기 때문이다.
+          sed -i 's/^command_line\/extra_args=""/command_line\/extra_args="-- --device-test=photo"/' export_presets.cfg
+          # 에뮬레이터의 GPU(SwiftShader)는 Forward+(Vulkan)를 돌리지 못할 수 있다. 저장을 시험하는 것이 목적이라 호환 렌더러로 내보낸다.
+          sed -i 's/^renderer\/rendering_method.mobile="forward_plus"/renderer\/rendering_method.mobile="gl_compatibility"/' project.godot
+          grep -n "extra_args\|rendering_method" export_presets.cfg project.godot
           keytool -genkeypair -keystore "$RUNNER_TEMP/test.keystore" -storepass android -keypass android \
             -alias test -keyalg RSA -keysize 2048 -validity 30 -dname "CN=device test" > /dev/null
           export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$RUNNER_TEMP/test.keystore"
