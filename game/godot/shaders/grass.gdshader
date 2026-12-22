@@ -21,6 +21,7 @@ uniform sampler2D patch_noise : repeat_enable, filter_linear_mipmap;
 uniform float px_w = 0.0011;  // 잎의 폭의 아래 끝: 거리(m)마다의 반폭(m). 폰의 0.5배 화면에서 한 화소쯤이다
 uniform float root_k = 0.55;   // 밑동의 색에 잎의 색이 섞이는 양. 밑동이 검으면 다발이 땅에 꽂힌 것처럼 보인다 (#31)
 uniform float root_ao = 0.86;  // 밑동의 그늘
+uniform float roof = 0.0;       // 뗏장 지붕의 풀: 주인공에게 밟히지 않고, 물이 잘 빠져서 조금 더 말랐다
 uniform float fade_start = 16.0;
 uniform float fade_end = 26.0;
 
@@ -50,7 +51,7 @@ void vertex() {
 	// 주인공이 밟고 지나가면 다발이 바깥으로 눕는다
 	vec2 away = root.xz - hero_pos.xz;
 	float d = length(away);
-	float push = (1.0 - smoothstep(0.15, 0.62, d));
+	float push = (1.0 - smoothstep(0.15, 0.62, d)) * (1.0 - roof);
 	off.xz += normalize(away + vec2(1e-4)) * push * 0.14;
 	off.y -= push * 0.07;
 
@@ -69,6 +70,7 @@ void vertex() {
 	tip = mix(tip, dry, smoothstep(0.62, 0.88, patchv * 0.8 + patch2 * 0.35 + rnd * 0.1) * 0.4);
 	// 다발마다 밝기가 다르고, 빽빽한 무리(patch2가 낮은 곳)는 어둡다
 	tip *= mix(0.84, 1.06, rnd) * mix(0.86, 1.04, smoothstep(0.2, 0.6, patch2));
+	tip = mix(tip, mix(tip_b, dry, 0.5), 0.35 * roof);
 	v_col = meadow_tint(patch_noise, root.xz, tip);
 	// 빛을 받는 방향은 잎의 면보다 위쪽에 가깝게 해서, 잎이 면마다 번쩍이지 않게 한다
 	NORMAL = normalize(mix(NORMAL, vec3(0.0, 1.0, 0.0), 0.7));

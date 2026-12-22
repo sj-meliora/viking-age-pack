@@ -285,6 +285,12 @@ gravel *= 1 - F.ss(0.9, 1.4, s_h)
 delta = (1 - F.ss(2.5, 5.5 + 1.5 * n1, s_dx)) * (1 - F.ss(10, 22, s_d))
 gravel = np.maximum(gravel, delta)
 gravel = np.maximum(gravel, (1 - F.ss(1.2, 2.4, s_dx)) * F.ss(-1, 2, s_d))
+# 해변과 떨어진 작은 자갈 섬은 지운다: 해변의 끝을 정하는 노이즈가 풀밭 안에 2~4 m의 자갈 얼룩을 남겼다
+_lab, _n = ndimage.label(gravel > 0.06)
+_area = np.bincount(_lab.ravel(), minlength=_n + 1) * 0.25 ** 2
+_small = _area < 60.0
+_small[0] = False
+gravel = np.where(_small[_lab], 0.0, gravel)
 # 바위: 곶의 언덕, 서쪽 등성이의 벼랑, 개울 골짜기의 벽, 숲 비탈의 벼랑
 kr = np.hypot(SX - F.KNOLL[0], SY - F.KNOLL[1])
 rock = (1 - F.ss(7.5 + 2 * n1, 11.5 + 2 * n1, kr)) * F.ss(-14, -8, s_d)

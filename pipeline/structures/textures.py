@@ -153,6 +153,7 @@ def turf(rng, C, N=1024):
     lens = rng.uniform(16, 50, n)
     angs = rng.normal(np.pi / 2, 0.38, n)
     shade = rng.uniform(0.8, 1.12, n)
+    late = []
     for i in order:
         x, y = xs[i], ys[i]
         k = kinds[i]
@@ -177,8 +178,16 @@ def turf(rng, C, N=1024):
             for ox in wrap_x:
                 for oy in wrap_y:
                     seg = [(p0[0] + ox, p0[1] + oy), (p1[0] + ox, p1[1] + oy)]
+                    if oy < 0:
+                        # 그림의 아래 끝을 넘어 위 끝으로 이어지는 잎은 맨 나중에 그린다. 차례대로 그리면 위 끝에 뿌리를 둔 잎이
+                        # 이 잎을 덮어서, 이음매마다 어두운 뿌리가 한 줄로 드러났다 (지붕을 가로지르는 검은 줄)
+                        late.append((seg, cc, hv, wd))
+                        continue
                     d.line(seg, fill=cc, width=wd)
                     dh.line(seg, fill=hv, width=wd)
+    for seg, cc, hv, wd in late:
+        d.line(seg, fill=cc, width=wd)
+        dh.line(seg, fill=hv, width=wd)
     # 작은 꽃: 흰 꽃과 노란 꽃을 드문드문
     nf = int(C.get("flowers_n", 380) * (N / 1024) ** 2)
     for i in range(nf):

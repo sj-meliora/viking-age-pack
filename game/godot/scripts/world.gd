@@ -94,6 +94,7 @@ func build() -> void:
 	_apply_far_light()
 	_apply_hall_light(MOODS[mood].get("sky_light", 1.0))
 	_grass()
+	_roof_grass()
 	_flowers()
 	_undergrowth()
 
@@ -1980,6 +1981,7 @@ func apply_quality(q: Dictionary) -> void:
 	grass_level = q.grass
 	update_grass(_grass_cam3, true)
 	refl_scale = q.reflect
+	sky_mat.set_shader_parameter("cloud_steps", 8 if q.glow else 5)
 	env.ssao_enabled = q.ssao
 	env.ssil_enabled = q.ssil
 	env.glow_enabled = q.glow
@@ -2005,6 +2007,110 @@ var GRASS_LOD0 := 10.0
 var GRASS_LOD1 := 26.0
 var GRASS_FAR_K := 0.17
 
+# 뗏장 지붕의 풀 (#32, Claude가 정한 결정): 롱하우스, 창고, 훈제막의 뗏장에서 위를 보는 면에 마당의 풀과 같은 다발을 심는다.
+# 전에는 텍스처를 오린 카드를 눕혀 두었는데, 되풀이되는 크림색 종잇조각으로 보였다. 비탈마다 한 무리로 묶어, 카메라를 등진 비탈은
+# 그리지 않는다. 풀은 비탈에 조금 기대어 위로 자라고, 용마루와 처마 끝에는 더 촘촘하다.
+const ROOF_GRASS := 9.0 # 다발의 수(1 m²마다)
+var roof_tufts := []    # [MultiMeshInstance3D, 가운데, 비탈의 법선, 수]
+
+func _roof_grass() -> void:
+	var mat := grass_mat.duplicate() as ShaderMaterial
+	mat.set_shader_parameter("fade_start", 34.0)
+	mat.set_shader_parameter("fade_end", 50.0)
+	mat.set_shader_parameter("roof", 1.0)
+	var mesh := _clump_mesh()
+	var r := RandomNumberGenerator.new()
+	r.seed = 4401
+	for mi in find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null: continue
+		for si in mi.mesh.get_surface_count():
+			var sm: Material = mi.mesh.surface_get_material(si)
+			if sm == null or sm.resource_name != "turf": continue
+			var tf: Transform3D = house_tf * mi.transform if house.is_ancestor_of(mi) else mi.transform
+			var arr: Array = mi.mesh.surface_get_arrays(si)
+			var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+			# 위를 보는 삼각형을 비탈의 방향(앞, 뒤, 왼쪽, 오른쪽)마다 모은다
+			var slopes := {}
+			var top := -INF
+			for k in range(0, idx.size(), 3):
+				var p := [tf * vs[idx[k]], tf * vs[idx[k + 1]], tf * vs[idx[k + 2]]]
+				var n: Vector3 = (p[2] - p[0]).cross(p[1] - p[0])
+				var area := n.length() * 0.5
+				if area < 1e-5: continue
+				n = n.normalized()
+				if absf(n.y) < 0.35: continue
+				if n.y < 0.0: n = -n
+				var key := 0
+				var ln: Vector3 = tf.basis.inverse() * n
+				if absf(ln.z) >= absf(ln.x): key = 1 if ln.z > 0.0 else 2
+				else: key = 3 if ln.x > 0.0 else 4
+				if not slopes.has(key): slopes[key] = {"tri": [], "area": 0.0, "n": Vector3.ZERO, "lo": INF}
+				slopes[key].tri.append([p, area, n])
+				slopes[key].area += area
+				slopes[key].n += n * area
+				for q in p:
+					top = maxf(top, q.y)
+					slopes[key].lo = minf(slopes[key].lo, q.y)
+			for key in slopes:
+				var sl: Dictionary = slopes[key]
+				if sl.area < 2.0: continue
+				var want := int(sl.area * ROOF_GRASS)
+				var pts := []
+				for pass_i in 2: # 두 번째에는 용마루와 처마 끝에만 더 심는다
+					for t in sl.tri:
+						var cnt: float = t[1] * ROOF_GRASS * (1.0 if pass_i == 0 else 1.6)
+						var c := int(cnt) + (1 if r.randf() < cnt - floorf(cnt) else 0)
+						for _j in c:
+							var u := r.randf()
+							var v := r.randf()
+							if u + v > 1.0:
+								u = 1.0 - u
+								v = 1.0 - v
+							var q: Vector3 = t[0][0] + (t[0][1] - t[0][0]) * u + (t[0][2] - t[0][0]) * v
+							var edge: bool = q.y > top - 0.22 or q.y < sl.lo + 0.20
+							if pass_i == 1 and not edge: continue
+							pts.append([q, t[2], edge])
+				for j in range(pts.size() - 1, 0, -1):
+					var k := r.randi() % (j + 1)
+					var x = pts[j]
+					pts[j] = pts[k]
+					pts[k] = x
+				var mm := MultiMesh.new()
+				mm.transform_format = MultiMesh.TRANSFORM_3D
+				mm.use_custom_data = true
+				mm.mesh = mesh
+				mm.instance_count = pts.size()
+				var mid := Vector3.ZERO
+				for j in pts.size():
+					var n: Vector3 = pts[j][1]
+					var up := (Vector3.UP * 0.75 + n * 0.35 + Vector3(n.x, 0, n.z) * 0.15).normalized()
+					var tall := smoothstep(0.40, 0.75, grass_clump.get_noise_2d(pts[j][0].x * 0.9 + 11.0, pts[j][0].z * 0.9 + 7.0) * 0.5 + 0.5)
+					var s := r.randf_range(0.9, 1.4)
+					var hs := s * r.randf_range(0.65, 1.0) * lerpf(0.7, 1.35, tall)
+					var side := up.cross(Vector3.FORWARD if absf(up.z) < 0.9 else Vector3.RIGHT).normalized()
+					var b := Basis(side * s, up * hs, side.cross(up) * s) * Basis(Vector3.UP, r.randf() * TAU)
+					mm.set_instance_transform(j, Transform3D(b, pts[j][0] - n * 0.02))
+					mm.set_instance_custom_data(j, Color(r.randf(), 0, 0, 0))
+					mid += pts[j][0]
+				var g := MultiMeshInstance3D.new()
+				g.multimesh = mm
+				g.material_override = mat
+				g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				g.visibility_range_end = 60.0
+				_add("roofgrass", g)
+				roof_tufts.append([g, mid / maxf(pts.size(), 1.0), (sl.n as Vector3).normalized(), pts.size()])
+	# 오린 풀 카드는 그리지 않는다
+	for mi in find_children("*grass*", "MeshInstance3D", true, false):
+		if house.is_ancestor_of(mi) or String(mi.name).ends_with("_grass"): mi.visible = false
+
+func _update_roof_grass(cam_pos: Vector3, inside: bool) -> void:
+	for t in roof_tufts:
+		var to_cam: Vector3 = cam_pos - t[1]
+		var d := to_cam.length()
+		t[0].visible = not inside and d < 58.0 and to_cam.dot(t[2]) > -1.5
+		t[0].multimesh.visible_instance_count = int(t[3] * lerpf(1.0, 0.45, smoothstep(14.0, 40.0, d)) * grass_level)
+
 func update_grass(cam_pos: Vector3, force := false) -> void:
 	var c := Vector2(cam_pos.x, cam_pos.z)
 	var inside := camera_inside(cam_pos)
@@ -2014,6 +2120,7 @@ func update_grass(cam_pos: Vector3, force := false) -> void:
 	_grass_inside = inside
 	var door := Vector2.ZERO
 	if inside: door = from_house(house_info.door[0], house_info.door[1])
+	_update_roof_grass(cam_pos, inside)
 	for i in grass_chunks.size():
 		var gc: Vector2 = grass_centers[i]
 		var d: float = c.distance_to(gc)
