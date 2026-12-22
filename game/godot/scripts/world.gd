@@ -1929,7 +1929,7 @@ var UNDER_TRIES := 13000
 # - 숲 비탈: 이끼와 덤불 사이의 키 큰 풀. 주인공이 갈 수 없는 곳이라 가까이에서도 그대로 둔다.
 # - 풀밭: 카메라에서 20 m 안에서는 땅속으로 줄어들고(가까운 풀잎이 대신한다), 26 m부터 60 m까지 선다.
 var tall_tiles := [] # [MultiMeshInstance3D, 가운데, 수, 비탈인지]
-var TALL_SLOPE := 2.4  # 1 m²마다 심어 보는 수
+var TALL_SLOPE := 4.2  # 1 m²마다 심어 보는 수
 var TALL_MEADOW := 0.7
 
 func _tall_tufts() -> void:
@@ -1970,7 +1970,9 @@ func _tall_tufts() -> void:
 			if slope:
 				var sp := _splat_at(x, z)
 				var wood := sp.a if z > -69.5 else 1.0
-				if wood < 0.35 or sp.g > 0.35 or sp.r > 0.2 or _slope(x, z) > 1.25 or in_bounds(x, z): continue
+				var sl := _slope(x, z)
+				# 숲의 바닥이 시작되기 전의 비탈 아래쪽도 심는다. 비워 두면 번진 칠만 남은 띠가 된다
+				if (wood < 0.35 and sl < 0.10) or sp.g > 0.35 or sp.r > 0.2 or sl > 1.25 or in_bounds(x, z): continue
 				if u > 0.55 + 1.4 * m: continue
 			else:
 				if u > grass_density(x, z) * (0.75 + 0.9 * m): continue

@@ -49,3 +49,4 @@
 - 2026-12-23 03:49 [개선] 구름에 두께를 주고(#29), 뗏장 지붕에 마당의 풀을 심고(#32), 풀밭 속의 자갈 얼룩을 지웠다 (`game/sky-clouds.md`, `world/longhouse.md`)
 - 2026-12-23 04:17 [개선] 집 쪽 벽의 무늬를 보는 방향으로 읽어 붓 자국을 없애고, 벽에 자작나무를, 먼 풀밭과 비탈에 키 큰 풀을 심었다 (`game/rocks-cliffs.md`, `game/grass-ground.md`)
 - 2026-12-23 04:46 [개선] 독립 평가(열 쌍, 둘 모두 새 판)에서 짚은 뜬 나무와 훈제막 지붕을 고치고, 해가 나는 날의 안개를 올렸다. 다음 일은 물이다 (`game/blind-critics.md`, `game/light-weather.md`, `insights/improvements.md`)
+- 2026-12-23 05:03 [개선] 숲 비탈의 번진 칠에서 얼룩을 덜고 풀을 더 심었다. 방목지로 나가는 길의 끝을 풀 속으로 사라지게 했다 (`game/grass-ground.md`, `insights/improvements.md`)

@@ -137,6 +137,7 @@ uniform float view_on = 1.0; // 시험용: 0이면 세 방향으로만 읽는다
 const float PLANT_R = 60.0;
 const float PLANT_EYE = 10.0; // 사람의 눈높이로 잡으면 평지가 비탈로 바뀌는 자리에서 높이가 멈춰 무늬가 소용돌이친다
 uniform float plant_on = 1.0; // 시험용: 0이면 비탈과 먼 풀밭의 무더기를 땅의 좌표로만 읽는다
+uniform float floor_calm = 0.7; // 숲 비탈의 칠에서 밝고 어두운 차이를 더는 정도(0~1)
 uniform float plant_k = 0.8;  // 무더기의 윗면과 밑의 밝기 차이
 // 비탈의 덤불과 먼 풀밭의 무더기: 땅의 좌표로 칠하면 비스듬히 본 무늬가 눌려서 가로로 쓸린 붓 자국이 된다. 실제 덤불은 서 있어서
 // 눌려 보이지 않는다. 먼 벽처럼 농장에서 본 방향과 올려본 높이로 읽고, 바로 위와 견줘 윗면은 밝고 밑은 어둡게 한다.
@@ -229,6 +230,10 @@ void fragment() {
 			ts = mix(ts, m1.x * 0.5 + m2.x * 0.5, pw0);
 			te = (m1.y + m2.y) * pw0;
 		}
+		// 비탈의 아래쪽 풀밭도 숲의 바닥처럼 얼룩의 차이를 던다 (#31)
+		float mcalm = floor_calm * smoothstep(0.007, 0.028, slope);
+		ts = mix(ts, 0.48, mcalm);
+		te *= 1.0 - mcalm;
 		float tus = smoothstep(0.22, 0.74, ts);
 		vec3 mc = mix(mead_lo, mead_tip, tus) * (0.86 + 0.28 * n1) * clamp(1.0 + te * plant_k, 0.6, 1.35);
 		mc = mix(mc, turf_dry * 1.12, smoothstep(0.52, 0.74, n2 * 0.7 + t1 * 0.3) * 0.5);
@@ -269,6 +274,9 @@ void fragment() {
 	ff = mix(ff, needle_col * (0.8 + 0.4 * n4), smoothstep(0.50, 0.68, n1 * 0.55 + n2 * 0.5) * 0.6);
 	ff = mix(ff, shrub_col * (0.75 + 0.5 * n3), shrub * 0.75);
 	ff *= clamp(1.0 + bush_e * plant_k * 0.75, 0.5, 1.35);
+	// 비껴 본 비탈에서는 어떤 얼룩도 한쪽으로 눌려 번진 붓 자국이 된다. 얼룩의 차이를 덜고, 무늬는 심어 둔 풀과 고사리가 맡는다 (#31)
+	vec3 fmid = mix(mix(floor_lo, floor_hi, 0.5), needle_col, 0.18);
+	ff = mix(ff, fmid * (0.8 + 0.4 * dot(ff, vec3(0.33)) / max(dot(fmid, vec3(0.33)), 1e-3) * 0.5), floor_calm * pside * smoothstep(8.0, 22.0, cam_d));
 	near_col = mix(near_col, ff, sp.a);
 	// 흙(개울 바닥)
 	near_col = mix(near_col, soil * (0.7 + 0.6 * n4), sp.b);
@@ -632,6 +640,7 @@ void fragment() {
 		NORMAL_MAP = mix(NORMAL_MAP, vec3(hn, sqrt(max(1.0 - dot(hn, hn), 0.05))) * 0.5 + 0.5, tw);
 		NORMAL_MAP_DEPTH = mix(NORMAL_MAP_DEPTH, 1.0, tw);
 	}
+	NORMAL_MAP_DEPTH *= 1.0 - 0.8 * floor_calm * pside * sp.a * (1.0 - rw); // 위에서 본 굴곡도 비탈에서는 늘어난다
 	NORMAL_MAP_DEPTH *= 1.0 - 0.97 * puddle; // 고인 물은 평평하다
 	// 이랑의 굴곡
 	if (furrow > 0.01) {

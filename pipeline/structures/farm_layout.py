@@ -59,7 +59,8 @@ PATHS = [
     dict(name="fields", width=1.2, pts=[F.BRIDGE[1], (68.5, 13.45), (72.5, 16.5), (76.5, 25), (85, 30.2), (98.3, 31), (123.2, 32.2), (146, 33.5), (166, 34.6)]),
     dict(name="pigsty", width=1.1, pts=[(-3.6, 6.9), (-10, 8.4), (-15.5, 9.6), (-19.2, 12.0)]),
     dict(name="garden", width=0.8, pts=[(-9.5, 8.3), (-12.2, 5.4), (-13.4, 2.4), (-13.6, 0.6)]),
-    dict(name="pasture", width=1.2, pts=[(-9.8, 8.4), (-11.4, 13), (-11, 20), (-8.2, 26.5), (-6.0, 32.0), (-5, 41)]),
+    # 방목지로 나가는 길은 짐승이 흩어지는 곳이라, 9 m에 걸쳐 풀 속으로 사라진다. 2.5 m 안에서 끊으면 널빤지를 놓은 것처럼 보였다 (Claude가 정한 결정)
+    dict(name="pasture", width=1.2, tail=9.0, pts=[(-9.8, 8.4), (-11.4, 13), (-11, 20), (-8.2, 26.5), (-6.0, 32.0), (-5, 41)]),
     dict(name="racks", width=0.9, pts=[(6.7, -19.3), (0, -21.7), (-8, -22.3)]),
     dict(name="smokehouse", width=0.9, pts=[(15, 1.8), (17.2, -4.5), (18, -7.4)]),
     dict(name="training", width=0.9, pts=[(16.2, 1.9), (18.6, 4.4), (20.9, 8.6)]),
@@ -220,8 +221,10 @@ def main(out):
             q = (c[i] + c[i + 1]) / 2
             near = min(math.dist(q, gt["center"]) for gt in gates)
             k = hw * (1 + 0.16 * math.sin(acc[i] * 0.55) + 0.10 * math.sin(acc[i] * 1.37 + 1)) * (1 + 0.45 * math.exp(-(near / 1.6) ** 2))
-            tail = 1.0 if p.get("blunt") else min(1.0, (acc[-1] - acc[i]) / 2.5 + 0.25)
-            u[m] = np.minimum(u[m], seg_dist(X[m], Y[m], c[i], c[i + 1]) / (k * tail))
+            left = (acc[-1] - acc[i]) / p.get("tail", 2.5)
+            tail = 1.0 if p.get("blunt") else min(1.0, left + 0.25)
+            thin = 0.75 * max(0.0, 1 - left) if "tail" in p else 0.0  # 폭만 줄이지 않고 흙도 성기게 한다
+            u[m] = np.minimum(u[m], seg_dist(X[m], Y[m], c[i], c[i + 1]) / (k * tail) + thin)
     for cx, cy, rx, ry in TROD:
         u = np.minimum(u, np.hypot((X - cx) / rx, (Y - cy) / ry))
     plot = np.zeros(X.shape)
