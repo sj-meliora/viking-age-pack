@@ -108,11 +108,10 @@ def check_mipmaps(root=None):
 
 def check_specular(root=None):
     """빛을 받는 셰이더에 SPECULAR를 적지 않은 것을 찾는다. 적지 않으면 0이 아니라 0.5라서, 비껴 본 풀밭과 어두운 나무가
-    하늘빛을 얹고 허옇게 뜬다. 네 셰이더에서 놓쳤다 (wiki/insights/settings-that-never-arrive.md)"""
+    하늘빛을 얹고 허옇게 뜬다. 여섯 셰이더에서 빠져 있었다 (wiki/insights/settings-that-never-arrive.md)"""
     bad = []
     for f in sorted((Path(root or GODOT_DIR) / "shaders").glob("*.gdshader")):
-        s = "\n".join(l.split("//")[0] for l in f.read_text().splitlines() if "review_mask" not in l)
-        s = s.split("if (review_mask")[0]
+        s = "\n".join(l.split("//")[0] for l in f.read_text().splitlines()).rsplit("if (review_mask", 1)[0]  # 마지막은 이름표를 칠하는 곳
         if "shader_type spatial" in s and "unshaded" not in s and "SPECULAR =" not in s:
             bad.append(f.name)
     return bad

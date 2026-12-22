@@ -82,6 +82,7 @@ void fragment() {
 	col *= mix(1.0, 0.6, wet);
 	ALBEDO = col;
 	ROUGHNESS = mix(mix(0.84, 0.95, m), 0.55, wet);
+	SPECULAR = 0.3; // 적지 않으면 0.5라서 비껴 본 면이 하늘빛을 얹고 허옇게 뜬다
 	// 굴곡: 세 방향에서 읽은 잔 굴곡(0.7/m)과 큰 굴곡(0.23/m)을 표면의 법선에 더한다 (whiteout 섞기)
 	vec3 tx = (texture(detail_normal, wpos.zy * 0.7).rgb * 2.0 - 1.0) + (texture(detail_normal, wpos.zy * 0.23 + 0.31).rgb * 2.0 - 1.0) * 0.8;
 	vec3 ty = (texture(detail_normal, wpos.xz * 0.7).rgb * 2.0 - 1.0) + (texture(detail_normal, wpos.xz * 0.23 + 0.31).rgb * 2.0 - 1.0) * 0.8;
