@@ -7,13 +7,16 @@
 - farm.json: 울타리의 칸, 말뚝, 문, 길. 좌표는 게임의 (x 동쪽, z 남쪽)이다. 높이는 게임이 땅에서 찾는다.
 - farm_ground.png: 땅에 칠할 그림 (0.25 m/화소, 땅의 층 splat과 같은 범위).
   R 길: 1 - (길 가운데에서의 거리 / 길의 반폭) / 3. 가운데가 1, 길의 가장자리가 2/3이다.
-  G 갈아엎거나 짐승이 밟은 흙 (텃밭, 돼지우리).
+  G 갈아엎거나 짐승이 밟은 흙 (텃밭, 돼지우리, 밭).
   B 울타리 밑: 1 - 울타리까지의 거리 / 1.5 m.
+- farm_crops.png: 밭의 그림 (0.25 m/화소, 같은 범위). R 보리, G 귀리, B 밭의 가장자리에서 안쪽으로의 거리 / 2 m.
 - farm_layout.png: 위에서 본 확인용 그림. 바위와 나무, 걸을 수 있는 테두리를 함께 그린다.
 
 배치는 game/design/farm_map.py의 초안(사용자가 판정함)을 따르고, 실제 땅에 맞춰 두 곳을 옮겼다 (Claude가 정한 결정):
 - 동쪽 울타리를 1~2.5 m 안으로 들였다. 초안의 줄이 개울가의 나무 세 그루에 붙어 있었고, 남동쪽 모서리와 걸을 수
   있는 테두리 사이가 1.6 m뿐이었다.
+- 밭은 모두 개울 건너에 둔다 (사용자가 정했다: 다섯 식구가 먹을 곡식의 크기, 집 옆의 밭은 뺀다). 안쪽 울타리의 동쪽에 문을
+  하나 더 내고, 길이 통나무 다리를 건너 동쪽 울타리의 문으로 이어진다. 밭과 다리의 자리는 pipeline/terrain/fjord.py와 같다.
 - 텃밭을 남서쪽으로 4 m 옮겼다. 처음 자리(-10, 5)가 초안의 텃밭 울타리에서 0.5 m였다.
 """
 import json
@@ -26,6 +29,9 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(HERE, "..", "terrain"))
+import fjord as F  # noqa: E402
+
 PANEL = 2.4  # wattle.py의 칸의 길이
 GATE_CLEAR = 1.95  # 문기둥의 가운데 사이. 기둥을 빼면 1.8 m가 열린다
 
@@ -35,6 +41,7 @@ FENCES = {
                                                    (43.5, -12), (30, -16), (12, -17), (4, -17)]),
     "garden": dict(closed=True, wobble=0.08, pts=[(-23, -6.5), (-23, 1.5), (-11, 1.5), (-11, -6.5)]),
     "pigsty": dict(closed=True, wobble=0.08, pts=[(-30, 10), (-30, 18), (-20, 18), (-20, 10)]),
+    "fields": dict(closed=True, wobble=0.30, pts=F.EAST_FARM),
 }
 # 문: 울타리, 가운데, 문짝을 여는 쪽(울타리의 안쪽이면 1), 여는 각도(닫힌 자리에서)
 GATES = [
@@ -42,17 +49,27 @@ GATES = [
     dict(name="pasture", fence="infield", at=(-6.0, 32.0), swing=1, angle=95),
     dict(name="garden", fence="garden", at=(-13.5, 1.5), swing=1, angle=100),
     dict(name="pigsty", fence="pigsty", at=(-20.0, 12.2), swing=1, angle=0),
+    dict(name="stream", fence="infield", at=(43.02, 8.25), swing=1, angle=98),
+    dict(name="fields", fence="fields", at=(68.5, 13.45), swing=1, angle=96),
 ]
 # 길: 폭(m)과 지나는 점. 문 앞에서 마당까지는 게임이 풀을 성기게 하는 자리(world.gd의 house_path)와 같은 점을 지난다.
 PATHS = [
     dict(name="jetty", width=1.6, pts=[(-4.2, 10.8), (-3.6, 6.9), (0.4, 1.4), (3.6, -4.0), (6.2, -10.5), (6.5, -17.0), (6.9, -22.5), (7.0, -26.5)]),
-    dict(name="barley", width=1.1, pts=[(0.4, 1.4), (8, 2.3), (15, 1.8), (24, 3.2), (31, 5)]),
+    dict(name="stream", width=1.2, blunt=True, pts=[(0.4, 1.4), (8, 2.3), (15, 1.8), (24, 3.2), (34, 5.9), (43.02, 8.25), (50.0, 9.5), F.BRIDGE[0]]),
+    dict(name="fields", width=1.2, pts=[F.BRIDGE[1], (68.5, 13.45), (72.5, 16.5), (76.5, 25), (85, 30.2), (98.3, 31), (123.2, 32.2), (146, 33.5), (166, 34.6)]),
     dict(name="pigsty", width=1.1, pts=[(-3.6, 6.9), (-10, 8.4), (-15.5, 9.6), (-19.2, 12.0)]),
     dict(name="garden", width=0.8, pts=[(-9.5, 8.3), (-12.2, 5.4), (-13.4, 2.4), (-13.6, 0.6)]),
     dict(name="pasture", width=1.2, pts=[(-9.8, 8.4), (-11.4, 13), (-11, 20), (-8.2, 26.5), (-6.0, 32.0), (-5, 41)]),
     dict(name="racks", width=0.9, pts=[(6.7, -19.3), (0, -21.7), (-8, -22.3)]),
     dict(name="smokehouse", width=0.9, pts=[(15, 1.8), (17.2, -4.5), (18, -7.4)]),
     dict(name="storehouse", width=0.9, pts=[(-9.8, 8.4), (-10.6, 11), (-10.4, 19.2), (-2, 20.6), (8, 18.6), (13.8, 19)]),
+]
+# 밭 (x 동쪽, y 북쪽). 밭 사이의 1.6 m는 갈지 않고 풀을 남긴 두둑이고, 울타리와는 1.3 m쯤 떨어진다. 밭길에서는 0.95 m 떨어진다.
+FIELDS = [
+    ("barley", [(70, 3.2), (97.4, 4.6), (97.8, 59), (84, 59.6), (70, 56.2)]),
+    ("barley", [(99, 4.8), (122.4, 6.4), (122.8, 59.8), (99.4, 59)]),
+    ("barley", [(124, 6.6), (145, 8.6), (145.4, 61), (124.4, 59.9)]),
+    ("oats", [(146.6, 8.8), (169, 12.8), (181.2, 23), (182.2, 49), (171, 61), (147, 61)]),
 ]
 PLOTS = [("garden", (-23, -6.5, -11, 1.5)), ("pigsty", (-30, 10, -20, 18))]
 
@@ -160,7 +177,7 @@ def main(out):
             q = (c[i] + c[i + 1]) / 2
             near = min(math.dist(q, gt["center"]) for gt in gates)
             k = hw * (1 + 0.16 * math.sin(acc[i] * 0.55) + 0.10 * math.sin(acc[i] * 1.37 + 1)) * (1 + 0.45 * math.exp(-(near / 1.6) ** 2))
-            tail = min(1.0, (acc[-1] - acc[i]) / 2.5 + 0.25)
+            tail = 1.0 if p.get("blunt") else min(1.0, (acc[-1] - acc[i]) / 2.5 + 0.25)
             u[m] = np.minimum(u[m], seg_dist(X[m], Y[m], c[i], c[i + 1]) / (k * tail))
     plot = np.zeros(X.shape)
     for _, r in PLOTS:
@@ -173,6 +190,34 @@ def main(out):
         m = (X >= lo[0]) & (X <= hi[0]) & (Y >= lo[1]) & (Y <= hi[1])
         fd[m] = np.minimum(fd[m], seg_dist(X[m], Y[m], a, b))
     img = np.dstack([1 - u / 3, plot, np.clip(1 - fd / 1.5, 0, 1)])
+
+    # ---- 밭의 그림
+    crop = np.zeros((*X.shape, 3))
+    rng = np.random.default_rng(1919)
+    from scipy import ndimage
+    wob = ndimage.gaussian_filter(rng.normal(size=X.shape), 5.0)
+    wob = wob / wob.std() * 0.16  # 밭의 가장자리는 곧지 않다 (m)
+    lane = np.full(X.shape, 99.0)
+    for p, c in curves:
+        if p["name"] != "fields":
+            continue
+        for a, b in zip(c[:-1], c[1:]):
+            lo, hi = np.minimum(a, b) - 4, np.maximum(a, b) + 4
+            m = (X >= lo[0]) & (X <= hi[0]) & (Y >= lo[1]) & (Y <= hi[1])
+            lane[m] = np.minimum(lane[m], seg_dist(X[m], Y[m], a, b))
+    data["fields"] = []
+    for kind, poly in FIELDS:
+        P_ = [np.array(q, float) for q in poly]
+        ed = np.full(X.shape, 99.0)
+        for i in range(len(P_)):
+            ed = np.minimum(ed, seg_dist(X, Y, P_[i - 1], P_[i]))
+        ed = np.where(F.in_poly(X, Y, poly), ed, -ed)
+        ed = np.minimum(ed, lane - 0.95) + wob
+        crop[..., 0 if kind == "barley" else 1] = np.maximum(crop[..., 0 if kind == "barley" else 1], np.clip(ed / 0.5 + 0.5, 0, 1))
+        crop[..., 2] = np.maximum(crop[..., 2], np.clip(ed / 2.0, 0, 1))
+        data["fields"].append(dict(kind=kind, area=round(float((ed > 0).sum()) * (sp["w"] / w) ** 2), poly=[g(q) for q in poly]))
+    Image.fromarray((crop * 255).round().astype(np.uint8)).save(os.path.join(out, "farm_crops.png"))
+    img[..., 1] = np.maximum(img[..., 1], crop[..., 0] + crop[..., 1])  # 밭의 흙도 갈아엎은 흙이다
     Image.fromarray((np.clip(img, 0, 1) * 255).round().astype(np.uint8)).save(os.path.join(out, "farm_ground.png"))
 
     # ---- 겹침 확인: 울타리와 길이 바위, 나무, 집, 테두리와 얼마나 떨어져 있는지
@@ -180,7 +225,8 @@ def main(out):
     dmin = lambda x, y, segs: min(float(seg_dist(np.array(x), np.array(y), a, b)) for a, b in segs)
     pseg = [(c[i], c[i + 1]) for _, c in curves for i in range(len(c) - 1)]
     warn = []
-    for nm, L in (("바위", terr["rocks"]), ("나무", terr["trees"])):
+    trees = [t for t in terr["trees"] if len(t) < 4]
+    for nm, L in (("바위", terr["rocks"]), ("나무", trees)):
         for o in L:
             r = o[2] * 0.95 if nm == "바위" else 0.35
             f_, p_ = dmin(o[0], -o[1], wall), dmin(o[0], -o[1], pseg)
@@ -194,10 +240,12 @@ def main(out):
         "panel_scale": [round(min(float(np.linalg.norm(b - a)) for a, b in wall) / PANEL, 2), round(max(float(np.linalg.norm(b - a)) for a, b in wall) / PANEL, 2)],
         "path_m": {p["name"]: round(float(np.linalg.norm(np.diff(c, axis=0), axis=1).sum()), 1) for p, c in curves},
         "outside_gap_m": round(min(dmin(*a, bs) for a, _ in wall), 2), "warnings": warn}
+    data["stats"]["field_m2"] = {k: sum(f["area"] for f in data["fields"] if f["kind"] == k) for k in ("barley", "oats")}
     json.dump(data, open(os.path.join(out, "farm.json"), "w"), ensure_ascii=False, indent=1)
 
-    S = 8
-    im = Image.fromarray((np.clip(np.dstack([img[..., 0] * 0.7 + 0.25, np.full(X.shape, 0.45) + img[..., 0] * 0.3 - plot * 0.2, np.full(X.shape, 0.2) + img[..., 0] * 0.2]), 0, 1) * 255).astype(np.uint8)).resize((w * 2, h * 2))
+    cr = crop[..., 0] + crop[..., 1]
+    im = Image.fromarray((np.clip(np.dstack([img[..., 0] * 0.7 + 0.25 + cr * 0.45, np.full(X.shape, 0.45) + img[..., 0] * 0.3 - plot * 0.2 + cr * 0.15,
+                                             np.full(X.shape, 0.2) + img[..., 0] * 0.2 + crop[..., 1] * 0.25]), 0, 1) * 255).astype(np.uint8)).resize((w * 2, h * 2))
     S = im.width / sp["w"]
     d = ImageDraw.Draw(im)
     pt = lambda p: ((p[0] - sp["x0"]) * S, (-p[1] - sp["z0"]) * S)
@@ -209,11 +257,12 @@ def main(out):
         d.line([pt(q["hinge"]), pt(q["hinge"] + q["leaf"] * 1.75)], fill=(255, 60, 40), width=3)
     for o in terr["rocks"]:
         x, y = pt((o[0], -o[1])); r = o[2] * S; d.ellipse([x - r, y - r, x + r, y + r], fill=(170, 170, 170))
-    for o in terr["trees"]:
+    for o in trees:
         x, y = pt((o[0], -o[1])); d.ellipse([x - 6, y - 6, x + 6, y + 6], fill=(20, 90, 30))
     x, y = pt((-10, 5)); d.ellipse([x - 5, y - 5, x + 5, y + 5], fill=(255, 0, 0))
     im.save(os.path.join(out, "farm_layout.png"))
     print(json.dumps(data["stats"], ensure_ascii=False))
+    print(json.dumps([(f["kind"], f["area"]) for f in data["fields"]]))
     print(json.dumps([(q["name"], q["center"]) for q in data["gates"]], ensure_ascii=False))
 
 

@@ -10,6 +10,8 @@ extends Node3D
 const NEAR := 13.0 # 카메라에서 이 거리(m) 안의 칸은 메시로 그린다
 const WALL_R := 0.07 # 울타리의 두께의 반 (길 막기)
 const VARIANTS := ["a", "b", "c", "d"]
+const GROUPS := 2 # 마당의 울타리와 밭의 울타리를 따로 묶어서, 화면 밖의 묶음을 그리지 않는다
+const SPLIT_X := 56.0
 
 var w: World
 var info := {}
@@ -116,7 +118,9 @@ func build() -> void:
 	var tone := FastNoiseLite.new()
 	tone.seed = 77
 	tone.frequency = 0.07
-	var count := [0, 0, 0, 0]
+	var count := []
+	count.resize(4 * GROUPS)
+	count.fill(0)
 	for p in info.panels:
 		var a := Vector2(p[0], p[1])
 		var b := Vector2(p[2], p[3])
@@ -124,13 +128,15 @@ func build() -> void:
 		var mid := (a + b) * 0.5
 		# 오래된 칸과 새로 손본 칸의 빛깔이 울타리를 따라 느리게 바뀐다
 		var k := 1.0 + 0.28 * tone.get_noise_2d(mid.x, mid.y)
-		_items.append([tf, Color(k, k, k), int(p[4]), mid])
-		count[int(p[4])] += 1
+		var v := int(p[4]) + (4 if mid.x > SPLIT_X else 0)
+		_items.append([tf, Color(k, k, k), v, mid])
+		count[v] += 1
 		w.add_wall({"seg": true, "wall": true, "a": a, "b": b, "r": WALL_R, "fence": true})
-	for v in 4:
-		_near.append(_multi(_meshes["panel_" + VARIANTS[v]], count[v], GeometryInstance3D.SHADOW_CASTING_SETTING_OFF))
-		_far.append(_multi(_meshes["far_" + VARIANTS[v]], count[v], GeometryInstance3D.SHADOW_CASTING_SETTING_OFF))
-		var sm := _multi(_meshes["far_" + VARIANTS[v]], count[v], GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
+	for v in 4 * GROUPS:
+		var g := v / 4
+		_near.append(_multi(_meshes["panel_" + VARIANTS[v % 4]], count[v], GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, g))
+		_far.append(_multi(_meshes["far_" + VARIANTS[v % 4]], count[v], GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, g))
+		var sm := _multi(_meshes["far_" + VARIANTS[v % 4]], count[v], GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY, g)
 		var i := 0
 		for it in _items:
 			if it[2] != v: continue
@@ -141,7 +147,7 @@ func build() -> void:
 
 	var r := RandomNumberGenerator.new()
 	r.seed = 1806
-	var pm := _multi(_meshes["post_end"], info.posts.size(), GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+	var pm := _multi(_meshes["post_end"], info.posts.size(), GeometryInstance3D.SHADOW_CASTING_SETTING_ON, -1)
 	for i in info.posts.size():
 		var q: Array = info.posts[i]
 		var s := r.randf_range(0.92, 1.08) * (1.12 if q[2] == "gate" else 1.0)
@@ -163,7 +169,7 @@ func build() -> void:
 		w._add("fence", mi)
 		w.add_wall({"seg": true, "wall": true, "a": at, "b": h + d * 1.8, "r": 0.05, "fence": true})
 
-func _multi(mesh: Mesh, n: int, shadow: int) -> MultiMesh:
+func _multi(mesh: Mesh, n: int, shadow: int, group: int) -> MultiMesh:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
@@ -173,8 +179,9 @@ func _multi(mesh: Mesh, n: int, shadow: int) -> MultiMesh:
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	mi.cast_shadow = shadow
-	# 칸은 농장 전체에 흩어지고 카메라를 따라 바뀐다. 그려도 될 자리를 처음부터 농장 전체로 잡는다.
-	mi.custom_aabb = AABB(Vector3(-55, -2, -45), Vector3(110, 14, 75))
+	# 칸은 카메라를 따라 바뀐다. 그려도 될 자리를 처음부터 묶음(마당, 밭, 둘 다)의 범위로 잡는다.
+	mi.custom_aabb = [AABB(Vector3(-55, -2, -45), Vector3(245, 20, 75)), AABB(Vector3(-55, -2, -45), Vector3(110, 14, 75)),
+		AABB(Vector3(60, -2, -70), Vector3(130, 20, 75))][group + 1]
 	w._add("fence", mi)
 	return mm
 
@@ -183,8 +190,10 @@ func update(cam: Vector3, force := false) -> void:
 	var c := Vector2(cam.x, cam.z)
 	if _items.is_empty() or (not force and c.distance_to(_cam) < 1.0): return
 	_cam = c
-	var ni := [0, 0, 0, 0]
-	var fi := [0, 0, 0, 0]
+	var ni := []
+	ni.resize(4 * GROUPS)
+	ni.fill(0)
+	var fi := ni.duplicate()
 	for it in _items:
 		var v: int = it[2]
 		var close: bool = (it[3] as Vector2).distance_to(c) < NEAR
@@ -195,7 +204,7 @@ func update(cam: Vector3, force := false) -> void:
 		if close: ni[v] += 1
 		else: fi[v] += 1
 	near_count = 0
-	for v in 4:
+	for v in 4 * GROUPS:
 		_near[v].visible_instance_count = ni[v]
 		_far[v].visible_instance_count = fi[v]
 		near_count += ni[v]

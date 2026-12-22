@@ -517,6 +517,7 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	world.update_reflection(camera)
 	world.update_grass(p)
 	world.farm.update(p)
+	world.crops.update(p, world.grass_level)
 	var want_in := 1.0 if world.camera_inside(p) else 0.0
 	indoor_k = want_in if snap else lerpf(indoor_k, want_in, 1.0 - exp(-dt * 2.5))
 	world.env.tonemap_exposure = lerpf(world.exposure_out, EXPOSURE_IN / world.hall_k, indoor_k)

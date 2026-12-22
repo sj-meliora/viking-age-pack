@@ -180,6 +180,14 @@ func _view_list() -> Array:
 		["garden", Vector3(-8.5, 0, -3.5), -1.1, [-1.1 + PI, 0.2, 4.2], IDLE, 1.0],
 		["path-yard", Vector3(-3.2, 0, -5.5), 0.55, [0.55 + PI, 0.24, 5.0], IDLE, 1.0],
 		["pasture-gate", Vector3(-9.6, 0, -23), PI - 0.35, [-0.35, 0.16, 4.2], IDLE, 1.0],
+		# 개울과 다리, 밭 (#19)
+		["stream-gate", Vector3(37.0, 0, -6.6), 1.75, [1.75 + PI + 0.12, 0.14, 4.6], IDLE, 1.0],
+		["bridge", Vector3(50.5, 0, -9.6), 1.78, [1.78 + PI - 0.35, 0.18, 4.6], IDLE, 1.0],
+		["bridge-side", Vector3(59.0, 0, -11.4), 0.3, [0.3 + PI - 0.9, 0.22, 4.6], IDLE, 1.0],
+		["field-in", Vector3(71.5, 0, -15.6), 2.3, [2.3 + PI, 0.16, 4.6], IDLE, 1.0],
+		["barley", Vector3(104.0, 0, -27.0), 1.2, [1.2 + PI + 0.3, 0.12, 3.8], IDLE, 1.0],
+		["oats", Vector3(150.0, 0, -40.0), -1.45, [-1.45 + PI, 0.14, 4.2], IDLE, 1.0],
+		["field-home", Vector3(120.0, 0, -32.0), -1.60, [-1.60 + PI - 0.1, 0.10, 4.6], _stick(0, -1, 0.5), 1.0],
 		["gate-back", Vector3(7.0, 0, 22.5), PI, [0.0, 0.14, 4.6], IDLE, 1.0],
 		["overview", S, hy, [cy, 0.95, 9.0], IDLE, 1.0],
 		# 올려다보기: 처음 자리에서 고개를 들어 건너편 벽의 꼭대기와 하늘을 본다. 피요르드를 따라 동쪽과 서쪽을 본다.
@@ -413,6 +421,9 @@ func _motion() -> void:
 	segs.append(["fence-gate-north", _stick(0, -1, 1.0), 4.0, [-7.6, -26.5, 2.84]])
 	segs.append(["fence-stop", _stick(0, -1, 1.0), 3.0, [20.0, 12.0, 0.0]])
 	segs.append(["fence-slide", _stick(0, -1, 1.0), 4.0, [-20.0, 13.0, 0.85]])
+	# 개울 건너의 밭 (#19): 다리를 달려서 건너 밭의 문으로 들어가고, 귀리밭을 가로질러 뛰어가면 울타리 앞에서 선다
+	segs.append(["fence-bridge", _stick(0, -1, 1.0), 8.5, [49.0, -9.35, 1.7815]])
+	segs.append(["fence-field", _stick(0, -1, 1.0), 5.0, [155.0, -51.0, PI]])
 	var report := {}
 	for s in segs:
 		if s[3] != null:
@@ -454,7 +465,7 @@ func _motion() -> void:
 				var lowv: float = h.rig.low[n.substr(n.length() - 1)]
 				if fr.feet[n][1] < lowv + Hero.HEEL_TOL and fr.prev[n][1] < lowv + Hero.HEEL_TOL:
 					if w.indoors(fr.feet[n][0], fr.feet[n][2]): continue
-					gerr.append((fr.y - w.height(fr.feet[n][0], fr.feet[n][2])) * 100.0)
+					gerr.append((fr.y - maxf(w.height(fr.feet[n][0], fr.feet[n][2]), w.bridge_y(fr.feet[n][0], fr.feet[n][2]))) * 100.0)
 		var gabs := []
 		for e in gerr: gabs.append(absf(e))
 		gabs.sort()

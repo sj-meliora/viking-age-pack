@@ -334,7 +334,62 @@ def heights_far(xs, ys):
 
 # 가까운 땅의 격자(지도의 좌표, m): 걸을 수 있는 범위와 그 둘레의 비탈을 1 m 간격으로 덮는다.
 # 둘레의 점은 528개(24의 배수)다. 먼 땅의 고리가 이 점에서 시작하고, 12조각으로 나누고, 반으로 두 번 줄일 수 있다.
-NEAR = dict(x0=-72.0, x1=72.0, y0=-50.0, y1=70.0, step=1.0)
+# 2026-12-22에 동쪽 끝을 72에서 192 m로 넓혔다. 다섯 식구가 먹을 밭을 개울 건너에 두기 때문이다(#19). 둘레의 점은 768개(48의 배수)다.
+NEAR = dict(x0=-72.0, x1=192.0, y0=-50.0, y1=70.0, step=1.0)
+
+# ---------------------------------------------------------------- 개울 동쪽의 밭 (#19)
+
+# 밭의 울타리 (x, y). 이 안과 다리까지의 길만 걸을 수 있다. 울타리와 개울 둑이 범위를 막으므로 보이지 않는 벽은 없다.
+# 배치는 game/design/field_map.py의 안을 따른다 (사용자가 집 옆의 밭을 빼고 개울 건너로 넓히자고 했다).
+EAST_FARM = [(68.5, 1.5), (97, 2.8), (123, 4.8), (147, 7), (170, 11.5), (183, 22), (184, 49.5), (172, 62.5), (145, 62.5), (98, 60.5),
+             (83, 61), (68.5, 57.5)]
+# 다리로 가는 길의 가운뎃줄. 개울을 건너는 통나무 다리는 BRIDGE의 두 끝 사이다.
+CROSSING = [(41.0, 7.9), (50.0, 9.5), (55.4, 10.6), (63.5, 12.4), (71.0, 14.0)]
+BRIDGE = (CROSSING[2], CROSSING[3])
+BRIDGE_HALF = 0.95  # 다리에서 걸을 수 있는 반폭
+DECK_H = 1.95  # 다리의 바닥의 높이. 서쪽 둑(1.84 m)보다 11 cm 높다
+
+
+def in_poly(xs, ys, poly):
+    """점이 다각형 안에 있는지 (배열)."""
+    xs, ys = np.broadcast_arrays(np.asarray(xs, float), np.asarray(ys, float))
+    c = np.zeros(xs.shape, bool)
+    n = len(poly)
+    for i in range(n):
+        (ax, ay), (bx, by) = poly[i - 1], poly[i]
+        if ay == by:
+            continue
+        c ^= ((ay > ys) != (by > ys)) & (xs < (bx - ax) * (ys - ay) / (by - ay) + ax)
+    return c
+
+
+def line_dist(xs, ys, pts):
+    """꺾은선까지의 거리 (배열)."""
+    d = np.full(np.broadcast(xs, ys).shape, 1e9)
+    for (ax, ay), (bx, by) in zip(pts[:-1], pts[1:]):
+        vx, vy = bx - ax, by - ay
+        t = np.clip(((xs - ax) * vx + (ys - ay) * vy) / (vx * vx + vy * vy), 0, 1)
+        d = np.minimum(d, np.hypot(ax + vx * t - xs, ay + vy * t - ys))
+    return d
+
+
+def field_bench(xs, ys, h):
+    """개울 동쪽의 땅을 밭으로 고르게 다듬는다: 물가와 개울 쪽으로 약 5도 기운다. 원래 3~12도로 기울던 땅이라 흙을 깎는 깊이는
+    대부분 3 m 안이다. 주인공은 발을 땅에 맞추는 처리가 없어서 6.5도보다 완만해야 한다. (Claude가 정한 결정)"""
+    t = 1.72 + 0.075 * (ys - 2) + 0.051 * (np.minimum(xs, 150) - 68) + 0.028 * np.maximum(xs - 150, 0)
+    t = t + smooth_noise(71, xs, ys, 34, 0.08) + smooth_noise(73, xs, ys, 11, 0.018)
+    south = 1.0 + 0.075 * (xs - 68)
+    k = ss(62, 68.5, xs) * (1 - ss(185, 199, xs)) * ss(-13, -1, ys - south) * (1 - ss(62.5, 71, ys))
+    out = h * (1 - k) + t * k
+    # 다리의 동쪽 끝에서 밭의 문까지: 둑에 흙을 돋우고 깎은 완만한 경사로(6.4도). 다듬기 전에는 7 m 사이에 2 m를 올랐다.
+    x1 = BRIDGE[1][0]
+    r = DECK_H + 0.112 * (xs - x1)
+    w = (1 - ss(2.0, 11.0, line_dist(xs, ys, CROSSING[3:] + [(84.0, 17.2)]))) * ss(x1 - 1.2, x1 - 0.2, xs) * (1 - ss(70, 82, xs))
+    out = out * (1 - w) + r * w
+    # 다리의 서쪽 끝: 둑을 다리의 바닥까지 10 cm쯤 돋운다
+    x0 = BRIDGE[0][0]
+    w = (1 - ss(1.4, 4.0, line_dist(xs, ys, CROSSING[1:3]))) * ss(51.0, 54.0, xs) * (1 - ss(x0 + 0.2, x0 + 1.2, xs))
+    return out * (1 - w) + (DECK_H - 0.01) * w
 
 
 def ground(xs, ys):
@@ -345,18 +400,25 @@ def ground(xs, ys):
     hn, _ = heights(xs, ys, True)
     hf = heights_far(xs, ys)
     wn = (1 - ss(57, 71, np.abs(xs))) * (1 - ss(-41, -49, ys)) * (1 - ss(59, 69, ys))
-    return hn * wn + hf * (1 - wn)
+    h = hn * wn + hf * (1 - wn)
+    m = (xs > 51) & (xs < 200) & (ys > -16) & (ys < 72)
+    if m.any():
+        h = np.array(h, float)
+        xb, yb = np.broadcast_arrays(xs, ys)
+        h[m] = field_bench(xb[m], yb[m], h[m])
+    return h
 
 
 def walk_mask(gs=0.25, max_slope=6.5):
     """걸을 수 있는 땅(지도의 격자). 초안의 범위에서, 바닥의 비탈이 max_slope도를 넘는 곳을 더 뺀다.
     주인공은 발을 땅에 맞추는 처리가 없어서 비탈이 완만해야 한다. (Claude가 정한 결정)
-    선착장은 아직 없으므로(#21) 넣지 않는다."""
-    xs = np.arange(-80.0, 80.0 + gs / 2, gs)
+    선착장은 아직 없으므로(#21) 넣지 않는다.
+    개울 동쪽은 밭의 울타리 안과, 다리에서 밭의 문까지의 길이다. 다리는 땅이 아니라 다리의 바닥을 걷는다(게임의 floor_y)."""
+    xs = np.arange(-80.0, 196.0 + gs / 2, gs)
     ys = np.arange(-58.0, 72.0 + gs / 2, gs)
     GX, GY = np.meshgrid(xs, ys)
     gh = ground(GX, GY)
-    _, gd = heights(GX, GY, False)
+    gd = GY - y_north(GX)
     gy_, gx_ = np.gradient(gh, gs)
     slope = np.degrees(np.arctan(np.hypot(gx_, gy_)))
     mask = ((gd >= 0.6) & (GX <= stream_x(GY) - 8.0) & (gd <= WALK_D) & (GX >= -52.0)
@@ -367,4 +429,12 @@ def walk_mask(gs=0.25, max_slope=6.5):
     sizes = ndimage.sum(mask, lab, range(1, n + 1))
     mask = lab == (1 + int(np.argmax(sizes)))
     mask = ndimage.binary_fill_holes(mask)
+    # 밭: 울타리가 선 줄까지 (울타리가 막는다)
+    pad = ndimage.binary_dilation(in_poly(GX, GY, EAST_FARM), iterations=2)
+    # 다리로 가는 길: 개울 둑에서는 길의 양옆 1.7 m, 다리에서는 다리의 폭
+    way = line_dist(GX, GY, CROSSING) < 1.7
+    on = line_dist(GX, GY, list(BRIDGE))
+    along = (GX >= BRIDGE[0][0]) & (GX <= BRIDGE[1][0])
+    way &= ~along | (on < BRIDGE_HALF)
+    mask = ndimage.binary_fill_holes(mask | pad | way)
     return xs, ys, mask, gh, gd, slope

@@ -1,0 +1,50 @@
+// 개울의 물: 이끼 낀 자갈 바닥 위를 얕게 흐르는 갈색 물. UV는 (가로 -1~1, 흐른 거리 m), COLOR.r은 흐르는 비탈, .g는 어귀에서
+// 0으로 옅어지는 값이다. 하늘을 비스듬한 각도에서만 비추고, 비탈진 자리에서는 물거품이 인다. (#19, Claude가 정한 결정)
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_back, specular_schlick_ggx;
+
+#include "res://shaders/review_mask.gdshaderinc"
+global uniform float fsr_bias;
+uniform sampler2D noise_a : repeat_enable, filter_linear_mipmap;
+uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap;
+uniform sampler2D detail_normal : hint_normal, repeat_enable, filter_linear_mipmap;
+uniform vec3 body : source_color = vec3(0.150, 0.135, 0.095);
+uniform vec3 foam_col : source_color = vec3(0.74, 0.76, 0.74);
+uniform vec3 sky_col = vec3(0.4, 0.5, 0.6);
+
+varying vec3 v_w;
+
+void vertex() {
+	v_w = VERTEX;
+}
+
+void fragment() {
+	float u = UV.x;
+	float s = UV.y;
+	float grade = COLOR.r;
+	float sp = 0.45 + 2.2 * grade; // 흐르는 빠르기 (m/s)
+	// 두 겹의 물결을 서로 다른 빠르기로 흘린다. 돌에 갈라진 물결이라 흐르는 쪽으로 길다
+	vec2 q = vec2(u * 1.7, s);
+	vec3 n1 = texture(detail_normal, q * vec2(0.45, 0.20) - vec2(0.0, TIME * sp * 0.20), fsr_bias).xyz * 2.0 - 1.0;
+	vec3 n2 = texture(detail_normal, q * vec2(0.75, 0.38) + vec2(0.37, -TIME * sp * 0.27), fsr_bias).xyz * 2.0 - 1.0;
+	vec2 nxy = (n1.xy + n2.xy) * (0.22 + 0.5 * smoothstep(0.03, 0.2, grade));
+	float dist = length(VERTEX);
+	nxy *= 1.0 - 0.7 * smoothstep(8.0, 40.0, dist);
+	vec3 side = normalize((VIEW_MATRIX * vec4(TANGENT, 0.0)).xyz);
+	NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(nxy.x, 0.0, nxy.y, 0.0)).xyz);
+	float cosv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	float fr = 0.03 + 0.97 * pow(1.0 - cosv, 5.0);
+	// 물거품: 비탈진 자리와 돌 뒤에서 줄지어 흘러내린다
+	float f1 = texture(noise_b, vec2(u * 0.55, s * 0.16 - TIME * sp * 0.16)).r;
+	float f2 = texture(noise_b, vec2(u * 0.90 + 0.4, s * 0.31 - TIME * sp * 0.22)).r;
+	float foam = smoothstep(0.62, 0.86, f1 * 0.6 + f2 * 0.5 + smoothstep(0.04, 0.30, grade) * 0.30 - 0.06);
+	foam *= smoothstep(0.035, 0.10, grade) * 0.85;
+	float edge = 1.0 - smoothstep(0.62, 1.0, abs(u) + (f2 - 0.5) * 0.35);
+	vec3 stones = body * (0.55 + 0.9 * texture(noise_b, v_w.xz * 1.1).r);
+	ALBEDO = mix(stones, foam_col, foam);
+	EMISSION = sky_col * fr * (1.0 - foam) * 0.9;
+	ROUGHNESS = mix(0.12, 0.7, foam);
+	SPECULAR = 0.0;
+	ALPHA = edge * COLOR.g * mix(0.70, 0.95, max(foam, fr));
+	if (review_mask > 0.5) { ALBEDO = vec3(0.0); EMISSION = rm_color(RM_WATER); ALPHA = step(0.5, edge); }
+}

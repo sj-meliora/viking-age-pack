@@ -44,6 +44,9 @@ var _g0 := Vector2.ZERO
 var _gs := 0.5
 var _gn := Vector2i.ZERO
 var farm: Farm # 울타리와 길 (scripts/farm.gd, #18)
+var crops: Crops # 개울 건너의 밭 (scripts/crops.gd, #19)
+var stream_mat: ShaderMaterial
+var bridge := {} # 다리: 서쪽 끝 a, 방향 d, 길이 len, 바닥의 높이 deck
 var perf_groups := {} # 시험(--test=perf)에서 하나씩 숨겨 보는 묶음: 이름 → 노드 목록
 
 func build() -> void:
@@ -64,6 +67,11 @@ func build() -> void:
 	_water_reflection()
 	_house()
 	farm.build()
+	_stream()
+	_bridge()
+	crops = Crops.new()
+	add_child(crops)
+	crops.build(self)
 	_rocks()
 	_trees()
 	_apply_far_light()
@@ -240,6 +248,10 @@ func apply_mood(name: String) -> void:
 	if farm != null:
 		var bk := clampf(float(m.sun_energy) / float(MOODS["sun"].sun_energy), 0.35, 1.0)
 		for fm in farm.mats: fm.set_shader_parameter("bounce", Vector3(0.30, 0.29, 0.17) * bk)
+	if crops != null:
+		for cm in crops.mats: cm.set_shader_parameter("cloud_shadow_k", m.cloud_shadow)
+	if stream_mat != null:
+		stream_mat.set_shader_parameter("sky_col", Vector3(sky_mean.r, sky_mean.g, sky_mean.b))
 	_apply_grade(m)
 	RenderingServer.global_shader_parameter_set("sun_dir", sd)
 	# 땅과 물에 지는 구름의 그늘은 하늘과 같은 구름을 읽는다
@@ -829,7 +841,7 @@ func indoors(x: float, z: float) -> bool:
 # 주인공이 디디는 높이: 집 안은 흙바닥(pipeline/structures/longhouse.py, 집터에서 0.012 m 둘레)의 위이고,
 # 바깥은 땅이다
 func floor_y(x: float, z: float) -> float:
-	return house_pos.y + 0.012 if indoors(x, z) else height(x, z)
+	return house_pos.y + 0.012 if indoors(x, z) else maxf(height(x, z), bridge_y(x, z))
 
 # 카메라가 집 안에 있는가 (0 또는 1). 노출을 올리는 데 쓴다.
 func camera_inside(p: Vector3) -> bool:
@@ -1348,10 +1360,12 @@ func _trees() -> void:
 		var key := "%s-%s" % [sp, ["a", "b", "c"][rng.randi() % 3]]
 		if not tree_meshes.has(key): continue
 		var s := rng.randf_range(0.78, 1.05)
+		var rot := Vector3(rng.randf_range(-0.03, 0.03), rng.randf() * TAU, rng.randf_range(-0.03, 0.03))
+		if it.size() > 3: continue # 밭과 다리 때문에 뺀 나무. 뒤의 나무가 바뀌지 않게 난수만 쓴다 (#19)
 		var mi := MeshInstance3D.new()
 		mi.mesh = tree_meshes[key]
 		mi.position = Vector3(x, height(x, z) - 0.15, z)
-		mi.rotation = Vector3(rng.randf_range(-0.03, 0.03), rng.randf() * TAU, rng.randf_range(-0.03, 0.03))
+		mi.rotation = rot
 		mi.scale = Vector3.ONE * s
 		_add("trees", mi)
 		if it[2]:
@@ -1556,7 +1570,10 @@ func _grass() -> void:
 	var hp := Vector2(house_pos.x, house_pos.z)
 	var edge := farm.edge_tufts(chunk, gx0, gz0)
 	var farm_rng := RandomNumberGenerator.new() # 길과 밭의 풀을 뺄 때 쓴다. 다른 것의 자리를 정하는 난수의 순서를 바꾸지 않는다
+	# 밭 때문에 동쪽으로 넓힌 칸(18번째 줄부터)은 난수를 쓰고 나서 되돌린다. 그 뒤에 놓는 것의 자리가 바뀌지 않는다 (#19)
+	var old_state := rng.state
 	for cx in nx:
+		if cx == 18: old_state = rng.state
 		for cz in nz:
 			var x0 := gx0 + cx * chunk
 			var z0 := gz0 + cz * chunk
@@ -1625,9 +1642,11 @@ func _grass() -> void:
 			grass_chunks.append(mi)
 			grass_counts.append(keep.size())
 			grass_centers.append(Vector2(x0 + chunk / 2.0, z0 + chunk / 2.0))
+	if nx > 18: rng.state = old_state
 
 # 들꽃: 흰 꽃과 노란 꽃이 풀 사이에 드문드문 핀다
 func _flowers() -> void:
+	# 꽃을 놓을 자리는 밭을 더하기 전의 범위(개울까지)에서 뽑는다 (#19)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var petals := 6
@@ -1684,7 +1703,7 @@ void fragment() {
 	var hi := -lo
 	for q in terrain.boundary:
 		lo = Vector2(minf(lo.x, q[0]), minf(lo.y, q[1]))
-		hi = Vector2(maxf(hi.x, q[0]), maxf(hi.y, q[1]))
+		hi = Vector2(maxf(hi.x, minf(q[0], 54.0)), maxf(hi.y, q[1]))
 	for k in 2600:
 		var x := rng.randf_range(lo.x, hi.x)
 		var z := rng.randf_range(lo.y, hi.y)
@@ -1767,6 +1786,106 @@ func update_grass(cam_pos: Vector3, force := false) -> void:
 			if not (front or back): f = 0.0
 		var u := 1.0 - smoothstep(6.0, 13.0, d) if f > 0.0 else 0.0
 		grass_chunks[i].multimesh.visible_instance_count = int((grass_base[i] * f + (grass_counts[i] - grass_base[i]) * u) * grass_level)
+
+# ---------------------------------------------------------------- 개울과 다리 (#19)
+
+# 개울: bake.py가 1 m마다 적은 [x, z, 물의 높이, 반폭]을 잇는 띠. 색의 R에 흐르는 비탈, UV에 (가로 -1~1, 흐른 거리)를 넣는다.
+func _stream() -> void:
+	var pts: Array = terrain.get("stream", [])
+	if pts.size() < 3: return
+	var mat := _shader_mat("res://shaders/stream.gdshader")
+	stream_mat = mat
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var across := [-1.0, -0.5, 0.5, 1.0]
+	var run := 0.0
+	for i in pts.size():
+		var p: Array = pts[i]
+		var a: Array = pts[maxi(i - 1, 0)]
+		var b: Array = pts[mini(i + 1, pts.size() - 1)]
+		var d := Vector2(b[0] - a[0], b[1] - a[1])
+		var grade := (float(a[2]) - float(b[2])) / maxf(d.length(), 0.01)
+		d = d.normalized()
+		var sd := Vector2(-d.y, d.x)
+		if i > 0: run += Vector2(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]).length()
+		for u in across:
+			var q: Vector2 = Vector2(p[0], p[1]) + sd * float(p[3]) * u * 1.25
+			st.set_uv(Vector2(u, run))
+			st.set_color(Color(clampf(grade, 0.0, 1.0), smoothstep(0.0, 5.0, float(pts.size() - 1 - i)), 0, 1))
+			st.set_normal(Vector3(-d.x * -grade, 1.0, -d.y * -grade).normalized())
+			st.set_tangent(Plane(sd.x, 0, sd.y, 1.0))
+			st.add_vertex(Vector3(q.x, float(p[2]), q.y))
+	for i in pts.size() - 1:
+		for k in 3:
+			var v0 := i * 4 + k
+			for v in [v0, v0 + 5, v0 + 1, v0, v0 + 4, v0 + 5]: st.add_index(v)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.mesh.surface_set_material(0, mat)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_add("stream", mi)
+	# 물가의 돌: 물에 반쯤 잠긴 돌과 둑의 자갈. 다리 밑과 다리로 가는 길은 비운다. 난수는 따로 쓴다
+	var r := RandomNumberGenerator.new()
+	r.seed = 1903
+	var rm := _shader_mat("res://shaders/rock.gdshader")
+	rm.set_shader_parameter("joint_map", load("res://assets/ground/cliff.png"))
+	var bi: Dictionary = terrain.get("bridge", {})
+	for v in 3:
+		var mesh := _rock_mesh(320 + v, 2, Vector2(0.80, 0.94), r, 1)
+		mesh.surface_set_material(0, rm)
+		var tf := []
+		for i in pts.size() - 1:
+			for k in 2:
+				var p: Array = pts[i]
+				var q: Array = pts[i + 1]
+				var t := r.randf()
+				var d := Vector2(q[0] - p[0], q[1] - p[1])
+				var sd := Vector2(-d.y, d.x).normalized()
+				var side := 1.0 if r.randf() < 0.5 else -1.0
+				var u := side * float(p[3]) * (r.randf_range(0.55, 1.45) if r.randf() < 0.85 else r.randf_range(0.0, 0.5))
+				var c: Vector2 = Vector2(p[0], p[1]) + d * t + sd * u
+				var s: float = 0.07 + 0.26 * pow(r.randf(), 2.2)
+				var rot := Basis.from_euler(Vector3(r.randf_range(-0.4, 0.4), r.randf() * TAU, r.randf_range(-0.4, 0.4)))
+				var sc := Vector3(s * r.randf_range(0.8, 1.3), s * r.randf_range(0.55, 0.85), s * r.randf_range(0.8, 1.3))
+				if not bi.is_empty():
+					var ab := Geometry2D.get_closest_point_to_segment(c, Vector2(bi.a[0], bi.a[1]), Vector2(bi.b[0], bi.b[1]))
+					if ab.distance_to(c) < 1.5: s = 0.0
+				if s > 0.0: tf.append(Transform3D(rot.scaled_local(sc), Vector3(c.x, height(c.x, c.y) + sc.y * 0.25, c.y)))
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = tf.size()
+		for i in tf.size(): mm.set_instance_transform(i, tf[i])
+		var rn := MultiMeshInstance3D.new()
+		rn.multimesh = mm
+		rn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		rn.visibility_range_end = 60.0 + 35.0 # 물줄기의 가운데에서 재는 거리라 넉넉히 잡는다
+		_add("stream", rn)
+
+# 통나무 다리: 메시는 pipeline/structures/bridge.py가 만들고, 재질은 롱하우스의 나무를 함께 쓴다
+func _bridge() -> void:
+	if not terrain.has("bridge"): return
+	var bi: Dictionary = terrain.bridge
+	var a := Vector2(bi.a[0], bi.a[1])
+	var b := Vector2(bi.b[0], bi.b[1])
+	var d := (b - a).normalized()
+	bridge = {"a": a, "d": d, "len": a.distance_to(b), "deck": float(bi.deck), "half": 1.15}
+	var n: Node3D = load("res://assets/farm/bridge.glb").instantiate()
+	var x := Vector3(d.x, 0, d.y)
+	n.transform = Transform3D(Basis(x, Vector3.UP, x.cross(Vector3.UP)), Vector3(a.x, bridge.deck, a.y))
+	_add("bridge", n)
+	var wood: StandardMaterial3D = null
+	for mi in house.find_children("wood", "MeshInstance3D", true, false): wood = mi.get_surface_override_material(0)
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		if wood != null: mi.set_surface_override_material(0, wood)
+
+# 다리 위이면 바닥의 높이, 아니면 -INF
+func bridge_y(x: float, z: float) -> float:
+	if bridge.is_empty(): return -INF
+	var l: Vector2 = Vector2(x, z) - bridge.a
+	var t: float = l.dot(bridge.d)
+	if t < -0.12 or t > bridge.len + 0.12 or absf(l.cross(bridge.d)) > bridge.half: return -INF
+	return bridge.deck
 
 # ---------------------------------------------------------------- 길 막기
 

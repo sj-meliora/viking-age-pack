@@ -31,12 +31,14 @@ cp "$furn"/*.glb "$here/assets/furniture/"
 cp "$furn/furniture.json" "$here/data/furniture.json"
 terr="$here/../../pipeline/results/terrain"
 cp "$terr/terrain.json" "$terr/terrain.bin" "$here/data/"
-# 바자울과 길: 메시(wattle.glb), 자리(farm.json), 땅에 칠할 그림(farm_ground.png)
+# 바자울과 길: 메시(wattle.glb), 자리(farm.json), 땅에 칠할 그림(farm_ground.png). 다리(bridge.glb)와 밭(farm_crops.png, crops*.png)
 farm="$here/../../pipeline/results/farm"
 mkdir -p "$here/assets/farm"
-cp "$farm/wattle.glb" "$farm/farm_ground.png" "$here/assets/farm/"
+cp "$farm/wattle.glb" "$farm/farm_ground.png" "$farm/bridge.glb" "$here/assets/farm/"
+cp "$farm/farm_crops.png" "$farm/crops.png" "$farm/crops_barley.png" "$farm/crops_oats.png" "$here/assets/farm/"
 cp "$farm/farm.json" "$here/data/farm.json"
-[ -f "$here/assets/farm/farm_ground.png.import" ] || cat > "$here/assets/farm/farm_ground.png.import" <<'IMP'
+for t in farm_ground farm_crops crops crops_barley crops_oats; do
+[ -f "$here/assets/farm/$t.png.import" ] || cat > "$here/assets/farm/$t.png.import" <<'IMP'
 [remap]
 
 importer="texture"
@@ -48,6 +50,7 @@ compress/mode=0
 mipmaps/generate=true
 detect_3d/compress_to=0
 IMP
+done
 # 먼 땅의 상세 지도: 기울기를 담고 있어서 손실 없이 불러들이고, 멀리서 보므로 밉맵을 만든다
 mkdir -p "$here/assets/terrain"
 cp "$terr/far.png" "$here/assets/terrain/"
