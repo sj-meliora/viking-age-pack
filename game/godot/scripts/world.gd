@@ -94,8 +94,8 @@ func build() -> void:
 	_apply_far_light()
 	_apply_hall_light(MOODS[mood].get("sky_light", 1.0))
 	_grass()
-	_roof_grass()
 	_flowers()
+	_roof_grass()
 	_undergrowth()
 	_tall_tufts()
 
@@ -2014,6 +2014,9 @@ func _update_tall_tufts(c: Vector2, inside: bool) -> void:
 		if on: t[0].multimesh.visible_instance_count = int(t[2] * lerpf(1.0, 0.35, smoothstep(26.0, far, d)) * lerpf(0.6, 1.0, grass_level))
 
 # 들꽃: 흰 꽃과 노란 꽃이 풀 사이에 드문드문 핀다
+var flower_mesh: Mesh
+var flower_mat: ShaderMaterial
+
 func _flowers() -> void:
 	# 꽃을 놓을 자리는 밭을 더하기 전의 범위(개울까지)에서 뽑는다 (#19)
 	var st := SurfaceTool.new()
@@ -2039,7 +2042,9 @@ func _flowers() -> void:
 		st.set_uv(Vector2(0, 0))
 		st.add_vertex(p)
 	var mesh := st.commit()
+	flower_mesh = mesh
 	var mat := ShaderMaterial.new()
+	flower_mat = mat
 	var sh := Shader.new()
 	sh.code = """
 shader_type spatial;
@@ -2062,6 +2067,7 @@ void vertex() {
 void fragment() {
 	ALBEDO = mix(vec3(0.16, 0.24, 0.07), col, petal);
 	ROUGHNESS = 0.6;
+	SPECULAR = 0.08; // 기본값(0.5)이면 줄기가 하늘빛을 비춰 푸른 실처럼 보였다
 	BACKLIGHT = col * 0.3 * petal;
 }
 """
@@ -2140,6 +2146,8 @@ var GRASS_FAR_K := 0.17
 # 전에는 텍스처를 오린 카드를 눕혀 두었는데, 되풀이되는 크림색 종잇조각으로 보였다. 비탈마다 한 무리로 묶어, 카메라를 등진 비탈은
 # 그리지 않는다. 풀은 비탈에 조금 기대어 위로 자라고, 용마루와 처마 끝에는 더 촘촘하다.
 const ROOF_GRASS := 9.0 # 다발의 수(1 m²마다)
+# 지붕의 흰 꽃: 평가자 두 사람이 꽃이 있던 전의 훈제막 지붕을 골랐다. 무리 지은 자리에 작은 꽃을 심는다 (Claude가 정한 결정)
+const ROOF_FLOWERS := 5.0 # 꽃 무리의 가운데에서 1 m²마다
 var roof_tufts := []    # [MultiMeshInstance3D, 가운데, 비탈의 법선, 수]
 
 func _roof_grass() -> void:
@@ -2150,6 +2158,9 @@ func _roof_grass() -> void:
 	var mesh := _clump_mesh()
 	var r := RandomNumberGenerator.new()
 	r.seed = 4401
+	var rf := RandomNumberGenerator.new() # 꽃은 따로 뽑아서 풀의 자리가 바뀌지 않게 한다
+	rf.seed = 4402
+	var blooms := []
 	for mi in find_children("*", "MeshInstance3D", true, false):
 		if mi.mesh == null: continue
 		for si in mi.mesh.get_surface_count():
@@ -2200,6 +2211,10 @@ func _roof_grass() -> void:
 							var edge: bool = q.y > top - 0.22 or q.y < sl.lo + 0.20
 							if pass_i == 1 and not edge: continue
 							pts.append([q, t[2], edge])
+				for q in pts:
+					if q[2]: continue # 용마루와 처마 끝의 꽃은 하늘 앞에 뜬 점으로 보인다
+					var pat := grass_clump.get_noise_2d(q[0].x * 2.3 - 40.0, q[0].z * 2.3 + 23.0) * 0.5 + 0.5
+					if rf.randf() < smoothstep(0.44, 0.62, pat) * ROOF_FLOWERS / ROOF_GRASS: blooms.append(q)
 				for j in range(pts.size() - 1, 0, -1):
 					var k := r.randi() % (j + 1)
 					var x = pts[j]
@@ -2229,6 +2244,25 @@ func _roof_grass() -> void:
 				g.visibility_range_end = 60.0
 				_add("roofgrass", g)
 				roof_tufts.append([g, mid / maxf(pts.size(), 1.0), (sl.n as Vector3).normalized(), pts.size()])
+	var fm := MultiMesh.new()
+	fm.transform_format = MultiMesh.TRANSFORM_3D
+	fm.use_custom_data = true
+	fm.mesh = flower_mesh
+	fm.instance_count = blooms.size()
+	for j in blooms.size():
+		var fs := rf.randf_range(0.7, 1.0)
+		# 꽃은 비탈의 바깥쪽을 본다. 곧게 세우면 밑에서 올려볼 때 납작한 꽃잎의 옆만 보여서 줄기만 남는다
+		var fu := ((blooms[j][1] as Vector3) * 0.8 + Vector3.UP * 0.3 + Vector3(rf.randf_range(-0.3, 0.3), 0, rf.randf_range(-0.3, 0.3))).normalized()
+		var fx := fu.cross(Vector3.FORWARD if absf(fu.z) < 0.9 else Vector3.RIGHT).normalized()
+		var fb := Basis(fx * fs * 1.25, fu * fs * rf.randf_range(0.42, 0.62), fx.cross(fu) * fs * 1.25) * Basis(Vector3.UP, rf.randf() * TAU)
+		fm.set_instance_transform(j, Transform3D(fb, blooms[j][0] - (blooms[j][1] as Vector3) * 0.02))
+		fm.set_instance_custom_data(j, Color(rf.randf(), 1.0 if rf.randf() < 0.85 else 0.0, 0, 0))
+	var fi := MultiMeshInstance3D.new()
+	fi.multimesh = fm
+	fi.material_override = flower_mat
+	fi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fi.visibility_range_end = 60.0
+	_add("roofgrass", fi)
 	# 오린 풀 카드는 그리지 않는다
 	for mi in find_children("*grass*", "MeshInstance3D", true, false):
 		if house.is_ancestor_of(mi) or String(mi.name).ends_with("_grass"): mi.visible = false
