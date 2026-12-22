@@ -176,6 +176,8 @@ jobs:
           set -eu
           version="0.1.${GITHUB_RUN_NUMBER}"
           sed -i "s/^version\/code=.*/version\/code=${GITHUB_RUN_NUMBER}/; s/^version\/name=.*/version\/name=\"${version}\"/" export_presets.cfg
+          # 게임의 "재기" 결과에 판 번호와 커밋을 띄운다 (scripts/bench.gd)
+          sed -i "s/^config\/version=.*/config\/version=\"${version} (${GITHUB_SHA::7})\"/" project.godot
           mkdir -p ../build
           ~/godot/godot --headless --path . --export-release Android ../build/hero-walk.apk > ../export.log 2>&1 || true
           if [ ! -s ../build/hero-walk.apk ]; then

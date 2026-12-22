@@ -4,6 +4,20 @@ extends Node3D
 const LABEL := {"idle": "서 있기", "walk": "걷기", "run": "뛰기"}
 const AUTO_LOW_MS := 18.0 # 자동 화질: GPU 시간이 이보다 짧으면 해상도를 올린다
 const AUTO_HIGH_MS := 27.0 # 이보다 길면 내린다 (30 fps의 한 프레임은 33 ms)
+# 자동 화질은 해상도를 바꿀 때마다 물결과 먼 숲의 잔무늬가 한 번에 바뀌어 화면이 떨린다(#27). 그래서 드물게만 바꾼다.
+# (Claude가 정한 결정)
+const AUTO_START := 0.5 # 처음 켤 때의 배율. 예전에는 1.0에서 시작해 켜자마자 10초 동안 매초 해상도를 낮췄다.
+const AUTO_DOWN_S := 2 # 이만큼 잇달아 무거우면 낮춘다(초)
+const AUTO_UP_S := 6 # 이만큼 잇달아 가벼우면 올린다(초). 올리는 것은 주인공이 움직일 때만 한다.
+const AUTO_HOLD_S := 15.0 # 한 번 바꾼 뒤에는 이만큼 바꾸지 않는다(초)
+const SETTINGS_PATH := "user://settings.cfg"
+# 30 fps 제한. Godot 4.8은 안드로이드에서 화면 버퍼를 다시 만들 때(켤 때, 다른 앱에서 돌아올 때) 이 제한을
+# 프레임 간격 조정기(Swappy)에 다시 알리지 않는다. 그러면 120 Hz 화면에서 프레임이 25, 33, 42 ms 간격으로 들쑥날쑥
+# 나가서, 게임 안의 시계로는 고른 30 fps인데도 화면이 떨린다. 그래서 1초마다 다시 알린다(#27, Claude가 정한 결정).
+const MAX_FPS := 30
+var pace_fps := MAX_FPS # 시험(testrun.gd)은 0으로 두고 프레임을 하나씩 넘긴다
+const PHOTO_ALBUM := "HeroWalk" # 사진을 모으는 앨범(Pictures/HeroWalk)
+const FSR_SHARPNESS := 1.0 # FSR 선명화의 세기: 0이 가장 날카롭고 2가 가장 무르다 (Godot의 기본은 0.2)
 
 var world: World
 var hero: Hero
@@ -33,9 +47,22 @@ var btn_model: Button
 var btn_quality: Button
 var btn_swap: Button
 var btn_mood: Button
+var btn_bench: Button
+var btn_photo: Button
+var ui_layer: CanvasLayer
+var ui_root: Control
+var toast: Label
+var result_panel: PanelContainer
+var result_label: Label
+var result_buttons: HBoxContainer
+var bench: Bench
 
 # 자동 화질
 var render_scale := 1.0
+var auto_heavy := 0 # 자동 화질: 잇달아 무거웠던 초
+var auto_light := 0 # 잇달아 가벼웠던 초
+var auto_hold := 0.0 # 해상도를 바꾼 뒤 지난 시간(초)
+var auto_ceiling := 1.0 # 이번에 켠 동안 무거웠던 배율 바로 아래. 이보다 위로는 다시 올리지 않아서 오르내림을 되풀이하지 않는다.
 var gpu_ms := 0.0
 var gpu_acc := 0.0
 var gpu_n := 0
@@ -68,6 +95,11 @@ func _ready() -> void:
 	t.timeout.connect(func(): _hide_hint())
 	# 시험 (game/tests/): 명령줄에 --test=... 가 있을 때만 붙는다
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--device-test="):
+			var dt = load("res://scripts/devicetest.gd").new()
+			dt.main = self
+			add_child(dt)
+			break
 		if a.begins_with("--test="):
 			var tr = load("res://scripts/testrun.gd").new()
 			tr.main = self
@@ -77,7 +109,9 @@ func _ready() -> void:
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
+	ui_layer = layer
 	var root := Control.new()
+	ui_root = root
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = _theme()
@@ -91,9 +125,13 @@ func _build_ui() -> void:
 	for side in ["left", "right", "top"]:
 		top.add_theme_constant_override("margin_" + side, 18)
 	root.add_child(top)
+	var col := VBoxContainer.new()
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_theme_constant_override("separation", 10)
+	top.add_child(col)
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top.add_child(row)
+	col.add_child(row)
 	var status := PanelContainer.new()
 	status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(status)
@@ -110,7 +148,46 @@ func _build_ui() -> void:
 	btn_mood = _button(row, "", _on_mood)
 	_mood_label()
 	btn_swap = _button(row, "조작 좌우 바꾸기", func(): input.set_swapped(not input.swapped))
-	input.blockers = [btn_outfit, btn_model, btn_quality, btn_mood, btn_swap]
+	# 둘째 줄: 사진(조작 버튼을 뺀 화면을 폰의 사진 폴더에 저장)과 재기(정해 둔 길을 30초 돌며 fps를 잰다) (#26)
+	var row2 := HBoxContainer.new()
+	row2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(row2)
+	var spacer2 := Control.new()
+	spacer2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row2.add_child(spacer2)
+	btn_photo = _button(row2, "사진", func(): take_photo(false))
+	btn_bench = _button(row2, "재기 (30초)", start_bench)
+	input.blockers = [btn_outfit, btn_model, btn_quality, btn_mood, btn_swap, btn_photo, btn_bench]
+
+	toast = Label.new()
+	toast.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	toast.position.y -= 110
+	toast.add_theme_stylebox_override("normal", _panel_style(0.75))
+	toast.modulate.a = 0.0
+	root.add_child(toast)
+
+	result_panel = PanelContainer.new()
+	result_panel.set_anchors_preset(Control.PRESET_CENTER)
+	result_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	result_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	result_panel.add_theme_stylebox_override("panel", _panel_style(0.88))
+	result_panel.visible = false
+	root.add_child(result_panel)
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 14)
+	result_panel.add_child(rv)
+	result_label = Label.new()
+	result_label.add_theme_font_size_override("font_size", 26)
+	rv.add_child(result_label)
+	result_buttons = HBoxContainer.new()
+	result_buttons.alignment = BoxContainer.ALIGNMENT_END
+	result_buttons.add_theme_constant_override("separation", 10)
+	rv.add_child(result_buttons)
+	var b1 := _button(result_buttons, "결과를 사진으로 저장", func(): take_photo(true))
+	var b2 := _button(result_buttons, "닫기", func(): result_panel.visible = false)
+	input.blockers.append_array([b1, b2])
 
 	hint = Label.new()
 	hint.text = "왼쪽: 움직이기 (끝까지 밀면 뛰기) · 오른쪽: 화면 돌리기 · 두 손가락: 당기고 밀기"
@@ -152,6 +229,139 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 	if parent.get_child_count() > 3: parent.add_theme_constant_override("separation", 10)
 	return b
 
+# 폰의 fps를 재는 길을 돈다 (scripts/bench.gd). 도는 동안 조작은 쓰지 않는다.
+func start_bench() -> void:
+	if bench and bench.running: return
+	if bench == null:
+		bench = Bench.new()
+		bench.main = self
+		add_child(bench)
+		bench.finished.connect(_on_bench_done)
+	result_panel.visible = false
+	_hide_hint()
+	bench.start()
+
+func _on_bench_done(r: Dictionary) -> void:
+	result_label.text = Bench.text(r)
+	result_panel.visible = true
+	_update_hud(1.0)
+	print("bench ", JSON.stringify(r))
+	var f := FileAccess.open("user://bench-last.json", FileAccess.WRITE)
+	if f: f.store_string(JSON.stringify(r, " "))
+
+# 사진: 지금 화면을 PNG로 저장한다. with_ui가 거짓이면 화면 위의 글과 버튼을 모두 빼고,
+# 참이면 결과 창만 남기고 그 창의 버튼은 뺀다. 어디에 저장했는지는 save_picture가 정하고, 그 결과를 띄운다.
+func take_photo(with_ui: bool) -> String:
+	var shown := []
+	if with_ui:
+		for c in ui_root.get_children():
+			if c != result_panel and c.visible:
+				shown.append(c)
+				c.visible = false
+		result_buttons.modulate.a = 0.0
+	else:
+		ui_layer.visible = false
+	for i in 2: await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	for c in shown: c.visible = true
+	result_buttons.modulate.a = 1.0
+	ui_layer.visible = true
+	var stamp := Time.get_datetime_string_from_system(false, false).replace("-", "").replace(":", "").replace("T", "-")
+	var name := "herowalk-%s%s.png" % [stamp, "-bench" if with_ui else ""]
+	var r := save_picture(img.save_png_to_buffer(), name)
+	show_toast(r.msg)
+	print("photo ", JSON.stringify(r))
+	return r.path
+
+# 사진을 저장한다 (#26). 안드로이드에서는 갤러리에 보이도록 사진 모음(MediaStore)에 직접 넣는다.
+# 예전에는 Pictures/HeroWalk 폴더에 파일로 썼는데, 폰에서 저장되지 않았다. Godot 4.8은 그런 경로를
+# 사진 모음에 맡기지만 파일의 종류(image/png)를 알리지 않는다. 그래서 안드로이드의 사진 모음 API를
+# 직접 부르고(JavaClassWrapper), 안 되면 다운로드 폴더, 그다음 앱의 폴더에 저장한다. (Claude가 정한 결정)
+func save_picture(png: PackedByteArray, name: String) -> Dictionary:
+	var tried := []
+	if OS.get_name() == "Android":
+		var e := _save_mediastore(png, name)
+		if e == "":
+			return {"ok": true, "how": "mediastore", "path": "Pictures/%s/%s" % [PHOTO_ALBUM, name],
+				"msg": "사진 저장: 갤러리의 %s 앨범 (%s)" % [PHOTO_ALBUM, name], "tried": tried}
+		tried.append("사진 모음: " + e)
+		var dl := OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)
+		if dl != "":
+			var p := dl.path_join(name)
+			e = _save_file(p, png)
+			if e == "":
+				return {"ok": true, "how": "download", "path": p, "msg": "사진 저장: 내 파일의 다운로드 폴더 (%s)" % name, "tried": tried}
+			tried.append("다운로드: " + e)
+	else:
+		var pics := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
+		if pics != "":
+			var d := pics.path_join(PHOTO_ALBUM)
+			DirAccess.make_dir_recursive_absolute(d)
+			var p := d.path_join(name)
+			var e := _save_file(p, png)
+			if e == "":
+				return {"ok": true, "how": "file", "path": p, "msg": "사진 저장: " + p, "tried": tried}
+			tried.append("사진 폴더: " + e)
+	var up := OS.get_user_data_dir().path_join(name)
+	var e2 := _save_file(up, png)
+	return {"ok": e2 == "", "how": "app", "path": up, "tried": tried,
+		"msg": "사진 폴더에 저장하지 못함(%s). 앱의 폴더에 저장: %s" % ["; ".join(tried), up]}
+
+# 파일로 쓰고, 다시 읽어서 크기가 같은지 본다. 잘 되면 빈 글을, 아니면 까닭을 돌려준다.
+func _save_file(path: String, data: PackedByteArray) -> String:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null: return "열지 못함(%s)" % error_string(FileAccess.get_open_error())
+	f.store_buffer(data)
+	var err := f.get_error()
+	f.close()
+	if err != OK: return "쓰지 못함(%s)" % error_string(err)
+	var back := FileAccess.get_file_as_bytes(path).size()
+	if back != data.size(): return "다시 읽은 크기가 다름(%d/%d)" % [back, data.size()]
+	return ""
+
+# 안드로이드의 사진 모음에 PNG를 넣는다. 잘 되면 빈 글을, 아니면 까닭을 돌려준다.
+func _save_mediastore(png: PackedByteArray, name: String) -> String:
+	if not Engine.has_singleton("AndroidRuntime"): return "AndroidRuntime이 없음"
+	var rt = Engine.get_singleton("AndroidRuntime")
+	var activity = rt.getActivity()
+	if activity == null: return _java_why("activity")
+	var resolver = activity.getContentResolver()
+	if resolver == null: return _java_why("getContentResolver")
+	var media = JavaClassWrapper.wrap("android.provider.MediaStore$Images$Media")
+	if media == null: return "MediaStore.Images.Media를 찾지 못함"
+	var collection = media.getContentUri("external_primary")
+	if collection == null: return _java_why("getContentUri")
+	var cv_class = JavaClassWrapper.wrap("android.content.ContentValues")
+	if cv_class == null: return "ContentValues를 찾지 못함"
+	var values = cv_class.ContentValues()
+	if values == null: return _java_why("ContentValues()")
+	values.put("_display_name", name)
+	values.put("mime_type", "image/png")
+	values.put("relative_path", "Pictures/%s/" % PHOTO_ALBUM)
+	var why := _java_why("")
+	if why != "": return "ContentValues.put: " + why
+	var item = resolver.insert(collection, values)
+	if item == null: return _java_why("insert")
+	var out = resolver.openOutputStream(item)
+	if out == null: return _java_why("openOutputStream")
+	out.write(png)
+	out.flush()
+	out.close()
+	return _java_why("")
+
+# JavaClassWrapper가 잡아 둔 자바의 예외를 글로 바꾼다. 예외가 없으면 what이 비어 있을 때 빈 글을 돌려준다.
+func _java_why(what: String) -> String:
+	var ex = JavaClassWrapper.get_exception()
+	if ex != null: return ("%s: " % what if what != "" else "") + str(ex.toString())
+	return "%s가 null을 돌려줌" % what if what != "" else ""
+
+func show_toast(text: String) -> void:
+	toast.text = text
+	toast.modulate.a = 1.0
+	var tw := create_tween()
+	tw.tween_interval(3.0)
+	tw.tween_property(toast, "modulate:a", 0.0, 0.8)
+
 func _hide_hint() -> void:
 	if hint.modulate.a < 1.0: return
 	var tw := create_tween()
@@ -181,6 +391,15 @@ func _apply_quality() -> void:
 	var q := Settings.preset()
 	world.apply_quality(q)
 	render_scale = q.scale
+	if Settings.level == "auto":
+		# 자동: 지난번에 자리 잡은 배율에서 시작한다. 처음 켤 때는 가장 낮은 배율에서 시작해 천천히 올린다.
+		var cfg := ConfigFile.new()
+		cfg.load(SETTINGS_PATH)
+		render_scale = clampf(float(cfg.get_value("auto", "scale", AUTO_START)), 0.5, 1.0)
+		auto_heavy = 0
+		auto_light = 0
+		auto_hold = 0.0
+		auto_ceiling = 1.0
 	_set_scale(render_scale)
 	btn_quality.text = "화질: " + Settings.LABEL[Settings.level]
 	# 피부의 빛 번짐(SSS)을 화질에 맞춰 켜고 끈다
@@ -190,12 +409,40 @@ func _set_scale(s: float) -> void:
 	var vp := get_viewport()
 	vp.scaling_3d_scale = s
 	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if s < 0.99 else Viewport.SCALING_3D_MODE_BILINEAR
+	# FSR의 선명화를 기본(0.2)보다 약하게 한다: 0.5배로 그려 키우는 폰에서 기본 선명화가 물결, 모래, 그림자의 잡음을
+	# 화소 단위로 날 세워, 멈춰 서 있어도 화면이 자글자글 떨렸다(폰과 같은 조건에서 물의 깜박임이 절반이 됐다) (#27, Claude가 정한 결정)
+	vp.fsr_sharpness = FSR_SHARPNESS
 	# FSR은 텍스처를 더 선명한 밉맵에서 읽게 한다(-log2(1/비율)). 먼 숲과 물처럼 잔무늬가 깜박이는 셰이더는 이를 되돌린다.
 	RenderingServer.global_shader_parameter_set("fsr_bias", -log(s) / log(2.0) if s < 0.99 else 0.0)
 
 func _process(dt: float) -> void:
+	_track_pace()
 	if paused: return
 	step(minf(dt, 0.05))
+
+# 화면에 나가는 프레임의 실제 간격: Godot이 넘기는 dt는 고르게 다듬어져서, 간격이 33/25/42 ms로 흔들려도 30 fps로
+# 보인다. 실제 시계로 잰 간격이 목표(33.3 ms)에서 4.2 ms(120 Hz 화면의 반 칸) 넘게 벗어난 프레임의 몫을 최근 2초로 세어
+# 화면 위에 띄운다. 흔들림이 보일 때 이 값이 오르면 프레임 간격 탓이다. (Claude가 정한 결정)
+const PACE_N := 60
+var pace_last_us := 0
+var pace_ints: Array[float] = []
+func _track_pace() -> void:
+	var now := Time.get_ticks_usec()
+	if pace_last_us > 0:
+		pace_ints.append((now - pace_last_us) / 1000.0)
+		if pace_ints.size() > PACE_N: pace_ints.pop_front()
+	pace_last_us = now
+
+func pace_uneven() -> float:
+	if pace_ints.is_empty(): return 0.0
+	var target := 1000.0 / Engine.max_fps if Engine.max_fps > 0 else 1000.0 / 30.0
+	var off := 0
+	for d in pace_ints:
+		if absf(d - target) > 4.2: off += 1
+	return 100.0 * off / pace_ints.size()
+
+func _reapply_pace() -> void:
+	if pace_fps > 0: Engine.max_fps = pace_fps
 
 func step(dt: float) -> void:
 	var look := input.take_look()
@@ -207,12 +454,38 @@ func step(dt: float) -> void:
 	_update_hud(dt)
 	if input.used: _hide_hint()
 
+# 카메라가 따라가는 자리 (#27 넷째 판, Claude가 정한 결정): 디딘 발을 땅에 고정하느라 몸은 발을 디디는 순간마다 한 프레임에
+# 옆으로 1.4 cm, 앞뒤로 2.5 cm씩 튄다. 카메라가 이것을 따라가면 가까운 물과 땅이 걸음마다 좌우로 떨려 보인다.
+# 그래서 걸음이 고르게 나아가는 빠르기(hero.pace)로 자리를 옮기고, 몸과의 차이는 천천히(FOLLOW_RATE) 메운다.
+# 벽을 따라 미끄러질 때처럼 실제로 덜 나아가면 그 비율(follow_k)만큼 늦춘다.
+const FOLLOW_RATE := 2.0
+var follow := Vector2.ZERO
+var follow_k := 1.0
+var follow_rate := FOLLOW_RATE # 시험에서 바꾼다(--follow). 0보다 작으면 몸을 그대로 따라간다(넷째 판 앞)
+
+func _follow(dt: float, snap: bool) -> Vector2:
+	var h := Vector2(hero.position.x, hero.position.z)
+	if snap or follow_rate < 0.0 or follow.distance_to(h) > 1.5:
+		follow = h
+		follow_k = 1.0
+		return follow
+	var k := clampf(hero.speed / hero.pace, 0.0, 1.1) if hero.pace > 0.5 else 1.0
+	follow_k = lerpf(follow_k, k, 1.0 - exp(-dt * 2.0))
+	follow += Vector2(sin(hero.yaw), cos(hero.yaw)) * hero.pace * follow_k * dt
+	# 서 있을 때는 빨리 맞춘다: 떨림을 만드는 걸음이 없다
+	var rate := lerpf(6.0, follow_rate, clampf(hero.w.walk + hero.w.run, 0.0, 1.0))
+	# 출발하거나 돌아설 때처럼 걸음의 튐(5 cm쯤)보다 크게 벌어지면 빨리 맞춘다: 카메라가 보는 곳이 벽 속에 들지 않게 한다
+	rate = lerpf(rate, 12.0, smoothstep(0.06, 0.25, follow.distance_to(h)))
+	follow = follow.lerp(h, 1.0 - exp(-dt * rate))
+	return follow
+
 func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom": 1.0}) -> void:
 	var px := 720.0 / maxf(get_viewport().get_visible_rect().size.y, 1.0) # 화면의 크기와 상관없이 같은 빠르기로 돈다
 	cam.yaw -= look.x * 0.0065 * px
 	cam.pitch = clampf(cam.pitch + look.y * 0.004 * px, PITCH_MIN, 1.1)
 	cam.dist = clampf(cam.dist * look.zoom, 2.0, 9.0)
-	var want := Vector3(hero.position.x, hero.position.y + 1.1, hero.position.z)
+	var at := _follow(dt, snap)
+	var want := Vector3(at.x, hero.position.y + 1.1, at.y)
 	cam.target = want if snap else cam.target.lerp(want, 1.0 - exp(-dt * 9.0))
 	# 집 안에서는 카메라를 조금 당기고 조금 높여서, 좁은 칸에서도 주인공의 어깨 너머로 방을 내려다보게 한다
 	var in_k := 1.0 if hero.inside else 0.0
@@ -250,26 +523,46 @@ func _update_auto(dt: float) -> void:
 		gpu_acc += ms
 		gpu_n += 1
 	auto_t += dt
+	auto_hold += dt
 	if auto_t < 1.0: return
 	auto_t = 0.0
+	_reapply_pace()
 	if gpu_n > 0:
 		gpu_ms = gpu_acc / gpu_n
 	gpu_acc = 0.0
 	gpu_n = 0
 	if Settings.level != "auto": return
 	var fps := Engine.get_frames_per_second()
-	if gpu_ms > 0.0:
-		if gpu_ms > AUTO_HIGH_MS: render_scale -= 0.05
-		elif gpu_ms < AUTO_LOW_MS: render_scale += 0.05
-	elif fps < 27: # GPU 시간을 잴 수 없는 기기에서는 fps를 본다
-		render_scale -= 0.05
-	render_scale = clampf(render_scale, 0.5, 1.0)
+	var heavy := gpu_ms > AUTO_HIGH_MS if gpu_ms > 0.0 else fps < 27 # GPU 시간을 잴 수 없는 기기에서는 fps를 본다
+	var light := gpu_ms > 0.0 and gpu_ms < AUTO_LOW_MS and fps >= 29
+	auto_heavy = auto_heavy + 1 if heavy else 0
+	auto_light = auto_light + 1 if light else 0
+	if auto_hold < AUTO_HOLD_S: return
+	var s := render_scale
+	if auto_heavy >= AUTO_DOWN_S:
+		s -= 0.05
+		auto_ceiling = s
+	elif auto_light >= AUTO_UP_S and hero.speed > 0.5 and s + 0.05 <= auto_ceiling + 0.001:
+		s += 0.05
+	s = clampf(s, 0.5, 1.0)
+	if absf(s - render_scale) < 0.001: return
+	render_scale = s
 	_set_scale(render_scale)
+	auto_hold = 0.0
+	auto_heavy = 0
+	auto_light = 0
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("auto", "scale", render_scale)
+	cfg.save(SETTINGS_PATH)
 
 func _update_hud(dt: float) -> void:
 	hud_t += dt
 	if hud_t < 0.5: return
 	hud_t = 0.0
+	if bench and bench.running:
+		status_label.text = bench.progress()
+		return
 	var win := DisplayServer.window_get_size()
-	status_label.text = "%s %.1f m/s   %d fps   GPU %.0f ms   %d×%d의 %d%%" % [
-		LABEL[hero.state], hero.speed, Engine.get_frames_per_second(), gpu_ms, win.x, win.y, int(round(render_scale * 100))]
+	status_label.text = "%s %.1f m/s   %d fps   고르지 않은 간격 %d%%   GPU %.0f ms   %d×%d의 %d%%" % [
+		LABEL[hero.state], hero.speed, Engine.get_frames_per_second(), int(round(pace_uneven())), gpu_ms, win.x, win.y, int(round(render_scale * 100))]

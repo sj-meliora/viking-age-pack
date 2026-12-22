@@ -1,5 +1,6 @@
 // 비바람에 바랜 나무: 길이 방향(물체의 y)으로 늘인 노이즈로 결을 만든다.
 shader_type spatial;
+#include "res://shaders/review_mask.gdshaderinc"
 
 uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap;
 uniform vec3 light_wood : source_color = vec3(0.52, 0.47, 0.40);
@@ -23,4 +24,5 @@ void fragment() {
 	col *= mix(0.6, 1.0, smoothstep(0.0, 0.25, wy));
 	ALBEDO = col;
 	ROUGHNESS = 0.88;
+	if (review_mask > 0.5) { ALBEDO = vec3(0.0); ROUGHNESS = 1.0; METALLIC = 0.0; SPECULAR = 0.0; EMISSION = rm_color(RM_STRUCTURE); }
 }

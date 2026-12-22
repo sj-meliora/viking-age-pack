@@ -2,11 +2,13 @@ shader_type spatial;
 // 화덕의 불꽃: 세워 둔 판에 노이즈로 흔들리는 불꽃의 모양을 그린다. 빛을 받지 않고 더해서 그린다.
 // (Claude가 정한 결정, game/README.md)
 render_mode blend_add, unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
+#include "res://shaders/review_mask.gdshaderinc"
 
 uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap;
 uniform float strength = 0.9;
 
 void fragment() {
+	if (review_mask > 0.5) discard;
 	float h = 1.0 - UV.y; // 0: 아래, 1: 위
 	float t = TIME;
 	float n1 = texture(noise_b, vec2(UV.x * 0.55 + 0.13, UV.y * 0.45 + t * 0.55)).r;

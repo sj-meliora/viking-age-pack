@@ -350,7 +350,22 @@ wall = F.ss(25, 40, np.degrees(np.arctan(np.hypot(_sx0, _sz0))))
 slab = F.fractal(31, FX, fy, 6, 120, 1.5, beta=3.0)
 ledge = 1.2 * F.ss(0.6, 1.0, np.mod(FH / 23.0 + F.fractal(35, FX, fy, 60, 600, 0.5), 1.0))
 FHd = FH + (slab + ledge) * wall + F.fractal(39, FX, fy, 6, 200, 0.8) * (1 - wall)
-dz, dx = np.gradient(FHd, FAR_MAP_SIZE / FAR_MAP_N)
+# 벽에서는 높이를 비탈을 따라 내려가는 방향으로만 1화소(2 m) 둘레로 편 뒤에 법선을 구한다. 가파른 벽은 위에서
+# 내려다본 2 m 지도가 화면에서 그 방향으로 몇 배 늘어나서, 그 방향으로 화소마다 오르내리는 바위판의 잔 굴곡과 턱의
+# 끊긴 자리가 날 선 네모 조각과 점선으로 보였다(게임의 wall 장면). 비탈을 가로지르는 방향(세로 줄과 골)은 펴지 않아
+# 벽의 결은 남는다. 고르게 편 판은 독립 평가자가 다섯 장면 가운데 넷에서 벽의 결이 흐려졌다고 골랐다. (Claude가 정한 결정)
+_g = np.hypot(_sx0, _sz0) + 1e-6
+_dx, _dz = _sx0 / _g, _sz0 / _g
+_jj, _ii = np.mgrid[0:FAR_MAP_N, 0:FAR_MAP_N].astype(np.float32)
+_acc = np.zeros_like(FHd)
+_wsum = 0.0
+for _t in (-2.0, -1.0, 0.0, 1.0, 2.0):
+    _w = math.exp(-0.5 * _t * _t)
+    _acc += _w * ndimage.map_coordinates(FHd, [_jj + _t * _dz, _ii + _t * _dx], order=1, mode="nearest")
+    _wsum += _w
+FHn = FHd + wall * (_acc / _wsum - FHd)  # 법선에만 쓴다. 골과 등성이(B)와 나무는 펴지 않은 높이로 잰다.
+del _jj, _ii, _acc
+dz, dx = np.gradient(FHn, FAR_MAP_SIZE / FAR_MAP_N)
 fn = np.stack([-dx, np.ones_like(dx), -dz], -1)
 fn /= np.linalg.norm(fn, axis=-1, keepdims=True)
 cav = FHd - ndimage.gaussian_filter(FHd, 6.0)

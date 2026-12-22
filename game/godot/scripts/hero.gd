@@ -25,6 +25,7 @@ var speeds := {"walk": 1.145, "run": 3.251} # 모션 캡처의 빠르기(m/s), s
 var yaw := 0.0
 var target_yaw := 0.0
 var speed := 0.0 # 화면에 보이는 빠르기(m/s)
+var pace := 0.0 # 지금 섞인 걸음이 고르게 나아가는 빠르기(m/s). 카메라가 따라가는 자리에 쓴다 (main.gd의 _follow)
 var state := "idle"
 var w := {"idle": 1.0, "walk": 0.0, "run": 0.0}
 var phase := 0.0
@@ -268,15 +269,15 @@ func step(dt: float, stick: Dictionary, cam_yaw: float) -> void:
 	rotation.y = yaw
 	_apply_pose(dt)
 
+	pace = w.walk * speeds.walk + w.run * speeds.run
 	var before := position
 	var plant = _planted_point("")
 	if plant != null and lock != null and lock.key == plant.key:
 		position.x += lock.world.x - plant.world.x
 		position.z += lock.world.z - plant.world.z
 	else:
-		var v0: float = w.walk * speeds.walk + w.run * speeds.run
-		position.x += sin(yaw) * v0 * dt
-		position.z += cos(yaw) * v0 * dt
+		position.x += sin(yaw) * pace * dt
+		position.z += cos(yaw) * pace * dt
 	if world:
 		var p2: Vector2 = world.push_out(Vector2(position.x, position.z), BODY_RADIUS)
 		position.x = p2.x

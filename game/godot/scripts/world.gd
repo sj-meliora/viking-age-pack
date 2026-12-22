@@ -151,7 +151,7 @@ func _environment() -> void:
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.03
 	sun.shadow_normal_bias = 1.2
-	sun.shadow_blur = 1.6
+	sun.shadow_blur = 1.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_split_1 = 0.22
 	sun.directional_shadow_max_distance = 36.0
@@ -321,6 +321,9 @@ func _terrain() -> void:
 		var fm: Dictionary = terrain.far_map
 		tm.set_shader_parameter("far_map", load("res://assets/terrain/far.png"))
 		tm.set_shader_parameter("far_rect", Vector4(fm.x0, fm.z0, fm.size, fm.size))
+	# 물가의 자갈 (tools/make_pebbles.py, #31)
+	tm.set_shader_parameter("peb_col", load("res://assets/ground/pebbles_col.png"))
+	tm.set_shader_parameter("peb_nrm", load("res://assets/ground/pebbles_nrm.png"))
 	terrain_mat = tm
 	if not house_info.is_empty():
 		tm.set_shader_parameter("house", Vector4(house_pos.x, house_pos.z, cos(house_yaw), sin(house_yaw)))
@@ -357,12 +360,41 @@ func _terrain() -> void:
 		mr.layers = REFLECT_LAYER
 		_add("water", mr)
 
+# 물의 판(한 변 7,000 m)을 농장 둘레는 25 m, 멀리는 250 m의 칸으로 나눈다 (#27 넷째 판, Claude가 정한 결정). 삼각형 둘로
+# 두면 폰의 GPU가 그 안의 자리를 거칠게 보간한다. 물의 셰이더는 자리를 직접 구하지만, 엔진이 그림자와 안개에 쓰는 자리는
+# 여전히 보간한 값이다.
+func _water_mesh() -> ArrayMesh:
+	var ln := PackedFloat32Array()
+	var at := -3500.0
+	while at < 3500.0:
+		ln.append(at)
+		at += 25.0 if at >= -100.0 and at < 100.0 else (50.0 if at >= -250.0 and at < 250.0 else 250.0)
+	ln.append(3500.0)
+	var n := ln.size()
+	var vs := PackedVector3Array()
+	var ns := PackedVector3Array()
+	var ix := PackedInt32Array()
+	for j in n:
+		for i in n:
+			vs.append(Vector3(ln[i], 0.0, ln[j]))
+			ns.append(Vector3.UP)
+	for j in n - 1:
+		for i in n - 1:
+			var k := j * n + i
+			ix.append_array([k, k + 1, k + n, k + 1, k + n + 1, k + n])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = vs
+	arr[Mesh.ARRAY_NORMAL] = ns
+	arr[Mesh.ARRAY_INDEX] = ix
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return mesh
+
 # 물: 피요르드 전체를 덮는 판 하나. 흐린 하늘과 건너편의 산을 비추고, 물가에서는 얕아져 자갈이 비친다.
 func _water() -> void:
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(7000, 7000)
 	var mi := MeshInstance3D.new()
-	mi.mesh = pm
+	mi.mesh = _water_mesh()
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/water.gdshader")
 	water_mat = m
@@ -389,6 +421,11 @@ var refl_vp: SubViewport
 var refl_cam: Camera3D
 var refl_env: Environment
 var refl_scale := 0.5
+# 비친 그림을 8분의 1로 줄여 흐린 판 (shaders/refl_soft.gdshader). 물의 셰이더가 가까운 물에서 섞어 읽는다 (#27)
+const REFL_SOFT_DIV := 8
+var refl_soft_vp: SubViewport
+var refl_soft_rect: ColorRect
+var refl_soft_mat: ShaderMaterial
 
 func _water_reflection() -> void:
 	refl_vp = SubViewport.new()
@@ -409,6 +446,31 @@ func _water_reflection() -> void:
 	refl_vp.add_child(refl_cam)
 	water_mat.set_shader_parameter("refl_tex", refl_vp.get_texture())
 	water_mat.set_shader_parameter("refl_on", 1.0)
+	refl_soft_vp = SubViewport.new()
+	refl_soft_vp.size = Vector2i(80, 36)
+	refl_soft_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	refl_soft_vp.disable_3d = true
+	refl_soft_vp.use_hdr_2d = true
+	add_child(refl_soft_vp)
+	refl_soft_mat = ShaderMaterial.new()
+	refl_soft_mat.shader = load("res://shaders/refl_soft.gdshader")
+	refl_soft_mat.set_shader_parameter("src", refl_vp.get_texture())
+	refl_soft_rect = ColorRect.new()
+	refl_soft_rect.material = refl_soft_mat
+	refl_soft_rect.size = Vector2(refl_soft_vp.size)
+	refl_soft_vp.add_child(refl_soft_rect)
+	water_mat.set_shader_parameter("refl_soft", refl_soft_vp.get_texture())
+	_refl_resize(refl_vp.size)
+
+func _refl_resize(want: Vector2i) -> void:
+	refl_vp.size = want
+	var ws := Vector2i(maxi(8, want.x / REFL_SOFT_DIV), maxi(4, want.y / REFL_SOFT_DIV))
+	refl_soft_vp.size = ws
+	refl_soft_rect.size = Vector2(ws)
+	refl_soft_mat.set_shader_parameter("src_px", Vector2(1.0 / want.x, 1.0 / want.y))
+	refl_soft_mat.set_shader_parameter("sigma", 0.75 * REFL_SOFT_DIV)
+	# 물의 셰이더가 흐린 판을 섞는 정도를 정할 때 쓰는 흐린 폭(uv, 가로)
+	water_mat.set_shader_parameter("soft_w", 0.75 * REFL_SOFT_DIV / float(want.x))
 
 func _sync_refl_env() -> void:
 	# 반사에는 빛을 그대로 담는다: 노출과 색 보정, 번짐은 물을 그릴 때 화면 전체와 함께 한 번만 한다
@@ -427,10 +489,11 @@ func update_reflection(c: Camera3D) -> void:
 	if refl_vp == null: return
 	var on := not _grass_inside
 	refl_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+	refl_soft_vp.render_target_update_mode = refl_vp.render_target_update_mode
 	if not on: return
 	var vs := get_viewport().get_visible_rect().size
 	var want := Vector2i(maxi(64, int(vs.x * refl_scale)), maxi(32, int(vs.y * refl_scale)))
-	if refl_vp.size != want: refl_vp.size = want
+	if refl_vp.size != want: _refl_resize(want)
 	var t := c.global_transform
 	var p := t.origin
 	p.y = -p.y
@@ -797,7 +860,17 @@ func tick(dt: float) -> void:
 # ---------------------------------------------------------------- 바위
 
 # 바위의 메시: 이십면체를 세 번 쪼개고, 노이즈로 울퉁불퉁하게 만들고, 바닥을 깎는다.
-func _rock_mesh(seed: int) -> ArrayMesh:
+# 바위는 갈라진 틈을 따라 쪼개지므로, 무작위 평면 몇 장(cuts)으로 잘라 평평한 면과 모서리를 낸다. 처음에는 노이즈만
+# 써서 둥근 반죽 덩어리처럼 보였다. 평면은 따로 둔 난수로 정해서, 다른 것의 자리를 정하는 난수의 순서를 바꾸지 않는다.
+# r을 주면 납작한 정도와 잔 떨림도 r로 정한다(곶의 바위 덩어리). (#30, Claude가 정한 결정)
+func _rock_mesh(seed: int, cuts: int = 3, cut_d: Vector2 = Vector2(0.78, 0.92), r: RandomNumberGenerator = null, subdiv: int = 3) -> ArrayMesh:
+	var rr: RandomNumberGenerator = rng if r == null else r
+	var pr := RandomNumberGenerator.new()
+	pr.seed = seed * 7919 + 11
+	var planes := []
+	for _c in cuts:
+		var pn := Vector3(pr.randf_range(-1.0, 1.0), pr.randf_range(-0.35, 1.0), pr.randf_range(-1.0, 1.0)).normalized()
+		planes.append([pn, pr.randf_range(cut_d.x, cut_d.y)])
 	var t := (1.0 + sqrt(5.0)) / 2.0
 	var v := [Vector3(-1, t, 0), Vector3(1, t, 0), Vector3(-1, -t, 0), Vector3(1, -t, 0),
 		Vector3(0, -1, t), Vector3(0, 1, t), Vector3(0, -1, -t), Vector3(0, 1, -t),
@@ -806,7 +879,7 @@ func _rock_mesh(seed: int) -> ArrayMesh:
 	var f := [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2],
 		[10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11],
 		[6, 2, 10], [8, 6, 7], [9, 8, 1]]
-	for _k in 3:
+	for _k in subdiv:
 		var cache := {}
 		var nf := []
 		for tri in f:
@@ -828,13 +901,16 @@ func _rock_mesh(seed: int) -> ArrayMesh:
 	n.seed = seed
 	n.frequency = 0.9
 	n.fractal_octaves = 4
-	var sq := rng.randf_range(0.55, 0.8)
+	var sq := rr.randf_range(0.55, 0.8)
 	var pts := PackedVector3Array()
 	for p in v:
 		var d: float = 1.0 + 0.32 * n.get_noise_3dv(p * 1.0) + 0.1 * n.get_noise_3dv(p * 3.3 + Vector3(5, 5, 5))
 		var q: Vector3 = p * d
+		for pl in planes:
+			var e: float = q.dot(pl[0]) - pl[1]
+			if e > 0.0: q -= pl[0] * e * 0.94
 		q.y *= sq
-		q.x *= rng.randf_range(0.98, 1.02)
+		q.x *= rr.randf_range(0.98, 1.02)
 		if q.y < -0.18: q.y = -0.18 + (q.y + 0.18) * 0.25
 		pts.append(q)
 	var st := SurfaceTool.new()
@@ -856,6 +932,122 @@ func _rocks() -> void:
 	for it in terrain.rocks:
 		if in_house(it[0], it[1], it[2] + 1.5): continue
 		_place_rock(meshes, mat, it[0], it[1], it[2], it[4])
+	_outcrops(mat)
+
+# 곶과 서쪽 등성이의 바위 덩어리: 높이 지형만으로는 바위가 매끈한 언덕(반죽 덩어리)이 되어서, 가파른 곳에 크게 깎인 바위를
+# 반쯤 묻어 바위의 면과 턱을 만든다. 걸을 수 있는 범위에는 들어오지 않게 놓는다. 메시마다 MultiMesh 한 덩어리로 그린다.
+# 자리는 따로 둔 난수로 정해서 다른 것의 자리를 바꾸지 않는다. (#30, Claude가 정한 결정)
+const OUTCROP_RECT := Rect2(-84.0, -60.0, 40.0, 112.0) # x, z, 폭, 깊이
+const OUTCROP_STEP := 2.9
+const OUTCROP_CELL := 14.0
+var outcrop_count := 0
+func _outcrops(base_mat: ShaderMaterial) -> void:
+	# 곶의 바위 판은 그 밑의 바탕 바위(지형의 바위 칠)와 같은 밝기와 빛깔로 칠한다. 바닷가의 둥근 돌 색을 그대로 쓰면
+	# 그늘에서 바탕 바위보다 20~30% 어둡고 덜 푸르러서, 따로 붙인 돌로 읽혔다.
+	var mat: ShaderMaterial = base_mat.duplicate()
+	mat.set_shader_parameter("stone_a", Color(0.59, 0.58, 0.56))
+	mat.set_shader_parameter("stone_b", Color(0.38, 0.37, 0.37))
+	mat.set_shader_parameter("merged", true)
+	var r := RandomNumberGenerator.new()
+	r.seed = 3030
+	var meshes := []
+	for i in 4: meshes.append(_rock_mesh(300 + i, 7, Vector2(0.5, 0.78), r, 2))
+	var xf := []
+	for i in meshes.size(): xf.append([])
+	var x := OUTCROP_RECT.position.x
+	while x < OUTCROP_RECT.end.x:
+		var z := OUTCROP_RECT.position.y
+		while z < OUTCROP_RECT.end.y:
+			var px := x + r.randf_range(-1.4, 1.4)
+			var pz := z + r.randf_range(-1.4, 1.4)
+			var size := r.randf_range(1.8, 4.2)
+			var yaw := r.randf() * TAU
+			var mi := r.randi() % meshes.size()
+			var tilt := r.randf_range(0.75, 1.0)
+			var squash := r.randf_range(0.75, 1.15)
+			z += OUTCROP_STEP
+			var h := height(px, pz)
+			if h < -1.5: continue
+			var gx := (height(px + 1.5, pz) - height(px - 1.5, pz)) / 3.0
+			var gz := (height(px, pz + 1.5) - height(px, pz - 1.5)) / 3.0
+			var sl := Vector2(gx, gz).length()
+			if sl < 0.38 or in_bounds(px, pz): continue
+			# 가파른 벽(40도 넘게)에는 둥근 바위를 붙이지 않고, 벽에서 비어져 나온 넓고 얇은 바위 판(턱)을 둔다. 둥근 바위는
+			# 덜 가파른 밑동과 곶에 모인다. (처음에는 벽에 둥근 바위를 고르게 붙여서 스티커처럼 보였다.)
+			var slab := sl > 0.85
+			if slab:
+				if r.randf() > 0.55: continue
+				size = r.randf_range(3.2, 5.6)
+				squash = r.randf_range(0.3, 0.45)
+				tilt = 1.0
+			# 걸을 수 있는 범위에 닿으면 줄인다 (경계 가까이는 작은 바위)
+			var fit := false
+			while size >= 0.9:
+				fit = true
+				for k in 8:
+					var a := TAU * k / 8.0
+					if in_bounds(px + cos(a) * size * 1.5, pz + sin(a) * size * 1.5): fit = false
+				if fit: break
+				size *= 0.8
+			if not fit: continue
+			# 비탈의 기울기만큼 눕혀서 아래쪽이 뜨지 않게 하고, 납작한 몸의 아래를 비탈 속에 묻는다
+			var up := Vector3(-gx, 1.0, -gz).normalized().lerp(Vector3.UP, 1.0 - tilt).normalized()
+			var b := Basis(Vector3.UP, yaw)
+			var axis := Vector3.UP.cross(up)
+			if axis.length() > 1e-4: b = Basis(axis.normalized(), Vector3.UP.angle_to(up)) * b
+			b = b.scaled(Vector3(size, size * squash, size * r.randf_range(0.8, 1.2)))
+			var lowest := h
+			for k in 8:
+				var a := TAU * k / 8.0
+				lowest = minf(lowest, height(px + cos(a) * size * 0.6, pz + sin(a) * size * 0.6))
+			var drop := (h - lowest) * (1.0 - tilt) + (0.3 if slab else 0.12) * size
+			xf[mi].append(Transform3D(b, Vector3(px, h - drop, pz)))
+		x += OUTCROP_STEP
+	# 구역(OUTCROP_CELL 사방)마다 바위를 한 메시로 합쳐 그린다. MultiMesh 하나로 그리면 곶 전체가 한 덩어리라서,
+	# 곶이 화면이나 그림자의 끝에 조금만 걸려도 모든 바위를 그렸다 (집 안에서도 삼각형이 15만 개 늘었다).
+	var arrays := []
+	for m in meshes: arrays.append((m as ArrayMesh).surface_get_arrays(0))
+	var cells := {}
+	for i in meshes.size():
+		for t in xf[i]:
+			var key := Vector2i(floori((t.origin.x - OUTCROP_RECT.position.x) / OUTCROP_CELL), floori((t.origin.z - OUTCROP_RECT.position.y) / OUTCROP_CELL))
+			if not cells.has(key): cells[key] = []
+			cells[key].append([arrays[i], t])
+	for key in cells:
+		var mi := MeshInstance3D.new()
+		mi.mesh = _merge_rocks(cells[key])
+		mi.material_override = mat
+		_add("outcrops", mi)
+	outcrop_count = 0
+	for i in meshes.size(): outcrop_count += xf[i].size()
+
+# 바위 여럿을 한 메시로 합친다. 바위의 칠(rock.gdshader)이 쓰는 바위 안의 높이(아래쪽을 어둡게 하는 데 쓴다)는
+# 합치면 잃으므로, 꼭짓점 색의 R에 (y + 1) / 2로 담는다. 노멀은 MultiMesh로 그릴 때와 같게 바위의 기저로 돌린다.
+func _merge_rocks(items: Array) -> ArrayMesh:
+	var vv := PackedVector3Array()
+	var nn := PackedVector3Array()
+	var cc := PackedColorArray()
+	var ii := PackedInt32Array()
+	for it in items:
+		var a: Array = it[0]
+		var t: Transform3D = it[1]
+		var base := vv.size()
+		var va: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var na: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+		for k in va.size():
+			vv.append(t * va[k])
+			nn.append((t.basis * na[k]).normalized())
+			cc.append(Color(clampf((va[k].y + 1.0) * 0.5, 0.0, 1.0), 0.0, 0.0))
+		for idx in (a[Mesh.ARRAY_INDEX] as PackedInt32Array): ii.append(base + idx)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = vv
+	arr[Mesh.ARRAY_NORMAL] = nn
+	arr[Mesh.ARRAY_COLOR] = cc
+	arr[Mesh.ARRAY_INDEX] = ii
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
 
 func _place_rock(meshes: Array, mat: Material, x: float, z: float, s: float, obstacle: bool) -> void:
 	var mi := MeshInstance3D.new()
@@ -1044,7 +1236,11 @@ func _clump_mesh() -> ArrayMesh:
 					st.add_vertex(quad[q][0])
 	return st.commit()
 
+var grass_clump := FastNoiseLite.new()
+
 func _grass() -> void:
+	grass_clump.seed = 31
+	grass_clump.frequency = 0.26
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/grass.gdshader")
 	mat.set_shader_parameter("patch_noise", noise_a)
@@ -1071,24 +1267,40 @@ func _grass() -> void:
 				if hp.distance_to(Vector2(x, z)) < 22.0 and rng.randf() > yard_grass(x, z): continue
 				pts.append(Vector3(x, height(x, z), z))
 			if pts.is_empty(): continue
-			pts.shuffle() # 화질을 낮출 때 앞쪽 일부만 그려도 고르게 성기도록
+			# 화질을 낮출 때 앞쪽 일부만 그려도 고르게 성기도록 섞는다. 전역 난수(시드를 정하지 않는다)로 섞으면 실행할 때마다
+			# 낮은 화질에서 보이는 풀이 달라져서, 덩어리의 난수로 섞는다 (#27)
+			for i in range(pts.size() - 1, 0, -1):
+				var j := rng.randi() % (i + 1)
+				var t = pts[i]
+				pts[i] = pts[j]
+				pts[j] = t
+			# 풀이 성긴 곳(자갈밭과 숲의 바닥의 가장자리)에서는 풀이 한 포기씩 흩어지지 않고 무리 지어 난다: 3~4 m 얼룩의
+			# 노이즈가 밀도보다 높은 자리의 포기를 뺀다. 난수는 빼기 전과 같은 순서로 써서 다른 것의 자리를 바꾸지 않는다.
+			# (처음에는 자갈 해변의 위쪽에 풀이 한 포기씩 고르게 흩어져서, 자갈 사이로 풀이 솟은 것처럼 보였다.) (#31, Claude가 정한 결정)
+			var keep := []
+			for i in pts.size():
+				var s := rng.randf_range(0.7, 1.25)
+				var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.8, 1.2), s))
+				var cd := rng.randf()
+				var dn := grass_density(pts[i].x, pts[i].z)
+				if dn < 0.9 and grass_clump.get_noise_2d(pts[i].x, pts[i].z) * 0.5 + 0.5 > dn * 1.4 - 0.05: continue
+				keep.append([Transform3D(b, pts[i]), cd])
+			if keep.is_empty(): continue
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.use_custom_data = true
 			mm.mesh = mesh
-			mm.instance_count = pts.size()
-			for i in pts.size():
-				var s := rng.randf_range(0.7, 1.25)
-				var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.8, 1.2), s))
-				mm.set_instance_transform(i, Transform3D(b, pts[i]))
-				mm.set_instance_custom_data(i, Color(rng.randf(), 0, 0, 0))
+			mm.instance_count = keep.size()
+			for i in keep.size():
+				mm.set_instance_transform(i, keep[i][0])
+				mm.set_instance_custom_data(i, Color(keep[i][1], 0, 0, 0))
 			var mi := MultiMeshInstance3D.new()
 			mi.multimesh = mm
 			mi.material_override = mat
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(mi)
 			grass_chunks.append(mi)
-			grass_counts.append(pts.size())
+			grass_counts.append(keep.size())
 			grass_centers.append(Vector2(x0 + chunk / 2.0, z0 + chunk / 2.0))
 
 # 들꽃: 흰 꽃과 노란 꽃이 풀 사이에 드문드문 핀다
@@ -1189,7 +1401,9 @@ func apply_quality(q: Dictionary) -> void:
 	env.ssao_enabled = q.ssao
 	env.ssil_enabled = q.ssil
 	env.glow_enabled = q.glow
-	sun.shadow_blur = 1.6 if q.soft_shadow else 0.8
+	# 그림자 흐림이 1.6이면 FXAA만으로는 부드러운 그림자의 잡음이 풀리지 않아서, 주인공의 그림자 속에 그물 무늬가 보였다.
+	# 1.0이면 잡음이 보이지 않고 가장자리는 여전히 부드럽다. (Claude가 정한 결정)
+	sun.shadow_blur = 1.0 if q.soft_shadow else 0.8
 	RenderingServer.directional_shadow_atlas_set_size(q.shadow_size, true)
 
 # 먼 풀은 성기게 그린다: 카메라에서 14 m까지는 모두, 그 밖은 점점 줄여 그린다. 먼 풀 다발은 화면에서 몇 픽셀이고,

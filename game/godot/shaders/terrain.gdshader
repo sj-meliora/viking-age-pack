@@ -10,6 +10,14 @@ uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D detail_normal : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 // 가까운 곳의 층: R 자갈, G 바위, B 흙(개울 바닥), A 숲의 바닥. splat_rect는 (x0, z0, 폭, 깊이)다.
 uniform sampler2D splat : repeat_disable, filter_linear;
+// 물가의 자갈(tools/make_pebbles.py, 한 장이 2 m 사방): R 돌의 밝기, G 틈의 깊이, B 빛깔 / 노멀 맵 (#31)
+uniform sampler2D peb_col : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D peb_nrm : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform float peb_on = 1.0;    // 시험용: 0이면 옛 자갈(노이즈)로 그린다
+uniform float wrack_k = 1.0;   // 시험용: 물이 높을 때 닿는 줄에 밀려온 마른 해초의 세기
+uniform float peb_nk = 1.0;    // 자갈의 굴곡의 세기 (1.3에 밉맵을 낮추지 않으면 폰 조건에서 가까운 땅의 깜박임이 2.7배였고, 0.7은 돌이 납작한 그림처럼 보였다)
+uniform float peb_bias = 1.0;  // 자갈 그림을 이만큼 흐린 밉맵에서 읽는다: 0.5배로 그려 키우는 폰에서 돌의 가장자리가 반짝이지 않게 한다
+uniform float peb_fade = 28.0; // 이 거리(m)에서 자갈의 굴곡이 사라진다
 uniform vec4 splat_rect = vec4(-72.0, -70.0, 144.0, 120.0);
 
 uniform vec3 grass_a : source_color = vec3(0.15, 0.19, 0.06);
@@ -28,6 +36,7 @@ uniform vec3 pine : source_color = vec3(0.15, 0.20, 0.11);
 uniform vec3 birch_col : source_color = vec3(0.28, 0.34, 0.14);
 uniform vec3 heath : source_color = vec3(0.36, 0.31, 0.20);
 uniform vec3 heath_green : source_color = vec3(0.30, 0.33, 0.16);
+uniform float rock_bump = 0.9;
 uniform vec3 cliff : source_color = vec3(0.37, 0.37, 0.36);
 uniform vec3 rust : source_color = vec3(0.36, 0.30, 0.24);
 uniform vec3 lichen_col : source_color = vec3(0.50, 0.50, 0.45);
@@ -50,6 +59,7 @@ uniform vec2 path_b;
 uniform vec2 path_c;
 
 #include "res://shaders/cloud_shadow.gdshaderinc"
+#include "res://shaders/review_mask.gdshaderinc"
 
 varying vec3 wpos;
 varying vec3 wnorm;
@@ -63,6 +73,9 @@ float seg_dist(vec2 p, vec2 a, vec2 b) {
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnorm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	// 땅의 메시에는 접선이 없다: 그림을 세계의 x, z로 읽으므로 접선은 +x, 종법선은 그림의 위쪽(-z)이다 (#31)
+	TANGENT = normalize(vec3(1.0, 0.0, 0.0) - NORMAL * NORMAL.x);
+	BINORMAL = normalize(cross(NORMAL, TANGENT));
 }
 
 // 세 방향으로 읽어 법선으로 섞은 노이즈 (가파른 벽에서 무늬가 늘어나지 않는다)
@@ -70,6 +83,11 @@ float tri_r(sampler2D t, vec3 wp, vec3 n, float s, float o) {
 	vec3 w = pow(abs(n), vec3(4.0));
 	w /= (w.x + w.y + w.z);
 	return texture(t, wp.zy * s + o).r * w.x + texture(t, wp.xz * s + o).r * w.y + texture(t, wp.xy * s + o).r * w.z;
+}
+
+// 세 방향에서 비춘 노이즈 (가파른 면의 바위)
+float tri3(sampler2D t, vec3 q, vec3 b, float s) {
+	return texture(t, q.zy * s).r * b.x + texture(t, q.xz * s).r * b.y + texture(t, q.xy * s).r * b.z;
 }
 
 void fragment() {
@@ -111,18 +129,65 @@ void fragment() {
 	float pebble = smoothstep(0.45, 0.7, texture(noise_b, p * 3.1).r);
 	vec3 grav_col = gravel * (0.62 + 0.55 * pebble) * (0.85 + 0.3 * n3);
 	float wet = 1.0 - smoothstep(0.05, 0.45 + n3 * 0.2, wpos.y);
-	grav_col *= mix(1.0, 0.62, wet);
+	// 물에 닳은 둥근 자갈: 2 m 한 장을 두 번(돌려서 크기를 달리해) 읽고, 큰 얼룩마다 한쪽을 골라 되풀이가 덜 보이게 한다 (#31)
+	vec2 pu1 = p * 0.5;
+	vec2 pu2 = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * p * 0.41 + vec2(0.37, 0.71);
+	float psel = smoothstep(0.46, 0.54, texture(noise_a, p * 0.09 + 0.5).r);
+	vec3 pc = mix(texture(peb_col, pu1, peb_bias).rgb, texture(peb_col, pu2, peb_bias).rgb, psel);
+	vec3 pstone = gravel * vec3(0.91, 0.97, 1.11) * mix(vec3(0.96, 1.0, 1.04), vec3(1.05, 0.98, 0.88), pc.b) * (0.4 + 0.8 * pc.r); // 마른 자갈밭의 밝기를 옛 자갈에 맞추고, 빛깔은 누런 모래색이 아닌 잿빛으로 (#31)
+	pstone *= 0.55 + 0.45 * smoothstep(0.15, 0.6, pc.g); // 돌 사이의 틈은 그늘지고 잔자갈이 어둡다
+	pstone *= 0.85 + 0.3 * n1; // 물결에 쓸려 모인 곳마다 조금씩 다른 빛
+	// 젖은 띠: 물결이 닿는 곳은 짙고(물이 돌에 스며 빛을 덜 흩는다), 그 위로 축축한 띠가 옅어진다.
+	// 이 해변은 낮아서 자갈의 절반이 물보다 0.31 m 아래 높이에 있다: 높이로 0.1~0.3 m가 물가에서 몇 m의 띠가 된다.
+	float wet2 = 1.0 - smoothstep(0.0, 0.1 + n3 * 0.08, wpos.y);
+	float damp = 1.0 - smoothstep(0.06, 0.26 + n2 * 0.1, wpos.y);
+	pstone *= mix(1.0, 0.84, damp) * mix(1.0, 0.62, wet2);
+	// 물이 높을 때 닿은 줄: 밀려와 마른 해초가 띄엄띄엄 끊긴 검은 갈색 줄로 남는다 (해변 위쪽 끝의 중앙값 0.53 m 아래)
+	float wl = wpos.y - (0.42 + (n2 - 0.5) * 0.12);
+	float wrack = exp(-wl * wl / 0.0008) * smoothstep(0.45, 0.65, texture(noise_b, p * 0.6 + 0.2).r * 0.7 + n4 * 0.5) * wrack_k;
+	pstone = mix(pstone, vec3(0.035, 0.026, 0.014) * (0.8 + 0.4 * n4), wrack * 0.85);
+	grav_col = mix(grav_col * mix(1.0, 0.62, wet), pstone, peb_on);
+	wet = mix(wet, wet2, peb_on);
 	near_col = mix(near_col, grav_col, sp.r);
-	// 바위: 갈라진 틈은 어둡고, 위를 향한 면에는 잿빛 지의류와 이끼가 앉는다
-	float crack = 1.0 - smoothstep(0.0, 0.05, abs(texture(noise_b, p * 0.19).r - 0.5));
-	crack = max(crack, 1.0 - smoothstep(0.0, 0.035, abs(texture(noise_b, p * 0.47 + 0.3).r - 0.5)) * 0.7);
-	vec3 rk_col = rock * (0.6 + 0.6 * n3) * (1.0 - 0.45 * crack);
-	float lichen = smoothstep(0.55, 0.75, n2 * 0.6 + n3 * 0.5) * smoothstep(0.75, 0.92, nw.y);
-	rk_col = mix(rk_col, vec3(0.36, 0.38, 0.32) * (0.85 + 0.3 * n4), lichen * 0.5);
-	float moss = smoothstep(0.6, 0.8, n1 * 0.5 + n3 * 0.6) * smoothstep(0.85, 0.97, nw.y);
-	rk_col = mix(rk_col, grass_a * 1.1, moss * 0.7);
-	// 숲 비탈에 드러난 바위는 멀리서 보면 나무 갓에 반쯤 가려진다
-	near_col = mix(near_col, rk_col, sp.g * (1.0 - 0.65 * sp.a * smoothstep(25.0, 60.0, cam_d)));
+	// 바위(구운 층과 가파른 곳): 세 방향에서 읽어서 가파른 면에서도 무늬가 늘어나지 않게 하고, 편마암의 결과 갈라진 틈,
+	// 벽면을 타고 흐른 물의 검은 줄, 지의류의 점, 굴곡을 넣는다. 평평한 턱에는 풀과 이끼가 앉는다. (처음에는 위에서 내려다본
+	// 좌표로만 읽어서, 곶과 등성이의 가파른 면이 매끈한 잿빛 반죽처럼 보였다.) (#30, Claude가 정한 결정)
+	float rk = smoothstep(0.24, 0.42, slope + (n3 - 0.5) * 0.12);
+	float rw = max(sp.g * (1.0 - 0.65 * sp.a * smoothstep(25.0, 60.0, cam_d)), rk);
+	vec3 rock_c = rock;
+	vec3 rock_n = nw;
+	if (rw > 0.002 && w_near > 0.002) {
+		vec3 tb = pow(abs(nw), vec3(4.0));
+		tb /= tb.x + tb.y + tb.z;
+		float r1 = tri3(noise_a, wpos, tb, 0.18);
+		float r2 = tri3(noise_b, wpos, tb, 0.9);
+		float r3 = tri3(noise_b, wpos, tb, 3.7);
+		rock_c = mix(rock * 0.92, rock * 1.5, smoothstep(0.25, 0.8, r1 * 0.7 + r2 * 0.4)) * (0.84 + 0.32 * r3);
+		rock_c *= 1.0 + 0.07 * sin(dot(wpos, vec3(0.35, 1.0, 0.2)) * 3.1 + r2 * 7.0);
+		float c1 = tri3(noise_b, wpos, tb, 0.33);
+		float c2 = tri3(noise_b, wpos, tb, 0.81);
+		float crack = max(1.0 - smoothstep(0.0, 0.028, abs(c1 - 0.5)), (1.0 - smoothstep(0.0, 0.02, abs(c2 - 0.5))) * 0.6);
+		rock_c *= 1.0 - 0.55 * crack;
+		float bs = tb.x + tb.z + 1e-4;
+		float st = (texture(noise_b, vec2(wpos.z * 0.45, wpos.y * 0.07)).r * tb.x + texture(noise_b, vec2(wpos.x * 0.45, wpos.y * 0.07)).r * tb.z) / bs;
+		rock_c *= 1.0 - 0.22 * smoothstep(0.56, 0.74, st) * (1.0 - smoothstep(0.55, 0.85, nw.y));
+		// 벽의 층: 1.5~3 m마다 조금 밝고 어두운 띠가 비스듬히 지나간다 (쪼개진 턱)
+		float strata = texture(noise_b, vec2((wpos.x + wpos.z) * 0.03, wpos.y * 0.33 + r1 * 0.6)).r;
+		rock_c *= 0.88 + 0.24 * smoothstep(0.3, 0.7, strata);
+		float ls = tri3(noise_b, wpos, tb, 7.3);
+		rock_c = mix(rock_c, vec3(0.64, 0.64, 0.58) * (0.85 + 0.3 * r3), smoothstep(0.64, 0.72, ls) * smoothstep(0.35, 0.65, r2) * 0.55);
+		// 평평한 턱: 흙이 고여 풀과 이끼가 앉는다
+		float ledge = smoothstep(0.82, 0.93, nw.y + (r2 - 0.5) * 0.2) * smoothstep(0.4, 0.6, r1 + r3 * 0.3);
+		rock_c = mix(rock_c, mix(g * 0.8, moss_floor * (0.8 + 0.4 * r3), 0.5), ledge);
+		vec3 tx = (texture(detail_normal, wpos.zy * 0.7).rgb * 2.0 - 1.0) + (texture(detail_normal, wpos.zy * 0.23 + 0.31).rgb * 2.0 - 1.0) * 0.8;
+		vec3 ty = (texture(detail_normal, wpos.xz * 0.7).rgb * 2.0 - 1.0) + (texture(detail_normal, wpos.xz * 0.23 + 0.31).rgb * 2.0 - 1.0) * 0.8;
+		vec3 tz = (texture(detail_normal, wpos.xy * 0.7).rgb * 2.0 - 1.0) + (texture(detail_normal, wpos.xy * 0.23 + 0.31).rgb * 2.0 - 1.0) * 0.8;
+		tx = vec3(tx.xy * rock_bump + nw.zy, nw.x);
+		ty = vec3(ty.xy * rock_bump + nw.xz, nw.y);
+		tz = vec3(tz.xy * rock_bump + nw.xy, nw.z);
+		rock_n = normalize(tx.zyx * tb.x + ty.xzy * tb.y + tz.xyz * tb.z);
+	}
+	near_col = mix(near_col, rock_c, sp.g * (1.0 - 0.65 * sp.a * smoothstep(25.0, 60.0, cam_d)));
 
 	// 마당: 벽 둘레는 처마에서 떨어지는 물에 젖은 검은 흙이고, 문 앞과 길은 밟혀서 흙과 자갈이 드러난다
 	float yard = 0.0;
@@ -142,9 +207,8 @@ void fragment() {
 		near_col = mix(near_col, gravel * (0.75 + 0.5 * n4), grav * 0.85);
 	}
 	// 가파른 곳은 바위가 드러난다
-	float rk = smoothstep(0.24, 0.42, slope + (n3 - 0.5) * 0.12);
-	near_col = mix(near_col, rock * (0.75 + 0.5 * n3), rk);
-	near_col *= 0.82 + 0.36 * n4;
+	near_col = mix(near_col, rock_c, rk);
+	near_col *= mix(0.82 + 0.36 * n4, 1.0, rw); // 위에서 내려다본 잔 얼룩은 가파른 바위에서 세로로 늘어나므로 뺀다
 
 	// ---- 먼 산: pipeline/terrain/bake.py가 구운 상세 지도(far_map, 2 m/화소)의 굴곡과 숲으로 칠한다.
 	// 지도 밖(2 km 너머)은 메시의 높이와 경사로 칠한다.
@@ -156,12 +220,18 @@ void fragment() {
 	vec4 fm = texture(far_map, clamp(fuv, 0.0, 1.0));
 	vec2 fxz = fm.rg * 2.0 - 1.0;
 	vec3 fn = normalize(mix(nw, vec3(fxz.x, sqrt(max(1.0 - dot(fxz, fxz), 0.0)), fxz.y), w_map));
+	// 무늬와 재료를 가르는 법선은 상세 지도를 몇 단계 거친 mip(10 m 남짓 둘레)에서 읽는다. 원본의 법선은 2 m 화소마다
+	// 크게 오르내려서, 이것으로 세 방향의 비율과 풀과 바위, 눈을 가르면 2 m 화소를 따라 무늬가 바뀌어 계단 모양의
+	// 네모 조각이 생겼다(wall 장면). 빛은 원본의 법선으로 받아 벽의 결을 남긴다. (Claude가 정한 결정)
+	vec4 fms = texture(far_map, clamp(fuv, 0.0, 1.0), 2.0);
+	vec2 fxs = fms.rg * 2.0 - 1.0;
+	vec3 fns = normalize(mix(nw, vec3(fxs.x, sqrt(max(1.0 - dot(fxs, fxs), 0.0)), fxs.y), w_map));
 	// 빙하가 깎은 벽은 45~65도라서, 위에서 내려다본 좌표로 노이즈를 읽으면 무늬가 세로로 늘어나 번져 보였다.
 	// 벽의 결과 얼룩은 세 방향(동서를 보는 면, 땅, 남북을 보는 면)으로 읽어 법선으로 섞는다. (Claude가 정한 결정)
-	float f2 = tri_r(noise_a, wpos, fn, 0.0093, 0.5);
-	float f3 = tri_r(noise_b, wpos, fn, 0.041, 0.0);
-	float fslope = 1.0 - fn.y;
-	float cav = mix(0.0, (fm.b - 0.5) * 16.0, w_map); // 둘레보다 높으면(갈비뼈) +, 낮으면(골) - (m)
+	float f2 = tri_r(noise_a, wpos, fns, 0.0093, 0.5);
+	float f3 = tri_r(noise_b, wpos, fns, 0.041, 0.0);
+	float fslope = 1.0 - fns.y;
+	float cav = mix(0.0, (fms.b - 0.5) * 16.0, w_map); // 둘레보다 높으면(갈비뼈) +, 낮으면(골) - (m)
 	float tl = tree_line + (f1 - 0.5) * 160.0;
 	float cover_old = (1.0 - smoothstep(tl - 40.0, tl + 40.0, h)) * (1.0 - smoothstep(0.36, 0.48, slope + (f3 - 0.5) * 0.15));
 	float cover = mix(cover_old, fm.a, w_map);
@@ -183,7 +253,7 @@ void fragment() {
 	vec3 cl = cliff * (0.78 + 0.4 * f3) * mix(0.9, 1.08, f2);
 	float strata = texture(noise_b, vec2(p.x * 0.004 + p.y * 0.002, h * 0.045)).r;
 	cl *= 0.86 + 0.24 * strata;
-	cl = mix(cl, rust, smoothstep(0.55, 0.8, tri_r(noise_a, wpos, fn, 0.017, 0.2)) * 0.45);
+	cl = mix(cl, rust, smoothstep(0.55, 0.8, tri_r(noise_a, wpos, fns, 0.017, 0.2)) * 0.45);
 	float streak = texture(noise_b, vec2(p.x * 0.06 + p.y * 0.03, h * 0.0035)).r;
 	float wetline = smoothstep(-0.5, -2.5, cav) * 0.7 + smoothstep(0.62, 0.8, streak) * 0.45;
 	cl = mix(cl, cliff * 0.42, clamp(wetline, 0.0, 0.85));
@@ -191,7 +261,8 @@ void fragment() {
 	// 덜 가파른 턱에는 풀과 히스가 앉는다
 	vec3 ground_far = mix(heath * (0.8 + 0.4 * f3), heath_green * (0.85 + 0.3 * f2), smoothstep(0.4, 0.7, f2));
 	ground_far = mix(ground_far, heath_green * 1.1, (1.0 - smoothstep(tl - 200.0, tl, h)) * 0.6);
-	vec3 hi = mix(cl, ground_far, (1.0 - smoothstep(0.28, 0.46, fslope + (f3 - 0.5) * 0.1)) * 0.9);
+	float gw = (1.0 - smoothstep(0.28, 0.46, fslope + (f3 - 0.5) * 0.1)) * 0.9;
+	vec3 hi = mix(cl, ground_far, gw);
 	vec3 far_col = mix(hi, forest, thin);
 	// 물가의 띠: 젖은 바위와 자갈, 해초의 갈색
 	float shore_band = 1.0 - smoothstep(0.6, 3.0 + f3 * 3.0, h);
@@ -238,13 +309,37 @@ void fragment() {
 
 	vec3 col = mix(far_col, near_col, w_near);
 	ALBEDO = col;
-	float near_rough = mix(mix(mix(0.96, 0.85, max(rk, sp.g)), 0.78, yard), 0.7, wet * sp.r);
+	float near_rough = mix(mix(mix(0.96, 0.85, max(rk, sp.g)), 0.78, yard), mix(0.7, 0.42, peb_on), wet * sp.r);
 	ROUGHNESS = mix(mix(mix(0.95, 0.72, sn), 0.4, wfall), near_rough, w_near);
 	// 폭포의 흰 물은 그늘에서도 조금 밝다 (물보라가 하늘빛을 흩뿌린다)
 	EMISSION = vec3(0.10, 0.11, 0.12) * wfall * (1.0 - w_near);
 	// 먼 곳은 상세 지도의 기울기로 빛을 받는다(메시는 멀수록 성기다)
-	vec3 nfar = normalize(mix(nw, fn, 1.0 - w_near));
+	vec3 nfar = normalize(mix(normalize(mix(nw, rock_n, rw)), fn, 1.0 - w_near));
 	NORMAL = normalize((VIEW_MATRIX * vec4(nfar, 0.0)).xyz);
 	NORMAL_MAP = texture(detail_normal, p * 0.9).rgb;
-	NORMAL_MAP_DEPTH = mix(0.25, mix(0.7, 1.4, max(max(bare, rk), max(grav, sp.r))), w_near);
+	NORMAL_MAP_DEPTH = mix(0.25, mix(0.7, 1.4, max(max(bare, rk), max(grav, sp.r))) * (1.0 - 0.8 * rw), w_near);
+	// 자갈의 굴곡: 둘째 판은 돌려 읽었으므로 기울기를 되돌린다. 멀면 돌이 화소보다 작아져 반짝이므로 흐린다 (#31)
+	float pw = sp.r * peb_on * w_near * (1.0 - smoothstep(peb_fade * 0.35, peb_fade, cam_d)) * (1.0 - rk);
+	if (pw > 0.01) {
+		vec2 g1 = texture(peb_nrm, pu1, peb_bias).rg * 2.0 - 1.0;
+		vec2 g2 = texture(peb_nrm, pu2, peb_bias).rg * 2.0 - 1.0;
+		g2 = mat2(vec2(0.8, -0.6), vec2(0.6, 0.8)) * g2;
+		vec2 g = mix(g1, g2, psel) * peb_nk;
+		vec3 pn = vec3(g, sqrt(max(1.0 - dot(g, g), 0.05))) * 0.5 + 0.5;
+		NORMAL_MAP = mix(NORMAL_MAP, pn, pw);
+		NORMAL_MAP_DEPTH = mix(NORMAL_MAP_DEPTH, 1.0, pw);
+	}
+	if (review_mask > 0.5) {
+		int cn = RM_GROUND;
+		if (max(rk, sp.g * (1.0 - 0.65 * sp.a * smoothstep(25.0, 60.0, cam_d))) > 0.5) cn = RM_NEAR_ROCK;
+		else if (sp.r > 0.5 && grav < 0.5) cn = RM_GRAVEL;
+		int cf = RM_HEATH;
+		if (wfall > 0.4) cf = RM_WATERFALL;
+		else if (sn > 0.5) cf = RM_SNOW;
+		else if (shore_band > 0.5) cf = RM_SHORE;
+		else if (thin > 0.5) cf = RM_FAR_FOREST;
+		else if (gw < 0.45) cf = RM_CLIFF;
+		ALBEDO = vec3(0.0); ROUGHNESS = 1.0; METALLIC = 0.0; SPECULAR = 0.0;
+		EMISSION = rm_color(w_near > 0.5 ? cn : cf);
+	}
 }

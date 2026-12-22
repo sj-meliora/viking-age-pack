@@ -2,7 +2,8 @@
 // - 구름은 땅 위 cloud_height(m)에 펼친 평면에 구름 텍스처(assets/sky/clouds.png, tools/make_clouds.py)를 깔고,
 //   카메라에서 그 평면까지 쏜 선이 닿는 자리를 읽는다. 그래서 구름이 원근에 맞게 지평선으로 갈수록 작아진다.
 //   R 채널에서 문턱값을 잘라 구름을 만들고(cloud_cover가 덮는 정도), G 채널로 가장자리를 갉는다.
-// - 구름의 그늘은 해 쪽으로 조금 옮긴 자리를 한 번 더 읽어서 흉내 낸다. 해 쪽이 더 두꺼우면 그 구름은 그늘이다.
+// - 구름의 그늘은 흐린 밉맵에서 읽은 두께와, 해 쪽으로 조금 옮긴 자리의 두께의 차이로 흉내 낸다. 해 쪽이 더 두꺼우면
+//   그 구름은 그늘이다. 고운 밉맵에서 읽으면 구름 속에 잿빛 얼룩이 박혀서 흐린 밉맵에서 읽는다 (#29).
 // - 땅과 집을 비추는 하늘의 빛(큐브맵, AT_CUBEMAP_PASS)에는 구름을 멈춘 채로 그리고 해의 원반은 그리지 않는다.
 //   구름이 흘러가는 시간(cloud_time)은 전역 값이라서 바뀌어도 큐브맵을 다시 굽지 않는다. 눈에 보이는 하늘만 움직인다.
 // (Claude가 정한 결정, game/README.md)
@@ -10,6 +11,7 @@ shader_type sky;
 render_mode use_debanding;
 
 global uniform float cloud_time;
+#include "res://shaders/review_mask.gdshaderinc"
 
 uniform vec3 sun_dir = vec3(0.0, 0.6, 0.8); // 해가 있는 쪽 (단위 벡터)
 uniform vec4 zenith_color : source_color = vec4(0.36, 0.55, 0.82, 1.0);
@@ -32,10 +34,21 @@ uniform float cloud_opacity = 1.0;
 uniform vec2 cloud_wind = vec2(9.0, 3.0); // 구름이 흘러가는 빠르기(m/s)
 uniform float view_energy = 1.0; // 눈에 보이는 하늘의 밝기 (큐브맵은 1)
 
+uniform float cloud_v2 = 1.0;   // 시험용: 0이면 옛 구름(빛과 가장자리)으로 그린다
+uniform float cloud_edge = 0.07; // 구름의 가장자리를 갉는 잔 노이즈의 세기
+
 float cloud_n(vec2 uv) {
 	vec4 c = texture(cloud_tex, uv);
 	vec4 d = texture(cloud_tex, uv * 3.3 + vec2(0.37, 0.71));
 	return c.r - (d.g - 0.5) * 0.12;
+}
+
+// 가장자리만 더 잘게 갉는다: 구름의 속은 그대로 두고, 문턱값 둘레에서만 작은 노이즈를 한 번 더 뺀다
+float cloud_n2(vec2 uv, float th) {
+	float n = cloud_n(uv);
+	float e = texture(cloud_tex, uv * 9.7 + vec2(0.13, 0.57)).g - 0.5;
+	float rim = 1.0 - smoothstep(0.0, 0.16, abs(n - th));
+	return n - e * cloud_edge * rim;
 }
 
 float cloud_d(float n) {
@@ -46,6 +59,7 @@ float cloud_d(float n) {
 void sky() {
 	vec3 d = normalize(EYEDIR);
 	vec3 col;
+	float dens = 0.0;
 	if (d.y >= 0.0) {
 		float hz = pow(1.0 - d.y, horizon_power);
 		col = mix(zenith_color.rgb, horizon_color.rgb, hz);
@@ -53,20 +67,42 @@ void sky() {
 		col += sun_color.rgb * (pow(sd, 6.0) * 0.18 + pow(sd, 48.0) * 0.35) * sun_glow;
 
 		// 구름
-		float t = (cloud_height - POSITION.y) / max(d.y, 0.035);
+		// 구름의 면은 땅처럼 둥글게 휜다. 평평한 면에 거리의 끝만 두면(d.y를 0.035에서 자르면) 수평선 바로 위의 구름이
+		// 세로 막대로 늘어났다(사용자가 보낸 폰의 사진에서 찾음). 0.005는 2 * 높이 / 반지름이고, 수평선에서 약 62 km 앞까지 본다.
+		float t = 2.0 * (cloud_height - POSITION.y) / (d.y + sqrt(d.y * d.y + 0.005));
 		vec2 wp = POSITION.xz + d.xz * t;
 		if (!AT_CUBEMAP_PASS) wp -= cloud_wind * cloud_time;
 		vec2 uv = wp / cloud_scale;
-		float n = cloud_n(uv);
-		float dens = cloud_d(n);
+		float th = 1.0 - cloud_cover;
+		float n = cloud_v2 > 0.5 ? cloud_n2(uv, th) : cloud_n(uv);
+		dens = cloud_d(n);
 		if (dens > 0.0) {
 			vec2 ts = normalize(sun_dir.xz + vec2(1e-4)) * (260.0 / cloud_scale);
-			float n2 = cloud_n(uv + ts);
-			float thick = clamp((n - (1.0 - cloud_cover)) * 3.0, 0.0, 1.0);
-			float shade = clamp((n2 - n) * 4.0 + thick * 0.55, 0.0, 1.0);
-			vec3 cc = mix(cloud_lit.rgb, cloud_shade.rgb, shade);
-			// 해 쪽의 얇은 가장자리는 해의 빛이 비쳐 밝다
-			cc += sun_color.rgb * pow(sd, 5.0) * (1.0 - thick) * 0.45;
+			vec3 cc;
+			if (cloud_v2 > 0.5) {
+				// 두께: 문턱값 위로 얼마나 올라왔나. 밑에서 올려다보면 두꺼운 속은 해를 가려 잿빛이고,
+				// 얇은 가장자리와 해 쪽의 둘레는 빛이 비쳐 밝다. 그늘은 흐린 밉맵에서 읽어 얼룩이 지지 않게 한다.
+				float thick = 1.0 - exp(-max(n - th, 0.0) * 7.0);
+				float nb = texture(cloud_tex, uv, 2.0).r;
+				float tb = 1.0 - exp(-max(nb - th, 0.0) * 6.0);
+				float nbs = texture(cloud_tex, uv + ts, 2.0).r;
+				float side = clamp((nbs - nb) * 3.0, -1.0, 1.0); // +: 해 쪽이 더 두껍다 (이쪽은 그늘진 옆면)
+				float under = smoothstep(0.05, 0.5, d.y); // 머리 위로 갈수록 구름의 밑면이 보인다
+				float shade = clamp(tb * mix(0.45, 0.95, under) + side * 0.3 - (1.0 - thick) * 0.25, 0.0, 1.0);
+				shade = shade * shade * (3.0 - 2.0 * shade);
+				cc = mix(cloud_lit.rgb, cloud_shade.rgb, shade);
+				// 해 쪽의 얇은 가장자리: 은빛 둘레
+				float rimlit = (1.0 - thick) * (1.0 - smoothstep(-0.2, 0.4, side));
+				cc += sun_color.rgb * (pow(sd, 4.0) * 0.5 + 0.06) * rimlit;
+				// 얇은 곳은 뒤의 하늘빛이 비친다
+				cc = mix(cc, col, (1.0 - thick) * 0.15);
+			} else {
+				float n2 = cloud_n(uv + ts);
+				float thick = clamp((n - (1.0 - cloud_cover)) * 3.0, 0.0, 1.0);
+				float shade = clamp((n2 - n) * 4.0 + thick * 0.55, 0.0, 1.0);
+				cc = mix(cloud_lit.rgb, cloud_shade.rgb, shade);
+				cc += sun_color.rgb * pow(sd, 5.0) * (1.0 - thick) * 0.45;
+			}
 			// 먼 구름은 지평선의 옅은 공기에 묻힌다
 			float far = smoothstep(0.32, 0.0, d.y);
 			cc = mix(cc, horizon_color.rgb * 1.02, far * 0.55);
@@ -82,5 +118,6 @@ void sky() {
 		col = mix(ground_horizon_color.rgb, ground_bottom_color.rgb, clamp(1.0 - pow(1.0 - c, 50.0), 0.0, 1.0));
 	}
 	if (!AT_CUBEMAP_PASS) col *= view_energy;
+	if (review_mask > 0.5 && !AT_CUBEMAP_PASS) col = rm_color(dens > 0.5 ? RM_CLOUD : RM_SKY);
 	COLOR = col;
 }
