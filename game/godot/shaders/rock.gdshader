@@ -51,6 +51,11 @@ void fragment() {
 	float n3 = tri(noise_b, wpos, b, 3.7);
 	vec3 col = mix(stone_b, stone_a, smoothstep(0.25, 0.8, n1 * 0.7 + n2 * 0.4));
 	col *= mix(1.0, 0.84 + 0.32 * n3, mix(1.0, 0.45, joint_on));
+	// 큰 얼룩: 이끼가 얇게 앉은 초록과 녹물의 갈색. 땅의 바위(terrain.gdshader)와 같은 값이다 (#30)
+	float a1 = tri(noise_a, wpos + 7.3, b, 0.11);
+	float a2 = tri(noise_b, wpos + 3.1, b, 0.29);
+	col = mix(col, col * vec3(0.80, 0.90, 0.62), smoothstep(0.48, 0.70, a1 * 0.6 + a2 * 0.5) * 0.7);
+	col = mix(col, col * vec3(1.12, 0.94, 0.74), smoothstep(0.52, 0.72, (1.0 - a1) * 0.6 + a2 * 0.5) * 0.5);
 	// 편마암의 결: 비스듬한 층이 밝고 어둡게 번갈아 든다
 	float band = sin(dot(wpos, vec3(0.35, 1.0, 0.2)) * 3.1 + n2 * 7.0);
 	col *= 1.0 + 0.07 * band;

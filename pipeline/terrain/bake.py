@@ -92,6 +92,29 @@ def near_height(x, z):
 
 chunks = []  # (이름, 꼭짓점, 법선, 삼각형)
 
+# 갈라진 바위(fjord.py의 rock_blocks)는 1 m 격자로 담기지 않는다: 턱이 1 m 너비로 눕고 모서리가 톱니가 된다. 그래서 바위가 있는
+# 칸만 3 × 3으로 더 나눈다. 나누지 않은 칸과 만나는 변의 점은 그 변의 곧은 선에 두어 틈이 벌어지지 않게 한다. (#30, Claude가 정한 결정)
+SUB = 3
+_w = F.rock_weight(GXX, -GZZ)
+_c = np.maximum(np.maximum(_w[:-1, :-1], _w[1:, :-1]), np.maximum(_w[:-1, 1:], _w[1:, 1:])) > 0.02
+FINE = _c & (GXX[:-1, :-1] < F.ROCK_BOX[1])
+_fj, _fi = np.nonzero(FINE)
+FX0, FZ0 = int(_fi.min()), int(_fj.min())  # 촘촘한 격자의 첫 칸
+FNX, FNZ = int(_fi.max()) + 1 - FX0, int(_fj.max()) + 1 - FZ0
+fgx = gx[FX0] + np.arange(FNX * SUB + 1) * (STEP / SUB)
+fgz = gz[FZ0] + np.arange(FNZ * SUB + 1) * (STEP / SUB)
+FGX, FGZ = np.meshgrid(fgx, fgz)
+FH_ = G(FGX, FGZ)
+FNRM = normals(FGX, FGZ, 0.2)
+# 나누지 않은 칸과 그 둘레의 점은 1 m 격자의 두 삼각형 위에 둔다
+_cj, _ci = np.meshgrid(np.arange(FNZ * SUB + 1), np.arange(FNX * SUB + 1), indexing="ij")
+_fine_pt = np.ones(FH_.shape, bool)
+for dj in (0, -1):
+    for di in (0, -1):
+        qj, qi = (_cj + dj) // SUB + FZ0, (_ci + di) // SUB + FX0
+        inside = (qj >= 0) & (qi >= 0) & (qj < NZ) & (qi < NX)
+        _fine_pt &= np.where(inside, FINE[np.clip(qj, 0, NZ - 1), np.clip(qi, 0, NX - 1)], False)
+
 
 def grid_tile(i0, i1, j0, j1):
     ii, jj = np.meshgrid(np.arange(i0, i1 + 1), np.arange(j0, j1 + 1))
@@ -101,10 +124,82 @@ def grid_tile(i0, i1, j0, j1):
     tris = []
     for j in range(j1 - j0):
         for i in range(i1 - i0):
+            if FINE[j0 + j, i0 + i]:
+                continue
             a = j * w + i
             b, c, d = a + 1, a + w, a + w + 1  # (i+1,j), (i,j+1), (i+1,j+1)
             tris += [(a, b, d), (a, d, c)]
     return pos, nrm, fix_winding(pos, np.array(tris, np.int32))
+
+
+def fine_tile():
+    """바위가 있는 칸을 3 × 3으로 나눈 조각."""
+    ids = -np.ones(FH_.shape, int)
+    q = np.argwhere(FINE[FZ0:FZ0 + FNZ, FX0:FX0 + FNX])
+    tris = []
+    for j, i in q:
+        for b in range(SUB):
+            for a in range(SUB):
+                jj, ii = j * SUB + b, i * SUB + a
+                p = [(jj, ii), (jj, ii + 1), (jj + 1, ii), (jj + 1, ii + 1)]
+                h = [FH_[t] for t in p]
+                # 두 대각선 가운데 높이의 차이가 작은 쪽으로 나눈다: 턱의 모서리가 톱니가 되지 않는다
+                if abs(h[0] - h[3]) <= abs(h[1] - h[2]):
+                    tris += [(p[0], p[1], p[3]), (p[0], p[3], p[2])]
+                else:
+                    tris += [(p[0], p[1], p[2]), (p[1], p[3], p[2])]
+    T = np.array(tris)  # (삼각형, 3, 2)
+    key = T[..., 0] * FH_.shape[1] + T[..., 1]
+    P3 = np.stack([fgx[T[..., 1]], FH_[T[..., 0], T[..., 1]], fgz[T[..., 0]]], -1)
+    fn = np.cross(P3[:, 1] - P3[:, 0], P3[:, 2] - P3[:, 0])
+    fn *= np.sign(fn[:, 1:2]) + (fn[:, 1:2] == 0)
+    fu = fn / np.linalg.norm(fn, axis=1, keepdims=True)
+    # 모서리에서 법선을 나눈다: 한 점을 함께 쓰는 면 가운데 38도 안에서 만나는 것끼리만 평균 낸다. 점마다 법선을 하나만 두면,
+    # 턱의 위와 아래의 점이 모두 위를 보아서 곧게 선 면이 평평한 땅처럼 햇빛을 받고 풀의 칠이 세로로 늘어났다. 평가자가
+    # "하얀 가시", "흘러내린 석회"라고 했다. (#30, Claude가 정한 결정)
+    flat = key.ravel()
+    order = np.argsort(flat, kind="stable")
+    start = np.flatnonzero(np.r_[True, np.diff(flat[order]) != 0])
+    end = np.r_[start[1:], len(flat)]
+    CN = np.zeros((len(flat), 3))
+    soft = ~_fine_pt  # 나누지 않은 땅과 만나는 점은 그 땅의 법선을 쓴다
+    for a, b in zip(start, end):
+        c = order[a:b]
+        f = c // 3
+        near = fu[f] @ fu[f].T > 0.788
+        n = near @ fn[f]
+        n /= np.linalg.norm(n, axis=1, keepdims=True)
+        jj, ii = divmod(int(flat[c[0]]), FH_.shape[1])
+        if soft[jj, ii]:
+            ok = fu[f] @ FNRM[jj, ii] > 0.788
+            n[ok] = FNRM[jj, ii]
+        CN[c] = n
+    q3 = np.round(CN * 100).astype(int)
+    uniq, first, inv = np.unique(np.column_stack([flat, q3]), axis=0, return_index=True, return_inverse=True)
+    pos = P3.reshape(-1, 3)[first]
+    return pos, CN[first].astype(np.float32), fix_winding(pos, inv.reshape(-1, 3).astype(np.int32))
+
+
+_coarse = near_height(FGX, FGZ)
+FH_ = np.where(_fine_pt, FH_, _coarse).astype(np.float32)
+_pos, _nrm, _tri = fine_tile()
+_zc = _pos[_tri].mean(1)[:, 2]
+_cut = np.quantile(_zc, [0, 0.25, 0.5, 0.75, 1])
+for _k in range(4):  # 남북으로 넷으로 나눠서, 화면 밖의 바위는 그리지 않는다
+    _t = _tri[(_zc >= _cut[_k]) & ((_zc < _cut[_k + 1]) | (_k == 3))]
+    _u, _inv = np.unique(_t, return_inverse=True)
+    chunks.append((f"nearfine{_k}", _pos[_u], _nrm[_u], _inv.reshape(-1, 3).astype(np.int32)))
+
+
+def near_height(x, z, _base=near_height):
+    """게임의 height()와 같다: 바위 자리에서는 촘촘한 격자에서 읽는다."""
+    x, z = np.broadcast_arrays(np.asarray(x, float), np.asarray(z, float))
+    h = np.array(_base(x, z), float)
+    fx, fz = (x - fgx[0]) * SUB / STEP, (z - fgz[0]) * SUB / STEP
+    m = (fx >= 0) & (fz >= 0) & (fx < FNX * SUB) & (fz < FNZ * SUB)
+    if m.any():
+        h[m] = ndimage.map_coordinates(FH_.astype(float), [fz[m], fx[m]], order=1)
+    return h
 
 
 # 화면 밖의 땅을 그리지 않도록 한 변이 60~72 m인 조각으로 나눈다
@@ -509,6 +604,7 @@ FAR_STEP = 32.0
 far_x = np.arange(-3200, 3200 + 1, FAR_STEP)
 far_z = np.arange(-3200, 3200 + 1, FAR_STEP)
 FH = G(*np.meshgrid(far_x, far_z)).astype(np.float32)
+fi_off = put(FH_, np.float32)
 fh_off = put(FH, np.float32)
 g_off = put(dens_u8, np.uint8)
 sp_off = put(splat_u8, np.uint8)
@@ -555,6 +651,8 @@ stats = {
 meta = {
     "note": "pipeline/terrain/bake.py가 만든다. 좌표는 게임의 것(x 동쪽, z 남쪽, 물의 높이 0)이다.",
     "near": {"x0": X0, "z0": Z0, "step": STEP, "nx": NX + 1, "nz": NZ + 1, "off": h_off[0]},
+    # 갈라진 바위 자리의 촘촘한 격자: 이 안에서는 height()가 이것을 읽는다
+    "fine": {"x0": float(fgx[0]), "z0": float(fgz[0]), "step": STEP / SUB, "nx": len(fgx), "nz": len(fgz), "off": fi_off[0]},
     "far": {"x0": float(far_x[0]), "z0": float(far_z[0]), "step": FAR_STEP, "nx": len(far_x), "nz": len(far_z),
             "off": fh_off[0]},
     "grass": {"x0": X0, "z0": Z0, "step": GP, "nx": gw, "nz": gh_, "off": g_off[0]},

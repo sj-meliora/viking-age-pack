@@ -38,7 +38,8 @@ uniform vec3 grass_a : source_color = vec3(0.181, 0.203, 0.083); // 풀잎의 �
 uniform vec3 grass_b : source_color = vec3(0.298, 0.307, 0.132);
 uniform vec3 dry : source_color = vec3(0.42, 0.38, 0.17);
 uniform vec3 dirt : source_color = vec3(0.30, 0.24, 0.17);
-uniform vec3 rock : source_color = vec3(0.33, 0.33, 0.32);
+uniform vec3 rock : source_color = vec3(0.335, 0.322, 0.296);
+uniform float rock_age = 1.0; // 바위의 큰 얼룩: 이끼가 앉은 초록과 녹물의 갈색 (#30)
 uniform vec3 gravel : source_color = vec3(0.40, 0.39, 0.36);
 uniform vec3 soil : source_color = vec3(0.16, 0.13, 0.10);
 uniform float rib_soft = 0.9; // 먼 비탈의 이어진 줄을 얼룩마다 끊는 정도
@@ -227,7 +228,7 @@ void fragment() {
 		float r1 = tri3(noise_a, wpos, tb, 0.18);
 		float r2 = tri3(noise_b, wpos, tb, 0.9);
 		float r3 = tri3(noise_b, wpos, tb, 3.7);
-		rock_c = mix(rock * 0.92, rock * 1.5, smoothstep(0.25, 0.8, r1 * 0.7 + r2 * 0.4)) * mix(1.0, 0.84 + 0.32 * r3, mix(1.0, 0.45, joint_on));
+		rock_c = mix(rock * 0.84, rock * 1.32, smoothstep(0.25, 0.8, r1 * 0.7 + r2 * 0.4)) * mix(1.0, 0.84 + 0.32 * r3, mix(1.0, 0.45, joint_on));
 		rock_c *= 1.0 + 0.07 * sin(dot(wpos, vec3(0.35, 1.0, 0.2)) * 3.1 + r2 * 7.0);
 		float c1 = tri3(noise_b, wpos, tb, 0.33);
 		float c2 = tri3(noise_b, wpos, tb, 0.81);
@@ -236,6 +237,13 @@ void fragment() {
 		float bs = tb.x + tb.z + 1e-4;
 		float st = (texture(noise_b, vec2(wpos.z * 0.45, wpos.y * 0.07)).r * tb.x + texture(noise_b, vec2(wpos.x * 0.45, wpos.y * 0.07)).r * tb.z) / bs;
 		rock_c *= 1.0 - 0.22 * smoothstep(0.56, 0.74, st) * (1.0 - smoothstep(0.55, 0.85, nw.y));
+		// 큰 얼룩: 고른 잿빛이면 시멘트를 바른 벽처럼 보인다. 이끼가 얇게 앉은 자리와 녹물이 밴 자리가 1~5 m 크기로 섞인다 (#30)
+		float a1 = tri3(noise_a, wpos + 7.3, tb, 0.11);
+		float a2 = tri3(noise_b, wpos + 3.1, tb, 0.29);
+		float gr = smoothstep(0.48, 0.70, a1 * 0.6 + a2 * 0.5) * rock_age;
+		float ru = smoothstep(0.52, 0.72, (1.0 - a1) * 0.6 + a2 * 0.5) * rock_age;
+		rock_c = mix(rock_c, rock_c * vec3(0.80, 0.90, 0.62), gr * 0.85);
+		rock_c = mix(rock_c, rock_c * vec3(1.12, 0.94, 0.74), ru * 0.6);
 		// 벽의 층: 1.5~3 m마다 조금 밝고 어두운 띠가 비스듬히 지나간다 (쪼개진 턱)
 		float strata = texture(noise_b, vec2((wpos.x + wpos.z) * 0.03, wpos.y * 0.33 + r1 * 0.6)).r;
 		rock_c *= 0.88 + 0.24 * smoothstep(0.3, 0.7, strata);
@@ -246,7 +254,7 @@ void fragment() {
 		rock_c *= mix(1.0, clamp(1.0 + (jb.x - 0.47) * 3.6, 0.3, 1.25), jw);
 		rock_c = mix(rock_c, mix(g * 0.75, moss_floor, 0.45), clamp(jb.y * 1.7, 0.0, 1.0) * smoothstep(0.3, 0.6, r1) * 0.8 * jw);
 		float ls = tri3(noise_b, wpos, tb, 7.3);
-		rock_c = mix(rock_c, vec3(0.64, 0.64, 0.58) * (0.85 + 0.3 * r3), smoothstep(0.64, 0.72, ls) * smoothstep(0.35, 0.65, r2) * 0.55);
+		rock_c = mix(rock_c, vec3(0.56, 0.56, 0.49) * (0.85 + 0.3 * r3), smoothstep(0.64, 0.72, ls) * smoothstep(0.35, 0.65, r2) * 0.45);
 		// 평평한 턱: 흙이 고여 풀과 이끼가 앉는다
 		float ledge = smoothstep(0.82, 0.93, nw.y + (r2 - 0.5) * 0.2) * smoothstep(0.4, 0.6, r1 + r3 * 0.3);
 		rock_c = mix(rock_c, mix(g * 0.8, moss_floor * (0.8 + 0.4 * r3), 0.5), ledge);

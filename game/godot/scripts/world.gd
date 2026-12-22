@@ -36,6 +36,10 @@ var _n0 := Vector2.ZERO
 var _ns := 1.0
 var _nn := Vector2i.ZERO
 var _far_h := PackedFloat32Array() # 먼 땅(32 m 격자)의 높이
+var _fine_h := PackedFloat32Array()
+var _i0 := Vector2.ZERO
+var _is := 1.0
+var _in := Vector2i.ZERO
 var _f0 := Vector2.ZERO
 var _fs := 32.0
 var _fn := Vector2i.ZERO
@@ -353,6 +357,12 @@ func _load_terrain() -> void:
 	_fs = f.step
 	_fn = Vector2i(int(f.nx), int(f.nz))
 	_far_h = _bytes(int(f.off), _fn.x * _fn.y * 4).to_float32_array()
+	if terrain.has("fine"):
+		var fi: Dictionary = terrain.fine
+		_i0 = Vector2(fi.x0, fi.z0)
+		_is = fi.step
+		_in = Vector2i(int(fi.nx), int(fi.nz))
+		_fine_h = _bytes(int(fi.off), _in.x * _in.y * 4).to_float32_array()
 	var g: Dictionary = terrain.grass
 	_g0 = Vector2(g.x0, g.z0)
 	_gs = g.step
@@ -387,6 +397,15 @@ func _bytes(off: int, n: int) -> PackedByteArray:
 # 땅의 높이. 걸을 수 있는 곳과 그 둘레(가까운 격자)는 그려진 메시와 같은 삼각형으로 찾는다. 그래서 발이 그려진
 # 땅에 맞는다. 그 밖은 32 m 격자에서 겹선형으로 찾는다 (그려진 메시와 몇 m까지 다를 수 있다).
 func height(x: float, z: float) -> float:
+	# 갈라진 바위 자리(#30)는 촘촘한 격자에서 찾는다. 걸을 수 있는 땅은 여기에 들지 않는다.
+	if _in.x > 0:
+		var gx := (x - _i0.x) / _is
+		var gz := (z - _i0.y) / _is
+		if gx >= 0.0 and gz >= 0.0 and gx < _in.x - 1 and gz < _in.y - 1:
+			var ii := int(gx)
+			var ij := int(gz)
+			var iq := ij * _in.x + ii
+			return lerpf(lerpf(_fine_h[iq], _fine_h[iq + 1], gx - ii), lerpf(_fine_h[iq + _in.x], _fine_h[iq + _in.x + 1], gx - ii), gz - ij)
 	var fx := (x - _n0.x) / _ns
 	var fz := (z - _n0.y) / _ns
 	if fx >= 0.0 and fz >= 0.0 and fx <= _nn.x - 1 and fz <= _nn.y - 1:
@@ -1155,7 +1174,7 @@ func _talus(r: RandomNumberGenerator, xf: Array) -> void:
 					var ss := r.randf_range(0.15, 0.42)
 					if _slope(q.x, q.y) > 0.7: continue
 					if in_bounds(q.x, q.y): ss = minf(ss, 0.26)
-					xf[kind.call(ss)].append(Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3(ss, ss * 0.8, ss)), Vector3(q.x, height(q.x, q.y) + ss * 0.1, q.y)))
+					xf[kind.call(ss)].append(Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3(ss, ss * 0.8, ss)), Vector3(q.x, height(q.x, q.y) - ss * 0.16, q.y)))
 				continue
 			# 벽까지의 거리: 네 방향에서 가파른 곳을 찾는다
 			var near := 9.0
@@ -1166,6 +1185,8 @@ func _talus(r: RandomNumberGenerator, xf: Array) -> void:
 					var qz: float = pz + sin(a) * d
 					if _slope(qx, qz) > 0.7 and height(qx, qz) > h + 0.3: near = minf(near, d)
 			if near > 5.0 or keep > 1.05 - near * 0.24: continue
+			# 높은 턱에는 비바람에 쓸려 남은 돌이 드물다. 턱마다 고르게 놓으면 납작한 돌을 뿌려 놓은 듯 보였다 (#30)
+			if h > 3.2 and keep > 0.22: continue
 			# 걸을 수 있는 땅에는 큰 돌을 두지 않는다. 벽에 바로 붙은 자리에는 발목보다 낮은 잔돌만 둔다
 			var fit := true
 			for k in 8:
@@ -1175,7 +1196,7 @@ func _talus(r: RandomNumberGenerator, xf: Array) -> void:
 				if near > 2.5: continue
 				size = 0.12 + 0.2 * big
 			var b := Basis(Vector3.UP, yaw).scaled(Vector3(size, size * sq, size * r.randf_range(0.7, 1.1)))
-			xf[kind.call(size)].append(Transform3D(b, Vector3(px, h - size * sq * 0.25, pz)))
+			xf[kind.call(size)].append(Transform3D(b, Vector3(px, h - size * sq * 0.42, pz)))
 		x += 1.15
 
 
@@ -1187,8 +1208,8 @@ func _outcrops(base_mat: ShaderMaterial) -> void:
 	# 곶의 바위 판은 그 밑의 바탕 바위(지형의 바위 칠)와 같은 밝기와 빛깔로 칠한다. 바닷가의 둥근 돌 색을 그대로 쓰면
 	# 그늘에서 바탕 바위보다 20~30% 어둡고 덜 푸르러서, 따로 붙인 돌로 읽혔다.
 	var mat: ShaderMaterial = base_mat.duplicate()
-	mat.set_shader_parameter("stone_a", Color(0.59, 0.58, 0.56))
-	mat.set_shader_parameter("stone_b", Color(0.38, 0.37, 0.37))
+	mat.set_shader_parameter("stone_a", Color(0.50, 0.48, 0.44))
+	mat.set_shader_parameter("stone_b", Color(0.31, 0.30, 0.275))
 	mat.set_shader_parameter("merged", true)
 	var r := RandomNumberGenerator.new()
 	r.seed = 3030
@@ -1451,6 +1472,11 @@ func _shrubs() -> void:
 			if in_bounds(p.x, p.y): continue
 			if clump.get_noise_2d(p.x, p.y) < 0.12: continue
 			spots.append([p, 1.0])
+	# 마당 서쪽의 바위 등성이 뒤와 골: 마당에서 올려다보면 매끈한 맨땅이 바위 위로 드러나서, 무리를 더 촘촘히 심는다 (#30)
+	for k in 420:
+		var p := Vector2(r.randf_range(-93.0, -57.0), r.randf_range(-66.0, 14.0))
+		if in_bounds(p.x, p.y) or clump.get_noise_2d(p.x, p.y) < -0.12: continue
+		spots.append([p, 1.0])
 	for it in spots:
 		if it[1] < 1.0: continue
 		var p: Vector2 = it[0]
