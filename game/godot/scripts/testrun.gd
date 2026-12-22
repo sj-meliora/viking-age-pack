@@ -34,6 +34,7 @@ func _ready() -> void:
 	if args.get("glow", "") == "0": main.world.env.glow_enabled = false
 	if args.get("fxaa", "") == "0": get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	if args.has("near"): main.camera.near = float(args.near)
+	if args.has("follow"): main.follow_rate = float(args.follow) # 카메라가 몸을 메우는 빠르기, -1이면 몸을 그대로 따라간다 (#27)
 	# --scale=0.6: 3D를 그리는 해상도의 비율을 정한다 (폰의 자동 화질이 낮춘 해상도를 흉내 낸다)
 	if args.has("scale"):
 		main.render_scale = float(args.scale)
@@ -89,12 +90,13 @@ func _ready() -> void:
 	if args.get("grass", "") == "0":
 		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if args.get("test", "") != "motion":
+	if not args.get("test", "") in ["motion", "camera"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
 		"frames": await _frames()
 		"motion": _motion()
+		"camera": _camera_sway()
 		"touch": await _touch()
 		"perf": await _perf()
 		"shore-run": await _shore_run()
@@ -463,6 +465,41 @@ func _motion() -> void:
 	f.store_string(JSON.stringify(report, "  "))
 	f.close()
 	print(JSON.stringify(report))
+
+# 그리지 않고, 똑바로 걷고 뛸 때 카메라가 좌우와 앞뒤로 얼마나 흔들리는지 잰다 (#27 넷째 판). 프레임마다 카메라, 몸의 자리
+# (디딘 발 고정이 옮기는 뿌리), 골반의 자리를 적고, 셈은 tools/cam_sway.py가 한다.
+func _camera_sway() -> void:
+	var rows := {}
+	for fps in [30.0, 60.0]:
+		for sg in [["walk", _stick(0, -1, 0.5)], ["run", _stick(0, -1, 1.0)]]:
+			main.hero.place(0.0, 0.0, 0.0)
+			_set_cam(PI, 0.14, 4.2)
+			var out := []
+			for i in int(fps * 7.0):
+				_step(1.0 / fps, sg[1])
+				var c: Vector3 = main.camera.global_position
+				var h: Vector3 = main.hero.position
+				var b: Vector3 = main.hero.bone_world("hips")
+				out.append([c.x, c.y, c.z, h.x, h.y, h.z, b.x, b.y, b.z])
+			rows["%s-%d" % [sg[0], int(fps)]] = out
+	# 출발, 멈춤, 뒤로 돌기, 벽 타기: 카메라가 몸보다 앞서 나갔다가 되돌아오거나 몸을 놓치지 않는지 본다
+	var gs: Vector2 = main.world.from_house(10.0, -3.4)
+	var gd: Vector2 = main.world.from_house(-1.0, 1.0) - main.world.from_house(0, 0)
+	for sg in [["turns", Vector2.ZERO, 0.0, [[IDLE, 0.5], [_stick(0, -1, 1.0), 2.5], [IDLE, 1.5], [_stick(0, 1, 1.0), 2.0], [_stick(1, 0, 1.0), 2.0], [IDLE, 1.5]]],
+			["wall", gs, atan2(gd.x, gd.y), [[_stick(0, -1, 1.0), 4.0], [IDLE, 1.5]]]]:
+		main.hero.place(sg[1].x, sg[1].y, sg[2])
+		_set_cam(sg[2] + PI, 0.14, 4.2)
+		var out := []
+		for st in sg[3]:
+			for i in int(30.0 * st[1]):
+				_step(1.0 / 30.0, st[0])
+				var h: Vector3 = main.hero.position
+				var tg: Vector3 = main.cam.target
+				out.append([tg.x, tg.y, tg.z, h.x, h.y, h.z, main.hero.speed])
+		rows[sg[0]] = out
+	var fa := FileAccess.open(args.get("out", "user://camera.json"), FileAccess.WRITE)
+	fa.store_string(JSON.stringify(rows))
+	fa.close()
 
 # 몸의 가장자리에서 집의 벽과 버팀목까지의 가장 짧은 거리(m). 음수면 몸이 파고들었다.
 func _house_clear(p: Vector2) -> float:

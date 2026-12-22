@@ -71,10 +71,30 @@ uniform vec3 sun_col = vec3(1.0, 0.94, 0.84);
 uniform float sun_glint = 1.6;
 uniform vec3 wf_base = vec3(0.0, -100.0, 0.0); // 폭포가 떨어지는 자리: 둘레에 거품과 물결이 인다
 
-varying vec3 wpos;
+// 물의 점의 자리를 화소마다 시선과 물의 면(높이 0)이 만나는 점으로 직접 구한다 (#27 넷째 판, Claude가 정한 결정).
+// 전에는 꼭짓점의 자리를 보간해 받았다(varying). 물은 한 변이 7,000 m인 판이라, 폰의 GPU(S24+)가 이 큰 삼각형 안의 자리를
+// 거친 계단으로 보간했다. 그래서 비친 폭포와 물가의 거품이 화면에서 폭 10화소쯤의 네모 조각으로 깨졌고, 카메라를 돌리면
+// 비친 모양이 이 계단을 넘을 때마다 좌우로 튀었다. 이 환경의 렌더러(lavapipe)는 정밀하게 보간해서 보이지 않았다.
+// 시험용 debug_interp: 0보다 크면 그 계단을 흉내 낸다(시선 1 m마다의 자리를 이 간격으로 자른다. 폰의 사진에서 잰 값은 0.0066).
+uniform float debug_interp = 0.0;
 
-void vertex() {
-	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+vec2 stair(vec2 v, float s) {
+	return floor(v / s + 0.5) * s;
+}
+
+vec3 water_point(vec2 screen_uv, mat4 inv_proj, mat4 inv_view, vec3 cam) {
+	vec4 q = inv_proj * vec4(screen_uv * 2.0 - 1.0, 0.5, 1.0);
+	vec2 e = q.xy / -q.z; // 카메라 앞 1 m에서 본 화소의 자리
+	vec3 d = inv_view[0].xyz * e.x + inv_view[1].xyz * e.y - inv_view[2].xyz;
+	float inv_w = max(-d.y / cam.y, 1e-5);
+	vec2 a = d.xz + cam.xz * inv_w;
+	if (debug_interp > 0.0) {
+		// GPU가 보간하는 값(자리/깊이)은 화면의 가로와 세로에 곧은 식이다. 가로 몫과 세로 몫을 따로 자르면 폰의 격자 무늬가 된다
+		vec2 ax = inv_view[0].xz - cam.xz * inv_view[0].y / cam.y;
+		vec2 ay = inv_view[1].xz - cam.xz * inv_view[1].y / cam.y;
+		a = stair(ax * e.x, debug_interp) + stair(ay * e.y, debug_interp) - inv_view[2].xz + cam.xz * inv_view[2].y / cam.y;
+	}
+	return vec3(a.x / inv_w, 0.0, a.y / inv_w);
 }
 
 vec2 slope_at(sampler2D tex, vec2 uv, float bias) {
@@ -122,6 +142,7 @@ vec3 refl_taps(sampler2D tex, vec2 ruv, vec2 o1, vec2 o2, float hy, float up) {
 }
 
 void fragment() {
+	vec3 wpos = water_point(SCREEN_UV, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX, CAMERA_POSITION_WORLD);
 	vec2 p = wpos.xz;
 	float t = TIME;
 	float tw = t * wave_time * wave_speed;

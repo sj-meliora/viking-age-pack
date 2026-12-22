@@ -67,7 +67,9 @@ void sky() {
 		col += sun_color.rgb * (pow(sd, 6.0) * 0.18 + pow(sd, 48.0) * 0.35) * sun_glow;
 
 		// 구름
-		float t = (cloud_height - POSITION.y) / max(d.y, 0.035);
+		// 구름의 면은 땅처럼 둥글게 휜다. 평평한 면에 거리의 끝만 두면(d.y를 0.035에서 자르면) 수평선 바로 위의 구름이
+		// 세로 막대로 늘어났다(사용자가 보낸 폰의 사진에서 찾음). 0.005는 2 * 높이 / 반지름이고, 수평선에서 약 62 km 앞까지 본다.
+		float t = 2.0 * (cloud_height - POSITION.y) / (d.y + sqrt(d.y * d.y + 0.005));
 		vec2 wp = POSITION.xz + d.xz * t;
 		if (!AT_CUBEMAP_PASS) wp -= cloud_wind * cloud_time;
 		vec2 uv = wp / cloud_scale;

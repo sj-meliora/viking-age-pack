@@ -454,12 +454,38 @@ func step(dt: float) -> void:
 	_update_hud(dt)
 	if input.used: _hide_hint()
 
+# 카메라가 따라가는 자리 (#27 넷째 판, Claude가 정한 결정): 디딘 발을 땅에 고정하느라 몸은 발을 디디는 순간마다 한 프레임에
+# 옆으로 1.4 cm, 앞뒤로 2.5 cm씩 튄다. 카메라가 이것을 따라가면 가까운 물과 땅이 걸음마다 좌우로 떨려 보인다.
+# 그래서 걸음이 고르게 나아가는 빠르기(hero.pace)로 자리를 옮기고, 몸과의 차이는 천천히(FOLLOW_RATE) 메운다.
+# 벽을 따라 미끄러질 때처럼 실제로 덜 나아가면 그 비율(follow_k)만큼 늦춘다.
+const FOLLOW_RATE := 2.0
+var follow := Vector2.ZERO
+var follow_k := 1.0
+var follow_rate := FOLLOW_RATE # 시험에서 바꾼다(--follow). 0보다 작으면 몸을 그대로 따라간다(넷째 판 앞)
+
+func _follow(dt: float, snap: bool) -> Vector2:
+	var h := Vector2(hero.position.x, hero.position.z)
+	if snap or follow_rate < 0.0 or follow.distance_to(h) > 1.5:
+		follow = h
+		follow_k = 1.0
+		return follow
+	var k := clampf(hero.speed / hero.pace, 0.0, 1.1) if hero.pace > 0.5 else 1.0
+	follow_k = lerpf(follow_k, k, 1.0 - exp(-dt * 2.0))
+	follow += Vector2(sin(hero.yaw), cos(hero.yaw)) * hero.pace * follow_k * dt
+	# 서 있을 때는 빨리 맞춘다: 떨림을 만드는 걸음이 없다
+	var rate := lerpf(6.0, follow_rate, clampf(hero.w.walk + hero.w.run, 0.0, 1.0))
+	# 출발하거나 돌아설 때처럼 걸음의 튐(5 cm쯤)보다 크게 벌어지면 빨리 맞춘다: 카메라가 보는 곳이 벽 속에 들지 않게 한다
+	rate = lerpf(rate, 12.0, smoothstep(0.06, 0.25, follow.distance_to(h)))
+	follow = follow.lerp(h, 1.0 - exp(-dt * rate))
+	return follow
+
 func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom": 1.0}) -> void:
 	var px := 720.0 / maxf(get_viewport().get_visible_rect().size.y, 1.0) # 화면의 크기와 상관없이 같은 빠르기로 돈다
 	cam.yaw -= look.x * 0.0065 * px
 	cam.pitch = clampf(cam.pitch + look.y * 0.004 * px, PITCH_MIN, 1.1)
 	cam.dist = clampf(cam.dist * look.zoom, 2.0, 9.0)
-	var want := Vector3(hero.position.x, hero.position.y + 1.1, hero.position.z)
+	var at := _follow(dt, snap)
+	var want := Vector3(at.x, hero.position.y + 1.1, at.y)
 	cam.target = want if snap else cam.target.lerp(want, 1.0 - exp(-dt * 9.0))
 	# 집 안에서는 카메라를 조금 당기고 조금 높여서, 좁은 칸에서도 주인공의 어깨 너머로 방을 내려다보게 한다
 	var in_k := 1.0 if hero.inside else 0.0

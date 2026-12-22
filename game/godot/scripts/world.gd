@@ -360,12 +360,41 @@ func _terrain() -> void:
 		mr.layers = REFLECT_LAYER
 		_add("water", mr)
 
+# 물의 판(한 변 7,000 m)을 농장 둘레는 25 m, 멀리는 250 m의 칸으로 나눈다 (#27 넷째 판, Claude가 정한 결정). 삼각형 둘로
+# 두면 폰의 GPU가 그 안의 자리를 거칠게 보간한다. 물의 셰이더는 자리를 직접 구하지만, 엔진이 그림자와 안개에 쓰는 자리는
+# 여전히 보간한 값이다.
+func _water_mesh() -> ArrayMesh:
+	var ln := PackedFloat32Array()
+	var at := -3500.0
+	while at < 3500.0:
+		ln.append(at)
+		at += 25.0 if at >= -100.0 and at < 100.0 else (50.0 if at >= -250.0 and at < 250.0 else 250.0)
+	ln.append(3500.0)
+	var n := ln.size()
+	var vs := PackedVector3Array()
+	var ns := PackedVector3Array()
+	var ix := PackedInt32Array()
+	for j in n:
+		for i in n:
+			vs.append(Vector3(ln[i], 0.0, ln[j]))
+			ns.append(Vector3.UP)
+	for j in n - 1:
+		for i in n - 1:
+			var k := j * n + i
+			ix.append_array([k, k + 1, k + n, k + 1, k + n + 1, k + n])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = vs
+	arr[Mesh.ARRAY_NORMAL] = ns
+	arr[Mesh.ARRAY_INDEX] = ix
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return mesh
+
 # 물: 피요르드 전체를 덮는 판 하나. 흐린 하늘과 건너편의 산을 비추고, 물가에서는 얕아져 자갈이 비친다.
 func _water() -> void:
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(7000, 7000)
 	var mi := MeshInstance3D.new()
-	mi.mesh = pm
+	mi.mesh = _water_mesh()
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/water.gdshader")
 	water_mat = m
