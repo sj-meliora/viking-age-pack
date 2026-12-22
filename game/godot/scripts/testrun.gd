@@ -804,6 +804,8 @@ func _set_quality(q: String) -> void:
 # --variants="이름;exposure:1.1,saturation:0.9|이름;tonemap:4" --moods=sun,cloud --views=play,west
 # 폴더: <out>/<판>/<날씨>/<장면>.png. 이름만 적은 판은 지금의 값이다. 쓸 수 있는 값은 world.gd의 _apply_grade에 있다. tonemap은 Environment.ToneMapper의 번호다.
 func _tones() -> void:
+	var set_f := []
+	var set_t := []
 	var out: String = args.get("out", "user://tones")
 	var views := {}
 	for v in _view_list(): views[v[0]] = v
@@ -820,6 +822,18 @@ func _tones() -> void:
 				var g := {}
 				if parts.size() > 1:
 					for kv in parts[1].split(",", false): g[kv.split(":")[0]] = float(kv.split(":")[1])
+				# f.이름:값은 숲(먼 그림)의, t.이름:값은 땅의 셰이더 값이다. 다음 판에서는 기본값으로 되돌린다.
+				for k in set_f: main.world.forest_mat.set_shader_parameter(k, null)
+				for k in set_t: main.world.terrain_mat.set_shader_parameter(k, null)
+				set_f = []
+				set_t = []
+				for k in g:
+					if String(k).begins_with("f."):
+						main.world.forest_mat.set_shader_parameter(String(k).substr(2), g[k])
+						set_f.append(String(k).substr(2))
+					elif String(k).begins_with("t."):
+						main.world.terrain_mat.set_shader_parameter(String(k).substr(2), g[k])
+						set_t.append(String(k).substr(2))
 				main.world.grade_test = g
 				main.world._apply_grade(main.world.MOODS[mood])
 				for i in 6: await RenderingServer.frame_post_draw

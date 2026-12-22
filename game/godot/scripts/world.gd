@@ -1304,6 +1304,57 @@ func _splat_at(x: float, z: float) -> Color:
 	var o := int(sp.off) + (j * w + i) * 4
 	return Color(_tb[o] / 255.0, _tb[o + 1] / 255.0, _tb[o + 2] / 255.0, _tb[o + 3] / 255.0)
 
+# 숲의 무리: bake.py는 종과 크기를 나무마다 따로 뽑아서, 밝은 자작나무와 소나무가 어두운 가문비나무 사이에 고르게 섞인다.
+# 멀리서는 그것이 고른 간격의 밝은 점으로 보인다. 실제의 숲은 같은 종이 무리를 짓고, 큰 나무와 작은 나무도 무리를 이룬다.
+# 그래서 나무의 자리는 그대로 두고, 느리게 바뀌는 노이즈로 종과 크기를 다시 정한다. 돌려주는 값은 (칸의 번호, 크기의 배율
+# 절반)이고, 배율이 0이면 심지 않는다. (#28, Claude가 정한 결정)
+func _forest_stands(data: PackedFloat32Array, n: int) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	out.resize(n)
+	var fa := FastNoiseLite.new()
+	fa.seed = 41
+	fa.frequency = 1.0 / 95.0
+	fa.fractal_octaves = 3
+	var fb := FastNoiseLite.new()
+	fb.seed = 87
+	fb.frequency = 1.0 / 42.0
+	fb.fractal_octaves = 2
+	var sr := RandomNumberGenerator.new()
+	sr.seed = 5150
+	var fall: Array = terrain.get("waterfall", [])
+	var fall_x := 0.0
+	var fall_y := 0.0
+	var fall_z0 := 0.0
+	var fall_z1 := 0.0
+	if fall.size() > 1:
+		fall_x = fall[-1][0]
+		fall_y = fall[0][1]
+		fall_z0 = minf(fall[0][2], fall[-1][2])
+		fall_z1 = maxf(fall[0][2], fall[-1][2])
+	for t in n:
+		var x := data[t * 5]
+		var y := data[t * 5 + 1]
+		var z := data[t * 5 + 2]
+		# 폭포를 칠한 자리(terrain.gdshader의 wf)와 같은 띠에는 나무가 서지 못한다: 물길 앞의 나무가 폭포를 조각내 보였다
+		if fall_y > 0.0 and z > fall_z0 - 30.0 and z < fall_z1 + 30.0 and y < fall_y:
+			if absf(x - fall_x) < lerpf(24.0, 11.0, sqrt(clampf(y / fall_y, 0.0, 1.0))): continue
+		# 농장에서 가까운 숲은 나무가 한 그루씩 보이므로, 종과 크기를 섞인 채로 둔다. 무리로 묶으면 같은 가문비나무의 벽이 된다
+		if Vector2(x, z).length() < sr.randf_range(210.0, 330.0):
+			out[t] = Vector2(data[t * 5 + 3], 0.5)
+			continue
+		var v := int(data[t * 5 + 3]) % 6
+		var a := fa.get_noise_2d(x, z + y * 0.6) + sr.randf_range(-0.07, 0.07)
+		var b := fb.get_noise_2d(x, z + y * 0.6)
+		# 자작나무는 낮은 곳의 무리에만, 소나무는 높고 마른 곳의 무리에 둔다
+		var sp := 1
+		if a > 0.24 + clampf((y - 20.0) / 160.0, 0.0, 1.0) * 0.5: sp = 2
+		elif a < -0.10 - clampf((300.0 - y) / 300.0, 0.0, 1.0) * 0.12: sp = 0
+		# 크기의 배율(0.5가 1배): 무리의 가운데는 크고, 무리 사이에는 어린 나무가 많다
+		var k := clampf(1.0 + b * 0.9, 0.45, 1.4) * sr.randf_range(0.82, 1.12)
+		if sr.randf() < 0.16: k *= 0.55
+		out[t] = Vector2(sp * 6 + v, clampf(k * 0.5, 0.0, 1.0))
+	return out
+
 func _forest() -> void:
 	if not terrain.has("forest") or not FileAccess.file_exists("res://data/impostor.json"): return
 	var im: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/impostor.json"))
@@ -1337,8 +1388,14 @@ func _forest() -> void:
 	var f: Dictionary = terrain.forest
 	var n := int(f.n)
 	var data := _bytes(int(f.off), n * 5 * 4).to_float32_array()
+	var stand := _forest_stands(data, n)
+	# 심지 않는 나무의 몫까지 난수를 뽑아 둔다. 난수의 차례를 뒤의 풀과 돌이 함께 쓰므로, 뽑는 수가 바뀌면 풀밭의 자리가 모두
+	# 바뀐다. 그러면 나무만 고친 판에서 풀 덩어리 하나가 화면의 끝에 걸려 삼각형이 5만 개 늘어난 것으로 재진다.
+	var shade := PackedFloat32Array()
+	for t in n: shade.append(rng.randf())
 	var tiles := {}
 	for t in n:
+		if stand[t].y <= 0.0: continue
 		var x := data[t * 5]
 		var z := data[t * 5 + 2]
 		var key := Vector2i(floori(x / FOREST_TILE), floori(z / FOREST_TILE))
@@ -1356,7 +1413,7 @@ func _forest() -> void:
 			var s := data[t * 5 + 4]
 			var b := Basis().scaled(Vector3(s, s, s))
 			mm.set_instance_transform(i, Transform3D(b, Vector3(data[t * 5], data[t * 5 + 1], data[t * 5 + 2])))
-			mm.set_instance_custom_data(i, Color(data[t * 5 + 3] / 255.0, rng.randf(), 0, 0))
+			mm.set_instance_custom_data(i, Color(data[t * 5 + 3] / 255.0, shade[t], stand[t].x / 255.0, stand[t].y))
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = mm
 		mi.material_override = mat

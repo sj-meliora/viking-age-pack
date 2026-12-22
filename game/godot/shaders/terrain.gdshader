@@ -40,6 +40,7 @@ uniform vec3 dirt : source_color = vec3(0.30, 0.24, 0.17);
 uniform vec3 rock : source_color = vec3(0.33, 0.33, 0.32);
 uniform vec3 gravel : source_color = vec3(0.40, 0.39, 0.36);
 uniform vec3 soil : source_color = vec3(0.16, 0.13, 0.10);
+uniform float rib_soft = 0.9; // 먼 비탈의 이어진 줄을 얼룩마다 끊는 정도
 uniform vec3 forest_floor : source_color = vec3(0.17, 0.16, 0.09);
 uniform vec3 moss_floor : source_color = vec3(0.10, 0.14, 0.05);
 uniform vec3 grass_far : source_color = vec3(0.230, 0.265, 0.109); // 풀잎이 끝나는 거리에서 풀밭이 보이는 색
@@ -282,6 +283,9 @@ void fragment() {
 	float f2 = tri_r(noise_a, wpos, fns, 0.0093, 0.5);
 	float f3 = tri_r(noise_b, wpos, fns, 0.041, 0.0);
 	float fslope = 1.0 - fns.y;
+	// 비탈의 갈비뼈가 위에서 아래까지 같은 굵기로 이어지면, 해를 비껴 받을 때 한 방향으로 쓸린 붓 자국으로 보인다.
+	// 얼룩마다 굴곡을 덜어서 줄을 끊는다. 눈금은 벽을 옆에서 본 세 방향 노이즈다 (#30)
+	float rib = smoothstep(0.36, 0.62, tri_r(noise_a, wpos, fns, 0.0061, 0.7) * 0.6 + tri_r(noise_b, wpos, fns, 0.017, 0.3) * 0.4);
 	float cav = mix(0.0, (fms.b - 0.5) * 16.0, w_map); // 둘레보다 높으면(갈비뼈) +, 낮으면(골) - (m)
 	float tl = tree_line + (f1 - 0.5) * 160.0;
 	float cover_old = (1.0 - smoothstep(tl - 40.0, tl + 40.0, h)) * (1.0 - smoothstep(0.36, 0.48, slope + (f3 - 0.5) * 0.15));
@@ -308,7 +312,7 @@ void fragment() {
 	float streak = texture(noise_b, vec2(p.x * 0.06 + p.y * 0.03, h * 0.0035)).r;
 	float wetline = smoothstep(-0.5, -2.5, cav) * 0.7 + smoothstep(0.62, 0.8, streak) * 0.45;
 	cl = mix(cl, cliff * 0.42, clamp(wetline, 0.0, 0.85));
-	cl = mix(cl, lichen_col, smoothstep(0.6, 2.4, cav) * 0.55);
+	cl = mix(cl, lichen_col, smoothstep(0.6, 2.4, cav) * 0.55 * (1.0 - rib_soft * rib * 0.7));
 	// 덜 가파른 턱에는 풀과 히스가 앉는다
 	vec3 ground_far = mix(heath * (0.8 + 0.4 * f3), heath_green * (0.85 + 0.3 * f2), smoothstep(0.4, 0.7, f2));
 	ground_far = mix(ground_far, heath_green * 1.1, (1.0 - smoothstep(tl - 200.0, tl, h)) * 0.6);
@@ -354,7 +358,7 @@ void fragment() {
 		float ht = clamp(h / wf.w, 0.0, 1.0); // 0은 물, 1은 위 끝
 		float meander = (texture(noise_a, vec2(h * 0.006, 0.31)).r - 0.5) * 10.0;
 		float wl = p.x - wf.x + meander;
-		float width = mix(17.0, 5.5, sqrt(ht));
+		float width = mix(13.0, 5.5, sqrt(ht));
 		float d0 = abs(wl);
 		// 물줄기 다섯: 위 끝에서는 한 줄기이고, 턱에 부딪힐 때마다 갈라져 저마다 다른 굵기로 흩어졌다 모인다.
 		// 처음에는 굵기가 고른 세 줄기라 흰 끈을 붙인 것처럼 보였다. (#30, Claude가 정한 결정)
@@ -372,9 +376,9 @@ void fragment() {
 		float flow = texture(noise_b, vec2(wl * 0.20, h * 0.0036 + TIME * 0.13)).r;
 		float flow2 = texture(noise_b, vec2(wl * 0.50 + 0.4, h * 0.0085 + TIME * 0.29)).r;
 		float fall = smoothstep(0.28, 0.72, flow * 0.55 + flow2 * 0.5);
-		float veil = (1.0 - smoothstep(width * 0.2, width * 1.25, d0)) * 0.30;    // 둘레에 흩날리는 물안개
+		float veil = (1.0 - smoothstep(width * 0.2, width * 1.25, d0)) * 0.20;    // 둘레에 흩날리는 물안개
 		float sp1 = 1.0 - smoothstep(0.0, 0.10, ht);
-		float spray = sp1 * sp1 * (1.0 - smoothstep(width * 0.3, width * 2.3, d0)) * 0.85;
+		float spray = sp1 * sp1 * (1.0 - smoothstep(width * 0.3, width * 2.3, d0)) * 0.55;
 		wfall = clamp(body * mix(0.45, 1.0, fall) + veil * (0.4 + 0.6 * flow) + spray * (0.55 + 0.45 * flow), 0.0, 0.96);
 		wfall *= 1.0 - smoothstep(0.92, 1.0, ht); // 위 끝은 흐리게 시작한다
 		// 물줄기 둘레의 바위는 젖어서 어둡고 나무가 없다
@@ -397,7 +401,8 @@ void fragment() {
 	// 먼 곳은 상세 지도의 기울기로 빛을 받는다(메시는 멀수록 성기다)
 	// 벼랑에서는 늘어난 상세 지도의 기울기를 반쯤 무르게 하고, 벼랑의 그림의 기울기를 더한다
 	float ck = cliff_w * (1.0 - gw * 0.65) * (1.0 - thin * 0.6) * (1.0 - sn * 0.7) * (1.0 - wfall);
-	vec3 fnc = normalize(mix(fn, fns, 0.45 * ck));
+	vec3 fnr = normalize(mix(fn, nw, rib_soft * rib * w_map));
+	vec3 fnc = normalize(mix(fnr, fns, 0.45 * ck));
 	// 멀면 굴곡이 화소보다 작아지고, 해를 비껴 받는 비탈에서 점점이 번쩍인다. 600 m부터 약하게 한다
 	float cfar = mix(1.0, 0.45, smoothstep(600.0, 1400.0, cam_d));
 	fnc = normalize(fnc - (cliff_d - fnc * dot(cliff_d, fnc)) * ck * cliff_nk * cfar);
