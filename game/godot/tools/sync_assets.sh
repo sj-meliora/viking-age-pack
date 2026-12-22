@@ -44,6 +44,28 @@ cp "$farm/beach.glb" "$farm/fish.png" "$here/assets/farm/"
 cp "$farm/beach.json" "$here/data/beach.json"
 cp "$farm/training.glb" "$here/assets/farm/"
 cp "$farm/training.json" "$here/data/training.json"
+# 돼지와 양 (#23, pipeline/animals): 모델과 동작(glb), 그림 두 장씩. 그림은 폰의 압축 형식으로 불러들인다
+anim="$here/../../pipeline/results/animals"
+mkdir -p "$here/assets/animals"
+cp "$anim"/*.glb "$anim"/*.png "$here/assets/animals/"
+cp "$anim/animals.json" "$here/data/animals.json"
+for f in "$here/assets/animals"/*.png; do
+case "$f" in *_nrm.png) nm=1;; *) nm=0;; esac
+[ -f "$f.import" ] || cat > "$f.import" <<IMP
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+
+[params]
+
+compress/mode=2
+compress/high_quality=true
+compress/normal_map=$nm
+mipmaps/generate=true
+detect_3d/compress_to=0
+IMP
+done
 for t in farm_ground farm_crops crops crops_barley crops_oats veg hay_col hay_nrm hay_card fish; do
 [ -f "$here/assets/farm/$t.png.import" ] || cat > "$here/assets/farm/$t.png.import" <<'IMP'
 [remap]

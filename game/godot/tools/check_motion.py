@@ -49,6 +49,15 @@ def main(path):
     for k in ("walk", "run", "circle", "slope-up", "slope-down"):
         if r[k]["ground_err_p95_cm"] > 3.0:
             bad.append(f"{k}: 디딘 발이 땅에서 {r[k]['ground_err_p95_cm']} cm 뜨거나 묻힘 (95번째 값, 3 cm 초과)")
+    # 돼지와 양 (#23): 10분 동안 울타리와 물건, 서로를 파고들지 않고(1 cm까지), 한자리에 갇히지 않는다. (Claude가 정한 결정)
+    herd = r.get("animals", {}).get("animals", [])
+    if len(herd) != 11:
+        bad.append(f"animals: 짐승이 {len(herd)}마리 (11마리여야 함)")
+    for i, a in enumerate(herd):
+        if a["min_room_m"] < -0.01 or a["animal_gap_m"] < -0.01:
+            bad.append(f"animals: {a['kind']} {i}번이 막는 것이나 다른 짐승을 파고듦 ({a['min_room_m']}, {a['animal_gap_m']} m)")
+        if a["path_m"] < 8.0:
+            bad.append(f"animals: {a['kind']} {i}번이 {r['animals']['secs']:.0f}초 동안 {a['path_m']} m만 움직임")
     # 롱하우스: 몸이 벽, 버팀목, 기둥, 화덕에 1 cm 넘게 파고들지 않는다. 비스듬히 부딪히면 벽을 따라 계속 가고,
     # 문 옆의 벽을 향해 걸으면 서고, 문을 향해 걸으면 들어가서 집 안에서 끝나고, 집 안에서 뛰면 화덕을 비켜 간다.
     house = ("house-slide", "house-wall", "house-enter", "house-inside", "house-bed", "house-table", "house-kids")

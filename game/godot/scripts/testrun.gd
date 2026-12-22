@@ -90,13 +90,14 @@ func _ready() -> void:
 	if args.get("grass", "") == "0":
 		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera"]:
+	if not args.get("test", "") in ["motion", "camera", "animals"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
 		"tones": await _tones()
 		"frames": await _frames()
 		"motion": _motion()
+		"animals": _animals()
 		"camera": _camera_sway()
 		"touch": await _touch()
 		"perf": await _perf()
@@ -220,6 +221,12 @@ func _view_list() -> Array:
 		["archery", Vector3(21.0, 0, -8.6), 1.72, [1.72 + PI - 0.12, 0.10, 3.6], IDLE, 1.0],
 		["pell", Vector3(23.6, 0, -8.2), 2.75, [2.75 + PI - 0.35, 0.16, 3.2], IDLE, 1.0],
 		["yard-wide", Vector3(16.0, 0, 4.0), 2.6, [2.6 + PI, 0.20, 8.0], IDLE, 1.0],
+		# 돼지우리와 방목지 (#23): 우리의 문 앞, 우리 옆, 방목지의 문 안쪽, 양 가까이, 문 밖에서 본 방목지
+		["sty", Vector3(-18.6, 0, -13.2), -PI / 2.0, [PI / 2.0 - 0.1, 0.24, 4.2], IDLE, 1.0],
+		["sty-near", Vector3(-24.8, 0, -9.0), PI, [0.15, 0.30, 3.0], IDLE, 1.0],
+		["pasture", Vector3(-2.6, 0, -33.4), 2.0, [2.0 + PI, 0.12, 5.0], IDLE, 1.0],
+		["sheep", Vector3(4.4, 0, -33.6), 2.7, [2.7 + PI - 0.35, 0.16, 3.4], IDLE, 1.0],
+		["pasture-far", Vector3(-7.0, 0, -28.0), 2.5, [2.5 + PI, 0.16, 6.0], IDLE, 1.0],
 		["gate-back", Vector3(7.0, 0, 22.5), PI, [0.0, 0.14, 4.6], IDLE, 1.0],
 		["overview", S, hy, [cy, 0.95, 9.0], IDLE, 1.0],
 		# 올려다보기: 처음 자리에서 고개를 들어 건너편 벽의 꼭대기와 하늘을 본다. 피요르드를 따라 동쪽과 서쪽을 본다.
@@ -532,6 +539,7 @@ func _motion() -> void:
 			var el: Vector2 = w.to_house(h.position.x, h.position.z)
 			report[s[0]]["end_local"] = [snappedf(el.x, 0.01), snappedf(el.y, 0.01)]
 			report[s[0]]["end_inside"] = w.indoors(h.position.x, h.position.z)
+	report["animals"] = _herd_run(600.0) # 돼지와 양이 10분 동안 돌아다닌다 (#23)
 	report["model"] = h.kind
 	report["outfit"] = h.outfit
 	var out: String = args.get("out", "user://motion.json")
@@ -539,6 +547,58 @@ func _motion() -> void:
 	f.store_string(JSON.stringify(report, "  "))
 	f.close()
 	print(JSON.stringify(report))
+
+# 그리지 않고, 짐승을 secs초 동안 돌아다니게 해서 울타리를 넘거나 서로 겹치거나 한자리에 갇히는지 잰다 (#23). 뒤 절반에는
+# 주인공이 방목지를 가로질러 다닌다.
+func _animals() -> void:
+	var out := _herd_run(float(args.get("secs", "1200")))
+	var fa := FileAccess.open(args.get("out", "user://animals.json"), FileAccess.WRITE)
+	fa.store_string(JSON.stringify(out, "  "))
+	fa.close()
+	for q in out.animals: print(JSON.stringify(q))
+
+func _herd_run(secs: float) -> Dictionary:
+	var w: World = main.world
+	var dt := 1.0 / 30.0
+	var st := []
+	for a in w.animals.list:
+		st.append({"kind": a.kind, "home": a.pos, "path": 0.0, "far": 0.0, "min_room": INF, "states": {}, "stuck": 0, "overlap": INF, "slip": 0.0})
+	var hero_min := INF
+	var n := int(secs / dt)
+	for i in n:
+		var t := i * dt
+		var hp := Vector3(0, 0, 0)
+		if t > secs * 0.5:
+			var u := fmod((t - secs * 0.5) * 1.1, 116.0)
+			hp = Vector3(-30.0 + (u if u < 58.0 else 116.0 - u), 0, -42.0 + 6.0 * sin(t * 0.13))
+		var was := []
+		for a in w.animals.list: was.append(a.pos)
+		w.animals.step(dt, hp, Vector3(0, 0, 1000))
+		for k in st.size():
+			var a: Dictionary = w.animals.list[k]
+			var s: Dictionary = st[k]
+			s.path += a.pos.distance_to(was[k])
+			s.far = maxf(s.far, a.pos.distance_to(s.home))
+			s.states[a.state] = s.states.get(a.state, 0) + 1
+			if i % 10 == 0:
+				var f := Vector2(sin(a.yaw), cos(a.yaw))
+				for e in [-1.0, 0.0, 1.0]:
+					var q: Vector2 = a.pos + f * e * a.len
+					for o in w.near_bounds(q) + w.obstacles:
+						if o == a.block or o.has("box"): continue
+						var nr: Array = w._nearest(o, q)
+						var gap: float = q.distance_to(nr[0]) - nr[1] - a.r
+						if o.has("animal"): s.overlap = minf(s.overlap, gap)
+						else: s.min_room = minf(s.min_room, gap)
+				if t > secs * 0.5: hero_min = minf(hero_min, a.pos.distance_to(Vector2(hp.x, hp.z)))
+	var out := {"secs": secs, "hero_min": snappedf(hero_min, 0.01), "animals": []}
+	for k in st.size():
+		var s: Dictionary = st[k]
+		var a: Dictionary = w.animals.list[k]
+		for q in s.states: s.states[q] = snappedf(float(s.states[q]) / n, 0.01)
+		out.animals.append({"kind": s.kind, "end": [snappedf(a.pos.x, 0.1), snappedf(a.pos.y, 0.1)], "path_m": snappedf(s.path, 0.1), "far_m": snappedf(s.far, 0.1),
+			"min_room_m": snappedf(s.min_room, 0.001), "animal_gap_m": snappedf(s.overlap, 0.001), "states": s.states})
+	return out
 
 # 그리지 않고, 똑바로 걷고 뛸 때 카메라가 좌우와 앞뒤로 얼마나 흔들리는지 잰다 (#27 넷째 판). 프레임마다 카메라, 몸의 자리
 # (디딘 발 고정이 옮기는 뿌리), 골반의 자리를 적고, 셈은 tools/cam_sway.py가 한다.
@@ -711,7 +771,7 @@ func _perf() -> void:
 		views = views.filter(func(v): return v[0] in vk)
 	# 밭 안에서 본 장면은 --views로 고를 때만 센다. 자가 점검의 기준선에는 아직 없다 (#19)
 	for v in _view_list():
-		if v[0] in ["jetty", "jetty-back", "beach-wide", "training"] and v[0] in str(args.get("views", "")).split(","): views.append([v[0], v[1], v[2], v[3]])
+		if v[0] in ["jetty", "jetty-back", "beach-wide", "training", "sty", "pasture", "sheep"] and v[0] in str(args.get("views", "")).split(","): views.append([v[0], v[1], v[2], v[3]])
 	if "field" in str(args.get("views", "")):
 		views.append(["field", Vector3(104.0, 0, -27.0), 1.2, [1.5 + PI, 0.12, 3.8]])
 	var report := {}
@@ -861,7 +921,7 @@ func _mask_begin() -> void:
 			_mask_nodes.append(n)
 	_mask_over = []
 	_mask_cover(main.hero, Color(1, 0, 0))
-	for g in ["house", "furniture"]: # 울타리는 셰이더가 스스로 칠한다(잘라낸 자리를 지킨다)
+	for g in ["house", "furniture", "animals"]: # 울타리는 셰이더가 스스로 칠한다(잘라낸 자리를 지킨다)
 		for n in main.world.perf_groups.get(g, []): _mask_cover(n, Color(1, 0, 1))
 	RenderingServer.global_shader_parameter_set("review_mask", 1.0)
 

@@ -308,6 +308,7 @@ void fragment() {
 			float pf = wd * 1.1 + (n5 - 0.5) * 1.6 + (n3 - 0.5) * 0.45 + (n4 - 0.5) * 0.25;
 			mud = till * smoothstep(-1.1, 0.0, pf);
 			puddle = till * smoothstep(0.24, 0.48, pf) * smoothstep(-0.30, -0.05, wd);
+			near_col = mix(near_col, near_col * vec3(1.20, 1.04, 0.86), till); // 우리의 흙은 거름이 섞여 누런 갈색이다
 			near_col *= mix(1.0, 0.58, mud) * (0.78 + 0.44 * smoothstep(0.35, 0.65, texture(noise_b, p * 1.3).r));
 			near_col = mix(near_col, vec3(0.045, 0.034, 0.022), puddle * 0.8);
 		}
@@ -461,6 +462,8 @@ void fragment() {
 	// 모래밭처럼 허옇게 떠 보였다. 풀잎(0.08)에 맞춘다. (#31)
 	float grassy = w_near * (1.0 - max(sp.r, max(sp.g, rk))) * (1.0 - yard) * mix(0.45, 1.0, smoothstep(6.0, 24.0, cam_d));
 	SPECULAR = mix(0.5, mead_spec, max(grassy, (1.0 - w_near) * gw * homely));
+	// 밟혀 다져진 마른 흙(길, 마당, 우리, 텃밭)도 0.5면 해를 마주 볼 때 하늘을 비춰 콘크리트처럼 허옇게 뜬다. 젖은 진흙과 웅덩이만 비춘다 (#23)
+	SPECULAR = mix(SPECULAR, 0.18, w_near * yard * (1.0 - sp.r) * (1.0 - max(puddle, mud * 0.45)));
 	// 폭포의 흰 물은 그늘에서도 조금 밝다 (물보라가 하늘빛을 흩뿌린다)
 	EMISSION = vec3(0.10, 0.11, 0.12) * wfall * (1.0 - w_near);
 	// 먼 곳은 상세 지도의 기울기로 빛을 받는다(메시는 멀수록 성기다)
