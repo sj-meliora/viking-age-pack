@@ -48,7 +48,7 @@ var crops: Crops # 개울 건너의 밭 (scripts/crops.gd, #19)
 var garden: Garden # 텃밭의 채소와 건초더미 (scripts/garden.gd, #19)
 var yard: Yard # 우물, 장작더미, 창고, 돼지우리 (scripts/yard.gd, #20)
 var stream_mat: ShaderMaterial
-var bridge := {} # 다리: 서쪽 끝 a, 방향 d, 길이 len, 바닥의 높이 deck
+var decks := [] # 땅 대신 디디는 널(다리와 선착장): 한쪽 끝 a, 방향 d, 길이 len, 반폭 half, 바닥의 높이 prof [[a에서 잰 거리, 높이], …]
 var perf_groups := {} # 시험(--test=perf)에서 하나씩 숨겨 보는 묶음: 이름 → 노드 목록
 
 func build() -> void:
@@ -71,6 +71,7 @@ func build() -> void:
 	farm.build()
 	_stream()
 	_bridge()
+	_jetty()
 	crops = Crops.new()
 	add_child(crops)
 	crops.build(self)
@@ -248,11 +249,11 @@ func apply_mood(name: String) -> void:
 		var sh: Color = ((m.zenith as Color).srgb_to_linear() * 0.45 + (m.horizon as Color).srgb_to_linear() * 0.55) * float(m.air)
 		water_mat.set_shader_parameter("sheen_col", Vector3(sh.r, sh.g, sh.b))
 	var sky_mean: Color = ((m.zenith as Color).srgb_to_linear() * 0.45 + (m.horizon as Color).srgb_to_linear() * 0.55) * float(m.air)
-	if smoke_mat != null:
+	for sm_ in smoke_mats:
 		# 연기는 하늘빛을 받아 옅은 푸른 잿빛이다. 해가 나면 볕을 조금 더 받는다
 		var sl := sky_mean.get_luminance()
 		var sc := sky_mean.lerp(Color(sl, sl, sl), 0.45) * 1.15
-		smoke_mat.set_shader_parameter("smoke_col", Vector3(sc.r, sc.g, sc.b))
+		sm_.set_shader_parameter("smoke_col", Vector3(sc.r, sc.g, sc.b))
 	if farm != null:
 		var bk := clampf(float(m.sun_energy) / float(MOODS["sun"].sun_energy), 0.35, 1.0)
 		for fm in farm.mats: fm.set_shader_parameter("bounce", Vector3(0.30, 0.29, 0.17) * bk)
@@ -771,11 +772,19 @@ func _house() -> void:
 
 # 연기 구멍에서 오르는 연기 (#32). 덩이의 자리와 짙기는 셰이더가 정한다. 여기서는 덩이마다 나이의 차이와 난수만 준다.
 const SMOKE_PUFFS := 26
-var smoke_mat: ShaderMaterial
+var smoke_mats: Array[ShaderMaterial] = []
 
 func _smoke() -> void:
-	smoke_mat = _shader_mat("res://shaders/smoke.gdshader")
+	var lv: Array = house_info.louver # 연기 구멍의 (x, z). 높이는 용마루(6.24 m)와 덮개(7.33 m) 사이
+	add_smoke(house_tf * Vector3(lv[0], 6.95, lv[1]), 1.0, 0.34, SMOKE_PUFFS)
+
+# 한 자리에서 오르는 연기. k는 크기와 오르는 빠르기의 배율, amount는 짙기 (훈제막은 yard.gd가 부른다)
+func add_smoke(at: Vector3, k: float, amount: float, puffs: int) -> void:
+	var smoke_mat := _shader_mat("res://shaders/smoke.gdshader")
 	smoke_mat.set_shader_parameter("noise_a", noise_a)
+	smoke_mat.set_shader_parameter("k", k)
+	smoke_mat.set_shader_parameter("amount", amount)
+	smoke_mats.append(smoke_mat)
 	var q := QuadMesh.new()
 	q.size = Vector2(2, 2)
 	q.material = smoke_mat
@@ -783,17 +792,16 @@ func _smoke() -> void:
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
 	mm.mesh = q
-	mm.instance_count = SMOKE_PUFFS
+	mm.instance_count = puffs
 	var r := RandomNumberGenerator.new()
 	r.seed = 3232
-	for i in SMOKE_PUFFS:
+	for i in puffs:
 		mm.set_instance_transform(i, Transform3D())
-		mm.set_instance_custom_data(i, Color((i + r.randf() * 0.5) / SMOKE_PUFFS, r.randf(), 0, 0))
+		mm.set_instance_custom_data(i, Color((i + r.randf() * 0.5) / puffs, r.randf(), 0, 0))
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var lv: Array = house_info.louver # 연기 구멍의 (x, z). 높이는 용마루(6.24 m)와 덮개(7.33 m) 사이
-	mi.position = house_tf * Vector3(lv[0], 6.95, lv[1])
+	mi.position = at
 	mi.custom_aabb = AABB(Vector3(-4, -1, -5), Vector3(24, 9, 14))
 	_add("smoke", mi)
 
@@ -851,7 +859,7 @@ func indoors(x: float, z: float) -> bool:
 # 주인공이 디디는 높이: 집 안은 흙바닥(pipeline/structures/longhouse.py, 집터에서 0.012 m 둘레)의 위이고,
 # 바깥은 땅이다
 func floor_y(x: float, z: float) -> float:
-	return house_pos.y + 0.012 if indoors(x, z) else maxf(height(x, z), bridge_y(x, z))
+	return house_pos.y + 0.012 if indoors(x, z) else maxf(height(x, z), deck_y(x, z))
 
 # 카메라가 집 안에 있는가 (0 또는 1). 노출을 올리는 데 쓴다.
 func camera_inside(p: Vector3) -> bool:
@@ -1262,6 +1270,8 @@ func _outcrops(base_mat: ShaderMaterial) -> void:
 		var mi := MeshInstance3D.new()
 		mi.mesh = _merge_rocks(cells[key])
 		mi.material_override = mat
+		# 물에 닿은 바위는 물에도 비친다. 빠뜨리면 바위에 가려야 할 먼 벽이 비친 그림에 네모난 구멍으로 드러난다 (#29)
+		if mi.mesh.get_aabb().position.y < 0.3: mi.layers = 1 | REFLECT_LAYER
 		_add("outcrops", mi)
 	outcrop_count = 0
 	for i in meshes.size(): outcrop_count += xf[i].size()
@@ -1306,6 +1316,7 @@ func _place_rock(meshes: Array, mat: Material, x: float, z: float, s: float, obs
 		var a := TAU * k / 8.0
 		ground = minf(ground, height(x + cos(a) * s * 0.9, z + sin(a) * s * 0.9))
 	mi.position = Vector3(x, ground - 0.06 * s, z)
+	if ground < 0.35: mi.layers = 1 | REFLECT_LAYER # 물가의 바위는 물에도 비친다
 	_add("rocks", mi)
 	if obstacle:
 		obstacles.append({"x": x, "z": z, "r": s * 0.95})
@@ -1891,23 +1902,36 @@ func _bridge() -> void:
 	var a := Vector2(bi.a[0], bi.a[1])
 	var b := Vector2(bi.b[0], bi.b[1])
 	var d := (b - a).normalized()
-	bridge = {"a": a, "d": d, "len": a.distance_to(b), "deck": float(bi.deck), "half": 1.15}
+	decks.append({"a": a, "d": d, "len": a.distance_to(b), "half": 1.15, "prof": [[0.0, float(bi.deck)]]})
 	var n: Node3D = load("res://assets/farm/bridge.glb").instantiate()
 	var x := Vector3(d.x, 0, d.y)
-	n.transform = Transform3D(Basis(x, Vector3.UP, x.cross(Vector3.UP)), Vector3(a.x, bridge.deck, a.y))
+	n.transform = Transform3D(Basis(x, Vector3.UP, x.cross(Vector3.UP)), Vector3(a.x, bi.deck, a.y))
 	_add("bridge", n)
 	var wood: StandardMaterial3D = null
 	for mi in house.find_children("wood", "MeshInstance3D", true, false): wood = mi.get_surface_override_material(0)
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
 		if wood != null: mi.set_surface_override_material(0, wood)
 
-# 다리 위이면 바닥의 높이, 아니면 -INF
-func bridge_y(x: float, z: float) -> float:
-	if bridge.is_empty(): return -INF
-	var l: Vector2 = Vector2(x, z) - bridge.a
-	var t: float = l.dot(bridge.d)
-	if t < -0.12 or t > bridge.len + 0.12 or absf(l.cross(bridge.d)) > bridge.half: return -INF
-	return bridge.deck
+# 선착장 (#21): 디디는 높이만 여기서 넣는다. 메시는 해변의 물체와 함께 yard.gd가 놓는다
+func _jetty() -> void:
+	if not terrain.has("jetty"): return
+	var ji: Dictionary = terrain.jetty
+	var a := Vector2(ji.a[0], ji.a[1])
+	var b := Vector2(ji.b[0], ji.b[1])
+	decks.append({"a": a, "d": (b - a).normalized(), "len": a.distance_to(b) + 0.4, "half": 1.02, "prof": ji.deck})
+
+# 다리나 선착장의 위이면 바닥의 높이, 아니면 -INF
+func deck_y(x: float, z: float) -> float:
+	for k in decks:
+		var l: Vector2 = Vector2(x, z) - k.a
+		var t: float = l.dot(k.d)
+		if t < -0.12 or t > k.len + 0.12 or absf(l.cross(k.d)) > k.half: continue
+		var p: Array = k.prof
+		var y: float = p[0][1]
+		for i in range(1, p.size()):
+			if t > p[i - 1][0]: y = lerpf(p[i - 1][1], p[i][1], clampf((t - p[i - 1][0]) / (p[i][0] - p[i - 1][0]), 0.0, 1.0))
+		return y
+	return -INF
 
 # ---------------------------------------------------------------- 길 막기
 

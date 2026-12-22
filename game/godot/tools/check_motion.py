@@ -4,6 +4,7 @@
 기준은 웹 시제품과 Godot 판에서 잰 값에 여유를 둔 것이다. (Claude가 정한 결정, game/README.md)
 """
 import json
+import os
 import sys
 
 # 구간: (나아간 빠르기의 범위 m/s, 디딘 발의 미끄러짐 중앙값의 상한 m/s)
@@ -22,6 +23,13 @@ CHECKS = {
 def main(path):
     r = json.load(open(path))
     bad = []
+    # 같은 이름의 기록(motion.log)이 있으면 스크립트 오류도 찾는다. 땅의 높이를 격자 밖에서 읽은 오류가 숫자에는 드러나지 않고 지나갈 뻔했다 (#22)
+    log = os.path.splitext(path)[0] + ".log"
+    if os.path.exists(log):
+        lines = open(log, encoding="utf-8", errors="replace").read().splitlines()
+        err = [i for i, x in enumerate(lines) if "SCRIPT ERROR" in x or "SHADER ERROR" in x]
+        for i in err[:3]:
+            bad.append("스크립트 오류: " + " / ".join(x.strip() for x in lines[i:i + 2]))
     for seg, ((lo, hi), slip) in CHECKS.items():
         v = r[seg]
         if not lo <= v["travel_m_s"] <= hi:
@@ -68,7 +76,7 @@ def main(path):
         bad.append(f"house-kids: 화덕 뒤의 통로가 막힘 (끝 {r['house-kids']['end_local']}, {r['house-kids']['travel_m_s']} m/s)")
     # 바자울 (#18): 열린 문으로는 해변(z 16.8 너머)과 방목지(z -32 너머)로 나가고, 울타리로 뛰어가면 앞에서 서거나 따라 미끄러지고,
     # 몸이 울타리 속으로 들어가지 않는다. (Claude가 정한 결정)
-    fence = ("fence-gate", "fence-gate-north", "fence-stop", "fence-slide", "fence-bridge", "fence-field", "fence-garden", "fence-hay", "yard-store", "yard-well")
+    fence = ("fence-gate", "fence-gate-north", "fence-stop", "fence-slide", "fence-bridge", "fence-field", "fence-garden", "fence-hay", "yard-store", "yard-well", "yard-jetty", "yard-jetty-edge", "yard-rack", "yard-pell", "yard-butt")
     for k in fence:
         if r[k]["min_clear_m"] < -0.01:
             bad.append(f"{k}: 몸이 울타리에 {-r[k]['min_clear_m']:.3f} m 파고듦")
@@ -88,6 +96,17 @@ def main(path):
         bad.append(f"fence-garden: 텃밭의 문으로 들어가지 못함 (끝 {r['fence-garden']['end']})")
     if r["yard-store"]["states"].get("idle", 0) == 0 or r["yard-store"]["end"][0] > 14.05:
         bad.append(f"yard-store: 창고의 벽 앞에서 서지 않음 (끝 {r['yard-store']['end']})")
+    # 해변 (#21): 선착장의 끝(z 39.2)까지 걸어가서 서고, 널의 옆으로 떨어지지 않고, 덕장 앞에서 선다
+    if r["yard-jetty"]["end"][1] < 38.3 or r["yard-jetty"]["end"][1] > 39.0 or r["yard-jetty"]["states"].get("idle", 0) == 0:
+        bad.append(f"yard-jetty: 선착장 끝까지 걸어가지 못함 (끝 {r['yard-jetty']['end']})")
+    if abs(r["yard-jetty-edge"]["end"][0] - 7.0) > 0.75:
+        bad.append(f"yard-jetty-edge: 선착장의 옆으로 벗어남 (끝 {r['yard-jetty-edge']['end']})")
+    if r["yard-pell"]["end"][0] < 23.6 or r["yard-pell"]["travel_m_s"] < 1.6:
+        bad.append(f"yard-pell: 수련장의 말뚝을 비켜 지나가지 못함 (끝 {r['yard-pell']['end']})")
+    if r["yard-butt"]["end"][0] > 30.2 and abs(r["yard-butt"]["end"][1] + 10.4) < 0.7:
+        bad.append(f"yard-butt: 과녁을 뚫고 지나감 (끝 {r['yard-butt']['end']})")
+    if r["yard-rack"]["states"].get("idle", 0) == 0 or r["yard-rack"]["end"][1] > 23.4:
+        bad.append(f"yard-rack: 덕장 앞에서 서지 않음 (끝 {r['yard-rack']['end']})")
     if r["yard-well"]["end"][0] < 9.5 or r["yard-well"]["travel_m_s"] < 1.8:
         bad.append(f"yard-well: 우물을 비켜 지나가지 못함 (끝 {r['yard-well']['end']})")
     if r["fence-hay"]["end"][0] > -36.5 or r["fence-hay"]["travel_m_s"] < 1.8:

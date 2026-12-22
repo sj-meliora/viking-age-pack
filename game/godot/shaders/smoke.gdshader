@@ -6,6 +6,7 @@ render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled;
 uniform sampler2D noise_a : repeat_enable, filter_linear_mipmap;
 uniform vec3 smoke_col = vec3(0.36, 0.43, 0.47);  // 날씨마다 world.gd가 넣는다 (선형)
 uniform float amount = 0.34;   // 덩이 하나의 짙기
+uniform float k = 1.0;         // 크기와 오르는 높이의 배율. 훈제막의 틈에서 새는 연기는 작다 (#21)
 uniform float life = 11.0;     // 피어서 사라질 때까지 (초)
 uniform vec2 wind = vec2(1.05, 0.35); // 바람 (m/s, 동쪽과 남쪽)
 #include "res://shaders/review_mask.gdshaderinc"
@@ -20,7 +21,7 @@ void vertex() {
 	float turn = floor(n) * 0.37 + seed;       // 한 바퀴 돌 때마다 다른 모양
 	float s = age * life;
 	// 구멍을 나설 때는 곧게 오르다가 식으면서 눕는다
-	float rise = 2.9 * (1.0 - exp(-s * 0.42)) + 0.10 * s;
+	float rise = k * 2.9 * (1.0 - exp(-s * 0.42)) + 0.10 * s;
 	float gust = 1.0 + 0.22 * sin(TIME * 0.23) + 0.12 * sin(TIME * 0.61 + 1.7);
 	vec2 drift = wind * gust * (s - 1.6 * (1.0 - exp(-s / 1.6)));
 	// 소용돌이: 나이가 들수록 크게 흔들린다. 같은 때 핀 덩이는 같이 움직여서 한 줄기로 보인다
@@ -28,7 +29,7 @@ void vertex() {
 	vec3 swirl = vec3(sin(born * 1.10 + s * 0.35), 0.55 * sin(born * 1.63 + s * 0.50 + 2.0), cos(born * 0.87 + s * 0.30)) * 0.11 * s
 		+ (fract(vec3(turn * 7.13, turn * 3.77, turn * 5.31)) - 0.5) * 0.13 * s;
 	vec3 c = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz + vec3(drift.x, rise, drift.y) + swirl;
-	float size = 0.26 + 0.27 * s;
+	float size = k * (0.26 + 0.27 * s);
 	float a = 6.2832 * fract(turn * 2.71) + (fract(turn * 9.1) - 0.5) * 0.35 * s;
 	vec2 q = mat2(vec2(cos(a), sin(a)), vec2(-sin(a), cos(a))) * VERTEX.xy * size;
 	vec3 right = INV_VIEW_MATRIX[0].xyz, up = INV_VIEW_MATRIX[1].xyz;

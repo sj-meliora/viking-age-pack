@@ -26,6 +26,8 @@ python3 pipeline/structures/bridge.py /tmp/bridge                  # 통나무 �
 python3 pipeline/structures/crops.py pipeline/results/farm         # 보리와 귀리의 그림
 python3 pipeline/structures/garden.py /tmp/garden --preview        # 텃밭의 채소와 건초더미. preview_*.png를 뺀 여섯 파일을 pipeline/results/farm/에 옮긴다
 python3 pipeline/structures/yard.py pipeline/results/farm          # 우물, 장작더미, 창고, 돼지우리의 움막과 여물통
+python3 pipeline/structures/beach.py pipeline/results/farm         # 해변의 선착장, 배, 덕장, 통, 함지, 훈제막
+python3 pipeline/structures/training.py pipeline/results/farm      # 수련장의 과녁, 도끼 과녁, 검술 말뚝, 걸상, 장작 받침
 python3 pipeline/structures/farm_layout.py pipeline/results/farm   # 울타리, 문, 길, 밭의 자리. pipeline/terrain/bake.py를 먼저 돌린다
 ```
 
@@ -44,6 +46,8 @@ python3 pipeline/structures/farm_layout.py pipeline/results/farm   # 울타리, 
 | `crops.py` | 보리와 귀리의 그림을 numpy로 그린다: 줄기의 카드(`crops.png`)와 위에서 본 밭의 타일(`crops_barley.png`, `crops_oats.png`) |
 | `garden.py` | 텃밭의 양배추, 콩, 파와 풀밭의 건초더미. 그림(`veg.png`, `hay_*.png`)과 메시(`garden.glb`)를 만든다. 재질은 게임이 입힌다 |
 | `yard.py` | 마당 둘레의 우물, 장작더미, 창고, 돼지우리의 움막과 여물통(`yard.glb`)과 길을 막는 선(`yard.json`)을 만든다. 롱하우스와 건초더미의 재질을 함께 쓴다 |
+| `beach.py` | 해변의 선착장, 배, 덕장 셋, 통, 함지, 훈제막(`beach.glb`)과 길을 막는 선(`beach.json`), 말린 대구의 그림(`fish.png`)을 만든다. 훈제막은 `yard.py`의 창고를 바꿔 쓴다 |
+| `training.py` | 수련장의 물체 여섯(`training.glb`)과 길을 막는 선(`training.json`). 내보내기는 `beach.py`의 `export`를 함께 쓴다 |
 | `farm_layout.py` | 농장의 울타리, 문, 길, 텃밭의 이랑과 채소, 밭, 건초더미의 자리를 정해서 `farm.json`과 땅에 칠할 그림으로 내보낸다. 확인용 그림은 `farm_layout.png`다 |
 | `render_furniture.py` | 가구를 하나씩 구운 그림(회색 모드는 면의 뒤쪽을 빨갛게 칠한다)과, 롱하우스의 자리에 놓고 구운 그림을 만든다 |
 
@@ -175,6 +179,29 @@ python3 pipeline/structures/farm_layout.py pipeline/results/farm   # 울타리, 
 | 창고 | 4.5 × 3.2 m, 높이 4.0 m | 1,773 | 짧은 기둥과 넓적한 돌 위에 0.6 m 띄운 곳간, 뗏장 지붕, 문 앞의 디딤돌 |
 | 움막 | 4.2 × 2.3 m, 높이 2.0 m | 953 | 가로로 댄 널, 뒤로 기운 널지붕, 짚을 깐 바닥. 앞의 반은 허리까지만 막음 |
 | 여물통 | 1.5 m | 86 | 파낸 통나무 |
+
+- **해변의 물체 (`beach.py`, #21):** 나무로 된 것은 모두 롱하우스의 나무 재질 하나로 그린다. 배의 타르와 밧줄, 새로 깎은 노의 빛깔은 꼭짓점 색에 담는다. 재질을 나눴을 때에는 물체마다 그리기 호출이 둘에서 넷씩 들었다. 새 그림은 말린 대구(`fish.png`, 코드로 그림) 하나다.
+
+| 물체 | 크기 | 삼각형 | 모양 |
+|---|---|---|---|
+| 선착장 | 길이 13 m, 폭 1.7 m, 물 위 0.58 m | 4,616 | 물가에서 비스듬히 올라 평평해진다. 널을 맞대고 모서리를 어둡게 깎았다. 말뚝, 가로대, 밧줄, 두레박 |
+| 배 | 길이 6 m | 3,492 | 널을 겹쳐 댄 배. 겹친 자리마다 아래 널의 윗부분을 어둡게 칠했다. 앉는 널 셋, 노 둘, 바가지 |
+| 덕장 셋 | 길이 4 m씩 | 2,740 / 2,100 / 1,972 | A자 틀에 건 대구. 한 틀은 거의 비었다 |
+| 통 셋 | 높이 0.8 m쯤 | 2,412 | 하나는 뉘어 나무토막으로 괴었다 |
+| 함지 | | 1,002 | 손질한 대구를 담았다 |
+| 훈제막 | 3.2 × 3.2 m | 1,448 | 창고와 같은 뗏장 지붕. 위쪽 벽이 그을렸고, 박공 밑의 구멍에서 연기가 나온다 |
+
+- **물에 비치는 판:** 선착장과 배는 물 밑에 잠긴 부분을 뺀 메시(`*_refl`)를 하나씩 더 둔다. 비친 그림을 그리는 카메라가 물 밑에 있어서, 잠긴 부분이 앞을 가리기 때문이다.
+- **널 사이의 틈을 없앤 까닭:** 처음에는 선착장의 널 사이를 1.4 cm 띄웠다. 멀리서는 한 화소보다 좁아서 점선처럼 깨졌다. 널을 맞대고 모서리에 어두운 색을 칠하니 가까이에서는 틈으로, 멀리서는 고른 면으로 보인다.
+- **수련장의 물체 (`training.py`, #22):** 재질은 롱하우스의 나무와 건초더미의 짚 둘이고, 새 그림은 없다. 기준은 `references/work-training.jpg`다.
+
+| 물체 | 크기 | 삼각형 | 모양 |
+|---|---|---|---|
+| 활 과녁 | 지름 1.16 m, 높이 2.0 m | 1,662 | 짚으로 꼰 줄을 일곱 바퀴 감은 과녁을 세 다리 틀에 기대 세움. 꽂힌 화살 셋 |
+| 도끼 과녁 | 높이 2.2 m, 토막의 지름 0.86 m | 524 | 굵은 기둥에 단 통나무 토막. 나이테, 도끼 자국, 꽂힌 도끼 둘 |
+| 검술 말뚝 둘 | 1.72 m, 1.24 m | 1,100 / 860 | 삼줄을 감고 칼자국을 냄. 낮은 것은 아이의 키에 맞춤 |
+| 걸상 | 길이 1.5 m | 224 | 목검 둘과 손도끼. 앞에 방패 둘(전리품 거치대의 방패와 같은 메시)을 기대 둠 |
+| 장작 받침 | 지름 0.62 m, 높이 0.5 m | 267 | 그루터기에 꽂힌 도끼와 쪼갠 조각 셋 |
 
 - **밭의 넓이:** 보리 3,738 m², 귀리 1,565 m², 합해 5,303 m²다. 셈은 [`game/design/field_map.py`](../../game/design/field_map.py)에 있다.
 

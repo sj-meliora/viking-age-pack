@@ -376,6 +376,11 @@ EAST_FARM = [(68.5, 1.5), (97, 2.8), (123, 4.8), (147, 7), (170, 11.5), (183, 22
 CROSSING = [(41.0, 7.9), (50.0, 9.5), (55.4, 10.6), (63.5, 12.4), (71.0, 14.0)]
 BRIDGE = (CROSSING[2], CROSSING[3])
 BRIDGE_HALF = 0.95  # 다리에서 걸을 수 있는 반폭
+# 선착장 (#21): 뭍 쪽 끝과 물 쪽 끝. 바닥의 높이는 뭍 쪽 끝에서 잰 거리마다 적는다. 자갈밭에서 3.9도로 올라가 물 위에서 평평하다
+JETTY = ((7.0, -27.2), (7.0, -39.2))
+JETTY_HALF = 0.85  # 선착장에서 걸을 수 있는 반폭. 말뚝(가운데에서 1.05 m)에 손이 닿지 않는 만큼이다
+BOAT = (9.15, -36.9, 0.05)  # 선착장에 묶은 배: 가운데와 돌린 각도
+JETTY_DECK = [(0.0, 0.25), (4.8, 0.58), (13.0, 0.58)]
 DECK_H = 1.95  # 다리의 바닥의 높이. 서쪽 둑(1.84 m)보다 11 cm 높다
 
 
@@ -441,7 +446,7 @@ def ground(xs, ys):
 def walk_mask(gs=0.25, max_slope=6.5):
     """걸을 수 있는 땅(지도의 격자). 초안의 범위에서, 바닥의 비탈이 max_slope도를 넘는 곳을 더 뺀다.
     주인공은 발을 땅에 맞추는 처리가 없어서 비탈이 완만해야 한다. (Claude가 정한 결정)
-    선착장은 아직 없으므로(#21) 넣지 않는다.
+    선착장(#21)은 다리처럼 땅이 아니라 널 위를 걷는다(게임의 floor_y).
     개울 동쪽은 밭의 울타리 안과, 다리에서 밭의 문까지의 길이다. 다리는 땅이 아니라 다리의 바닥을 걷는다(게임의 floor_y)."""
     xs = np.arange(-80.0, 196.0 + gs / 2, gs)
     ys = np.arange(-58.0, 72.0 + gs / 2, gs)
@@ -465,5 +470,6 @@ def walk_mask(gs=0.25, max_slope=6.5):
     on = line_dist(GX, GY, list(BRIDGE))
     along = (GX >= BRIDGE[0][0]) & (GX <= BRIDGE[1][0])
     way &= ~along | (on < BRIDGE_HALF)
+    way |= (np.abs(GX - JETTY[0][0]) < JETTY_HALF) & (GY <= JETTY[0][1]) & (GY >= JETTY[1][1] + 0.35)
     mask = ndimage.binary_fill_holes(mask | pad | way)
     return xs, ys, mask, gh, gd, slope

@@ -124,7 +124,10 @@ float tri3(sampler2D t, vec3 q, vec3 b, float s) {
 void fragment() {
 #ifdef REFLECT_PASS
 	// 물에 비친 그림: 물 밑의 땅은 반사 카메라와 물의 면 사이에 있으므로 잘라낸다
-	if (wpos.y < -0.05) discard;
+	// 다만 물로 곧게 떨어지는 바위의 발치는 거리의 2%만큼 물 밑까지 남긴다. 비친 그림을 위아래로 흐리게 읽을 때 바위의 밑과 수평선
+	// 사이로 먼 하늘이 새어 들어와서, 곶 앞의 물에 네모난 흰 조각이 생겼다 (#29)
+	bool foot = normalize(wnorm).y < 0.88 || (wpos.x < -46.0 && wpos.z > 26.0); // 서쪽 곶의 앞은 물 밑의 턱이 평평해서 자리로 고른다
+	if (wpos.y < -0.05 && (!foot || wpos.y < -0.02 * distance(wpos.xz, CAMERA_POSITION_WORLD.xz))) discard;
 #endif
 	vec2 p = wpos.xz;
 	vec3 nw = normalize(wnorm);

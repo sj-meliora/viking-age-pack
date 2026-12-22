@@ -117,29 +117,42 @@ def card(part, p0, p1, p2, p3, nrm, ct, root=0.6):
 
 # ---------------------------------------------------------------- 창고
 
-def storehouse():
+def storehouse(smoke=False):
+    """띄운 곳간. smoke이면 같은 짜임의 작은 훈제막(#21)이다: 땅에 놓은 토대, 낮은 처마, 박공 꼭대기의 연기 구멍, 그을린 널."""
     W, D, PITCH = 3.2, 4.5, math.radians(40)
     FLOOR, EAVE = 0.62, 2.45
     OX, OF, OB, TH = 0.42, 0.75, 0.35, 0.24  # 처마, 앞과 뒤의 박공에서 나온 지붕, 뗏장의 두께
+    if smoke:
+        D, PITCH, FLOOR, EAVE, OF = 3.2, math.radians(43), 0.14, 1.80, 0.45
     T, cp, sp = math.tan(PITCH), math.cos(PITCH), math.sin(PITCH)
     wood, turf, grass, stone = Part("wood"), Part("turf"), Part("grass"), Part("stone")
     hw, hd = W / 2, D / 2
     under = lambda x: EAVE + 0.10 + (hw - abs(x)) * T  # 지붕널의 아랫면
     # 기둥 여섯: 땅에 박은 짧은 기둥, 쥐를 막는 넓적한 돌
     k = 0
-    for x in (-hw + 0.12, hw - 0.12):
+    for x in () if smoke else (-hw + 0.12, hw - 0.12):
         for y in (-hd + 0.15, 0.0, hd - 0.15):
             log(wood, (x, y, -0.15), (x + rnd(-0.02, 0.02), y, 0.40), 0.14, 0.115, lambda t: g(0.42 + 0.25 * t), sides=7, segs=1)
             rock(stone, (x, y, 0.435), 0.27, 0.25, 0.045, g(rnd(0.8, 0.95)), sides=7, seed=70 + k)
             k += 1
+    if smoke:  # 네 귀의 주춧돌
+        for x in (-hw, hw):
+            for y in (-hd, hd):
+                rock(stone, (x, y, 0.02), 0.30, 0.27, 0.12, g(rnd(0.75, 0.9)), sides=7, seed=90 + k)
+                k += 1
     for x in (-hw + 0.10, hw - 0.10):
-        log(wood, (x, -hd - 0.30, 0.56), (x, hd + 0.22, 0.56), 0.105, 0.095, g(0.62), sides=7, segs=2)
+        log(wood, (x, -hd - (0.15 if smoke else 0.30), FLOOR - 0.06), (x, hd + 0.22, FLOOR - 0.06), 0.105, 0.095, g(0.62), sides=7, segs=2)
     for y in (-hd + 0.10, hd - 0.10):
-        log(wood, (-hw - 0.22, y, 0.60), (hw + 0.22, y, 0.60), 0.10, 0.09, g(0.66), sides=7, segs=1)
-    poly(wood, [(-hw, -hd, 0.52), (-hw, hd, 0.52), (hw, hd, 0.52), (hw, -hd, 0.52)], (0, 0, -1), g(0.22))
+        log(wood, (-hw - 0.22, y, FLOOR - 0.02), (hw + 0.22, y, FLOOR - 0.02), 0.10, 0.09, g(0.66), sides=7, segs=1)
+    if not smoke:
+        poly(wood, [(-hw, -hd, 0.52), (-hw, hd, 0.52), (hw, hd, 0.52), (hw, -hd, 0.52)], (0, 0, -1), g(0.22))
     # 벽: 세로 널. 처마 밑은 그늘지고 아래는 비가 튀어 어둡다
     sh = lambda z: (0.70 + 0.30 * min(1, (z - 0.5) / 0.7)) * (1.0 if z < EAVE - 0.45 else 0.80)
-    gz = lambda o: (lambda a: under(-hw + a if o > 0 else hw - a) - 0.02)
+    if smoke:  # 처마 밑과 박공의 위쪽은 연기에 그을려 검다
+        sh = lambda z: (0.62 + 0.28 * min(1, z / 0.7)) * (1.0 - 0.62 * min(1, max(0, (z - 1.1) / 1.3)))
+    HOLE = under(0) - 0.42  # 훈제막의 박공 꼭대기에 낸 연기 구멍
+    cut = (lambda z: min(z, HOLE)) if smoke else (lambda z: z)
+    gz = lambda o: (lambda a: cut(under(-hw + a if o > 0 else hw - a) - 0.02))
     DW = 0.92
     wall(wood, (-hw, -hd, 0), (1, 0, 0), (0, -1, 0), W, FLOOR, gz(1), 0.035, sh, skip=(hw - DW / 2 - 0.02, hw + DW / 2 + 0.02))
     wall(wood, (hw, hd, 0), (-1, 0, 0), (0, 1, 0), W, FLOOR, gz(-1), 0.035, sh)
@@ -168,10 +181,13 @@ def storehouse():
     n = 4
     for i in range(n):  # 문 위를 막는 널
         x0, x1 = -DW / 2 - 0.02 + (DW + 0.04) * i / n, -DW / 2 - 0.02 + (DW + 0.04) * (i + 1) / n
-        vplank(wood, (0, -hd, 0), (1, 0, 0), (0, -1, 0), x0, x1, DT + 0.10, lambda q: under(q) - 0.02, 0.03 + rnd(-0.006, 0.01), g(rnd(0.8, 1.05)), sh)
+        vplank(wood, (0, -hd, 0), (1, 0, 0), (0, -1, 0), x0, x1, DT + 0.10, lambda q: cut(under(q) - 0.02), 0.03 + rnd(-0.006, 0.01), g(rnd(0.8, 1.05)), sh)
     # 문 앞의 디딤: 넓적한 돌 둘
-    rock(stone, (0.02, -hd - 0.50, 0.10), 0.52, 0.30, 0.20, g(0.9), sides=8, seed=81)
-    rock(stone, (-0.06, -hd - 1.02, 0.0), 0.46, 0.27, 0.13, g(0.85), sides=7, seed=82)
+    if smoke:
+        rock(stone, (0.02, -hd - 0.42, 0.0), 0.50, 0.28, 0.08, g(0.9), sides=8, seed=81)
+    else:
+        rock(stone, (0.02, -hd - 0.50, 0.10), 0.52, 0.30, 0.20, g(0.9), sides=8, seed=81)
+        rock(stone, (-0.06, -hd - 1.02, 0.0), 0.46, 0.27, 0.13, g(0.85), sides=7, seed=82)
     # 지붕널의 아랫면과 서까래 끝, 용마루와 처마의 통나무
     ye0, ye1, xe = -hd - OF, hd + OB, hw + OX
     for s in (-1, 1):
@@ -263,7 +279,8 @@ def storehouse():
             y += rnd(0.42, 0.6)
     r = [hw + 0.10, hd + 0.10]
     walls = [[-r[0], -r[1], r[0], -r[1]], [r[0], -r[1], r[0], r[1]], [r[0], r[1], -r[0], r[1]], [-r[0], r[1], -r[0], -r[1]]]
-    return [wood, turf, grass, stone], dict(walls=walls, height=round(tz(0, 0), 2), roof=dict(half=[hw, hd], over=[OX, max(OF, OB)], eave=round(EAVE + 0.10, 3), slope=round(T, 4), thick=round(thick, 3), floor=0.5))
+    return [wood, turf, grass, stone], dict(walls=walls, height=round(tz(0, 0), 2), roof=dict(half=[hw, hd], over=[OX, max(OF, OB)], eave=round(EAVE + 0.10, 3), slope=round(T, 4), thick=round(thick, 3), floor=0.0 if smoke else 0.5),
+                                          **({"smoke": [0, round(-hd - 0.12, 3), round(HOLE + 0.12, 3)]} if smoke else {}))
 
 
 # ---------------------------------------------------------------- 돼지우리의 움막

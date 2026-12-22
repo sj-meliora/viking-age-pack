@@ -34,6 +34,11 @@ float tri(sampler2D t, vec3 p, vec3 b, float s) {
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	// 물에 비친 그림을 그리는 카메라는 물 밑에 있다. 바위의 물에 잠긴 부분이 그 앞을 가리지 않게 물의 높이로 눌러 편다 (#29)
+	if (CAMERA_POSITION_WORLD.y < 0.0 && wpos.y < 0.0) {
+		wpos.y = 0.0;
+		VERTEX = (inverse(MODEL_MATRIX) * vec4(wpos, 1.0)).xyz;
+	}
 	wnorm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	lpos = merged ? vec3(VERTEX.x, COLOR.r * 2.0 - 1.0, VERTEX.z) : VERTEX;
 }

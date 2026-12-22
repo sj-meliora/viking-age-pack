@@ -40,7 +40,11 @@ cp "$farm/garden.glb" "$farm/veg.png" "$farm/hay_col.png" "$farm/hay_nrm.png" "$
 cp "$farm/yard.glb" "$here/assets/farm/"
 cp "$farm/farm.json" "$here/data/farm.json"
 cp "$farm/yard.json" "$here/data/yard.json"
-for t in farm_ground farm_crops crops crops_barley crops_oats veg hay_col hay_nrm hay_card; do
+cp "$farm/beach.glb" "$farm/fish.png" "$here/assets/farm/"
+cp "$farm/beach.json" "$here/data/beach.json"
+cp "$farm/training.glb" "$here/assets/farm/"
+cp "$farm/training.json" "$here/data/training.json"
+for t in farm_ground farm_crops crops crops_barley crops_oats veg hay_col hay_nrm hay_card fish; do
 [ -f "$here/assets/farm/$t.png.import" ] || cat > "$here/assets/farm/$t.png.import" <<'IMP'
 [remap]
 

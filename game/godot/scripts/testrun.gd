@@ -121,6 +121,12 @@ func _draw_frame(dt: float, stick: Dictionary) -> void:
 
 func _save(path: String) -> void:
 	get_viewport().get_texture().get_image().save_png(path)
+	# --refl=1: 물의 셰이더가 읽는 비친 그림도 함께 저장한다 (비친 모양의 구멍이나 빠진 물체를 찾을 때)
+	if args.get("refl", "") == "1":
+		var ri: Image = main.world.refl_vp.get_texture().get_image()
+		ri.convert(Image.FORMAT_RGBAF)
+		ri.linear_to_srgb()
+		ri.save_png(path.replace(".png", "-refl.png"))
 	print("saved ", path)
 
 func _set_cam(yaw: float, pitch: float, dist: float) -> void:
@@ -197,6 +203,22 @@ func _view_list() -> Array:
 		["store-back", Vector3(22.5, 0, -12.8), -2.6, [-2.6 + PI, 0.12, 5.0], IDLE, 1.0],
 		["pigsty", Vector3(-18.6, 0, -11.2), -1.9, [-1.9 + PI, 0.20, 4.6], IDLE, 1.0],
 		["pigsty-in", Vector3(-21.4, 0, -11.6), -2.2, [-2.2 + PI - 0.2, 0.18, 3.6], IDLE, 1.0],
+		# 해변 (#21): 선착장으로 내려가는 길, 선착장 위에서 본 피요르드, 옆에서 본 배, 덕장, 훈제막, 물 위에서 본 농장
+		["jetty", Vector3(6.6, 0, 24.2), 0.03, [PI + 0.03 - 0.22, 0.16, 4.6], IDLE, 1.0],
+		["jetty-end", Vector3(6.9, 0, 37.6), 0.35, [0.35 + PI, 0.12, 4.2], IDLE, 1.0],
+		["jetty-side", Vector3(13.5, 0, 28.6), -0.75, [-0.75 + PI + 0.1, 0.18, 4.2], IDLE, 1.0],
+		["boat", Vector3(7.2, 0, 33.6), 0.95, [0.95 + PI - 0.35, 0.30, 3.6], IDLE, 1.0],
+		["racks", Vector3(-7.4, 0, 21.6), -0.95, [-0.95 + PI, 0.12, 4.4], IDLE, 1.0],
+		["racks-close", Vector3(-3.0, 0, 25.0), -2.6, [-2.6 + PI + 0.4, 0.08, 2.6], IDLE, 1.0],
+		["barrels", Vector3(5.9, 0, 23.6), -0.55, [-0.55 + PI - 0.2, 0.22, 3.2], IDLE, 1.0],
+		["smokehouse", Vector3(15.4, 0, 3.6), 0.42, [0.42 + PI, 0.14, 4.4], IDLE, 1.0],
+		["beach-wide", Vector3(-17.0, 0, 27.4), 1.42, [1.42 + PI, 0.18, 6.0], IDLE, 1.0],
+		["boat-low", Vector3(12.6, 0, 29.2), -0.55, [-0.55 + PI + 0.35, 0.05, 3.0], IDLE, 1.0],
+		["jetty-back", Vector3(7.0, 0, 37.8), PI, [0.0, 0.14, 5.0], IDLE, 1.0],
+		# 수련장 (#22): 길에서 본 모습, 활을 쏘는 자리, 말뚝 앞
+		["training", Vector3(17.6, 0, -4.6), 2.35, [2.35 + PI, 0.16, 5.0], IDLE, 1.0],
+		["archery", Vector3(21.0, 0, -8.6), 1.72, [1.72 + PI - 0.12, 0.10, 3.6], IDLE, 1.0],
+		["pell", Vector3(23.6, 0, -8.2), 2.75, [2.75 + PI - 0.35, 0.16, 3.2], IDLE, 1.0],
 		["yard-wide", Vector3(16.0, 0, 4.0), 2.6, [2.6 + PI, 0.20, 8.0], IDLE, 1.0],
 		["gate-back", Vector3(7.0, 0, 22.5), PI, [0.0, 0.14, 4.6], IDLE, 1.0],
 		["overview", S, hy, [cy, 0.95, 9.0], IDLE, 1.0],
@@ -436,6 +458,12 @@ func _motion() -> void:
 	segs.append(["fence-field", _stick(0, -1, 1.0), 5.0, [155.0, -51.0, PI]])
 	# 텃밭의 문으로 걸어 들어가고, 건초더미로 비스듬히 뛰어가면 옆으로 비켜 지나간다 (#19)
 	segs.append(["fence-garden", _stick(0, -1, 0.5), 5.0, [-13.4, -5.0, 0.0]])
+	# 선착장: 자갈밭에서 널 위로 올라 끝까지 걸어가면 물 앞에서 서고, 옆으로 뛰어도 떨어지지 않는다 (#21)
+	segs.append(["yard-jetty", _stick(0, -1, 0.5), 14.0, [6.8, 24.6, 0.02]])
+	segs.append(["yard-jetty-edge", _stick(0, -1, 1.0), 2.5, [7.0, 34.0, 1.2]])
+	segs.append(["yard-pell", _stick(0, -1, 1.0), 3.0, [18.6, -11.2, PI / 2.0]]) # 말뚝을 비켜 지나간다 (#22)
+	segs.append(["yard-butt", _stick(0, -1, 1.0), 3.0, [26.0, -10.5, PI / 2.0]]) # 과녁을 뚫지 않고 옆으로 비켜 간다 (#22)
+	segs.append(["yard-rack", _stick(0, -1, 1.0), 3.0, [-3.4, 19.4, 0.0]])
 	# 창고의 벽으로 뛰어가면 앞에서 서고, 우물은 옆으로 비켜 지나간다 (#20)
 	segs.append(["yard-store", _stick(0, -1, 1.0), 3.5, [9.0, -19.3, PI / 2.0]])
 	segs.append(["yard-well", _stick(0, -1, 1.0), 3.5, [3.2, -4.4, PI / 2.0]])
@@ -481,7 +509,7 @@ func _motion() -> void:
 				var lowv: float = h.rig.low[n.substr(n.length() - 1)]
 				if fr.feet[n][1] < lowv + Hero.HEEL_TOL and fr.prev[n][1] < lowv + Hero.HEEL_TOL:
 					if w.indoors(fr.feet[n][0], fr.feet[n][2]): continue
-					gerr.append((fr.y - maxf(w.height(fr.feet[n][0], fr.feet[n][2]), w.bridge_y(fr.feet[n][0], fr.feet[n][2]))) * 100.0)
+					gerr.append((fr.y - maxf(w.height(fr.feet[n][0], fr.feet[n][2]), w.deck_y(fr.feet[n][0], fr.feet[n][2]))) * 100.0)
 		var gabs := []
 		for e in gerr: gabs.append(absf(e))
 		gabs.sort()
@@ -682,6 +710,8 @@ func _perf() -> void:
 		var vk: PackedStringArray = str(args["views"]).split(",")
 		views = views.filter(func(v): return v[0] in vk)
 	# 밭 안에서 본 장면은 --views로 고를 때만 센다. 자가 점검의 기준선에는 아직 없다 (#19)
+	for v in _view_list():
+		if v[0] in ["jetty", "jetty-back", "beach-wide", "training"] and v[0] in str(args.get("views", "")).split(","): views.append([v[0], v[1], v[2], v[3]])
 	if "field" in str(args.get("views", "")):
 		views.append(["field", Vector3(104.0, 0, -27.0), 1.2, [1.5 + PI, 0.12, 3.8]])
 	var report := {}

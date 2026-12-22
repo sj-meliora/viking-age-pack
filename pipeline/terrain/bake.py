@@ -576,6 +576,7 @@ meta = {
     # 개울을 건너는 다리의 두 끝 (게임의 x, z)과 걸을 수 있는 반폭
     "bridge": {"a": [F.BRIDGE[0][0], -F.BRIDGE[0][1]], "b": [F.BRIDGE[1][0], -F.BRIDGE[1][1]], "half": F.BRIDGE_HALF,
                "deck": F.DECK_H},
+    "jetty": {"a": [F.JETTY[0][0], -F.JETTY[0][1]], "b": [F.JETTY[1][0], -F.JETTY[1][1]], "half": F.JETTY_HALF, "deck": F.JETTY_DECK},
     # 숲의 나무: x, y, z, 아틀라스의 칸(종 × 6 + 변형, 종은 소나무 0, 가문비나무 1, 자작나무 2), 크기
     "forest": {"n": int(len(forest_trees)), "stride": 5, "off": fo_off[0], "species": ["pine", "spruce", "birch"]},
     "stats": stats,
