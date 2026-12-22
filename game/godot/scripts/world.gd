@@ -208,7 +208,7 @@ const MOODS := {
 		"cloud_lit": Color(1.0, 0.99, 0.97), "cloud_shade": Color(0.60, 0.65, 0.73),
 		"sun_rot": Vector3(-36, -62, 0), "sun_color": Color(1.0, 0.94, 0.84), "sun_energy": 2.6, "sun_glow": 0.6,
 		"sun_disc": 30.0, "shadow_opacity": 0.92, "cloud_shadow": 0.5,
-		"fog_color": Color(0.70, 0.78, 0.86), "fog_density": 0.00023, "aerial": 0.55, "sun_scatter": 0.08,
+		"fog_color": Color(0.70, 0.78, 0.86), "fog_density": 0.00010, "haze": 0.00022, "haze_color": Color(0.66, 0.75, 0.86), "aerial": 0.55, "sun_scatter": 0.08,
 		"exposure": 1.05, "saturation": 0.95, "contrast": 1.08, "sky_light": 1.35, "far_light": 0.65, "air": 0.92, "rock_fill": 0.20,
 	},
 	"cloud": {
@@ -218,7 +218,7 @@ const MOODS := {
 		"cloud_lit": Color(0.90, 0.91, 0.93), "cloud_shade": Color(0.62, 0.65, 0.70),
 		"sun_rot": Vector3(-38, -65, 0), "sun_color": Color(1.0, 0.96, 0.90), "sun_energy": 1.1, "sun_glow": 0.25,
 		"sun_disc": 0.0, "shadow_opacity": 0.7, "cloud_shadow": 0.0,
-		"fog_color": Color(0.74, 0.77, 0.81), "fog_density": 0.00016, "aerial": 0.45, "sun_scatter": 0.0,
+		"fog_color": Color(0.74, 0.77, 0.81), "fog_density": 0.00016, "haze": 0.0, "haze_color": Color(0.74, 0.77, 0.81), "aerial": 0.45, "sun_scatter": 0.0,
 		"exposure": 1.35, "saturation": 0.95, "contrast": 1.08, "sky_light": 1.45, "far_light": 0.54, "air": 0.79, "rock_fill": 0.0,
 	},
 }
@@ -311,6 +311,9 @@ func _apply_grade(m: Dictionary) -> void:
 	sky_mat.set_shader_parameter("view_energy", air)
 	env.fog_aerial_perspective = aerial
 	env.fog_light_energy = air * (1.0 - m.aerial) / (1.0 - aerial)
+	# 낮은 곳에 짙은 공기 (shaders/haze.gdshaderinc)
+	var hc: Color = (m.haze_color as Color).srgb_to_linear() * air
+	RenderingServer.global_shader_parameter_set("haze", Vector4(hc.r, hc.g, hc.b, m.haze))
 
 var far_light := 1.0
 var hall_probe: ReflectionProbe

@@ -97,6 +97,7 @@ uniform float path_k = 1.0;
 
 #include "res://shaders/cloud_shadow.gdshaderinc"
 #include "res://shaders/review_mask.gdshaderinc"
+#include "res://shaders/haze.gdshaderinc"
 #include "res://shaders/rock_joints.gdshaderinc"
 #include "res://shaders/meadow.gdshaderinc"
 
@@ -661,6 +662,10 @@ void fragment() {
 		NORMAL_MAP = mix(NORMAL_MAP, pn, pw);
 		NORMAL_MAP_DEPTH = mix(NORMAL_MAP_DEPTH, 1.0, pw);
 	}
+	float hz = haze_amount(wpos, CAMERA_POSITION_WORLD);
+	ALBEDO *= 1.0 - hz;
+	SPECULAR *= 1.0 - hz;
+	EMISSION = mix(EMISSION, haze.rgb, hz);
 	if (review_mask > 0.5) {
 		int cn = RM_GROUND;
 		if (max(rk, sp.g * (1.0 - 0.65 * sp.a * smoothstep(25.0, 60.0, cam_d))) > 0.5) cn = RM_NEAR_ROCK;

@@ -218,6 +218,9 @@ def fractal(seed, x, y, lmin, lmax, amp, beta=3.4):
 
 FACE_DEG = 45.0
 WATERFALL_X = 230.0
+# 건너편 걸린 골짜기(x)의 안쪽 끝: 입구에서 안쪽으로 이 구간(m)에 걸쳐 바닥이 CIRQUE_RISE(m)만큼 올라가 고원에 닿는다
+CIRQUE_RISE = 520.0
+CIRQUE = {WATERFALL_X: (290.0, 1200.0), -660.0: (250.0, 1000.0)}
 # 걸린 골짜기: (벽, x, 입구의 높이(m), 바닥의 반폭, 골짜기의 반폭, 입구 아래). 남쪽 벽의 첫째 골짜기에서 폭포가 떨어진다.
 # 입구 아래가 "fall"이면 물이 곧게 떨어지는 벼랑이고, "dry"이면 입구 아래의 벽을 파지 않는다.
 # 북쪽(집 쪽)의 골짜기는 농장의 개울이 내려오는 골짜기다("dry"). 처음에는 개울이 입구에서 벽을 V자로 판 골을 따라
@@ -286,7 +289,16 @@ def wall(d, x, ys, side):
         bend = fractal(sd + 12, de, np.full_like(de, xv), 200, 2500, 90) * ss(0, 600, de - dl)
         r = np.abs(x - xv - bend)
         floor = hl + 0.06 * np.maximum(de - dl, 0) + fractal(sd + 13, x, ys, 60, 800, 12) * ss(0, 200, de - dl)
-        uv = floor + (hb + 90 - hl) * (np.maximum(r - rf, 0) / (rw - rf)) ** 1.7
+        if side == "S":
+            # 골짜기의 안쪽 끝(권곡): 바닥이 고원의 높이까지 오목하게 올라간다. 끝없이 이어진 골짜기는 처음 자리에서 보면 옆벽이
+            # 시선과 나란해서, 하늘선이 곧은 수직으로 끊겼다. (Claude가 정한 결정)
+            floor = floor + CIRQUE_RISE * ss(*CIRQUE[xv], de - dl) ** 1.5
+        # 입구는 그대로 두고 안쪽으로 갈수록 넓힌다. 폭이 끝까지 같으면 옆의 고원이 높아지면서 벽이 70도를 넘게 서서, 처음 자리에서
+        # 보이는 안쪽 벽이 성긴 메시(점 간격 40~90 m)에서 계단처럼 끊겼다. 골짜기의 반폭 밖에서는 기울기를 더 키우지 않는다.
+        # (Claude가 정한 결정)
+        rwi = rw + (240.0 if side == "S" else 0.0) * ss(400, 1200, de - dl)
+        w_ = np.maximum(r - rf, 0) / (rwi - rf)
+        uv = floor + (hb + 90 - hl) * np.where(w_ < 1, w_ ** 1.7, 1 + 1.7 * (w_ - 1))
         # 골짜기의 옆면은 고원처럼 둥근 굴곡이 있고, 반듯한 관이 되지 않도록 폭이 들쭉날쭉하다
         uv = uv + (fractal(sd + 7, x, ys, 80, 1600, 60, beta=3.8) + fractal(sd + 27, x, ys, 60, 600, 25)
                    + fractal(sd + 10, x, ys, 24, 320, 9.0)) * ss(0, 150, r - rf)

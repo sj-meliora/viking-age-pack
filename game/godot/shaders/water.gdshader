@@ -30,6 +30,10 @@ uniform vec3 deep : source_color = vec3(0.075, 0.150, 0.165);
 uniform vec3 shallow : source_color = vec3(0.235, 0.270, 0.215); // 얕은 물: 자갈 위의 올리브빛
 uniform float body_gain = 1.0;    // 물속에서 되돌아 나오는 빛의 배율 (은빛 물의 시험 값 2.0)
 uniform float sheen_k = 0.0;      // 바람이 거친 물이 하늘을 넓게 비추는 몫. 시험 값 0.5는 비친 모양의 떨림을 0.015에서 0.85 화소로 키워서 꺼 두었다 (#29)
+// 잔물결의 밝기 (#29, Claude가 정한 결정): 이쪽으로 기운 면은 물속의 빛을, 저쪽으로 누운 면은 하늘을 더 보인다. 그 차이를 하늘의
+// 평균색으로만 더해서, 비친 그림의 자리는 옮기지 않는다. 보이는 잔물결(nw)로 정하면 폭포 쪽의 가장자리 떨림이 0에서 0.53 화소로
+// 늘었다. 비친 그림을 미는 느린 물결(d1, d2)로 정하면 떨림이 그대로다(폭포 쪽 0, 해 쪽 0.48에서 0.39 화소).
+uniform float ripple_k = 2.0;
 uniform float lane_bend = 0.08;   // 바람결이 굽는 정도
 uniform float lane_lo = 0.15;     // 바람결이 어두운 물에서 은빛 띠로 바뀌는 범위
 uniform float lane_hi = 0.90;
@@ -37,6 +41,7 @@ uniform vec3 sheen_col = vec3(0.35, 0.42, 0.50); // 거친 물에 비치는 하�
 uniform float slope_rms = 0.11;   // 물결의 기울기 RMS (초속 2~3 m의 바람)
 uniform float wave_bias = 2.0;    // 물결 그림을 이만큼(두 단계) 흐린 밉맵에서 읽는다
 #include "res://shaders/review_mask.gdshaderinc"
+#include "res://shaders/haze.gdshaderinc"
 global uniform float fsr_bias;    // FSR이 낮춘 밉맵의 치우침을 되돌린다 (main.gd)
 uniform float clear_depth = 0.34; // 이 깊이(m)에서 바닥이 63% 가려진다
 uniform float edge_alpha = 0.36;  // 물가의 가장 얕은 물도 이만큼은 덮는다
@@ -267,9 +272,13 @@ void fragment() {
 	float ruffle = smoothstep(lane_lo, lane_hi, lane * 0.75 + gust * 0.25);
 	refl = mix(refl, sheen_col, sheen_k * ruffle * smoothstep(0.004, 0.06, pix_m) * refl_on);
 
+	// 잔물결의 밝기: 느린 물결의 기울기를 줄이지 않고(disp_amp 없이) 읽은 면의 프레넬과, 비친 그림에 쓴 면의 프레넬의 차이
+	vec2 srp = (d1 * 0.70 + d2 * 0.72) * slope_rms * wind;
+	float fw = 0.02 + 0.98 * pow(1.0 - clamp(dot(normalize(vec3(-srp.x, 1.0, -srp.y)), v), 0.0, 1.0), 5.0);
+	float ripple = (fw - fres) * ripple_k * (0.35 + 0.65 * ruffle) * (1.0 - foam);
 	float rf = fres * (1.0 - foam);
 	ALBEDO = mix(body * (1.0 - rf * refl_on), foam_col, foam);
-	vec3 mir = refl * rf;
+	vec3 mir = max(refl * rf + sheen_col * ripple, refl * rf * 0.25);
 	if (refl_knee > 0.0) {
 		float ml = dot(mir, vec3(0.2126, 0.7152, 0.0722));
 		float over = max(ml - refl_knee, 0.0);
@@ -278,6 +287,9 @@ void fragment() {
 	}
 	EMISSION = (mir + sun_col * glint * (1.0 - foam)) * refl_on;
 	ALPHA = clamp(mix(a, 1.0, fres) + foam * 0.8, 0.0, 1.0);
+	float hz = haze_amount(wpos, CAMERA_POSITION_WORLD);
+	ALBEDO *= 1.0 - hz;
+	EMISSION = mix(EMISSION, haze.rgb, hz);
 	ROUGHNESS = clamp(0.04 + unres * 2.0, 0.04, 0.4) + foam * 0.6;
 	METALLIC = 0.0;
 	SPECULAR = mix(mix(0.35, 0.1, foam), 0.0, refl_on);
