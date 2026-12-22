@@ -5,7 +5,7 @@ render_mode blend_mix, depth_draw_never, cull_disabled, diffuse_lambert, specula
 
 uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap;
 uniform vec3 mist_col : source_color = vec3(0.86, 0.89, 0.92);
-uniform float strength = 0.55;
+uniform float strength = 0.34;
 
 void vertex() {
 	// 카메라를 향하되 세로는 세운 채로 둔다
@@ -21,9 +21,10 @@ void fragment() {
 	vec2 uv = UV;
 	float r = length((uv - vec2(0.5, 0.72)) * vec2(1.6, 1.25));
 	float shape = 1.0 - smoothstep(0.15, 0.62, r);
-	float n = texture(noise_b, uv * vec2(1.4, 1.0) + vec2(0.0, TIME * 0.05)).r * 0.6
-		+ texture(noise_b, uv * vec2(3.1, 2.4) + vec2(TIME * 0.02, TIME * 0.11)).r * 0.5;
-	float a = shape * smoothstep(0.35, 0.9, n) * strength;
+	// 흐린 밉맵에서 읽는다: 고운 단계를 읽으면 안개가 구겨진 종잇조각처럼 보였다 (#30, Claude가 정한 결정)
+	float n = textureLod(noise_b, uv * vec2(0.42, 0.30) + vec2(0.0, TIME * 0.018), 3.0).r * 0.65
+		+ textureLod(noise_b, uv * vec2(0.95, 0.70) + vec2(TIME * 0.008, TIME * 0.036), 2.5).r * 0.45;
+	float a = shape * shape * smoothstep(0.25, 0.85, n) * strength;
 	ALBEDO = mist_col;
 	ALPHA = a;
 }

@@ -23,9 +23,9 @@ uniform sampler2D turf_col : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D turf_nrm : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform float turf_on = 1.0;   // 시험용: 0이면 매끈한 옛 땅으로 그린다
 uniform float mead_on = 1.0;   // 시험용: 0이면 풀잎이 끝난 뒤의 땅을 매끈한 옛 색으로 칠한다
-uniform vec3 mead_tip : source_color = vec3(0.330, 0.345, 0.110); // 무더기의 밝은 끝
+uniform vec3 mead_tip : source_color = vec3(0.312, 0.332, 0.136); // 무더기의 밝은 끝
 uniform float mead_spec = 0.08; // 풀밭의 반사 (풀잎과 같게)
-uniform vec3 mead_lo : source_color = vec3(0.170, 0.195, 0.060);  // 무더기 사이의 그늘
+uniform vec3 mead_lo : source_color = vec3(0.176, 0.200, 0.084);  // 무더기 사이의 그늘
 uniform float turf_nk = 0.8;   // 잎의 굴곡의 세기
 uniform float turf_bias = 0.0; // 자갈처럼 조금 흐린 밉맵에서 읽어 폰에서 반짝이지 않게 한다
 uniform float turf_fade = 26.0; // 이 거리(m)에서 풀 그림이 사라지고 풀밭 전체의 색만 남는다
@@ -202,9 +202,11 @@ void fragment() {
 	pstone *= 0.85 + 0.3 * n1; // 물결에 쓸려 모인 곳마다 조금씩 다른 빛
 	// 젖은 띠: 물결이 닿는 곳은 짙고(물이 돌에 스며 빛을 덜 흩는다), 그 위로 축축한 띠가 옅어진다.
 	// 이 해변은 낮아서 자갈의 절반이 물보다 0.31 m 아래 높이에 있다: 높이로 0.1~0.3 m가 물가에서 몇 m의 띠가 된다.
-	float wet2 = 1.0 - smoothstep(0.0, 0.1 + n3 * 0.08, wpos.y);
-	float damp = 1.0 - smoothstep(0.06, 0.26 + n2 * 0.1, wpos.y);
-	pstone *= mix(1.0, 0.84, damp) * mix(1.0, 0.62, wet2);
+	// 띠의 위 끝은 물결이 밀려온 자국이라 들쭉날쭉하다. (처음의 0~0.1 m는 폭이 1~2 m뿐이고 옅어서 젖은 띠로 보이지 않았다. #29)
+	float reach = (texture(noise_a, p * 0.11).r - 0.5) * 0.16 + (n3 - 0.5) * 0.06;
+	float wet2 = 1.0 - smoothstep(0.07, 0.20, wpos.y - reach);
+	float damp = 1.0 - smoothstep(0.16, 0.42, wpos.y - reach);
+	pstone *= mix(vec3(1.0), vec3(0.76, 0.75, 0.72), damp) * mix(vec3(1.0), vec3(0.52, 0.51, 0.47), wet2);
 	// 물이 높을 때 닿은 줄: 밀려와 마른 해초가 띄엄띄엄 끊긴 검은 갈색 줄로 남는다 (해변 위쪽 끝의 중앙값 0.53 m 아래)
 	float wl = wpos.y - (0.42 + (n2 - 0.5) * 0.12);
 	float wrack = exp(-wl * wl / 0.0008) * smoothstep(0.45, 0.65, texture(noise_b, p * 0.6 + 0.2).r * 0.7 + n4 * 0.5) * wrack_k;
@@ -417,7 +419,8 @@ void fragment() {
 	float wfall = 0.0;
 	if (wf.w > 0.0 && abs(p.x - wf.x) < 40.0 && h < wf.w + 5.0 && h > -2.0 && p.y > wf.y - 30.0 && p.y < wf.z + 30.0) {
 		float ht = clamp(h / wf.w, 0.0, 1.0); // 0은 물, 1은 위 끝
-		float meander = (texture(noise_a, vec2(h * 0.006, 0.31)).r - 0.5) * 10.0;
+		// 굽이: 짧은 굽이(0.006)와 센 흰빛이 겹쳐 번개처럼 꺾여 보여서, 굽이를 길고 얕게 한다 (#30, Claude가 정한 결정)
+		float meander = (textureLod(noise_a, vec2(h * 0.0028, 0.31), 3.0).r - 0.5) * 9.0;
 		float wl = p.x - wf.x + meander;
 		float width = mix(13.0, 5.5, sqrt(ht));
 		float d0 = abs(wl);
@@ -427,25 +430,29 @@ void fragment() {
 		float body = 0.0;
 		for (int k = 0; k < 5; k++) {
 			float fk = float(k);
-			float o = (texture(noise_b, vec2(h * (0.0013 + 0.0005 * fk), 0.13 + 0.19 * fk)).r - 0.5) * 2.6 * width * spread;
-			float g = texture(noise_b, vec2(h * 0.0036 + 0.37 * fk, 0.55 + 0.11 * fk)).r;
+			// 갈래의 자리는 흐린 밉맵에서 읽는다: 고운 단계의 잔 요철이 줄기에 갈고리 같은 가로 획을 냈다 (#30)
+			float o = (textureLod(noise_b, vec2(h * (0.0013 + 0.0005 * fk), 0.13 + 0.19 * fk), 3.5).r - 0.5) * 3.4 * width * spread;
+			float g = textureLod(noise_b, vec2(h * 0.0036 + 0.37 * fk, 0.55 + 0.11 * fk), 2.0).r;
 			float w1 = width * mix(0.10, 0.34, g) * mix(1.0, 0.62, step(0.5, fk));
-			float a1 = (1.0 - smoothstep(w1 * 0.15, w1, abs(wl - o))) * mix(1.0, smoothstep(0.32, 0.62, g), step(0.5, fk));
+			float a1 = (1.0 - smoothstep(0.0, w1 * 1.15, abs(wl - o))) * mix(1.0, smoothstep(0.32, 0.62, g), step(0.5, fk));
 			body = max(body, a1);
 		}
 		// 떨어지는 물의 결: 세로로 긴 가닥이 빠르기를 달리해 내려온다
 		float flow = texture(noise_b, vec2(wl * 0.20, h * 0.0036 + TIME * 0.13)).r;
 		float flow2 = texture(noise_b, vec2(wl * 0.50 + 0.4, h * 0.0085 + TIME * 0.29)).r;
 		float fall = smoothstep(0.28, 0.72, flow * 0.55 + flow2 * 0.5);
-		float veil = (1.0 - smoothstep(width * 0.2, width * 1.25, d0)) * 0.20;    // 둘레에 흩날리는 물안개
-		float sp1 = 1.0 - smoothstep(0.0, 0.10, ht);
-		float spray = sp1 * sp1 * (1.0 - smoothstep(width * 0.3, width * 2.3, d0)) * 0.55;
+		float veil = (1.0 - smoothstep(width * 0.2, width * 1.25, d0)) * 0.12;    // 둘레에 흩날리는 물안개
+		float sp1 = 1.0 - smoothstep(0.0, 0.07, ht);
+		float spray = sp1 * sp1 * (1.0 - smoothstep(width * 0.2, width * 1.6, d0)) * 0.28;
+		// 벼랑 아래의 비탈에서는 떨어지지 않고 바위 사이로 흘러내린다: 물줄기가 바위와 나무에 가려 끊기고, 흰빛도 옅다
+		float casc = 1.0 - smoothstep(0.34, 0.50, ht);
+		body *= mix(1.0, mix(0.30, 0.85, smoothstep(0.36, 0.62, texture(noise_b, vec2(wl * 0.03 + 0.6, h * 0.013)).r)), casc);
 		wfall = clamp(body * mix(0.45, 1.0, fall) + veil * (0.4 + 0.6 * flow) + spray * (0.55 + 0.45 * flow), 0.0, 0.96);
 		wfall *= 1.0 - smoothstep(0.92, 1.0, ht); // 위 끝은 흐리게 시작한다
 		// 물줄기 둘레의 바위는 젖어서 어둡고 나무가 없다
 		float wetz = 1.0 - smoothstep(width * 0.6, width * 2.4, d0);
 		far_col = mix(far_col, cliff * 0.38, wetz * 0.55 * (1.0 - sn) * (1.0 - wfall));
-		far_col = mix(far_col, vec3(0.86, 0.89, 0.90), wfall);
+		far_col = mix(far_col, vec3(0.74, 0.78, 0.80), wfall);
 	}
 
 	// 구름의 그늘: 해를 가리는 구름이 산을 지나간다. 가까운 곳(주인공 둘레)에는 넣지 않는다.

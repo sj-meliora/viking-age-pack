@@ -1337,11 +1337,13 @@ const FOREST_TILE := 450.0
 var tree_meshes := {} # "pine-a" -> Mesh
 
 func _tree_library() -> void:
+	var seen := {}
 	for sp in TREE_SPECIES:
 		var path := "res://assets/vegetation/%s.glb" % sp
 		if not ResourceLoader.exists(path): continue
 		var scn: Node = (load(path) as PackedScene).instantiate()
-		for v in ["a", "b", "c"]:
+		# a~c는 큰 나무, s1~s3은 덤불과 어린 나무(_shrubs)다
+		for v in ["a", "b", "c", "s1", "s2", "s3"]:
 			var mi := scn.find_child("%s-%s" % [sp, v], true, false) as MeshInstance3D
 			if mi == null: continue
 			var mesh: Mesh = mi.mesh
@@ -1355,6 +1357,8 @@ func _tree_library() -> void:
 					# 가문비나무의 바늘잎은 구운 색이 거의 검다. 먼 나무의 그림(impostor.gdshader의 spruce_near)과 같이 밝힌다 (#28)
 					if sp == "spruce": _leaf_of[m].set_shader_parameter("tint", Vector3(1.9, 1.85, 1.25))
 					continue
+				if seen.has(m): continue # 한 GLB의 나무들은 껍질의 재질을 나눠 쓴다
+				seen[m] = true
 				m.metallic_specular = 0.2
 				m.roughness = 0.9
 				tree_mats.append([m, m.albedo_color])
@@ -1401,7 +1405,108 @@ func _trees() -> void:
 		if it[2]:
 			var tr := (0.16 if sp == "birch" else 0.24) * s
 			obstacles.append({"seg": true, "a": Vector2(x, z), "b": Vector2(x, z), "r": tr + 0.08})
+		stems.append([Vector2(x, z), sp, s])
+	_shrubs()
 	_forest()
+
+var stems := [] # 가까운 나무: [자리 (x, z), 종, 크기]
+const SHRUB_TILE := 90.0
+const SHRUB_FAR := 130.0 # 이보다 먼 덤불은 그리지 않는다 (m)
+
+# 덤불과 어린 나무: 가까운 나무 41그루는 고른 간격으로 서 있고 그 밑이 비어 있어서, 심어 놓은 가로수처럼 보였다.
+# 숲의 가장자리에 어린 나무와 덤불을 무리 지어 두고, 바깥의 큰 나무에는 작은 나무를 붙여 무리로 만든다.
+# 자리는 따로 둔 난수로 뽑아서 다른 것의 자리를 바꾸지 않는다. (#28, Claude가 정한 결정)
+func _shrubs() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 28281
+	var clump := FastNoiseLite.new()
+	clump.seed = 63
+	clump.frequency = 1.0 / 13.0
+	var put := [] # [종류, 자리, 돌린 각도, 크기]
+	var spots := []
+	# 큰 나무의 둘레
+	for t in stems.duplicate():
+		var p: Vector2 = t[0]
+		var out := not in_bounds(p.x, p.y)
+		if out and t[1] != "birch" and r.randf() < 0.6:
+			var a := r.randf() * TAU
+			var q := p + Vector2(cos(a), sin(a)) * r.randf_range(2.2, 4.0)
+			if _shrub_free(q, 1.0, p) and not in_bounds(q.x, q.y):
+				var mi := MeshInstance3D.new()
+				mi.mesh = tree_meshes["%s-%s" % [t[1], ["a", "b", "c"][r.randi() % 3]]]
+				mi.position = Vector3(q.x, height(q.x, q.y) - 0.15, q.y)
+				mi.rotation = Vector3(r.randf_range(-0.05, 0.05), r.randf() * TAU, r.randf_range(-0.05, 0.05))
+				mi.scale = Vector3.ONE * float(t[2]) * r.randf_range(0.42, 0.72)
+				_add("trees", mi)
+				spots.append([q, 0.4])
+		for k in r.randi_range(2, 4) if out else r.randi_range(0, 2):
+			var a := r.randf() * TAU
+			spots.append([p + Vector2(cos(a), sin(a)) * r.randf_range(1.1, 3.4), 1.0])
+	# 걸을 수 있는 땅의 바깥 테두리를 따라: 노이즈가 높은 자리에만 무리로 난다
+	for o in bounds:
+		var a: Vector2 = o.a
+		var b: Vector2 = o.b
+		for k in int(ceil(a.distance_to(b) / 1.4)):
+			var p := a.lerp(b, r.randf()) + Vector2(r.randf_range(-9.0, 9.0), r.randf_range(-9.0, 9.0))
+			if in_bounds(p.x, p.y): continue
+			if clump.get_noise_2d(p.x, p.y) < 0.12: continue
+			spots.append([p, 1.0])
+	for it in spots:
+		if it[1] < 1.0: continue
+		var p: Vector2 = it[0]
+		if not _shrub_free(p, 0.75): continue
+		var crowd := false
+		for q in put:
+			if (q[1] as Vector2).distance_to(p) < 1.1: crowd = true
+		if crowd: continue
+		var forest := _splat_at(p.x, p.y).a
+		var u := r.randf()
+		var kind: String
+		if forest > 0.35: kind = "spruce-s1" if u < 0.5 else (["pine-s1", "pine-s2"][r.randi() % 2] if u < 0.7 else ["birch-s1", "birch-s2", "birch-s3"][r.randi() % 3])
+		else: kind = ["pine-s1", "pine-s2"][r.randi() % 2] if u < 0.4 else (["birch-s1", "birch-s2"][r.randi() % 2] if u < 0.85 else "birch-s3")
+		if not tree_meshes.has(kind): continue
+		var s := r.randf_range(0.6, 1.15)
+		put.append([kind, p, r.randf() * TAU, s])
+		if in_bounds(p.x, p.y): obstacles.append({"seg": true, "a": p, "b": p, "r": 0.32 * s})
+	var tiles := {}
+	for q in put:
+		var key := [q[0], floori(q[1].x / SHRUB_TILE), floori(q[1].y / SHRUB_TILE)]
+		if not tiles.has(key): tiles[key] = []
+		tiles[key].append(q)
+	for key in tiles:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = tree_meshes[key[0]]
+		mm.instance_count = tiles[key].size()
+		# 무리의 가운데를 노드의 자리로 둔다. 그래야 엔진이 그 자리에서 거리를 재어 먼 것을 뺀다
+		var c := Vector3((key[1] + 0.5) * SHRUB_TILE, 0.0, (key[2] + 0.5) * SHRUB_TILE)
+		for i in tiles[key].size():
+			var q: Array = tiles[key][i]
+			var y := height(q[1].x, q[1].y) - 0.06
+			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, q[2]).scaled(Vector3.ONE * float(q[3])), Vector3(q[1].x, y, q[1].y) - c))
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.position = c
+		mi.visibility_range_end = SHRUB_FAR
+		_add("shrubs", mi)
+
+# 덤불을 놓을 수 있는 자리인가: 울타리와 물건에서 떨어지고, 길과 밭과 우리가 아니고, 물가와 바위 벼랑이 아닌 곳
+func _shrub_free(p: Vector2, gap: float, but := Vector2(INF, INF)) -> bool:
+	if farm.grass_keep(p.x, p.y) < 0.95 or height(p.x, p.y) < 0.9: return false
+	var sp := _splat_at(p.x, p.y)
+	if grass_density(p.x, p.y) < 0.25 and sp.a < 0.3: return false
+	if _slope(p.x, p.y) > 0.8: return false
+	if Vector2(house_pos.x, house_pos.z).distance_to(p) < 13.0: return false
+	for o in near_bounds(p):
+		var n := _nearest(o, p)
+		if (n[0] as Vector2).distance_to(p) < gap + 0.3: return false
+	for o in obstacles:
+		var n := _nearest(o, p)
+		if (n[0] as Vector2).distance_to(but) < 0.01: continue
+		if n[2] or (n[0] as Vector2).distance_to(p) < float(n[1]) + gap: return false
+	for q in terrain.stream:
+		if absf(q[0] - p.x) < 4.0 and Vector2(q[0], q[1]).distance_to(p) < float(q[3]) + 0.9: return false
+	return true
 
 func _splat_at(x: float, z: float) -> Color:
 	var sp: Dictionary = terrain.splat
@@ -1841,7 +1946,7 @@ func _stream() -> void:
 		for u in across:
 			var q: Vector2 = Vector2(p[0], p[1]) + sd * float(p[3]) * u * 1.25
 			st.set_uv(Vector2(u, run))
-			st.set_color(Color(clampf(grade, 0.0, 1.0), smoothstep(0.0, 5.0, float(pts.size() - 1 - i)), 0, 1))
+			st.set_color(Color(clampf(grade, 0.0, 1.0), smoothstep(0.0, 5.0, float(pts.size() - 1 - i)) * smoothstep(0.0, 9.0, float(i)), 0, 1))
 			st.set_normal(Vector3(-d.x * -grade, 1.0, -d.y * -grade).normalized())
 			st.set_tangent(Plane(sd.x, 0, sd.y, 1.0))
 			st.add_vertex(Vector3(q.x, float(p[2]), q.y))

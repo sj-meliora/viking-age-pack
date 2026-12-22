@@ -24,8 +24,10 @@ uniform sampler2D waves : repeat_enable, filter_linear_mipmap;
 uniform sampler2D noise_a : repeat_enable, filter_linear_mipmap;
 uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap;
 
-uniform vec3 deep : source_color = vec3(0.016, 0.040, 0.044);
-uniform vec3 shallow : source_color = vec3(0.070, 0.085, 0.068); // 얕은 물: 자갈 위의 올리브빛
+// 물속에서 되돌아 나오는 빛: 처음 값(0.016, 0.040, 0.044)은 거의 검어서, 선착장에서 발밑의 물을 내려다보면 검은 판에 하늘이 비친
+// 자리만 흰 페인트 조각처럼 떠 보였다. 물빛을 밝혀 그 대비를 줄인다. 비친 그림을 바꾸지 않으므로 떨림은 늘지 않는다 (#29)
+uniform vec3 deep : source_color = vec3(0.075, 0.150, 0.165);
+uniform vec3 shallow : source_color = vec3(0.235, 0.270, 0.215); // 얕은 물: 자갈 위의 올리브빛
 uniform float body_gain = 1.0;    // 물속에서 되돌아 나오는 빛의 배율 (은빛 물의 시험 값 2.0)
 uniform float sheen_k = 0.0;      // 바람이 거친 물이 하늘을 넓게 비추는 몫. 시험 값 0.5는 비친 모양의 떨림을 0.015에서 0.85 화소로 키워서 꺼 두었다 (#29)
 uniform float lane_bend = 0.08;   // 바람결이 굽는 정도
@@ -36,8 +38,8 @@ uniform float slope_rms = 0.11;   // 물결의 기울기 RMS (초속 2~3 m의 �
 uniform float wave_bias = 2.0;    // 물결 그림을 이만큼(두 단계) 흐린 밉맵에서 읽는다
 #include "res://shaders/review_mask.gdshaderinc"
 global uniform float fsr_bias;    // FSR이 낮춘 밉맵의 치우침을 되돌린다 (main.gd)
-uniform float clear_depth = 0.18; // 이 깊이(m)에서 바닥이 63% 가려진다
-uniform float edge_alpha = 0.62;  // 물가의 가장 얕은 물도 이만큼은 덮는다
+uniform float clear_depth = 0.34; // 이 깊이(m)에서 바닥이 63% 가려진다
+uniform float edge_alpha = 0.36;  // 물가의 가장 얕은 물도 이만큼은 덮는다
 uniform float refl_dist = 450.0;  // 반사된 방향으로 이만큼(m) 간 점을 읽는다 (건너편 벽까지의 거리쯤)
 uniform float debug_mirror = 0.0; // 시험용: 1이면 물을 거울로 그려서 비친 것만 본다
 uniform float foam_k = 1.0;       // 시험용: 물거품의 세기 (0이면 끈다)
@@ -63,6 +65,8 @@ uniform float wave_speed = 0.6;
 uniform float disp_time = 0.5;
 uniform float disp_lod1 = 4.0;
 uniform float disp_lod2 = 2.6;
+uniform float disp_amp = 0.45;    // 비친 그림을 미는 물결의 기울기에 곱한다. 덜어낸 몫은 흐림으로 되돌린다 (#29)
+uniform float refl_knee = 0.10;   // 비친 빛이 이보다 밝은 몫을 눌러 담는다: 물결의 등성이마다 하늘이 흰 종잇조각처럼 뜨지 않게 한다 (0이면 끈다, #29)
 uniform float near_blur = 1.0;    // 물결 그림을 흐려 읽느라(wave_bias) 빠진 기울기를 비친 그림의 흐림으로 되돌리는 몫. 가까운 물에서 폭포가 흰 실선으로 떨리지 않게 한다 (#27, Claude가 정한 결정)
 uniform float soft_far = 0.0;     // 시험용: 먼 물에서도 흐린 판을 섞는 몫. 1이면 먼 물에 산이 비치지 않아 납작한 회색 판이 되고, 깜박임은 줄지 않았다 (#27)
 uniform float soft_on = 1.0;      // 1이면 비친 그림이 옆으로 넓게 흩어지는 곳(먼 물)에서 흐린 판(refl_soft)을 섞는다 (#27, Claude가 정한 결정)
@@ -190,13 +194,15 @@ void fragment() {
 	vec2 sl = (s1 * 0.70 + s2 * 0.72) * slope_rms * wind;
 	vec3 nw = normalize(vec3(-sl.x, 1.0, -sl.y));
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
-	vec2 sd = (d1 * 0.70 + d2 * 0.72) * slope_rms * wind;
+	float damp_near = mix(disp_amp, 1.0, smoothstep(0.02, 0.25, pix_m)); // 먼 물은 그대로 둔다
+	vec2 sd = (d1 * 0.70 + d2 * 0.72) * slope_rms * wind * damp_near;
 	vec3 nr = normalize(vec3(-sd.x, 1.0, -sd.y)); // 비친 그림과 프레넬에 쓰는 면 (고운 물결을 뺀 면)
 
 	// 화소보다 작아서 그림에 담기지 못한 물결의 기울기: 화소가 덮는 물의 넓이가 클수록 많다
 	// 여기에 그림에서 덜어낸 물결을 더한다: 실제 물에서는 이 잔물결이 비친 그림을 흩뜨린다 (#27)
 	float unres = slope_rms * wind * 0.8 * sqrt(smoothstep(0.02, 3.0, pix_m));
-	unres = sqrt(unres * unres + near_blur * near_blur * slope_rms * slope_rms * wind * wind * lost);
+	float cut = slope_rms * wind * sqrt(1.0 - damp_near * damp_near) * 0.6;
+	unres = sqrt(unres * unres + cut * cut + near_blur * near_blur * slope_rms * slope_rms * wind * wind * lost);
 
 	vec3 v = normalize(CAMERA_POSITION_WORLD - wpos);
 	float fres = 0.02 + 0.98 * pow(1.0 - clamp(dot(nr, v), 0.0, 1.0), 5.0);
@@ -205,7 +211,7 @@ void fragment() {
 	vec2 duv = (p - depth_rect.xy) / depth_rect.zw;
 	float depth = depth_max;
 	if (duv.x > 0.0 && duv.y > 0.0 && duv.x < 1.0 && duv.y < 1.0) depth = texture(depth_tex, duv).r * depth_max;
-	float sh = 1.0 - smoothstep(0.0, 2.5, depth);
+	float sh = 1.0 - smoothstep(0.0, 3.6, depth);
 	vec3 body = mix(deep, shallow, sh) * body_gain;
 	float a = max(1.0 - exp(-depth / clear_depth), edge_alpha);
 
@@ -218,8 +224,8 @@ void fragment() {
 	float foam = edge * mix(1.0, fpatch, foam_patch) * smoothstep(0.55 - foam_soft, 0.8 + foam_soft, lace + edge * 0.25) * 0.85 * foam_k;
 	if (wf_base.y > -50.0) {
 		float wd = length(p - wf_base.xz);
-		float churn = 1.0 - smoothstep(6.0, 34.0 + lace * 10.0, wd);
-		foam = max(foam, churn * smoothstep(0.35, 0.7, lace + churn * 0.3) * 0.8);
+		float churn = 1.0 - smoothstep(3.0, 22.0 + lace * 10.0, wd);
+		foam = max(foam, churn * smoothstep(0.40, 0.85, lace + churn * 0.25) * 0.55);
 	}
 
 	// 비친 산과 하늘: 물결에 기운 면에서 반사된 방향으로 refl_dist만큼 간 점을 반사 카메라에 투영한다.
@@ -263,7 +269,14 @@ void fragment() {
 
 	float rf = fres * (1.0 - foam);
 	ALBEDO = mix(body * (1.0 - rf * refl_on), foam_col, foam);
-	EMISSION = (refl * rf + sun_col * glint * (1.0 - foam)) * refl_on;
+	vec3 mir = refl * rf;
+	if (refl_knee > 0.0) {
+		float ml = dot(mir, vec3(0.2126, 0.7152, 0.0722));
+		float over = max(ml - refl_knee, 0.0);
+		float knee = mix(1.0, (min(ml, refl_knee) + over / (1.0 + over / refl_knee)) / max(ml, 1e-4), 1.0 - smoothstep(0.10, 0.6, pix_m));
+		mir *= knee;
+	}
+	EMISSION = (mir + sun_col * glint * (1.0 - foam)) * refl_on;
 	ALPHA = clamp(mix(a, 1.0, fres) + foam * 0.8, 0.0, 1.0);
 	ROUGHNESS = clamp(0.04 + unres * 2.0, 0.04, 0.4) + foam * 0.6;
 	METALLIC = 0.0;

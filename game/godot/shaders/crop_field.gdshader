@@ -15,7 +15,7 @@ uniform sampler2D mask_tex : repeat_disable, filter_linear; // farm_crops.png: R
 uniform vec4 mask_rect;
 uniform float crop_h = 0.78;     // 이삭의 높이 (m)
 uniform float near_h = 0.22;     // 가까이에서 내려앉는 높이의 몫
-uniform float gain = 1.12;
+uniform float gain = 0.98;
 uniform vec3 barley_tint = vec3(1.04, 1.10, 1.28); // 가까운 줄기의 화면 색과 맞춘다. 맞추기 전에는 25 m 밖이 더 주황빛이라 경계가 보였다
 uniform float cloud_shadow_k = 0.5; // 땅(terrain.gdshader)과 같은 구름의 그늘
 

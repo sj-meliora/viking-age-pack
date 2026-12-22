@@ -237,7 +237,9 @@ def card(m, rows, cell, nrm_fn, col_fn):
         nrms = [nrm_fn(p) for p in pts]
         cols = [col_fn(p) for p in pts]
         m.add(pts, uvs, cols, nrms, 1)
-        m.add(pts[::-1], uvs[::-1], cols[::-1], nrms[::-1], 1)
+        # 뒷면은 2 mm 띄운다. 앞면과 꼭 겹치면 Cycles가 둘 가운데 하나만 골라 맞혀서, 어떤 카드가 반쯤 비쳐 구워진다 (#28)
+        off = unit(np.cross(pts[1] - pts[0], pts[2] - pts[0])) * 0.002
+        m.add([p - off for p in pts[::-1]], uvs[::-1], cols[::-1], nrms[::-1], 1)
 
 
 def flat_card(m, center, xaxis, yaxis, cell, scale, nrm_fn, col_fn):
@@ -266,7 +268,7 @@ def pine(seed, forest=False):
     m = Mesh()
     H = rng.uniform(14, 20)
     r0 = 0.012 * H + rng.uniform(0.06, 0.1)
-    cb = H * (rng.uniform(0.44, 0.54) if forest else rng.uniform(0.5, 0.64))  # 수관의 아래 끝
+    cb = H * (rng.uniform(0.42, 0.52) if forest else rng.uniform(0.34, 0.46))  # 수관의 아래 끝
     reach = 0.68 if forest else 1.0
     top = H * 0.965
     lean = rng.normal(0, 0.025, 2)
@@ -282,22 +284,26 @@ def pine(seed, forest=False):
 
     pads = []  # (가운데, 반지름, 높이의 비율)
     branches = []
-    nb = int(rng.integers(15, 19)) if forest else int(rng.integers(10, 14))
+    nb = int(rng.integers(19, 23)) if forest else int(rng.integers(20, 25))
     for j in range(nb):
         t = (j + rng.uniform(0, 0.8)) / nb
         h = cb + (H * 0.93 - cb) * t ** 0.85
         az = j * 2.39996 + rng.uniform(-0.4, 0.4)
-        L = H * rng.uniform(0.15, 0.2) * (0.5 + 0.5 * (1 - t) ** 0.6) * rng.uniform(0.85, 1.15) * reach
+        L = H * rng.uniform(0.15, 0.2) * (0.42 + 0.58 * (1 - t) ** 0.7) * rng.uniform(0.62, 1.22) * reach
         e0 = math.radians(rng.uniform(-8, 22) - 10 * t)
         e1 = e0 + math.radians(rng.uniform(12, 38))
         p0 = trunk_at(path, h)
         bp = arc(p0, az, lambda s: e0 + (e1 - e0) * s ** 1.3, L, 3)
         rb = 0.02 + L * 0.02
         branches.append((bp, rb))
-        pads.append((bp[-1] + np.array([0, 0, 0.12]), float(np.clip(0.7 + 0.27 * L, 0.95, 1.75) * rng.uniform(0.85, 1.15)), t))
-        if L > 2.0:
-            mid = bp[2]
-            pads.append((mid + np.array([0, 0, 0.25]), pads[-1][1] * 0.75, t))
+        # 뭉치는 작고 납작하게, 가지를 따라 여러 개로 나눈다. 가지 끝에 큰 뭉치 하나씩을 두면 방석을 꿰어 놓은 분재처럼 보인다 (#28)
+        pr0 = float(np.clip(0.52 + 0.17 * L, 0.7, 1.15))
+        pads.append((bp[-1] + np.array([0, 0, 0.08]), pr0 * rng.uniform(0.8, 1.2), t))
+        for s in np.arange(0.42, 0.95, 0.78 * pr0 / max(L, 0.8)):
+            i = min(2, int(s * 3))
+            q = bp[i] + (bp[i + 1] - bp[i]) * (s * 3 - i)
+            sd = np.array([-math.sin(az), math.cos(az), 0.0]) * rng.uniform(-0.55, 0.55) * pr0
+            pads.append((q + sd + np.array([0, 0, rng.uniform(0.02, 0.22)]), pr0 * rng.uniform(0.6, 0.95), t))
         if rng.random() < 0.65:
             s0 = 0.5 + rng.uniform(0, 0.15)
             q = bp[1] + (bp[2] - bp[1]) * (s0 * 3 - 1)
@@ -305,7 +311,8 @@ def pine(seed, forest=False):
             L2 = L * rng.uniform(0.4, 0.55)
             fp = arc(q, az2, lambda s: e1 * 0.8 + 0.2 * s, L2, 2)
             branches.append((fp, rb * 0.55))
-            pads.append((fp[-1] + np.array([0, 0, 0.1]), pads[-1][1] * 0.8, t))
+            pads.append((fp[-1] + np.array([0, 0, 0.08]), pr0 * rng.uniform(0.65, 0.95), t))
+            pads.append((fp[1] + np.array([0, 0, 0.1]), pr0 * rng.uniform(0.5, 0.75), t))
     # 줄기를 감싸는 뭉치: 수관의 가운데가 비어 보이지 않게
     for z in np.linspace(cb + (H - cb) * (0.15 if forest else 0.35), H * 0.85, 4 if forest else 2):
         pads.append((trunk_at(path, z) + rng.normal(0, 0.25, 3), rng.uniform(0.9, 1.15), (z - cb) / (H - cb)))
@@ -330,8 +337,8 @@ def pine(seed, forest=False):
     # 바늘잎 뭉치: 납작한 구름. 카드는 위로 기운 채 뭉치 안에 흩어진다.
     cells = TT.FOLIAGE["pine"]
     for c, pr, t in pads:
-        flat = 0.5
-        nc = int(5 + 6 * pr)
+        flat = 0.42
+        nc = int(3 + 4.2 * pr)
         depth = 0.78 + 0.22 * t
 
         def nrm_fn(p, c=c, pr=pr):
@@ -342,7 +349,7 @@ def pine(seed, forest=False):
             d = unit(rng.normal(0, 1, 3) + np.array([0, 0, 0.3]))
             frac = rng.uniform(0.1, 0.6)
             pos = c + np.array([d[0] * pr, d[1] * pr, d[2] * pr * flat]) * frac
-            n = unit(d * 0.9 + UP * 0.45 + rng.normal(0, 0.5, 3))
+            n = unit(d * 0.7 + UP * 0.75 + rng.normal(0, 0.45, 3))
             xa = rot(any_perp(n), n, rng.uniform(0, 2 * math.pi))
             ya = np.cross(n, xa)
             base = jitter_col(rng, 1.0, 0.07)
@@ -404,7 +411,8 @@ def spruce(seed, forest=False):
                 wdir = rot(upp, tan, roll)
                 cell = dict(cells[int(rng.integers(len(cells)))])
                 sx = L / 0.98
-                sy = max(sx * cell["size"][1] / cell["size"][0], 0.5)
+                # 가지의 두께: 위쪽의 짧은 가지는 카드의 비율대로 두면 실처럼 가늘어서 줄기가 비치고 생선 가시처럼 보인다 (#28)
+                sy = max(sx * cell["size"][1] / cell["size"][0] * 1.25, 0.62 + 0.5 * smooth(0.35, 0.75, t) * (1 - 0.6 * smooth(0.85, 1.0, t)))
                 cell["_size"] = (sx, sy)
                 au, av = cell["anchor"]
                 rows = []
@@ -426,6 +434,34 @@ def spruce(seed, forest=False):
                     return base * (0.5 + 0.5 * smooth(0.0, 0.9, s)) * (0.75 + 0.25 * t)
 
                 card(m, rows, cell, nrm_fn, col_fn)
+            # 줄기를 감싸는 짧은 가지: 수관 속의 줄기가 막대처럼 비치지 않게 한다
+            if k % 2 == 0 and t < 0.93:
+                a3 = az + math.pi / nbw + rng.uniform(-0.3, 0.3)
+                L3 = max(0.55, R * rng.uniform(0.45, 0.65))
+                e3 = e0 + math.radians(rng.uniform(-6, 10))
+                d3 = np.array([math.cos(e3) * math.cos(a3), math.cos(e3) * math.sin(a3), math.sin(e3)])
+                s3 = unit(np.cross(d3, UP))
+                y3 = unit(unit(np.cross(s3, d3)) + s3 * rng.uniform(-0.5, 0.5))
+                c3 = dict(cells[int(rng.integers(len(cells)))])
+                c3["size"] = (3.0, 3.0 * max(0.5, 0.9 / L3 * 0.75))
+                b3 = jitter_col(rng, 1.0, 0.06)
+                flat_card(m, trunk_at(path, z + rng.uniform(-0.1, 0.1)), d3, y3, c3, L3 / 3.0, lambda p, h=d3: unit(np.array([h[0], h[1], 0.0]) * 0.8 + UP * 0.6),
+                          lambda p, b3=b3, t=t: b3 * (0.62 + 0.2 * t))
+            # 곁가지: 가지의 양옆으로 눕힌 작은 카드. 가지마다 세운 카드 둘뿐이면 옆에서 빗처럼 보이고 줄기가 비친다 (#28)
+            if L > 0.7:
+                for sg in (-1, 1):
+                    s = rng.uniform(0.30, 0.62)
+                    j = min(nseg - 1, int(s * nseg))
+                    q = bp[j] + (bp[j + 1] - bp[j]) * (s * nseg - j)
+                    az2 = az + sg * math.radians(rng.uniform(32, 58))
+                    e2 = e0 * 0.8 + math.radians(rng.uniform(-14, 6))
+                    d2 = np.array([math.cos(e2) * math.cos(az2), math.cos(e2) * math.sin(az2), math.sin(e2)])
+                    side = unit(np.cross(d2, UP))
+                    ya = unit(unit(np.cross(side, d2)) + side * rng.uniform(-0.8, 0.8))
+                    base = jitter_col(rng, 1.0, 0.08)
+                    c2 = cells[int(rng.integers(len(cells)))]
+                    flat_card(m, q, d2, ya, c2, L * rng.uniform(0.42, 0.62) / 3.0 * 1.35, lambda p, h2=d2: unit(np.array([h2[0], h2[1], 0.0]) * 0.8 + UP * 0.6),
+                              lambda p, p0=p0, L=L, base=base, t=t: base * (0.5 + 0.5 * smooth(0.0, 0.9, np.linalg.norm((p - p0)[:2]) / max(L, 0.3))) * (0.75 + 0.25 * t))
         z += span / nw * rng.uniform(0.85, 1.15) * (1.1 - 0.2 * t)
         w += 1
     # 꼭대기의 곧은 순: 가지 카드 둘을 세로로 엇갈려 세운다
@@ -449,8 +485,9 @@ def birch(seed, forest=False):
     m = Mesh()
     H = rng.uniform(9, 15) * (1.12 if forest else 1.0)
     r0 = 0.011 * H + rng.uniform(0.04, 0.07)
-    cb = H * (rng.uniform(0.45, 0.55) if forest else rng.uniform(0.3, 0.42))
-    top = H * 0.9
+    # 수관은 밑동 가까이까지 내려온다. 0.3~0.42였을 때는 긴 맨 줄기 위에 공을 얹은 막대 사탕처럼 보였다 (#28)
+    cb = H * (rng.uniform(0.24, 0.32) if forest else rng.uniform(0.13, 0.19))
+    top = H * 0.93
     lean = rng.normal(0, 0.04, 2)
     path = trunk_path(rng, H, top, rng.uniform(0.2, 0.45), lean, 8)
     zs = path[:, 2]
@@ -458,18 +495,23 @@ def birch(seed, forest=False):
     cols = np.array([np.ones(3) * (0.78 + 0.22 * smooth(0, 1.2, z)) for z in zs])
     build_trunk(m, path, radii, cols, 8, 0.3, TT.BARK_ASPECT * 2 * math.pi * r0 * 1.15)
 
-    Rmax = H * (rng.uniform(0.13, 0.16) if forest else rng.uniform(0.17, 0.21))
-    cz = cb + (H - cb) * 0.52
-    hz = (H - cb) * 0.55
+    Rmax = H * (rng.uniform(0.13, 0.16) if forest else rng.uniform(0.18, 0.22))
+    cz = cb + (H - cb) * 0.46
+    hz = (H - cb) * 0.60
     attach = []  # (점, 바깥 방향)
-    nb = int(rng.integers(11, 17))
+    nb = int(rng.integers(25, 30))
+    lobe = rng.uniform(0, 2 * math.pi, 3)
     for j in range(nb):
         t = (j + rng.uniform(0, 0.8)) / nb
         h = cb + (top - 0.6 - cb) * t
         az = j * 2.39996 + rng.uniform(-0.45, 0.45)
-        e0 = math.radians(rng.uniform(45, 65) + 10 * t)
-        bend = math.radians(rng.uniform(40, 75))
-        Rc = Rmax * math.sin(math.pi * (0.18 + 0.78 * t)) ** 0.7
+        e0 = math.radians(rng.uniform(32, 52) + 26 * t)
+        bend = math.radians(rng.uniform(45, 80))
+        # 수관은 아래 3분의 1에서 가장 넓은 달걀꼴이고, 방위와 높이에 따라 들쭉날쭉하다. 몇 가지는 유난히 짧아서 그 자리에 하늘이 비친다
+        Rc = Rmax * math.sin(math.pi * (0.30 + 0.68 * t ** 1.15)) ** 0.8
+        Rc *= 1 + 0.20 * math.sin(az * 2 + lobe[0] + t * 5) + 0.14 * math.sin(az * 3 + lobe[1] - t * 9)
+        if rng.random() < 0.16:
+            Rc *= 0.5
         L = Rc / max(0.45, math.cos(e0 * 0.8)) * rng.uniform(0.85, 1.15)
         p0 = trunk_at(path, h)
         bp = arc(p0, az, lambda s: e0 - bend * s ** 1.6, L, 3)
@@ -477,7 +519,7 @@ def birch(seed, forest=False):
         cc = [np.ones(3) * (0.9 - 0.25 * i / 3) for i in range(4)]
         tube(m, bp, [rb * (1 - 0.8 * i / 3) for i in range(4)], 4, TT.BARK_COLS["Br"], cc, v_start=rng.uniform(0, 1))
         out = np.array([math.cos(az), math.sin(az), 0.0])
-        for s in np.arange(rng.uniform(0.25, 0.4), 1.0, rng.uniform(0.12, 0.18)):
+        for s in np.arange(rng.uniform(0.28, 0.42), 1.0, rng.uniform(0.15, 0.21)):
             i = min(2, int(s * 3))
             q = bp[i] + (bp[i + 1] - bp[i]) * (s * 3 - i)
             attach.append((q, out))
@@ -494,10 +536,17 @@ def birch(seed, forest=False):
             o2 = np.array([math.cos(az2), math.sin(az2), 0.0])
             attach.append((sp[1], o2))
             attach.append((sp[-1], o2))
+    # 꼭대기: 가는 순 끝까지 잔가지가 붙어서 수관이 뾰족하게 끝난다
     tp = trunk_at(path, top)
-    for k in range(4):
+    for k in range(7):
+        a = k * 2.39996 + rng.uniform(-0.4, 0.4)
+        r = 0.10 + 0.055 * k
+        attach.append((tp + np.array([math.cos(a) * r, math.sin(a) * r, 0.75 - 0.24 * k]), np.array([math.cos(a), math.sin(a), 0])))
+    # 줄기에 바로 붙은 잔가지: 맨 줄기가 길게 드러나지 않게 한다
+    for k in range(int(rng.integers(4, 7))):
         a = rng.uniform(0, 2 * math.pi)
-        attach.append((tp + np.array([math.cos(a) * 0.4, math.sin(a) * 0.4, 0.2]), np.array([math.cos(a), math.sin(a), 0])))
+        o = np.array([math.cos(a), math.sin(a), 0.0])
+        attach.append((trunk_at(path, rng.uniform(cb * 0.75, cb + (H - cb) * 0.5)) + o * rng.uniform(0.15, 0.45), o))
 
     cells = TT.FOLIAGE["birch"]
     radii_e = np.array([Rmax, Rmax, hz])
@@ -509,11 +558,11 @@ def birch(seed, forest=False):
 
     def ao_of(p):
         d = np.linalg.norm((p - center) / radii_e)
-        k = 0.5 + 0.5 * smooth(0.2, 1.0, d)
+        k = 0.42 + 0.58 * smooth(0.25, 1.05, d)
         return k * (0.85 + 0.15 * smooth(-1, 1, (p[2] - cz) / hz))
 
     for q, out in attach:
-        for k in range(int(rng.integers(2, 4))):
+        for k in range(2 if rng.random() < 0.72 else 1):
             hd = unit(np.array([0, 0, -1.0]) + out * rng.uniform(0.15, 0.55) + rng.normal(0, 0.18, 3))
             face_az = math.atan2(out[1], out[0]) + rng.uniform(-1.2, 1.2)
             fn = np.array([math.cos(face_az), math.sin(face_az), 0.0])
@@ -522,13 +571,130 @@ def birch(seed, forest=False):
                 xa = any_perp(hd)
             ya = -hd
             base = jitter_col(rng, 1.0, 0.07)
-            sc = rng.uniform(1.0, 1.5)
+            sc = rng.uniform(0.85, 1.45)
             flat_card(m, q + rng.normal(0, 0.1, 3), xa, ya, cells[int(rng.integers(4))], sc, nrm_fn,
                       lambda p, base=base: base * ao_of(p))
     return m, {"height": float(H), "crown_base": float(cb)}
 
 
 BUILDERS = {"pine": pine, "spruce": spruce, "birch": birch}
+
+
+# ---------------------------------------------------------------- 어린 나무와 덤불
+
+# 숲의 가장자리에는 큰 나무만 서 있지 않다. 참고 그림(farm-summer.jpg)에도 노간주나무 덤불과 어린 나무가 큰 나무 밑과 풀밭의
+# 경계를 메운다. 큰 나무와 같은 재질과 텍스처를 쓰므로 텍스처는 늘지 않는다. (#28, Claude가 정한 결정)
+
+def birch_shrub(seed, tall=False):
+    """밑동에서 줄기 여럿이 갈라져 나온 활엽 덤불(버드나무나 어린 자작나무). tall이면 키가 큰 어린 나무다."""
+    rng = np.random.default_rng(seed)
+    m = Mesh()
+    H = rng.uniform(3.4, 4.2) if tall else rng.uniform(1.5, 2.0)
+    W = H * (0.30 if tall else 0.62)
+    ns = 3 if tall else int(rng.integers(7, 9))
+    cells = TT.FOLIAGE["birch"]
+    center = np.array([0.0, 0.0, H * 0.45])
+    ext = np.array([W, W, H * 0.6])
+
+    def nrm_fn(p):
+        return unit(unit((p - center) / ext) + UP * 0.5)
+
+    def ao(p):
+        return (0.42 + 0.58 * smooth(0.2, 1.0, float(np.linalg.norm((p - center) / ext)))) * (0.72 + 0.28 * smooth(0.0, H * 0.6, p[2]))
+
+    for j in range(ns):
+        az = j * 2.39996 + rng.uniform(-0.3, 0.3)
+        lean = rng.uniform(0.05, 0.25) if tall else (0.1 + 0.85 * (j / max(1, ns - 1)) + rng.uniform(-0.08, 0.08))
+        L = H * rng.uniform(0.75, 1.05)
+        e0 = math.radians(88 - 50 * lean)
+        bp = arc(np.array([math.cos(az) * 0.06, math.sin(az) * 0.06, -0.15]), az, lambda s: e0 - 0.35 * lean * s, L, 3)
+        rb = 0.014 + 0.006 * H
+        tube(m, bp, [rb, rb * 0.7, rb * 0.45, rb * 0.15], 3, TT.BARK_COLS["Br"], [np.ones(3) * 0.6] * 4, v_start=rng.uniform(0, 1))
+        for s in np.arange(0.18, 1.02, 0.085 if not tall else 0.055):
+            i = min(2, int(s * 3))
+            q = bp[i] + (bp[i + 1] - bp[i]) * (s * 3 - i)
+            a = rng.uniform(0, 2 * math.pi)
+            o = np.array([math.cos(a), math.sin(a), 0.0])
+            # 잔가지는 위와 옆으로 뻗는다: 늘어진 카드를 거꾸로 세워 쓴다
+            up = unit(UP * rng.uniform(0.1, 1.0) + o * rng.uniform(0.3, 1.0))
+            fn = unit(np.cross(up, any_perp(up)) + rng.normal(0, 0.6, 3))
+            xa = unit(np.cross(up, fn))
+            base = jitter_col(rng, 1.0, 0.09)
+            sc = rng.uniform(0.55, 0.85) if not tall else rng.uniform(0.6, 1.0) * (1.15 - 0.6 * s)
+            flat_card(m, q - up * 0.1, xa, -up, cells[int(rng.integers(4))], sc, nrm_fn, lambda p, b=base: b * ao(p))
+    return m, {"height": float(H), "crown_base": 0.0}
+
+
+def young_spruce(seed):
+    """어린 가문비나무: 땅바닥까지 가지가 덮인 원뿔."""
+    rng = np.random.default_rng(seed)
+    m = Mesh()
+    H = rng.uniform(2.6, 3.2)
+    path = np.array([[0, 0, -0.2], [0.02, 0, H * 0.5], [0, 0.03, H]])
+    tube(m, path, [0.05, 0.03, 0.01], 4, TT.BARK_COLS["Br"], [np.ones(3) * 0.45] * 3, v_start=0)
+    cells = TT.FOLIAGE["spruce"]
+    z = 0.12
+    w = 0
+    while z < H - 0.15:
+        t = z / H
+        R = 0.36 * H * (1 - t) ** 0.85 + 0.12
+        n = 5 if t < 0.7 else 4
+        for k in range(n):
+            az = w * 2.39996 + 2 * math.pi * k / n + rng.uniform(-0.3, 0.3)
+            e = math.radians(-6 + 48 * t + rng.uniform(-9, 9))
+            d = np.array([math.cos(e) * math.cos(az), math.cos(e) * math.sin(az), math.sin(e)])
+            sd = unit(np.cross(d, UP))
+            ya = unit(unit(np.cross(sd, d)) + sd * rng.uniform(-1.1, 1.1))
+            c = dict(cells[int(rng.integers(len(cells)))])
+            L = R * rng.uniform(0.82, 1.15)
+            c["size"] = (3.0, 3.0 * max(0.62, 0.55 / L))
+            base = jitter_col(rng, 1.0, 0.07)
+            flat_card(m, trunk_at(path, z), d, ya, c, L / 3.0, lambda p, d=d: unit(np.array([d[0], d[1], 0.0]) * 0.85 + UP * 0.55),
+                      lambda p, b=base, L=L: b * (0.5 + 0.5 * smooth(0.0, 0.9, float(np.linalg.norm(p[:2])) / L)) * (0.8 + 0.2 * p[2] / H))
+        z += 0.17 * (1.1 - 0.4 * t)
+        w += 1
+    return m, {"height": float(H), "crown_base": 0.0}
+
+
+def juniper(seed):
+    """노간주나무 덤불: 위로 뾰족한 기둥 몇 개가 한 포기를 이룬다. 바늘잎 뭉치(소나무의 카드)를 작게 쓴다."""
+    rng = np.random.default_rng(seed)
+    m = Mesh()
+    cells = TT.FOLIAGE["pine"]
+    Hm = 0.0
+    for j in range(5):
+        az = j * 2.39996 + rng.uniform(-0.3, 0.3)
+        r = 0.0 if j == 0 else rng.uniform(0.35, 0.7)
+        c0 = np.array([math.cos(az) * r, math.sin(az) * r, 0.0])
+        h = rng.uniform(1.7, 2.1) if j == 0 else rng.uniform(0.8, 1.5)
+        Hm = max(Hm, h)
+        w = 0.34 * h ** 0.5
+        ctr = c0 + UP * h * 0.4
+        tube(m, np.array([c0 * 0.4 - UP * 0.15, c0 + UP * h * 0.7]), [0.03, 0.01], 3, TT.BARK_COLS["Br"], [np.ones(3) * 0.5] * 2, v_start=0)
+
+        def nrm_fn(p, ctr=ctr, w=w, h=h):
+            return unit(unit((p - ctr) / np.array([w, w, h * 0.6])) + UP * 0.4)
+
+        for k in range(int(9 + 7 * h)):
+            t = (k + rng.uniform(0, 1)) / (9 + 7 * h)
+            a = rng.uniform(0, 2 * math.pi)
+            o = np.array([math.cos(a), math.sin(a), 0.0])
+            rr = w * (1 - t) ** 0.6 * rng.uniform(0.3, 0.95)
+            q = c0 + o * rr + UP * (h * (0.05 + 0.88 * t))
+            up = unit(UP + o * rng.uniform(0.15, 0.7))
+            xa = unit(np.cross(up, unit(o + rng.normal(0, 0.5, 3))))
+            base = jitter_col(rng, 0.92, 0.08)
+            flat_card(m, q, xa, up, cells[int(rng.integers(4))], rng.uniform(0.34, 0.5), nrm_fn,
+                      lambda p, b=base, rr=rr, w=w, c0=c0: b * (0.5 + 0.5 * smooth(0.2, 1.0, float(np.linalg.norm((p - c0)[:2])) / w)) * (0.7 + 0.3 * smooth(0, 1.0, p[2])))
+    return m, {"height": float(Hm), "crown_base": 0.0}
+
+
+# 종마다 GLB에 함께 넣는 덤불: (이름의 끝, 만드는 함수, 인자)
+SHRUBS = {
+    "pine": [("s1", juniper, (151,)), ("s2", juniper, (152,))],
+    "spruce": [("s1", young_spruce, (251,))],
+    "birch": [("s1", birch_shrub, (351,)), ("s2", birch_shrub, (352,)), ("s3", birch_shrub, (353, True))],
+}
 
 
 # ---------------------------------------------------------------- Blender
@@ -606,16 +772,21 @@ def to_object(name, mesh, mats):
 
 
 def build(species, idx, tex_dir):
-    """종과 번호(0~5)로 나무 한 그루를 만들어 Blender 객체로 돌려준다."""
-    seed = VARIANTS[species][idx]
-    mesh, info = BUILDERS[species](seed, FOREST[species][idx])
-    name = f"{species}-{LETTERS[idx]}"
+    """종과 번호(0~5, 덤불은 "s1" 등)로 나무 한 그루를 만들어 Blender 객체로 돌려준다."""
+    if isinstance(idx, str):  # 덤불
+        end, fn, a = next(s for s in SHRUBS[species] if s[0] == idx)
+        seed, form, letter = a[0], False, end
+        mesh, info = fn(*a)
+    else:
+        seed, form, letter = VARIANTS[species][idx], FOREST[species][idx], LETTERS[idx]
+        mesh, info = BUILDERS[species](seed, form)
+    name = f"{species}-{letter}"
     ob = to_object(name, mesh, materials(species, tex_dir))
     V = np.array(mesh.V)
     info["trunk_height"] = info.pop("height")
     info.update({
         "height": float(V[:, 2].max()),
-        "name": name, "species": species, "variant": LETTERS[idx], "seed": seed, "forest_form": FOREST[species][idx],
+        "name": name, "species": species, "variant": letter, "seed": seed, "forest_form": form,
         "tris": {"bark": mesh.tris(0), "leaves": mesh.tris(1), "total": mesh.tris()},
         "bbox": [V.min(0).round(3).tolist(), V.max(0).round(3).tolist()],
         "crown_width": float(max(V[:, 0].max() - V[:, 0].min(), V[:, 1].max() - V[:, 1].min())),
@@ -638,8 +809,8 @@ def main(out, species, tex_scale, skip_tex):
             bpy.data.objects.remove(ob)
         obs = []
         infos = []
-        for i in range(NEAR):
-            ob, info = build(sp, i, tex_dir)
+        for i, v in enumerate(list(range(NEAR)) + [s[0] for s in SHRUBS[sp]]):
+            ob, info = build(sp, v, tex_dir)
             ob.location = (12.0 * i, 0, 0)
             obs.append(ob)
             infos.append(info)

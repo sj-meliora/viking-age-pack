@@ -433,8 +433,16 @@ def measure_seq(d):
         dj = np.where(wat, d2w[j], d2[j])
         fl = dj > 0.04
         heat += dj * valid
+        # 울타리, 덕장, 선착장처럼 앞에 놓인 물건이 지나가면 그 뒤의 물과 산이 가려졌다 드러난다. 그것은 깜박임이 아니므로 물건의
+        # 둘레를 뒤의 묶음에서 뺀다. 가림 그림은 every 프레임마다 있어서, 앞뒤의 가림 그림에 있는 물건도 함께 뺀다. (#21, Claude가 정한 결정)
+        near = np.zeros(cls.shape, bool)
+        for kk in keys[np.abs(keys - mid) <= every]:
+            near |= masks[kk] == CI["other"]
+        near = ndimage.binary_dilation(near, iterations=14)
         for g, names in GROUPS.items():
             m = np.isin(cls, [CI[x] for x in names]) & valid
+            if g in ("water", "forest", "far", "sky"):
+                m &= ~near
             acc[g][0] += int(m.sum())
             acc[g][1] += int((fl & m).sum())
             acc[g][2] += float(d1[min(j, d1.shape[0] - 1)][m].sum())

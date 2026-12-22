@@ -37,6 +37,16 @@ def shore(x):
             - 4.0 * np.exp(-((x - 60.0) / 7.0) ** 2))
 
 
+def shore_wiggle(xs, d):
+    """물가의 잔굽이: 물결이 자갈을 쓸어 모은 작은 만과 부리. 물가에서 12 m 안의 높이를 이만큼(m) 앞뒤로 민다. 물가의 줄이 자로 그은 것처럼
+    곧아서 인공 호수의 가장자리처럼 보였다 (#29, #31, Claude가 정한 결정). shore(x)는 물건의 자리를 정하는 데에도 쓰므로 바꾸지 않는다."""
+    ph = [0.7, 2.9, 5.1, 1.3, 4.2, 0.2]
+    wl = [31.0, 17.3, 11.2, 7.1, 4.7, 3.3]
+    am = [0.75, 0.70, 0.65, 0.45, 0.28, 0.16]
+    s = sum(a * np.sin(2 * np.pi * xs / w + p + 0.9 * np.sin(xs / (w * 1.7) + p)) for a, w, p in zip(am, wl, ph))
+    return s * ss(-12, -2, d) * (1 - ss(3, 12, d))
+
+
 def shore_smooth(x):
     """물가의 큰 굽이만 (곶과 삼각주를 뺀 물가). 숲 비탈과 벽은 이 줄에서 잰다."""
     return -31.0 + 2.5 * (x / 50.0) ** 2
@@ -94,7 +104,8 @@ def heights(xs, ys, with_noise=True):
     # 숲 비탈(물가에서 70 m 너머)은 곶과 삼각주를 뺀 물가에서 잰다. 물가에서 잰 거리를 그대로 쓰면 곶(물가가 13 m
     # 내민 곳)이 숲 비탈과 벽 전체에 곧은 등성이로 밀려 올라가서, 집의 서쪽에 산꼭대기까지 곧은 줄이 생겼다.
     ds = ys - shore_smooth(xs)
-    h = PROFILE(np.clip(d + (ds - d) * ss(70, 110, d), -60, 700))
+    dw = d + shore_wiggle(xs, d)
+    h = PROFILE(np.clip(dw + (ds - d) * ss(70, 110, d), -60, 700))
     # 동쪽 개울이 만든 부채꼴 땅: 조금 낮고 평평하다
     fan = ss(24, 50, xs) * (1 - ss(40, 75, d)) * ss(2, 14, d)
     h = h - 0.7 * fan
@@ -134,7 +145,7 @@ def heights(xs, ys, with_noise=True):
         n = smooth_noise(3, xs, ys, 50, 0.11) + smooth_noise(5, xs, ys, 14, 0.035)
         near_house = 1 - ss(14.0, 30.0, np.hypot(xs - HOUSE["x"], ys - HOUSE["y"]))
         h = h + n * ss(2, 10, d) * ss(1.0, 8.0, dx) * (1 - 0.6 * near_house)
-    h = np.where(d > 0.5, np.maximum(h, 0.1 + 0.02 * d), h)
+    h = np.where(dw > 0.5, np.maximum(h, np.minimum(0.05 * dw, 0.1 + 0.02 * dw)), h)  # 물가에서는 0에서 고르게 오른다
     # 집터: 고르게 다진 단 (집 가운데의 높이로). 초안은 4 m 안에서 둘레의 땅과 이어서 앞마당이 15도까지 꺾였다.
     # 8 m에 걸쳐 잇는다. (Claude가 정한 결정)
     hx, hy = xs - HOUSE["x"], ys - HOUSE["y"]

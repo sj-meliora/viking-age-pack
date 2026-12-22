@@ -3,6 +3,8 @@
 쓰는 법:
     python3 pipeline/vegetation/preview.py lineup <tex_dir> <out.jpg> [--size 1800x640] [--samples 24]
         가까운 나무(GLB로 나가는 a, b, c) 아홉 그루를 한 줄로 세우고, 왼쪽에 사람 크기(1.85 m)의 상자를 둔다.
+    python3 pipeline/vegetation/preview.py shrubs <tex_dir> <out.jpg> [--size 1800x640] [--samples 24]
+        덤불과 어린 나무(SHRUBS)를 한 줄로 세운다.
     python3 pipeline/vegetation/preview.py closeup <tex_dir> <out.jpg> [--size 560x760] [--samples 24]
         종마다 한 그루를 사람의 눈높이에서 올려다본다 (껍질과 잎의 질감을 보는 그림).
     python3 pipeline/vegetation/preview.py grove <tex_dir> <out.jpg> [--size 1280x720] [--samples 24]
@@ -143,7 +145,7 @@ def label(img, text, xy, size=22, fill=(255, 255, 255)):
     d.text((x, y), text, font=f, fill=fill)
 
 
-def lineup(tex_dir, out, size, samples):
+def lineup(tex_dir, out, size, samples, shrubs=False):
     import bpy
     import trees
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -152,7 +154,7 @@ def lineup(tex_dir, out, size, samples):
     labels = []
     infos = []
     for sp in ("pine", "spruce", "birch"):
-        for i in range(trees.NEAR):
+        for i in ([s[0] for s in trees.SHRUBS[sp]] if shrubs else range(trees.NEAR)):
             ob, info = trees.build(sp, i, tex_dir)
             w = info["crown_width"]
             x += w * 0.5 + 0.8
@@ -256,6 +258,8 @@ if __name__ == "__main__":
             samples = int(args[i + 1])
     if mode == "lineup":
         lineup(args[0], args[1], size or (1800, 640), samples)
+    elif mode == "shrubs":
+        lineup(args[0], args[1], size or (1800, 640), samples, True)
     elif mode == "closeup":
         closeup(args[0], args[1], size or (560, 760), samples)
     elif mode == "grove":

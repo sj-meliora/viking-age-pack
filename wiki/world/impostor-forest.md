@@ -2,7 +2,7 @@
 title: 먼 나무와 숲 (임포스터 아틀라스)
 kind: 부품
 status: 지금
-updated: 2026-12-22
+updated: 2026-12-23
 sources:
   - pipeline/vegetation/README.md "먼 나무의 아틀라스"
   - pipeline/vegetation/README.md "게임에 넣은 방법"
@@ -25,6 +25,7 @@ sources:
 ## 사실과 결정
 
 - **아틀라스 (`impostor.py`, Claude가 정한 결정):** 종마다 여섯 그루(a~f)를 옆에서 직교 카메라로 구웠다. a~c는 GLB와 같은 나무이고, d~f는 씨앗만 다른 먼 나무 전용이다. 모든 칸이 1 m에 38.5 px, 칸 사이 8 px이고, 아틀라스의 22%가 나무로 차 있다. (`pipeline/vegetation/README.md` "먼 나무의 아틀라스")
+- **둘째 판 (2026-12-23):** 나무를 새로 만들면서 아틀라스도 다시 구웠다. 전에는 앞면과 뒷면이 겹친 잎 카드가 반쯤 투명하게 구워져 있었다([나무](trees.md)).
 - **파일:** `impostor-color.png`(2048 × 2048, RGBA, 곧은 알파, 빛 없음, 꼭짓점 색의 그늘만), `impostor-normal.png`(1024 × 1024, 판의 접선 공간, OpenGL 방식), `impostor.json`(칸마다 `uv`, `px`, `size_m`, `pivot`, `near_glb`, `height_m`, `crown_width_m`, 밑동 아래 0.3 m의 줄기). uv의 원점은 왼쪽 위다. (같은 절)
 - **굽는 법:** Cycles의 빛 없이 재질을 스스로 빛나게(emission) 바꿔서 굽는다. 바탕색 = 텍스처 × 꼭짓점 색, 노멀 = 노멀 맵을 적용한 면의 노멀을 카메라 공간으로 옮긴 것. 투명한 곳의 색은 가까운 잎의 색으로 채워서 밉맵에 검은 테두리가 생기지 않는다. (`impostor.py` 머리 주석, 같은 절)
 - **숲을 심는 법 (`pipeline/terrain/bake.py`, Claude가 정한 결정):**

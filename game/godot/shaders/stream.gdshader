@@ -11,6 +11,7 @@ uniform sampler2D detail_normal : hint_normal, repeat_enable, filter_linear_mipm
 uniform vec3 body : source_color = vec3(0.150, 0.135, 0.095);
 uniform vec3 foam_col : source_color = vec3(0.74, 0.76, 0.74);
 uniform vec3 sky_col = vec3(0.4, 0.5, 0.6);
+uniform vec3 bank_col = vec3(0.055, 0.075, 0.040); // 둑의 풀과 숲이 비친 빛 (선형)
 
 varying vec3 v_w;
 
@@ -38,11 +39,14 @@ void fragment() {
 	float f1 = texture(noise_b, vec2(u * 0.55, s * 0.16 - TIME * sp * 0.16)).r;
 	float f2 = texture(noise_b, vec2(u * 0.90 + 0.4, s * 0.31 - TIME * sp * 0.22)).r;
 	float foam = smoothstep(0.62, 0.86, f1 * 0.6 + f2 * 0.5 + smoothstep(0.04, 0.30, grade) * 0.30 - 0.06);
-	foam *= smoothstep(0.035, 0.10, grade) * 0.85;
+	foam *= smoothstep(0.035, 0.10, grade) * 0.62;
 	float edge = 1.0 - smoothstep(0.62, 1.0, abs(u) + (f2 - 0.5) * 0.35);
 	vec3 stones = body * (0.55 + 0.9 * texture(noise_b, v_w.xz * 1.1).r);
 	ALBEDO = mix(stones, foam_col, foam);
-	EMISSION = sky_col * fr * (1.0 - foam) * 0.9;
+	// 비스듬히 본 개울은 하늘이 아니라 건너편 둑의 풀과 숲을 비춘다. 하늘만 비추게 했을 때는 멀리서 하늘색 띠를 깐 것처럼 보였다 (#29)
+	vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
+	vec3 seen = mix(bank_col, sky_col, smoothstep(0.18, 0.62, rw.y));
+	EMISSION = seen * fr * (1.0 - foam) * 0.9;
 	ROUGHNESS = mix(0.12, 0.7, foam);
 	SPECULAR = 0.0;
 	ALPHA = edge * COLOR.g * mix(0.70, 0.95, max(foam, fr));

@@ -577,7 +577,7 @@ def birch_twigs(cv, rng, variant):
     tw_col = col((66, 52, 44))
     # 위의 가로 가지: 잔가지가 여기에서 늘어진다
     span = [0.3, 0.36, 0.26, 0.33][variant]
-    cl, cr = top + np.array([-span, -0.03, 0.0]), top + np.array([span, -0.05, 0.02])
+    cl, cr = top + np.array([-span * 0.8, -0.16, 0.0]), top + np.array([span * 0.8, -0.18, 0.02])
     cv.segment(cl, top, 0.005, tw_col)
     cv.segment(top, cr, 0.005, tw_col)
 
@@ -591,11 +591,12 @@ def birch_twigs(cv, rng, variant):
 
     for k in range(ntw):
         f = rng.uniform(-1, 1)
-        p = top + np.array([f * span, -0.04 * abs(f), rng.uniform(-0.22, 0.22)])
+        # 잔가지가 시작하는 높이를 들쭉날쭉하게 둔다. 모두 같은 높이에서 시작하면 카드의 윗변이 반듯한 선으로 보인다 (#28)
+        p = top + np.array([f * span, -0.04 * abs(f) - 0.20 * f * f - rng.uniform(0.0, 0.16), rng.uniform(-0.22, 0.22)])
         a0 = math.radians(rng.uniform(-25, 25) + 15 * f)
         d = np.array([math.sin(a0) * 0.6, -1.0, rng.uniform(-0.3, 0.3)])
         d /= np.linalg.norm(d)
-        L = rng.uniform(0.7, 1.0)
+        L = rng.uniform(0.55, 0.95)
         nseg = 14
         pts = [p]
         for i in range(nseg):

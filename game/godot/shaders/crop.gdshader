@@ -11,7 +11,7 @@ uniform sampler2D tex : source_color, repeat_disable, filter_linear_mipmap;
 uniform sampler2D noise_a : repeat_enable, filter_linear_mipmap;
 uniform float fade_start = 17.0;
 uniform float fade_end = 25.0;
-uniform float gain = 0.92;
+uniform float gain = 0.82;
 
 varying float v_h;
 varying float v_k;
