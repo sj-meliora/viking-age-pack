@@ -2,7 +2,7 @@
 
 위키를 고친 기록이다. 위에서 아래로 시간 순서이고, 덧붙이기만 한다. 한 줄의 형식은 다음과 같다.
 
-`- 날짜 시각(한국 시간) [수집|질의|점검] 무엇을 했나: 고친 쪽 (원본 자료)`
+`- 날짜 시각(한국 시간) [수집|질의|점검|개선|깨달음] 무엇을 했나: 고친 쪽 (원본 자료)`
 
 - 2026-12-22 08:50 [수집] 위키를 만들었다. 규칙(`README.md`)을 쓰고, 하위 에이전트 셋이 원본 자료를 읽어 `hero/`(14쪽), `world/`(14쪽), `game/`(16쪽)을 채웠다 (repo의 README들, PR #8~#14, #24, #34, 이슈 #7, #15~#33)
 - 2026-12-22 09:40 [수집] `game/frame-pacing.md`를 썼다: 자동 화질의 해상도 변경과 Swappy의 30 fps 제한 (커밋 94bbc23, Godot 4.8 소스)
@@ -13,3 +13,7 @@
 - 2026-12-22 10:30 [수집] `game/photo-capture.md`에 에뮬레이터 시험의 결과를 적었다: 처음 판은 안드로이드가 사진 폴더를 거부했고, MediaStore로 넣는 지금 판은 통과했다 (Actions 실행 50930140592)
 - 2026-12-22 11:05 [수집] `game/reflection-wobble.md`를 썼다: 사용자가 말한 것은 깜박임이 아니라 비친 모양의 흔들림이었고, 비친 그림을 느린 물결로 밀고 물결을 0.6배로 늦춰 폰 조건의 위치 떨림을 약 70% 줄였다. `method/metric-vs-perception.md`에 "현상의 이름을 바꿔 적으면 엉뚱한 것을 잰다"를, `method/naturalness-method.md`에 원리 6, 7을, `game/frame-pacing.md`에 Swappy의 고정 모드와 실제 프레임 간격을, `game/review-harness.md`에 지표 3을 더했다 (사용자의 말, `water.gdshader`, `review.py`, `project.godot`)
 - 2026-12-22 12:00 [수집] 사용자가 보낸 폰의 사진 세 장에서 물에 비친 모양이 네모 조각으로 깨진 것을 찾았다. `game/reflection-wobble.md`에 큰 삼각형의 보간 오차라는 원인과 재현(`debug_interp`), 고친 방법, 달릴 때의 카메라 흔들림을 적었다. `method/metric-vs-perception.md`와 `method/naturalness-method.md`(원리 8)에 "사용자의 기기가 그린 그림을 먼저 본다"를, `game/photo-capture.md`에 폰에서 사진이 저장된 것을, `game/sky-clouds.md`에 휜 구름의 면을 더했다 (사용자의 사진과 말, 커밋 db91a7f)
+- 2026-12-22 12:05 [깨달음] 사용자가 위키의 용도를 "쌓인 지식을 통해 프로젝트도 개선하고 깨달음도 얻는 용도"로 정했다. Karpathy의 원문과 견줘 빠진 종합의 층을 `insights/`로 만들었다: 깨달음 네 쪽(`measure-blind-spot.md`, `shared-assumption.md`, `many-records.md`, `user-points-to-cause.md`)과 `improvements.md` (위키의 모든 쪽, 원문 gist)
+- 2026-12-22 12:07 [개선] 모든 쪽의 "남은 문제" 220개를 읽고 여섯 가지를 `insights/improvements.md`에 차례로 올렸다. 1번은 `game/review/color_stats.py`로 재서 사실인지 확인했다 (`lint.py --open`)
+- 2026-12-22 12:08 [점검] 사용자의 판정("이제 안흔들리네")과 재기의 결과(평균 30, 느린 1% 28.9)를 "아직 모른다"고 적은 여덟 쪽을 고쳤다. `lint.py`에 `--open`과 `--stale`을 더했다
+- 2026-12-22 12:14 [점검] 위키가 "원본이 오래됐다"고 적어 둔 여섯 곳을 원본에서 바로잡고(`longhouse.py`와 `furniture.py`의 머리 주석, `pipeline/vegetation/README.md`, `pipeline/terrain/README.md`, `game/README.md`, `inputs/README.md`), 쪽들의 "남은 문제"에서 지웠다. `method/naturalness-method.md`에 ColorVideoVDP를 쓴 것처럼 적은 줄도 고쳤다
