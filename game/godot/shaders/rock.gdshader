@@ -5,6 +5,7 @@
 shader_type spatial;
 render_mode diffuse_burley;
 #include "res://shaders/review_mask.gdshaderinc"
+#include "res://shaders/rock_joints.gdshaderinc"
 
 uniform sampler2D noise_a : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap_anisotropic;
@@ -44,7 +45,7 @@ void fragment() {
 	float n2 = tri(noise_b, wpos, b, 0.9);
 	float n3 = tri(noise_b, wpos, b, 3.7);
 	vec3 col = mix(stone_b, stone_a, smoothstep(0.25, 0.8, n1 * 0.7 + n2 * 0.4));
-	col *= 0.84 + 0.32 * n3;
+	col *= mix(1.0, 0.84 + 0.32 * n3, mix(1.0, 0.45, joint_on));
 	// 편마암의 결: 비스듬한 층이 밝고 어둡게 번갈아 든다
 	float band = sin(dot(wpos, vec3(0.35, 1.0, 0.2)) * 3.1 + n2 * 7.0);
 	col *= 1.0 + 0.07 * band;
@@ -53,6 +54,11 @@ void fragment() {
 	float c2 = tri(noise_b, wpos, b, 0.81);
 	float crack = max(1.0 - smoothstep(0.0, 0.028, abs(c1 - 0.5)), (1.0 - smoothstep(0.0, 0.02, abs(c2 - 0.5))) * 0.6);
 	col *= 1.0 - 0.55 * crack;
+	// 판과 틈: 옆을 보는 면에서 세고, 꼭대기에서는 옅다
+	vec2 jb = vec2(0.47, 0.0);
+	float jw = joint_on * (1.0 - smoothstep(0.72, 0.95, abs(N.y)) * 0.75);
+	vec3 jd = rock_joints(wpos, N, jb);
+	col *= mix(1.0, clamp(1.0 + (jb.x - 0.47) * 3.6, 0.3, 1.25), jw);
 	// 벽면을 타고 흐른 물의 검은 줄: 옆을 보는 면에서 위아래로 늘인 노이즈
 	float side = 1.0 - smoothstep(0.55, 0.85, abs(N.y));
 	float bs = b.x + b.z + 1e-4;
@@ -62,6 +68,8 @@ void fragment() {
 	float up = N.y;
 	float m = smoothstep(0.82, 0.96, up + (n2 - 0.5) * 0.3) * smoothstep(0.52, 0.72, n1 + n3 * 0.3) * moss_amount;
 	col = mix(col, moss * (0.75 + 0.5 * n3), m * 0.85);
+	// 틈과 턱에 고인 흙에서 풀과 이끼가 난다
+	col = mix(col, moss * (1.3 + 0.9 * n2), clamp(jb.y * 1.7, 0.0, 1.0) * smoothstep(0.3, 0.6, n1) * 0.75 * jw);
 	// 지의류: 잿빛 점이 무리 지어 앉고, 드물게 주황빛 점이 있다
 	float ls = tri(noise_b, wpos, b, 7.3);
 	float l = smoothstep(0.64, 0.72, ls) * smoothstep(0.35, 0.65, n2) * (1.0 - m);
@@ -78,10 +86,12 @@ void fragment() {
 	vec3 tx = (texture(detail_normal, wpos.zy * 0.7).rgb * 2.0 - 1.0) + (texture(detail_normal, wpos.zy * 0.23 + 0.31).rgb * 2.0 - 1.0) * 0.8;
 	vec3 ty = (texture(detail_normal, wpos.xz * 0.7).rgb * 2.0 - 1.0) + (texture(detail_normal, wpos.xz * 0.23 + 0.31).rgb * 2.0 - 1.0) * 0.8;
 	vec3 tz = (texture(detail_normal, wpos.xy * 0.7).rgb * 2.0 - 1.0) + (texture(detail_normal, wpos.xy * 0.23 + 0.31).rgb * 2.0 - 1.0) * 0.8;
-	tx = vec3(tx.xy * bump + N.zy, N.x);
-	ty = vec3(ty.xy * bump + N.xz, N.y);
-	tz = vec3(tz.xy * bump + N.xy, N.z);
+	float bk = bump * mix(1.0, 0.55, joint_on); // 잔 굴곡이 세면 어디나 같은 알갱이로 보인다
+	tx = vec3(tx.xy * bk + N.zy, N.x);
+	ty = vec3(ty.xy * bk + N.xz, N.y);
+	tz = vec3(tz.xy * bk + N.xy, N.z);
 	vec3 wn = normalize(tx.zyx * b.x + ty.xzy * b.y + tz.xyz * b.z);
+	wn = normalize(wn - (jd - wn * dot(jd, wn)) * jw * joint_nk);
 	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 	if (review_mask > 0.5) { ALBEDO = vec3(0.0); ROUGHNESS = 1.0; METALLIC = 0.0; SPECULAR = 0.0; EMISSION = rm_color(RM_ROCKS); }
 }

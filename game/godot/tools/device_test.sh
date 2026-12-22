@@ -14,11 +14,22 @@ echo "activity: $ACT"
 adb logcat -c
 # 시험의 인자(--device-test=photo)는 APK를 내보낼 때 command_line/extra_args로 넣는다.
 # Godot은 밖으로 열린 Activity에서는 인텐트로 받은 command_line_params를 보안상 지운다.
+# 막 켜진 에뮬레이터는 앱이 뜨는 동안(80초쯤) 화면의 설정을 바꾸기도 한다. 그러면 안드로이드가 Activity를 다시 만들고,
+# Godot은 남은 엔진을 스스로 끈다("Force quitting Godot instance"). 시험할 것은 사진의 저장이므로 앱이 이렇게
+# 꺼졌을 때만 두 번까지 다시 띄우고, 다시 띄운 것을 기록에 남긴다. 그 밖의 까닭으로 죽으면 실패로 둔다.
 adb shell am start -W -n "$ACT"
 found=0
-for i in $(seq 1 120); do
+starts=1
+for i in $(seq 1 200); do
 	sleep 2
 	if adb logcat -d | grep -q "DEVICE_TEST "; then found=1; break; fi
+	if [ -z "$(adb shell pidof "$PKG" | tr -d '\r')" ] && [ "$i" -gt 5 ]; then
+		quits=$(adb logcat -d | grep -c "Force quitting Godot instance")
+		if [ "$quits" -lt "$starts" ] || [ "$starts" -ge 3 ]; then echo "앱이 꺼졌다 (띄운 횟수 $starts, 스스로 끈 횟수 $quits)"; break; fi
+		starts=$((starts + 1))
+		echo "Activity가 다시 만들어져 앱이 스스로 꺼졌다. 다시 띄운다 ($starts번째)"
+		adb shell am start -W -n "$ACT"
+	fi
 done
 sleep 3
 adb exec-out screencap -p > "$OUT/screen.png"

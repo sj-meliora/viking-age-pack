@@ -393,6 +393,7 @@ func _terrain() -> void:
 	tm.set_shader_parameter("turf_col", load("res://assets/ground/turf_col.png"))
 	tm.set_shader_parameter("turf_nrm", load("res://assets/ground/turf_nrm.png"))
 	tm.set_shader_parameter("cliff_map", load("res://assets/ground/cliff.png"))
+	tm.set_shader_parameter("joint_map", load("res://assets/ground/cliff.png"))
 	terrain_mat = tm
 	if not house_info.is_empty():
 		tm.set_shader_parameter("house", Vector4(house_pos.x, house_pos.z, cos(house_yaw), sin(house_yaw)))
@@ -1006,6 +1007,7 @@ func _rocks() -> void:
 	var meshes := []
 	for i in 5: meshes.append(_rock_mesh(100 + i))
 	var mat := _shader_mat("res://shaders/rock.gdshader")
+	mat.set_shader_parameter("joint_map", load("res://assets/ground/cliff.png"))
 	# 바위의 자리는 pipeline/terrain/bake.py가 정한다: 해변의 돌, 곶의 발치, 개울 골짜기, 풀밭에 박힌 바위.
 	# 걸을 수 있는 범위에 걸친 바위는 주인공이 비켜 간다. 자리는 #17에서 다시 놓는다.
 	for it in terrain.rocks:
@@ -1017,9 +1019,81 @@ func _rocks() -> void:
 # 반쯤 묻어 바위의 면과 턱을 만든다. 걸을 수 있는 범위에는 들어오지 않게 놓는다. 메시마다 MultiMesh 한 덩어리로 그린다.
 # 자리는 따로 둔 난수로 정해서 다른 것의 자리를 바꾸지 않는다. (#30, Claude가 정한 결정)
 const OUTCROP_RECT := Rect2(-84.0, -60.0, 40.0, 112.0) # x, z, 폭, 깊이
+const WALL_SLABS := false
 const OUTCROP_STEP := 2.9
 const OUTCROP_CELL := 14.0
 var outcrop_count := 0
+## 벽에서 떨어진 돌: 가파른 벽의 발치에 크고 작은 돌이 쌓인다. 벽에 가까울수록 많다 (#30, Claude가 정한 결정)
+func _talus(r: RandomNumberGenerator, xf: Array) -> void:
+	# 메시의 번호: 큰 돌은 0~3, 잔돌(0.6 m보다 작은 것)은 4~6
+	var kind := func(sz: float) -> int: return 4 + r.randi() % 3 if sz < 0.6 else r.randi() % 4
+	var x := OUTCROP_RECT.position.x
+	while x < OUTCROP_RECT.end.x:
+		var z := OUTCROP_RECT.position.y
+		while z < OUTCROP_RECT.end.y:
+			var px := x + r.randf_range(-0.8, 0.8)
+			var pz := z + r.randf_range(-0.8, 0.8)
+			var big := pow(r.randf(), 3.0)
+			var size := lerpf(0.2, 1.3, big)
+			var yaw := r.randf() * TAU
+			var keep := r.randf()
+			var sq := r.randf_range(0.6, 1.0)
+			z += 1.15
+			var h := height(px, pz)
+			if h < -0.3: continue
+			if _slope(px, pz) > 0.5:
+				# 벽의 발치: 바로 아래에 평평한 땅이 있는 자리에는 벽에 기댄 돌을 둔다. 풀보다 커서 벽과 풀밭이 만나는
+				# 곧은 선을 끊는다 (평가자가 "벽이 풀밭에 칼로 자른 듯 꽂혀 있다"고 했다)
+				var low := h
+				for k in 8:
+					var a := TAU * k / 8.0
+					var qx := px + cos(a) * 1.7
+					var qz := pz + sin(a) * 1.7
+					if _slope(qx, qz) < 0.45: low = minf(low, height(qx, qz))
+				if low > h - 0.35 or keep > 0.92: continue
+				size = lerpf(0.4, 1.25, r.randf() * r.randf() + 0.1)
+				var out := true
+				for k in 8:
+					var a := TAU * k / 8.0
+					if in_bounds(px + cos(a) * size * 0.8, pz + sin(a) * size * 0.8): out = false
+				if not out: size *= 0.55
+				if in_bounds(px, pz): continue
+				xf[kind.call(size)].append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(size, size * sq, size * r.randf_range(0.7, 1.1))), Vector3(px, lerpf(low, h, 0.15) - size * sq * 0.05, pz)))
+				# 큰 돌 둘레에 부서진 잔돌이 모인다
+				for k in r.randi_range(2, 5):
+					var a := r.randf() * TAU
+					var q := Vector2(px, pz) + Vector2(cos(a), sin(a)) * (size * 0.9 + r.randf_range(0.1, 0.9))
+					var ss := r.randf_range(0.15, 0.42)
+					if _slope(q.x, q.y) > 0.7: continue
+					if in_bounds(q.x, q.y): ss = minf(ss, 0.26)
+					xf[kind.call(ss)].append(Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3(ss, ss * 0.8, ss)), Vector3(q.x, height(q.x, q.y) + ss * 0.1, q.y)))
+				continue
+			# 벽까지의 거리: 네 방향에서 가파른 곳을 찾는다
+			var near := 9.0
+			for k in 8:
+				var a := TAU * k / 8.0
+				for d in [1.2, 2.4, 3.8]:
+					var qx: float = px + cos(a) * d
+					var qz: float = pz + sin(a) * d
+					if _slope(qx, qz) > 0.7 and height(qx, qz) > h + 0.3: near = minf(near, d)
+			if near > 5.0 or keep > 1.05 - near * 0.24: continue
+			# 걸을 수 있는 땅에는 큰 돌을 두지 않는다. 벽에 바로 붙은 자리에는 발목보다 낮은 잔돌만 둔다
+			var fit := true
+			for k in 8:
+				var a := TAU * k / 8.0
+				if in_bounds(px + cos(a) * size * 1.3, pz + sin(a) * size * 1.3): fit = false
+			if not fit:
+				if near > 2.5: continue
+				size = 0.12 + 0.2 * big
+			var b := Basis(Vector3.UP, yaw).scaled(Vector3(size, size * sq, size * r.randf_range(0.7, 1.1)))
+			xf[kind.call(size)].append(Transform3D(b, Vector3(px, h - size * sq * 0.25, pz)))
+		x += 1.15
+
+
+func _slope(px: float, pz: float) -> float:
+	return Vector2(height(px + 0.8, pz) - height(px - 0.8, pz), height(px, pz + 0.8) - height(px, pz - 0.8)).length() / 1.6
+
+
 func _outcrops(base_mat: ShaderMaterial) -> void:
 	# 곶의 바위 판은 그 밑의 바탕 바위(지형의 바위 칠)와 같은 밝기와 빛깔로 칠한다. 바닷가의 둥근 돌 색을 그대로 쓰면
 	# 그늘에서 바탕 바위보다 20~30% 어둡고 덜 푸르러서, 따로 붙인 돌로 읽혔다.
@@ -1053,12 +1127,14 @@ func _outcrops(base_mat: ShaderMaterial) -> void:
 			if sl < 0.38 or in_bounds(px, pz): continue
 			# 가파른 벽(40도 넘게)에는 둥근 바위를 붙이지 않고, 벽에서 비어져 나온 넓고 얇은 바위 판(턱)을 둔다. 둥근 바위는
 			# 덜 가파른 밑동과 곶에 모인다. (처음에는 벽에 둥근 바위를 고르게 붙여서 스티커처럼 보였다.)
-			var slab := sl > 0.85
+			var slab := sl > 0.62
 			if slab:
 				if r.randf() > 0.55: continue
 				size = r.randf_range(3.2, 5.6)
 				squash = r.randf_range(0.3, 0.45)
 				tilt = 1.0
+				# 벽에 판과 틈의 그림을 넣은 뒤로는 벽에 붙인 판이 스티커처럼 떠 보여서, 가파른 벽은 비워 둔다 (#30)
+				if not WALL_SLABS: continue
 			# 걸을 수 있는 범위에 닿으면 줄인다 (경계 가까이는 작은 바위)
 			var fit := false
 			while size >= 0.9:
@@ -1078,10 +1154,20 @@ func _outcrops(base_mat: ShaderMaterial) -> void:
 			var lowest := h
 			for k in 8:
 				var a := TAU * k / 8.0
-				lowest = minf(lowest, height(px + cos(a) * size * 0.6, pz + sin(a) * size * 0.6))
-			var drop := (h - lowest) * (1.0 - tilt) + (0.3 if slab else 0.12) * size
+				lowest = minf(lowest, height(px + cos(a) * size * 0.95, pz + sin(a) * size * 0.95))
+			# 돌의 둘레에서 가장 낮은 땅까지 묻는다. 능선처럼 땅이 빨리 떨어지는 자리에서는 돌이 거의 다 묻히거나 밑면이
+			# 허공에 드러나므로 놓지 않는다 (평가자 넷이 모두 "공중에 뜬 돌"이라고 했다, #30)
+			var drop := (h - lowest) * (1.0 - tilt * 0.5) + (0.3 if slab else 0.12) * size
+			if drop > size * squash * 0.8: continue
 			xf[mi].append(Transform3D(b, Vector3(px, h - drop, pz)))
 		x += OUTCROP_STEP
+	# 벽 밑의 잔돌은 면이 적은 메시로 그린다(320 → 80 삼각형). 큰 메시로 그리면 숲 장면의 삼각형이 11% 늘었다
+	var lr := RandomNumberGenerator.new()
+	lr.seed = 3131
+	for i in 3:
+		meshes.append(_rock_mesh(320 + i, 7, Vector2(0.5, 0.78), lr, 1))
+		xf.append([])
+	_talus(r, xf)
 	# 구역(OUTCROP_CELL 사방)마다 바위를 한 메시로 합쳐 그린다. MultiMesh 하나로 그리면 곶 전체가 한 덩어리라서,
 	# 곶이 화면이나 그림자의 끝에 조금만 걸려도 모든 바위를 그렸다 (집 안에서도 삼각형이 15만 개 늘었다).
 	var arrays := []

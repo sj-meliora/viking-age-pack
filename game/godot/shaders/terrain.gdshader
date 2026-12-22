@@ -81,6 +81,7 @@ uniform vec2 path_c;
 
 #include "res://shaders/cloud_shadow.gdshaderinc"
 #include "res://shaders/review_mask.gdshaderinc"
+#include "res://shaders/rock_joints.gdshaderinc"
 
 varying vec3 wpos;
 varying vec3 wnorm;
@@ -204,7 +205,7 @@ void fragment() {
 		float r1 = tri3(noise_a, wpos, tb, 0.18);
 		float r2 = tri3(noise_b, wpos, tb, 0.9);
 		float r3 = tri3(noise_b, wpos, tb, 3.7);
-		rock_c = mix(rock * 0.92, rock * 1.5, smoothstep(0.25, 0.8, r1 * 0.7 + r2 * 0.4)) * (0.84 + 0.32 * r3);
+		rock_c = mix(rock * 0.92, rock * 1.5, smoothstep(0.25, 0.8, r1 * 0.7 + r2 * 0.4)) * mix(1.0, 0.84 + 0.32 * r3, mix(1.0, 0.45, joint_on));
 		rock_c *= 1.0 + 0.07 * sin(dot(wpos, vec3(0.35, 1.0, 0.2)) * 3.1 + r2 * 7.0);
 		float c1 = tri3(noise_b, wpos, tb, 0.33);
 		float c2 = tri3(noise_b, wpos, tb, 0.81);
@@ -216,6 +217,12 @@ void fragment() {
 		// 벽의 층: 1.5~3 m마다 조금 밝고 어두운 띠가 비스듬히 지나간다 (쪼개진 턱)
 		float strata = texture(noise_b, vec2((wpos.x + wpos.z) * 0.03, wpos.y * 0.33 + r1 * 0.6)).r;
 		rock_c *= 0.88 + 0.24 * smoothstep(0.3, 0.7, strata);
+		// 판과 틈 (rock_joints.gdshaderinc), 틈과 턱에 고인 흙에서 풀과 이끼가 난다
+		vec2 jb = vec2(0.47, 0.0);
+		float jw = joint_on * (1.0 - smoothstep(0.72, 0.95, nw.y) * 0.75);
+		vec3 jd = rock_joints(wpos, nw, jb);
+		rock_c *= mix(1.0, clamp(1.0 + (jb.x - 0.47) * 3.6, 0.3, 1.25), jw);
+		rock_c = mix(rock_c, mix(g * 0.75, moss_floor, 0.45), clamp(jb.y * 1.7, 0.0, 1.0) * smoothstep(0.3, 0.6, r1) * 0.8 * jw);
 		float ls = tri3(noise_b, wpos, tb, 7.3);
 		rock_c = mix(rock_c, vec3(0.64, 0.64, 0.58) * (0.85 + 0.3 * r3), smoothstep(0.64, 0.72, ls) * smoothstep(0.35, 0.65, r2) * 0.55);
 		// 평평한 턱: 흙이 고여 풀과 이끼가 앉는다
@@ -224,10 +231,12 @@ void fragment() {
 		vec3 tx = (texture(detail_normal, wpos.zy * 0.7).rgb * 2.0 - 1.0) + (texture(detail_normal, wpos.zy * 0.23 + 0.31).rgb * 2.0 - 1.0) * 0.8;
 		vec3 ty = (texture(detail_normal, wpos.xz * 0.7).rgb * 2.0 - 1.0) + (texture(detail_normal, wpos.xz * 0.23 + 0.31).rgb * 2.0 - 1.0) * 0.8;
 		vec3 tz = (texture(detail_normal, wpos.xy * 0.7).rgb * 2.0 - 1.0) + (texture(detail_normal, wpos.xy * 0.23 + 0.31).rgb * 2.0 - 1.0) * 0.8;
-		tx = vec3(tx.xy * rock_bump + nw.zy, nw.x);
-		ty = vec3(ty.xy * rock_bump + nw.xz, nw.y);
-		tz = vec3(tz.xy * rock_bump + nw.xy, nw.z);
+		float bk = rock_bump * mix(1.0, 0.55, joint_on);
+		tx = vec3(tx.xy * bk + nw.zy, nw.x);
+		ty = vec3(ty.xy * bk + nw.xz, nw.y);
+		tz = vec3(tz.xy * bk + nw.xy, nw.z);
 		rock_n = normalize(tx.zyx * tb.x + ty.xzy * tb.y + tz.xyz * tb.z);
+		rock_n = normalize(rock_n - (jd - rock_n * dot(jd, rock_n)) * jw * joint_nk);
 	}
 	near_col = mix(near_col, rock_c, sp.g * (1.0 - 0.65 * sp.a * smoothstep(25.0, 60.0, cam_d)));
 
