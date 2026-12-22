@@ -21,6 +21,10 @@ python3 pipeline/structures/render_furniture.py studio pipeline/results/furnitur
 python3 pipeline/structures/render_furniture.py studio pipeline/results/furniture/furniture.blend /tmp/fu-grey --grey             # 회색, 면의 뒤쪽은 빨강
 python3 pipeline/structures/render_furniture.py house pipeline/results/longhouse/longhouse.blend pipeline/results/furniture /tmp/fh   # 집 안에 놓고 굽기
 python3 pipeline/structures/render_furniture.py house pipeline/results/longhouse/longhouse.blend pipeline/results/furniture /tmp/fm --views in-table,top-table --size 960x544 --people meal   # 가족 다섯을 인형으로 놓고 크기 견주기 (sleep: 침대)
+python3 pipeline/structures/wattle.py pipeline/results/farm        # 바자울의 칸, 말뚝, 문짝 (wattle.blend와 tex/는 올리지 않는다)
+python3 pipeline/structures/bridge.py /tmp/bridge                  # 통나무 다리. bridge.glb와 bridge.json만 pipeline/results/farm/에 옮긴다
+python3 pipeline/structures/crops.py pipeline/results/farm         # 보리와 귀리의 그림
+python3 pipeline/structures/farm_layout.py pipeline/results/farm   # 울타리, 문, 길, 밭의 자리. pipeline/terrain/bake.py를 먼저 돌린다
 ```
 
 `longhouse.py`의 두 번째 인자로 설정(JSON 파일이나 dict 문자열)을 주면 치수와 색을 바꿀 수 있다. 예: `'{"length": 13, "tex": {"wood": [100, 90, 80]}}'`.
@@ -33,9 +37,13 @@ python3 pipeline/structures/render_furniture.py house pipeline/results/longhouse
 | `compare.py` | 가림 그림으로 벽과 지붕의 자리를 골라, 참고 그림의 롱하우스와 색(sRGB 중앙값, 채도)을 견준다 |
 | `furniture_tex.py` | 가구의 텍스처: 참나무, 꼭두서니 빛 양모(능직과 줄무늬), 리넨, 양털, 녹슨 쇠, 가죽, 칼날, 칠한 방패(앞면과 뒷면) |
 | `furniture.py` | 가구와 전리품을 물체마다 GLB로 내보낸다. 충돌 상자, 쓰는 자리, 거는 점은 `furniture.json`에 적는다 |
+| `wattle.py` | 바자울: 가지를 하나씩 엮은 2.4 m 칸 넷, 멀리서 쓰는 그림 칸 넷, 굵은 말뚝, 살을 댄 문짝 |
+| `bridge.py` | 개울을 건너는 통나무 다리. 재질은 비워 두고, 게임이 롱하우스의 나무를 함께 쓴다 |
+| `crops.py` | 보리와 귀리의 그림을 numpy로 그린다: 줄기의 카드(`crops.png`)와 위에서 본 밭의 타일(`crops_barley.png`, `crops_oats.png`) |
+| `farm_layout.py` | 농장의 울타리, 문, 길, 텃밭의 이랑, 밭의 자리를 정해서 `farm.json`과 땅에 칠할 그림으로 내보낸다. 확인용 그림은 `farm_layout.png`다 |
 | `render_furniture.py` | 가구를 하나씩 구운 그림(회색 모드는 면의 뒤쪽을 빨갛게 칠한다)과, 롱하우스의 자리에 놓고 구운 그림을 만든다 |
 
-결과는 [`../results/longhouse/`](../results/longhouse)와 [`../results/furniture/`](../results/furniture)에 있다. 게임은 `game/godot/tools/sync_assets.sh`로 GLB와 충돌 정보를 가져간다.
+결과는 [`../results/longhouse/`](../results/longhouse), [`../results/furniture/`](../results/furniture), [`../results/farm/`](../results/farm)에 있다. 게임은 `game/godot/tools/sync_assets.sh`로 GLB와 충돌 정보를 가져간다.
 
 ## 형태 (Claude가 정한 결정)
 
@@ -143,6 +151,16 @@ python3 pipeline/structures/render_furniture.py house pipeline/results/longhouse
 - **소품이 없다:** 식탁 위의 그릇과 잔, 침대 옆의 궤짝은 아직 없다.
 - **담요의 옆 끝:** 접은 끝의 양옆(침대의 틀 쪽)은 말린 관의 입구가 열려 있다. 틀에 가려 거의 보이지 않는다.
 - **가까이 본 검:** 손잡이 끝(pommel)은 막대와 둥근 머리를 붙인 모양이라, 가까이 보면 실제의 세 갈래 머리보다 단순하다.
+
+## 농장의 울타리, 다리, 밭 (#18, #19, Claude가 정한 결정)
+
+밭의 크기와 자리(다섯 식구가 먹을 곡식, 개울 건너, 집 옆의 밭은 뺌)는 사용자가 정했고, 나머지 모양과 수치는 Claude가 정했다. 모양의 기준은 `references/farm-summer.jpg`와 `work-livestock.jpg`다.
+
+- **바자울 (`wattle.py`):** 엮은 높이 0.88 m, 말뚝 사이 0.6 m다. 가지 열여덟 줄이 말뚝의 앞과 뒤로 번갈아 지나간다. 칸의 양 끝에서는 줄마다 높이, 굵기, 색이 네 칸 모두 같아서, 어느 칸을 이어도 이음매가 보이지 않는다.
+- **배치 (`farm_layout.py`):** 울타리 656 m, 273칸, 문 여섯, 말뚝 43개다. 길은 문과 문을 잇는다. 울타리가 바위나 나무에서 1.2 m보다 가까우면 경고를 낸다.
+- **통나무 다리 (`bridge.py`):** 길이 8.3 m, 널 44장, 1,192 삼각형이다. 난간은 한쪽에만 있다. 원점은 서쪽 끝의 바닥 가운데다.
+- **보리와 귀리 (`crops.py`):** 카드 한 칸은 0.5 × 1.0 m이고, 보리 둘과 귀리 둘이다. 보리는 휜 이삭과 긴 까끄라기, 귀리는 늘어진 낟알을 한 포기씩 그린다. 타일은 2 m다.
+- **밭의 넓이:** 보리 3,738 m², 귀리 1,565 m², 합해 5,303 m²다. 셈은 [`game/design/field_map.py`](../../game/design/field_map.py)에 있다.
 
 ## 텍스처와 색 (Claude가 정한 결정)
 
