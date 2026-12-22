@@ -231,6 +231,15 @@ func apply_mood(name: String) -> void:
 	if water_mat != null:
 		var sh: Color = ((m.zenith as Color).srgb_to_linear() * 0.45 + (m.horizon as Color).srgb_to_linear() * 0.55) * float(m.air)
 		water_mat.set_shader_parameter("sheen_col", Vector3(sh.r, sh.g, sh.b))
+	var sky_mean: Color = ((m.zenith as Color).srgb_to_linear() * 0.45 + (m.horizon as Color).srgb_to_linear() * 0.55) * float(m.air)
+	if smoke_mat != null:
+		# 연기는 하늘빛을 받아 옅은 푸른 잿빛이다. 해가 나면 볕을 조금 더 받는다
+		var sl := sky_mean.get_luminance()
+		var sc := sky_mean.lerp(Color(sl, sl, sl), 0.45) * 1.15
+		smoke_mat.set_shader_parameter("smoke_col", Vector3(sc.r, sc.g, sc.b))
+	if farm != null:
+		var bk := clampf(float(m.sun_energy) / float(MOODS["sun"].sun_energy), 0.35, 1.0)
+		for fm in farm.mats: fm.set_shader_parameter("bounce", Vector3(0.30, 0.29, 0.17) * bk)
 	_apply_grade(m)
 	RenderingServer.global_shader_parameter_set("sun_dir", sd)
 	# 땅과 물에 지는 구름의 그늘은 하늘과 같은 구름을 읽는다
@@ -737,6 +746,35 @@ func _house() -> void:
 				m.emission_energy_multiplier = 1.4
 	_interior()
 	_furniture()
+	_smoke()
+
+# 연기 구멍에서 오르는 연기 (#32). 덩이의 자리와 짙기는 셰이더가 정한다. 여기서는 덩이마다 나이의 차이와 난수만 준다.
+const SMOKE_PUFFS := 26
+var smoke_mat: ShaderMaterial
+
+func _smoke() -> void:
+	smoke_mat = _shader_mat("res://shaders/smoke.gdshader")
+	smoke_mat.set_shader_parameter("noise_a", noise_a)
+	var q := QuadMesh.new()
+	q.size = Vector2(2, 2)
+	q.material = smoke_mat
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = q
+	mm.instance_count = SMOKE_PUFFS
+	var r := RandomNumberGenerator.new()
+	r.seed = 3232
+	for i in SMOKE_PUFFS:
+		mm.set_instance_transform(i, Transform3D())
+		mm.set_instance_custom_data(i, Color((i + r.randf() * 0.5) / SMOKE_PUFFS, r.randf(), 0, 0))
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var lv: Array = house_info.louver # 연기 구멍의 (x, z). 높이는 용마루(6.24 m)와 덮개(7.33 m) 사이
+	mi.position = house_tf * Vector3(lv[0], 6.95, lv[1])
+	mi.custom_aabb = AABB(Vector3(-4, -1, -5), Vector3(24, 9, 14))
+	_add("smoke", mi)
 
 # 카메라: 주인공에서 카메라로 가는 선이 집의 벽이나 지붕에 처음 닿는 곳의 비율(0~1). 닿지 않으면 1이다.
 # 집 안에 있으면 카메라도 집 안에 머물고, 문을 지날 때는 문의 구멍으로 따라 나간다.

@@ -8,6 +8,8 @@ uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, re
 uniform float tone = 1.0;
 uniform float grey = 0.35;  // 비바람에 바랜 정도
 uniform float cut = 0.45;
+// 볕을 받은 풀밭에서 되비쳐 그늘진 면을 밝히는 빛 (선형, 날씨마다 farm.gd가 넣는다). 이것이 없으면 해를 등진 울타리가 거의 검다
+uniform vec3 bounce = vec3(0.30, 0.29, 0.17);
 
 #include "res://shaders/review_mask.gdshaderinc"
 
@@ -29,6 +31,8 @@ void fragment() {
 	float l = dot(col, vec3(0.3, 0.55, 0.15));
 	ALBEDO = mix(col, vec3(l) * vec3(1.03, 1.0, 0.94), grey) * tone;
 	NORMAL_MAP = texture(normal_tex, UV).rgb;
+	vec3 wn = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
+	EMISSION = ALBEDO * bounce * (0.75 - 0.35 * wn.y);
 	ROUGHNESS = 0.92;
 	SPECULAR = 0.2;
 	if (review_mask > 0.5) { ALBEDO = vec3(0.0); ROUGHNESS = 1.0; METALLIC = 0.0; SPECULAR = 0.0; EMISSION = rm_color(RM_STRUCTURE); }
