@@ -41,6 +41,22 @@ uniform float foam_patch = 1.0;  // 물가의 거품을 군데군데 모으는 �
 uniform vec3 foam_col : source_color = vec3(0.78, 0.80, 0.79); // 물거품의 빛 (#31: 0.70 선형(밝은 흰빛)에서 낮췄다)
 uniform float foam_soft = 0.15;   // 물거품의 가장자리를 이만큼 넓게 흐린다 (#27)
 uniform float wave_time = 1.0;    // 시험용: 물결이 흐르는 빠르기의 배율 (0이면 물결이 멈춘다)
+// 비친 그림의 좌우 떨림 (#27 셋째 판, Claude가 정한 결정): 사용자는 "물에 비친 모양이 잘게 떨리는 거야. 좌우로 떨리는
+// 것으로 보이고"라고 했다. 비친 그림을 미는 물결(면의 기울기)이 보이는 잔물결과 같은 빠르기로 흘러서, 비친 폭포와 산의
+// 가장자리가 1초에 여러 번 2~3 화소씩 좌우로 오갔다. 그래서 비친 그림과 프레넬은 따로 읽은 느린 물결(nr)로 정하고,
+// 면의 빛과 해의 반짝임은 지금의 잔물결(nw)을 그대로 쓴다.
+// - wave_speed: 모든 물결이 흐르는 빠르기의 배율. 남은 떨림의 대부분은 해의 반짝임과 얕은 물의 잔물결이 원래 빠르기로
+//   흐르는 몫이었다(반짝임을 끄면 해 쪽을 볼 때의 떨림 지도가 0.051에서 0.038로 줄었다). 0.6이면 반짝임을 그대로 두고도
+//   0.040이 된다. 바람이 막힌 피요르드 안쪽의 잔물결은 느리게 밀려간다.
+// - disp_time: 비친 그림을 미는 물결이 wave_speed에 더해 흐르는 빠르기의 배율. 0.5(원래의 0.3배)이면 가장자리의 떨림
+//   (1.5 Hz 위)이 폰 조건에서 발밑을 볼 때 1.37에서 0.35 화소, 폭포 쪽을 볼 때 0.29에서 0.03 화소로 줄었다
+//   (물결을 멈춘 판은 0.13, 0.00 화소).
+// - disp_lod1, disp_lod2: 비친 그림을 미는 물결의 가장 고운 밉맵 단계(파장 약 55 cm). 이보다 고운 물결은 비친 그림을 흔들지
+//   않고 흐리게만 한다. 이것만으로는 떨림이 거의 줄지 않았다(0.71에서 0.66 화소, 블록 추적).
+uniform float wave_speed = 0.6;
+uniform float disp_time = 0.5;
+uniform float disp_lod1 = 4.0;
+uniform float disp_lod2 = 2.6;
 uniform float near_blur = 1.0;    // 물결 그림을 흐려 읽느라(wave_bias) 빠진 기울기를 비친 그림의 흐림으로 되돌리는 몫. 가까운 물에서 폭포가 흰 실선으로 떨리지 않게 한다 (#27, Claude가 정한 결정)
 uniform float soft_far = 0.0;     // 시험용: 먼 물에서도 흐린 판을 섞는 몫. 1이면 먼 물에 산이 비치지 않아 납작한 회색 판이 되고, 깜박임은 줄지 않았다 (#27)
 uniform float soft_on = 1.0;      // 1이면 비친 그림이 옆으로 넓게 흩어지는 곳(먼 물)에서 흐린 판(refl_soft)을 섞는다 (#27, Claude가 정한 결정)
@@ -108,7 +124,7 @@ vec3 refl_taps(sampler2D tex, vec2 ruv, vec2 o1, vec2 o2, float hy, float up) {
 void fragment() {
 	vec2 p = wpos.xz;
 	float t = TIME;
-	float tw = t * wave_time;
+	float tw = t * wave_time * wave_speed;
 	// 바람: 피요르드를 따라 서쪽에서 동쪽으로(세계의 +x). 물결 그림의 u가 바람 방향이다.
 	// 두 크기의 물결을 서로 다른 방향과 빠르기로 흘려 겹친다. 그림을 두 단계 흐린 밉맵에서 읽는다(wave_bias): 고운 물결은
 	// 반사를 읽는 자리를 프레임마다 크게 흔들어, 카메라가 움직일 때 비친 그림이 30 fps에서 반짝이처럼 깜박이기 때문이다
@@ -129,10 +145,17 @@ void fragment() {
 	vec2 u2 = (r2 * p) / 23.0 + vec2(tw * 0.013, 0.31);
 	vec2 s1 = slope_at(waves, u1, wb + fsr_bias);
 	vec2 s2 = transpose(r2) * slope_at(waves, u2, wb + fsr_bias);
-	// 물결 그림을 흐려 읽느라 빠진 기울기의 분산: 화소로는 담을 수 있었지만 떨림 때문에 덜어낸 몫
 	float n1 = wave_lod(u1, res_k), n2 = wave_lod(u2, res_k);
-	float lost = 0.49 * max(wave_lost(n1 + wave_bias + near) - wave_lost(n1), 0.0)
-		+ 0.518 * max(wave_lost(n2 + wave_bias + near) - wave_lost(n2), 0.0);
+	// 비친 그림을 흔드는 느린 물결: 위의 단계와 disp_lod 가운데 더 흐린 단계에서, disp_time배의 빠르기로 흐르게 읽는다
+	float l1 = max(n1 + wave_bias + near, disp_lod1);
+	float l2 = max(n2 + wave_bias + near, disp_lod2);
+	vec2 u1d = p / 9.0 + vec2(tw * 0.040 * disp_time, 0.0);
+	vec2 u2d = (r2 * p) / 23.0 + vec2(tw * 0.013 * disp_time, 0.31);
+	vec2 d1 = (textureLod(waves, u1d, l1 + fsr_bias).rg * 2.0 - 1.0) * 4.0;
+	vec2 d2 = transpose(r2) * (textureLod(waves, u2d, l2 + fsr_bias).rg * 2.0 - 1.0) * 4.0;
+	// 물결 그림을 흐려 읽느라 빠진 기울기의 분산: 화소로는 담을 수 있었지만 떨림 때문에 덜어낸 몫. 비친 그림의 흐림으로 되돌린다
+	float lost = 0.49 * max(wave_lost(l1) - wave_lost(n1), 0.0)
+		+ 0.518 * max(wave_lost(l2) - wave_lost(n2), 0.0);
 	// 바람결: 바람이 센 곳은 물결이 거칠어 어둡고, 잔잔한 곳은 매끈해 하늘을 또렷이 비춘다. 얼룩은 바람을 따라 흘러간다.
 	float gust = smoothstep(0.30, 0.74, texture(noise_a, p * 0.0042 - vec2(t * 0.0021, t * 0.0004)).r * 0.75
 		+ texture(noise_b, p * 0.0011 + vec2(t * 0.0003, 0.0)).r * 0.45);
@@ -140,6 +163,8 @@ void fragment() {
 	vec2 sl = (s1 * 0.70 + s2 * 0.72) * slope_rms * wind;
 	vec3 nw = normalize(vec3(-sl.x, 1.0, -sl.y));
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
+	vec2 sd = (d1 * 0.70 + d2 * 0.72) * slope_rms * wind;
+	vec3 nr = normalize(vec3(-sd.x, 1.0, -sd.y)); // 비친 그림과 프레넬에 쓰는 면 (고운 물결을 뺀 면)
 
 	// 화소보다 작아서 그림에 담기지 못한 물결의 기울기: 화소가 덮는 물의 넓이가 클수록 많다
 	// 여기에 그림에서 덜어낸 물결을 더한다: 실제 물에서는 이 잔물결이 비친 그림을 흩뜨린다 (#27)
@@ -147,7 +172,7 @@ void fragment() {
 	unres = sqrt(unres * unres + near_blur * near_blur * slope_rms * slope_rms * wind * wind * lost);
 
 	vec3 v = normalize(CAMERA_POSITION_WORLD - wpos);
-	float fres = 0.02 + 0.98 * pow(1.0 - clamp(dot(nw, v), 0.0, 1.0), 5.0);
+	float fres = 0.02 + 0.98 * pow(1.0 - clamp(dot(nr, v), 0.0, 1.0), 5.0);
 
 	// 얕은 물: 바닥의 자갈이 물빛에 가려 흐리게 비친다
 	vec2 duv = (p - depth_rect.xy) / depth_rect.zw;
@@ -174,7 +199,7 @@ void fragment() {
 	// 잔잔한 면에서는 이 점이 물의 점과 같은 화소에 비치고, 기운 면에서는 그만큼 옆의 그림을 읽는다.
 	vec3 refl = vec3(0.0);
 	if (refl_on > 0.5) {
-		vec3 r = reflect(-v, nw);
+		vec3 r = reflect(-v, nr);
 		r.y = max(r.y, 0.01);
 		vec2 ruv = refl_uv(wpos, normalize(r));
 		// 수평선: 같은 방위로 거의 수평하게 반사된 방향이 비치는 줄. 흐림이 이 줄을 넘으면 반사 카메라가 물 밑에서 본 땅을

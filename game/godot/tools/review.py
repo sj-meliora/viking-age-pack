@@ -415,6 +415,11 @@ def measure_seq(d):
             out["groups"][g] = {"flicker": round(f / tot, 4), "motion": round(mv / tot, 5), "frac": round(tot / (d2.shape[0] * d2[0].size), 4)}
     vis = heat / max(d2.shape[0], 1)
     Image.fromarray(np.clip(vis * 1200, 0, 255).astype(np.uint8)).save(d / "heat.png")
+    # 서서 보는 구간(카메라가 움직이지 않음)의 물: 비친 모양의 위치 떨림 (#27 셋째 판)
+    # 서 있는 주인공의 숨 때문에 카메라가 1 mm쯤 움직인다: 1 cm, 방향 1e-4보다 작게 움직이면 서 있다고 본다
+    still = float(np.abs(np.asarray(cams) - cams[0]).max()) < 0.01 and float(np.abs(np.asarray(fwd) - fwd[0]).max()) < 1e-4
+    if still and n >= 12:
+        out["water_wobble"] = water_wobble(fr, masks[keys[0]])
     # 여섯째 판(물)의 띠 지표: 물가로 달리기에서만 (tools/flicker.py와 같은 셈)
     if d.name == "shore-run" and fr.shape[1:] == (576, 1280):
         cols = np.r_[0:520, 760:1280]
@@ -424,9 +429,28 @@ def measure_seq(d):
     return out
 
 
+def water_wobble(fr, cls):
+    """물에 비친 모양의 위치 떨림(화소). 사용자가 말한 것은 밝기가 켜졌다 꺼지는 깜박임이 아니라 "물에 비친 모양이 잘게
+    떨리는 거야. 좌우로 떨리는 것으로 보이고"였다. 모양이 고르게 오가면 깜박임 지표(2차 차분)에는 거의 잡히지 않는다.
+    그래서 화소마다 시간의 고역(5프레임 평균을 뺀 밝기)의 RMS를 그 자리의 공간 기울기로 나눠 "몇 화소쯤 오가나"로 바꾼다.
+    물결을 멈춘 판의 값이 바닥이다(폰 조건의 발밑에서 0.031, 고치기 전 0.068). 카메라가 서 있는 구간에서만 잰다."""
+    a = ndimage.gaussian_filter(fr * 255.0, (0, 1.2, 1.2))
+    hp = a - ndimage.uniform_filter1d(a, 5, axis=0)
+    rt = np.sqrt((hp[3:-3] ** 2).mean(axis=0))
+    mean = a.mean(axis=0)
+    g = np.hypot(ndimage.sobel(mean, 1), ndimage.sobel(mean, 0)) / 8.0
+    j = rt / np.maximum(g, 2.0)
+    wat = ndimage.binary_erosion(cls == CI["water"], iterations=3) & ~ndimage.binary_dilation(cls == CI["hero"], iterations=18)
+    v = j[wat & (g > 2.0)]
+    if v.size < 500:
+        return None
+    return {"mean": round(float(v.mean()), 4), "p90": round(float(np.percentile(v, 90)), 4)}
+
+
 # 재는 방법을 바꾸면 올린다. 판이 같아도 이 값이 다르면 metrics.json을 다시 잰다.
 # 2: 물의 화소는 물의 면을 따라서도 옮겨 견준다 (#27, 물가로 다가갈 때 물이 옮겨 가는 것을 깜박임으로 세지 않게)
-METRIC_VERSION = 2
+# 3: 서서 보는 구간에서 물에 비친 모양의 위치 떨림을 잰다 (#27 셋째 판)
+METRIC_VERSION = 3
 
 
 def measure(run):
@@ -569,6 +593,20 @@ def compare(base, new, out):
             vb, vn = B["seqs"].get(k, {}).get(bk), N["seqs"].get(k, {}).get(bk)
             if vb is not None or vn is not None:
                 lines.append(f"| {k} | {bk} (여섯째 판의 띠) | {fmt(vb, True)} | {fmt(vn, True)} | {flag(vb, vn)} |")
+    # 서서 보는 구간의 물: 비친 모양의 위치 떨림
+    wk = sorted(k for k in set(B["seqs"]) | set(N["seqs"])
+                if B["seqs"].get(k, {}).get("water_wobble") or N["seqs"].get(k, {}).get("water_wobble"))
+    if wk:
+        lines += ["", "## 서서 볼 때 물에 비친 모양의 위치 떨림 (화소, 평균 / 90번째 백분위)", "",
+                  "| 구간 | 기준 | 새 판 | 판정 |", "|---|---|---|---|"]
+        for k in wk:
+            wb, wn = B["seqs"].get(k, {}).get("water_wobble"), N["seqs"].get(k, {}).get("water_wobble")
+            f = flag(wb["mean"] if wb else None, wn["mean"] if wn else None, abs_=0.002)
+            if f == "나빠짐":
+                flags.append(f"{k} 물의 위치 떨림 {wb['mean']} → {wn['mean']}")
+            sb_ = f"{wb['mean']:.3f} / {wb['p90']:.3f}" if wb else "-"
+            sn_ = f"{wn['mean']:.3f} / {wn['p90']:.3f}" if wn else "-"
+            lines.append(f"| {k} | {sb_} | {sn_} | {f} |")
     # 그리는 양
     lines += ["", "## 그리는 양", "", "| 장면 | 기준 삼각형 | 새 판 | 기준 그리기 호출 | 새 판 |", "|---|---|---|---|---|"]
     for k in sorted(set(B["perf"]) | set(N["perf"])):

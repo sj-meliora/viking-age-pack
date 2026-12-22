@@ -10,3 +10,5 @@
 - 2026-12-22 10:00 [점검] `lint.py`를 만들고 `index.md`를 쪽들에서 만들었다
 - 2026-12-22 10:20 [수집] `game/photo-capture.md`를 썼다: 사진 저장을 MediaStore로 바꾸고 에뮬레이터 시험을 만든 일, 첫 시험의 실패 원인 (커밋 c6b000c, 49669cc, CI 실행 50928060943의 작업 기록)
 - 2026-12-22 10:25 [점검] `CLAUDE.md`에 위키 폴더와 쓰는 법을 넣고, `lint.py`의 요약 뽑기를 고쳤다. 오류 0
+- 2026-12-22 10:30 [수집] `game/photo-capture.md`에 에뮬레이터 시험의 결과를 적었다: 처음 판은 안드로이드가 사진 폴더를 거부했고, MediaStore로 넣는 지금 판은 통과했다 (Actions 실행 50930140592)
+- 2026-12-22 11:05 [수집] `game/reflection-wobble.md`를 썼다: 사용자가 말한 것은 깜박임이 아니라 비친 모양의 흔들림이었고, 비친 그림을 느린 물결로 밀고 물결을 0.6배로 늦춰 폰 조건의 위치 떨림을 약 70% 줄였다. `method/metric-vs-perception.md`에 "현상의 이름을 바꿔 적으면 엉뚱한 것을 잰다"를, `method/naturalness-method.md`에 원리 6, 7을, `game/frame-pacing.md`에 Swappy의 고정 모드와 실제 프레임 간격을, `game/review-harness.md`에 지표 3을 더했다 (사용자의 말, `water.gdshader`, `review.py`, `project.godot`)

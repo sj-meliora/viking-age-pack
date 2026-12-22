@@ -27,6 +27,7 @@ window/handheld/orientation=4
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/vsync/vsync_mode=1
+window/frame_pacing/android/swappy_mode=0
 
 [input_devices]
 

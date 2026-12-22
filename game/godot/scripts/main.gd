@@ -416,8 +416,30 @@ func _set_scale(s: float) -> void:
 	RenderingServer.global_shader_parameter_set("fsr_bias", -log(s) / log(2.0) if s < 0.99 else 0.0)
 
 func _process(dt: float) -> void:
+	_track_pace()
 	if paused: return
 	step(minf(dt, 0.05))
+
+# 화면에 나가는 프레임의 실제 간격: Godot이 넘기는 dt는 고르게 다듬어져서, 간격이 33/25/42 ms로 흔들려도 30 fps로
+# 보인다. 실제 시계로 잰 간격이 목표(33.3 ms)에서 4.2 ms(120 Hz 화면의 반 칸) 넘게 벗어난 프레임의 몫을 최근 2초로 세어
+# 화면 위에 띄운다. 흔들림이 보일 때 이 값이 오르면 프레임 간격 탓이다. (Claude가 정한 결정)
+const PACE_N := 60
+var pace_last_us := 0
+var pace_ints: Array[float] = []
+func _track_pace() -> void:
+	var now := Time.get_ticks_usec()
+	if pace_last_us > 0:
+		pace_ints.append((now - pace_last_us) / 1000.0)
+		if pace_ints.size() > PACE_N: pace_ints.pop_front()
+	pace_last_us = now
+
+func pace_uneven() -> float:
+	if pace_ints.is_empty(): return 0.0
+	var target := 1000.0 / Engine.max_fps if Engine.max_fps > 0 else 1000.0 / 30.0
+	var off := 0
+	for d in pace_ints:
+		if absf(d - target) > 4.2: off += 1
+	return 100.0 * off / pace_ints.size()
 
 func _reapply_pace() -> void:
 	if pace_fps > 0: Engine.max_fps = pace_fps
@@ -516,5 +538,5 @@ func _update_hud(dt: float) -> void:
 		status_label.text = bench.progress()
 		return
 	var win := DisplayServer.window_get_size()
-	status_label.text = "%s %.1f m/s   %d fps   GPU %.0f ms   %d×%d의 %d%%" % [
-		LABEL[hero.state], hero.speed, Engine.get_frames_per_second(), gpu_ms, win.x, win.y, int(round(render_scale * 100))]
+	status_label.text = "%s %.1f m/s   %d fps   고르지 않은 간격 %d%%   GPU %.0f ms   %d×%d의 %d%%" % [
+		LABEL[hero.state], hero.speed, Engine.get_frames_per_second(), int(round(pace_uneven())), gpu_ms, win.x, win.y, int(round(render_scale * 100))]

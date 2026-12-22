@@ -7,6 +7,9 @@ sources:
   - game/godot/scripts/main.gd (커밋 94bbc23의 MAX_FPS, _reapply_pace, _update_auto)
   - game/godot/scripts/testrun.gd (커밋 94bbc23의 --from=start, --scalewalk)
   - Godot 4.8-stable 소스 core/config/engine.cpp, main/main.cpp, servers/rendering/rendering_device.cpp, drivers/vulkan/rendering_device_driver_vulkan.cpp
+  - Godot 4.8-stable 소스 drivers/vulkan/swappy (Swappy의 모드), core/config/project_settings.cpp (`display/window/frame_pacing/android/swappy_mode`)
+  - game/godot/project.godot, scripts/bench.gd, scripts/main.gd (#27 셋째 판의 swappy_mode, 실제 프레임 간격)
+  - 사용자의 보고 2026-12-21 ("24 fps 에서 30 fps 왔다갔다해"), 2026-12-22 ("평균 30 느린 28.9", "시야를 어떻게 돌리느냐에 따라 흔들림이 멈췄다가 다시 생기기도 해")
   - 커밋 94bbc23
   - '이슈 #27'
   - 사용자의 판정 2026-12-21, 2026-12-22 08:00 (한국 시간)
@@ -16,7 +19,7 @@ sources:
 
 # 폰에서만 생기는 떨림 (프레임 간격과 자동 해상도)
 
-사용자는 이 환경의 깜박임 지표가 70% 넘게 줄어든 뒤에도 "시작하자마자 물가를 향해 달려가면 떨림이 아직도 심해"라고 판정했다. 그래서 이 환경에서는 나올 수 없고 폰에서만 생기는 원인 두 가지를 찾아 고쳤다(커밋 94bbc23): 켤 때 10초 동안 매초 해상도를 바꾸던 자동 화질과, 30 fps 제한이 안드로이드의 프레임 간격 조정기(Swappy)에 다시 전해지지 않는 Godot 4.8의 문제다. 폰에서 효과를 확인하는 것은 사용자의 판정을 기다린다.
+사용자는 이 환경의 깜박임 지표가 70% 넘게 줄어든 뒤에도 "시작하자마자 물가를 향해 달려가면 떨림이 아직도 심해"라고 판정했다. 그래서 이 환경에서는 나올 수 없고 폰에서만 생기는 원인 두 가지를 찾아 고쳤다(커밋 94bbc23): 켤 때 10초 동안 매초 해상도를 바꾸던 자동 화질과, 30 fps 제한이 안드로이드의 프레임 간격 조정기(Swappy)에 다시 전해지지 않는 Godot 4.8의 문제다. 그다음 판(#27 셋째 판)에서는 Swappy가 부하에 따라 30 fps와 24 fps를 오가지 않게 고정 모드로 두고, 실제 프레임 간격을 재서 화면과 재기에 보이게 했다. 폰에서 효과를 확인하는 것은 사용자의 판정을 기다린다.
 
 ## 사실과 결정
 
@@ -40,6 +43,17 @@ sources:
 - **고친 것 (Claude가 정한 결정):** 1초마다 `Engine.max_fps = 30`을 다시 건다. `Engine.set_max_fps`는 같은 값이어도 매번 Swappy에 전한다(`engine.cpp`).
 - **시험에서는 끈다:** 시험은 `--fixed-fps`로 프레임을 하나씩 넘기므로, `testrun.gd`가 `main.pace_fps = 0`으로 끈다.
 
+### Swappy가 30 fps와 24 fps를 오감 (#27 셋째 판)
+
+- **사용자의 보고:** 2026-12-21에 "24 fps 에서 30 fps 왔다갔다해"라고 했다. 2026-12-22에는 비친 모양의 흔들림이 "시야를 어떻게 돌리느냐에 따라 … 멈췄다가 다시 생기기도 해"라고 했다.
+- **Godot 4.8의 기본값:** `display/window/frame_pacing/android/swappy_mode`의 기본값은 2(auto_fps_auto_pipeline)다. 이 모드에서 Swappy는 GPU가 시간을 넘기면 fps를 스스로 낮추고(120 Hz 화면에서 4칸의 30 fps에서 5칸의 24 fps로), 미리 그리기(pipelining)도 부하에 따라 켜고 끈다.
+- **가설 (폰에서 확인하지 않음):** 보는 방향에 따라 GPU 시간이 경계를 넘나들면 Swappy가 30과 24 fps를 오가고, 그때마다 프레임의 간격이 바뀐다. 흐르는 물결은 화면에서 계속 움직이는 거의 유일한 것이라서, 간격이 바뀌면 물결과 비친 그림이 덜컥거린다. "시야에 따라 멈췄다가 다시 생김"과 "24에서 30을 오감"이 이 가설과 맞는다.
+- **고친 것 (Claude가 정한 결정):** `swappy_mode=0`(pipeline_forced_on)으로 둔다. 이 모드는 fps를 스스로 바꾸지 않고 `Engine.max_fps`(30)를 따른다. GPU가 33 ms를 넘기면 그 프레임만 늦는다.
+- **재는 것:** Godot의 fps는 고르게 다듬은 값이라 들쑥날쑥한 간격을 숨긴다. 그래서 실제 시각(`Time.get_ticks_usec`)으로 프레임 사이의 시간을 따로 잰다.
+  - 왼쪽 위의 글: 최근 60 프레임 가운데 33.3 ms에서 4.2 ms 넘게 벗어난 프레임의 비율("고르지 않은 간격 %").
+  - 재기의 결과 창: 고르지 않은 프레임의 비율, 실제 간격으로 잰 느린 1%의 fps, 가장 긴 간격, Swappy의 모드.
+  - 이 환경(lavapipe)에서 재면 프레임이 수백 ms씩 걸려 고르지 않은 프레임이 100%로 나온다. 이 값은 폰에서만 뜻이 있다.
+
 ## 왜 그렇게 했나
 
 - **이 환경이 볼 수 없는 것:** 자가 점검은 언제나 고정된 배율과 고른 프레임 간격으로 굽는다. 그래서 두 원인 모두 지표에 나타날 수 없었다. 같은 장면을 예전의 자동 화질처럼 해상도를 바꾸며 굽는 시험(`--scalewalk=1`)을 만들어, 고치기 전과 후를 견주는 그림을 만든다.
@@ -47,7 +61,7 @@ sources:
 
 ## 남은 문제
 
-- **폰에서 확인 못 함:** 두 고침 모두 폰에서 확인하지 못했다. Swappy 가설은 폰의 Perfetto 기록(FrameTimeline)으로 확인할 수 있다([Perfetto](https://perfetto.dev/docs/data-sources/frametimeline)).
+- **폰에서 확인 못 함:** 세 고침 모두 폰에서 확인하지 못했다. 사용자가 재기의 새 줄("고르지 않은 프레임 / 실제 간격 / Swappy")과, 흔들림이 보일 때 왼쪽 위의 "고르지 않은 간격"을 알려 주면 확인할 수 있다. Swappy 가설은 폰의 Perfetto 기록(FrameTimeline)으로 확인할 수 있다([Perfetto](https://perfetto.dev/docs/data-sources/frametimeline)).
 - **배율이 올라갈 때의 한 번:** 15초에 한 번 이하로 줄었지만, 배율이 오를 때 화면이 한 번 바뀌는 것은 남는다.
 
 ## 관련된 쪽
@@ -55,4 +69,5 @@ sources:
 - [깜박임과 떨림](flicker.md)
 - [화질 단계와 자동 해상도](quality-presets.md)
 - [폰의 재기 버튼](phone-bench.md)
+- [물에 비친 모양의 흔들림](reflection-wobble.md)
 - [지표가 줄었는데 사용자는 나아진 것을 못 느꼈다](../method/metric-vs-perception.md)
