@@ -1,0 +1,221 @@
+"""농장의 배치: 바자울, 문, 길의 자리를 정해서 게임이 읽을 자료로 내보낸다. (#18)
+
+쓰는 법:
+    python3 pipeline/structures/farm_layout.py <out_dir>
+
+만드는 것 (<out_dir>):
+- farm.json: 울타리의 칸, 말뚝, 문, 길. 좌표는 게임의 (x 동쪽, z 남쪽)이다. 높이는 게임이 땅에서 찾는다.
+- farm_ground.png: 땅에 칠할 그림 (0.25 m/화소, 땅의 층 splat과 같은 범위).
+  R 길: 1 - (길 가운데에서의 거리 / 길의 반폭) / 3. 가운데가 1, 길의 가장자리가 2/3이다.
+  G 갈아엎거나 짐승이 밟은 흙 (텃밭, 돼지우리).
+  B 울타리 밑: 1 - 울타리까지의 거리 / 1.5 m.
+- farm_layout.png: 위에서 본 확인용 그림. 바위와 나무, 걸을 수 있는 테두리를 함께 그린다.
+
+배치는 game/design/farm_map.py의 초안(사용자가 판정함)을 따르고, 실제 땅에 맞춰 두 곳을 옮겼다 (Claude가 정한 결정):
+- 동쪽 울타리를 1~2.5 m 안으로 들였다. 초안의 줄이 개울가의 나무 세 그루에 붙어 있었고, 남동쪽 모서리와 걸을 수
+  있는 테두리 사이가 1.6 m뿐이었다.
+- 텃밭을 남서쪽으로 4 m 옮겼다. 처음 자리(-10, 5)가 초안의 텃밭 울타리에서 0.5 m였다.
+"""
+import json
+import math
+import os
+import random
+import sys
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+PANEL = 2.4  # wattle.py의 칸의 길이
+GATE_CLEAR = 1.95  # 문기둥의 가운데 사이. 기둥을 빼면 1.8 m가 열린다
+
+# 아래의 좌표는 초안과 같은 (x 동쪽, y 북쪽)이다.
+FENCES = {
+    "infield": dict(closed=True, wobble=0.35, pts=[(-46, -14), (-47, 31), (-20, 32), (10, 32), (30, 31.5), (42.5, 30.5), (42.8, 18),
+                                                   (43.5, -12), (30, -16), (12, -17), (4, -17)]),
+    "garden": dict(closed=True, wobble=0.08, pts=[(-23, -6.5), (-23, 1.5), (-11, 1.5), (-11, -6.5)]),
+    "pigsty": dict(closed=True, wobble=0.08, pts=[(-30, 10), (-30, 18), (-20, 18), (-20, 10)]),
+}
+# 문: 울타리, 가운데, 문짝을 여는 쪽(울타리의 안쪽이면 1), 여는 각도(닫힌 자리에서)
+GATES = [
+    dict(name="beach", fence="infield", at=(6.5, -17.0), swing=1, angle=100),
+    dict(name="pasture", fence="infield", at=(-6.0, 32.0), swing=1, angle=95),
+    dict(name="garden", fence="garden", at=(-13.5, 1.5), swing=1, angle=100),
+    dict(name="pigsty", fence="pigsty", at=(-20.0, 12.2), swing=1, angle=0),
+]
+# 길: 폭(m)과 지나는 점. 문 앞에서 마당까지는 게임이 풀을 성기게 하는 자리(world.gd의 house_path)와 같은 점을 지난다.
+PATHS = [
+    dict(name="jetty", width=1.6, pts=[(-4.2, 10.8), (-3.6, 6.9), (0.4, 1.4), (3.6, -4.0), (6.2, -10.5), (6.5, -17.0), (6.9, -22.5), (7.0, -26.5)]),
+    dict(name="barley", width=1.1, pts=[(0.4, 1.4), (8, 2.3), (15, 1.8), (24, 3.2), (31, 5)]),
+    dict(name="pigsty", width=1.1, pts=[(-3.6, 6.9), (-10, 8.4), (-15.5, 9.6), (-19.2, 12.0)]),
+    dict(name="garden", width=0.8, pts=[(-9.5, 8.3), (-12.2, 5.4), (-13.4, 2.4), (-13.6, 0.6)]),
+    dict(name="pasture", width=1.2, pts=[(-9.8, 8.4), (-11.4, 13), (-11, 20), (-8.2, 26.5), (-6.0, 32.0), (-5, 41)]),
+    dict(name="racks", width=0.9, pts=[(6.7, -19.3), (0, -21.7), (-8, -22.3)]),
+    dict(name="smokehouse", width=0.9, pts=[(15, 1.8), (17.2, -4.5), (18, -7.4)]),
+    dict(name="storehouse", width=0.9, pts=[(-9.8, 8.4), (-10.6, 11), (-10.4, 19.2), (-2, 20.6), (8, 18.6), (13.8, 19)]),
+]
+PLOTS = [("garden", (-23, -6.5, -11, 1.5)), ("pigsty", (-30, 10, -20, 18))]
+
+
+def smooth(pts, step=0.4):
+    """점을 지나는 부드러운 곡선 (Catmull-Rom)."""
+    P = [np.array(p, float) for p in pts]
+    P = [2 * P[0] - P[1]] + P + [2 * P[-1] - P[-2]]
+    out = []
+    for i in range(1, len(P) - 2):
+        p0, p1, p2, p3 = P[i - 1:i + 3]
+        n = max(2, int(np.linalg.norm(p2 - p1) / step))
+        for k in range(n):
+            t = k / n
+            out.append(0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t ** 3))
+    out.append(P[-2])
+    return np.array(out)
+
+
+def seg_dist(px, py, a, b):
+    ab = b - a
+    t = np.clip(((px - a[0]) * ab[0] + (py - a[1]) * ab[1]) / max(ab @ ab, 1e-9), 0, 1)
+    return np.hypot(a[0] + ab[0] * t - px, a[1] + ab[1] * t - py)
+
+
+def build():
+    rng = random.Random(1818)
+    panels, posts, gates, wall = [], [], [], []
+    vi = 0
+    for name, f in FENCES.items():
+        pts = [np.array(p, float) for p in f["pts"]]
+        area = sum(pts[i - 1][0] * pts[i][1] - pts[i][0] * pts[i - 1][1] for i in range(len(pts)))
+        n = len(pts)
+        for i in range(n):
+            a, b = pts[i], pts[(i + 1) % n]
+            L = np.linalg.norm(b - a)
+            d = (b - a) / L
+            inward = np.array([-d[1], d[0]]) * (1 if area > 0 else -1)
+            posts.append((*a, "corner"))
+            cuts = [(0.0, L)]
+            for g in GATES:
+                if g["fence"] != name:
+                    continue
+                t = float((np.array(g["at"]) - a) @ d)
+                off = abs(float((np.array(g["at"]) - a) @ inward))
+                if off < 0.6 and GATE_CLEAR < t < L - GATE_CLEAR:
+                    t0, t1 = t - GATE_CLEAR / 2, t + GATE_CLEAR / 2
+                    cuts = [(0.0, t0), (t1, L)]
+                    hinge, latch = a + d * t0, a + d * t1
+                    ang = math.radians(g["angle"])
+                    leaf = d * math.cos(ang) + inward * g["swing"] * math.sin(ang)
+                    posts += [(*hinge, "gate"), (*latch, "gate")]
+                    gates.append(dict(name=g["name"], hinge=hinge, latch=latch, leaf=leaf, center=(hinge + latch) / 2, inward=inward,
+                                      open=g["angle"] > 45))
+            for t0, t1 in cuts:
+                k = max(1, round((t1 - t0) / PANEL))
+                ph = rng.uniform(0, math.tau), rng.uniform(0, math.tau)
+                row = []
+                for m in range(k + 1):
+                    t = t0 + (t1 - t0) * m / k
+                    # 손으로 세운 울타리는 곧지 않다: 모서리와 문에서 0이고 가운데에서 느리게 휜다
+                    env = min(1.0, (t - t0) / 6.0, (t1 - t) / 6.0)
+                    w = f["wobble"] * env * (math.sin(t * 0.21 + ph[0]) * 0.7 + math.sin(t * 0.53 + ph[1]) * 0.3)
+                    row.append(a + d * t + inward * w)
+                for m in range(k):
+                    panels.append((row[m], row[m + 1], vi % 4, rng.random() < 0.5))
+                    wall.append((row[m], row[m + 1]))
+                    vi += rng.choice((1, 1, 2, 3))
+    return panels, posts, gates, wall
+
+
+def main(out):
+    os.makedirs(out, exist_ok=True)
+    panels, posts, gates, wall = build()
+    curves = [(p, smooth(p["pts"])) for p in PATHS]
+    g = lambda p: [round(float(p[0]), 3), round(-float(p[1]), 3)]
+    data = {
+        "note": "pipeline/structures/farm_layout.py가 만든다. 좌표는 게임의 (x, z)다.",
+        "panel": PANEL,
+        "panels": [[*g(a), *g(b), v, int(fl)] for a, b, v, fl in panels],
+        "posts": [[*g(p[:2]), p[2]] for p in posts],
+        "gates": [dict(name=q["name"], hinge=g(q["hinge"]), latch=g(q["latch"]), center=g(q["center"]),
+                       leaf=[round(float(q["leaf"][0]), 4), round(-float(q["leaf"][1]), 4)],
+                       inward=[round(float(q["inward"][0]), 4), round(-float(q["inward"][1]), 4)], open=bool(q["open"])) for q in gates],
+        "paths": [dict(name=p["name"], width=p["width"], pts=[g(q) for q in c[::3]]) for p, c in curves],
+        "plots": [dict(name=n, rect=[r[0], -r[3], r[2], -r[1]]) for n, r in PLOTS],
+    }
+
+    # ---- 땅에 칠할 그림
+    from PIL import Image, ImageDraw
+    terr = json.load(open(os.path.join(ROOT, "pipeline/results/terrain/terrain.json")))
+    sp = terr["splat"]
+    w, h = sp["px"]
+    xs = sp["x0"] + (np.arange(w) + 0.5) * sp["w"] / w
+    ys = -(sp["z0"] + (np.arange(h) + 0.5) * sp["h"] / h)
+    X, Y = np.meshgrid(xs, ys)
+    u = np.full(X.shape, 3.0)
+    for p, c in curves:
+        hw = p["width"] / 2
+        acc = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1))])
+        for i in range(len(c) - 1):
+            lo, hi = np.minimum(c[i], c[i + 1]) - 3.2, np.maximum(c[i], c[i + 1]) + 3.2
+            m = (X >= lo[0]) & (X <= hi[0]) & (Y >= lo[1]) & (Y <= hi[1])
+            # 폭이 길을 따라 조금씩 바뀌고, 문을 지날 때는 사람이 몰려 더 넓게 닳는다. 길의 끝은 점점 좁아진다.
+            q = (c[i] + c[i + 1]) / 2
+            near = min(math.dist(q, gt["center"]) for gt in gates)
+            k = hw * (1 + 0.16 * math.sin(acc[i] * 0.55) + 0.10 * math.sin(acc[i] * 1.37 + 1)) * (1 + 0.45 * math.exp(-(near / 1.6) ** 2))
+            tail = min(1.0, (acc[-1] - acc[i]) / 2.5 + 0.25)
+            u[m] = np.minimum(u[m], seg_dist(X[m], Y[m], c[i], c[i + 1]) / (k * tail))
+    plot = np.zeros(X.shape)
+    for _, r in PLOTS:
+        dx = np.minimum(X - r[0], r[2] - X)
+        dy = np.minimum(Y - r[1], r[3] - Y)
+        plot = np.maximum(plot, np.clip((np.minimum(dx, dy) - 0.1) / 0.5, 0, 1))
+    fd = np.full(X.shape, 9.0)
+    for a, b in wall:
+        lo, hi = np.minimum(a, b) - 1.7, np.maximum(a, b) + 1.7
+        m = (X >= lo[0]) & (X <= hi[0]) & (Y >= lo[1]) & (Y <= hi[1])
+        fd[m] = np.minimum(fd[m], seg_dist(X[m], Y[m], a, b))
+    img = np.dstack([1 - u / 3, plot, np.clip(1 - fd / 1.5, 0, 1)])
+    Image.fromarray((np.clip(img, 0, 1) * 255).round().astype(np.uint8)).save(os.path.join(out, "farm_ground.png"))
+
+    # ---- 겹침 확인: 울타리와 길이 바위, 나무, 집, 테두리와 얼마나 떨어져 있는지
+    bnd = np.array(terr["boundary"]) * [1, -1]
+    dmin = lambda x, y, segs: min(float(seg_dist(np.array(x), np.array(y), a, b)) for a, b in segs)
+    pseg = [(c[i], c[i + 1]) for _, c in curves for i in range(len(c) - 1)]
+    warn = []
+    for nm, L in (("바위", terr["rocks"]), ("나무", terr["trees"])):
+        for o in L:
+            r = o[2] * 0.95 if nm == "바위" else 0.35
+            f_, p_ = dmin(o[0], -o[1], wall), dmin(o[0], -o[1], pseg)
+            if f_ < r + 0.5:
+                warn.append(f"{nm} ({o[0]}, {-o[1]})가 울타리에서 {f_:.2f} m")
+            if p_ < r + 0.6:
+                warn.append(f"{nm} ({o[0]}, {-o[1]})가 길에서 {p_:.2f} m")
+    bs = [(bnd[i], bnd[(i + 1) % len(bnd)]) for i in range(len(bnd))]
+    data["stats"] = {
+        "fence_m": round(sum(float(np.linalg.norm(b - a)) for a, b in wall), 1), "panels": len(panels),
+        "panel_scale": [round(min(float(np.linalg.norm(b - a)) for a, b in wall) / PANEL, 2), round(max(float(np.linalg.norm(b - a)) for a, b in wall) / PANEL, 2)],
+        "path_m": {p["name"]: round(float(np.linalg.norm(np.diff(c, axis=0), axis=1).sum()), 1) for p, c in curves},
+        "outside_gap_m": round(min(dmin(*a, bs) for a, _ in wall), 2), "warnings": warn}
+    json.dump(data, open(os.path.join(out, "farm.json"), "w"), ensure_ascii=False, indent=1)
+
+    S = 8
+    im = Image.fromarray((np.clip(np.dstack([img[..., 0] * 0.7 + 0.25, np.full(X.shape, 0.45) + img[..., 0] * 0.3 - plot * 0.2, np.full(X.shape, 0.2) + img[..., 0] * 0.2]), 0, 1) * 255).astype(np.uint8)).resize((w * 2, h * 2))
+    S = im.width / sp["w"]
+    d = ImageDraw.Draw(im)
+    pt = lambda p: ((p[0] - sp["x0"]) * S, (-p[1] - sp["z0"]) * S)
+    d.line([pt(p) for p in bnd] + [pt(bnd[0])], fill=(255, 255, 255), width=1)
+    d.rectangle([*pt((-8.12, 17.12)), *pt((8.12, 10.88))], fill=(90, 70, 55))
+    for a, b, *_ in panels:
+        d.line([pt(a), pt(b)], fill=(70, 40, 20), width=3)
+    for q in gates:
+        d.line([pt(q["hinge"]), pt(q["hinge"] + q["leaf"] * 1.75)], fill=(255, 60, 40), width=3)
+    for o in terr["rocks"]:
+        x, y = pt((o[0], -o[1])); r = o[2] * S; d.ellipse([x - r, y - r, x + r, y + r], fill=(170, 170, 170))
+    for o in terr["trees"]:
+        x, y = pt((o[0], -o[1])); d.ellipse([x - 6, y - 6, x + 6, y + 6], fill=(20, 90, 30))
+    x, y = pt((-10, 5)); d.ellipse([x - 5, y - 5, x + 5, y + 5], fill=(255, 0, 0))
+    im.save(os.path.join(out, "farm_layout.png"))
+    print(json.dumps(data["stats"], ensure_ascii=False))
+    print(json.dumps([(q["name"], q["center"]) for q in data["gates"]], ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

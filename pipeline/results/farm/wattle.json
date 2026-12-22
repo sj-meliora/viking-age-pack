@@ -1,0 +1,20 @@
+{
+ "length": 2.4,
+ "gate": [
+  1.75,
+  0.98
+ ],
+ "tris": {
+  "panel_a": 928,
+  "panel_b": 928,
+  "panel_c": 928,
+  "panel_d": 928,
+  "far_a": 44,
+  "far_b": 44,
+  "far_c": 44,
+  "far_d": 44,
+  "post_end": 22,
+  "gate_leaf": 144
+ },
+ "glb_mb": 1.81
+}
