@@ -145,7 +145,7 @@ func _view_list() -> Array:
 		["close", S, 0.4, [0.3, 0.12, 2.6], IDLE, 1.0],
 		["back", S, 0.4, [0.3 + PI, 0.12, 2.6], IDLE, 1.0],
 		["wide", S, hy, [cy, 0.32, 9.0], IDLE, 1.0],
-		["walk", Vector3(-20, 0, 2), 1.2, [2.4, 0.2, 4.2], _stick(0, -1, 0.5), 2.0],
+		["walk", Vector3(-20, 0, -6), 1.2, [2.4, 0.2, 4.2], _stick(0, -1, 0.5), 2.0],
 		["run", Vector3(-12, 0, -8), 0.6, [3.6, 0.18, 4.6], _stick(0, -1, 1.0), 2.0],
 		["low", S, -2.4, [0.7, 0.04, 5.0], IDLE, 1.0],
 		# 옷의 결과 재질을 보는 가까운 그림 (게임에서 카메라를 가장 당긴 거리)
@@ -171,8 +171,16 @@ func _view_list() -> Array:
 		["east", Vector3(34, 0, 2), PI / 2.0, [-PI / 2.0, 0.16, 5.0], IDLE, 1.0],
 		["west", Vector3(-36, 0, 12), -0.93, [-0.93 + PI, 0.16, 5.0], IDLE, 1.0],
 		["cape", Vector3(-50, 0, 24), -1.0, [-1.0 + PI, 0.12, 5.0], IDLE, 1.0], # 서쪽 곶의 바위 덩어리를 가까이서 (#30)
-		["ridge", Vector3(-46, 0, -2), -1.5708, [-1.5708 + PI, 0.1, 5.0], IDLE, 1.0], # 마당 서쪽의 바위 등성이, 가파른 벽의 바위 판 (#30)
+		["ridge", Vector3(-44, 0, -2), -1.5708, [-1.5708 + PI, 0.1, 5.0], IDLE, 1.0], # 마당 서쪽의 바위 등성이, 가파른 벽의 바위 판 (#30)
 		["forest", Vector3(6, 0, -26), PI, [0.0, 0.2, 5.0], IDLE, 1.0],
+		# 울타리와 길 (#18): 물가의 문으로 내려가는 길, 울타리를 가까이에서 옆으로, 텃밭의 모서리, 위에서 본 마당, 풀밭의 문
+		["gate", Vector3(5.6, 0, 11.5), 0.12, [PI + 0.12, 0.16, 4.2], IDLE, 1.0],
+		["fence-close", Vector3(-6, 0, 15.2), 1.35, [1.35 + PI + 0.75, 0.10, 2.8], IDLE, 1.0],
+		["fence-side", Vector3(22, 0, 12), 0.6, [0.6 + PI, 0.14, 4.2], IDLE, 1.0],
+		["garden", Vector3(-8.5, 0, -3.5), -1.1, [-1.1 + PI, 0.2, 4.2], IDLE, 1.0],
+		["path-yard", Vector3(-3.2, 0, -5.5), 0.55, [0.55 + PI, 0.24, 5.0], IDLE, 1.0],
+		["pasture-gate", Vector3(-9.6, 0, -23), PI - 0.35, [-0.35, 0.16, 4.2], IDLE, 1.0],
+		["gate-back", Vector3(7.0, 0, 22.5), PI, [0.0, 0.14, 4.6], IDLE, 1.0],
 		["overview", S, hy, [cy, 0.95, 9.0], IDLE, 1.0],
 		# 올려다보기: 처음 자리에서 고개를 들어 건너편 벽의 꼭대기와 하늘을 본다. 피요르드를 따라 동쪽과 서쪽을 본다.
 		["sky-up", S, hy, [cy - 0.54, -0.55, 4.2], IDLE, 1.0],
@@ -326,7 +334,7 @@ func _shore_run() -> void:
 		_set_cam(st.cam_yaw, 0.14, 4.2)
 		for i in int(args.get("warm", "0")): _step(dt, stick)
 	else:
-		main.hero.place(float(args.get("x0", "0")), float(args.get("z0", "16")), 0.0)
+		main.hero.place(float(args.get("x0", "0")), float(args.get("z0", "17.6")), 0.0)
 		_set_cam(PI, float(args.get("pitch", "0.14")), float(args.get("dist", "4.2")))
 		for i in int(args.get("warm", "20")): _step(dt, stick)
 	# --scalewalk=1: 예전의 자동 화질처럼 1.0배에서 시작해 1초(30프레임)마다 0.05씩 0.5배까지 낮춘다
@@ -399,6 +407,11 @@ func _motion() -> void:
 	# 화덕과 아이 침대 사이의 통로를 따라 걸으면 막히지 않고 아이 침대 옆까지 간다
 	var ks: Vector2 = w.from_house(-1.5, -1.0)
 	segs.append(["house-kids", _stick(0, -1, 0.5), 3.0, [ks.x, ks.y, atan2(ex.x, ex.y)]])
+	# 바자울 (#18): 물가의 문과 풀밭의 문으로 지나가고, 울타리를 정면으로 만나면 서고, 비스듬히 만나면 따라 걷는다
+	segs.append(["fence-gate", _stick(0, -1, 0.5), 6.0, [6.2, 13.2, 0.04]])
+	segs.append(["fence-gate-north", _stick(0, -1, 1.0), 4.0, [-7.6, -26.5, 2.84]])
+	segs.append(["fence-stop", _stick(0, -1, 1.0), 3.0, [20.0, 12.0, 0.0]])
+	segs.append(["fence-slide", _stick(0, -1, 1.0), 4.0, [-20.0, 13.0, 0.85]])
 	var report := {}
 	for s in segs:
 		if s[3] != null:
@@ -415,6 +428,7 @@ func _motion() -> void:
 			h.step(dt, s[1], main.cam.yaw)
 			var f = h.feet()
 			frames.append({"state": h.state, "speed": h.speed, "feet": f, "prev": prev, "y": h.position.y})
+			if s[0].begins_with("fence"): min_clear = minf(min_clear, _fence_clear(Vector2(h.position.x, h.position.z)))
 			if s[0].begins_with("house"): min_clear = minf(min_clear, _house_clear(Vector2(h.position.x, h.position.z)))
 			if args.get("trace", "") == s[0] and frames.size() % 10 == 0:
 				var l: Vector2 = main.world.to_house(h.position.x, h.position.z)
@@ -454,6 +468,9 @@ func _motion() -> void:
 			"ground_err_p95_cm": snappedf(gabs[int(gabs.size() * 0.95)], 0.01) if gabs.size() > 0 else 0.0,
 			"ground_err_max_cm": snappedf(gabs[-1], 0.01) if gabs.size() > 0 else 0.0,
 		}
+		if s[0].begins_with("fence"):
+			report[s[0]]["min_clear_m"] = snappedf(min_clear, 0.001)
+			report[s[0]]["end"] = [snappedf(h.position.x, 0.01), snappedf(h.position.z, 0.01)]
 		if s[0].begins_with("house"):
 			report[s[0]]["min_clear_m"] = snappedf(min_clear, 0.001)
 			var el: Vector2 = w.to_house(h.position.x, h.position.z)
@@ -511,6 +528,15 @@ func _house_clear(p: Vector2) -> float:
 		var d: float = (p - nr[0]).length()
 		d = -d if nr[2] else d - nr[1]
 		best = minf(best, d - Hero.BODY_RADIUS)
+	return best
+
+# 몸의 가장자리에서 울타리와 문기둥, 문짝까지의 가장 짧은 거리(m)
+func _fence_clear(p: Vector2) -> float:
+	var best := INF
+	for o in main.world.near_bounds(p):
+		if not o.has("fence"): continue
+		var nr: Array = main.world._nearest(o, p)
+		best = minf(best, p.distance_to(nr[0]) - nr[1] - Hero.BODY_RADIUS)
 	return best
 
 # 화면을 터치해서 조이스틱과 카메라, 버튼이 되는지 본다. 터치는 Input.parse_input_event로 넣는다.
@@ -711,7 +737,7 @@ func _review_seqs() -> Array:
 	var W := Vector2(-5.0, 29.8)
 	return [
 		# 물가로 달리기: 여섯째 판의 물을 고칠 때 쓴 장면과 같다(--test=shore-run의 기본값)
-		["shore-run", Vector2(0, 16), 0.0, [PI, 0.14, 4.2], _stick(0, -1, 1.0), 36, 0.0],
+		["shore-run", Vector2(0, 17.6), 0.0, [PI, 0.14, 4.2], _stick(0, -1, 1.0), 36, 0.0],
 		# 물가 바로 앞까지 뛰어가서 선다. 카메라는 가깝고 조금 내려다본다: 사용자가 "아주 가까이 가면 흔들린다"고 한 물 (#27)
 		["shore-close", Vector2(-3, 24.5), 0.0, [PI - 0.35, 0.30, 3.0], _stick(0, -1, 1.0), 48, 0.0],
 		# 처음 자리에서 건너편 벽을 따라 천천히 훑는다(프레임마다 0.003 rad, 화면 가운데에서 1화소쯤): 먼 숲과 벼랑 (#28)
@@ -764,7 +790,7 @@ func _mask_begin() -> void:
 			_mask_nodes.append(n)
 	_mask_over = []
 	_mask_cover(main.hero, Color(1, 0, 0))
-	for g in ["house", "furniture"]:
+	for g in ["house", "furniture"]: # 울타리는 셰이더가 스스로 칠한다(잘라낸 자리를 지킨다)
 		for n in main.world.perf_groups.get(g, []): _mask_cover(n, Color(1, 0, 1))
 	RenderingServer.global_shader_parameter_set("review_mask", 1.0)
 
@@ -806,6 +832,8 @@ func _set_quality(q: String) -> void:
 func _tones() -> void:
 	var set_f := []
 	var set_t := []
+	var set_l := []
+	var set_w := []
 	var out: String = args.get("out", "user://tones")
 	var views := {}
 	for v in _view_list(): views[v[0]] = v
@@ -822,9 +850,14 @@ func _tones() -> void:
 				var g := {}
 				if parts.size() > 1:
 					for kv in parts[1].split(",", false): g[kv.split(":")[0]] = float(kv.split(":")[1])
-				# f.이름:값은 숲(먼 그림)의, t.이름:값은 땅의 셰이더 값이다. 다음 판에서는 기본값으로 되돌린다.
+				# f.이름:값은 숲(먼 그림)의, t.이름:값은 땅의, l.이름:값은 가까운 나무의 잎의, w.이름:값은 물의 셰이더 값이다. 다음 판에서는 기본값으로 되돌린다.
 				for k in set_f: main.world.forest_mat.set_shader_parameter(k, null)
 				for k in set_t: main.world.terrain_mat.set_shader_parameter(k, null)
+				for k in set_l:
+					for l in main.world.leaf_mats: l.set_shader_parameter(k, null)
+				set_l = []
+				for k in set_w: main.world.water_mat.set_shader_parameter(k, null)
+				set_w = []
 				set_f = []
 				set_t = []
 				for k in g:
@@ -834,6 +867,12 @@ func _tones() -> void:
 					elif String(k).begins_with("t."):
 						main.world.terrain_mat.set_shader_parameter(String(k).substr(2), g[k])
 						set_t.append(String(k).substr(2))
+					elif String(k).begins_with("l."):
+						for l in main.world.leaf_mats: l.set_shader_parameter(String(k).substr(2), g[k])
+						set_l.append(String(k).substr(2))
+					elif String(k).begins_with("w."):
+						main.world.water_mat.set_shader_parameter(String(k).substr(2), g[k])
+						set_w.append(String(k).substr(2))
 				main.world.grade_test = g
 				main.world._apply_grade(main.world.MOODS[mood])
 				for i in 6: await RenderingServer.frame_post_draw

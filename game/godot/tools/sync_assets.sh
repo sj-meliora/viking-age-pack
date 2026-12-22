@@ -2,7 +2,7 @@
 # 주인공의 모델(맨몸과 옷 입은 모델, 각각 원본과 가벼운 판)과 빠르기를 pipeline/results/hero에서,
 # 롱하우스의 모델과 충돌 정보를 pipeline/results/longhouse에서, 가구의 모델과 충돌 상자, 거는 점을
 # pipeline/results/furniture에서, 땅의 높이와 층, 걸을 수 있는 범위, 바위와 나무의 자리, 먼 땅의 상세 지도를
-# pipeline/results/terrain에서, 나무의 모델과 숲의 그림을 pipeline/results/vegetation에서
+# pipeline/results/terrain에서, 울타리와 길을 pipeline/results/farm에서, 나무의 모델과 숲의 그림을 pipeline/results/vegetation에서
 # game/godot으로 가져온다.
 # 가져온 파일은 git에 올리지 않는다(.gitignore). 모델을 다시 만들면 이 스크립트를 다시 돌린다.
 set -eu
@@ -31,6 +31,23 @@ cp "$furn"/*.glb "$here/assets/furniture/"
 cp "$furn/furniture.json" "$here/data/furniture.json"
 terr="$here/../../pipeline/results/terrain"
 cp "$terr/terrain.json" "$terr/terrain.bin" "$here/data/"
+# 바자울과 길: 메시(wattle.glb), 자리(farm.json), 땅에 칠할 그림(farm_ground.png)
+farm="$here/../../pipeline/results/farm"
+mkdir -p "$here/assets/farm"
+cp "$farm/wattle.glb" "$farm/farm_ground.png" "$here/assets/farm/"
+cp "$farm/farm.json" "$here/data/farm.json"
+[ -f "$here/assets/farm/farm_ground.png.import" ] || cat > "$here/assets/farm/farm_ground.png.import" <<'IMP'
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+
+[params]
+
+compress/mode=0
+mipmaps/generate=true
+detect_3d/compress_to=0
+IMP
 # 먼 땅의 상세 지도: 기울기를 담고 있어서 손실 없이 불러들이고, 멀리서 보므로 밉맵을 만든다
 mkdir -p "$here/assets/terrain"
 cp "$terr/far.png" "$here/assets/terrain/"

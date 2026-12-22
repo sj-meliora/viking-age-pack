@@ -16,6 +16,7 @@ on:
       - "pipeline/results/longhouse/longhouse.json"
       - "pipeline/results/furniture/*.glb"
       - "pipeline/results/furniture/furniture.json"
+      - "pipeline/results/farm/**"
       - "pipeline/results/terrain/terrain.json"
       - "pipeline/results/terrain/terrain.bin"
       - "pipeline/results/terrain/far.png"

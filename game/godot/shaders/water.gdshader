@@ -26,6 +26,12 @@ uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap;
 
 uniform vec3 deep : source_color = vec3(0.016, 0.040, 0.044);
 uniform vec3 shallow : source_color = vec3(0.070, 0.085, 0.068); // 얕은 물: 자갈 위의 올리브빛
+uniform float body_gain = 1.0;    // 물속에서 되돌아 나오는 빛의 배율 (은빛 물의 시험 값 2.0)
+uniform float sheen_k = 0.0;      // 바람이 거친 물이 하늘을 넓게 비추는 몫. 시험 값 0.5는 비친 모양의 떨림을 0.015에서 0.85 화소로 키워서 꺼 두었다 (#29)
+uniform float lane_bend = 0.08;   // 바람결이 굽는 정도
+uniform float lane_lo = 0.15;     // 바람결이 어두운 물에서 은빛 띠로 바뀌는 범위
+uniform float lane_hi = 0.90;
+uniform vec3 sheen_col = vec3(0.35, 0.42, 0.50); // 거친 물에 비치는 하늘의 평균 빛 (선형, world.gd가 날씨마다 넣는다)
 uniform float slope_rms = 0.11;   // 물결의 기울기 RMS (초속 2~3 m의 바람)
 uniform float wave_bias = 2.0;    // 물결 그림을 이만큼(두 단계) 흐린 밉맵에서 읽는다
 #include "res://shaders/review_mask.gdshaderinc"
@@ -200,7 +206,7 @@ void fragment() {
 	float depth = depth_max;
 	if (duv.x > 0.0 && duv.y > 0.0 && duv.x < 1.0 && duv.y < 1.0) depth = texture(depth_tex, duv).r * depth_max;
 	float sh = 1.0 - smoothstep(0.0, 2.5, depth);
-	vec3 body = mix(deep, shallow, sh);
+	vec3 body = mix(deep, shallow, sh) * body_gain;
 	float a = max(1.0 - exp(-depth / clear_depth), edge_alpha);
 
 	// 물가의 물거품: 물결이 밀려와 얕은 띠를 덮었다 빠진다
@@ -246,6 +252,14 @@ void fragment() {
 	vec3 hv = normalize(normalize(sun_dir) + v);
 	float e = mix(260.0, 60.0, smoothstep(0.0, 0.08, unres));
 	float glint = pow(max(dot(nw, hv), 0.0), e) * sun_glint * sqrt(e / 260.0) * (0.35 + gust);
+
+	// 바람이 스친 거친 물은 여러 방향으로 기운 면이 섞여서, 건너편의 어두운 벽 대신 하늘의 평균 빛을 띤다. 그래서 피요르드의
+	// 물에는 어두운 거울과 은빛 띠가 갈마든다. 띠는 바람을 따라 길고, 가장자리가 넓고 느려서 움직여도 떨리지 않는다 (#29)
+	vec2 lp = p + vec2(-t * 0.7, 0.0);
+	float lane = texture(noise_b, vec2(lp.x * 0.0007, lp.y * 0.0042 + texture(noise_a, lp * 0.0009).r * lane_bend)).r * 0.55
+		+ texture(noise_a, vec2(lp.x * 0.0031, lp.y * 0.0170 + 0.37)).r * 0.30 + texture(noise_b, vec2(lp.x * 0.011, lp.y * 0.046)).r * 0.15;
+	float ruffle = smoothstep(lane_lo, lane_hi, lane * 0.75 + gust * 0.25);
+	refl = mix(refl, sheen_col, sheen_k * ruffle * smoothstep(0.004, 0.06, pix_m) * refl_on);
 
 	float rf = fres * (1.0 - foam);
 	ALBEDO = mix(body * (1.0 - rf * refl_on), foam_col, foam);

@@ -77,8 +77,11 @@ uniform float snow_line = 1150.0;
 uniform vec4 house = vec4(0.0, 0.0, 1.0, 0.0); // 가운데의 x, z와 돌린 각의 cos, sin
 uniform vec2 house_half = vec2(0.0);
 uniform vec2 path_a; // 문 앞
-uniform vec2 path_b;
-uniform vec2 path_c;
+// 길과 밭 (pipeline/structures/farm_layout.py가 굽는다, splat과 같은 범위): R 길(가운데 1, 가장자리 2/3), G 갈아엎은 흙, B 울타리 밑 (#18)
+uniform sampler2D farm_tex : hint_default_black, repeat_disable, filter_linear;
+uniform vec4 pen; // 돼지우리의 (x0, z0, x1, z1). 이 안의 흙은 짐승이 밟은 진흙이다
+uniform vec3 path_col : source_color = vec3(0.335, 0.285, 0.205); // 밟혀서 드러난 마른 흙
+uniform float path_k = 1.0;
 
 #include "res://shaders/cloud_shadow.gdshaderinc"
 #include "res://shaders/review_mask.gdshaderinc"
@@ -249,14 +252,38 @@ void fragment() {
 		vec2 l = vec2(d0.x * house.z - d0.y * house.w, d0.x * house.w + d0.y * house.z);
 		float dh = length(max(abs(l) - house_half, 0.0));
 		float wetw = 1.0 - smoothstep(0.5, 1.5 + n3 * 0.9, dh);
-		float pd = min(seg_dist(p, path_a, path_b), seg_dist(p, path_b, path_c));
-		float lane = 1.0 - smoothstep(0.35, 0.9 + n3 * 0.5, pd);
 		float door = 1.0 - smoothstep(1.3, 2.8 + n2, length(p - path_a));
-		yard = max(wetw, max(lane, door) * 0.92);
+		yard = max(wetw, door * 0.92);
 		float pb = smoothstep(0.52, 0.68, texture(noise_b, p * 3.1).r) * smoothstep(0.3, 0.6, texture(noise_b, p * 0.5 + 0.2).r);
-		grav = max(lane, door) * pb;
+		grav = door * pb;
 		near_col = mix(near_col, soil * (0.7 + 0.6 * n4), yard);
 		near_col = mix(near_col, gravel * (0.75 + 0.5 * n4), grav * 0.85);
+	}
+	// 길: 밟혀서 드러난 흙. 가장자리는 풀이 들쭉날쭉 파고들고, 덜 밟힌 자리에는 짧은 풀이 남는다. 울타리 밑은 그늘지고 축축하다 (#18)
+	vec3 fg = texture(farm_tex, clamp(suv, 0.0, 1.0)).rgb * path_k;
+	float trod = 0.0;
+	float furrow = 0.0;
+	if (fg.r + fg.g + fg.b > 0.004) {
+		float pu = (1.0 - fg.r) * 3.0;
+		float ragged = pu + (n3 - 0.5) * 0.75 + (n4 - 0.5) * 0.5;
+		trod = 1.0 - smoothstep(0.62, 1.12, ragged);
+		trod *= mix(1.0, smoothstep(0.30, 0.52, n2 * 0.6 + n3 * 0.4), 0.55 * smoothstep(0.1, 0.8, pu));
+		float grit = smoothstep(0.56, 0.74, texture(noise_b, p * 3.1).r) * smoothstep(0.35, 0.6, texture(noise_b, p * 0.5 + 0.2).r);
+		vec3 pc2 = path_col * (0.72 + 0.56 * n4) * (0.86 + 0.28 * n3);
+		pc2 = mix(pc2, gravel * (0.75 + 0.5 * n4), grit * 0.7);
+		pc2 *= mix(0.86, 1.0, smoothstep(0.0, 0.5, pu)); // 가운데가 더 다져져 짙다
+		near_col = mix(near_col, near_col * 0.72, (1.0 - smoothstep(0.0, 0.35, abs(ragged - 1.12))) * 0.8 * step(0.01, fg.r)); // 길섶 풀의 그늘
+		near_col = mix(near_col, pc2, trod);
+		grav = max(grav, trod * grit);
+		// 텃밭은 이랑을 지어 갈았고, 돼지우리는 진흙이다
+		float inpen = step(pen.x, p.x) * step(p.x, pen.z) * step(pen.y, p.y) * step(p.y, pen.w);
+		float till = smoothstep(0.25, 0.7, fg.g + (n3 - 0.5) * 0.4);
+		furrow = till * (1.0 - inpen);
+		float ridge = 0.5 + 0.5 * sin(p.y * 8.976 + (n2 - 0.5) * 1.2);
+		vec3 till_col = soil * 1.25 * (0.7 + 0.6 * n4) * mix(1.0, 0.62 + 0.62 * ridge, 1.0 - inpen);
+		near_col = mix(near_col, till_col, till);
+		near_col *= 1.0 - 0.38 * smoothstep(0.72, 0.98, fg.b);
+		yard = max(yard, max(trod * 0.9, till));
 	}
 	// 가파른 곳은 바위가 드러난다
 	near_col = mix(near_col, rock_c, rk);
@@ -394,7 +421,7 @@ void fragment() {
 	far_col *= far_light;
 	vec3 col = mix(far_col, near_col, w_near);
 	ALBEDO = col;
-	float near_rough = mix(mix(mix(0.96, 0.85, max(rk, sp.g)), 0.78, yard), mix(0.7, 0.42, peb_on), wet * sp.r);
+	float near_rough = mix(mix(mix(0.96, 0.85, max(rk, sp.g)), mix(0.78, 0.93, max(trod, furrow)), yard), mix(0.7, 0.42, peb_on), wet * sp.r);
 	ROUGHNESS = mix(mix(mix(0.95, 0.72, sn), 0.4, wfall), near_rough, w_near);
 	// 폭포의 흰 물은 그늘에서도 조금 밝다 (물보라가 하늘빛을 흩뿌린다)
 	EMISSION = vec3(0.10, 0.11, 0.12) * wfall * (1.0 - w_near);
@@ -418,6 +445,14 @@ void fragment() {
 		vec2 hn = mix(h1, h2, tsel) * turf_nk;
 		NORMAL_MAP = mix(NORMAL_MAP, vec3(hn, sqrt(max(1.0 - dot(hn, hn), 0.05))) * 0.5 + 0.5, tw);
 		NORMAL_MAP_DEPTH = mix(NORMAL_MAP_DEPTH, 1.0, tw);
+	}
+	// 이랑의 굴곡
+	if (furrow > 0.01) {
+		float fs = cos(p.y * 8.976 + (n2 - 0.5) * 1.2) * 0.55 * furrow * (1.0 - smoothstep(10.0, 40.0, cam_d));
+		vec3 fnm = NORMAL_MAP * 2.0 - 1.0;
+		fnm.y += fs; // BINORMAL이 -z를 본다
+		NORMAL_MAP = normalize(fnm) * 0.5 + 0.5;
+		NORMAL_MAP_DEPTH = mix(NORMAL_MAP_DEPTH, 1.0, furrow);
 	}
 	// 자갈의 굴곡: 둘째 판은 돌려 읽었으므로 기울기를 되돌린다. 멀면 돌이 화소보다 작아져 반짝이므로 흐린다 (#31)
 	float pw = sp.r * peb_on * w_near * (1.0 - smoothstep(peb_fade * 0.35, peb_fade, cam_d)) * (1.0 - rk);
