@@ -136,10 +136,12 @@ func build() -> void:
 		var g := v / 4
 		_near.append(_multi(_meshes["panel_" + VARIANTS[v % 4]], count[v], GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, g))
 		_far.append(_multi(_meshes["far_" + VARIANTS[v % 4]], count[v], GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, g))
-		var sm := _multi(_meshes["far_" + VARIANTS[v % 4]], count[v], GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY, g)
+	# 그림자는 네 가지 칸의 차이가 보이지 않으므로 묶음마다 한 가지로 드리운다. 그리기 호출이 줄어든다.
+	for g in GROUPS:
+		var sm := _multi(_meshes["far_a"], _items.size(), GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY, g)
 		var i := 0
 		for it in _items:
-			if it[2] != v: continue
+			if int(it[2]) / 4 != g: continue
 			sm.set_instance_transform(i, it[0])
 			sm.set_instance_color(i, it[1])
 			i += 1

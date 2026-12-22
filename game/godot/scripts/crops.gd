@@ -17,6 +17,7 @@ var w: World
 var _img: Image
 var _rect := Vector4()
 var _chunks: Array[MultiMesh] = []
+var _nodes: Array[MultiMeshInstance3D] = []
 var _centers := PackedVector2Array()
 var _counts := PackedInt32Array()
 var _cam := Vector2(INF, INF)
@@ -156,6 +157,7 @@ func _stalks(lo: Vector2, hi: Vector2) -> void:
 			mi.extra_cull_margin = 0.6
 			w._add("crops", mi)
 			_chunks.append(mm)
+			_nodes.append(mi)
 			_centers.append(o + Vector2.ONE * CHUNK * 0.5)
 			_counts.append(it.size())
 
@@ -167,4 +169,6 @@ func update(cam: Vector3, level: float, force := false) -> void:
 	for i in _chunks.size():
 		var d := c.distance_to(_centers[i])
 		var f := lerpf(1.0, 0.34, smoothstep(8.0, 22.0, d)) if d < FAR + CHUNK * 0.7 else 0.0
-		_chunks[i].visible_instance_count = int(_counts[i] * f * level)
+		var n := int(_counts[i] * f * level)
+		_chunks[i].visible_instance_count = n
+		_nodes[i].visible = n > 0 # 비어 있어도 보이면 그리기 호출이 나간다

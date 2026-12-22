@@ -1830,12 +1830,16 @@ func _stream() -> void:
 	var rm := _shader_mat("res://shaders/rock.gdshader")
 	rm.set_shader_parameter("joint_map", load("res://assets/ground/cliff.png"))
 	var bi: Dictionary = terrain.get("bridge", {})
+	var meshes := []
 	for v in 3:
-		var mesh := _rock_mesh(320 + v, 2, Vector2(0.80, 0.94), r, 1)
-		mesh.surface_set_material(0, rm)
-		var tf := []
-		for i in pts.size() - 1:
-			for k in 2:
+		meshes.append(_rock_mesh(320 + v, 2, Vector2(0.80, 0.94), r, 1))
+		meshes[v].surface_set_material(0, rm)
+	# 물줄기를 17 m씩 끊고 큰 돌과 잔돌로 나눠서, 잔돌은 35 m, 큰 돌은 75 m까지만 그린다
+	const STEP := 17
+	for v in ceili((pts.size() - 1) / float(STEP)):
+		var tfs := [[], []]
+		for i in range(v * STEP, mini((v + 1) * STEP, pts.size() - 1)):
+			for k in 6:
 				var p: Array = pts[i]
 				var q: Array = pts[i + 1]
 				var t := r.randf()
@@ -1850,17 +1854,20 @@ func _stream() -> void:
 				if not bi.is_empty():
 					var ab := Geometry2D.get_closest_point_to_segment(c, Vector2(bi.a[0], bi.a[1]), Vector2(bi.b[0], bi.b[1]))
 					if ab.distance_to(c) < 1.5: s = 0.0
-				if s > 0.0: tf.append(Transform3D(rot.scaled_local(sc), Vector3(c.x, height(c.x, c.y) + sc.y * 0.25, c.y)))
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = mesh
-		mm.instance_count = tf.size()
-		for i in tf.size(): mm.set_instance_transform(i, tf[i])
-		var rn := MultiMeshInstance3D.new()
-		rn.multimesh = mm
-		rn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		rn.visibility_range_end = 60.0 + 35.0 # 물줄기의 가운데에서 재는 거리라 넉넉히 잡는다
-		_add("stream", rn)
+				if s > 0.0: tfs[0 if s > 0.17 else 1].append(Transform3D(rot.scaled_local(sc), Vector3(c.x, height(c.x, c.y) + sc.y * 0.25, c.y)))
+		for big in 2:
+			var tf: Array = tfs[big]
+			if tf.is_empty(): continue
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = meshes[(v + big) % 3]
+			mm.instance_count = tf.size()
+			for i in tf.size(): mm.set_instance_transform(i, tf[i])
+			var rn := MultiMeshInstance3D.new()
+			rn.multimesh = mm
+			rn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			rn.visibility_range_end = 75.0 if big == 0 else 35.0
+			_add("stream", rn)
 
 # 통나무 다리: 메시는 pipeline/structures/bridge.py가 만들고, 재질은 롱하우스의 나무를 함께 쓴다
 func _bridge() -> void:

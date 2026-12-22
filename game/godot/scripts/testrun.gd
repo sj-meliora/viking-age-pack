@@ -659,6 +659,13 @@ func _perf() -> void:
 		var keep: PackedStringArray = str(args["hides"]).split(",")
 		for k in hide.keys():
 			if not k in keep: hide.erase(k)
+	# --views=play,east처럼 고르면 그 장면만 센다
+	if args.has("views"):
+		var vk: PackedStringArray = str(args["views"]).split(",")
+		views = views.filter(func(v): return v[0] in vk)
+	# 밭 안에서 본 장면은 --views로 고를 때만 센다. 자가 점검의 기준선에는 아직 없다 (#19)
+	if "field" in str(args.get("views", "")):
+		views.append(["field", Vector3(104.0, 0, -27.0), 1.2, [1.5 + PI, 0.12, 3.8]])
 	var report := {}
 	for v in views:
 		main.hero.place(v[1].x, v[1].z, v[2])
@@ -762,6 +769,8 @@ func _review_seqs() -> Array:
 		["still", S, hy, [cy, 0.14, 4.2], IDLE, 24, 0.0],
 		# 지붕의 연기가 흐르는 모습 (#32). 자가 점검의 기본 구간은 아니다
 		["smoke-still", Vector2(3.6, 4.0), PI + 0.15, [0.15, -0.16, 5.0], IDLE, 24, 0.0],
+		# 보리밭 사이의 길을 달린다: 줄기가 세워지고 눕는 거리와 바람결 (#19). 자가 점검의 기본 구간은 아니다
+		["field-run", Vector2(84, -19.0), 1.9, [1.9 + PI + 0.25, 0.14, 4.4], _stick(0, -1, 1.0), 24, 0.0],
 		# 물가에 붙어 서서 본다(주인공도 카메라도 멈춘다): 사용자가 "물가에 서 있어도 시야에 따라 계속 떨린다"고 한 물 (#27).
 		# 걸을 수 있는 땅의 남쪽 끝(z 30.1)에서 폭포 쪽, 해 쪽, 발밑의 물을 본다.
 		["shore-still-fall", W, 0.0, [-2.71, 0.14, 4.2], IDLE, 30, 0.0],

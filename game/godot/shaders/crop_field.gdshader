@@ -16,6 +16,7 @@ uniform vec4 mask_rect;
 uniform float crop_h = 0.78;     // 이삭의 높이 (m)
 uniform float near_h = 0.22;     // 가까이에서 내려앉는 높이의 몫
 uniform float gain = 1.12;
+uniform vec3 barley_tint = vec3(1.04, 1.10, 1.28); // 가까운 줄기의 화면 색과 맞춘다. 맞추기 전에는 25 m 밖이 더 주황빛이라 경계가 보였다
 uniform float cloud_shadow_k = 0.5; // 땅(terrain.gdshader)과 같은 구름의 그늘
 
 varying vec3 v_w;
@@ -41,6 +42,7 @@ void fragment() {
 	float kind = smoothstep(0.4, 0.6, UV.x);
 	vec2 q = mat2(vec2(0.872, 0.490), vec2(-0.490, 0.872)) * p;
 	vec3 c = mix(texture(top_b, q * 0.5, fsr_bias).rgb, texture(top_o, q * 0.5, fsr_bias).rgb, kind);
+	c *= mix(barley_tint, vec3(1.0), kind);
 	float t = TIME;
 	float wave = smoothstep(0.35, 0.72, texture(noise_a, p * 0.021 - vec2(t * 0.045, t * 0.026)).r);
 	float big = texture(noise_a, p * 0.017 + 0.3).r;
