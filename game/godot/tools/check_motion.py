@@ -68,7 +68,7 @@ def main(path):
         bad.append(f"house-kids: 화덕 뒤의 통로가 막힘 (끝 {r['house-kids']['end_local']}, {r['house-kids']['travel_m_s']} m/s)")
     # 바자울 (#18): 열린 문으로는 해변(z 16.8 너머)과 방목지(z -32 너머)로 나가고, 울타리로 뛰어가면 앞에서 서거나 따라 미끄러지고,
     # 몸이 울타리 속으로 들어가지 않는다. (Claude가 정한 결정)
-    fence = ("fence-gate", "fence-gate-north", "fence-stop", "fence-slide", "fence-bridge", "fence-field")
+    fence = ("fence-gate", "fence-gate-north", "fence-stop", "fence-slide", "fence-bridge", "fence-field", "fence-garden", "fence-hay", "yard-store", "yard-well")
     for k in fence:
         if r[k]["min_clear_m"] < -0.01:
             bad.append(f"{k}: 몸이 울타리에 {-r[k]['min_clear_m']:.3f} m 파고듦")
@@ -84,6 +84,14 @@ def main(path):
         bad.append(f"fence-bridge: 다리를 건너 밭의 문으로 들어가지 못함 (끝 {r['fence-bridge']['end']})")
     if r["fence-field"]["states"].get("idle", 0) == 0 or r["fence-field"]["end"][1] < -62.6:
         bad.append(f"fence-field: 밭의 북쪽 울타리 앞에서 서지 않음 (끝 {r['fence-field']['end']})")
+    if r["fence-garden"]["end"][1] < -0.3 or r["fence-garden"]["travel_m_s"] < 0.95:
+        bad.append(f"fence-garden: 텃밭의 문으로 들어가지 못함 (끝 {r['fence-garden']['end']})")
+    if r["yard-store"]["states"].get("idle", 0) == 0 or r["yard-store"]["end"][0] > 14.05:
+        bad.append(f"yard-store: 창고의 벽 앞에서 서지 않음 (끝 {r['yard-store']['end']})")
+    if r["yard-well"]["end"][0] < 9.5 or r["yard-well"]["travel_m_s"] < 1.8:
+        bad.append(f"yard-well: 우물을 비켜 지나가지 못함 (끝 {r['yard-well']['end']})")
+    if r["fence-hay"]["end"][0] > -36.5 or r["fence-hay"]["travel_m_s"] < 1.8:
+        bad.append(f"fence-hay: 건초더미를 비켜 지나가지 못함 (끝 {r['fence-hay']['end']})")
     for k in ["idle", "walk", "run", "walk-again", "run2", "circle", "shore", "slope-up", "slope-down", *house, *fence]:
         v = r[k]
         extra = f"  몸과 벽 사이 최소 {v['min_clear_m']:.3f} m  끝 {v.get('end_local', v.get('end'))}" if "min_clear_m" in v else ""

@@ -188,6 +188,16 @@ func _view_list() -> Array:
 		["barley", Vector3(104.0, 0, -27.0), 1.2, [1.2 + PI + 0.3, 0.12, 3.8], IDLE, 1.0],
 		["oats", Vector3(150.0, 0, -40.0), -1.45, [-1.45 + PI, 0.14, 4.2], IDLE, 1.0],
 		["field-home", Vector3(120.0, 0, -32.0), -1.60, [-1.60 + PI - 0.1, 0.10, 4.6], _stick(0, -1, 0.5), 1.0],
+		["garden", Vector3(-11.6, 0, -4.2), -0.70, [-0.70 + PI, 0.24, 4.4], IDLE, 1.0],
+		["garden-in", Vector3(-14.0, 0, 0.9), -1.35, [-1.35 + PI, 0.20, 3.4], IDLE, 1.0],
+		["hay", Vector3(-31.5, 0, -19.6), -2.0, [-2.0 + PI, 0.12, 4.6], IDLE, 1.0],
+		["well", Vector3(5.4, 0, -3.2), 2.0, [2.0 + PI - 0.45, 0.24, 3.4], IDLE, 1.0],
+		["woodpile", Vector3(12.6, 0, -12.0), -2.0, [-2.0 + PI + 0.25, 0.16, 2.8], IDLE, 1.0],
+		["storehouse", Vector3(10.6, 0, -21.8), 1.3, [1.3 + PI + 0.12, 0.12, 4.6], IDLE, 1.0],
+		["store-back", Vector3(22.5, 0, -12.8), -2.6, [-2.6 + PI, 0.12, 5.0], IDLE, 1.0],
+		["pigsty", Vector3(-18.6, 0, -11.2), -1.9, [-1.9 + PI, 0.20, 4.6], IDLE, 1.0],
+		["pigsty-in", Vector3(-21.4, 0, -11.6), -2.2, [-2.2 + PI - 0.2, 0.18, 3.6], IDLE, 1.0],
+		["yard-wide", Vector3(16.0, 0, 4.0), 2.6, [2.6 + PI, 0.20, 8.0], IDLE, 1.0],
 		["gate-back", Vector3(7.0, 0, 22.5), PI, [0.0, 0.14, 4.6], IDLE, 1.0],
 		["overview", S, hy, [cy, 0.95, 9.0], IDLE, 1.0],
 		# 올려다보기: 처음 자리에서 고개를 들어 건너편 벽의 꼭대기와 하늘을 본다. 피요르드를 따라 동쪽과 서쪽을 본다.
@@ -424,6 +434,12 @@ func _motion() -> void:
 	# 개울 건너의 밭 (#19): 다리를 달려서 건너 밭의 문으로 들어가고, 귀리밭을 가로질러 뛰어가면 울타리 앞에서 선다
 	segs.append(["fence-bridge", _stick(0, -1, 1.0), 8.5, [49.0, -9.35, 1.7815]])
 	segs.append(["fence-field", _stick(0, -1, 1.0), 5.0, [155.0, -51.0, PI]])
+	# 텃밭의 문으로 걸어 들어가고, 건초더미로 비스듬히 뛰어가면 옆으로 비켜 지나간다 (#19)
+	segs.append(["fence-garden", _stick(0, -1, 0.5), 5.0, [-13.4, -5.0, 0.0]])
+	# 창고의 벽으로 뛰어가면 앞에서 서고, 우물은 옆으로 비켜 지나간다 (#20)
+	segs.append(["yard-store", _stick(0, -1, 1.0), 3.5, [9.0, -19.3, PI / 2.0]])
+	segs.append(["yard-well", _stick(0, -1, 1.0), 3.5, [3.2, -4.4, PI / 2.0]])
+	segs.append(["fence-hay", _stick(0, -1, 1.0), 4.0, [-28.6, -21.6, -PI / 2.0]])
 	var report := {}
 	for s in segs:
 		if s[3] != null:
@@ -440,7 +456,7 @@ func _motion() -> void:
 			h.step(dt, s[1], main.cam.yaw)
 			var f = h.feet()
 			frames.append({"state": h.state, "speed": h.speed, "feet": f, "prev": prev, "y": h.position.y})
-			if s[0].begins_with("fence"): min_clear = minf(min_clear, _fence_clear(Vector2(h.position.x, h.position.z)))
+			if (s[0].begins_with("fence") or s[0].begins_with("yard")): min_clear = minf(min_clear, _fence_clear(Vector2(h.position.x, h.position.z)))
 			if s[0].begins_with("house"): min_clear = minf(min_clear, _house_clear(Vector2(h.position.x, h.position.z)))
 			if args.get("trace", "") == s[0] and frames.size() % 10 == 0:
 				var l: Vector2 = main.world.to_house(h.position.x, h.position.z)
@@ -480,7 +496,7 @@ func _motion() -> void:
 			"ground_err_p95_cm": snappedf(gabs[int(gabs.size() * 0.95)], 0.01) if gabs.size() > 0 else 0.0,
 			"ground_err_max_cm": snappedf(gabs[-1], 0.01) if gabs.size() > 0 else 0.0,
 		}
-		if s[0].begins_with("fence"):
+		if (s[0].begins_with("fence") or s[0].begins_with("yard")):
 			report[s[0]]["min_clear_m"] = snappedf(min_clear, 0.001)
 			report[s[0]]["end"] = [snappedf(h.position.x, 0.01), snappedf(h.position.z, 0.01)]
 		if s[0].begins_with("house"):
@@ -549,6 +565,8 @@ func _fence_clear(p: Vector2) -> float:
 		if not o.has("fence"): continue
 		var nr: Array = main.world._nearest(o, p)
 		best = minf(best, p.distance_to(nr[0]) - nr[1] - Hero.BODY_RADIUS)
+	for h in main.world.farm.info.get("haystacks", []): # 건초더미도 함께 잰다
+		best = minf(best, p.distance_to(Vector2(h.x, h.z)) - 1.15 * float(h.scale) - Hero.BODY_RADIUS)
 	return best
 
 # 화면을 터치해서 조이스틱과 카메라, 버튼이 되는지 본다. 터치는 Input.parse_input_event로 넣는다.

@@ -23,6 +23,26 @@ SS = 3
 PXM = CH * SS / 1.0  # 1 m의 화소 (초과 표본)
 
 
+def finish(im):
+    """초과 표본으로 그린 RGBA 그림을 줄이고, 투명한 곳을 둘레의 색으로 채운다. garden.py도 쓴다."""
+    a = np.asarray(im).astype(float) / 255
+    H, W = a.shape[:2]
+    # 투명한 곳의 색을 가까운 줄기의 색으로 채운 뒤 줄인다. 그래야 밉맵에서 가장자리가 검어지지 않는다
+    al = a[..., 3]
+    A = a[..., 3].reshape(H // SS, SS, W // SS, SS).mean((1, 3))
+    rgb = np.stack([(a[..., c] * al).reshape(H // SS, SS, W // SS, SS).mean((1, 3)) for c in range(3)], -1)
+    num, den = rgb.copy(), A.copy()
+    fill, wsum = np.zeros_like(rgb), np.zeros_like(A)
+    for sg in (0.0, 1.5, 4, 12, 40):
+        n_ = num if sg == 0 else np.stack([ndimage.gaussian_filter(num[..., c], sg) for c in range(3)], -1)
+        w_ = den if sg == 0 else ndimage.gaussian_filter(den, sg)
+        k = np.clip(1 - wsum, 0, 1) * np.clip(w_ * 60, 0, 1)
+        fill += n_ / np.maximum(w_, 1e-5)[..., None] * k[..., None]
+        wsum += k
+    fill /= np.maximum(wsum, 1e-5)[..., None]
+    return np.dstack([np.clip(fill, 0, 1), np.clip(A * 1.25, 0, 1)])
+
+
 def stalks(kind, seed):
     rng = np.random.default_rng(seed)
     W, H = CW * SS, CH * SS
@@ -112,24 +132,8 @@ def stalks(kind, seed):
                         tx = rng.normal(sd * 0.25, 0.15) * Lg
                         g = [c, c + np.array([-0.0036 * PXM + tx * 0.5, Lg * 0.55]), c + np.array([tx, Lg]), c + np.array([0.0036 * PXM + tx * 0.5, Lg * 0.5])]
                         d.polygon([tuple(v) for v in g], fill=col(pal["ear"], sh * rng.uniform(0.85, 1.1)))
-    a = np.asarray(im).astype(float) / 255
-    # 투명한 곳의 색을 가까운 줄기의 색으로 채운 뒤 줄인다. 그래야 밉맵에서 가장자리가 검어지지 않는다
-    al = a[..., 3]
-    out = []
-    for c in range(3):
-        out.append(ndimage.zoom(a[..., c] * al, 1 / SS, order=1, mode="nearest", grid_mode=True))
-    A = a[..., 3].reshape(CH, SS, CW, SS).mean((1, 3))
-    rgb = np.stack([(a[..., c] * al).reshape(CH, SS, CW, SS).mean((1, 3)) for c in range(3)], -1)
-    num, den = rgb.copy(), A.copy()
-    fill, wsum = np.zeros_like(rgb), np.zeros_like(A)
-    for sg in (0.0, 1.5, 4, 12, 40):
-        n_ = num if sg == 0 else np.stack([ndimage.gaussian_filter(num[..., c], sg) for c in range(3)], -1)
-        w_ = den if sg == 0 else ndimage.gaussian_filter(den, sg)
-        k = np.clip(1 - wsum, 0, 1) * np.clip(w_ * 60, 0, 1)
-        fill += n_ / np.maximum(w_, 1e-5)[..., None] * k[..., None]
-        wsum += k
-    fill /= np.maximum(wsum, 1e-5)[..., None]
-    return np.dstack([np.clip(fill, 0, 1), np.clip(A * 1.25, 0, 1)])
+    return finish(im)
+
 
 
 def top(kind, seed, N=512):

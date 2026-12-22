@@ -24,6 +24,8 @@ python3 pipeline/structures/render_furniture.py house pipeline/results/longhouse
 python3 pipeline/structures/wattle.py pipeline/results/farm        # 바자울의 칸, 말뚝, 문짝 (wattle.blend와 tex/는 올리지 않는다)
 python3 pipeline/structures/bridge.py /tmp/bridge                  # 통나무 다리. bridge.glb와 bridge.json만 pipeline/results/farm/에 옮긴다
 python3 pipeline/structures/crops.py pipeline/results/farm         # 보리와 귀리의 그림
+python3 pipeline/structures/garden.py /tmp/garden --preview        # 텃밭의 채소와 건초더미. preview_*.png를 뺀 여섯 파일을 pipeline/results/farm/에 옮긴다
+python3 pipeline/structures/yard.py pipeline/results/farm          # 우물, 장작더미, 창고, 돼지우리의 움막과 여물통
 python3 pipeline/structures/farm_layout.py pipeline/results/farm   # 울타리, 문, 길, 밭의 자리. pipeline/terrain/bake.py를 먼저 돌린다
 ```
 
@@ -40,7 +42,9 @@ python3 pipeline/structures/farm_layout.py pipeline/results/farm   # 울타리, 
 | `wattle.py` | 바자울: 가지를 하나씩 엮은 2.4 m 칸 넷, 멀리서 쓰는 그림 칸 넷, 굵은 말뚝, 살을 댄 문짝 |
 | `bridge.py` | 개울을 건너는 통나무 다리. 재질은 비워 두고, 게임이 롱하우스의 나무를 함께 쓴다 |
 | `crops.py` | 보리와 귀리의 그림을 numpy로 그린다: 줄기의 카드(`crops.png`)와 위에서 본 밭의 타일(`crops_barley.png`, `crops_oats.png`) |
-| `farm_layout.py` | 농장의 울타리, 문, 길, 텃밭의 이랑, 밭의 자리를 정해서 `farm.json`과 땅에 칠할 그림으로 내보낸다. 확인용 그림은 `farm_layout.png`다 |
+| `garden.py` | 텃밭의 양배추, 콩, 파와 풀밭의 건초더미. 그림(`veg.png`, `hay_*.png`)과 메시(`garden.glb`)를 만든다. 재질은 게임이 입힌다 |
+| `yard.py` | 마당 둘레의 우물, 장작더미, 창고, 돼지우리의 움막과 여물통(`yard.glb`)과 길을 막는 선(`yard.json`)을 만든다. 롱하우스와 건초더미의 재질을 함께 쓴다 |
+| `farm_layout.py` | 농장의 울타리, 문, 길, 텃밭의 이랑과 채소, 밭, 건초더미의 자리를 정해서 `farm.json`과 땅에 칠할 그림으로 내보낸다. 확인용 그림은 `farm_layout.png`다 |
 | `render_furniture.py` | 가구를 하나씩 구운 그림(회색 모드는 면의 뒤쪽을 빨갛게 칠한다)과, 롱하우스의 자리에 놓고 구운 그림을 만든다 |
 
 결과는 [`../results/longhouse/`](../results/longhouse), [`../results/furniture/`](../results/furniture), [`../results/farm/`](../results/farm)에 있다. 게임은 `game/godot/tools/sync_assets.sh`로 GLB와 충돌 정보를 가져간다.
@@ -160,6 +164,18 @@ python3 pipeline/structures/farm_layout.py pipeline/results/farm   # 울타리, 
 - **배치 (`farm_layout.py`):** 울타리 656 m, 273칸, 문 여섯, 말뚝 43개다. 길은 문과 문을 잇는다. 울타리가 바위나 나무에서 1.2 m보다 가까우면 경고를 낸다.
 - **통나무 다리 (`bridge.py`):** 길이 8.3 m, 널 44장, 1,192 삼각형이다. 난간은 한쪽에만 있다. 원점은 서쪽 끝의 바닥 가운데다.
 - **보리와 귀리 (`crops.py`):** 카드 한 칸은 0.5 × 1.0 m이고, 보리 둘과 귀리 둘이다. 보리는 휜 이삭과 긴 까끄라기, 귀리는 늘어진 낟알을 한 포기씩 그린다. 타일은 2 m다.
+- **텃밭의 채소 (`garden.py`):** 양배추는 잎 열네 장을 그릇꼴로 돌려 붙인 포기(168 삼각형, 지름 50 cm쯤)이고, 콩과 파는 엇갈린 판에 그린 포기(16, 12 삼각형)다. 이랑은 땅의 셰이더가 그리는 마루(0.7 m마다)에 맞춘다. 문에서 가운데까지와 가운데의 한 줄은 사람이 다니게 비운다.
+- **건초더미 (`garden.py`):** 장대에 풀을 쌓아 빗어 내린 고깔이다. 높이 2.3 m, 지름 2.3 m, 371 삼각형이다. 몸통 위에 늘어진 다발의 그림을 비늘처럼 덮어 윤곽을 흐트러뜨린다. 색은 `references/farm-summer.jpg`의 건초더미(sRGB 중앙값 126, 104, 78)에 맞췄고, 게임의 해 나는 날씨에서 (129, 109, 69)다.
+- **마당 둘레의 물체 (`yard.py`, #20):** 텍스처를 새로 만들지 않고 롱하우스의 나무, 뗏장, 풀, 돌과 건초더미의 짚을 함께 쓴다. 게임이 재질의 이름을 보고 입힌다.
+
+| 물체 | 크기 | 삼각형 | 모양 |
+|---|---|---|---|
+| 우물 | 바깥지름 1.7 m, 높이 1.75 m | 972 | 돌 네 켜, 갈라진 기둥 둘, 두레박을 감는 통나무 |
+| 장작더미 | 길이 2.2 m, 높이 1.1 m | 1,533 | 넷이나 둘로 쪼갠 마구리를 하나씩 만들고 속은 어두운 판으로 막음. 모탕과 흩어진 조각 |
+| 창고 | 4.5 × 3.2 m, 높이 4.0 m | 1,773 | 짧은 기둥과 넓적한 돌 위에 0.6 m 띄운 곳간, 뗏장 지붕, 문 앞의 디딤돌 |
+| 움막 | 4.2 × 2.3 m, 높이 2.0 m | 953 | 가로로 댄 널, 뒤로 기운 널지붕, 짚을 깐 바닥. 앞의 반은 허리까지만 막음 |
+| 여물통 | 1.5 m | 86 | 파낸 통나무 |
+
 - **밭의 넓이:** 보리 3,738 m², 귀리 1,565 m², 합해 5,303 m²다. 셈은 [`game/design/field_map.py`](../../game/design/field_map.py)에 있다.
 
 ## 텍스처와 색 (Claude가 정한 결정)

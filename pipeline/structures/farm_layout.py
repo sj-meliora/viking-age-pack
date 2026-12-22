@@ -72,6 +72,20 @@ FIELDS = [
     ("oats", [(146.6, 8.8), (169, 12.8), (181.2, 23), (182.2, 49), (171, 61), (147, 61)]),
 ]
 PLOTS = [("garden", (-23, -6.5, -11, 1.5)), ("pigsty", (-30, 10, -20, 18))]
+# 텃밭의 이랑 (작물, y 북쪽, x 시작, x 끝, 포기 사이). 땅의 셰이더가 그리는 이랑이 0.7 m마다 있어서 그 마루에 맞춘다.
+# 문(-13.5, 1.5)에서 가운데까지는 사람이 다니게 비우고, 가운데의 한 줄도 비운다.
+_R = lambda k: round(-(0.175 + 0.7 * k), 3)
+GARDEN = ([("onion", _R(k), -22.4, -14.9, 0.17) for k in (-2, -1)] + [("bean", _R(k), -22.3, -14.9, 0.30) for k in (0, 1)]
+          + [("cabbage", _R(k), -22.2, -11.7, 0.56) for k in (3, 4, 5, 6, 7)] + [("onion", _R(8), -22.4, -11.6, 0.17)])
+# 풀밭의 건초더미 (x, y, 방향, 크기, 모양)와 낫으로 벤 자리 (가운데 x, y, 반지름 x, y)
+HAYSTACKS = [(-41.6, 22.2, 0.4, 1.0, "a"), (-36.9, 25.8, 2.1, 0.92, "b"), (-34.4, 20.9, 4.0, 1.06, "a")]
+MEADOW = (-38.2, 23.2, 8.2, 6.6)
+# 마당 둘레의 물체 (yard.py, #20): 이름, x, y, 앞이 보는 쪽(남쪽에서 동쪽으로 도는 각도, 라디안)
+YARD = [("well", 7.5, 5.0, 0.5), ("woodpile", 8.52, 14.0, math.pi / 2), ("storehouse", 16.4, 19.0, -math.pi / 2),
+        ("sty", -27.2, 16.15, 0.0), ("trough", -23.3, 16.7, 0.06)]
+# 밟혀서 흙이 드러난 자리: 가운데 x, y, 반지름 x, y (우물 둘레, 모탕 둘레, 창고의 밑과 문 앞)
+TROD = [(7.5, 4.6, 1.9, 1.7), (10.3, 13.6, 1.7, 2.1), (16.4, 19.0, 2.7, 1.9), (12.9, 19.0, 1.4, 1.1)]
+WALLOW = (-24.6, 12.5, 1.9)  # 돼지우리의 진흙 웅덩이: 가운데 x, y, 반지름
 
 
 def smooth(pts, step=0.4):
@@ -156,6 +170,11 @@ def main(out):
                        inward=[round(float(q["inward"][0]), 4), round(-float(q["inward"][1]), 4)], open=bool(q["open"])) for q in gates],
         "paths": [dict(name=p["name"], width=p["width"], pts=[g(q) for q in c[::3]]) for p, c in curves],
         "plots": [dict(name=n, rect=[r[0], -r[3], r[2], -r[1]]) for n, r in PLOTS],
+        "garden": [dict(kind=k, z=-y, x0=x0, x1=x1, step=st) for k, y, x0, x1, st in GARDEN],
+        "haystacks": [dict(x=x, z=-y, yaw=a, scale=s, kind=k) for x, y, a, s, k in HAYSTACKS],
+        "meadow": [MEADOW[0], -MEADOW[1], MEADOW[2], MEADOW[3]],
+        "yard": [dict(name=n, x=x, z=-y, yaw=round(a, 4)) for n, x, y, a in YARD],
+        "wallow": [WALLOW[0], -WALLOW[1], WALLOW[2]],
     }
 
     # ---- 땅에 칠할 그림
@@ -179,6 +198,8 @@ def main(out):
             k = hw * (1 + 0.16 * math.sin(acc[i] * 0.55) + 0.10 * math.sin(acc[i] * 1.37 + 1)) * (1 + 0.45 * math.exp(-(near / 1.6) ** 2))
             tail = 1.0 if p.get("blunt") else min(1.0, (acc[-1] - acc[i]) / 2.5 + 0.25)
             u[m] = np.minimum(u[m], seg_dist(X[m], Y[m], c[i], c[i + 1]) / (k * tail))
+    for cx, cy, rx, ry in TROD:
+        u = np.minimum(u, np.hypot((X - cx) / rx, (Y - cy) / ry))
     plot = np.zeros(X.shape)
     for _, r in PLOTS:
         dx = np.minimum(X - r[0], r[2] - X)

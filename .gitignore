@@ -15,6 +15,7 @@ game/godot/assets/terrain/
 game/godot/assets/vegetation/
 game/godot/assets/farm/
 game/godot/data/farm.json
+game/godot/data/yard.json
 game/godot/data/impostor.json
 game/godot/data/trees.json
 

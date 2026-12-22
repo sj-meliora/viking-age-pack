@@ -36,8 +36,11 @@ farm="$here/../../pipeline/results/farm"
 mkdir -p "$here/assets/farm"
 cp "$farm/wattle.glb" "$farm/farm_ground.png" "$farm/bridge.glb" "$here/assets/farm/"
 cp "$farm/farm_crops.png" "$farm/crops.png" "$farm/crops_barley.png" "$farm/crops_oats.png" "$here/assets/farm/"
+cp "$farm/garden.glb" "$farm/veg.png" "$farm/hay_col.png" "$farm/hay_nrm.png" "$farm/hay_card.png" "$here/assets/farm/"
+cp "$farm/yard.glb" "$here/assets/farm/"
 cp "$farm/farm.json" "$here/data/farm.json"
-for t in farm_ground farm_crops crops crops_barley crops_oats; do
+cp "$farm/yard.json" "$here/data/yard.json"
+for t in farm_ground farm_crops crops crops_barley crops_oats veg hay_col hay_nrm hay_card; do
 [ -f "$here/assets/farm/$t.png.import" ] || cat > "$here/assets/farm/$t.png.import" <<'IMP'
 [remap]
 

@@ -15,6 +15,7 @@ const SPLIT_X := 56.0
 
 var w: World
 var info := {}
+var withy: ShaderMaterial # 껍질이 붙은 가지의 재질 (건초더미의 장대도 쓴다)
 var mats := [] # 울타리의 재질 (시험용 값과 밝기를 바꿀 때 쓴다)
 var _img: Image # 땅에 칠하는 그림: R 길, G 갈아엎은 흙, B 울타리 밑
 var _rect := Vector4()
@@ -46,13 +47,31 @@ func _at(x: float, z: float) -> Color:
 
 # 풀이 남는 비율(0~1). 길에서는 밟혀서 거의 없고, 갈아엎은 흙에는 없다.
 func grass_keep(x: float, z: float) -> float:
+	if _under_yard(x, z): return 0.0
+	for pl in info.get("plots", []): # 돼지가 파헤친 우리 안에는 싹이 남지 않는다
+		if pl.name == "pigsty" and x > pl.rect[0] + 0.4 and z > pl.rect[1] + 0.4 and x < pl.rect[2] - 0.4 and z < pl.rect[3] - 0.4: return 0.0
 	var c := _at(x, z)
 	var u := (1.0 - c.r) * 3.0 # 길 가운데 0, 가장자리 1
 	return lerpf(0.05, 1.0, smoothstep(0.62, 1.2, u)) * (1.0 - smoothstep(0.1, 0.6, c.g) * 0.98)
 
+# 우물의 속과 창고, 움막의 밑, 장작더미 밑에는 풀이 나지 않는다 (scripts/yard.gd, #20)
+func _under_yard(x: float, z: float) -> bool:
+	for o in w.yard.footprints:
+		var l: Vector2 = (Vector2(x, z) - o[0]).rotated(o[1])
+		if absf(l.x) < o[2].x and absf(l.y) < o[2].y: return true
+	return false
+
 # 풀의 키의 배율: 길가의 풀은 밟혀서 짧다
 func grass_height(x: float, z: float) -> float:
-	return lerpf(0.5, 1.0, smoothstep(1.0, 2.4, (1.0 - _at(x, z).r) * 3.0))
+	return lerpf(0.5, 1.0, smoothstep(1.0, 2.4, (1.0 - _at(x, z).r) * 3.0)) * lerpf(1.0, 0.42, mown(x, z))
+
+# 꼴을 벤 풀밭(1)인지: 건초더미 둘레는 낫으로 베어서 풀이 짧다. 가장자리는 낫질이 끊긴 자리라 들쭉날쭉하다 (#19)
+func mown(x: float, z: float) -> float:
+	var m: Array = info.get("meadow", [])
+	if m.is_empty(): return 0.0
+	var d := Vector2((x - float(m[0])) / float(m[2]), (z - float(m[1])) / float(m[3]))
+	var a := d.angle()
+	return 1.0 - smoothstep(0.90, 1.0, d.length() + 0.07 * sin(a * 5.0 + 1.0) + 0.04 * sin(a * 11.0))
 
 # 울타리 밑의 풀: 낫도 짐승의 입도 닿지 않아서 무성하다 (references/work-livestock.jpg). 풀 덩어리(size m)마다 나눠 준다.
 func edge_tufts(size: float, x0: float, z0: float) -> Dictionary:
@@ -101,7 +120,7 @@ func build() -> void:
 	var scn: Node = (load("res://assets/farm/wattle.glb") as PackedScene).instantiate()
 	for mi in scn.find_children("*", "MeshInstance3D", true, false): _meshes[String(mi.name)] = mi.mesh
 	scn.free()
-	var withy := _material(_meshes["panel_a"], 0, false)
+	withy = _material(_meshes["panel_a"], 0, false)
 	var card: ShaderMaterial = null
 	for v in VARIANTS:
 		(_meshes["panel_" + v] as Mesh).surface_set_material(0, withy)

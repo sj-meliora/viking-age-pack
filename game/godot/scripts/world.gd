@@ -45,6 +45,8 @@ var _gs := 0.5
 var _gn := Vector2i.ZERO
 var farm: Farm # 울타리와 길 (scripts/farm.gd, #18)
 var crops: Crops # 개울 건너의 밭 (scripts/crops.gd, #19)
+var garden: Garden # 텃밭의 채소와 건초더미 (scripts/garden.gd, #19)
+var yard: Yard # 우물, 장작더미, 창고, 돼지우리 (scripts/yard.gd, #20)
 var stream_mat: ShaderMaterial
 var bridge := {} # 다리: 서쪽 끝 a, 방향 d, 길이 len, 바닥의 높이 deck
 var perf_groups := {} # 시험(--test=perf)에서 하나씩 숨겨 보는 묶음: 이름 → 노드 목록
@@ -72,6 +74,12 @@ func build() -> void:
 	crops = Crops.new()
 	add_child(crops)
 	crops.build(self)
+	garden = Garden.new()
+	add_child(garden)
+	garden.build(self)
+	yard = Yard.new()
+	add_child(yard)
+	yard.build(self)
 	_rocks()
 	_trees()
 	_apply_far_light()
@@ -434,6 +442,7 @@ func _terrain() -> void:
 	if not farm.info.is_empty():
 		tm.set_shader_parameter("farm_tex", farm.ground_tex())
 		for pl in farm.info.plots:
+			if farm.info.has("wallow"): tm.set_shader_parameter("wallow", Vector3(farm.info.wallow[0], farm.info.wallow[1], farm.info.wallow[2]))
 			if pl.name == "pigsty": tm.set_shader_parameter("pen", Vector4(pl.rect[0], pl.rect[1], pl.rect[2], pl.rect[3]))
 	if not house_info.is_empty():
 		tm.set_shader_parameter("house", Vector4(house_pos.x, house_pos.z, cos(house_yaw), sin(house_yaw)))
@@ -795,7 +804,8 @@ func camera_clear(target: Vector3, p: Vector3) -> float:
 	var n := 36
 	for i in range(1, n + 1):
 		var t := float(i) / n
-		if _house_solid(target.lerp(p, t)): return maxf(float(i - 1) / n - 0.02, 0.0)
+		var q := target.lerp(p, t)
+		if _house_solid(q) or yard.solid(q): return maxf(float(i - 1) / n - 0.02, 0.0)
 	return 1.0
 
 # 카메라가 들어가면 안 되는 곳: 벽(문의 구멍은 뺀다)과 지붕. 면에서 CAM_MARGIN만큼 떨어뜨린다.

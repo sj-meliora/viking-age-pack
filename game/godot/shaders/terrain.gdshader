@@ -79,6 +79,7 @@ uniform vec2 house_half = vec2(0.0);
 uniform vec2 path_a; // 문 앞
 // 길과 밭 (pipeline/structures/farm_layout.py가 굽는다, splat과 같은 범위): R 길(가운데 1, 가장자리 2/3), G 갈아엎은 흙, B 울타리 밑 (#18)
 uniform sampler2D farm_tex : hint_default_black, repeat_disable, filter_linear;
+uniform vec3 wallow; // 돼지가 뒹구는 진흙 웅덩이의 (x, z, 반지름) (#20)
 uniform vec4 pen; // 돼지우리의 (x0, z0, x1, z1). 이 안의 흙은 짐승이 밟은 진흙이다
 uniform vec3 path_col : source_color = vec3(0.335, 0.285, 0.205); // 밟혀서 드러난 마른 흙
 uniform float path_k = 1.0;
@@ -263,6 +264,8 @@ void fragment() {
 	vec3 fg = texture(farm_tex, clamp(suv, 0.0, 1.0)).rgb * path_k;
 	float trod = 0.0;
 	float furrow = 0.0;
+	float mud = 0.0;
+	float puddle = 0.0;
 	if (fg.r + fg.g + fg.b > 0.004) {
 		float pu = (1.0 - fg.r) * 3.0;
 		float ragged = pu + (n3 - 0.5) * 0.75 + (n4 - 0.5) * 0.5;
@@ -282,6 +285,17 @@ void fragment() {
 		float ridge = 0.5 + 0.5 * sin(p.y * 8.976 + (n2 - 0.5) * 1.2);
 		vec3 till_col = soil * 1.25 * (0.7 + 0.6 * n4) * mix(1.0, 0.62 + 0.62 * ridge, 1.0 - inpen);
 		near_col = mix(near_col, till_col, till);
+		// 돼지우리의 진흙 웅덩이: 돼지가 뒹구는 큰 웅덩이 하나와 발자국에 고인 작은 물. 물 둘레의 진흙은 젖어 짙다 (#20)
+		if (inpen > 0.5) {
+			float wd = 1.0 - length(p - wallow.xy) / max(wallow.z, 0.01);
+			// 가장자리는 발굽에 이겨져 들쭉날쭉하다. 물은 흙탕이라 속이 비치지 않고, 군데군데 진흙이 솟아 있다
+			float n5 = texture(noise_a, p * 0.31 + 0.4).r;
+			float pf = wd * 0.9 + (n5 - 0.5) * 2.2 + (n3 - 0.5) * 0.35 + (n4 - 0.5) * 0.10;
+			mud = till * smoothstep(-1.1, 0.0, pf);
+			puddle = till * smoothstep(0.20, 0.30, pf) * smoothstep(-0.30, -0.10, wd);
+			near_col *= mix(1.0, 0.58, mud) * (0.78 + 0.44 * smoothstep(0.35, 0.65, texture(noise_b, p * 1.3).r));
+			near_col = mix(near_col, vec3(0.045, 0.034, 0.022), puddle * 0.8);
+		}
 		near_col *= 1.0 - 0.38 * smoothstep(0.72, 0.98, fg.b);
 		yard = max(yard, max(trod * 0.9, till));
 	}
@@ -422,6 +436,7 @@ void fragment() {
 	vec3 col = mix(far_col, near_col, w_near);
 	ALBEDO = col;
 	float near_rough = mix(mix(mix(0.96, 0.85, max(rk, sp.g)), mix(0.78, 0.93, max(trod, furrow)), yard), mix(0.7, 0.42, peb_on), wet * sp.r);
+	near_rough = mix(mix(near_rough, 0.62, mud), 0.24, puddle);
 	ROUGHNESS = mix(mix(mix(0.95, 0.72, sn), 0.4, wfall), near_rough, w_near);
 	// 폭포의 흰 물은 그늘에서도 조금 밝다 (물보라가 하늘빛을 흩뿌린다)
 	EMISSION = vec3(0.10, 0.11, 0.12) * wfall * (1.0 - w_near);
@@ -446,6 +461,7 @@ void fragment() {
 		NORMAL_MAP = mix(NORMAL_MAP, vec3(hn, sqrt(max(1.0 - dot(hn, hn), 0.05))) * 0.5 + 0.5, tw);
 		NORMAL_MAP_DEPTH = mix(NORMAL_MAP_DEPTH, 1.0, tw);
 	}
+	NORMAL_MAP_DEPTH *= 1.0 - 0.97 * puddle; // 고인 물은 평평하다
 	// 이랑의 굴곡
 	if (furrow > 0.01) {
 		float fs = cos(p.y * 8.976 + (n2 - 0.5) * 1.2) * 0.55 * furrow * (1.0 - smoothstep(10.0, 40.0, cam_d));
