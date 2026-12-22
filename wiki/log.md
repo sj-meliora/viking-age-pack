@@ -17,3 +17,8 @@
 - 2026-12-22 12:07 [개선] 모든 쪽의 "남은 문제" 220개를 읽고 여섯 가지를 `insights/improvements.md`에 차례로 올렸다. 1번은 `game/review/color_stats.py`로 재서 사실인지 확인했다 (`lint.py --open`)
 - 2026-12-22 12:08 [점검] 사용자의 판정("이제 안흔들리네")과 재기의 결과(평균 30, 느린 1% 28.9)를 "아직 모른다"고 적은 여덟 쪽을 고쳤다. `lint.py`에 `--open`과 `--stale`을 더했다
 - 2026-12-22 12:14 [점검] 위키가 "원본이 오래됐다"고 적어 둔 여섯 곳을 원본에서 바로잡고(`longhouse.py`와 `furniture.py`의 머리 주석, `pipeline/vegetation/README.md`, `pipeline/terrain/README.md`, `game/README.md`, `inputs/README.md`), 쪽들의 "남은 문제"에서 지웠다. `method/naturalness-method.md`에 ColorVideoVDP를 쓴 것처럼 적은 줄도 고쳤다
+- 2026-12-22 13:40 [개선] 개선 거리 1번(화면의 색)을 끝냈다. 땅과 집이 받는 하늘빛만 올리고 숲, 먼 산, 안개, 눈에 보이는 하늘은 되돌렸다. 채도의 위쪽(S90)은 해 0.83에서 0.60, 밝기(L50)는 46에서 57이 됐다 (`game/light-weather.md`)
+- 2026-12-22 14:30 [개선] 굵은 풀잎을 가는 풀잎과 밑풀로 바꾸고, 땅에 짧은 풀의 그림을 깔고, 먼 풀밭에 풀 무더기의 무늬를 넣었다. 뗏장 지붕도 어둡게 맞췄다 (`game/grass-ground.md`, `world/longhouse.md`)
+- 2026-12-22 14:55 [개선] 먼 벽에 벼랑의 그림을 넣고 폭포를 다섯 갈래로 나눴다. 눈가림 평가자 둘 모두 일곱 쌍 전부에서 새 판을 골랐다 (`game/rocks-cliffs.md`, `game/blind-critics.md`)
+- 2026-12-22 15:00 [깨달음] 새 그림을 밉맵 없이 불러들인 실수가 숲에 이어 벼랑에서 되풀이됐다. "값을 바꿔도 결과가 그대로면, 그 값은 쓰이지 않고 있다"를 새로 적고, `tools/review.py`가 굽기 전에 검사하게 했다 (`insights/settings-that-never-arrive.md`)
+- 2026-12-22 15:55 [수집] 집 안의 밝기가 바깥의 하늘빛을 따라 바뀌는 것을 재서 되돌렸다. 집 안을 덮은 줄 알았던 프로브의 주변광은 0으로 꺼도 평균 밝기를 2%만 바꾼다 (`game/light-weather.md`, `world/longhouse-interior.md`)

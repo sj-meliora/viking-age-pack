@@ -61,6 +61,8 @@ func build() -> void:
 	_house()
 	_rocks()
 	_trees()
+	_apply_far_light()
+	_apply_hall_light(MOODS[mood].get("sky_light", 1.0))
 	_grass()
 	_flowers()
 
@@ -162,26 +164,29 @@ func _environment() -> void:
 # 분위기: 하늘, 구름, 해, 안개, 노출을 한데 묶은 값이다. 계절이나 날씨를 더할 때 이 묶음을 늘린다.
 # "sun"은 구름 사이로 해가 나는 늦여름 오후(참고 그림 farm-summer.jpg), "cloud"는 구름이 하늘을 거의 덮은 밝은
 # 흐린 날(farm-spring.jpg)이다. 해는 오후의 서남서에 있어서 처음 화면을 오른쪽 옆에서 비춘다. (Claude가 정한 결정)
+# 노출을 올려 화면 전체를 밝히면 하늘이 날아가고 산이 바랜다. 그래서 땅이 받는 하늘빛(sky_light)과 풀빛을 밝히고,
+# 숲과 먼 산(far_light), 눈에 보이는 하늘과 안개(air)는 되돌린다. 채도와 밝기는 참고 그림에 맞췄다
+# (#29, game/review/color_stats.py)
 const MOODS := {
 	"sun": {
 		"zenith": Color(0.33, 0.52, 0.80), "horizon": Color(0.74, 0.82, 0.90), "horizon_power": 3.0,
 		"ground_h": Color(0.52, 0.52, 0.45), "ground_b": Color(0.26, 0.24, 0.17),
 		"cloud_cover": 0.42, "cloud_soft": 0.10, "cloud_opacity": 1.0,
 		"cloud_lit": Color(1.0, 0.99, 0.97), "cloud_shade": Color(0.60, 0.65, 0.73),
-		"sun_rot": Vector3(-36, -62, 0), "sun_color": Color(1.0, 0.94, 0.84), "sun_energy": 2.4, "sun_glow": 0.6,
+		"sun_rot": Vector3(-36, -62, 0), "sun_color": Color(1.0, 0.94, 0.84), "sun_energy": 2.6, "sun_glow": 0.6,
 		"sun_disc": 30.0, "shadow_opacity": 0.92, "cloud_shadow": 0.5,
 		"fog_color": Color(0.70, 0.78, 0.86), "fog_density": 0.00010, "aerial": 0.55, "sun_scatter": 0.08,
-		"exposure": 0.95, "saturation": 1.05, "contrast": 1.04,
+		"exposure": 1.05, "saturation": 0.95, "contrast": 1.08, "sky_light": 1.35, "far_light": 0.65, "air": 0.92,
 	},
 	"cloud": {
 		"zenith": Color(0.56, 0.62, 0.70), "horizon": Color(0.80, 0.83, 0.87), "horizon_power": 2.0,
 		"ground_h": Color(0.60, 0.59, 0.54), "ground_b": Color(0.30, 0.26, 0.17),
 		"cloud_cover": 0.80, "cloud_soft": 0.30, "cloud_opacity": 0.92,
 		"cloud_lit": Color(0.90, 0.91, 0.93), "cloud_shade": Color(0.62, 0.65, 0.70),
-		"sun_rot": Vector3(-38, -65, 0), "sun_color": Color(1.0, 0.96, 0.90), "sun_energy": 0.9, "sun_glow": 0.25,
+		"sun_rot": Vector3(-38, -65, 0), "sun_color": Color(1.0, 0.96, 0.90), "sun_energy": 1.1, "sun_glow": 0.25,
 		"sun_disc": 0.0, "shadow_opacity": 0.7, "cloud_shadow": 0.0,
 		"fog_color": Color(0.74, 0.77, 0.81), "fog_density": 0.00016, "aerial": 0.45, "sun_scatter": 0.0,
-		"exposure": 1.1, "saturation": 1.06, "contrast": 1.03,
+		"exposure": 1.35, "saturation": 0.95, "contrast": 1.08, "sky_light": 1.45, "far_light": 0.54, "air": 0.79,
 	},
 }
 var mood := "sun"
@@ -189,14 +194,17 @@ var sky_mat: ShaderMaterial
 var terrain_mat: ShaderMaterial
 var terrain_refl_mat: ShaderMaterial
 var forest_mat: ShaderMaterial
+var grass_mat: ShaderMaterial
+var tree_mats := [] # 가까운 나무의 재질과 원래의 바탕색 [재질, 색]
 var exposure_out := 1.0
+var saturation_out := 1.0
+var contrast_out := 1.0
 
 func apply_mood(name: String) -> void:
 	mood = name
 	var m: Dictionary = MOODS[name]
 	sun.rotation_degrees = m.sun_rot
 	sun.light_color = m.sun_color
-	sun.light_energy = m.sun_energy
 	sun.shadow_opacity = m.shadow_opacity
 	var sd: Vector3 = sun.transform.basis.z.normalized()
 	var sm := sky_mat
@@ -213,12 +221,8 @@ func apply_mood(name: String) -> void:
 		sm.set_shader_parameter(k, m[k])
 	env.fog_light_color = m.fog_color
 	env.fog_density = m.fog_density
-	env.fog_aerial_perspective = m.aerial
 	env.fog_sun_scatter = m.sun_scatter
-	env.adjustment_saturation = m.saturation
-	env.adjustment_contrast = m.contrast
-	exposure_out = m.exposure
-	env.tonemap_exposure = exposure_out
+	_apply_grade(m)
 	RenderingServer.global_shader_parameter_set("sun_dir", sd)
 	# 땅과 물에 지는 구름의 그늘은 하늘과 같은 구름을 읽는다
 	RenderingServer.global_shader_parameter_set("cloud_params", Vector4(m.cloud_cover, m.cloud_soft, 9000.0, 2200.0))
@@ -226,6 +230,68 @@ func apply_mood(name: String) -> void:
 	for tmat in [terrain_mat, terrain_refl_mat, forest_mat]:
 		if tmat != null: tmat.set_shader_parameter("cloud_shadow_k", m.cloud_shadow)
 	if refl_env != null: _sync_refl_env()
+
+# 화면의 색 보정: 톤 매핑, 노출, 채도, 대비. grade_test는 시험(--test=tones)에서 값을 덮어쓸 때만 쓴다.
+var grade_test := {}
+
+func _apply_grade(m: Dictionary) -> void:
+	var g := m.duplicate()
+	g.merge(grade_test, true)
+	env.tonemap_mode = int(g.get("tonemap", Environment.TONE_MAPPER_ACES)) as Environment.ToneMapper
+	env.tonemap_white = g.get("white", 6.0)
+	env.adjustment_saturation = g.saturation
+	env.adjustment_contrast = g.contrast
+	exposure_out = g.exposure
+	saturation_out = g.saturation
+	contrast_out = g.contrast
+	env.tonemap_exposure = exposure_out
+	sun.light_energy = g.sun_energy
+	sky_mat.set_shader_parameter("sky_light", g.get("sky_light", 1.0))
+	# 하늘빛을 올리면 숲과 먼 산까지 밝아져 바랜다. 숲(가까운 나무와 먼 그림)과 먼 산은 따로 되돌린다
+	far_light = g.get("far_light", 1.0)
+	_apply_far_light()
+	_apply_hall_light(g.get("sky_light", 1.0))
+	# 노출을 올린 만큼 눈에 보이는 하늘과 안개를 낮춰서(air), 구름의 층과 산의 윤곽을 전과 같게 남긴다.
+	# 안개의 대기 원근은 땅을 비추는 큐브맵(sky_light를 곱한 것)에서 색을 읽는다. 그대로 두면 하늘빛을 올린 만큼 안개도
+	# 밝아져 먼 산이 하얗게 바랜다. 그래서 큐브맵에서 읽는 몫을 줄이고, 안개의 두 몫이 똑같이 air배가 되게 한다 (#29)
+	var air: float = g.get("air", 1.0)
+	var aerial: float = m.aerial * air / g.get("sky_light", 1.0)
+	sky_mat.set_shader_parameter("view_energy", air)
+	env.fog_aerial_perspective = aerial
+	env.fog_light_energy = air * (1.0 - m.aerial) / (1.0 - aerial)
+
+var far_light := 1.0
+var hall_probe: ReflectionProbe
+var hall_door: OmniLight3D
+var flame_mat: ShaderMaterial
+var hall_k := 1.0
+
+# 집 안의 빛은 대부분 하늘의 주변광에서 온다: 프로브의 주변광을 0으로 꺼도 화면의 평균 밝기가 41.1에서 40.3으로만 바뀐다.
+# 그래서 바깥의 하늘빛(sky_light)을 1.35배로 올리면 집 안도 함께 밝아진다. 집 안의 다른 빛(화덕, 문, 프로브, 불꽃)도 같은
+# 배율로 올리고 집 안의 노출을 그만큼 낮추면(main.gd), 사용자가 좋다고 한 집 안의 화면이 그대로 남는다 (#29)
+const HALL_AMBIENT := 0.38
+const HALL_HEARTH := 1.7
+const HALL_DOOR := 0.9
+
+const HALL_POW := 0.7 # 하늘빛이 실내의 모든 빛을 똑같이 올리지는 않아서, 그대로 나누면 집 안이 전보다 어두워진다
+
+func _apply_hall_light(sky_light: float) -> void:
+	var k := pow(sky_light, HALL_POW)
+	hall_k = k
+	if hall_probe == null: return
+	hall_probe.ambient_color_energy = HALL_AMBIENT * k
+	hearth_base = HALL_HEARTH * k
+	hall_door.light_energy = HALL_DOOR * k
+	flame_mat.set_shader_parameter("gain", k)
+
+func _apply_far_light() -> void:
+	for tmat in [terrain_mat, terrain_refl_mat]:
+		if tmat != null: tmat.set_shader_parameter("far_light", far_light)
+	if forest_mat != null: forest_mat.set_shader_parameter("tone", far_light)
+	for t in tree_mats:
+		# 재질의 색은 sRGB로 적으므로 선형으로 바꿔 곱해야 셰이더의 tone과 같은 만큼 어두워진다
+		var c: Color = (t[1] as Color).srgb_to_linear()
+		t[0].albedo_color = Color(c.r * far_light, c.g * far_light, c.b * far_light, c.a).linear_to_srgb()
 
 # ---------------------------------------------------------------- 땅과 피요르드
 
@@ -324,6 +390,9 @@ func _terrain() -> void:
 	# 물가의 자갈 (tools/make_pebbles.py, #31)
 	tm.set_shader_parameter("peb_col", load("res://assets/ground/pebbles_col.png"))
 	tm.set_shader_parameter("peb_nrm", load("res://assets/ground/pebbles_nrm.png"))
+	tm.set_shader_parameter("turf_col", load("res://assets/ground/turf_col.png"))
+	tm.set_shader_parameter("turf_nrm", load("res://assets/ground/turf_nrm.png"))
+	tm.set_shader_parameter("cliff_map", load("res://assets/ground/cliff.png"))
 	terrain_mat = tm
 	if not house_info.is_empty():
 		tm.set_shader_parameter("house", Vector4(house_pos.x, house_pos.z, cos(house_yaw), sin(house_yaw)))
@@ -475,6 +544,7 @@ func _refl_resize(want: Vector2i) -> void:
 func _sync_refl_env() -> void:
 	# 반사에는 빛을 그대로 담는다: 노출과 색 보정, 번짐은 물을 그릴 때 화면 전체와 함께 한 번만 한다
 	refl_env.fog_light_color = env.fog_light_color
+	refl_env.fog_light_energy = env.fog_light_energy
 	refl_env.fog_density = env.fog_density
 	refl_env.fog_aerial_perspective = env.fog_aerial_perspective
 	refl_env.fog_sun_scatter = env.fog_sun_scatter
@@ -606,6 +676,8 @@ func yard_grass(x: float, z: float) -> float:
 	keep *= lerpf(0.2, 1.0, smoothstep(1.4, 2.8, p.distance_to(pth[0])))
 	return keep
 
+const ROOF_LIGHT := 0.58 # 지붕의 밝기를 참고 그림(봄)의 뗏장에 맞춘 배율 (선형)
+
 func _house() -> void:
 	house = load("res://assets/longhouse/longhouse.glb").instantiate()
 	house.transform = house_tf
@@ -621,6 +693,10 @@ func _house() -> void:
 			m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 			# Godot은 glTF의 반사(KHR_materials_specular)를 읽지 않는다. 마른 나무와 흙에 맞게 낮춘다.
 			m.metallic_specular = 0.25
+			# 지붕의 뗏장과 풀 카드는 참고 그림보다 밝아서 마당과 따로 놀았다. 빛깔은 맞아서 밝기만 낮춘다 (#29)
+			if mat.resource_name in ["turf", "grass"]:
+				var rl := Color(ROOF_LIGHT, ROOF_LIGHT, ROOF_LIGHT).linear_to_srgb()
+				m.albedo_color = Color(m.albedo_color.r * rl.r, m.albedo_color.g * rl.g, m.albedo_color.b * rl.b, m.albedo_color.a)
 			mi.set_surface_override_material(i, m)
 		# 지붕 위의 풀 카드는 그림자를 드리우지 않는다. 그림자가 지붕에 검은 줄을 긋는다.
 		if mi.name.begins_with("grass"):
@@ -734,7 +810,8 @@ func _interior() -> void:
 	probe.box_projection = true
 	probe.ambient_mode = ReflectionProbe.AMBIENT_COLOR
 	probe.ambient_color = Color(0.40, 0.40, 0.41)
-	probe.ambient_color_energy = 0.38
+	probe.ambient_color_energy = HALL_AMBIENT
+	hall_probe = probe
 	probe.intensity = 0.35
 	probe.blend_distance = 0.4
 	probe.max_distance = 20.0
@@ -746,7 +823,7 @@ func _interior() -> void:
 	hearth_light = OmniLight3D.new()
 	hearth_light.position = house_tf * Vector3(hr[0], 0.55, hr[1])
 	hearth_light.light_color = Color(1.0, 0.62, 0.34)
-	hearth_base = 1.7
+	hearth_base = HALL_HEARTH
 	hearth_light.light_energy = hearth_base
 	hearth_light.light_specular = 0.25
 	hearth_light.omni_range = 9.0
@@ -759,7 +836,8 @@ func _interior() -> void:
 	var door := OmniLight3D.new()
 	door.position = house_tf * Vector3((dg[0] + dg[1]) / 2.0, 1.0, inn[1] - 0.45)
 	door.light_color = Color(0.72, 0.80, 0.92)
-	door.light_energy = 0.9
+	door.light_energy = HALL_DOOR
+	hall_door = door
 	door.light_specular = 0.1
 	door.omni_range = 4.5
 	door.omni_attenuation = 1.4
@@ -770,6 +848,7 @@ func _interior() -> void:
 	fire_noise.seed = 3
 	fire_noise.frequency = 1.0
 	var fm := _shader_mat("res://shaders/flame.gdshader")
+	flame_mat = fm
 	var q := QuadMesh.new()
 	q.size = Vector2(0.62, 0.78)
 	for k in 3:
@@ -1097,6 +1176,7 @@ func _tree_library() -> void:
 					m.alpha_antialiasing_mode = BaseMaterial3D.ALPHA_ANTIALIASING_OFF
 				m.metallic_specular = 0.2
 				m.roughness = 0.9
+				tree_mats.append([m, m.albedo_color])
 			tree_meshes["%s-%s" % [sp, v]] = mesh
 		scn.free()
 
@@ -1209,40 +1289,52 @@ func _clump_mesh() -> ArrayMesh:
 	cr.seed = 77
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var segs := 2
-	for b in 10:
+	# 휘는 긴 잎 여섯 장과 곧은 짧은 잎 열두 장. 삼각형은 다발마다 30개로, 굵은 잎 열 장이던 때와 같다. (#31)
+	# UV.x는 잎의 왼쪽(0)과 오른쪽(1), UV.y는 다발에서의 높이다. 셰이더가 멀리 있는 잎을 화소보다 가늘지 않게 넓힌다.
+	for b in 18:
+		var tall := b < 6
+		var segs := 2 if tall else 1
 		var ang := cr.randf() * TAU
 		var dir := Vector3(cos(ang), 0, sin(ang))
 		var side := Vector3(-dir.z, 0, dir.x)
-		var base := Vector3(cr.randf_range(-0.2, 0.2), 0, cr.randf_range(-0.2, 0.2))
-		var h := cr.randf_range(0.08, 0.24)
-		var lean := h * cr.randf_range(0.2, 0.6)
-		var wb := cr.randf_range(0.008, 0.014)
+		var rad := sqrt(cr.randf()) * (0.13 if tall else 0.24)
+		var ra := cr.randf() * TAU
+		var base := Vector3(cos(ra) * rad, 0, sin(ra) * rad)
+		var h := cr.randf_range(0.13, 0.25) if tall else cr.randf_range(0.05, 0.12)
+		var lean := h * (cr.randf_range(0.3, 0.8) if tall else cr.randf_range(0.2, 0.9))
+		var wb := cr.randf_range(0.0045, 0.0075) if tall else cr.randf_range(0.005, 0.008)
 		var col := []
 		for i in segs + 1:
 			var t := float(i) / segs
 			var c := base + dir * lean * t * t + Vector3(0, h * t, 0)
-			var hw := wb * (1.0 - t * 0.6) if i < segs else 0.0
-			col.append([c - side * hw, c + side * hw, t])
+			var hw := wb * (1.0 - t * 0.35) if i < segs else 0.0
+			col.append([c - side * hw, c + side * hw, h * t / 0.25])
 		for i in segs:
 			var a0: Array = col[i]
 			var a1: Array = col[i + 1]
-			var quad := [[a0[0], a0[2]], [a0[1], a0[2]], [a1[1], a1[2]], [a1[0], a1[2]]]
+			var quad := [[a0[0], 0.0, a0[2]], [a0[1], 1.0, a0[2]], [a1[1], 1.0, a1[2]], [a1[0], 0.0, a1[2]]]
+			if i == segs - 1:
+				quad[2][1] = 0.5
 			var tris := [[0, 1, 2], [0, 2, 3]] if i < segs - 1 else [[0, 1, 2]]
 			for tri in tris:
 				for q in tri:
 					st.set_normal(-dir)
-					st.set_uv(Vector2(0.5, quad[q][1]))
+					st.set_uv(Vector2(quad[q][1], quad[q][2]))
 					st.add_vertex(quad[q][0])
 	return st.commit()
 
 var grass_clump := FastNoiseLite.new()
+var under_rng := RandomNumberGenerator.new()
+var grass_base := []       # 덩어리마다 밑풀을 뺀 다발의 수
+var GRASS_UNDER := 0.55    # 밑풀을 다발의 몇 배까지 더 심는지
 
 func _grass() -> void:
 	grass_clump.seed = 31
+	under_rng.seed = 3131
 	grass_clump.frequency = 0.26
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://shaders/grass.gdshader")
+	grass_mat = mat
 	mat.set_shader_parameter("patch_noise", noise_a)
 	var mesh := _clump_mesh()
 	# 풀은 땅의 풀 밀도(bake.py가 굽는다: 자갈, 바위, 흙, 물 밑에는 나지 않고 숲의 바닥에서는 성기다)를 따라
@@ -1280,12 +1372,27 @@ func _grass() -> void:
 			var keep := []
 			for i in pts.size():
 				var s := rng.randf_range(0.7, 1.25)
-				var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.8, 1.2), s))
+				# 자리마다 풀의 키가 다르다: 뜯어 먹힌 짧은 풀밭 사이에 키 큰 무더기가 난다. 노이즈만 써서 난수의 순서는 그대로다 (#31)
+				var tall := smoothstep(0.42, 0.78, grass_clump.get_noise_2d(pts[i].x * 0.55 + 71.0, pts[i].z * 0.55 - 33.0) * 0.5 + 0.5)
+				var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.8, 1.2) * lerpf(0.78, 1.45, tall), s))
 				var cd := rng.randf()
 				var dn := grass_density(pts[i].x, pts[i].z)
 				if dn < 0.9 and grass_clump.get_noise_2d(pts[i].x, pts[i].z) * 0.5 + 0.5 > dn * 1.4 - 0.05: continue
 				keep.append([Transform3D(b, pts[i]), cd])
 			if keep.is_empty(): continue
+			# 밑풀: 카메라 가까이에서는 다발 사이로 땅의 그림이 비쳐 보여서, 키 작은 다발을 더 심는다. 덩어리의 뒤쪽에 두어
+			# 가까운 덩어리에서만 그린다(update_grass). 난수를 따로 써서 다른 것의 자리를 바꾸지 않는다 (#31, Claude가 정한 결정)
+			var nbase := keep.size()
+			for i in int(nbase * GRASS_UNDER):
+				var q: Vector3 = keep[under_rng.randi() % nbase][0].origin
+				var ux := clampf(q.x + under_rng.randf_range(-0.5, 0.5), x0, x0 + chunk)
+				var uz := clampf(q.z + under_rng.randf_range(-0.5, 0.5), z0, z0 + chunk)
+				if under_rng.randf() >= grass_density(ux, uz): continue
+				if hp.distance_to(Vector2(ux, uz)) < 22.0 and under_rng.randf() > yard_grass(ux, uz): continue
+				var us := under_rng.randf_range(0.9, 1.3)
+				var ub := Basis(Vector3.UP, under_rng.randf() * TAU).scaled(Vector3(us, us * under_rng.randf_range(0.4, 0.75), us))
+				keep.append([Transform3D(ub, Vector3(ux, height(ux, uz), uz)), under_rng.randf()])
+			grass_base.append(nbase)
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.use_custom_data = true
@@ -1421,7 +1528,7 @@ var _grass_inside := false
 # 삼각형이 main보다 22% 많았다. (Claude가 정한 결정)
 var GRASS_LOD0 := 10.0
 var GRASS_LOD1 := 26.0
-var GRASS_FAR_K := 0.2
+var GRASS_FAR_K := 0.17
 
 func update_grass(cam_pos: Vector3, force := false) -> void:
 	var c := Vector2(cam_pos.x, cam_pos.z)
@@ -1441,7 +1548,8 @@ func update_grass(cam_pos: Vector3, force := false) -> void:
 			var front: bool = l.y > 0.0 and gc.distance_to(door) < 13.0
 			var back: bool = l.y < 0.0 and l.y > -house_half().y - 6.0 and absf(l.x) < house_half().x + 3.0
 			if not (front or back): f = 0.0
-		grass_chunks[i].multimesh.visible_instance_count = int(grass_counts[i] * grass_level * f)
+		var u := 1.0 - smoothstep(6.0, 13.0, d) if f > 0.0 else 0.0
+		grass_chunks[i].multimesh.visible_instance_count = int((grass_base[i] * f + (grass_counts[i] - grass_base[i]) * u) * grass_level)
 
 # ---------------------------------------------------------------- 길 막기
 
