@@ -183,7 +183,7 @@ def storehouse():
             uv = [(uo, vo), (uo + (b - a) / 2, vo), (uo + (b - a) / 2, vo + xe / cp / 4), (uo, vo + xe / cp / 4)]
             if s < 0:
                 q, uv = q[::-1], uv[::-1]
-            quad(wood, q[::-1], uv[::-1], [g(rnd(0.42, 0.58))] * 4)
+            quad(wood, q, uv, [g(rnd(0.42, 0.58))] * 4)  # 아래를 보는 면. (처음에는 위를 봐서, 처마 밑으로 뒤의 산이 비쳤다)
         log(wood, (s * (hw - 0.02), ye0 + 0.12, EAVE + 0.02), (s * (hw - 0.02), ye1 - 0.08, EAVE + 0.02), 0.09, 0.08, g(0.68), sides=6, segs=1)
         log(wood, (s * (xe + 0.0), ye0 - 0.04, under(xe) + 0.09), (s * (xe + 0.0), ye1 + 0.04, under(xe) + 0.09), 0.065, 0.06, g(0.66), sides=6, segs=3, bow=0.015)
     log(wood, (0, ye0 + 0.10, under(0) - 0.13), (0, ye1 - 0.06, under(0) - 0.13), 0.095, 0.085, g(0.68), sides=7, segs=1)
@@ -347,8 +347,30 @@ def trough():
 
 # ---------------------------------------------------------------- 우물
 
+def fieldstone(part, c, t, o, u, k):
+    """밭에서 주운 둥그스름한 돌 하나. t, o, u는 옆, 바깥, 위로 잰 반폭의 벡터다. 네모난 상자로 쌓으면 벽돌처럼 보인다."""
+    if t.cross(o).dot(u) < 0:
+        t = -t  # 왼손 좌표계이면 면이 안쪽을 본다
+    n = 7
+    rows = []
+    for v, s in ((-0.92, 0.55), (-0.38, 0.98), (0.40, 0.96), (0.94, 0.52)):
+        ring = []
+        for i in range(n):
+            a = math.tau * (i + 0.25) / n
+            q = 0.90 + 0.13 * math.cos(4 * a)  # 모서리가 둥근 네모
+            e = rnd(0.93, 1.07)
+            ring.append(part.v(c + t * (math.cos(a) * s / q * 0.92 * e) + o * (math.sin(a) * s / q * 0.92 * e) + u * (v + rnd(-0.07, 0.07))))
+        rows.append(ring)
+    col = lambda z: g(k * (0.80 + 0.20 * z))
+    for r in range(3):
+        for i in range(n):
+            j = (i + 1) % n
+            part.face([rows[r][i], rows[r][j], rows[r + 1][j], rows[r + 1][i]], [(0, 0)] * 4, [col(r / 3)] * 2 + [col((r + 1) / 3)] * 2)
+    part.face(rows[3], [(0, 0)] * n, [col(1)] * n)
+
+
 def well():
-    wood, stone = Part("wood"), Part("stone")
+    wood, stone, dark = Part("wood"), Part("field"), Part("stone")
     R0, n = 0.72, 10
     for c in range(4):
         z = 0.10 + 0.19 * c
@@ -359,17 +381,16 @@ def well():
             t, o = Vector((-math.sin(a), math.cos(a), rnd(-0.06, 0.06))), Vector((math.cos(a), math.sin(a), rnd(-0.08, 0.08)))
             k = rnd(0.80, 1.30) * (0.66 + 0.34 * min(1, z / 0.45))
             s = 0.5 * math.tau * R0 / n
-            box(stone, p + Vector((0, 0, z)), t * (s * rnd(0.90, 1.02)), o * rnd(0.13, 0.165), Vector((rnd(-0.01, 0.01), rnd(-0.01, 0.01), 0.098 if c < 3 else 0.085 + rnd(-0.01, 0.015))),
-                g(k, rnd(0.98, 1.03)), tex=(1.0, 1.0), skip=("-z",))
+            fieldstone(stone, p + Vector((0, 0, z + rnd(-0.012, 0.012))), t * (s * rnd(0.98, 1.16)), o * rnd(0.14, 0.18), Vector((rnd(-0.012, 0.012), rnd(-0.012, 0.012), rnd(0.105, 0.122))), 0.62 * k)
     # 돌 사이로 속이 비치지 않게 막는 어두운 통과, 그 안의 물
     for i in range(n):
         a0, a1 = math.tau * i / n, math.tau * (i + 1) / n
         for r, top, k, inw in ((0.74, 0.70, 0.18, False), (0.575, 0.74, 0.34, True)):
             q = [(r * math.cos(a0), r * math.sin(a0), 0.0), (r * math.cos(a1), r * math.sin(a1), 0.0), (r * math.cos(a1), r * math.sin(a1), top), (r * math.cos(a0), r * math.sin(a0), top)]
             c = [g(k * 0.25)] * 2 + [g(k)] * 2
-            quad(stone, q[::-1] if inw else q, [(0, 0), (0.4, 0), (0.4, 0.5), (0, 0.5)], c[::-1] if inw else c)
+            quad(dark, q[::-1] if inw else q, [(0, 0), (0.4, 0), (0.4, 0.5), (0, 0.5)], c[::-1] if inw else c)
     pts = [(0.58 * math.cos(math.tau * i / n), 0.58 * math.sin(math.tau * i / n), 0.20) for i in range(n)]
-    stone.face([stone.v(p) for p in pts], [(0.5, 0.5)] * n, [(0.010, 0.014, 0.018, 1)] * n)
+    dark.face([dark.v(p) for p in pts], [(0.5, 0.5)] * n, [(0.010, 0.014, 0.018, 1)] * n)
     # 갈라진 기둥 둘과 두레박을 감는 통나무
     for s in (-1, 1):
         x = s * 0.98
@@ -384,7 +405,7 @@ def well():
     log(wood, (0.02, -0.085, 1.56), (0.02, -0.09, 1.13), 0.011, 0.011, rope, sides=4, segs=1, caps=(False, False))
     bucket(wood, (0.02, -0.09, 0.80), 0.135, 0.24)
     bucket(wood, (-1.05, -0.55, 0.0), 0.16, 0.28)
-    return [wood, stone], dict(walls=[[0, 0, 0, 0]], r=0.90, height=1.75)
+    return [wood, stone, dark], dict(walls=[[0, 0, 0, 0]], r=0.90, height=1.75)
 
 
 def bucket(part, c, r, h):
@@ -417,7 +438,7 @@ def bucket(part, c, r, h):
 def woodpile():
     """쪼갠 장작을 두 말뚝 사이에 쌓았다. 앞에서 보이는 마구리만 하나하나 만들고, 속은 어두운 판으로 막는다.
     길이는 롱하우스의 동쪽 박공을 받치는 두 버팀목 사이에 들어가는 만큼이다. 버팀목 앞에 놓으면 그 사이의 좁은 틈에 몸이 낀다."""
-    wood = Part("wood")
+    wood, fresh = Part("wood"), Part("fresh")  # fresh: 갓 쪼갠 면. 비바람에 바랜 널의 잿빛이 아니라 누런 속살이다
     r = lh.R
     L, DEP, ROWS, RH = 2.16, 0.48, 9, 0.122
     hl = L / 2
@@ -438,10 +459,10 @@ def woodpile():
             pts = pts[::-1]
         pts = [(cx + x * w * r.uniform(0.94, 1.04), cz + z * h * r.uniform(0.94, 1.04)) for x, z in pts]
         warm = r.uniform(1.10, 1.28)
-        face = (1.45 * k * warm, 1.22 * k, 0.92 * k / warm * 1.1, 1)
-        ids = [wood.v((x, y0, z)) for x, z in pts]
+        face = (0.80 * k * warm, 0.80 * k, 0.80 * k / warm * 1.1, 1)
+        ids = [fresh.v((x, y0, z)) for x, z in pts]
         uo, vo = r.random(), r.random()
-        wood.face(ids, [(uo + x * 0.5, vo + z * 0.25) for x, z in pts], [face] * len(pts))
+        fresh.face(ids, [(uo + x * 0.5, vo + z * 0.25) for x, z in pts], [face] * len(pts))
         if deep > 0:
             bark = r.random() < 0.5
             for i in range(len(pts)):
@@ -485,11 +506,17 @@ def woodpile():
         s = Vector((-math.sin(a), math.cos(a), 0)) * 0.065
         up = Vector((0, 0, 0.105))
         A, B = [p - s, p + s, p + up * 0.9], [q - s, q + s, q + up * 0.9]
-        cb = (1.35 * k, 1.12 * k, 0.82 * k, 1)
+        cb = g(0.82 * k, 1.03)
         for f in ([A[1], B[1], B[2], A[2]], [B[0], A[0], A[2], B[2]], A, B):
             m = sum(f, Vector()) / len(f)
-            poly(wood, f, m - (c + Vector((0, 0, 0.01))), mul(cb, 1.0 if len(f) == 4 else 1.15))
-    return [wood], dict(walls=[[-hl - 0.06, -0.12, hl + 0.06, -0.12]], r=0.26, height=1.3, block=[0.45, -2.15, 0.24])
+            if len(f) == 3:
+                poly(fresh, f, m - (c + Vector((0, 0, 0.01))), mul(cb, 1.15))
+                continue
+            uv = [((v - m).dot((f[3] - f[0]).normalized()) / 2 + 0.3 * i, (v - m).dot(d.normalized()) / 4 + 0.2 * i) for v in f]  # 결은 길이를 따른다
+            if (f[1] - f[0]).cross(f[2] - f[0]).dot(m - (c + Vector((0, 0, 0.01)))) < 0:
+                f, uv = f[::-1], uv[::-1]
+            quad(fresh, f, uv, [mul(cb, 1.0)] * 4)
+    return [wood, fresh], dict(walls=[[-hl - 0.06, -0.12, hl + 0.06, -0.12]], r=0.26, height=1.3, block=[0.45, -2.15, 0.24])
 
 
 BUILD = {"well": well, "woodpile": woodpile, "storehouse": storehouse, "sty": sty, "trough": trough}
@@ -499,7 +526,7 @@ def main(out):
     os.makedirs(out, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     mats = {}
-    for m in ("wood", "turf", "grass", "stone", "hay"):
+    for m in ("wood", "fresh", "turf", "grass", "stone", "field", "hay"):
         mm = mats[m] = bpy.data.materials.new(m)
         mm.use_nodes = True
         vc = mm.node_tree.nodes.new("ShaderNodeVertexColor")

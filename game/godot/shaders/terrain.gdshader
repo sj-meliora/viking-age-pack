@@ -24,6 +24,7 @@ uniform sampler2D turf_nrm : hint_normal, repeat_enable, filter_linear_mipmap_an
 uniform float turf_on = 1.0;   // 시험용: 0이면 매끈한 옛 땅으로 그린다
 uniform float mead_on = 1.0;   // 시험용: 0이면 풀잎이 끝난 뒤의 땅을 매끈한 옛 색으로 칠한다
 uniform vec3 mead_tip : source_color = vec3(0.330, 0.345, 0.110); // 무더기의 밝은 끝
+uniform float mead_spec = 0.08; // 풀밭의 반사 (풀잎과 같게)
 uniform vec3 mead_lo : source_color = vec3(0.170, 0.195, 0.060);  // 무더기 사이의 그늘
 uniform float turf_nk = 0.8;   // 잎의 굴곡의 세기
 uniform float turf_bias = 0.0; // 자갈처럼 조금 흐린 밉맵에서 읽어 폰에서 반짝이지 않게 한다
@@ -41,7 +42,10 @@ uniform vec3 rock : source_color = vec3(0.33, 0.33, 0.32);
 uniform vec3 gravel : source_color = vec3(0.40, 0.39, 0.36);
 uniform vec3 soil : source_color = vec3(0.16, 0.13, 0.10);
 uniform float rib_soft = 0.9; // 먼 비탈의 이어진 줄을 얼룩마다 끊는 정도
-uniform vec3 forest_floor : source_color = vec3(0.17, 0.16, 0.09);
+uniform vec3 floor_lo : source_color = vec3(0.185, 0.200, 0.090); // 숲 바닥의 무더기 사이
+uniform vec3 floor_hi : source_color = vec3(0.345, 0.375, 0.165); // 숲 바닥의 이끼와 풀의 끝
+uniform vec3 needle_col : source_color = vec3(0.300, 0.240, 0.145);
+uniform vec3 shrub_col : source_color = vec3(0.205, 0.265, 0.110);
 uniform vec3 moss_floor : source_color = vec3(0.10, 0.14, 0.05);
 uniform vec3 grass_far : source_color = vec3(0.230, 0.265, 0.109); // 풀잎이 끝나는 거리에서 풀밭이 보이는 색
 // 먼 산
@@ -133,8 +137,12 @@ void fragment() {
 	// ---- 가까운 곳: 풀밭과 구운 층
 	vec2 suv = (p - splat_rect.xy) / splat_rect.zw;
 	vec2 edge = min(suv, 1.0 - suv) * splat_rect.zw; // 가장자리까지의 거리(m)
-	float w_near = smoothstep(0.0, 10.0, min(edge.x, edge.y));
+	// 서쪽 끝(x -72)은 마당 서쪽의 바위 비탈 한가운데라서 5 m만에 넘어간다. 10 m로 두면 비탈의 절반이 먼 땅의 매끈한 칠이 된다 (#30)
+	float w_near = smoothstep(0.0, 10.0, min(min(suv.x * splat_rect.z * 2.0, (1.0 - suv.x) * splat_rect.z), edge.y));
 	vec4 sp = texture(splat, clamp(suv, 0.0, 1.0));
+	// 바위의 층은 0.5 m 한 칸이라 가장자리가 흐리게 번져서, 숲 비탈에 잿빛 얼룩이 뿌옇게 섞여 보였다. 잔 노이즈로 가장자리를
+	// 끊어서 흙과 이끼가 바위를 덮는 선이 들쭉날쭉하고 또렷하게 한다 (#30)
+	sp.g = smoothstep(0.30, 0.62, sp.g + ((n3 - 0.5) * 0.5 + (n4 - 0.5) * 0.3) * smoothstep(0.02, 0.3, sp.g));
 
 	float cam_d = distance(CAMERA_POSITION_WORLD, wpos);
 	vec3 g = mix(grass_a, grass_b, smoothstep(0.35, 0.75, n1));
@@ -168,8 +176,12 @@ void fragment() {
 	vec3 near_col = mix(g, dirt * (0.8 + 0.4 * n4), bare);
 	// 숲의 바닥: 이끼와 떨어진 바늘잎, 어두운 블루베리 덤불이 얼룩진다. 나무는 world.gd가 심는다.
 	float shrub = smoothstep(0.5, 0.7, texture(noise_b, p * 0.55 + 0.13).r * 0.7 + n2 * 0.4);
-	vec3 ff = mix(moss_floor * (0.8 + 0.5 * n3), forest_floor * (0.75 + 0.5 * n4), smoothstep(0.45, 0.7, n1 * 0.6 + n3 * 0.5));
-	ff = mix(ff, vec3(0.06, 0.09, 0.04), shrub * 0.7);
+	// 이끼와 풀의 무더기(1~3 m)를 바탕으로, 마른 바늘잎과 블루베리 덤불을 얼룩으로 섞는다. 밝기의 차이를 작게 둔다. (처음에는 이끼가 거의
+	// 검고 덤불의 색을 선형 값으로 적어 이끼보다 밝아서, 비탈이 검은 바탕의 연두색 점무늬로 보였다.) (#30, Claude가 정한 결정)
+	float ft = smoothstep(0.24, 0.74, texture(noise_b, p * 0.13 + 0.61).r * 0.5 + texture(noise_b, p * 0.41 + 0.09).r * 0.5);
+	vec3 ff = mix(floor_lo, floor_hi, ft) * (0.88 + 0.24 * n4);
+	ff = mix(ff, needle_col * (0.8 + 0.4 * n4), smoothstep(0.50, 0.68, n1 * 0.55 + n2 * 0.5) * 0.6);
+	ff = mix(ff, shrub_col * (0.75 + 0.5 * n3), shrub * 0.7);
 	near_col = mix(near_col, ff, sp.a);
 	// 흙(개울 바닥)
 	near_col = mix(near_col, soil * (0.7 + 0.6 * n4), sp.b);
@@ -290,9 +302,9 @@ void fragment() {
 			float wd = 1.0 - length(p - wallow.xy) / max(wallow.z, 0.01);
 			// 가장자리는 발굽에 이겨져 들쭉날쭉하다. 물은 흙탕이라 속이 비치지 않고, 군데군데 진흙이 솟아 있다
 			float n5 = texture(noise_a, p * 0.31 + 0.4).r;
-			float pf = wd * 0.9 + (n5 - 0.5) * 2.2 + (n3 - 0.5) * 0.35 + (n4 - 0.5) * 0.10;
+			float pf = wd * 1.1 + (n5 - 0.5) * 1.6 + (n3 - 0.5) * 0.45 + (n4 - 0.5) * 0.25;
 			mud = till * smoothstep(-1.1, 0.0, pf);
-			puddle = till * smoothstep(0.20, 0.30, pf) * smoothstep(-0.30, -0.10, wd);
+			puddle = till * smoothstep(0.24, 0.48, pf) * smoothstep(-0.30, -0.05, wd);
 			near_col *= mix(1.0, 0.58, mud) * (0.78 + 0.44 * smoothstep(0.35, 0.65, texture(noise_b, p * 1.3).r));
 			near_col = mix(near_col, vec3(0.045, 0.034, 0.022), puddle * 0.8);
 		}
@@ -357,6 +369,10 @@ void fragment() {
 	// 덜 가파른 턱에는 풀과 히스가 앉는다
 	vec3 ground_far = mix(heath * (0.8 + 0.4 * f3), heath_green * (0.85 + 0.3 * f2), smoothstep(0.4, 0.7, f2));
 	ground_far = mix(ground_far, heath_green * 1.1, (1.0 - smoothstep(tl - 200.0, tl, h)) * 0.6);
+	// 농장에서 가까운 낮은 비탈은 잿빛 히스가 아니라 숲 바닥의 이끼와 풀이다. 가까운 격자의 칠과 이어진다 (#30)
+	float homely = (1.0 - smoothstep(110.0, 210.0, length(p))) * (1.0 - smoothstep(45.0, 85.0, h));
+	ground_far = mix(ground_far, mix(mix(floor_lo, floor_hi, f3), needle_col, smoothstep(0.45, 0.75, f2) * 0.5), homely * 0.85);
+	forest = mix(forest, ground_far * 0.85, homely * 0.8); // 가까이서는 갓의 색이 아니라 나무 밑의 땅이 보인다
 	float gw = (1.0 - smoothstep(0.28, 0.46, fslope + (f3 - 0.5) * 0.1)) * 0.9;
 	// 벼랑의 판과 틈: 벽을 옆에서 본 그림을 크기를 달리해 두 번(128 m와 410 m) 읽는다. 물에 비친 그림에는 넣지 않는다
 	vec3 cliff_d = vec3(0.0);
@@ -438,6 +454,10 @@ void fragment() {
 	float near_rough = mix(mix(mix(0.96, 0.85, max(rk, sp.g)), mix(0.78, 0.93, max(trod, furrow)), yard), mix(0.7, 0.42, peb_on), wet * sp.r);
 	near_rough = mix(mix(near_rough, 0.62, mud), 0.24, puddle);
 	ROUGHNESS = mix(mix(mix(0.95, 0.72, sn), 0.4, wfall), near_rough, w_near);
+	// 풀밭은 잎이 빛을 흩어서 비껴 봐도 하늘을 비추지 않는다. 기본값(0.5)이면 풀잎이 끝나는 32 m 밖의 땅이 하늘빛을 얹어서
+	// 모래밭처럼 허옇게 떠 보였다. 풀잎(0.08)에 맞춘다. (#31)
+	float grassy = w_near * (1.0 - max(sp.r, max(sp.g, rk))) * (1.0 - yard) * mix(0.45, 1.0, smoothstep(6.0, 24.0, cam_d));
+	SPECULAR = mix(0.5, mead_spec, max(grassy, (1.0 - w_near) * gw * homely));
 	// 폭포의 흰 물은 그늘에서도 조금 밝다 (물보라가 하늘빛을 흩뿌린다)
 	EMISSION = vec3(0.10, 0.11, 0.12) * wfall * (1.0 - w_near);
 	// 먼 곳은 상세 지도의 기울기로 빛을 받는다(메시는 멀수록 성기다)

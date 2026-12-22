@@ -16,6 +16,7 @@ uniform float far_flat = 0.5; // 멀리서 갓 하나하나의 굴곡을 덜고,
 uniform float far_even = 0.3; // 멀리서 종마다의 색을 숲의 색으로 모으는 정도
 uniform float far_sink = 0.26; // 멀리서 소나무와 자작나무의 맨 줄기를 땅속으로 묻는 정도(나무 높이의 비율)
 uniform vec3 canopy : source_color = vec3(0.22, 0.27, 0.17);
+uniform vec3 spruce_near = vec3(1.9, 1.85, 1.25); // 가까운 가문비나무의 빛깔 (leaves.gdshader의 tint와 같게)
 uniform vec3 trunk_far : source_color = vec3(0.09, 0.08, 0.06); // 멀리서 본 숲 속의 줄기(갓 사이의 그늘에 묻힌다)
 
 // 3D를 낮은 해상도로 그려 FSR로 키울 때 엔진이 낮추는 밉맵의 치우침(-log2(1/비율))을 되돌린다 (main.gd가 넣는다)
@@ -28,6 +29,7 @@ varying vec2 v_uv;
 varying float v_shade;
 varying float v_far;
 varying float v_cloud;
+varying vec3 v_tint;
 
 void vertex() {
 	vec3 root = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
@@ -55,6 +57,7 @@ void vertex() {
 	TANGENT = right;
 	BINORMAL = vec3(0.0, 1.0, 0.0);
 	v_uv = mix(uvr.xy, uvr.zw, q);
+	v_tint = (ci >= 6 && ci < 12) ? mix(spruce_near, vec3(1.0), v_far) : vec3(1.0);
 	v_shade = INSTANCE_CUSTOM.g;
 	v_cloud = cloud_shadow(root + vec3(0.0, g.y * s * 0.5, 0.0)) * smoothstep(90.0, 220.0, d) * cloud_shadow_k;
 }
@@ -72,7 +75,7 @@ void fragment() {
 	if (aa < 0.01) discard;
 	ALPHA = aa;
 	if (review_mask > 0.5) { if (aa < 0.5) discard; ALPHA = 1.0; }
-	vec3 col = c.rgb;
+	vec3 col = c.rgb * v_tint;
 	// 멀리서 보면 숲 속의 줄기는 이웃한 갓에 가려 그늘에 묻힌다: 소나무의 주황 줄기가 점으로 보이지 않게 한다
 	// 자작나무의 흰 줄기(밝고 빛깔이 옅음)도 함께 묻는다
 	float sat = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));
@@ -87,6 +90,9 @@ void fragment() {
 	ALBEDO = col * tone * mix(0.85, 1.08, v_shade) * (1.0 - v_cloud);
 	NORMAL_MAP = mix(texture(normal_tex, v_uv, bias).rgb, vec3(0.5, 0.5, 1.0), far_flat * v_far);
 	ROUGHNESS = 0.9;
+	// 기본값(0.5)이면 하늘빛의 반사가 얹혀서, 가까이 선 짙은 가문비나무가 잿빛 종이처럼 떠 보였다. 멀리서는 공기에 묻힌 숲의
+	// 밝기를 그대로 두려고 원래의 값으로 돌아간다 (#28)
+	SPECULAR = mix(0.04, 0.5, v_far);
 	BACKLIGHT = col * 0.25 * (1.0 - v_cloud);
 	if (review_mask > 0.5) { ALBEDO = vec3(0.0); ROUGHNESS = 1.0; METALLIC = 0.0; SPECULAR = 0.0; EMISSION = rm_color(RM_FOREST); }
 }

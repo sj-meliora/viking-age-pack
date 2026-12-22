@@ -55,6 +55,35 @@ PROFILE_D = [-60, -25, -10, -3, 0, 10, 26, 40, 54, 62, 80, 88, 98, 115, 160, 250
 PROFILE_H = [-30, -9, -2.2, -0.5, 0, 0.5, 1.7, 2.4, 2.75, 3.2, 5.0, 8.5, 17, 40, 105, 230, 480, 900]
 PROFILE = PchipInterpolator(PROFILE_D, PROFILE_H, extrapolate=True)
 WALK_D = 78.0  # 이보다 위는 숲 비탈 (가파름)
+
+
+def west_ridge(xs, ys):
+    """마당의 서쪽을 막는 바위 비탈: (높이에 더할 값, 바위가 드러나는 정도 0~1).
+
+    처음에는 x = -53.5~-62에서 15 m를 오르는 턱이 남북으로 90 m 곧게 이어졌다. 밑선도 윗선도 기울기도 같아서, 마당에서 보면
+    평평한 둑이나 무대의 막처럼 보였다. 빙하가 지나간 바위 비탈은 밑선이 들고 나고, 벼랑과 누운 비탈이 번갈아 나오며, 턱마다
+    흙이 쌓여 풀과 나무가 자란다. 그래서 밑선, 기울기, 높이를 남북으로 바꾸고, 흙이 쌓인 골 둘과 4 m 간격의 턱을 넣는다.
+    걸을 수 있는 땅(x -52보다 동쪽)은 건드리지 않는다. (#30, Claude가 정한 결정)"""
+    xs, ys = np.broadcast_arrays(np.asarray(xs, float), np.asarray(ys, float))
+    wave = 0.45 * np.sin(ys / 7.9 + 0.2) + 0.25 * np.sin(ys / 4.3 + 2.1) + 0.3 * np.sin(ys / 13.0 + 4.0)
+    gully = 0.9 * np.exp(-((ys - 5.0) / 4.5) ** 2) + np.exp(-((ys - 40.0) / 6.5) ** 2)
+    foot = -56.0 + 1.8 * wave - 5.0 * gully
+    warp = smooth_noise(41, xs, ys, 26, 1.7) + smooth_noise(43, xs, ys, 9, 0.7)
+    u = np.minimum(foot - xs - warp, -53.0 - xs)
+    crag = np.clip(0.6 + 0.6 * wave - 0.9 * gully, 0, 1)  # 1이면 벼랑, 0이면 누운 비탈
+    width = 25.0 - 16.0 * crag
+    top = 9.5 + 2.5 * crag + 1.0 * np.sin(ys / 9.1 + 1.0)
+    # 벼랑은 밑에서 곧게 서고 위에서 둥글게 눕는다 (빙하가 닦은 어깨)
+    t = np.clip(u / width, 0, 1)
+    rise = top * (ss(0, 1, t) * (1 - crag) + (1 - (1 - t) ** 2.4) * ss(0, 0.12, t) * crag) + (15.0 - top) * ss(14, 60, u)
+    # 턱: 3.2 m 간격. 자리마다 높이가 어긋나고(phase), 벼랑에서 뚜렷하다
+    phase = 0.5 * smooth_noise(45, xs, ys, 19, 0.7)
+    q = rise / 3.2 + phase
+    terr = (np.floor(q) + ss(0.45, 0.9, q - np.floor(q)) - phase) * 3.2
+    k = (0.3 + 0.6 * crag) * ss(0.5, 3.0, rise) * (1 - 0.9 * ss(width, width + 14, u))  # 윗면은 턱 없이 눕는다
+    rise = np.maximum(rise + k * (terr - rise), 0)
+    ends = ss(-27, -15, ys + 0.8 * warp) * (1 - ss(50, 95, ys))
+    return rise * ends, crag * ss(0.3, 2.5, rise) * ends
 HOUSE_H = float(PROFILE(HOUSE["y"] - shore(np.array(HOUSE["x"]))))  # 집터의 높이
 
 
@@ -75,11 +104,11 @@ def heights(xs, ys, with_noise=True):
     knoll = np.where((r < 13.0) & (d > -14), 1 - np.clip(r / 13.0, 0, 1) ** 2.5, 0.0)
     # 등성이는 마당의 서쪽 끝(걸을 수 있는 땅의 경계)에만 두고, 숲 비탈에서는 비탈에 묻힌다. (처음에는 숲 비탈까지 15 m 높은
     # 곧은 턱으로 이어져서, 집의 서쪽에 비탈을 따라 곧은 줄이 생겼다.) (Claude가 정한 결정)
-    ridge = ss(-53.5, -62.0, xs) * ss(-26, -6, ys) * (1 - ss(50, 95, ys))
-    h = h + 11.0 * knoll + 15.0 * ridge
+    ridge, ridge_rock = west_ridge(xs, ys)
+    h = h + 11.0 * knoll + ridge
     # 바위의 굴곡: 매끈한 언덕이 아니라 턱과 골이 진 바위가 되도록, 곶과 등성이에만 잔 굴곡(파장 7 m와 3 m)과
     # 1.8 m 간격의 턱을 더한다. 걸을 수 있는 범위 밖이다. (Claude가 정한 결정)
-    rock = np.clip(knoll * 2.0, 0, 1) + ridge
+    rock = np.clip(knoll * 2.0, 0, 1) + ridge_rock
     if with_noise:
         bump = smooth_noise(17, xs, ys, 7, 1.3) + smooth_noise(19, xs, ys, 3, 0.45)
         step = 1.8

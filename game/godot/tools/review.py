@@ -106,6 +106,18 @@ def check_mipmaps(root=None):
     return bad
 
 
+def check_specular(root=None):
+    """빛을 받는 셰이더에 SPECULAR를 적지 않은 것을 찾는다. 적지 않으면 0이 아니라 0.5라서, 비껴 본 풀밭과 어두운 나무가
+    하늘빛을 얹고 허옇게 뜬다. 네 셰이더에서 놓쳤다 (wiki/insights/settings-that-never-arrive.md)"""
+    bad = []
+    for f in sorted((Path(root or GODOT_DIR) / "shaders").glob("*.gdshader")):
+        s = "\n".join(l.split("//")[0] for l in f.read_text().splitlines() if "review_mask" not in l)
+        s = s.split("if (review_mask")[0]
+        if "shader_type spatial" in s and "unshaded" not in s and "SPECULAR =" not in s:
+            bad.append(f.name)
+    return bad
+
+
 def work_id():
     """지금의 작업 트리의 이름: 커밋과, 커밋하지 않은 바뀐 내용의 해시"""
     sha = git("rev-parse", "HEAD")
@@ -749,6 +761,9 @@ def run_all(report=None, quick=False):
     bad = check_mipmaps()
     if bad:
         sys.exit("밉맵 없이 불러들인 그림이 있다. .import에서 mipmaps/generate=true로 바꾸고 다시 불러들인다: " + ", ".join(bad))
+    bad = check_specular()
+    if bad:
+        sys.exit("SPECULAR를 적지 않은 셰이더가 있다(엔진은 0.5를 쓴다). 값을 적는다: " + ", ".join(bad))
     sha, wid = work_id()
     new = CACHE / "runs" / (wid + ("-quick" if quick else ""))
     if not (new / "meta.json").exists():

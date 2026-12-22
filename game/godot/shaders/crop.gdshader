@@ -56,6 +56,7 @@ void fragment() {
 	ALBEDO = c.rgb * v_k * gain;
 	AO = ao;
 	ROUGHNESS = 1.0;
+	SPECULAR = 0.08; // 기본값이면 비껴 본 먼 밭에 하늘빛이 얹혀 모래밭처럼 허옇게 보인다 (#19)
 	BACKLIGHT = c.rgb * 0.35 * v_h;
 	if (review_mask > 0.5) { ALBEDO = vec3(0.0); EMISSION = rm_color(RM_GRASS); }
 }

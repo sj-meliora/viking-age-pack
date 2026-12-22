@@ -11,6 +11,7 @@ uniform float through = 0.55; // 해를 등진 잎이 통과시키는 빛
 uniform float shade_k = 1.0;  // 꼭짓점 색에 든 수관 속의 그늘을 쓰는 정도
 uniform float vary = 0.2;     // 뭉치마다의 빛깔과 밝기의 차이
 uniform float cut = 0.6;      // 잎 그림을 자르는 문턱: 높일수록 잎 사이의 틈이 벌어진다
+uniform vec3 tint = vec3(1.0);  // 종마다의 빛깔: 가문비나무는 구운 색이 거의 검어서 밝힌다
 uniform float sway = 1.0;     // 바람에 흔들리는 정도
 
 #include "res://shaders/review_mask.gdshaderinc"
@@ -36,7 +37,7 @@ void fragment() {
 	vec4 c = texture(color_tex, UV, fsr_bias);
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = cut;
-	vec3 col = c.rgb * mix(vec3(1.0), COLOR.rgb, shade_k);
+	vec3 col = c.rgb * tint * mix(vec3(1.0), COLOR.rgb, shade_k);
 	// 뭉치마다 빛깔이 조금씩 다르다: 어떤 가지는 누렇고 어떤 가지는 푸르다
 	float n = sin(v_wp.x * 1.7 + v_wp.y * 1.1) * sin(v_wp.y * 1.9 - v_wp.z * 1.3) * 0.5 + sin(v_wp.x * 0.6 - v_wp.z * 0.8 + v_wp.y * 0.5) * 0.5;
 	col *= 1.0 + n * vary;

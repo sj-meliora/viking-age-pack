@@ -22,6 +22,19 @@ func build(world: World) -> void:
 	for k in ["wood", "turf", "grass", "stone"]:
 		for mi in w.house.find_children(k, "MeshInstance3D", true, false): mats[k] = mi.get_surface_override_material(0)
 	if w.garden != null and w.garden.hay != null: mats["hay"] = w.garden.hay
+	# 갓 쪼갠 장작의 속살: 롱하우스의 널과 같은 그림을 누렇고 밝게 칠한다
+	if mats.get("wood") is BaseMaterial3D:
+		var fresh: BaseMaterial3D = mats.wood.duplicate()
+		fresh.albedo_color = Color(1.30, 1.16, 0.92)
+		mats["fresh"] = fresh
+	# 우물의 돌: 해변과 풀밭의 바위와 같은 칠. 판과 틈의 그림은 큰 벽에 쓰는 것이라 끈다
+	var field: ShaderMaterial = w._shader_mat("res://shaders/rock.gdshader")
+	field.set_shader_parameter("merged", true)
+	field.set_shader_parameter("joint_on", 0.0)
+	field.set_shader_parameter("moss_amount", 0.5)
+	field.set_shader_parameter("stone_a", Color(0.43, 0.415, 0.385))
+	field.set_shader_parameter("stone_b", Color(0.28, 0.27, 0.25))
+	mats["field"] = field
 	for it in w.farm.info.yard:
 		var nm := String(it.name)
 		var inf: Dictionary = shape[nm]

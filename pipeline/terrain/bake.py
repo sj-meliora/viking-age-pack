@@ -197,8 +197,12 @@ forest = F.ss(80 + 3 * n1, 88 + 3 * n1, s_d)
 # 경계는 노이즈 없이 매끈하게 잡는다. 숲의 바닥(노이즈로 들쭉날쭉한 경계)을 그대로 쓰면, 경계 둘레의 30도 비탈에
 # 바위 얼룩이 생겨서 해를 받는 비탈에 하얀 얼룩으로 보였다.
 forest_zone = F.ss(60, 75, s_d)
-steep_lo = 16 + 24 * forest_zone
-rock = np.maximum(rock, F.ss(steep_lo, steep_lo + 8, s_slope + 3 * n2))
+# 마당 서쪽의 바위 비탈: 가파른 곳만 바위이고, 턱과 골에는 흙이 쌓여 숲의 바닥이 된다 (나무도 여기에 선다). (#30)
+_rise, _ = F.west_ridge(SX, SY)
+west = F.ss(0.6, 2.2, _rise) * (1 - forest_zone) * F.ss(-1, 3, s_d) * (1 - F.ss(12, 15, 27 - kr))
+steep_lo = 16 + 24 * forest_zone + 17 * west
+rock = np.maximum(rock, F.ss(steep_lo, steep_lo + 8, s_slope + 3 * n2 + 3 * n1 * west))
+forest = np.maximum(forest, 0.38 * west * (1 - rock))
 # (숲 비탈의 아래쪽에 두었던 바위 무리는 뺐다. 해를 받는 비탈에서 눈 덮인 자리처럼 하얗게 보였다.)
 rock = np.clip(rock, 0, 1)
 # 젖은 흙: 개울 바닥의 가운데
@@ -465,6 +469,10 @@ for x, z, cv, y, nr, clr, (r, r_s, r_v) in zip(tx_, tz_, t_cav, t_y, in_near, t_
     else:
         sp_ = 1  # 가문비나무
     scale = (0.75 + 0.37 * r_s) * (0.7 if y > 450 else 1.0)
+    # 마당 서쪽의 바위 비탈에는 어린 나무와 덤불이 많다: 턱에 뿌리를 내린 나무는 크게 자라지 못한다 (#30)
+    if nr and x < -53.5 and -z < 62 and y > 1.5:
+        sp_ = 2 if r < 0.45 else (1 if r < 0.85 else 0)
+        scale = 0.22 + 0.62 * r_s ** 1.6
     var_ = int(r_v * 6)
     if not clr:
         forest_trees.append((x, y - 0.4, z, sp_ * 6 + var_, scale))

@@ -1196,6 +1196,9 @@ func _outcrops(base_mat: ShaderMaterial) -> void:
 			var tilt := r.randf_range(0.75, 1.0)
 			var squash := r.randf_range(0.75, 1.15)
 			z += OUTCROP_STEP
+			# 곶의 북쪽, 마당 서쪽의 바위 비탈에서는 작은 돌만 깊이 묻는다. 큰 바위는 골에 걸려 떠 보였다 (#30)
+			var inland := pz < 14.0
+			if inland: size *= 0.42
 			var h := height(px, pz)
 			if h < -1.5: continue
 			var gx := (height(px + 1.5, pz) - height(px - 1.5, pz)) / 3.0
@@ -1234,7 +1237,7 @@ func _outcrops(base_mat: ShaderMaterial) -> void:
 				lowest = minf(lowest, height(px + cos(a) * size * 0.95, pz + sin(a) * size * 0.95))
 			# 돌의 둘레에서 가장 낮은 땅까지 묻는다. 능선처럼 땅이 빨리 떨어지는 자리에서는 돌이 거의 다 묻히거나 밑면이
 			# 허공에 드러나므로 놓지 않는다 (평가자 넷이 모두 "공중에 뜬 돌"이라고 했다, #30)
-			var drop := (h - lowest) * (1.0 - tilt * 0.5) + (0.3 if slab else 0.12) * size
+			var drop := (h - lowest) * (1.0 - tilt * 0.5) + (0.3 if slab else (0.34 if inland else 0.12)) * size
 			if drop > size * squash * 0.8: continue
 			xf[mi].append(Transform3D(b, Vector3(px, h - drop, pz)))
 		x += OUTCROP_STEP
@@ -1334,6 +1337,8 @@ func _tree_library() -> void:
 				m.vertex_color_use_as_albedo = true
 				if m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
 					mesh.surface_set_material(si, _leaf_material(m))
+					# 가문비나무의 바늘잎은 구운 색이 거의 검다. 먼 나무의 그림(impostor.gdshader의 spruce_near)과 같이 밝힌다 (#28)
+					if sp == "spruce": _leaf_of[m].set_shader_parameter("tint", Vector3(1.9, 1.85, 1.25))
 					continue
 				m.metallic_specular = 0.2
 				m.roughness = 0.9
