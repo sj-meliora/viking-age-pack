@@ -97,6 +97,7 @@ func build() -> void:
 	_roof_grass()
 	_flowers()
 	_undergrowth()
+	_tall_tufts()
 
 # ---------------------------------------------------------------- 노이즈 그림
 
@@ -1599,6 +1600,38 @@ func _forest_stands(data: PackedFloat32Array, n: int) -> PackedVector2Array:
 		out[t] = Vector2(sp * 6 + v, clampf(k * 0.5, 0.0, 1.0))
 	return out
 
+# 집 쪽 벽의 숲이 끊긴 자리는 가까이(100~400 m)에서 비껴 보이는 매끈한 바위 면이라, 어떤 무늬를 입혀도 붓 자국으로 눌려 보인다.
+# 실제의 피요르드 벽에서는 바위의 턱과 틈마다 키 작은 자작나무와 덤불이 붙어 자란다. 숲이 빈 비탈에 2~5 m의 자작나무를 무리
+# 지어 심어 면을 끊는다. 돌려주는 값은 숲의 자료와 같은 차례(x, y, z, 칸, 크기)다. (#30, Claude가 정한 결정)
+var WALL_SHRUBS := 45000 # 심어 보는 수
+func _wall_shrubs(data: PackedFloat32Array, n: int) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	var r := RandomNumberGenerator.new()
+	r.seed = 3077
+	var f1 := FastNoiseLite.new()
+	f1.seed = 19
+	f1.frequency = 1.0 / 60.0
+	f1.fractal_octaves = 3
+	var occ := {}
+	for t in n:
+		if data[t * 5 + 2] < -60.0: occ[Vector2i(floori(data[t * 5] / 9.0), floori(data[t * 5 + 2] / 9.0))] = true
+	for k in WALL_SHRUBS:
+		var x := r.randf_range(-260.0, 520.0)
+		var z := r.randf_range(-480.0, -72.0)
+		var u := r.randf()
+		var s := r.randf_range(0.20, 0.42)
+		var big := r.randf()
+		var v := r.randi() % 6
+		if occ.has(Vector2i(floori(x / 9.0), floori(z / 9.0))): continue
+		# 무리는 비탈을 따라 위아래로 길다 (물이 흐르는 틈을 따라 자란다)
+		var m := f1.get_noise_2d(x * 1.6, z * 0.55)
+		if u > 0.16 + 1.1 * m: continue
+		var sl := _slope(x, z)
+		if sl < 0.45 or sl > 2.4: continue
+		if big < 0.12: s *= 1.5
+		out.append_array(PackedFloat32Array([x, height(x, z) - 0.3, z, 12 + v, s]))
+	return out
+
 func _forest() -> void:
 	if not terrain.has("forest") or not FileAccess.file_exists("res://data/impostor.json"): return
 	var im: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/impostor.json"))
@@ -1637,6 +1670,13 @@ func _forest() -> void:
 	# 바뀐다. 그러면 나무만 고친 판에서 풀 덩어리 하나가 화면의 끝에 걸려 삼각형이 5만 개 늘어난 것으로 재진다.
 	var shade := PackedFloat32Array()
 	for t in n: shade.append(rng.randf())
+	# 집 쪽 벽의 맨바위에 붙어 자라는 키 작은 자작나무 (#30)
+	var extra := _wall_shrubs(data, n)
+	data.append_array(extra)
+	for t in extra.size() / 5:
+		stand.append(Vector2(extra[t * 5 + 3], 0.5))
+		shade.append(fmod(t * 0.6180339, 1.0))
+	n += extra.size() / 5
 	var tiles := {}
 	for t in n:
 		if stand[t].y <= 0.0: continue
@@ -1884,6 +1924,90 @@ func _undergrowth() -> void:
 
 var UNDER_TRIES := 13000
 
+# 키 큰 풀 다발 (#31, Claude가 정한 결정). 마당의 풀잎은 26 m에서 끝나서, 그 너머의 풀밭은 납작한 초록 면이 되고 숲 비탈은 흐릿한
+# 칠로만 보였다. 멀리서 윤곽을 세우는 성긴 다발을 두 가지로 심는다.
+# - 숲 비탈: 이끼와 덤불 사이의 키 큰 풀. 주인공이 갈 수 없는 곳이라 가까이에서도 그대로 둔다.
+# - 풀밭: 카메라에서 20 m 안에서는 땅속으로 줄어들고(가까운 풀잎이 대신한다), 26 m부터 60 m까지 선다.
+var tall_tiles := [] # [MultiMeshInstance3D, 가운데, 수, 비탈인지]
+var TALL_SLOPE := 2.4  # 1 m²마다 심어 보는 수
+var TALL_MEADOW := 0.45
+
+func _tall_tufts() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 5519
+	var mesh := _clump_mesh()
+	var nz := FastNoiseLite.new()
+	nz.seed = 57
+	nz.frequency = 1.0 / 7.0
+	var ms := grass_mat.duplicate() as ShaderMaterial
+	ms.set_shader_parameter("roof", 0.0)
+	ms.set_shader_parameter("fade_start", 55.0)
+	ms.set_shader_parameter("fade_end", 80.0)
+	ms.set_shader_parameter("base_color", Color(0.16, 0.18, 0.09))
+	ms.set_shader_parameter("tip_a", Color(0.36, 0.41, 0.18))
+	ms.set_shader_parameter("tip_b", Color(0.50, 0.49, 0.25))
+	var mm_ := grass_mat.duplicate() as ShaderMaterial
+	mm_.set_shader_parameter("fade_start", 42.0)
+	mm_.set_shader_parameter("fade_end", 62.0)
+	mm_.set_shader_parameter("near_start", 17.0)
+	mm_.set_shader_parameter("near_end", 27.0)
+	var tiles := {}
+	var hp := Vector2(house_pos.x, house_pos.z)
+	for slope in [true, false]:
+		var x0 := -92.0
+		var x1 := 150.0
+		var z0 := -104.0 if slope else -60.0
+		var z1 := -26.0 if slope else 34.0
+		for k in int((x1 - x0) * (z1 - z0) * (TALL_SLOPE if slope else TALL_MEADOW)):
+			var x := r.randf_range(x0, x1)
+			var z := r.randf_range(z0, z1)
+			var u := r.randf()
+			var s := r.randf_range(1.7, 3.0) if slope else r.randf_range(1.3, 2.1)
+			var hk := r.randf_range(0.7, 1.1)
+			var ang := r.randf() * TAU
+			var c := r.randf()
+			var m := nz.get_noise_2d(x, z)
+			if slope:
+				var sp := _splat_at(x, z)
+				var wood := sp.a if z > -69.5 else 1.0
+				if wood < 0.35 or sp.g > 0.35 or sp.r > 0.2 or _slope(x, z) > 1.25 or in_bounds(x, z): continue
+				if u > 0.55 + 1.4 * m: continue
+			else:
+				if u > grass_density(x, z) * (0.75 + 0.9 * m): continue
+				if hp.distance_to(Vector2(x, z)) < 22.0 and r.randf() > yard_grass(x, z): continue
+				if farm.grass_keep(x, z) < 0.95: continue
+				s *= clampf(farm.grass_height(x, z), 0.5, 1.2)
+			var key := [slope, floori(x / UNDER_TILE), floori(z / UNDER_TILE)]
+			if not tiles.has(key): tiles[key] = []
+			tiles[key].append([Vector3(x, height(x, z) - 0.03, z), ang, s, hk, c])
+	for key in tiles:
+		var at := Vector3((key[1] + 0.5) * UNDER_TILE, 0.0, (key[2] + 0.5) * UNDER_TILE)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = mesh
+		mm.instance_count = tiles[key].size()
+		for i in tiles[key].size():
+			var q: Array = tiles[key][i]
+			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, q[1]).scaled(Vector3(q[2], q[2] * q[3], q[2])), q[0] - at))
+			mm.set_instance_custom_data(i, Color(q[4], 0, 0, 0))
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = ms if key[0] else mm_
+		mi.position = at
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_add("talltufts", mi)
+		tall_tiles.append([mi, Vector2(at.x, at.z), tiles[key].size(), key[0]])
+
+func _update_tall_tufts(c: Vector2, inside: bool) -> void:
+	var half := UNDER_TILE * 0.71
+	for t in tall_tiles:
+		var d: float = c.distance_to(t[1])
+		var far := 80.0 if t[3] else 62.0
+		var on: bool = not inside and d - half < far and (t[3] or d + half > 17.0)
+		t[0].visible = on
+		if on: t[0].multimesh.visible_instance_count = int(t[2] * lerpf(1.0, 0.35, smoothstep(26.0, far, d)) * lerpf(0.6, 1.0, grass_level))
+
 # 들꽃: 흰 꽃과 노란 꽃이 풀 사이에 드문드문 핀다
 func _flowers() -> void:
 	# 꽃을 놓을 자리는 밭을 더하기 전의 범위(개울까지)에서 뽑는다 (#19)
@@ -2121,6 +2245,7 @@ func update_grass(cam_pos: Vector3, force := false) -> void:
 	var door := Vector2.ZERO
 	if inside: door = from_house(house_info.door[0], house_info.door[1])
 	_update_roof_grass(cam_pos, inside)
+	_update_tall_tufts(c, inside)
 	for i in grass_chunks.size():
 		var gc: Vector2 = grass_centers[i]
 		var d: float = c.distance_to(gc)

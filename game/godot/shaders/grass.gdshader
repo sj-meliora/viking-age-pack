@@ -24,6 +24,8 @@ uniform float root_ao = 0.86;  // 밑동의 그늘
 uniform float roof = 0.0;       // 뗏장 지붕의 풀: 주인공에게 밟히지 않고, 물이 잘 빠져서 조금 더 말랐다
 uniform float fade_start = 16.0;
 uniform float fade_end = 26.0;
+uniform float near_start = -2.0; // 이보다 가까우면 0으로 줄인다 (멀리서만 서는 키 큰 다발, #31)
+uniform float near_end = -1.0;
 
 varying float v_h;
 varying vec3 v_col;
@@ -37,7 +39,7 @@ void vertex() {
 
 	// 멀어지면 잎을 줄여서, 풀이 끝나는 자리가 갑자기 보이지 않게 한다
 	float cam_d = distance(root.xz, CAMERA_POSITION_WORLD.xz);
-	float shrink = 1.0 - smoothstep(fade_start, fade_end, cam_d);
+	float shrink = (1.0 - smoothstep(fade_start, fade_end, cam_d)) * smoothstep(near_start, near_end, cam_d);
 
 	// 바람: 크게 밀려오는 물결과 잎마다의 작은 떨림
 	float t = TIME;

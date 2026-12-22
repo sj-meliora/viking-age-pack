@@ -132,11 +132,12 @@ float tri_r(sampler2D t, vec3 wp, vec3 n, float s, float o) {
 // (#30, Claude가 정한 결정)
 const vec2 VIEW_C = vec2(25.0, 20.0);
 const float VIEW_R = 700.0;
+uniform float view_r0 = 130.0; // 이 거리(m)부터 보는 방향으로 읽는다
 uniform float view_on = 1.0; // 시험용: 0이면 세 방향으로만 읽는다
 const float PLANT_R = 60.0;
 const float PLANT_EYE = 10.0; // 사람의 눈높이로 잡으면 평지가 비탈로 바뀌는 자리에서 높이가 멈춰 무늬가 소용돌이친다
 uniform float plant_on = 1.0; // 시험용: 0이면 비탈과 먼 풀밭의 무더기를 땅의 좌표로만 읽는다
-uniform float plant_k = 1.5;  // 무더기의 윗면과 밑의 밝기 차이
+uniform float plant_k = 0.8;  // 무더기의 윗면과 밑의 밝기 차이
 // 비탈의 덤불과 먼 풀밭의 무더기: 땅의 좌표로 칠하면 비스듬히 본 무늬가 눌려서 가로로 쓸린 붓 자국이 된다. 실제 덤불은 서 있어서
 // 눌려 보이지 않는다. 먼 벽처럼 농장에서 본 방향과 올려본 높이로 읽고, 바로 위와 견줘 윗면은 밝고 밑은 어둡게 한다.
 // 돌려주는 값: x는 무더기, y는 윗면(+)과 밑(-) (#30, Claude가 정한 결정)
@@ -432,7 +433,7 @@ void fragment() {
 	// 벽의 결과 얼룩은 세 방향(동서를 보는 면, 땅, 남북을 보는 면)으로 읽어 법선으로 섞는다. (Claude가 정한 결정)
 	vec2 vr = p - VIEW_C;
 	float vd = max(length(vr), 1.0);
-	float vw = view_on * smoothstep(260.0, 420.0, vd);
+	float vw = view_on * smoothstep(view_r0, view_r0 + 130.0, vd);
 	vec2 vq = vec2(atan(vr.x, vr.y), h / vd);
 	vec2 vqx = dFdx(vq);
 	vec2 vqy = dFdy(vq);
