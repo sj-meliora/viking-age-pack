@@ -6,6 +6,10 @@ extends Node
 var main
 
 func _ready() -> void:
+	# 땅과 숲, 물은 그리지 않는다. 시험할 것은 사진의 저장이고, 에뮬레이터의 호환 렌더러는 땅의 셰이더(유니폼이 한도를 넘는다)를
+	# 번역하다 에뮬레이터째 죽는 것으로 보인다(실행 51156643793, 앱을 띄우고 1분쯤 뒤). 화면에는 하늘과 단추만 남는다.
+	main.world.visible = false
+	main.hero.visible = false
 	await get_tree().create_timer(6.0).timeout
 	for i in 2: await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()

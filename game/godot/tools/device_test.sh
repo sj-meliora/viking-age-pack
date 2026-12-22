@@ -4,6 +4,8 @@
 # 결과 폴더에 result.json(시험 결과), screen.png(화면), logcat.txt, mediastore.txt(사진 모음의 목록),
 # ls.txt(사진과 다운로드 폴더의 목록), pictures/(사진 모음에 들어간 파일)를 남긴다.
 set -u
+# 에뮬레이터가 죽으면 adb는 기기를 끝없이 기다린다. 그래서 모든 명령에 제한 시간을 둔다(설치만 5분, 나머지는 1분).
+adb() { local t=60; [ "$1" = install ] && t=300; timeout "$t" "$(type -P adb)" "$@"; }
 APK=$1
 OUT=$2
 PKG=io.github.sjmeliora.herowalk
@@ -22,6 +24,10 @@ found=0
 starts=1
 for i in $(seq 1 200); do
 	sleep 2
+	if [ "$(adb get-state 2>/dev/null)" != device ]; then
+		sleep 10
+		if [ "$(adb get-state 2>/dev/null)" != device ]; then echo "에뮬레이터를 잃었다 ($i번째 확인)"; exit 1; fi
+	fi
 	if adb logcat -d | grep -q "DEVICE_TEST "; then found=1; break; fi
 	if [ -z "$(adb shell pidof "$PKG" | tr -d '\r')" ] && [ "$i" -gt 5 ]; then
 		quits=$(adb logcat -d | grep -c "Force quitting Godot instance")
