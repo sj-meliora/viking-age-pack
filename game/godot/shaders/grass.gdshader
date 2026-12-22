@@ -6,6 +6,7 @@ shader_type spatial;
 render_mode cull_disabled, world_vertex_coords, diffuse_lambert_wrap, specular_schlick_ggx;
 
 #include "res://shaders/review_mask.gdshaderinc"
+#include "res://shaders/meadow.gdshaderinc"
 global uniform vec3 hero_pos;
 global uniform float wind_strength;
 
@@ -68,7 +69,7 @@ void vertex() {
 	tip = mix(tip, dry, smoothstep(0.62, 0.88, patchv * 0.8 + patch2 * 0.35 + rnd * 0.1) * 0.4);
 	// 다발마다 밝기가 다르고, 빽빽한 무리(patch2가 낮은 곳)는 어둡다
 	tip *= mix(0.84, 1.06, rnd) * mix(0.86, 1.04, smoothstep(0.2, 0.6, patch2));
-	v_col = tip;
+	v_col = meadow_tint(patch_noise, root.xz, tip);
 	// 빛을 받는 방향은 잎의 면보다 위쪽에 가깝게 해서, 잎이 면마다 번쩍이지 않게 한다
 	NORMAL = normalize(mix(NORMAL, vec3(0.0, 1.0, 0.0), 0.7));
 }

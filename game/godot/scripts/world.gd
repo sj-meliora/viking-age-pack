@@ -95,6 +95,7 @@ func build() -> void:
 	_apply_hall_light(MOODS[mood].get("sky_light", 1.0))
 	_grass()
 	_flowers()
+	_undergrowth()
 
 # ---------------------------------------------------------------- 노이즈 그림
 
@@ -206,7 +207,7 @@ const MOODS := {
 		"sun_rot": Vector3(-36, -62, 0), "sun_color": Color(1.0, 0.94, 0.84), "sun_energy": 2.6, "sun_glow": 0.6,
 		"sun_disc": 30.0, "shadow_opacity": 0.92, "cloud_shadow": 0.5,
 		"fog_color": Color(0.70, 0.78, 0.86), "fog_density": 0.00010, "aerial": 0.55, "sun_scatter": 0.08,
-		"exposure": 1.05, "saturation": 0.95, "contrast": 1.08, "sky_light": 1.35, "far_light": 0.65, "air": 0.92,
+		"exposure": 1.05, "saturation": 0.95, "contrast": 1.08, "sky_light": 1.35, "far_light": 0.65, "air": 0.92, "rock_fill": 0.20,
 	},
 	"cloud": {
 		"zenith": Color(0.56, 0.62, 0.70), "horizon": Color(0.80, 0.83, 0.87), "horizon_power": 2.0,
@@ -216,7 +217,7 @@ const MOODS := {
 		"sun_rot": Vector3(-38, -65, 0), "sun_color": Color(1.0, 0.96, 0.90), "sun_energy": 1.1, "sun_glow": 0.25,
 		"sun_disc": 0.0, "shadow_opacity": 0.7, "cloud_shadow": 0.0,
 		"fog_color": Color(0.74, 0.77, 0.81), "fog_density": 0.00016, "aerial": 0.45, "sun_scatter": 0.0,
-		"exposure": 1.35, "saturation": 0.95, "contrast": 1.08, "sky_light": 1.45, "far_light": 0.54, "air": 0.79,
+		"exposure": 1.35, "saturation": 0.95, "contrast": 1.08, "sky_light": 1.45, "far_light": 0.54, "air": 0.79, "rock_fill": 0.0,
 	},
 }
 var mood := "sun"
@@ -292,6 +293,8 @@ func _apply_grade(m: Dictionary) -> void:
 	saturation_out = g.saturation
 	contrast_out = g.contrast
 	env.tonemap_exposure = exposure_out
+	# 볕 든 풀밭과 자갈에서 되비친 빛이 그늘진 바위를 밝힌다. 엔진은 이 빛을 셈하지 않아서 해가 나는 날의 바위 그늘이 거의 검었다 (#30)
+	RenderingServer.global_shader_parameter_set("rock_fill", g.get("rock_fill", 0.0))
 	sun.light_energy = g.sun_energy
 	sky_mat.set_shader_parameter("sky_light", g.get("sky_light", 1.0))
 	# 하늘빛을 올리면 숲과 먼 산까지 밝아져 바랜다. 숲(가까운 나무와 먼 그림)과 먼 산은 따로 되돌린다
@@ -1804,6 +1807,81 @@ func _grass() -> void:
 			grass_counts.append(keep.size())
 			grass_centers.append(Vector2(x0 + chunk / 2.0, z0 + chunk / 2.0))
 	if nx > 18: rng.state = old_state
+
+# 숲 비탈의 고사리 (undergrowth.gdshader): 비탈을 덮은 이끼와 덤불은 칠이라서 윤곽이 없다. 잎 일곱에서 아홉 장(삼각형 14~18개)의
+# 고사리를 무리 지어 심어서 윤곽을 세운다. (히스의 둔덕도 메시로 만들어 보았지만, 멀리서 접시처럼 떠 보여서 칠에 맡겼다.) (#28, Claude가 정한 결정)
+const UNDER_TILE := 16.0
+const UNDER_FAR := 85.0 # 125 m면 선착장에서 볼 때 삼각형이 5.6% 늘었다. 그 거리의 고사리는 화면에서 몇 화소다
+
+func _fern_mesh(seed: int, fronds: int) -> ArrayMesh:
+	var r := RandomNumberGenerator.new()
+	r.seed = seed
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var add := func(p: Array, n: Vector3, h: Array):
+		for i in 3:
+			st.set_normal(n)
+			st.set_uv(Vector2(0.5, h[i]))
+			st.add_vertex(p[i])
+	for k in fronds: # 휘어 늘어진 잎. 끝으로 갈수록 가늘다
+		var a := TAU * (k + r.randf_range(-0.3, 0.3)) / fronds
+		var d := Vector3(cos(a), 0, sin(a))
+		var side := Vector3(-d.z, 0, d.x) * r.randf_range(0.075, 0.11)
+		var top := r.randf_range(0.34, 0.58)
+		var mid := d * 0.24 + Vector3(0, top, 0)
+		var tip := d * r.randf_range(0.58, 0.80) + Vector3(0, top * r.randf_range(0.35, 0.65), 0)
+		add.call([d * 0.03, mid - side, mid + side], -d * 0.6 + Vector3.UP, [0.0, 0.9, 0.9])
+		add.call([mid - side, tip, mid + side], d * 0.5 + Vector3.UP, [0.9, 0.7, 0.9])
+	return st.commit()
+
+func _undergrowth() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 28333
+	var n1 := FastNoiseLite.new()
+	n1.seed = 91
+	n1.frequency = 1.0 / 9.0
+	var meshes := [_fern_mesh(5, 7), _fern_mesh(6, 8), _fern_mesh(7, 9)]
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/undergrowth.gdshader")
+	var tiles := {}
+	for k in UNDER_TRIES:
+		var x := r.randf_range(-92.0, 150.0)
+		var z := r.randf_range(-104.0, -28.0)
+		var u := r.randf()
+		var v := r.randf()
+		var s := r.randf_range(0.7, 1.35)
+		var ang := r.randf() * TAU
+		var c := r.randf()
+		var sp := _splat_at(x, z)
+		var wood := sp.a if z > -69.5 else 1.0
+		if wood < 0.45 or sp.g > 0.35 or u > wood: continue
+		var m := n1.get_noise_2d(x, z)
+		if m < 0.02 or _slope(x, z) > 1.15 or in_bounds(x, z): continue
+		var kind := int(v * 2.999)
+		var key := [kind, floori(x / UNDER_TILE), floori(z / UNDER_TILE)]
+		if not tiles.has(key): tiles[key] = []
+		s *= lerpf(0.75, 1.2, smoothstep(0.02, 0.35, m))
+		tiles[key].append([Vector3(x, height(x, z) - 0.04, z), ang, s, c, r.randf_range(0.75, 1.25)])
+	for key in tiles:
+		var at := Vector3((key[1] + 0.5) * UNDER_TILE, 0.0, (key[2] + 0.5) * UNDER_TILE)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = meshes[key[0]]
+		mm.instance_count = tiles[key].size()
+		for i in tiles[key].size():
+			var q: Array = tiles[key][i]
+			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, q[1]).scaled(Vector3(q[2], q[2] * q[4], q[2])), q[0] - at))
+			mm.set_instance_custom_data(i, Color(q[3], 0, 0, 0))
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = mat
+		mi.position = at
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = UNDER_FAR
+		_add("undergrowth", mi)
+
+var UNDER_TRIES := 13000
 
 # 들꽃: 흰 꽃과 노란 꽃이 풀 사이에 드문드문 핀다
 func _flowers() -> void:

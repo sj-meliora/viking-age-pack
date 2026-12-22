@@ -279,6 +279,9 @@ n2 = F.smooth_noise(23, SX, SY, 3.0, 1.0)
 # 자갈: 물가에서 7~10 m까지(물속도 자갈), 개울이 만든 삼각주와 개울 바닥
 beach_edge = 8.0 + 1.6 * n1 + 0.6 * n2
 gravel = 1 - F.ss(beach_edge - 1.2, beach_edge + 0.6, s_d)
+# 해변의 자갈은 물결이 닿는 높이까지만이다. 곶에서는 물가에서 8 m 안에 2~4 m 높이의 바위 턱이 서 있어서, 거리만 보면 턱 위에
+# 자갈이 깔려 그늘진 벽 앞에 하얀 날개처럼 떠 보였다. (#30)
+gravel *= 1 - F.ss(0.9, 1.4, s_h)
 delta = (1 - F.ss(2.5, 5.5 + 1.5 * n1, s_dx)) * (1 - F.ss(10, 22, s_d))
 gravel = np.maximum(gravel, delta)
 gravel = np.maximum(gravel, (1 - F.ss(1.2, 2.4, s_dx)) * F.ss(-1, 2, s_d))

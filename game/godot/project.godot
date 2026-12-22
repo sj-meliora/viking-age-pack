@@ -66,6 +66,10 @@ wind_strength={
 "type": "float",
 "value": 1.0
 }
+rock_fill={
+"type": "float",
+"value": 0.0
+}
 cloud_time={
 "type": "float",
 "value": 0.0

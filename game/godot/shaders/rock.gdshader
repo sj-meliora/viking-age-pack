@@ -15,6 +15,7 @@ uniform vec3 stone_b : source_color = vec3(0.33, 0.32, 0.30);
 uniform vec3 moss : source_color = vec3(0.17, 0.20, 0.09);
 uniform vec3 lichen : source_color = vec3(0.64, 0.64, 0.58);
 uniform vec3 lichen_o : source_color = vec3(0.60, 0.44, 0.20);
+global uniform float rock_fill; // 그늘진 바위가 볕 든 풀밭과 자갈에서 되받는 빛 (world.gd의 MOODS)
 uniform float moss_amount = 1.0;
 uniform float bump = 0.9;
 uniform bool merged = false; // 여러 바위를 한 메시로 합친 것: 바위 안의 높이를 꼭짓점 색의 R에서 읽는다 (world.gd의 _merge_rocks)
@@ -104,5 +105,6 @@ void fragment() {
 	vec3 wn = normalize(tx.zyx * b.x + ty.xzy * b.y + tz.xyz * b.z);
 	wn = normalize(wn - (jd - wn * dot(jd, wn)) * jw * joint_nk);
 	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
+	EMISSION = col * vec3(1.0, 0.92, 0.74) * rock_fill * (1.0 - 0.6 * clamp(N.y, 0.0, 1.0));
 	if (review_mask > 0.5) { ALBEDO = vec3(0.0); ROUGHNESS = 1.0; METALLIC = 0.0; SPECULAR = 0.0; EMISSION = rm_color(RM_ROCKS); }
 }

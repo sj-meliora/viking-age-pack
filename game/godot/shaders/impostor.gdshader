@@ -17,6 +17,9 @@ uniform float far_even = 0.3; // 멀리서 종마다의 색을 숲의 색으로 
 uniform float far_sink = 0.26; // 멀리서 소나무와 자작나무의 맨 줄기를 땅속으로 묻는 정도(나무 높이의 비율)
 uniform vec3 canopy : source_color = vec3(0.22, 0.27, 0.17);
 uniform vec3 spruce_near = vec3(1.9, 1.85, 1.25); // 가까운 가문비나무의 빛깔 (leaves.gdshader의 tint와 같게)
+uniform vec3 spruce_far = vec3(1.7, 1.75, 1.25); // 먼 가문비나무의 빛깔. 구운 바늘잎은 거의 검어서, 그대로 두면 흐린 날에 하늘빛의 반사만 남아 잿빛 판이 된다
+uniform float spec_far = 0.08; // 먼 나무가 하늘빛을 비추는 정도
+uniform float crown_k = 0.45;  // 먼 갓의 위아래 명암: 꼭대기는 하늘을 받아 밝고 밑은 이웃한 갓에 가려 어둡다
 uniform vec3 trunk_far : source_color = vec3(0.09, 0.08, 0.06); // 멀리서 본 숲 속의 줄기(갓 사이의 그늘에 묻힌다)
 
 // 3D를 낮은 해상도로 그려 FSR로 키울 때 엔진이 낮추는 밉맵의 치우침(-log2(1/비율))을 되돌린다 (main.gd가 넣는다)
@@ -30,6 +33,7 @@ varying float v_shade;
 varying float v_far;
 varying float v_cloud;
 varying vec3 v_tint;
+varying float v_up;
 
 void vertex() {
 	vec3 root = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
@@ -57,7 +61,8 @@ void vertex() {
 	TANGENT = right;
 	BINORMAL = vec3(0.0, 1.0, 0.0);
 	v_uv = mix(uvr.xy, uvr.zw, q);
-	v_tint = (ci >= 6 && ci < 12) ? mix(spruce_near, vec3(1.0), v_far) : vec3(1.0);
+	v_tint = (ci >= 6 && ci < 12) ? mix(spruce_near, spruce_far, v_far) : vec3(1.0);
+	v_up = 1.0 - q.y;
 	v_shade = INSTANCE_CUSTOM.g;
 	v_cloud = cloud_shadow(root + vec3(0.0, g.y * s * 0.5, 0.0)) * smoothstep(90.0, 220.0, d) * cloud_shadow_k;
 }
@@ -87,12 +92,13 @@ void fragment() {
 	float lum = dot(col, vec3(0.3, 0.55, 0.15));
 	col = mix(col, vec3(lum), 0.25 * v_far) * mix(1.0, 0.82, v_far);
 	col = mix(col, canopy * mix(0.75, 1.25, clamp(lum * 6.0, 0.0, 1.0)), far_even * v_far);
+	col *= mix(1.0, mix(1.0 - crown_k, 1.0 + crown_k, smoothstep(0.05, 0.95, v_up)), v_far);
 	ALBEDO = col * tone * mix(0.85, 1.08, v_shade) * (1.0 - v_cloud);
 	NORMAL_MAP = mix(texture(normal_tex, v_uv, bias).rgb, vec3(0.5, 0.5, 1.0), far_flat * v_far);
 	ROUGHNESS = 0.9;
-	// 기본값(0.5)이면 하늘빛의 반사가 얹혀서, 가까이 선 짙은 가문비나무가 잿빛 종이처럼 떠 보였다. 멀리서는 공기에 묻힌 숲의
-	// 밝기를 그대로 두려고 원래의 값으로 돌아간다 (#28)
-	SPECULAR = mix(0.04, 0.5, v_far);
+	// 기본값(0.5)이면 하늘빛의 반사가 얹혀서, 가까이 선 짙은 가문비나무가 잿빛 종이처럼 떠 보였다. 멀리서도 낮춘다:
+	// 0.5로 두었더니 흐린 날의 먼 가문비나무가 벽보다 밝은 잿빛 판으로 떴다 (#28)
+	SPECULAR = mix(0.04, spec_far, v_far);
 	BACKLIGHT = col * 0.25 * (1.0 - v_cloud);
 	if (review_mask > 0.5) { ALBEDO = vec3(0.0); ROUGHNESS = 1.0; METALLIC = 0.0; SPECULAR = 0.0; EMISSION = rm_color(RM_FOREST); }
 }
