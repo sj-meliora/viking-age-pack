@@ -208,7 +208,7 @@ const MOODS := {
 		"cloud_lit": Color(1.0, 0.99, 0.97), "cloud_shade": Color(0.60, 0.65, 0.73),
 		"sun_rot": Vector3(-36, -62, 0), "sun_color": Color(1.0, 0.94, 0.84), "sun_energy": 2.6, "sun_glow": 0.6,
 		"sun_disc": 30.0, "shadow_opacity": 0.92, "cloud_shadow": 0.5,
-		"fog_color": Color(0.70, 0.78, 0.86), "fog_density": 0.00010, "aerial": 0.55, "sun_scatter": 0.08,
+		"fog_color": Color(0.70, 0.78, 0.86), "fog_density": 0.00023, "aerial": 0.55, "sun_scatter": 0.08,
 		"exposure": 1.05, "saturation": 0.95, "contrast": 1.08, "sky_light": 1.35, "far_light": 0.65, "air": 0.92, "rock_fill": 0.20,
 	},
 	"cloud": {
@@ -1675,7 +1675,7 @@ func _forest() -> void:
 	data.append_array(extra)
 	for t in extra.size() / 5:
 		stand.append(Vector2(extra[t * 5 + 3], 0.5))
-		shade.append(fmod(t * 0.6180339, 1.0))
+		shade.append(2.0 + fmod(t * 0.6180339, 1.0)) # 1.5보다 크면 셰이더가 덤불로 그린다
 	n += extra.size() / 5
 	var tiles := {}
 	for t in n:
@@ -1711,15 +1711,15 @@ func _forest() -> void:
 
 # 풀 다발의 메시: 가는 잎 여덟 장이 뿌리에서 조금씩 벌어져 휘어 오른다. UV.y는 잎의 높이(0~1)다.
 # 풀은 짧게 둔다(8~24 cm). 사람이 걷고 뛰는 것을 보려면 발이 보여야 하기 때문이다. (Claude가 정한 결정)
-func _clump_mesh() -> ArrayMesh:
+func _clump_mesh(n_tall := 6, n_short := 12) -> ArrayMesh:
 	var cr := RandomNumberGenerator.new()
 	cr.seed = 77
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# 휘는 긴 잎 여섯 장과 곧은 짧은 잎 열두 장. 삼각형은 다발마다 30개로, 굵은 잎 열 장이던 때와 같다. (#31)
 	# UV.x는 잎의 왼쪽(0)과 오른쪽(1), UV.y는 다발에서의 높이다. 셰이더가 멀리 있는 잎을 화소보다 가늘지 않게 넓힌다.
-	for b in 18:
-		var tall := b < 6
+	for b in n_tall + n_short:
+		var tall := b < n_tall
 		var segs := 2 if tall else 1
 		var ang := cr.randf() * TAU
 		var dir := Vector3(cos(ang), 0, sin(ang))
@@ -1930,12 +1930,12 @@ var UNDER_TRIES := 13000
 # - 풀밭: 카메라에서 20 m 안에서는 땅속으로 줄어들고(가까운 풀잎이 대신한다), 26 m부터 60 m까지 선다.
 var tall_tiles := [] # [MultiMeshInstance3D, 가운데, 수, 비탈인지]
 var TALL_SLOPE := 2.4  # 1 m²마다 심어 보는 수
-var TALL_MEADOW := 0.45
+var TALL_MEADOW := 0.7
 
 func _tall_tufts() -> void:
 	var r := RandomNumberGenerator.new()
 	r.seed = 5519
-	var mesh := _clump_mesh()
+	var mesh := _clump_mesh(5, 0) # 멀리서만 서므로 긴 잎 다섯 장이면 된다 (삼각형 15개, 마당의 다발은 30개)
 	var nz := FastNoiseLite.new()
 	nz.seed = 57
 	nz.frequency = 1.0 / 7.0
@@ -1949,8 +1949,8 @@ func _tall_tufts() -> void:
 	var mm_ := grass_mat.duplicate() as ShaderMaterial
 	mm_.set_shader_parameter("fade_start", 42.0)
 	mm_.set_shader_parameter("fade_end", 62.0)
-	mm_.set_shader_parameter("near_start", 17.0)
-	mm_.set_shader_parameter("near_end", 27.0)
+	mm_.set_shader_parameter("near_start", 15.0)
+	mm_.set_shader_parameter("near_end", 25.0)
 	var tiles := {}
 	var hp := Vector2(house_pos.x, house_pos.z)
 	for slope in [true, false]:
@@ -2004,7 +2004,7 @@ func _update_tall_tufts(c: Vector2, inside: bool) -> void:
 	for t in tall_tiles:
 		var d: float = c.distance_to(t[1])
 		var far := 80.0 if t[3] else 62.0
-		var on: bool = not inside and d - half < far and (t[3] or d + half > 17.0)
+		var on: bool = not inside and d - half < far and (t[3] or d + half > 15.0)
 		t[0].visible = on
 		if on: t[0].multimesh.visible_instance_count = int(t[2] * lerpf(1.0, 0.35, smoothstep(26.0, far, d)) * lerpf(0.6, 1.0, grass_level))
 
@@ -2163,7 +2163,7 @@ func _roof_grass() -> void:
 				var area := n.length() * 0.5
 				if area < 1e-5: continue
 				n = n.normalized()
-				if absf(n.y) < 0.35: continue
+				if absf(n.y) < 0.12: continue # 처마 끝의 둥근 면까지 심는다. 박공 쪽의 곧은 면만 뺀다
 				if n.y < 0.0: n = -n
 				var key := 0
 				var ln: Vector3 = tf.basis.inverse() * n

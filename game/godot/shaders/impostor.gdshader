@@ -34,6 +34,7 @@ varying float v_far;
 varying float v_cloud;
 varying vec3 v_tint;
 varying float v_up;
+varying float v_shrub; // 1이면 집 쪽 벽의 바위틈에 붙은 덤불 (world.gd의 _wall_shrubs, #30)
 
 void vertex() {
 	vec3 root = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
@@ -56,6 +57,9 @@ void vertex() {
 	// 보여서, 멀리서는 줄기를 땅속으로 내려 묻는다. 가문비나무(6~11번 칸)는 가지가 밑동까지 있어서 그대로 둔다
 	float bare = (ci >= 6 && ci < 12) ? 0.0 : 1.0;
 	y -= g.y * s * far_sink * bare * v_far * stand;
+	// 덤불은 줄기를 바위틈에 묻고, 갓만 바위에 붙인다. 줄기까지 그리면 벽에 박힌 점처럼 떠 보였다
+	v_shrub = step(1.5, INSTANCE_CUSTOM.g);
+	y -= g.y * s * v_shrub * max(0.34 - far_sink * bare * v_far * stand, 0.0);
 	VERTEX = root + right * x + vec3(0.0, y, 0.0);
 	NORMAL = normalize(mix(to_cam, vec3(0.0, 1.0, 0.0), far_flat * v_far * 0.6));
 	TANGENT = right;
@@ -63,7 +67,7 @@ void vertex() {
 	v_uv = mix(uvr.xy, uvr.zw, q);
 	v_tint = (ci >= 6 && ci < 12) ? mix(spruce_near, spruce_far, v_far) : vec3(1.0);
 	v_up = 1.0 - q.y;
-	v_shade = INSTANCE_CUSTOM.g;
+	v_shade = INSTANCE_CUSTOM.g - 2.0 * v_shrub;
 	v_cloud = cloud_shadow(root + vec3(0.0, g.y * s * 0.5, 0.0)) * smoothstep(90.0, 220.0, d) * cloud_shadow_k;
 }
 
@@ -93,6 +97,7 @@ void fragment() {
 	col = mix(col, vec3(lum), 0.25 * v_far) * mix(1.0, 0.82, v_far);
 	col = mix(col, canopy * mix(0.75, 1.25, clamp(lum * 6.0, 0.0, 1.0)), far_even * v_far);
 	col *= mix(1.0, mix(1.0 - crown_k, 1.0 + crown_k, smoothstep(0.05, 0.95, v_up)), v_far);
+	col *= mix(vec3(1.0), vec3(1.55, 1.45, 1.05), v_shrub); // 볕을 받는 자작나무 덤불은 숲의 갓보다 밝다
 	ALBEDO = col * tone * mix(0.85, 1.08, v_shade) * (1.0 - v_cloud);
 	NORMAL_MAP = mix(texture(normal_tex, v_uv, bias).rgb, vec3(0.5, 0.5, 1.0), far_flat * v_far);
 	ROUGHNESS = 0.9;

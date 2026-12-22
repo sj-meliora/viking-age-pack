@@ -94,6 +94,8 @@ func _place(kind: String, items: Array) -> void:
 		tf.origin.y = y
 		for key in [nm, nm + "_grass", nm + "_refl"]:
 			if not meshes.has(key): continue
+			# 뗏장 지붕의 풀 카드 대신 마당의 풀 다발을 심는다 (world.gd의 _roof_grass, #32)
+			if key.ends_with("_grass") and meshes[key].get_surface_count() == 1 and nm in ["storehouse", "smokehouse"]: continue
 			# 가까이 모여 있는 것은 재질마다 한 메시로 합쳐 그리는 횟수를 줄인다: 수련장 전체, 덕장 셋과 함지
 			var group := "all" if kind == "training" else ("racks" if nm.begins_with("rack") or nm == "tubs" else "")
 			if group != "":
