@@ -10,11 +10,16 @@ global uniform vec3 hero_pos;
 global uniform float wind_strength;
 
 // 풀의 무리(#31)를 나누면서 화면의 풀이 어두워져서, 밑동과 끝을 조금 밝히고 밑동의 그늘을 줄였다 (L 35.6 → 37.7)
-uniform vec3 base_color : source_color = vec3(0.16, 0.21, 0.07);
-uniform vec3 tip_a : source_color = vec3(0.31, 0.41, 0.11);
-uniform vec3 tip_b : source_color = vec3(0.45, 0.48, 0.15);
-uniform vec3 dry : source_color = vec3(0.56, 0.50, 0.27);
+// 그 뒤 참고 그림의 풀밭(색상각 105~107도)보다 초록에 치우쳐 있어서(119~125도), 색상을 누런 쪽으로 10도 돌리고 밝기를
+// 1.08배, 색도를 0.85배로 바꿨다 (#29, Claude가 정한 결정)
+uniform vec3 base_color : source_color = vec3(0.209, 0.227, 0.103);
+uniform vec3 tip_a : source_color = vec3(0.402, 0.438, 0.179);
+uniform vec3 tip_b : source_color = vec3(0.539, 0.516, 0.246);
+uniform vec3 dry : source_color = vec3(0.554, 0.501, 0.298);
 uniform sampler2D patch_noise : repeat_enable, filter_linear_mipmap;
+uniform float px_w = 0.0011;  // 잎의 폭의 아래 끝: 거리(m)마다의 반폭(m). 폰의 0.5배 화면에서 한 화소쯤이다
+uniform float root_k = 0.55;   // 밑동의 색에 잎의 색이 섞이는 양. 밑동이 검으면 다발이 땅에 꽂힌 것처럼 보인다 (#31)
+uniform float root_ao = 0.86;  // 밑동의 그늘
 uniform float fade_start = 16.0;
 uniform float fade_end = 26.0;
 
@@ -48,6 +53,9 @@ void vertex() {
 	off.xz += normalize(away + vec2(1e-4)) * push * 0.14;
 	off.y -= push * 0.07;
 
+	// 멀리 있는 가는 잎은 화소보다 가늘어져 반짝이므로, 화소 하나쯤의 폭까지 넓힌다
+	vec3 sd = normalize(cross(vec3(0.0, 1.0, 0.0), NORMAL) + vec3(1e-5));
+	wpos += sd * (UV.x - 0.5) * 2.0 * max(cam_d * px_w - 0.006, 0.0);
 	float hh = h * h;
 	wpos += off * hh;
 	wpos.y = root.y + (wpos.y - root.y) * shrink;
@@ -69,9 +77,9 @@ void fragment() {
 	// 양면으로 그리는 잎의 뒷면도 앞면과 같은 법선을 쓴다 (Godot은 뒷면의 법선을 뒤집는다)
 	if (!FRONT_FACING) NORMAL = -NORMAL;
 	float h = v_h;
-	vec3 col = mix(base_color, v_col, smoothstep(0.05, 0.9, h));
+	vec3 col = mix(mix(base_color, v_col, root_k), v_col, smoothstep(0.05, 0.9, h));
 	// 다발의 아래쪽은 서로 가려서 어둡다
-	float ao = mix(0.68, 1.0, smoothstep(0.0, 0.8, h));
+	float ao = mix(root_ao, 1.0, smoothstep(0.0, 0.8, h));
 	ALBEDO = col * ao;
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.08;

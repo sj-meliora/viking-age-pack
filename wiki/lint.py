@@ -4,6 +4,8 @@
 쓰는 법:
   python3 wiki/lint.py            # 점검만 한다. 오류가 있으면 1로 끝난다.
   python3 wiki/lint.py --index    # index.md를 쪽들의 앞머리와 요약에서 다시 만든 뒤 점검한다.
+  python3 wiki/lint.py --open [낱말]  # 모든 쪽의 "남은 문제"를 모아 보여 준다. 낱말을 주면 그 낱말이 든 것만 보여 준다.
+  python3 wiki/lint.py --stale    # 쪽의 updated보다 뒤에 바뀐 원본 자료(커밋 날짜)를 보여 준다. 낡았는지는 읽고 정한다.
 
 보는 것:
   - 앞머리: title, kind, status, updated, sources가 있고 값이 규칙에 맞는지
@@ -14,15 +16,16 @@
 쪽 사이의 모순과 오래된 주장은 스크립트가 보지 못한다. Claude가 쪽을 읽으면서 찾는다.
 """
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 import yaml
 
 ROOT = Path(__file__).resolve().parent
-KINDS = {"주제", "부품", "결정", "교훈", "방법", "자료"}
+KINDS = {"주제", "부품", "결정", "교훈", "방법", "자료", "깨달음", "개선"}
 STATUS = {"지금", "지난것"}
-FOLDERS = [("hero", "주인공"), ("world", "세계"), ("game", "게임"), ("method", "방법")]
+FOLDERS = [("insights", "깨달음과 개선"), ("hero", "주인공"), ("world", "세계"), ("game", "게임"), ("method", "방법")]
 SPECIAL = {"README.md", "index.md", "log.md"}
 LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
@@ -95,7 +98,43 @@ def build_index(found):
     return "\n".join(out)
 
 
+def open_problems(word):
+    hit = 0
+    for p in pages():
+        on = False
+        for ln in p.read_text(encoding="utf-8").splitlines():
+            if ln.startswith("## "):
+                on = ln.startswith("## 남은 문제")
+            elif on and ln.startswith("- ") and (not word or word in ln):
+                print(f"{p.relative_to(ROOT)}: {ln[2:]}")
+                hit += 1
+    print(f"남은 문제 {hit}개" + (f" ('{word}'가 든 것)" if word else ""))
+
+
+def stale():
+    repo = ROOT.parent
+    n = 0
+    for p in pages():
+        meta, _ = front(p.read_text(encoding="utf-8"))
+        for src in (meta or {}).get("sources") or []:
+            for name in re.findall(r"[\w./-]+\.(?:md|py|gd|gdshader|json|yml|sh)", str(src)):
+                f = repo / name
+                if not f.is_file():
+                    continue
+                day = subprocess.run(["git", "log", "-1", "--format=%cs", "--", name], cwd=repo,
+                                     capture_output=True, text=True).stdout.strip()
+                if day > str(meta.get("updated")):
+                    n += 1
+                    print(f"{p.relative_to(ROOT)} (updated {meta['updated']}): {name}가 {day}에 바뀌었다")
+    print(f"원본이 뒤에 바뀐 것 {n}개")
+
+
 def main():
+    if "--open" in sys.argv:
+        rest = sys.argv[sys.argv.index("--open") + 1:]
+        return open_problems(rest[0] if rest else "")
+    if "--stale" in sys.argv:
+        return stale()
     errors, warns = [], []
     found = []
     for p in pages():

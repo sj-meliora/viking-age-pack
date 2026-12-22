@@ -94,6 +94,7 @@ func _ready() -> void:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
+		"tones": await _tones()
 		"frames": await _frames()
 		"motion": _motion()
 		"camera": _camera_sway()
@@ -715,6 +716,8 @@ func _review_seqs() -> Array:
 		["shore-close", Vector2(-3, 24.5), 0.0, [PI - 0.35, 0.30, 3.0], _stick(0, -1, 1.0), 48, 0.0],
 		# 처음 자리에서 건너편 벽을 따라 천천히 훑는다(프레임마다 0.003 rad, 화면 가운데에서 1화소쯤): 먼 숲과 벼랑 (#28)
 		["pan-wall", S, hy - 0.54, [cy - 0.95, 0.10, 4.2], IDLE, 36, 0.003],
+		# 서쪽의 바위 언덕과 등성이를 천천히 훑는다: 가까운 바위의 판과 틈 (#30). 자가 점검의 기본 구간은 아니다
+		["pan-west", Vector2(-34, 8), -1.5708, [-1.5708 + PI - 0.05, 0.1, 5.0], IDLE, 36, 0.003],
 		# 마당을 걷는다: 풀과 가까운 땅
 		["yard-walk", S, hy, [cy, 0.16, 4.2], _stick(0, -1, 0.5), 36, 0.0],
 		# 처음 화면을 멈춘 채로 본다: 물결, 구름, 풀의 바람처럼 저절로 움직이는 것만 남는다
@@ -796,6 +799,47 @@ func _save_mask(path: String) -> void:
 func _set_quality(q: String) -> void:
 	while Settings.level != q: Settings.next_level()
 	main._apply_quality()
+
+# 색 보정의 판을 견준다 (#29). 자리마다 한 번만 자세를 잡고, 판마다 보정만 바꿔 저장한다.
+# --variants="이름;exposure:1.1,saturation:0.9|이름;tonemap:4" --moods=sun,cloud --views=play,west
+# 폴더: <out>/<판>/<날씨>/<장면>.png. 이름만 적은 판은 지금의 값이다. 쓸 수 있는 값은 world.gd의 _apply_grade에 있다. tonemap은 Environment.ToneMapper의 번호다.
+func _tones() -> void:
+	var set_f := []
+	var set_t := []
+	var out: String = args.get("out", "user://tones")
+	var views := {}
+	for v in _view_list(): views[v[0]] = v
+	_hide_ui()
+	for mood in str(args.get("moods", "sun,cloud")).split(",", false):
+		main.world.grade_test = {}
+		main.world.apply_mood(mood)
+		for name in str(args.get("views", "play,west,wall,toward-house")).split(",", false):
+			main.world.grade_test = {}
+			main.world._apply_grade(main.world.MOODS[mood])
+			await _pose_view(views[name])
+			for va in str(args.get("variants", "now")).split("|", false):
+				var parts := va.split(";")
+				var g := {}
+				if parts.size() > 1:
+					for kv in parts[1].split(",", false): g[kv.split(":")[0]] = float(kv.split(":")[1])
+				# f.이름:값은 숲(먼 그림)의, t.이름:값은 땅의 셰이더 값이다. 다음 판에서는 기본값으로 되돌린다.
+				for k in set_f: main.world.forest_mat.set_shader_parameter(k, null)
+				for k in set_t: main.world.terrain_mat.set_shader_parameter(k, null)
+				set_f = []
+				set_t = []
+				for k in g:
+					if String(k).begins_with("f."):
+						main.world.forest_mat.set_shader_parameter(String(k).substr(2), g[k])
+						set_f.append(String(k).substr(2))
+					elif String(k).begins_with("t."):
+						main.world.terrain_mat.set_shader_parameter(String(k).substr(2), g[k])
+						set_t.append(String(k).substr(2))
+				main.world.grade_test = g
+				main.world._apply_grade(main.world.MOODS[mood])
+				for i in 6: await RenderingServer.frame_post_draw
+				var dir := out.path_join(parts[0]).path_join(mood)
+				DirAccess.make_dir_recursive_absolute(dir)
+				_save(dir.path_join(name + ".png"))
 
 # 점검 구조의 그림. --qualities=high,low --moods=sun,cloud --views=이름,이름 --seqs=이름,이름 --seq-low=이름,이름
 # --mask-every=3. 폴더: <out>/<화질>-<날씨>/<장면>.png와 <장면>-mask.png,

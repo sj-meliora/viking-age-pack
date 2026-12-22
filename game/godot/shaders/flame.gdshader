@@ -6,6 +6,7 @@ render_mode blend_add, unshaded, cull_disabled, depth_draw_never, shadows_disabl
 
 uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap;
 uniform float strength = 0.9;
+uniform float gain = 1.0; // 집 안의 노출을 낮춘 만큼 밝힌다 (world.gd의 _apply_hall_light)
 
 void fragment() {
 	if (review_mask > 0.5) discard;
@@ -25,6 +26,6 @@ void fragment() {
 	vec3 cool = vec3(0.75, 0.16, 0.03);
 	float k = clamp(h * 1.25 + (n2 - 0.5) * 0.35, 0.0, 1.0);
 	vec3 col = k < 0.5 ? mix(hot, mid, k * 2.0) : mix(mid, cool, (k - 0.5) * 2.0);
-	ALBEDO = col * strength;
+	ALBEDO = col * strength * gain;
 	ALPHA = clamp(a * (1.15 - 0.5 * k), 0.0, 1.0);
 }

@@ -29,6 +29,9 @@ var cam_clear := 1.0 # 카메라가 집에 막혀 당겨진 비율 (1이면 막�
 var cam_ground := 1.0 # 카메라가 땅에 막혀 당겨진 비율
 var indoor_k := 0.0 # 카메라가 집 안에 있는 정도(0~1). 집 안에서는 노출을 올린다(눈이 어둠에 익는 것처럼).
 const EXPOSURE_IN := 1.7
+# 집 안의 채도와 대비. 바깥의 값을 바꿔도(#29) 사용자가 좋다고 한 집 안의 색이 바뀌지 않게 따로 둔다.
+const SATURATION_IN := 1.05
+const CONTRAST_IN := 1.04
 var hero_in_k := 0.0 # 주인공이 집 안에 있는 정도(0~1)
 const INDOOR_DIST := 3.2 # 집 안에서 카메라의 거리의 상한(m)
 const INDOOR_PITCH := 0.14 # 집 안에서 더하는 카메라의 내려다보는 각(rad)
@@ -515,7 +518,9 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	world.update_grass(p)
 	var want_in := 1.0 if world.camera_inside(p) else 0.0
 	indoor_k = want_in if snap else lerpf(indoor_k, want_in, 1.0 - exp(-dt * 2.5))
-	world.env.tonemap_exposure = lerpf(world.exposure_out, EXPOSURE_IN, indoor_k)
+	world.env.tonemap_exposure = lerpf(world.exposure_out, EXPOSURE_IN / world.hall_k, indoor_k)
+	world.env.adjustment_saturation = lerpf(world.saturation_out, SATURATION_IN, indoor_k)
+	world.env.adjustment_contrast = lerpf(world.contrast_out, CONTRAST_IN, indoor_k)
 
 func _update_auto(dt: float) -> void:
 	var ms := RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())

@@ -33,6 +33,7 @@ uniform vec4 cloud_shade : source_color = vec4(0.62, 0.67, 0.75, 1.0);
 uniform float cloud_opacity = 1.0;
 uniform vec2 cloud_wind = vec2(9.0, 3.0); // 구름이 흘러가는 빠르기(m/s)
 uniform float view_energy = 1.0; // 눈에 보이는 하늘의 밝기 (큐브맵은 1)
+uniform float sky_light = 1.0; // 땅과 집을 비추는 하늘빛의 세기. 보이는 하늘의 밝기는 그대로 두고 그늘과 풀밭만 밝힌다 (#29, Claude가 정한 결정)
 
 uniform float cloud_v2 = 1.0;   // 시험용: 0이면 옛 구름(빛과 가장자리)으로 그린다
 uniform float cloud_edge = 0.07; // 구름의 가장자리를 갉는 잔 노이즈의 세기
@@ -118,6 +119,7 @@ void sky() {
 		col = mix(ground_horizon_color.rgb, ground_bottom_color.rgb, clamp(1.0 - pow(1.0 - c, 50.0), 0.0, 1.0));
 	}
 	if (!AT_CUBEMAP_PASS) col *= view_energy;
+	else col *= sky_light;
 	if (review_mask > 0.5 && !AT_CUBEMAP_PASS) col = rm_color(dens > 0.5 ? RM_CLOUD : RM_SKY);
 	COLOR = col;
 }

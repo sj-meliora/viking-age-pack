@@ -88,6 +88,24 @@ def git(*a, cwd=REPO):
     return subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True, check=True).stdout.strip()
 
 
+# 3D에 쓰지 않는 그림: 밉맵이 없어도 된다
+NO_MIPMAP_OK = {"icon.svg"}
+
+
+def check_mipmaps(root=None):
+    """밉맵 없이 불러들인 그림을 찾는다. Godot은 새 그림을 밉맵 없이 불러들인다. 그대로 3D에 쓰면 셰이더의 밉맵 설정이
+    아무 일도 하지 않고 멀리서 반짝인다. 숲과 벼랑에서 두 번 놓쳤다 (wiki/insights/settings-that-never-arrive.md)"""
+    root = Path(root or GODOT_DIR)
+    bad = []
+    for f in sorted(root.rglob("*.import")):
+        if ".godot" in f.parts or f.name[:-7] in NO_MIPMAP_OK:
+            continue
+        s = f.read_text()
+        if 'importer="texture"' in s and "mipmaps/generate=false" in s:
+            bad.append(str(f.relative_to(root))[:-7])
+    return bad
+
+
 def work_id():
     """지금의 작업 트리의 이름: 커밋과, 커밋하지 않은 바뀐 내용의 해시"""
     sha = git("rev-parse", "HEAD")
@@ -728,6 +746,9 @@ def accept(run, note=""):
 
 
 def run_all(report=None, quick=False):
+    bad = check_mipmaps()
+    if bad:
+        sys.exit("밉맵 없이 불러들인 그림이 있다. .import에서 mipmaps/generate=true로 바꾸고 다시 불러들인다: " + ", ".join(bad))
     sha, wid = work_id()
     new = CACHE / "runs" / (wid + ("-quick" if quick else ""))
     if not (new / "meta.json").exists():

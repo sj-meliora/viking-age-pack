@@ -11,6 +11,11 @@ uniform vec4 cell_uv[24];  // x0, y0, x1, y1 (0~1, 위가 0)
 uniform vec4 cell_geo[24]; // 폭(m), 높이(m), 밑동의 x(0~1), 밑동의 y(0~1, 위가 0)
 uniform float tone = 1.0;
 uniform float cloud_shadow_k = 0.5; // 땅(terrain.gdshader)과 같은 구름의 그늘
+uniform float stand = 1.0;    // 1이면 종과 크기를 숲의 무리로 묶은 값(world.gd의 _forest_stands)을 쓴다
+uniform float far_flat = 0.5; // 멀리서 갓 하나하나의 굴곡을 덜고, 숲 지붕 하나로 빛을 받는 정도
+uniform float far_even = 0.3; // 멀리서 종마다의 색을 숲의 색으로 모으는 정도
+uniform float far_sink = 0.26; // 멀리서 소나무와 자작나무의 맨 줄기를 땅속으로 묻는 정도(나무 높이의 비율)
+uniform vec3 canopy : source_color = vec3(0.22, 0.27, 0.17);
 uniform vec3 trunk_far : source_color = vec3(0.09, 0.08, 0.06); // 멀리서 본 숲 속의 줄기(갓 사이의 그늘에 묻힌다)
 
 // 3D를 낮은 해상도로 그려 FSR로 키울 때 엔진이 낮추는 밉맵의 치우침(-log2(1/비율))을 되돌린다 (main.gd가 넣는다)
@@ -27,7 +32,8 @@ varying float v_cloud;
 void vertex() {
 	vec3 root = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	float s = length(MODEL_MATRIX[1].xyz);
-	int ci = int(INSTANCE_CUSTOM.r * 255.0 + 0.5);
+	int ci = int(mix(INSTANCE_CUSTOM.r, INSTANCE_CUSTOM.b, stand) * 255.0 + 0.5);
+	s *= mix(1.0, INSTANCE_CUSTOM.a * 2.0, stand);
 	vec4 uvr = cell_uv[ci];
 	vec4 g = cell_geo[ci];
 	vec3 to_cam = CAMERA_POSITION_WORLD - root;
@@ -38,14 +44,18 @@ void vertex() {
 	vec2 q = UV; // x 오른쪽, y 아래
 	float x = (q.x - g.z) * g.x * s;
 	float y = (g.w - q.y) * g.y * s;
+	float d = distance(CAMERA_POSITION_WORLD, root);
+	v_far = smoothstep(90.0, 420.0, d);
+	// 숲 속에서는 이웃한 나무에 가려 줄기가 보이지 않는다. 성긴 비탈의 소나무와 자작나무는 가는 줄기 위에 갓만 얹혀 야자수처럼
+	// 보여서, 멀리서는 줄기를 땅속으로 내려 묻는다. 가문비나무(6~11번 칸)는 가지가 밑동까지 있어서 그대로 둔다
+	float bare = (ci >= 6 && ci < 12) ? 0.0 : 1.0;
+	y -= g.y * s * far_sink * bare * v_far * stand;
 	VERTEX = root + right * x + vec3(0.0, y, 0.0);
-	NORMAL = to_cam;
+	NORMAL = normalize(mix(to_cam, vec3(0.0, 1.0, 0.0), far_flat * v_far * 0.6));
 	TANGENT = right;
 	BINORMAL = vec3(0.0, 1.0, 0.0);
 	v_uv = mix(uvr.xy, uvr.zw, q);
 	v_shade = INSTANCE_CUSTOM.g;
-	float d = distance(CAMERA_POSITION_WORLD, root);
-	v_far = smoothstep(90.0, 420.0, d);
 	v_cloud = cloud_shadow(root + vec3(0.0, g.y * s * 0.5, 0.0)) * smoothstep(90.0, 220.0, d) * cloud_shadow_k;
 }
 
@@ -73,8 +83,9 @@ void fragment() {
 	// 멀어질수록 잎의 빛이 공기에 흐려진다: 채도를 덜고 조금 어둡게 해서, 갓이 하나하나 밝은 점으로 튀지 않게 한다
 	float lum = dot(col, vec3(0.3, 0.55, 0.15));
 	col = mix(col, vec3(lum), 0.25 * v_far) * mix(1.0, 0.82, v_far);
+	col = mix(col, canopy * mix(0.75, 1.25, clamp(lum * 6.0, 0.0, 1.0)), far_even * v_far);
 	ALBEDO = col * tone * mix(0.85, 1.08, v_shade) * (1.0 - v_cloud);
-	NORMAL_MAP = texture(normal_tex, v_uv, bias).rgb;
+	NORMAL_MAP = mix(texture(normal_tex, v_uv, bias).rgb, vec3(0.5, 0.5, 1.0), far_flat * v_far);
 	ROUGHNESS = 0.9;
 	BACKLIGHT = col * 0.25 * (1.0 - v_cloud);
 	if (review_mask > 0.5) { ALBEDO = vec3(0.0); ROUGHNESS = 1.0; METALLIC = 0.0; SPECULAR = 0.0; EMISSION = rm_color(RM_FOREST); }
