@@ -45,6 +45,7 @@ uniform float slope_rms = 0.11;   // 물결의 기울기 RMS (초속 2~3 m의 �
 uniform float wave_bias = 2.0;    // 물결 그림을 이만큼(두 단계) 흐린 밉맵에서 읽는다
 #include "res://shaders/review_mask.gdshaderinc"
 #include "res://shaders/haze.gdshaderinc"
+#include "res://shaders/mountain_shade.gdshaderinc"
 #include "res://shaders/snow.gdshaderinc"
 uniform vec3 ice_col : source_color = vec3(0.66, 0.72, 0.76); // 물가의 얇은 얼음 (#33)
 global uniform vec3 hero_pos;
@@ -351,7 +352,7 @@ void fragment() {
 	}
 	float hz = haze_amount(wpos, CAMERA_POSITION_WORLD);
 	ALBEDO *= 1.0 - hz;
-	EMISSION = mix(EMISSION, haze.rgb, hz);
+	EMISSION = mix(EMISSION, haze_rgb(wpos, CAMERA_POSITION_WORLD, hz > 0.02 ? mtn_lit(wpos + vec3(0.0, 8.0, 0.0)) : 1.0), hz);
 	ROUGHNESS = mix(clamp(0.04 + unres * 2.0, 0.04, 0.4) + foam * 0.6, 0.45, ice);
 	METALLIC = 0.0;
 	SPECULAR = mix(mix(0.35, 0.1, foam), 0.0, refl_on);

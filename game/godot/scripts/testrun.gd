@@ -58,6 +58,9 @@ func _ready() -> void:
 		main._mood_label()
 	# --time=evening: 시각 (#37, Daylight.ORDER). --clock=21.5: 시각을 그 시로 멈춘다
 	if args.has("time"): _set_time(str(args.time))
+	if args.get("torch", "1") == "0": # 횃불이 없는 마당과 견준다 (#39)
+		for l in main.world.dusk.torches + main.world.dusk.flames: l.layers = 0
+		for l in main.world.dusk.torches: l.light_cull_mask = 0
 	if args.has("clock"): _set_clock(float(args.clock))
 	# --mirror=1: 물을 거울로 그린다(비친 그림만 본다).
 	if args.get("mirror", "") == "1": main.world.water_mat.set_shader_parameter("debug_mirror", 1.0)
@@ -1141,7 +1144,7 @@ func _tones() -> void:
 # --mask-every=3. 폴더: <out>/<화질>-<날씨>/<장면>.png와 <장면>-mask.png,
 # <out>/seq/<화질>-<날씨>/<구간>/000.png …, m000.png …(가림 그림), cams.json
 # --times=morning,evening,night --time-views=play,along-west --time-seqs=still: 늦은 오후 다음에 이 시각들도 그린다 (#37).
-# 폴더는 <화질>-<날씨>-<시각>이다
+# 폴더는 <화질>-<날씨>-<시각>이다. 시각은 h20.1처럼 몇 시인지로 적어도 된다
 func _review() -> void:
 	var out: String = args.get("out", "user://review")
 	var qualities: PackedStringArray = str(args.get("qualities", "high,low")).split(",", false)
@@ -1171,6 +1174,8 @@ func _review() -> void:
 			var first: String = main.world.time_name
 			for t: String in PackedStringArray([first]) + str(args.get("times", "")).split(",", false):
 				var sub: String = "%s-%s" % [q, mood]
+				# 다른 시각은 첫 화질에서만 다 그리고, 나머지 화질에서는 빛이 가장 센 저녁만 본다 (다 그리면 점검이 45분을 넘었다)
+				if t != first and q != qualities[0] and (t != "evening" or mood != seq_mood): continue
 				if t != first:
 					sub += "-" + t
 					_set_time(t)
@@ -1193,6 +1198,9 @@ func _review() -> void:
 	print("review done in %.0f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
 
 func _set_time(t: String) -> void:
+	if t.begins_with("h") and t.substr(1).is_valid_float(): # --times=h20.1: 그 시로 멈춘다
+		_set_clock(float(t.substr(1)))
+		return
 	main.world.set_time(t)
 	main.time_pick = t
 	main._time_label()

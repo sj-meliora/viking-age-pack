@@ -27,6 +27,7 @@ uniform vec3 trunk_far : source_color = vec3(0.09, 0.08, 0.06); // 멀리서 본
 // 3D를 낮은 해상도로 그려 FSR로 키울 때 엔진이 낮추는 밉맵의 치우침(-log2(1/비율))을 되돌린다 (main.gd가 넣는다)
 #include "res://shaders/review_mask.gdshaderinc"
 #include "res://shaders/haze.gdshaderinc"
+#include "res://shaders/mountain_shade.gdshaderinc"
 #include "res://shaders/snow.gdshaderinc"
 #include "res://shaders/season.gdshaderinc"
 global uniform float fsr_bias;
@@ -38,6 +39,8 @@ varying float v_shade;
 varying float v_far;
 varying float v_cloud;
 varying float v_haze;
+varying float v_lit; // 산의 그늘 밖이면 1 (#39)
+varying vec3 v_hcol;
 varying vec3 v_tint;
 varying float v_up;
 varying float v_birch; // 1이면 자작나무 (12번 칸부터)
@@ -77,6 +80,8 @@ void vertex() {
 	v_birch = ci >= 12 ? 1.0 : 0.0;
 	v_shade = INSTANCE_CUSTOM.g - 2.0 * v_shrub;
 	v_haze = haze_amount(root + vec3(0.0, g.y * s * 0.5, 0.0), CAMERA_POSITION_WORLD);
+	v_lit = mix(1.0, mtn_lit(root + vec3(0.0, g.y * s * 0.5, 0.0)), smoothstep(90.0, 220.0, d));
+	v_hcol = haze_rgb(root, CAMERA_POSITION_WORLD, v_lit);
 	v_cloud = cloud_shadow(root + vec3(0.0, g.y * s * 0.5, 0.0)) * smoothstep(90.0, 220.0, d) * cloud_shadow_k;
 }
 
@@ -125,6 +130,20 @@ void fragment() {
 	SPECULAR = mix(0.04, spec_far, v_far);
 	BACKLIGHT = col * 0.25 * (1.0 - v_cloud) * (1.0 - v_haze);
 	ALBEDO *= 1.0 - v_haze;
-	EMISSION = haze.rgb * v_haze;
+	EMISSION = v_hcol * v_haze;
+	if (far_sun.r > 0.0005) {
+		vec3 fsn = NORMAL_MAP * 2.0 - 1.0;
+		fsn.z = sqrt(max(0.0, 1.0 - dot(fsn.xy, fsn.xy)));
+		float nl = dot(normalize(TANGENT * fsn.x + BINORMAL * fsn.y + NORMAL * fsn.z), (VIEW_MATRIX * vec4(sky_sun, 0.0)).xyz);
+		EMISSION += ALBEDO * far_sun.rgb * max(nl + 0.9, 0.0) / 3.61 * v_lit * v_far; // 가까운 나무는 땅처럼 엔진의 빛만 받는다
+	}
 	if (review_mask > 0.5) { ALBEDO = vec3(0.0); ROUGHNESS = 1.0; METALLIC = 0.0; SPECULAR = 0.0; EMISSION = rm_color(RM_FOREST); }
+}
+
+// 엔진의 셈(diffuse_lambert_wrap과 뒤에서 비치는 빛)을 그대로 옮기고, 직사광에만 산의 그늘을 곱한다 (#39)
+void light() {
+	float r1 = 1.0 + ROUGHNESS;
+	float d = max((dot(NORMAL, LIGHT) + ROUGHNESS) / (r1 * r1), 0.0) / PI;
+	float at = ATTENUATION * (LIGHT_IS_DIRECTIONAL ? v_lit : 1.0);
+	DIFFUSE_LIGHT += LIGHT_COLOR * (d + (1.0 / PI - d) * BACKLIGHT) * at;
 }

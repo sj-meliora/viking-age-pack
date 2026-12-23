@@ -27,6 +27,7 @@ var p_shore: AudioStreamPlayer3D
 var p_brook: AudioStreamPlayer3D
 var p_falls: AudioStreamPlayer3D
 var p_fire: AudioStreamPlayer3D
+var p_torch: AudioStreamPlayer3D # 가장 가까운 횃불 (#39)
 var voices: Array[AudioStreamPlayer3D] = []
 var swashes: Array[AudioStream] = []
 var _noise: Image
@@ -70,6 +71,8 @@ func setup(m: Node3D) -> void:
 	p_fire.attenuation_filter_cutoff_hz = 20500.0
 	var hr: Array = world.house_info.get("hearth", [])
 	if hr.size() >= 2: p_fire.position = world.house_tf * Vector3(hr[0], 0.5, hr[1])
+	p_torch = _p3("fire", 1.3, 16.0)
+	p_torch.pitch_scale = 1.18
 	for i in 7: swashes.append(_load("swash%d" % i, false))
 	for i in 10: voices.append(_p3("", 4.0, 60.0))
 	set_on(on, true)
@@ -122,10 +125,10 @@ func set_on(v: bool, snap := false) -> void:
 	on = v
 	if snap: level = 1.0 if on else 0.0
 	if on and not p_wind.playing:
-		for p in [p_wind, p_shore, p_brook, p_falls, p_fire] + p_gust: p.play(rng.randf() * p.stream.get_length())
+		for p in [p_wind, p_shore, p_brook, p_falls, p_fire, p_torch] + p_gust: p.play(rng.randf() * p.stream.get_length())
 
 func _stop() -> void:
-	for p in [p_wind, p_shore, p_brook, p_falls, p_fire] + p_gust + voices: p.stop()
+	for p in [p_wind, p_shore, p_brook, p_falls, p_fire, p_torch] + p_gust + voices: p.stop()
 
 static func db(k: float) -> float:
 	return linear_to_db(maxf(k, 0.0001))
@@ -192,6 +195,11 @@ func _process(dt: float) -> void:
 	var near := 1.0 - smoothstep(6.0, 48.0, at.distance_to(Vector2(p_shore.position.x, p_shore.position.z)))
 	p_falls.volume_db = (-24.0 if winter else -19.0) + db(near)
 	p_fire.volume_db = 1.0
+	var tl: float = world.dusk.lit if world.dusk != null else 0.0
+	if tl > 0.0:
+		for l in world.dusk.torches:
+			if l.position.distance_squared_to(ear) < p_torch.position.distance_squared_to(ear): p_torch.position = l.position
+	p_torch.volume_db = db(tl) - 3.0
 
 func _nearest2(p: Vector2) -> Vector2:
 	var best := Vector2.ZERO

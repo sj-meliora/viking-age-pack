@@ -124,11 +124,16 @@ uniform float path_k = 1.0;
 #include "res://shaders/snow.gdshaderinc"
 #include "res://shaders/season.gdshaderinc"
 #include "res://shaders/haze.gdshaderinc"
+#include "res://shaders/mountain_shade.gdshaderinc"
 #include "res://shaders/rock_joints.gdshaderinc"
 #include "res://shaders/meadow.gdshaderinc"
 
 varying vec3 wpos;
 varying vec3 wnorm;
+#ifdef FAR_SUN
+varying float v_lit; // 산의 그늘 밖이면 1
+varying float v_f0;  // 반사율. light()는 SPECULAR를 읽지 못한다
+#endif
 
 float seg_dist(vec2 p, vec2 a, vec2 b) {
 	vec2 ab = b - a;
@@ -832,7 +837,21 @@ void fragment() {
 	float hz = haze_amount(wpos, CAMERA_POSITION_WORLD);
 	ALBEDO *= 1.0 - hz;
 	SPECULAR *= 1.0 - hz;
-	EMISSION = mix(EMISSION, haze.rgb, hz);
+	float lit = 1.0;
+#ifdef FAR_SUN
+	// 먼 벽에는 산의 그늘이 지고, 마당에서 해가 진 뒤에도 위쪽에는 볕이 남는다 (#39). 가까운 땅의 볕은 엔진의 빛 하나가 맡는다.
+	lit = mix(mtn_lit(wpos), 1.0, w_near);
+	v_lit = lit;
+	v_f0 = 0.16 * SPECULAR * SPECULAR;
+	if (far_sun.r > 0.0005) {
+		vec3 fsn = NORMAL_MAP * 2.0 - 1.0;
+		fsn.z = sqrt(max(0.0, 1.0 - dot(fsn.xy, fsn.xy)));
+		vec3 fn = normalize(mix(NORMAL, TANGENT * fsn.x + BINORMAL * fsn.y + NORMAL * fsn.z, NORMAL_MAP_DEPTH));
+		float nl = max(dot(fn, (VIEW_MATRIX * vec4(sky_sun, 0.0)).xyz), 0.0);
+		EMISSION += ALBEDO * far_sun.rgb * nl * lit * (1.0 - w_near);
+	}
+#endif
+	EMISSION = mix(EMISSION, haze_rgb(wpos, CAMERA_POSITION_WORLD, lit), hz);
 	if (review_mask > 0.5) {
 		int cn = RM_GROUND;
 		if (max(rk, sp.g * (1.0 - 0.65 * sp.a * smoothstep(25.0, 60.0, cam_d))) > 0.5) cn = RM_NEAR_ROCK;
@@ -847,3 +866,26 @@ void fragment() {
 		EMISSION = rm_color(w_near > 0.5 ? cn : cf);
 	}
 }
+
+#ifdef FAR_SUN
+// 엔진의 셈(diffuse_burley, schlick_ggx)을 그대로 옮기고, 직사광에만 산의 그늘을 곱한다 (#39)
+float fs_pow5(float x) { float a = 1.0 - x; float b = a * a; return b * b * a; }
+
+void light() {
+	vec3 H = normalize(VIEW + LIGHT);
+	float nl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
+	float nv = max(dot(NORMAL, VIEW), 1e-4);
+	float nh = clamp(dot(NORMAL, H), 0.0, 1.0);
+	float lh = clamp(dot(LIGHT, H), 0.0, 1.0);
+	float at = ATTENUATION * (LIGHT_IS_DIRECTIONAL ? v_lit : 1.0);
+	float fd = 2.0 * lh * lh * ROUGHNESS - 0.5;
+	DIFFUSE_LIGHT += LIGHT_COLOR * (nl / PI * (1.0 + fd * fs_pow5(nv)) * (1.0 + fd * fs_pow5(nl))) * at;
+	float ag = ROUGHNESS * ROUGHNESS;
+	float d0 = nh * ag;
+	float k = ag / max(1.0 - nh * nh + d0 * d0, 1e-7);
+	float D = k * k / PI;
+	float V = 0.5 / max(mix(2.0 * nl * nv, nl + nv, ag), 1e-5);
+	float F = v_f0 + (clamp(v_f0 * 50.0, 0.0, 1.0) - v_f0) * fs_pow5(lh);
+	SPECULAR_LIGHT += LIGHT_COLOR * (nl * D * V * F) * SPECULAR_AMOUNT * at;
+}
+#endif

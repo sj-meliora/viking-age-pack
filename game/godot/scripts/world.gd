@@ -90,6 +90,9 @@ func build() -> void:
 	yard = Yard.new()
 	add_child(yard)
 	yard.build(self)
+	dusk = DuskLights.new()
+	add_child(dusk)
+	dusk.build(self)
 	_rocks()
 	_trees()
 	obstacles.append_array(_late)
@@ -598,7 +601,7 @@ func set_season(s: String) -> void:
 	RenderingServer.global_shader_parameter_set("snow_amount", 1.0 if w else 0.0)
 	RenderingServer.global_shader_parameter_set("autumn_amount", 1.0 if s == "autumn" else 0.0)
 	RenderingServer.global_shader_parameter_set("spring_amount", 1.0 if s == "spring" else 0.0)
-	for tmat in [terrain_mat, terrain_refl_mat]:
+	for tmat in [terrain_mat, terrain_far_mat, terrain_refl_mat]:
 		if tmat != null: tmat.set_shader_parameter("snow_line", SEASON_SNOW_LINE[s])
 	var tk: Vector3 = SEASON_TURF[s]
 	for t in turf_mats:
@@ -637,6 +640,7 @@ static func _lin(c: Color) -> Vector3:
 	return Vector3(l.r, l.g, l.b)
 var terrain_mat: ShaderMaterial
 var terrain_refl_mat: ShaderMaterial
+var terrain_far_mat: ShaderMaterial # 먼 조각: 산의 그늘과 노을의 볕을 넣는다 (#39)
 var forest_mat: ShaderMaterial
 var grass_mat: ShaderMaterial
 var leaf_mats: Array[ShaderMaterial] = [] # 가까운 나무의 잎
@@ -658,6 +662,8 @@ func apply_mood(name: String) -> void:
 	var key: float = m.get("key", 1.0) # 늦은 오후에 견준 직사광
 	if m.has("sun_alt"):
 		sky_dir = Daylight.dir(m.sun_alt, m.sun_az)
+		m["far_col"] = m.sun_color
+		m["far_energy"] = m.sun_energy
 		_key_light(m)
 		key = float(m.sun_energy) / float(mood_base(name).sun_energy)
 	var sd: Vector3 = sun.transform.basis.z.normalized()
@@ -667,7 +673,11 @@ func apply_mood(name: String) -> void:
 	for k in SKY_COLORS: RenderingServer.global_shader_parameter_set(SKY_COLORS[k], _lin(m[k]))
 	RenderingServer.global_shader_parameter_set("sky_sun", sky_dir)
 	RenderingServer.global_shader_parameter_set("sky_dusk", m.get("dusk", Vector3.ZERO))
-	RenderingServer.global_shader_parameter_set("sky_misc", Vector4(m.sun_glow, m.air, m.sun_disc, 0.0))
+	RenderingServer.global_shader_parameter_set("sky_under", m.get("under", Vector3.ZERO))
+	var bl: Vector3 = m.get("belt", Vector3.ZERO)
+	RenderingServer.global_shader_parameter_set("sky_belt", Vector4(bl.x, bl.y, bl.z, clampf(bl.x / 0.13, 0.0, 1.0)))
+	_far_sun(m, sky_dir)
+	_sky_misc(m)
 	for k in ["horizon_power", "cloud_cover", "cloud_soft", "cloud_opacity"]:
 		if sm.get_shader_parameter(k) != m[k]: sm.set_shader_parameter(k, m[k])
 	# 땅을 비추는 큐브맵: 시각이 흐르는 동안에는 가끔만 다시 굽는다
@@ -705,11 +715,12 @@ func apply_mood(name: String) -> void:
 	if stream_mat != null:
 		stream_mat.set_shader_parameter("sky_col", Vector3(sky_mean.r, sky_mean.g, sky_mean.b))
 	_apply_grade(m)
+	if dusk != null: dusk.apply(day)
 	RenderingServer.global_shader_parameter_set("sun_dir", sd)
 	# 땅과 물에 지는 구름의 그늘은 하늘과 같은 구름을 읽는다
 	RenderingServer.global_shader_parameter_set("cloud_params", Vector4(m.cloud_cover, m.cloud_soft, 9000.0, 2200.0))
 	RenderingServer.global_shader_parameter_set("cloud_wind", Vector2(9.0, 3.0))
-	for tmat in [terrain_mat, terrain_refl_mat, forest_mat]:
+	for tmat in [terrain_mat, terrain_far_mat, terrain_refl_mat, forest_mat]:
 		if tmat != null: tmat.set_shader_parameter("cloud_shadow_k", m.cloud_shadow * minf(key, 1.0))
 	if refl_env != null: _sync_refl_env()
 
@@ -719,12 +730,14 @@ func mood_base(name: String) -> Dictionary:
 	m.merge(SEASON_MOODS.get(season, {}).get(name, {}), true)
 	return m
 
+var dusk: DuskLights # 저녁의 불빛 (#39)
 var day_k := 1.0 # 늦은 오후에 견준 하늘빛의 밝기. 집 안에 드는 빛에 쓴다
 
 # 해가 산 뒤로 지면 직사광을 끄고, 어두워지면 달빛으로 바꾼다. 직사광 하나로 두 빛을 이어 쓰되, 둘 다 꺼진 사이에 방향을 바꾼다.
 # 달은 해의 맞은편에 있다(보름달). 하늘의 달은 #41에서 그린다
 func _key_light(m: Dictionary) -> void:
-	var night := smoothstep(-2.0, -5.0, float(m.sun_alt)) # 봄의 한밤에도 해는 -5도까지만 내려간다. 그때에도 달빛이 다 차야 한다
+	var night := smoothstep(-3.4, -5.2, float(m.sun_alt)) # 봄의 한밤에도 해는 -5도까지만 내려간다. 그때에도 달빛이 다 차야 한다
+	sun.light_specular = lerpf(1.0, 0.25, night) # 달을 마주 보면 풀 밑의 땅이 잿빛으로 번들거렸다
 	if night > 0.0:
 		sun.light_color = Daylight.MOON_COLOR
 		m.sun_energy = Daylight.MOON_ENERGY * night * float(mood_base(mood).sun_energy) / float(MOODS["sun"].sun_energy)
@@ -742,6 +755,70 @@ func _key_light(m: Dictionary) -> void:
 	if _key_night: sun.rotation_degrees = Vector3(-clampf(-u.alt + 6.0, 24.0, 40.0), 180.0 - fposmod(u.az + 180.0, 360.0), 0)
 	else: sun.rotation_degrees = Vector3(-maxf(u.alt, 3.0), 180.0 - float(u.az), 0)
 	m.sun_energy = float(m.sun_energy) * _pass_k()
+
+# 산의 그늘과 벽에 남는 볕 (#39, mountain_shade.gd): 해가 낮아질수록 먼 벽에 산의 그늘을 넣는다. 마당의 직사광은 해가 산등성이에
+# 닿으면 꺼지지만 벽의 위쪽에는 해가 지평선에 닿을 때까지 볕이 남으므로, 마당에서 빠진 만큼의 볕을 먼 벽에 따로 더한다.
+const SHADE_STEP := 0.10 # 해가 이만큼(도) 움직이면 그늘을 다시 셈한다
+var shade_tex: ImageTexture
+var _shade_dir := Vector3.ZERO
+var _shade_job := -1
+var _shade_out: Image
+var sunset_test := 1.0 # 시험용: 0이면 산의 그늘과 노을의 공기를 넣지 않는다
+
+func _far_sun(m: Dictionary, dir: Vector3) -> void:
+	var k := 0.0
+	var res := Vector3.ZERO
+	var hs: Vector3 = m.get("haze_sun", Vector3.ZERO)
+	var hb: Vector3 = m.get("haze_back", Vector3.ONE)
+	if m.has("sun_alt") and sunset_test > 0.0:
+		var alt: float = m.sun_alt
+		var night := smoothstep(-3.4, -5.2, alt)
+		k = (1.0 - smoothstep(0.5, 0.95, float(m.p))) * (1.0 - night)
+		var base: float = mood_base(mood).sun_energy
+		var full: float = maxf(m.far_energy, base * 0.95 * smoothstep(-1.5, 1.0, alt)) if m.p < 0.12 else float(m.far_energy)
+		var left := maxf(full - (0.0 if _key_night else float(m.sun_energy)), 0.0)
+		res = _lin(m.far_col).lerp(Vector3(1.0, 0.56, 0.26), 0.7) * left * 1.35 # 그대로 쓰면 바위벽이 벽돌색이 된다
+		if k > 0.0: _shade(dir)
+	else:
+		hs = Vector3.ZERO
+		hb = Vector3.ONE
+	RenderingServer.global_shader_parameter_set("far_sun", Vector4(res.x, res.y, res.z, k))
+	RenderingServer.global_shader_parameter_set("haze_sun", hs)
+	RenderingServer.global_shader_parameter_set("haze_back", hb)
+	var az := Vector2(dir.x, dir.z).normalized()
+	RenderingServer.global_shader_parameter_set("haze_az", Vector4(az.x, az.y, k * (1.0 if mood == "sun" else 0.4), 0.0))
+
+func _shade(dir: Vector3) -> void:
+	if _far_h.is_empty(): return
+	if shade_tex == null or time_name != "flow": # 멈춘 시각은 바로 셈한다
+		if shade_tex == null or not dir.is_equal_approx(_shade_dir):
+			_shade_dir = dir
+			_shade_set(MountainShade.image(MountainShade.sweep(_far_h, _fn.x, _fn.y, _fs, dir), _fn.x, _fn.y))
+		return
+	if _shade_job >= 0 or rad_to_deg(dir.angle_to(_shade_dir)) < SHADE_STEP: return
+	_shade_dir = dir
+	_shade_job = WorkerThreadPool.add_task(func() -> void:
+		_shade_out = MountainShade.image(MountainShade.sweep(_far_h, _fn.x, _fn.y, _fs, dir), _fn.x, _fn.y))
+
+func _tick_shade() -> void:
+	if _shade_job < 0 or not WorkerThreadPool.is_task_completed(_shade_job): return
+	WorkerThreadPool.wait_for_task_completion(_shade_job)
+	_shade_job = -1
+	if time_name == "flow": _shade_set(_shade_out)
+
+func _shade_set(img: Image) -> void:
+	if shade_tex != null:
+		shade_tex.update(img)
+		return
+	shade_tex = ImageTexture.create_from_image(img)
+	var r := Vector4(_f0.x - 0.5 * _fs, _f0.y - 0.5 * _fs, 1.0 / (_fn.x * _fs), 1.0 / (_fn.y * _fs))
+	for mt in [terrain_far_mat, terrain_refl_mat, forest_mat, water_mat]:
+		if mt == null: continue
+		mt.set_shader_parameter("mtn_shade", shade_tex)
+		mt.set_shader_parameter("mtn_rect", r)
+
+func _exit_tree() -> void:
+	if _shade_job >= 0: WorkerThreadPool.wait_for_task_completion(_shade_job)
 
 # 시각이 흐를 때 해를 지나가는 구름: 2.6초 동안 가리고, 0.8초 머물고, 3.4초 동안 걷힌다. 그 사이의 간격은 24~40초다
 const PASS_OUT := 2.6
@@ -793,13 +870,14 @@ func _apply_grade(m: Dictionary) -> void:
 	# 하늘빛을 올리면 숲과 먼 산까지 밝아져 바랜다. 숲(가까운 나무와 먼 그림)과 먼 산은 따로 되돌린다
 	far_light = g.get("far_light", 1.0)
 	_apply_far_light()
-	_apply_hall_light(g.get("sky_light", 1.0))
+	_apply_hall_light(g.get("sky_light", 1.0) * float(g.get("amb", 1.0)))
 	# 노출을 올린 만큼 눈에 보이는 하늘과 안개를 낮춰서(air), 구름의 층과 산의 윤곽을 전과 같게 남긴다.
 	# 안개의 대기 원근은 땅을 비추는 큐브맵(sky_light를 곱한 것)에서 색을 읽는다. 그대로 두면 하늘빛을 올린 만큼 안개도
 	# 밝아져 먼 산이 하얗게 바랜다. 그래서 큐브맵에서 읽는 몫을 줄이고, 안개의 두 몫이 똑같이 air배가 되게 한다 (#29)
 	var air: float = g.get("air", 1.0)
-	var aerial: float = m.aerial * air / g.get("sky_light", 1.0)
-	RenderingServer.global_shader_parameter_set("sky_misc", Vector4(m.sun_glow, air, m.sun_disc, 0.0))
+	var amb: float = g.get("amb", 1.0)
+	var aerial: float = m.aerial * air / (g.get("sky_light", 1.0) * amb)
+	_sky_misc(g)
 	env.fog_aerial_perspective = aerial
 	env.fog_light_energy = air * (1.0 - m.aerial) / (1.0 - aerial)
 	# 낮은 곳에 짙은 공기 (shaders/haze.gdshaderinc)
@@ -822,6 +900,11 @@ const HALL_DOOR := 0.9
 const HALL_PROBE := 0.35
 
 const HALL_POW := 0.7 # 하늘빛이 실내의 모든 빛을 똑같이 올리지는 않아서, 그대로 나누면 집 안이 전보다 어두워진다
+
+# 해의 원반은 마당의 직사광이 꺼지면 함께 사라진다. 원반만 남으면 해가 보이는데 볕이 없는 그림이 된다 (#39)
+func _sky_misc(m: Dictionary) -> void:
+	var disc: float = float(m.sun_disc) * (smoothstep(0.0, 0.5, float(m.key)) if m.has("key") else 1.0)
+	RenderingServer.global_shader_parameter_set("sky_misc", Vector4(m.sun_glow, m.get("air", 1.0), disc, m.get("amb", 1.0)))
 
 func _apply_hall_light(sky_light: float) -> void:
 	var k := pow(sky_light, HALL_POW)
@@ -872,7 +955,7 @@ func room_light(tf: Transform3D, half: Vector2, floor_h: float, top: float) -> v
 	room_lights.append([probe, "intensity", 0.35, true])
 
 func _apply_far_light() -> void:
-	for tmat in [terrain_mat, terrain_refl_mat]:
+	for tmat in [terrain_mat, terrain_far_mat, terrain_refl_mat]:
 		if tmat != null: tmat.set_shader_parameter("far_light", far_light)
 	if forest_mat != null: forest_mat.set_shader_parameter("tone", far_light)
 	for l in leaf_mats: l.set_shader_parameter("tone", far_light)
@@ -1033,8 +1116,12 @@ func _terrain() -> void:
 		tm.set_shader_parameter("path_a", pth[0])
 	terrain_refl_mat = tm.duplicate()
 	var rs := Shader.new()
-	rs.code = (tm.shader as Shader).code.replace("shader_type spatial;", "shader_type spatial;\n#define REFLECT_PASS")
+	rs.code = (tm.shader as Shader).code.replace("shader_type spatial;", "shader_type spatial;\n#define REFLECT_PASS\n#define FAR_SUN")
 	terrain_refl_mat.shader = rs
+	terrain_far_mat = tm.duplicate()
+	var fs := Shader.new()
+	fs.code = (tm.shader as Shader).code.replace("shader_type spatial;", "shader_type spatial;\n#define FAR_SUN")
+	terrain_far_mat.shader = fs
 	for c in terrain.chunks:
 		var arr := []
 		arr.resize(Mesh.ARRAY_MAX)
@@ -1049,7 +1136,9 @@ func _terrain() -> void:
 		# 땅은 그림자를 드리우지 않는다. 한 조각이 넓어서, 그림자를 그릴 때마다 조각 전체를 다시 그리기 때문이다.
 		# 받는 그림자는 그대로다.
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if String(c.name).begins_with("far"): mi.layers = 1 | FAR_LAYER
+		if String(c.name).begins_with("far"):
+			mi.layers = 1 | FAR_LAYER
+			mi.material_override = terrain_far_mat
 		_add("terrain", mi)
 		# 물에 비친 그림을 그리는 판: 같은 메시를 물 밑을 잘라내는 셰이더로 그린다 (반사 카메라만 본다)
 		var mr := MeshInstance3D.new()
@@ -1156,7 +1245,7 @@ func _feet() -> void:
 	var img := Image.create_from_data(w, h, false, Image.FORMAT_L8, px)
 	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
-	for m in [terrain_mat, terrain_refl_mat]:
+	for m in [terrain_mat, terrain_far_mat, terrain_refl_mat]:
 		m.set_shader_parameter("feet_tex", tex)
 		m.set_shader_parameter("feet_rect", Vector4(FEET_RECT.position.x, FEET_RECT.position.y, FEET_RECT.size.x, FEET_RECT.size.y))
 
@@ -1382,6 +1471,7 @@ func _waterfall() -> void:
 	var wfv := Vector4(top[0], bot[2], top[2], top[1])
 	terrain_mat.set_shader_parameter("wf", wfv)
 	terrain_refl_mat.set_shader_parameter("wf", wfv)
+	terrain_far_mat.set_shader_parameter("wf", wfv)
 	waterfall_base = Vector3(bot[0], 0.0, bot[2])
 	if water_mat != null: water_mat.set_shader_parameter("wf_base", waterfall_base)
 	var q := QuadMesh.new()
@@ -1876,6 +1966,7 @@ var cloud_t := 0.0
 
 func tick(dt: float) -> void:
 	_tick_time(dt)
+	_tick_shade()
 	cloud_t += dt
 	RenderingServer.global_shader_parameter_set("cloud_time", cloud_t)
 	_tick_wind(dt)
@@ -1883,6 +1974,7 @@ func tick(dt: float) -> void:
 	fire_t += dt
 	var f := 0.82 + 0.12 * fire_noise.get_noise_1d(fire_t * 7.0) + 0.06 * fire_noise.get_noise_1d(fire_t * 23.0 + 40.0)
 	hearth_light.light_energy = hearth_base * f
+	if dusk != null: dusk.tick(fire_t, fire_noise, f)
 
 # ---------------------------------------------------------------- 바위
 

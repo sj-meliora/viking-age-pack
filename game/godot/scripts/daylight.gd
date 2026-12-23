@@ -18,7 +18,7 @@ const NOON_CAP := {"autumn": 29.0, "winter": 20.0} # 한낮의 높이의 위 끝
 
 const NAMES := {"morning": "아침", "noon": "낮", "late": "늦은 오후", "evening": "저녁", "night": "밤", "flow": "흐름"}
 const ORDER := ["late", "evening", "night", "morning", "noon", "flow"]
-const LOW_ALT := {"morning": 11.0, "evening": LOW} # 아침과 저녁은 해의 높이로 정한다
+const LOW_ALT := {"morning": 11.0, "evening": 7.4} # 아침과 저녁은 해의 높이로 정한다
 
 # 해의 높이를 "늦은 오후"를 1, 산에 가려지는 높이를 0으로 잰 값(p)마다의 빛. 해가 나는 여름날의 값으로 적고, 쓸 때에는
 # 늦은 오후의 값에 대한 비율로 바꿔 그 계절과 날씨의 값에 곱한다. 색은 sRGB로 적는다.
@@ -26,22 +26,32 @@ const LOW_ALT := {"morning": 11.0, "evening": LOW} # 아침과 저녁은 해의 
 const KEYS := [
 	[-1.9, {"zenith": Color(0.066, 0.094, 0.180), "horizon": Color(0.125, 0.160, 0.245), "ground_h": Color(0.070, 0.078, 0.100), "ground_b": Color(0.046, 0.050, 0.060),
 		"cloud_lit": Color(0.175, 0.205, 0.285), "cloud_shade": Color(0.095, 0.115, 0.175), "sun_color": Color(1.0, 0.45, 0.30), "sun_glow": 0.0,
-		"fog_color": Color(0.105, 0.135, 0.205), "haze_color": Color(0.098, 0.126, 0.195), "sun_energy": 0.0, "exposure": 3.5, "saturation": 0.64}],
+		"fog_color": Color(0.105, 0.135, 0.205), "haze_color": Color(0.098, 0.126, 0.195), "sun_energy": 0.0, "exposure": 3.4, "saturation": 0.54,
+		"air": 0.80, "amb": 1.6, "far_light": 0.80}],
 	[-1.0, {"zenith": Color(0.092, 0.135, 0.245), "horizon": Color(0.205, 0.255, 0.365), "ground_h": Color(0.105, 0.112, 0.138), "ground_b": Color(0.066, 0.070, 0.082),
-		"cloud_lit": Color(0.220, 0.250, 0.345), "cloud_shade": Color(0.125, 0.150, 0.225), "sun_color": Color(1.0, 0.45, 0.30), "sun_glow": 0.10,
-		"fog_color": Color(0.155, 0.192, 0.280), "haze_color": Color(0.145, 0.180, 0.265), "sun_energy": 0.0, "exposure": 2.9, "saturation": 0.70}],
-	[-0.55, {"zenith": Color(0.165, 0.230, 0.400), "horizon": Color(0.400, 0.430, 0.545), "ground_h": Color(0.200, 0.200, 0.220), "ground_b": Color(0.115, 0.112, 0.115),
-		"cloud_lit": Color(0.440, 0.420, 0.510), "cloud_shade": Color(0.240, 0.260, 0.365), "sun_color": Color(1.0, 0.46, 0.28), "sun_glow": 0.40, "dusk": Vector3(0.170, 0.066, 0.052),
-		"fog_color": Color(0.310, 0.345, 0.450), "haze_color": Color(0.290, 0.325, 0.435), "sun_energy": 0.0, "exposure": 1.9, "saturation": 0.92}],
-	[-0.10, {"zenith": Color(0.285, 0.375, 0.590), "horizon": Color(0.630, 0.635, 0.705), "ground_h": Color(0.360, 0.335, 0.320), "ground_b": Color(0.185, 0.168, 0.140),
-		"cloud_lit": Color(0.940, 0.660, 0.560), "cloud_shade": Color(0.430, 0.425, 0.540), "sun_color": Color(1.0, 0.60, 0.35), "sun_glow": 0.90, "dusk": Vector3(0.680, 0.255, 0.090),
-		"fog_color": Color(0.560, 0.550, 0.620), "haze_color": Color(0.520, 0.520, 0.620), "sun_energy": 0.0, "exposure": 1.26, "saturation": 0.98}],
-	[0.12, {"zenith": Color(0.310, 0.440, 0.680), "horizon": Color(0.770, 0.735, 0.745), "ground_h": Color(0.450, 0.420, 0.370), "ground_b": Color(0.225, 0.200, 0.150),
-		"cloud_lit": Color(1.000, 0.835, 0.690), "cloud_shade": Color(0.540, 0.530, 0.620), "sun_color": Color(1.0, 0.785, 0.530), "sun_glow": 0.95, "dusk": Vector3(0.700, 0.300, 0.085),
-		"fog_color": Color(0.690, 0.685, 0.725), "haze_color": Color(0.650, 0.665, 0.740), "sun_energy": 0.95, "exposure": 1.12, "saturation": 1.0}],
+		"cloud_lit": Color(0.220, 0.250, 0.345), "cloud_shade": Color(0.125, 0.150, 0.225), "sun_color": Color(1.0, 0.45, 0.30), "sun_glow": 0.10, "dusk": Vector3(0.060, 0.022, 0.006),
+		"fog_color": Color(0.155, 0.192, 0.280), "haze_color": Color(0.145, 0.180, 0.265), "sun_energy": 0.0, "exposure": 3.3, "saturation": 0.62,
+		"air": 0.55, "amb": 1.9, "far_light": 0.75}],
+	[-0.55, {"zenith": Color(0.140, 0.200, 0.365), "horizon": Color(0.350, 0.385, 0.500), "ground_h": Color(0.200, 0.200, 0.220), "ground_b": Color(0.115, 0.112, 0.115),
+		"cloud_lit": Color(0.385, 0.370, 0.455), "cloud_shade": Color(0.215, 0.240, 0.335), "sun_color": Color(1.0, 0.46, 0.28), "sun_glow": 0.40, "dusk": Vector3(0.420, 0.150, 0.030),
+		"under": Vector3(0.060, 0.021, 0.022), "belt": Vector3(0.075, 0.038, 0.055), "haze_sun": Vector3(0.040, 0.016, 0.010), "haze_back": Vector3(0.90, 0.93, 1.0),
+		"fog_color": Color(0.310, 0.345, 0.450), "haze_color": Color(0.290, 0.325, 0.435), "sun_energy": 0.0, "exposure": 3.2, "saturation": 0.76,
+		"air": 0.36, "amb": 1.7, "far_light": 0.72}],
+	[-0.10, {"zenith": Color(0.235, 0.325, 0.530), "horizon": Color(0.525, 0.520, 0.590), "ground_h": Color(0.360, 0.335, 0.320), "ground_b": Color(0.185, 0.168, 0.140),
+		"cloud_lit": Color(0.880, 0.560, 0.450), "cloud_shade": Color(0.390, 0.375, 0.500), "sun_color": Color(1.0, 0.60, 0.35), "sun_glow": 0.90, "dusk": Vector3(0.600, 0.225, 0.045),
+		"under": Vector3(0.550, 0.200, 0.105), "belt": Vector3(0.150, 0.070, 0.085), "haze_sun": Vector3(0.130, 0.052, 0.020), "haze_back": Vector3(0.80, 0.87, 1.0),
+		"fog_color": Color(0.560, 0.550, 0.620), "haze_color": Color(0.520, 0.520, 0.620), "sun_energy": 0.0, "exposure": 2.25, "saturation": 0.90,
+		"air": 0.40, "amb": 1.6, "far_light": 0.76}],
+	[0.12, {"zenith": Color(0.285, 0.410, 0.650), "horizon": Color(0.700, 0.655, 0.665), "ground_h": Color(0.450, 0.420, 0.370), "ground_b": Color(0.225, 0.200, 0.150),
+		"cloud_lit": Color(1.000, 0.790, 0.610), "cloud_shade": Color(0.500, 0.470, 0.560), "sun_color": Color(1.0, 0.785, 0.530), "sun_glow": 0.95, "dusk": Vector3(0.600, 0.235, 0.045),
+		"under": Vector3(0.420, 0.170, 0.055), "belt": Vector3(0.060, 0.030, 0.032), "haze_sun": Vector3(0.190, 0.092, 0.032), "haze_back": Vector3(0.82, 0.89, 1.0),
+		"fog_color": Color(0.660, 0.660, 0.705), "haze_color": Color(0.620, 0.640, 0.720), "sun_energy": 0.95, "exposure": 1.18, "saturation": 0.97,
+		"air": 0.60, "amb": 1.3, "far_light": 0.90}],
 	[0.45, {"zenith": Color(0.325, 0.495, 0.755), "horizon": Color(0.780, 0.800, 0.835), "ground_h": Color(0.500, 0.485, 0.415), "ground_b": Color(0.250, 0.228, 0.162),
 		"cloud_lit": Color(1.000, 0.945, 0.865), "cloud_shade": Color(0.590, 0.615, 0.695), "sun_color": Color(1.0, 0.875, 0.695), "sun_glow": 0.75, "dusk": Vector3(0.110, 0.055, 0.020),
-		"fog_color": Color(0.725, 0.755, 0.800), "haze_color": Color(0.685, 0.725, 0.805), "sun_energy": 1.0, "exposure": 1.04, "saturation": 1.0}],
+		"under": Vector3(0.050, 0.022, 0.010), "haze_sun": Vector3(0.060, 0.033, 0.014), "haze_back": Vector3(0.93, 0.96, 1.0),
+		"fog_color": Color(0.725, 0.755, 0.800), "haze_color": Color(0.685, 0.725, 0.805), "sun_energy": 1.0, "exposure": 1.04, "saturation": 1.0,
+		"air": 0.90}],
 	[1.0, {}], # 늦은 오후: 판정을 받은 빛
 	[1.5, {"zenith": Color(0.300, 0.500, 0.815), "horizon": Color(0.735, 0.830, 0.920), "sun_color": Color(1.0, 0.965, 0.900), "sun_glow": 0.5,
 		"fog_color": Color(0.690, 0.785, 0.875), "haze_color": Color(0.650, 0.755, 0.875), "sun_energy": 1.05, "exposure": 0.98, "saturation": 1.0}],
@@ -53,10 +63,14 @@ const MORNING := {
 	-0.10: {"horizon": Color(0.660, 0.645, 0.710), "cloud_lit": Color(0.900, 0.690, 0.660), "dusk": Vector3(0.420, 0.195, 0.130)},
 }
 const COLORS := ["zenith", "horizon", "ground_h", "ground_b", "cloud_lit", "cloud_shade", "sun_color", "fog_color", "haze_color"]
-const RATIOS := ["sun_energy", "exposure", "saturation"]
+# air: 눈에 보이는 하늘과 안개의 밝기, amb: 땅이 받는 하늘빛의 세기, far_light: 먼 산의 밝기. 해가 지면 노출을 올려 땅을 밝히되
+# 하늘은 그만큼 낮춰서, 노을이 하얗게 날아가지 않고 하늘이 낮처럼 밝아지지 않게 한다
+const RATIOS := ["sun_energy", "exposure", "saturation", "air", "amb", "far_light"]
+# 더하는 빛 (선형, 늦은 오후에는 0): 해 쪽의 지평선, 구름의 밑면, 해를 등진 하늘의 분홍 띠, 해 쪽의 공기 (#39)
+const ADDS := ["dusk", "under", "belt", "haze_sun"]
 
 const MOON_COLOR := Color(0.68, 0.78, 1.0)
-const MOON_ENERGY := 1.0
+const MOON_ENERGY := 0.50
 
 # 늦은 오후의 자리에서 그 계절의 해의 길을 구한다. rot은 MOODS의 sun_rot (x: -높이, y: 180-방위)
 static func path(rot: Vector3) -> Dictionary:
@@ -151,7 +165,8 @@ static func _key(i: int, am: bool, base: Dictionary) -> Dictionary:
 		var b := _lin(base[c])
 		r[c] = _lin(k[c]) / b if k.has(c) else Vector3.ONE
 	for c in RATIOS: r[c] = float(k.get(c, 1.0))
-	r["dusk"] = k.get("dusk", Vector3.ZERO)
+	for c in ADDS: r[c] = k.get(c, Vector3.ZERO)
+	r["haze_back"] = k.get("haze_back", Vector3.ONE)
 	r["sun_glow"] = float(k.get("sun_glow", base.sun_glow)) / float(base.sun_glow)
 	return r
 
@@ -176,8 +191,10 @@ static func apply(m: Dictionary, base: Dictionary, sun: Dictionary, warm: float)
 		var v := _lin(m[c]) * r
 		o[c] = Color(minf(v.x, 1.0), minf(v.y, 1.0), minf(v.z, 1.0)).linear_to_srgb()
 		if c == "horizon": o["day_tint"] = r
-	for c in RATIOS + ["sun_glow"]: o[c] = float(m[c]) * lerpf(a[c], b[c], t)
-	o["dusk"] = (a.dusk as Vector3).lerp(b.dusk, t) * warm * float(m.get("air", 1.0))
+	for c in RATIOS + ["sun_glow"]: o[c] = float(m.get(c, 1.0)) * lerpf(a[c], b[c], t)
+	for c in ADDS: o[c] = (a[c] as Vector3).lerp(b[c], t) * warm * float(m.get("air", 1.0))
+	o["haze_back"] = Vector3.ONE.lerp((a.haze_back as Vector3).lerp(b.haze_back, t), warm)
+	o["p"] = p
 	o["day"] = (o.day_tint as Vector3).dot(lum)
 	o["key"] = lerpf(a.sun_energy, b.sun_energy, t)
 	# 흐린 밤에는 달빛이 거의 없어서 화면이 까맣다. 눈이 어둠에 익은 만큼 노출을 더 올린다

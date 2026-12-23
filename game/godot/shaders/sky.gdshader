@@ -24,7 +24,9 @@ global uniform vec3 sky_sun_col;
 global uniform vec3 sky_cloud_lit;
 global uniform vec3 sky_cloud_shade;
 global uniform vec3 sky_dusk;     // 노을: 해가 있는 쪽의 지평선에만 더하는 빛
-global uniform vec4 sky_misc;     // x: 해 둘레의 빛, y: 눈에 보이는 하늘의 밝기(큐브맵은 1), z: 해의 원반의 밝기
+global uniform vec3 sky_under;    // 낮은 해가 밑에서 비춘 구름의 밑면 (#39)
+global uniform vec4 sky_belt;     // rgb: 해를 등진 하늘의 분홍 띠, a: 그 밑에 차오르는 푸른 그늘 (#39)
+global uniform vec4 sky_misc;     // x: 해 둘레의 빛, y: 눈에 보이는 하늘의 밝기(큐브맵은 1), z: 해의 원반의 밝기, w: 땅을 비추는 하늘빛의 비율
 uniform float bake = 0.0;         // 큐브맵을 다시 굽게 하는 값. 그림에는 쓰지 않는다
 uniform float horizon_power = 3.0; // 클수록 지평선의 옅은 띠가 좁다
 uniform float sun_disc = 0.99996; // 해의 원반의 크기(코사인)
@@ -78,6 +80,7 @@ vec4 cloud_volume(vec3 d, vec3 pos, vec3 sky_col, float sd) {
 	float texels = float(textureSize(cloud_tex, 0).x);
 	float lod = max(log2(max(gap * texels * cloud_comb, 1.0)), log2(max(t0 / cloud_scale * texels * 0.0016 / max(d.y, 0.05), 1.0)));
 	float fine = (texture(cloud_tex, uv0 * 5.1 + vec2(0.37, 0.71)).g - 0.5) * 0.6 + (texture(cloud_tex, uv0 * 11.3 + vec2(0.13, 0.57)).g - 0.5) * 0.4;
+	float saz = 0.5 + 0.5 * dot(normalize(d.xz + vec2(1e-5)), normalize(sky_sun.xz + vec2(1e-5)));
 	vec3 acc = vec3(0.0);
 	float left = 1.0;
 	for (int i = 0; i < cloud_steps; i++) {
@@ -97,6 +100,7 @@ vec4 cloud_volume(vec3 d, vec3 pos, vec3 sky_col, float sd) {
 		float l = clamp(mix(0.50 - 0.50 * core, 1.0, smoothstep(0.05, 0.85, h)) + side * 0.7, 0.0, 1.0);
 		vec3 cc = mix(sky_cloud_shade, sky_cloud_lit, l);
 		cc += sky_sun_col * (pow(sd, 5.0) * 0.45) * (1.0 - core);
+		cc += sky_under * (1.0 - 0.7 * h) * (0.30 + 0.70 * saz * saz) * (1.0 - 0.55 * core);
 		acc += cc * a * left;
 		left *= 1.0 - a;
 		if (left < 0.03) break;
@@ -119,10 +123,23 @@ void sky() {
 		col = mix(sky_zenith, sky_horizon, hz);
 		float sd = max(dot(d, sky_sun), 0.0);
 		col += sky_sun_col * (pow(sd, 6.0) * 0.18 + pow(sd, 48.0) * 0.35) * sky_misc.x;
+		col += sky_sun_col * pow(sd, 500.0) * 0.9 * clamp(sky_dusk.r * 1.5, 0.0, 1.0) * sky_misc.x; // 낮은 해는 둘레의 공기가 번져 보인다 (#39)
 
 		// 노을: 해가 있는 쪽의 낮은 하늘에만 번진다. 온 하늘의 지평선을 물들이면 그늘까지 갈색이 된다
 		vec2 az = normalize(d.xz + vec2(1e-5)) * normalize(sky_sun.xz + vec2(1e-5));
-		col += sky_dusk * pow(0.5 + 0.5 * (az.x + az.y), 3.0) * pow(1.0 - d.y, 7.0);
+		float dw = pow(max(0.5 + 0.5 * (az.x + az.y), 0.0), 3.0) * pow(1.0 - d.y, 7.0);
+		if (AT_CUBEMAP_PASS) {
+			// 땅을 비추는 빛: 노을을 그대로 더하면 땅 전체가 붉게 물든다
+			col += sky_dusk * dw * 0.40;
+		} else {
+			// 노을은 푸른빛이 공기에 흩어져 빠진 자리다. 더하기만 하면 분홍빛 흰색이 되므로 푸른빛을 먼저 뺀다
+			col = col * mix(vec3(1.0), vec3(0.86, 0.66, 0.40), dw * clamp(sky_dusk.r * 1.5, 0.0, 1.0)) + sky_dusk * dw;
+		}
+		// 해를 등진 쪽: 낮은 하늘에 분홍 띠가 걸리고, 그 밑으로 지구의 그늘이 푸르게 차오른다 (#39)
+		float anti = max(0.5 - 0.5 * (az.x + az.y), 0.0); // 0보다 작아지면 sqrt가 NaN이 되고, 큐브맵으로 번져 그늘이 까매진다
+		float bh = (d.y - 0.17) / 0.11;
+		col += sky_belt.rgb * anti * sqrt(anti) * exp(-bh * bh);
+		col *= mix(vec3(1.0), vec3(0.80, 0.87, 0.98), sky_belt.a * anti * anti * smoothstep(0.15, 0.02, d.y));
 
 		// 구름
 		// 구름의 면은 땅처럼 둥글게 휜다. 평평한 면에 거리의 끝만 두면(d.y를 0.035에서 자르면) 수평선 바로 위의 구름이
@@ -185,5 +202,10 @@ void sky() {
 	if (!AT_CUBEMAP_PASS) col *= sky_misc.y;
 	else col *= sky_light;
 	if (review_mask > 0.5 && !AT_CUBEMAP_PASS) col = rm_color(dens > 0.5 ? RM_CLOUD : RM_SKY);
+	// 해가 질 때 (#39): 땅을 비추는 빛은 구름의 붉은빛을 덜어 낸다. 그대로 두면 모래와 나무가 모두 자줏빛으로 물든다
+	if (AT_CUBEMAP_PASS) {
+		float dl = dot(col, vec3(0.2126, 0.7152, 0.0722));
+		col = mix(col, dl * vec3(0.93, 0.99, 1.13), 0.70 * clamp(sky_dusk.r * 4.0, 0.0, 1.0)) * sky_misc.w;
+	}
 	COLOR = col;
 }
