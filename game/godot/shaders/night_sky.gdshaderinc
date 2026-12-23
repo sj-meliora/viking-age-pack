@@ -26,7 +26,7 @@ vec3 star_layer(vec3 p, float n, float px, float seed, float sharp) {
 	vec2 s = ((c + 0.2 + 0.6 * h.xy) / n) * 2.0 - 1.0;
 	vec3 q = f < 1.5 ? vec3(s, f < 0.5 ? 1.0 : -1.0) : (f < 3.5 ? vec3(s.x, f < 2.5 ? 1.0 : -1.0, s.y) : vec3(f < 4.5 ? 1.0 : -1.0, s));
 	float mag = pow(h.z, sharp);
-	float r = length(p - normalize(q)) / (px * (0.85 + 0.55 * mag));
+	float r = length(p - normalize(q)) / (px * (0.72 + 0.42 * mag));
 	vec3 tint = mix(vec3(1.0, 0.86, 0.70), vec3(0.76, 0.86, 1.0), smoothstep(0.15, 0.6, h.w));
 	return tint * (mag * exp(-r * r));
 }
@@ -35,7 +35,7 @@ vec3 night_stars(vec3 d, float px, sampler2D noise) {
 	float c = cos(sky_night.y);
 	float s = sin(sky_night.y);
 	vec3 p = d * c + cross(POLE, d) * s + POLE * dot(POLE, d) * (1.0 - c);
-	vec3 col = star_layer(p, 26.0, px, 3.0, 9.0) * 0.60 + star_layer(p, 70.0, px, 11.0, 5.0) * 0.12;
+	vec3 col = star_layer(p, 26.0, px, 3.0, 14.0) * 0.55 + star_layer(p, 70.0, px, 11.0, 6.0) * 0.15;
 	// 은하수: 옅은 띠와 그 속의 어두운 먼지
 	const vec3 mw = vec3(0.7071, 0.5, -0.5);
 	float b = dot(p, mw);

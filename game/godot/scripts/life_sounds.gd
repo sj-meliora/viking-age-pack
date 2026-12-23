@@ -151,9 +151,10 @@ func _animals(dt: float) -> void:
 	var ear: Vector3 = sound.main.camera.global_position
 	var night := 1.0 if sun.is_empty() else smoothstep(-0.7, -0.1, float(sun.p))
 	for kind in wait:
-		wait[kind] -= dt * lerpf(0.12, 1.0, night)
+		# 가까이 있으면 자주, 멀면 드물게 들린다: 방목지에서는 평균 13초, 마당에서는 1분쯤에 한 번 운다
+		wait[kind] -= dt * lerpf(0.12, 1.0, night) * lerpf(2.0, 0.25, smoothstep(8.0, 45.0 if kind == "sheep" else 28.0, _nearest(kind, ear)))
 		if wait[kind] > 0.0: continue
-		wait[kind] = _gap(26.0 if kind == "sheep" else 14.0)
+		wait[kind] = _gap(26.0 if kind == "sheep" else 20.0)
 		var a := _someone(kind, ear, 75.0 if kind == "sheep" else 32.0, null)
 		if a.is_empty(): continue
 		_call(kind, a)
@@ -165,6 +166,12 @@ func _animals(dt: float) -> void:
 			var b := _someone("sheep", ear, 80.0, reply.from)
 			reply = {}
 			if not b.is_empty(): _call("sheep", b)
+
+func _nearest(kind: String, ear: Vector3) -> float:
+	var d := 1e4
+	for a in world.animals.list:
+		if a.kind == kind: d = minf(d, (a.node as Node3D).position.distance_to(ear))
+	return d
 
 func _someone(kind: String, ear: Vector3, far: float, but) -> Dictionary:
 	var c := []

@@ -780,6 +780,9 @@ func _night_lift(m: Dictionary) -> void:
 	var k := smoothstep(-1.0, -5.0, float(m.sun_alt))
 	m["amb"] = float(m.get("amb", 1.0)) * lerpf(1.0, NIGHT_AMB[season], k)
 	m["far_light"] = float(m.get("far_light", 1.0)) * lerpf(1.0, 1.5, k) # 건너편 벽이 까만 판이 되지 않게
+	# 나무는 따로 낮춘다: 벽과 같은 값으로 밝히면 달밤의 자작나무 잎이 스스로 빛나는 종이처럼 보였다. 해가 낮을 때도 역광의 잎이
+	# 바위보다 훨씬 밝아 떠 보였다 (독립 평가)
+	m["tree_light"] = lerpf(1.0, 0.64, smoothstep(9.0, 2.0, float(m.sun_alt))) * lerpf(1.0, 0.62 / 1.5, k)
 
 var night_test := Vector3.ONE # 시험용: 별, 달, 오로라에 곱하는 값
 var _night_k := 0.0
@@ -917,9 +920,11 @@ func _apply_grade(m: Dictionary) -> void:
 	# 볕 든 풀밭과 자갈에서 되비친 빛이 그늘진 바위를 밝힌다. 엔진은 이 빛을 셈하지 않아서 해가 나는 날의 바위 그늘이 거의 검었다 (#30)
 	RenderingServer.global_shader_parameter_set("rock_fill", g.get("rock_fill", 0.0) * minf(float(g.get("day", 1.0)), 1.0))
 	sun.light_energy = g.sun_energy
+	bounce = 0.20 * clampf(float(g.get("day", 1.0)), 0.12, 1.0) * bounce_test
 	if sky_mat.get_shader_parameter("sky_light") != g.get("sky_light", 1.0): sky_mat.set_shader_parameter("sky_light", g.get("sky_light", 1.0))
 	# 하늘빛을 올리면 숲과 먼 산까지 밝아져 바랜다. 숲(가까운 나무와 먼 그림)과 먼 산은 따로 되돌린다
 	far_light = g.get("far_light", 1.0)
+	tree_light = far_light * float(g.get("tree_light", 1.0))
 	_apply_far_light()
 	_apply_hall_light(g.get("sky_light", 1.0) * float(g.get("amb", 1.0)))
 	# 노출을 올린 만큼 눈에 보이는 하늘과 안개를 낮춰서(air), 구름의 층과 산의 윤곽을 전과 같게 남긴다.
@@ -938,6 +943,9 @@ func _apply_grade(m: Dictionary) -> void:
 	_apply_wisps(m)
 
 var far_light := 1.0
+var bounce := 0.0 # 주인공의 옷이 땅에서 되받는 빛 (hero.gd의 set_bounce)
+var bounce_test := 1.0
+var tree_light := 1.0 # 숲과 가까운 나무 (_night_lift)
 var hall_probe: ReflectionProbe
 var hall_door: OmniLight3D
 var flame_mat: ShaderMaterial
@@ -1009,12 +1017,12 @@ func room_light(tf: Transform3D, half: Vector2, floor_h: float, top: float) -> v
 func _apply_far_light() -> void:
 	for tmat in [terrain_mat, terrain_far_mat, terrain_refl_mat]:
 		if tmat != null: tmat.set_shader_parameter("far_light", far_light)
-	if forest_mat != null: forest_mat.set_shader_parameter("tone", far_light)
-	for l in leaf_mats: l.set_shader_parameter("tone", far_light)
+	if forest_mat != null: forest_mat.set_shader_parameter("tone", tree_light)
+	for l in leaf_mats: l.set_shader_parameter("tone", tree_light)
 	for t in tree_mats:
 		# 재질의 색은 sRGB로 적으므로 선형으로 바꿔 곱해야 셰이더의 tone과 같은 만큼 어두워진다
 		var c: Color = (t[1] as Color).srgb_to_linear()
-		t[0].albedo_color = Color(c.r * far_light, c.g * far_light, c.b * far_light, c.a).linear_to_srgb()
+		t[0].albedo_color = Color(c.r * tree_light, c.g * tree_light, c.b * tree_light, c.a).linear_to_srgb()
 
 # ---------------------------------------------------------------- 땅과 피요르드
 
@@ -1551,7 +1559,7 @@ func _apply_mist(m: Dictionary, hc: Color) -> void:
 	RenderingServer.global_shader_parameter_set("mist", Vector4(hc.r, hc.g, hc.b, MIST * k))
 	var c := (m.sun_color as Color).srgb_to_linear()
 	var e: float = clampf(float(m.sun_energy) / 2.6, 0.0, 1.0) * float(m.get("air", 1.0)) * k
-	RenderingServer.global_shader_parameter_set("mist_sun", Vector4(c.r * e, c.g * e, c.b * e, 0.32 if e > 0.01 and mood == "sun" else 0.0))
+	RenderingServer.global_shader_parameter_set("mist_sun", Vector4(c.r * e, c.g * e, c.b * e, 0.13 if e > 0.01 and mood == "sun" else 0.0))
 	if k > 0.0 and mist_banks == null and water_mat != null: _mist_banks()
 	if mist_banks != null:
 		mist_banks.visible = k > 0.01

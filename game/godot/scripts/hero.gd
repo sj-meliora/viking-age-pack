@@ -41,6 +41,14 @@ var outfit := "outfit"
 var kind := "full"
 var rig: Dictionary = {}
 var rigs := {}
+var bounced: Array[StandardMaterial3D] = [] # 땅에서 되비친 빛을 받는 옷의 재질
+var _bounce := -1.0
+
+func set_bounce(v: float) -> void:
+	if absf(v - _bounce) < 0.002: return
+	_bounce = v
+	for m in bounced: m.emission_energy_multiplier = v
+
 var world # World: 바위와 울타리
 var safe_pos := Vector3.ZERO # 갈 수 있는 범위 안에 있던 마지막 자리
 var safe_t := 0.0
@@ -167,6 +175,19 @@ func _tune_materials(mi: MeshInstance3D) -> void:
 			m.rim_tint = 0.5
 		elif n.begins_with("shoes"):
 			m.metallic_specular = 0.3
+		if n.begins_with("tunic") or n.begins_with("trousers") or n.begins_with("shoes"):
+			# 볕 든 풀밭과 모래에서 되비친 따뜻한 빛. 엔진은 이 빛을 셈하지 않아서, 해를 등진 푸른 천이 하늘빛만 받아 채도 높은
+			# 군청색 판으로 보였다 (독립 평가). 세기는 world.gd의 bounce가 정한다
+			m.emission_enabled = true
+			m.emission_texture = m.albedo_texture
+			if n.begins_with("tunic"): # 천의 빛깔에 잔털이 흩는 옅은 빛을 더한다: 대청으로 물들인 천은 빨강을 거의 되비추지 않아서, 곱하기만 하면 더 파래진다
+				m.emission_operator = BaseMaterial3D.EMISSION_OP_ADD
+				m.emission = Color(0.28, 0.25, 0.215)
+			else:
+				m.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+				m.emission = Color(1.0, 0.86, 0.66)
+			m.emission_energy_multiplier = 0.0
+			bounced.append(m)
 		mi.set_surface_override_material(i, m)
 
 # 화질을 바꾸면 살의 빛 번짐을 켜거나 끈다

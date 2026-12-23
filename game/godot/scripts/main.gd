@@ -480,6 +480,7 @@ func _reapply_pace() -> void:
 var wake := 0.0
 
 func step(dt: float) -> void:
+	hero.set_bounce(world.bounce)
 	var look := input.take_look()
 	hero.step(dt, input.vector(), cam.yaw)
 	world.wind_at = Vector2(hero.position.x, hero.position.z)

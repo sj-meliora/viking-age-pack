@@ -33,7 +33,7 @@ void fragment() {
 	float n1 = textureLod(noise_b, vec2(s * 0.0016 + ins.x * 7.0 - TIME * 0.0011, h * ins.z * 0.0022 + ins.x), 1.5).r;
 	float n2 = textureLod(noise_b, vec2(s * 0.0052 + ins.x * 3.0 - TIME * 0.0026, h * ins.z * 0.0085 - TIME * 0.0006), 1.0).r;
 	float top = 0.35 + 0.75 * (n1 - 0.25);
-	float body = smoothstep(0.0, ins.z < 5.0 ? 0.4 : 0.16, h) * smoothstep(top + 0.38, top - 0.22, h + (n2 - 0.5) * 0.55);
+	float body = smoothstep(0.0, ins.z < 5.0 ? 0.4 : 0.16, h) * smoothstep(top + 0.38, top - 0.22, h + (n2 - 0.5) * 0.55) * smoothstep(1.0, 0.70, h); // 카드의 윗변에서 끝난다: 끝까지 짙으면 자로 그은 듯한 가로선이 보였다
 	float side = smoothstep(0.0, 0.24, x) * smoothstep(1.0, 0.76, x);
 	vec3 v = normalize(wp - CAMERA_POSITION_WORLD);
 	ALBEDO = mist_rgb(v, haze_dir) * (1.0 + 0.10 * (h - 0.3));
