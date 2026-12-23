@@ -756,7 +756,7 @@ void fragment() {
 	vec3 col = mix(far_col, near_col, w_near);
 	ALBEDO = col;
 	float near_rough = mix(mix(mix(0.96, 0.85, max(rk, sp.g)), mix(0.78, 0.93, max(trod, furrow)), yard), mix(0.7, 0.42, peb_on), wet * sp.r);
-	near_rough = mix(near_rough, 0.92, sp.r * peb_on * (1.0 - wet) * 0.7); // 마른 자갈은 윤이 없다: 낮은 해를 마주 보면 두드린 쇠처럼 번들거렸다
+	near_rough = mix(near_rough, 0.92, sp.r * peb_on * (1.0 - wet) * 0.6); // 마른 자갈은 윤이 없다: 낮은 해를 마주 보면 두드린 쇠처럼 번들거렸다
 	near_rough = mix(mix(near_rough, 0.62, mud), 0.24, puddle);
 	near_rough = mix(near_rough, 0.16, gloss * sp.r);
 	near_rough = mix(near_rough, SNOW_ROUGH, snw);
@@ -770,7 +770,10 @@ void fragment() {
 	// 밟혀 다져진 마른 흙(길, 마당, 우리, 텃밭)도 0.5면 해를 마주 볼 때 하늘을 비춰 콘크리트처럼 허옇게 뜬다. 젖은 진흙과 웅덩이만 비춘다 (#23)
 	SPECULAR = mix(SPECULAR, 0.18, w_near * yard * (1.0 - sp.r) * (1.0 - max(puddle, mud * 0.45)));
 	SPECULAR = mix(SPECULAR, 0.20, film * sp.r * w_near); // 얇은 물이 하늘을 물의 판보다 밝게 비추면 둘이 만나는 자리에 줄이 진다 (#32)
-	SPECULAR = mix(SPECULAR, 0.22, w_near * sp.r * peb_on * (1.0 - wet) * (1.0 - film));
+	// 윤만 덜면 하늘빛을 되비추던 몫이 빠져 젖은 돌처럼 어두워진다. 그만큼 돌의 색을 밝힌다 (독립 평가)
+	float dry_peb = w_near * sp.r * peb_on * (1.0 - wet) * (1.0 - film) * (1.0 - snw);
+	SPECULAR = mix(SPECULAR, 0.26, dry_peb);
+	ALBEDO *= 1.0 + 0.24 * dry_peb;
 	SPECULAR = mix(SPECULAR, SNOW_SPEC, max(snw * w_near, snow_amount * sn * (1.0 - w_near)));
 	// 폭포의 흰 물은 그늘에서도 조금 밝다 (물보라가 하늘빛을 흩뿌린다)
 	EMISSION = vec3(0.10, 0.11, 0.12) * day_tint * wfall * (1.0 - w_near);

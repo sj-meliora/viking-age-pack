@@ -801,8 +801,9 @@ func _night_lift(m: Dictionary) -> void:
 	m["amb"] = float(m.get("amb", 1.0)) * lerpf(1.0, NIGHT_AMB[season], k)
 	m["far_light"] = float(m.get("far_light", 1.0)) * lerpf(1.0, 1.5, k) # 건너편 벽이 까만 판이 되지 않게
 	# 나무는 따로 낮춘다: 벽과 같은 값으로 밝히면 달밤의 자작나무 잎이 스스로 빛나는 종이처럼 보였다. 해가 낮을 때도 역광의 잎이
-	# 바위보다 훨씬 밝아 떠 보였다 (독립 평가)
-	m["tree_light"] = lerpf(1.0, 0.64, smoothstep(9.0, 2.0, float(m.sun_alt))) * lerpf(1.0, 0.62 / 1.5, k)
+	# 바위보다 훨씬 밝아 떠 보였다 (독립 평가). 두 값을 곱해 밤에 0.26배로 낮춘 판은 나무가 까만 구멍이 되어, 다른 평가자가 밤의
+	# 열한 쌍 가운데 열에서 낮추기 전의 판을 골랐다. 그래서 밤에는 하나의 값으로 두고, 벽을 밝히기 전의 밝기까지만 낮춘다
+	m["tree_light"] = lerpf(lerpf(1.0, 0.82, smoothstep(9.0, 2.0, float(m.sun_alt))), 1.0 / 1.5, k)
 
 var night_test := Vector3.ONE # 시험용: 별, 달, 오로라에 곱하는 값
 var _night_k := 0.0
@@ -940,7 +941,7 @@ func _apply_grade(m: Dictionary) -> void:
 	# 볕 든 풀밭과 자갈에서 되비친 빛이 그늘진 바위를 밝힌다. 엔진은 이 빛을 셈하지 않아서 해가 나는 날의 바위 그늘이 거의 검었다 (#30)
 	RenderingServer.global_shader_parameter_set("rock_fill", g.get("rock_fill", 0.0) * minf(float(g.get("day", 1.0)), 1.0))
 	sun.light_energy = g.sun_energy
-	bounce = 0.20 * clampf(float(g.get("day", 1.0)), 0.12, 1.0) * bounce_test
+	bounce = 0.11 * clampf(float(g.get("day", 1.0)), 0.12, 1.0) * bounce_test
 	if sky_mat.get_shader_parameter("sky_light") != g.get("sky_light", 1.0): sky_mat.set_shader_parameter("sky_light", g.get("sky_light", 1.0))
 	# 하늘빛을 올리면 숲과 먼 산까지 밝아져 바랜다. 숲(가까운 나무와 먼 그림)과 먼 산은 따로 되돌린다
 	far_light = g.get("far_light", 1.0)
