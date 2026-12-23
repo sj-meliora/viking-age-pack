@@ -48,15 +48,18 @@ void fragment() {
 	float hd = length(v_w.xz - hero_pos.xz);
 	float ring = 0.0;
 	if (hd < 2.5 && hero_pos.y < v_w.y + 0.03) {
-		ring = sin(hd * 14.0 - TIME * 7.0) * exp(-hd * 1.9) * hero_wake;
-		foam = max(foam, (1.0 - smoothstep(0.14, 0.48, hd + (f1 - 0.5) * 0.5)) * 0.55 * hero_wake);
+		// 거품은 잘게 부서진 옅은 얼룩으로만 둔다. 고르게 채우면 발밑에 흰 천을 깐 것처럼 보였다
+		float bits = texture(noise_b, v_w.xz * 3.1 + vec2(0.0, TIME * 0.35)).r * 0.55 + texture(noise_b, v_w.xz * 7.3 - vec2(TIME * 0.5, 0.0)).r * 0.45;
+		// 고리는 물살과 돌에 일그러져서 고르지 않고, 두어 걸음 안에서 사라진다
+		ring = sin((hd + (f1 - 0.5) * 0.30 + (bits - 0.5) * 0.22) * 15.0 - TIME * 7.0) * exp(-hd * 2.6) * smoothstep(0.06, 0.25, hd) * hero_wake;
+		foam = max(foam, (1.0 - smoothstep(0.10, 0.42, hd)) * smoothstep(0.50, 0.70, bits) * 0.42 * hero_wake);
 	}
 	vec3 stones = body * (0.55 + 0.9 * texture(noise_b, v_w.xz * 1.1).r);
 	ALBEDO = mix(stones * (1.0 + 0.5 * min(ring, 0.0)), foam_col, foam);
 	// 비스듬히 본 개울은 하늘이 아니라 건너편 둑의 풀과 숲을 비춘다. 하늘만 비추게 했을 때는 멀리서 하늘색 띠를 깐 것처럼 보였다 (#29)
 	vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
 	vec3 seen = mix(bank_col, sky_col, smoothstep(0.18, 0.62, rw.y));
-	EMISSION = seen * fr * (1.0 - foam) * 0.9 + sky_col * max(ring, 0.0) * 0.22;
+	EMISSION = seen * fr * (1.0 - foam) * 0.9 + vec3(dot(sky_col, vec3(0.3, 0.5, 0.2))) * max(ring, 0.0) * 0.17;
 	ROUGHNESS = mix(0.12, 0.7, foam);
 	SPECULAR = 0.0;
 	ALPHA = edge * COLOR.g * mix(0.70, 0.95, max(foam, fr));
