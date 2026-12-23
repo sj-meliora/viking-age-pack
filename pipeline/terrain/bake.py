@@ -330,6 +330,17 @@ gs = 0.25
 loop = [(float(mx[0] + (c - 1) * gs), float(-(my[0] + (r - 1) * gs))) for r, c in poly]
 if loop[0] == loop[-1]:
     loop = loop[:-1]
+
+
+def trace(m, tol=0.6):
+    """격자의 바깥 윤곽을 게임의 좌표(x, z)의 닫힌 선으로 바꾼다."""
+    c = max(measure.find_contours(np.pad(m, 1).astype(float), 0.5), key=len)
+    lp = [(float(mx[0] + (b - 1) * gs), float(-(my[0] + (a - 1) * gs))) for a, b in measure.approximate_polygon(c, tolerance=tol)]
+    return lp[:-1] if lp[0] == lp[-1] else lp
+
+
+wade = F.wade_mask(mx, my, mask, m_h, m_d)
+walk_loop = trace(wade)  # 주인공이 갈 수 있는 범위: 걸을 수 있는 땅에 허리 깊이까지의 물가를 더한 것
 seg_len = [math.dist(loop[i], loop[(i + 1) % len(loop)]) for i in range(len(loop))]
 
 # 풀의 밀도 (0.5 m 칸): 뭍이고, 자갈과 바위와 흙이 아니고, 숲의 바닥에서는 성기다
@@ -651,6 +662,7 @@ stats = {
     "walk_area_m2": round(float(mask.sum() * gs * gs), 0),
     "walk_slope_deg": {"median": round(float(np.median(ws)), 2), "p90": round(float(np.percentile(ws, 90)), 2),
                        "p99": round(float(np.percentile(ws, 99)), 2), "max": round(float(ws.max()), 2)},
+    "wade_area_m2": round(float(wade.sum() * gs * gs), 0),
     "boundary_segments": len(loop),
     "boundary_length_m": round(sum(seg_len), 1),
     "tris": {"near": int(sum(c[3].shape[0] for c in chunks if c[0].startswith("near"))),
@@ -670,6 +682,7 @@ meta = {
               "px": [int(water_u8.shape[1]), int(water_u8.shape[0])], "off": wa_off[0], "depth_m": 8.0},
     "chunks": meta_chunks,
     "boundary": [[round(x, 3), round(z, 3)] for x, z in loop],
+    "walk": [[round(x, 3), round(z, 3)] for x, z in walk_loop],
     "house": {"pos": [F.HOUSE["x"], round(F.HOUSE_H, 4), -F.HOUSE["y"]], "yaw": F.HOUSE["yaw"]},
     "start": {"pos": [START[0], -START[1]], "height": round(start_h, 3),
               "hero_yaw": round(math.atan2(look[0], look[1]), 4),

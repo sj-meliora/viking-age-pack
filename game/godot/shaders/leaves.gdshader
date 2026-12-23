@@ -17,6 +17,8 @@ uniform float sway = 1.0;     // 바람에 흔들리는 정도
 #include "res://shaders/review_mask.gdshaderinc"
 #include "res://shaders/snow.gdshaderinc"
 #include "res://shaders/season.gdshaderinc"
+#include "res://shaders/wind.gdshaderinc"
+uniform sampler2D noise_a : repeat_enable, filter_linear_mipmap;
 uniform float deciduous = 0.0; // 1이면 겨울에 잎이 지고, 카드의 그림이 잔가지(winter_tex)로 바뀐다 (자작나무)
 uniform sampler2D winter_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 global uniform float fsr_bias;
@@ -25,17 +27,20 @@ global uniform float wind_strength;
 varying vec3 v_wp;
 varying float v_ny;
 varying float v_tree; // 나무마다의 무작위 값 (0~1)
+varying float v_gust; // 지나가는 바람의 세기 (wind_wave, 풀밭과 같은 띠)
 
 void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_wp = wp;
 	v_tree = fract(sin(dot(MODEL_MATRIX[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
-	// 바람: 가지가 느리게 오가고 잎이 잘게 떤다. 줄기(껍질)는 움직이지 않으므로 줄기에서 먼 잎일수록 크게 움직인다
+	// 바람: 가지가 느리게 오가고 잎이 잘게 떤다. 줄기(껍질)는 움직이지 않으므로 줄기에서 먼 잎일수록 크게 움직인다.
+	// 풀밭을 지나가는 바람의 띠가 닿으면 잎이 바람 쪽으로 밀리고 떨림이 커진다. 나무 한 그루가 한꺼번에 기울지 않게 잎의 자리에서 읽는다 (#32)
+	v_gust = wind_wave(noise_a, wp.xz);
 	float reach = clamp(length(VERTEX.xz) / 2.5, 0.0, 1.0);
 	float ph = dot(wp, vec3(0.55, 0.35, 0.45));
 	float slow = sin(TIME * 1.1 + ph * 0.35) * 0.6 + sin(TIME * 1.9 + ph * 0.8) * 0.4;
 	float fine = sin(TIME * 5.3 + ph * 4.1) * 0.5 + sin(TIME * 7.1 + ph * 6.3) * 0.5;
-	vec3 off = vec3(0.8, 0.0, 0.45) * (slow * 0.055 * reach + fine * 0.012) + vec3(0.0, 1.0, 0.0) * (slow * 0.02 * reach + fine * 0.008);
+	vec3 off = vec3(0.8, 0.0, 0.45) * (slow * 0.045 * reach + v_gust * 0.20 * reach + fine * mix(0.007, 0.018, v_gust)) + vec3(0.0, 1.0, 0.0) * (slow * 0.02 * reach + v_gust * 0.03 * reach + fine * mix(0.005, 0.012, v_gust));
 	VERTEX += (inverse(MODEL_MATRIX) * vec4(off * wind_strength * sway, 0.0)).xyz;
 	v_ny = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz).y;
 	NORMAL = normalize(NORMAL + vec3(0.0, lift, 0.0));
@@ -62,6 +67,7 @@ void fragment() {
 	col = mix(col, col * vec3(1.18, 1.0, 0.72), clamp(n, 0.0, 1.0) * vary * 2.0);
 	if (bare) col = c.rgb * mix(vec3(1.0), COLOR.rgb, shade_k * 0.5);
 	else if (deciduous > 0.5) col = season_birch(col, clamp(v_tree + n * 0.35, 0.0, 1.0)); // 나무마다 물든 정도가 다르다
+	if (!bare) col *= 1.0 + 0.22 * deciduous * max(v_gust - 0.16, 0.0) * wind_strength; // 뒤집힌 잎의 옅은 뒷면이 보인다
 	ALBEDO = col * tone;
 	NORMAL_MAP = texture(normal_tex, UV, fsr_bias).rgb;
 	// 겨울: 위를 보는 가지마다 눈이 얹히고, 밑과 속은 짙은 바늘잎이 남는다 (#33)

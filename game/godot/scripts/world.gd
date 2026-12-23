@@ -12,6 +12,7 @@ var house_yaw := 0.0
 var obstacles := [] # 바위와 나무({x, z, r}), 롱하우스의 벽과 문짝({seg, wall}), 버팀목과 안쪽 기둥({seg}), 화덕({box})
 var bounds := [] # 걸을 수 있는 범위의 테두리({seg, wall}). 물가, 곶의 벼랑, 개울 골짜기, 숲 비탈의 발치를 따른다.
 var _bound_cells := {} # 4 m 칸 → 그 칸 가까이의 테두리 선. 프레임마다 모든 선을 보지 않으려고 쓴다.
+var _walk_cells := {} # 주인공을 막는 선: 갈 수 있는 범위의 테두리와 울타리, 물건의 벽
 const BOUND_CELL := 4.0
 var house: Node3D
 var house_tf := Transform3D()
@@ -766,18 +767,29 @@ func _load_terrain() -> void:
 		var b := Vector2(loop[(i + 1) % loop.size()][0], loop[(i + 1) % loop.size()][1])
 		var o := {"seg": true, "wall": true, "a": a, "b": b, "r": 0.0}
 		bounds.append(o)
-		add_wall(o)
+		_add_cells(_bound_cells, o)
+	# 주인공이 갈 수 있는 범위: 걸을 수 있는 땅에 허리 깊이까지의 물가를 더한 것 (bake.py의 wade_mask). 풀과 나무의 자리와
+	# 짐승은 위의 테두리를 쓴다
+	loop = terrain.walk
+	for i in loop.size():
+		var a := Vector2(loop[i][0], loop[i][1])
+		var b := Vector2(loop[(i + 1) % loop.size()][0], loop[(i + 1) % loop.size()][1])
+		_add_cells(_walk_cells, {"seg": true, "wall": true, "a": a, "b": b, "r": 0.0})
 
 # 막는 선을 4 m 칸에 나눠 담는다. 테두리와 울타리(farm.gd)처럼 선이 많은 것은 여기에 담아서, 프레임마다 주인공이 있는
 # 칸의 선만 본다.
 func add_wall(o: Dictionary) -> void:
+	_add_cells(_bound_cells, o)
+	_add_cells(_walk_cells, o)
+
+func _add_cells(cells: Dictionary, o: Dictionary) -> void:
 	var lo := Vector2(minf(o.a.x, o.b.x), minf(o.a.y, o.b.y)) - Vector2.ONE * 1.5
 	var hi := Vector2(maxf(o.a.x, o.b.x), maxf(o.a.y, o.b.y)) + Vector2.ONE * 1.5
 	for cx in range(floori(lo.x / BOUND_CELL), floori(hi.x / BOUND_CELL) + 1):
 		for cz in range(floori(lo.y / BOUND_CELL), floori(hi.y / BOUND_CELL) + 1):
 			var key := Vector2i(cx, cz)
-			if not _bound_cells.has(key): _bound_cells[key] = []
-			_bound_cells[key].append(o)
+			if not cells.has(key): cells[key] = []
+			cells[key].append(o)
 
 func _bytes(off: int, n: int) -> PackedByteArray:
 	return _tb.slice(off, off + n)
@@ -1668,11 +1680,53 @@ func _furniture_node(asset: String, tf: Transform3D) -> Node3D:
 	return node
 
 # 화덕의 불이 흔들린다
+# 가끔 부는 센 바람 (#32): 잔잔한 때가 18~40초 이어지다가, 앞머리 하나나 둘이 주인공의 둘레를 쓸고 지나간다.
+# 사용자가 "가끔씩 한두번 정도 불고, 그 불때 눈에 띄는게 더 인상적일것 같아"라고 했다. 빠르기와 간격은 Claude가 정한 결정이다.
+const GUST_SPEED := 8.0  # 앞머리가 나아가는 빠르기(m/s)
+const GUST_FROM := 58.0  # 주인공보다 이만큼(m) 바람이 오는 쪽에서 일어난다
+const GUST_LIFE := 23.0  # 일어나서 잦아들 때까지(초). 주인공을 지나 약 120 m를 더 간다
+const WIND_DIR := Vector2(0.872, 0.490) # wind.gdshaderinc와 같다
+var wind_at := Vector2.ZERO # 바람이 쓸고 지나갈 가운데: 주인공의 자리 (main.gd가 넣는다)
+var gusts: Array[Dictionary] = [{}, {}]
+var gust_wait := 6.0 # 다음 바람까지 남은 시간(초)
+var gust_rng := RandomNumberGenerator.new()
+
+# 바람을 일으킨다. n은 앞머리의 수(1이나 2), power는 세기다
+func blow(n: int, power: float) -> void:
+	for i in 2:
+		if i >= n:
+			gusts[i] = {}
+			continue
+		# 둘째는 3~5초 뒤에 따라오고, 첫째보다 약하거나 비슷하다
+		var late := 0.0 if i == 0 else gust_rng.randf_range(3.0, 5.0)
+		gusts[i] = {"s": wind_at.dot(WIND_DIR) - GUST_FROM - late * GUST_SPEED, "t": -late, "k": power * (1.0 if i == 0 else gust_rng.randf_range(0.6, 0.95)), "seed": gust_rng.randf()}
+
+func _tick_wind(dt: float) -> void:
+	var on := false
+	for i in 2:
+		var g := gusts[i]
+		var v := Vector4.ZERO
+		if not g.is_empty():
+			g.t += dt
+			g.s += GUST_SPEED * dt
+			if g.t > GUST_LIFE: gusts[i] = {}
+			else:
+				on = true
+				# 멀리서 차츰 세어지고, 지나간 뒤 차츰 잦아든다
+				v = Vector4(g.s, g.k * smoothstep(0.0, 2.5, g.t) * (1.0 - smoothstep(GUST_LIFE - 6.0, GUST_LIFE, g.t)), g.seed, 0.0)
+		RenderingServer.global_shader_parameter_set("gust_a" if i == 0 else "gust_b", v)
+	if on: return
+	gust_wait -= dt
+	if gust_wait <= 0.0:
+		gust_wait = gust_rng.randf_range(18.0, 40.0)
+		blow(1 if gust_rng.randf() < 0.6 else 2, gust_rng.randf_range(0.75, 1.0))
+
 var cloud_t := 0.0
 
 func tick(dt: float) -> void:
 	cloud_t += dt
 	RenderingServer.global_shader_parameter_set("cloud_time", cloud_t)
+	_tick_wind(dt)
 	if hearth_light == null: return
 	fire_t += dt
 	var f := 0.82 + 0.12 * fire_noise.get_noise_1d(fire_t * 7.0) + 0.06 * fire_noise.get_noise_1d(fire_t * 23.0 + 40.0)
@@ -2030,6 +2084,7 @@ func _leaf_material(m: BaseMaterial3D) -> ShaderMaterial:
 	l.shader = load("res://shaders/leaves.gdshader")
 	l.set_shader_parameter("color_tex", m.albedo_texture)
 	l.set_shader_parameter("normal_tex", m.normal_texture)
+	l.set_shader_parameter("noise_a", noise_a)
 	_leaf_of[m] = l
 	leaf_mats.append(l)
 	return l
@@ -2714,18 +2769,22 @@ func _flowers() -> void:
 	flower_mesh = mesh
 	var mat := ShaderMaterial.new()
 	flower_mat = mat
+	mat.set_shader_parameter("noise_a", noise_a)
 	var sh := Shader.new()
 	sh.code = """
 shader_type spatial;
 render_mode cull_disabled, world_vertex_coords;
 global uniform float wind_strength;
 global uniform vec3 hero_pos;
+uniform sampler2D noise_a : repeat_enable, filter_linear_mipmap;
+#include "res://shaders/wind.gdshaderinc"
 varying vec3 col;
 varying float petal;
 void vertex() {
 	vec3 root = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	float h = clamp((VERTEX.y - root.y) / 0.34, 0.0, 1.0);
 	VERTEX.x += sin(TIME * 2.1 + root.x * 0.4 + INSTANCE_CUSTOM.r * 6.0) * 0.03 * h * wind_strength;
+	VERTEX.xz += WIND_DIR * gust_wave(noise_a, root.xz) * 0.14 * h * wind_strength;
 	vec2 away = root.xz - hero_pos.xz;
 	float push = 1.0 - smoothstep(0.15, 0.6, length(away));
 	VERTEX.xz += normalize(away + vec2(1e-4)) * push * 0.2 * h;
@@ -3153,7 +3212,7 @@ func deck_y(x: float, z: float) -> float:
 # 반환값: 걸을 방향(Vector2, x와 z), 또는 서야 하면 null
 func steer(pos: Vector2, mv: Vector2, body_r: float):
 	var d := mv.normalized()
-	for o in obstacles + near_bounds(pos):
+	for o in obstacles + near_walk(pos):
 		var nr := _nearest(o, pos)
 		if nr[2]: continue # 벽 속에 들어간 경우는 push_out이 내보낸다
 		var to: Vector2 = nr[0] - pos
@@ -3177,7 +3236,7 @@ func steer(pos: Vector2, mv: Vector2, body_r: float):
 	return d.normalized()
 
 func push_out(pos: Vector2, body_r: float) -> Vector2:
-	for o in obstacles + near_bounds(pos):
+	for o in obstacles + near_walk(pos):
 		var nr := _nearest(o, pos)
 		var c: Vector2 = nr[0]
 		if nr[2]:
@@ -3189,14 +3248,47 @@ func push_out(pos: Vector2, body_r: float) -> Vector2:
 		if d < m and d > 1e-6: pos = c + dv / d * m
 	return pos
 
+# 몸을 from에서 to로 옮긴다. 짧은 걸음으로 나눠서 막는 것마다 밀어내고, 그래도 막는 선을 넘게 되면 그 걸음을 물린다.
+# 전에는 한 번에 옮기고 밀어내기만 했다. 물가의 바위가 몸을 옆으로 0.6 m까지 밀어서 물가의 선을 넘겼고, 넘어간 뒤에는 같은
+# 선이 바깥에서 벽이 되어 땅으로 돌아오지 못했다 (사용자가 0.1.75에서 찾았다. Claude가 정한 결정)
+const MOVE_STEP := 0.08
+func move(from: Vector2, to: Vector2, body_r: float) -> Vector2:
+	var p := from
+	var n := maxi(1, ceili(from.distance_to(to) / MOVE_STEP))
+	for i in n:
+		var q := push_out(p + (to - from) / n, body_r)
+		if _crosses(p, q):
+			q = p + (to - from) / n # 밀려나지 않은 걸음이라도 괜찮으면 그대로 간다
+			if _crosses(p, q): break
+		p = q
+	return p
+
+func _crosses(a: Vector2, b: Vector2) -> bool:
+	for o in near_walk(a):
+		if Geometry2D.segment_intersects_segment(a, b, o.a, o.b) != null: return true
+	return false
+
+func near_walk(pos: Vector2) -> Array:
+	return _walk_cells.get(Vector2i(floori(pos.x / BOUND_CELL), floori(pos.y / BOUND_CELL)), [])
+
+# 주인공이 갈 수 있는 범위 안인가 (경계선은 보지 않고 자리만 본다)
+func can_be(p: Vector2) -> bool:
+	return _in_loop(terrain.walk, p.x, p.y)
+
+# 몸이 잠긴 깊이(m). 널 위와 땅에서는 0이다
+func wade_depth(p: Vector3) -> float:
+	return maxf(-p.y, 0.0)
+
 # pos 가까이(1.5 m 안)의 테두리 선
 func near_bounds(pos: Vector2) -> Array:
 	return _bound_cells.get(Vector2i(floori(pos.x / BOUND_CELL), floori(pos.y / BOUND_CELL)), [])
 
 # 걸을 수 있는 범위 안인가 (테두리의 다각형 안)
 func in_bounds(x: float, z: float) -> bool:
+	return _in_loop(terrain.boundary, x, z)
+
+func _in_loop(loop: Array, x: float, z: float) -> bool:
 	var inside := false
-	var loop: Array = terrain.boundary
 	var j := loop.size() - 1
 	for i in loop.size():
 		var a: Array = loop[i]
@@ -3205,6 +3297,15 @@ func in_bounds(x: float, z: float) -> bool:
 			inside = not inside
 		j = i
 	return inside
+
+# 몸의 가운데가 p에 있어도 되는가: 범위 안이고, 막는 선에서 r 넘게 떨어져 있다
+func can_stand(p: Vector2, r: float) -> bool:
+	if not _in_loop(terrain.walk, p.x, p.y): return false
+	if r <= 0.0: return true
+	for o in obstacles + near_walk(p):
+		var nr := _nearest(o, p)
+		if nr[2] or (nr[0] as Vector2).distance_to(p) < nr[1] + r: return false
+	return true
 
 # 장애물에서 pos에 가장 가까운 점, 그 점에서 몸의 가운데가 떨어져야 하는 거리(몸의 반지름은 빼고),
 # pos가 장애물 속에 있는지

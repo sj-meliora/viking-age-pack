@@ -24,7 +24,7 @@ uniform sampler2D patch_noise : repeat_enable, filter_linear_mipmap;
 uniform float px_w = 0.0011;  // 잎의 폭의 아래 끝: 거리(m)마다의 반폭(m). 폰의 0.5배 화면에서 한 화소쯤이다
 uniform float root_k = 0.55;   // 밑동의 색에 잎의 색이 섞이는 양. 밑동이 검으면 다발이 땅에 꽂힌 것처럼 보인다 (#31)
 uniform float root_ao = 0.86;  // 밑동의 그늘
-uniform float wind_k = 0.50;     // 바람이 지나가는 자리가 밝아지는 정도. 땅의 칠(terrain.gdshader)과 같은 값을 쓴다
+uniform float wind_k = 0.60;     // 바람이 지나가는 자리가 밝아지는 정도. 땅의 칠(terrain.gdshader)과 같은 값을 쓴다
 uniform float roof = 0.0;       // 뗏장 지붕의 풀: 주인공에게 밟히지 않고, 물이 잘 빠져서 조금 더 말랐다
 uniform float fade_start = 16.0;
 uniform float fade_end = 26.0;
@@ -48,10 +48,11 @@ void vertex() {
 
 	// 바람: 크게 밀려오는 물결과 잎마다의 작은 떨림
 	float t = TIME;
-	float gust = wind_wave(patch_noise, root.xz);
+	float blow = gust_wave(patch_noise, root.xz); // 지나가는 센 바람
+	float gust = blow + breeze(patch_noise, root.xz);
 	float wave = sin(t * 1.9 + dot(root.xz, vec2(0.35, 0.22)) + rnd * 6.28) * 0.5 + 0.5;
-	float flutter = sin(t * 5.0 + rnd * 40.0) * 0.05;
-	float bend = (0.32 + gust * 1.7 + wave * 0.26 + flutter) * wind_strength;
+	float flutter = sin(t * 5.0 + rnd * 40.0) * (0.04 + 0.16 * blow);
+	float bend = (0.32 + gust * 3.0 + wave * (0.26 + 0.30 * blow) + flutter) * wind_strength;
 	vec3 off = vec3(WIND_DIR.x, 0.0, WIND_DIR.y) * bend * 0.07;
 
 	// 주인공이 밟고 지나가면 다발이 바깥으로 눕는다
@@ -83,7 +84,7 @@ void vertex() {
 	tip *= mix(0.84, 1.06, rnd) * mix(0.86, 1.04, smoothstep(0.2, 0.6, patch2));
 	tip = mix(tip, mix(tip_b, dry, 0.5), 0.35 * roof);
 	v_col = meadow_tint(patch_noise, root.xz, tip);
-	v_col *= 1.0 + wind_k * (gust - 0.3) * wind_strength * (1.0 - snow_amount); // 누운 잎은 옆면이 하늘을 받아 밝다 (#32)
+	v_col *= 1.0 + wind_k * blow * wind_strength * (1.0 - snow_amount); // 누운 잎은 옆면이 하늘을 받아 밝다 (#32)
 	v_base = season_green(base_color, rnd, 0.8);
 	// 겨울: 눈 위로 마른 줄기만 솟는다. 다발의 아래쪽은 눈에 묻혀서 짧고, 빛깔은 바랜 밀짚색이다 (#33)
 	if (snow_amount > 0.001) {

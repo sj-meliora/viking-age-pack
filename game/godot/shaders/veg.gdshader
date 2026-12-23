@@ -27,7 +27,7 @@ void vertex() {
 	v_d = distance(root.xz, CAMERA_POSITION_WORLD.xz);
 	float rnd = INSTANCE_CUSTOM.r;
 	float gust = wind_wave(noise_a, root.xz);
-	float bend = (0.15 + gust * 0.8 + 0.22 * sin(TIME * 2.1 + rnd * 6.28)) * wind_strength * flex;
+	float bend = (0.15 + gust * 1.1 + 0.22 * sin(TIME * 2.1 + rnd * 6.28)) * wind_strength * flex;
 	VERTEX.xz += vec2(0.872, 0.490) * bend * 0.07 * h * h;
 	vec2 away = root.xz - hero_pos.xz;
 	float push = (1.0 - smoothstep(0.18, 0.55, length(away))) * mix(0.35, 1.0, flex);

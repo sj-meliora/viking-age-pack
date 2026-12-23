@@ -9,6 +9,8 @@ extends Node3D
 #   두 발이 모두 떠 있으면 모션 캡처의 빠르기로 옮긴다.
 
 const BLEND_T := 0.18 # 서 있기, 걷기, 뛰기를 섞는 시간 상수(초)
+const WADE_SLOW := 0.55 # 허리까지 잠기면 걸음이 이만큼 느려진다 (Claude가 정한 결정)
+const WADE_WALK := 0.38 # 이보다 깊으면(무릎 위) 뛰지 않고 걷는다(m)
 const TURN_RATE := 9.0 # 몸을 원하는 방향으로 돌리는 빠르기(1/초)
 const MAX_TURN := 7.0 # 몸을 돌리는 가장 큰 각속도(rad/초)
 const BODY_RADIUS := 0.3 # 바위를 비켜 갈 때 쓰는 몸의 반지름(m)
@@ -40,6 +42,9 @@ var kind := "full"
 var rig: Dictionary = {}
 var rigs := {}
 var world # World: 바위와 울타리
+var safe_pos := Vector3.ZERO # 갈 수 있는 범위 안에 있던 마지막 자리
+var safe_t := 0.0
+var wade := 0.0 # 몸이 잠긴 깊이(m). 0이면 땅 위다
 var inside := false # 집 안에 있으면 실내의 빛(층 2)을 받는다
 
 func _ready() -> void:
@@ -225,7 +230,7 @@ func _apply_pose(dt: float) -> void:
 func step(dt: float, stick: Dictionary, cam_yaw: float) -> void:
 	var want := "idle"
 	if stick.m > PlayerInput.DEAD:
-		want = "run" if stick.run else "walk"
+		want = "run" if stick.run and wade < WADE_WALK else "walk"
 		# 조이스틱의 위는 카메라가 보는 쪽이다
 		var fwd := Vector2(-sin(cam_yaw), -cos(cam_yaw))
 		var right := Vector2(cos(cam_yaw), -sin(cam_yaw))
@@ -247,9 +252,11 @@ func step(dt: float, stick: Dictionary, cam_yaw: float) -> void:
 	var turn := clampf(dy * (1.0 - exp(-TURN_RATE * dt)), -MAX_TURN * dt, MAX_TURN * dt)
 	yaw = wrapf(yaw + turn, -PI, PI)
 
+	# 물속에서는 물을 밀며 걷는다: 박자를 늦추면 디딘 발에 맞춰 나아가는 빠르기도 함께 준다
+	var drag := 1.0 - WADE_SLOW * smoothstep(0.08, 0.85, wade)
 	var adv := 0.0
 	if gait > 1e-4:
-		adv = (w.walk * RATE.walk / rig.dur.walk + w.run * RATE.run / rig.dur.run) / gait * dt
+		adv = (w.walk * RATE.walk / rig.dur.walk + w.run * RATE.run / rig.dur.run) / gait * dt * drag
 		phase = fmod(phase + adv, 1.0)
 
 	# 멈출 때는 하던 걸음을 이어 가다가 두 발이 나란히 지나는 때에 선다
@@ -272,7 +279,7 @@ func step(dt: float, stick: Dictionary, cam_yaw: float) -> void:
 	rotation.y = yaw
 	_apply_pose(dt)
 
-	pace = w.walk * speeds.walk * RATE.walk + w.run * speeds.run * RATE.run
+	pace = (w.walk * speeds.walk * RATE.walk + w.run * speeds.run * RATE.run) * drag
 	var before := position
 	var plant = _planted_point("")
 	if plant != null and lock != null and lock.key == plant.key:
@@ -282,7 +289,7 @@ func step(dt: float, stick: Dictionary, cam_yaw: float) -> void:
 		position.x += sin(yaw) * pace * dt
 		position.z += cos(yaw) * pace * dt
 	if world:
-		var p2: Vector2 = world.push_out(Vector2(position.x, position.z), BODY_RADIUS)
+		var p2: Vector2 = world.move(Vector2(before.x, before.z), Vector2(position.x, position.z), BODY_RADIUS)
 		position.x = p2.x
 		position.z = p2.y
 		_update_indoors()
@@ -320,11 +327,21 @@ func place(x: float, z: float, y: float) -> void:
 	target_yaw = y
 	rotation.y = y
 	lock = null
+	safe_t = 0.0
 	if world: _update_indoors()
 
 # 집 안에 들어오면 바닥의 높이에 서고, 실내의 빛을 받는다. 바깥에서는 화덕의 빛이 벽을 뚫고 닿지 않게 끈다.
 func _update_indoors() -> void:
+	# 그래도 범위 밖으로 나갔다면 마지막으로 안에 있던 자리로 돌려놓는다: 어떤 경우에도 갇히지 않게 하는 안전장치다
+	safe_t -= 1.0
+	if safe_t <= 0.0:
+		safe_t = 15.0
+		if world.can_be(Vector2(position.x, position.z)): safe_pos = position
+		elif world.can_be(Vector2(safe_pos.x, safe_pos.z)) and safe_pos != Vector3.ZERO:
+			position = safe_pos
+			lock = null
 	position.y = world.floor_y(position.x, position.z)
+	wade = world.wade_depth(position)
 	var now: bool = world.indoors(position.x, position.z)
 	if now == inside: return
 	inside = now

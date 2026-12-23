@@ -44,11 +44,11 @@ void fragment() {
 	vec2 q = mat2(vec2(0.872, 0.490), vec2(-0.490, 0.872)) * p;
 	vec3 c = mix(texture(top_b, q * 0.5, fsr_bias).rgb, texture(top_o, q * 0.5, fsr_bias).rgb, kind);
 	c *= mix(barley_tint, vec3(1.0), kind);
-	float wave = wind_wave(noise_a, p);
+	float wave = gust_wave(noise_a, p);
 	float big = texture(noise_a, p * 0.017 + 0.3).r;
 	float mid = texture(noise_b, p * 0.06).r;
 	// 바람이 지나가는 자리의 이삭은 누워서 옆면이 빛난다. 익은 정도도 자리마다 다르다
-	c *= mix(0.86, 1.10, smoothstep(0.3, 0.7, big)) * mix(0.88, 1.10, mid) * (1.0 + 0.30 * (wave - 0.3) * wind_strength);
+	c *= mix(0.86, 1.10, smoothstep(0.3, 0.7, big)) * mix(0.88, 1.10, mid) * (1.0 + 0.42 * wave * wind_strength);
 	c = mix(c, c * vec3(0.90, 1.02, 0.80), smoothstep(0.55, 0.8, mid) * 0.6);
 	// 가장자리의 비탈은 줄기의 옆면이라 어둡다. 가까이에서는 속이 보인다
 	float side = smoothstep(0.25, 0.95, UV.y);

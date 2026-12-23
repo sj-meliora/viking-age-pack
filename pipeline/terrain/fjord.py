@@ -595,3 +595,30 @@ def walk_mask(gs=0.25, max_slope=6.5):
     way |= (np.abs(GX - JETTY[0][0]) < JETTY_HALF) & (GY <= JETTY[0][1]) & (GY >= JETTY[1][1] + 0.35)
     mask = ndimage.binary_fill_holes(mask | pad | way)
     return xs, ys, mask, gh, gd, slope
+
+
+WADE_DEPTH = 0.9  # 걸어 들어갈 수 있는 물의 깊이(m). 키 1.85 m인 주인공의 엉덩이까지다
+
+
+def wade_mask(xs, ys, mask, gh, gd):
+    """주인공이 갈 수 있는 땅: 걸을 수 있는 땅(walk_mask)에 허리 깊이까지의 물가를 더한다. (Claude가 정한 결정)
+    물가의 0.6 m 앞에서 보이지 않는 벽에 막히던 것을 없앤다. 풀과 나무의 자리와 짐승은 여전히 walk_mask를 쓴다.
+    선착장의 옆과 배의 자리는 뺀다: 선착장에서 물로 떨어지거나, 물에서 널 위로 솟아오르지 않는다."""
+    GX, GY = np.meshgrid(xs, ys)
+    gs = xs[1] - xs[0]
+    gy_, gx_ = np.gradient(gh, gs)
+    slope = np.degrees(np.arctan(np.hypot(gx_, gy_)))
+    sea = ((gh > -WADE_DEPTH) & (gh < 0.45) & (gd < 2.5) & (gd > -9.0) & (slope < 17.0) & (GX > -49.0)
+           & (GX < stream_x(GY) - 8.0) & ~(np.hypot(GX - KNOLL[0], GY - KNOLL[1]) < 16.0))
+    side = np.abs(GX - JETTY[0][0])
+    sea &= ~((side < 1.4) & (GY < JETTY[0][1] - 2.9))
+    c, k = math.cos(BOAT[2]), math.sin(BOAT[2])
+    u, v = (GX - BOAT[0]) * c + (GY - BOAT[1]) * k, -(GX - BOAT[0]) * k + (GY - BOAT[1]) * c
+    sea &= ~((np.abs(u) < 1.1) & (np.abs(v) < 3.6))
+    sea = ndimage.binary_opening(sea, iterations=2)
+    m = mask | sea
+    # 두 땅이 만나는 자리의 한두 칸짜리 틈을 메운다. 선착장의 옆은 다시 비운다
+    m |= ndimage.binary_closing(m, iterations=2) & (gd < 3.0) & (gd > -6.0) & ~((side < 1.4) & (side > JETTY_HALF) & (GY < JETTY[0][1] - 2.9))
+    lab, n = ndimage.label(m)
+    m = lab == (1 + int(np.argmax(ndimage.sum(m, lab, range(1, n + 1)))))
+    return ndimage.binary_fill_holes(m)

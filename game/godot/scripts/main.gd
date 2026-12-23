@@ -78,6 +78,7 @@ func _ready() -> void:
 	world = World.new()
 	add_child(world)
 	world.build()
+	world.gust_rng.randomize() # 바람이 부는 때는 켤 때마다 다르다. 시험에서는 testrun.gd가 씨앗을 고정한다
 	hero = Hero.new()
 	hero.world = world
 	add_child(hero)
@@ -459,12 +460,18 @@ func pace_uneven() -> float:
 func _reapply_pace() -> void:
 	if pace_fps > 0: Engine.max_fps = pace_fps
 
+var wake := 0.0
+
 func step(dt: float) -> void:
 	var look := input.take_look()
 	hero.step(dt, input.vector(), cam.yaw)
+	world.wind_at = Vector2(hero.position.x, hero.position.z)
 	world.tick(dt)
 	_update_camera(dt, false, look)
 	RenderingServer.global_shader_parameter_set("hero_pos", hero.position)
+	# 물속에서 걸으면 다리 둘레에 물결이 퍼진다 (water.gdshader)
+	wake = lerpf(wake, clampf(hero.speed / 1.2, 0.0, 1.0) * smoothstep(0.02, 0.25, hero.wade), 1.0 - exp(-dt * 2.5))
+	RenderingServer.global_shader_parameter_set("hero_wake", wake)
 	_update_auto(dt)
 	_update_hud(dt)
 	if input.used: _hide_hint()
@@ -494,6 +501,10 @@ func _follow(dt: float, snap: bool) -> Vector2:
 	follow = follow.lerp(h, 1.0 - exp(-dt * rate))
 	return follow
 
+# 카메라가 내려갈 수 있는 가장 낮은 높이: 땅과 물의 위. 물 위에서 해변을 볼 때 카메라가 물속으로 들어가지 않는다
+func _cam_floor(p: Vector3) -> float:
+	return maxf(world.height(p.x, p.z), 0.0) + CAM_GROUND
+
 func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom": 1.0}) -> void:
 	var px := 720.0 / maxf(get_viewport().get_visible_rect().size.y, 1.0) # 화면의 크기와 상관없이 같은 빠르기로 돈다
 	cam.yaw -= look.x * 0.0065 * px
@@ -519,11 +530,11 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	var k := 1.0
 	while k > 0.3:
 		var q: Vector3 = (cam.target as Vector3).lerp(p, k)
-		if q.y >= world.height(q.x, q.z) + CAM_GROUND: break
+		if q.y >= _cam_floor(q): break
 		k -= 0.05
 	cam_ground = k if snap else (k if k < cam_ground else lerpf(cam_ground, k, 1.0 - exp(-dt * 3.0)))
 	p = cam.target.lerp(p, cam_ground)
-	p.y = maxf(p.y, world.height(p.x, p.z) + CAM_GROUND)
+	p.y = maxf(p.y, _cam_floor(p))
 	camera.look_at_from_position(p, cam.target)
 	if tilt > 0.0: camera.rotate_object_local(Vector3.RIGHT, tilt)
 	world.update_reflection(camera)

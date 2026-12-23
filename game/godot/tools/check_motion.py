@@ -36,8 +36,16 @@ def main(path):
             bad.append(f"{seg}: 나아간 빠르기 {v['travel_m_s']} m/s가 {lo}~{hi} 밖")
         if v["slip_median"] > slip:
             bad.append(f"{seg}: 디딘 발의 미끄러짐 중앙값 {v['slip_median']} m/s가 {slip} 초과")
-    if r["shore"]["states"].get("idle", 0) == 0:
-        bad.append("shore: 물가에 막혀도 서지 않음")
+    # 무작위로 돌아다녀도 막는 선을 넘거나 갈 수 있는 범위를 벗어나지 않는다
+    if r["escape"]["leaks"] or r["escape"]["steps"] < 5000:
+        bad.append(f"escape: 막는 선을 넘음 ({r['escape']['leaks']}번, {r['escape']['where'][:3]})")
+    # 물가에서 막히지 않고 허리 깊이(0.9 m)까지 걸어 들어가서 선다
+    if r["shore"]["states"].get("idle", 0) == 0 or r["shore"]["states"].get("walk", 0) == 0:
+        bad.append(f"shore: 물에 걸어 들어가서 서지 않음 ({r['shore']['states']}, 끝 {r['shore']['end']})")
+    if r["shore-out"]["y_end"] < 0.1:
+        bad.append(f"shore-out: 물에서 뭍으로 걸어 나오지 못함 (끝 {r['shore-out']['end']})")
+    if not 0.5 < -r["shore"].get("y_end", 0.0) < 1.0:
+        bad.append(f"shore: 선 자리의 물의 깊이가 0.5~1.0 m가 아님 ({-r['shore'].get('y_end', 0.0):.2f} m)")
     # 비탈: 걸을 수 있는 곳에서 가장 가파른 줄(5.7도)을 오르내려도 걷는 빠르기가 평지와 같고, 발이 미끄러지지 않는다.
     # 디딘 발이 땅에서 뜨거나 묻힌 높이의 95번째 값이 4 cm 안이다(풀이 8~24 cm라 발끝이 가려지는 정도).
     # 처음에는 3 cm였다. 보폭을 15 % 늘리자 디딘 발이 몸에서 그만큼 멀어져서, 같은 비탈에서 2.96 cm가 3.48 cm가 되었다. (Claude가 정한 결정)
@@ -129,7 +137,7 @@ def main(path):
         bad.append(f"yard-well: 우물을 비켜 지나가지 못함 (끝 {r['yard-well']['end']})")
     if r["fence-hay"]["end"][0] > -36.5 or r["fence-hay"]["travel_m_s"] < 1.8:
         bad.append(f"fence-hay: 건초더미를 비켜 지나가지 못함 (끝 {r['fence-hay']['end']})")
-    for k in ["idle", "walk", "run", "walk-again", "run2", "circle", "shore", "slope-up", "slope-down", *house, *fence]:
+    for k in ["idle", "walk", "run", "walk-again", "run2", "circle", "shore", "shore-out", "slope-up", "slope-down", *house, *fence]:
         v = r[k]
         extra = f"  몸과 벽 사이 최소 {v['min_clear_m']:.3f} m  끝 {v.get('end_local', v.get('end'))}" if "min_clear_m" in v else ""
         ge = f"  땅과의 차 p95 {v.get('ground_err_p95_cm', 0):.1f} cm"

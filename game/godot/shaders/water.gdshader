@@ -47,6 +47,8 @@ uniform float wave_bias = 2.0;    // 물결 그림을 이만큼(두 단계) 흐�
 #include "res://shaders/haze.gdshaderinc"
 #include "res://shaders/snow.gdshaderinc"
 uniform vec3 ice_col : source_color = vec3(0.66, 0.72, 0.76); // 물가의 얇은 얼음 (#33)
+global uniform vec3 hero_pos;
+global uniform float hero_wake;   // 물속을 걷는 정도 (0~1, main.gd)
 global uniform float fsr_bias;    // FSR이 낮춘 밉맵의 치우침을 되돌린다 (main.gd)
 uniform float clear_depth = 0.5; // 시선이 닿는 바닥이 이 깊이(m)일 때 바닥이 63% 가려진다
 uniform float edge_alpha = 0.36;  // 물가의 가장 얕은 물도 이만큼은 덮는다
@@ -264,6 +266,14 @@ void fragment() {
 		foam = max(foam, churn * smoothstep(0.40, 0.85, lace + churn * 0.25) * 0.55);
 	}
 
+	// 물속을 걷는 주인공의 다리 둘레: 물결이 고리로 퍼지고 옅은 거품이 인다. 밝기만 바꾸고 비친 그림은 밀지 않는다
+	float ring = 0.0;
+	float hd = length(p - hero_pos.xz);
+	if (hero_pos.y < -0.02 && hd < 3.0) {
+		ring = sin(hd * 12.0 - t * 6.0) * exp(-hd * 1.5) * (0.15 + 0.85 * hero_wake);
+		foam = max(foam, (1.0 - smoothstep(0.18, 0.52, hd + (lace - 0.55) * 0.35)) * 0.45 * hero_wake);
+	}
+
 	// 비친 산과 하늘: 물결에 기운 면에서 반사된 방향으로 refl_dist만큼 간 점을 반사 카메라에 투영한다.
 	// 잔잔한 면에서는 이 점이 물의 점과 같은 화소에 비치고, 기운 면에서는 그만큼 옆의 그림을 읽는다.
 	vec3 refl = vec3(0.0);
@@ -309,7 +319,7 @@ void fragment() {
 	// 잔물결의 밝기: 느린 물결의 기울기를 줄이지 않고(disp_amp 없이) 읽은 면의 프레넬과, 비친 그림에 쓴 면의 프레넬의 차이
 	vec2 srp = (d1 * 0.70 + d2 * 0.72) * slope_rms * wind;
 	float fw = 0.02 + 0.98 * pow(1.0 - clamp(dot(normalize(vec3(-srp.x, 1.0, -srp.y)), v), 0.0, 1.0), 5.0);
-	float ripple = (fw - fres) * ripple_k * (0.35 + 0.65 * ruffle) * (1.0 - foam);
+	float ripple = (fw - fres) * ripple_k * (0.35 + 0.65 * ruffle) * (1.0 - foam) + ring * 0.16;
 	float rf = fres * (1.0 - foam);
 	ALBEDO = mix(body * (1.0 - rf * refl_on), foam_col, foam);
 	vec3 mir = max(refl * rf + sheen_col * ripple, refl * rf * 0.25);

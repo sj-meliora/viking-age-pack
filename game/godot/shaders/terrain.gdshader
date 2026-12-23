@@ -65,7 +65,7 @@ uniform vec3 lichen_col : source_color = vec3(0.50, 0.50, 0.45);
 uniform vec3 snow_col : source_color = vec3(0.90, 0.92, 0.95);
 // 먼 땅의 상세 지도: RG 기울기(x, z), B 둘레보다 높은 정도, A 나무가 덮은 정도. far_rect는 (x0, z0, 폭, 깊이)다.
 global uniform float wind_strength;
-uniform float wind_k = 0.50;    // 바람이 지나가는 풀밭이 밝아지는 정도 (#32)
+uniform float wind_k = 0.60;    // 바람이 지나가는 풀밭이 밝아지는 정도 (#32)
 uniform float swash_h = 0.055;  // 밀려오는 물결이 자갈 위로 오르는 높이 (m). 해변의 기울기가 0.06이라 1 m 안팎을 덮는다 (#32)
 uniform float swash_t = 5.6;    // 한 번 밀려왔다 물러나는 시간 (초)
 uniform vec3 swash_water : source_color = vec3(0.235, 0.270, 0.215); // water.gdshader의 shallow와 같은 빛
@@ -285,8 +285,8 @@ void fragment() {
 	g = meadow_tint(noise_a, p, g);
 #ifndef REFLECT_PASS
 	// 풀잎이 서지 않는 먼 풀밭에도 같은 바람이 지나간다. 눌려 보이는 먼 곳에서는 밉맵이 띠를 저절로 지운다 (#32)
-	if (wind_k > 0.0 && cam_d < 240.0 && snow_amount < 0.99) {
-		g *= 1.0 + wind_k * (wind_wave(noise_a, p) - 0.3) * wind_strength * (1.0 - snow_amount) * (1.0 - smoothstep(140.0, 240.0, cam_d));
+	if (gust_a.y + gust_b.y > 0.001 && cam_d < 240.0 && snow_amount < 0.99) {
+		g *= 1.0 + wind_k * gust_wave(noise_a, p) * wind_strength * (1.0 - snow_amount) * (1.0 - smoothstep(140.0, 240.0, cam_d));
 	}
 #endif
 	// 흙이 드러난 자리: 군데군데의 얼룩

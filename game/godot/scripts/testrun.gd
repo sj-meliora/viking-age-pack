@@ -24,6 +24,9 @@ func _ready() -> void:
 	Engine.max_fps = 0
 	main.pace_fps = 0 # 1초마다 30 fps 제한을 다시 거는 처리(main._reapply_pace)를 끈다
 	main.paused = true
+	# 가끔 부는 바람은 시험에서 저절로 불지 않는다: 그림이 돌릴 때마다 달라지지 않게, 바람을 보는 구간에서만 일으킨다
+	main.world.gust_wait = INF
+	main.world.gust_rng.seed = 32
 	if args.has("quality"):
 		while Settings.level != args.quality: Settings.next_level()
 		main._apply_quality()
@@ -92,13 +95,14 @@ func _ready() -> void:
 	if args.get("grass", "") == "0":
 		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "escape"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
 		"tones": await _tones()
 		"frames": await _frames()
 		"motion": _motion()
+		"escape": _escape()
 		"animals": _animals()
 		"camera": _camera_sway()
 		"touch": await _touch()
@@ -436,8 +440,9 @@ func _motion() -> void:
 		["stop", IDLE, 1.5, null], ["run-start2", _stick(0, -1, 1.0), 0.8, [0.0, 9.0, PI]],
 		["run2", _stick(0, -1, 1.0), 2.0, null], ["run-stop", IDLE, 1.5, null],
 		["circle", _stick(0.6, -0.8, 0.5), 6.0, [0.0, 0.0, 0.0]],
-		# 물가: 물을 향해 뛰면 걸을 수 있는 범위의 테두리(물가) 앞에서 선다
-		["shore", _stick(0, -1, 1.0), 6.0, [0.0, 20.0, 0.0]],
+		# 물가: 물을 향해 뛰면 물에 들어가면서 느려지고, 무릎 위부터는 걷다가, 허리 깊이에서 선다. 물에서 다시 뭍으로 걸어 나온다
+		["shore", _stick(0, -1, 1.0), 14.0, [0.0, 20.0, 0.0]],
+		["shore-out", _stick(0, -1, 0.5), 9.0, [0.0, 34.5, PI]],
 		# 비탈: 걸을 수 있는 곳에서 가장 가파른 줄(5.7도, 10 m)을 걸어 오르고 내린다
 		["slope-start", _stick(0, -1, 0.5), 0.8, [36.5, 12.9, -2.618]], ["slope-up", _stick(0, -1, 0.5), 6.0, null],
 		["slope-start2", _stick(0, -1, 0.5), 0.8, [30.6, 2.6, 0.5236]], ["slope-down", _stick(0, -1, 0.5), 6.0, null],
@@ -548,6 +553,9 @@ func _motion() -> void:
 			"ground_err_p95_cm": snappedf(gabs[int(gabs.size() * 0.95)], 0.01) if gabs.size() > 0 else 0.0,
 			"ground_err_max_cm": snappedf(gabs[-1], 0.01) if gabs.size() > 0 else 0.0,
 		}
+		if s[0].begins_with("shore"):
+			report[s[0]]["y_end"] = snappedf(h.position.y, 0.01)
+			report[s[0]]["end"] = [snappedf(h.position.x, 0.01), snappedf(h.position.z, 0.01)]
 		if (s[0].begins_with("fence") or s[0].begins_with("yard") or s[0].begins_with("store")):
 			report[s[0]]["min_clear_m"] = snappedf(min_clear, 0.001)
 			report[s[0]]["end"] = [snappedf(h.position.x, 0.01), snappedf(h.position.z, 0.01)]
@@ -558,6 +566,9 @@ func _motion() -> void:
 			report[s[0]]["end_local"] = [snappedf(el.x, 0.01), snappedf(el.y, 0.01)]
 			report[s[0]]["end_inside"] = w.indoors(h.position.x, h.position.z)
 	report["animals"] = _herd_run(600.0) # 돼지와 양이 10분 동안 돌아다닌다 (#23)
+	var er := RandomNumberGenerator.new()
+	er.seed = 5
+	report["escape"] = _escape_run(er, 60, 6.0) # 물가와 테두리에서 아무렇게나 움직여도 막는 선을 넘지 않는다
 	report["model"] = h.kind
 	report["outfit"] = h.outfit
 	var out: String = args.get("out", "user://motion.json")
@@ -568,6 +579,60 @@ func _motion() -> void:
 
 # 그리지 않고, 짐승을 secs초 동안 돌아다니게 해서 울타리를 넘거나 서로 겹치거나 한자리에 갇히는지 잰다 (#23). 뒤 절반에는
 # 주인공이 방목지를 가로질러 다닌다.
+# 새는 곳 찾기: 주인공을 이곳저곳에 놓고 마구 뛰게 해서, 막는 선(물가의 테두리, 울타리, 벽)을 건너뛰거나 걸을 수 있는
+# 범위 밖으로 나가는 자리를 센다. 사용자가 0.1.75에서 선착장 옆의 바다에 갇힌 뒤로 넣었다 (#21, Claude가 정한 결정)
+func _escape() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = int(args.get("seed", "1"))
+	var out := _escape_run(r, int(args.get("runs", "400")), float(args.get("secs", "6")))
+	print(JSON.stringify(out))
+	if args.has("out"):
+		var f := FileAccess.open(args.out, FileAccess.WRITE)
+		f.store_string(JSON.stringify(out, "  "))
+
+func _escape_run(r: RandomNumberGenerator, runs: int, secs: float) -> Dictionary:
+	var h: Hero = main.hero
+	var w = main.world
+	var loop: Array = w.terrain.walk
+	var leaks := []
+	var steps := 0
+	for k in runs:
+		# 셋에 둘은 물가와 선착장 둘레에서, 나머지는 테두리 전체에서 시작한다
+		var p := Vector2.ZERO
+		for tries in 200:
+			if k % 3 < 2:
+				p = Vector2(r.randf_range(-50.0, 46.0), r.randf_range(22.0, 38.0))
+				if k % 3 == 1: p = Vector2(r.randf_range(0.0, 16.0), r.randf_range(24.0, 38.0))
+			else:
+				var b: Array = loop[r.randi() % loop.size()]
+				p = Vector2(b[0], b[1]) + Vector2(r.randf_range(-3, 3), r.randf_range(-3, 3))
+			if w.can_stand(p, 0.35): break
+		if not w.can_stand(p, 0.35): continue
+		h.place(p.x, p.y, r.randf() * TAU)
+		var t := 0.0
+		var hold := 0.0
+		var stick := IDLE
+		var dt: float = [1.0 / 60.0, 1.0 / 30.0, 0.05][r.randi() % 3]
+		while t < secs:
+			if hold <= 0.0:
+				hold = r.randf_range(0.2, 1.6)
+				var a := r.randf() * TAU
+				stick = _stick(cos(a), sin(a), 1.0 if r.randf() < 0.75 else 0.5)
+			hold -= dt
+			t += dt
+			steps += 1
+			var a0 := Vector2(h.position.x, h.position.z)
+			h.step(dt, stick, 0.0)
+			var a1 := Vector2(h.position.x, h.position.z)
+			var why := ""
+			for o in w.near_walk(a0):
+				if Geometry2D.segment_intersects_segment(a0, a1, o.a, o.b) != null: why = "선을 건넘"
+			if not w.can_stand(a1, 0.0): why = "범위 밖"
+			if why != "":
+				leaks.append({"why": why, "from": [snappedf(a0.x, 0.01), snappedf(a0.y, 0.01)], "to": [snappedf(a1.x, 0.01), snappedf(a1.y, 0.01)], "dt": snappedf(dt, 0.001)})
+				break
+	return {"runs": runs, "steps": steps, "leaks": leaks.size(), "where": leaks.slice(0, 40)}
+
 func _animals() -> void:
 	var out := _herd_run(float(args.get("secs", "1200")))
 	var fa := FileAccess.open(args.get("out", "user://animals.json"), FileAccess.WRITE)
@@ -904,6 +969,11 @@ func _review_seqs() -> Array:
 		["shore-still-down", W, 0.0, [PI - 0.35, 0.30, 3.0], IDLE, 30, 0.0],
 		# 물가에 서서 폭포 쪽을 천천히 돌아본다(프레임마다 0.01 rad, 손가락으로 천천히 끄는 빠르기): "시야에 따라 떨린다" (#27)
 		["shore-pan", W, 0.0, [-2.89, 0.14, 4.2], IDLE, 36, 0.01],
+		# 가끔 부는 센 바람의 앞머리가 풀밭과 보리밭을 쓸고 지나간다. 마지막 값은 앞머리가 시작하는 자리(주인공에서 바람이 오는 쪽으로 몇 m)다.
+		# 자가 점검의 기본 구간은 아니다. --seq-step=4로 네 걸음마다 그리면 지나가는 모습 전체를 짧게 본다 (#32)
+		["gust-yard", S, hy, [cy, 0.12, 4.2], IDLE, 48, 0.0, 14.0],
+		["gust-meadow", Vector2(-20, -26), 0.4, [0.4 + PI, 0.16, 4.2], IDLE, 48, 0.0, 14.0],
+		["gust-field", Vector2(84, -19.0), 1.9, [1.9 + PI + 0.25, 0.16, 4.8], IDLE, 48, 0.0, 14.0],
 	]
 
 var _mask_saved := {}
@@ -1086,7 +1156,13 @@ func _review_seq(sq: Array, dir: String, every: int) -> void:
 		main.hero.place(sq[1].x, sq[1].y, sq[2])
 		_set_cam(sq[3][0], sq[3][1], sq[3][2])
 		for i in 20: _step(dt, sq[4])
-		for i in sq[5]:
+		if sq.size() > 7:
+			main.world.blow(1, 0.95)
+			var g: Dictionary = main.world.gusts[0]
+			g.s = Vector2(sq[1]).dot(main.world.WIND_DIR) - float(sq[7])
+			g.t = 3.0
+		for i in int(args.get("seq-n", str(sq[5]))):
+			for _k in int(args.get("seq-step", "1")) - 1: _step(dt, sq[4])
 			main.cam.yaw += sq[6]
 			if pass_i == 0:
 				await _draw_frame(dt, sq[4])
