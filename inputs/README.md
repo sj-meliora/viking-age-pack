@@ -34,8 +34,8 @@
 | [`people/hero-clothed-t-left.png`](people/hero-clothed-t-left.png) | 옷 입은 주인공의 T 자세, 왼쪽 옆모습. 사용자가 `hero-body-t-left.png`와 `hero-clothed-t.png`를 첨부하고 아래의 "옷 입은 주인공"의 2번 프롬프트로 제미나이에서 만들었다. `hero-body-t-left.png`와 픽셀까지 겹친다. 출처와 사용 조건은 `hero-body.png`와 같다. |
 | [`people/hero-clothed-a-left.png`](people/hero-clothed-a-left.png) | 옷 입은 주인공의 A 자세, 왼쪽 옆모습. 사용자가 `hero-body-a-left.png`와 `hero-clothed-t.png`를 첨부하고 아래의 "옷 입은 주인공"의 2번 프롬프트로 제미나이에서 만들었다. `hero-body-a-left.png`와 픽셀까지 겹친다. 출처와 사용 조건은 `hero-body.png`와 같다. |
 | [`people/hero-clothed-a.png`](people/hero-clothed-a.png) | 옷 입은 주인공의 A 자세, 앞모습. 서 있기의 옷을 판정할 때 견주는 그림이다. 사용자가 `hero-body-a.png`와 `hero-clothed-t.png`를 첨부하고 아래의 "옷 입은 주인공"의 2번 프롬프트로 제미나이에서 만들었다. `hero-body-a.png`와 픽셀까지 겹친다. 출처와 사용 조건은 `hero-body.png`와 같다. |
-| [`people/wife-body-t.png`](people/wife-body-t.png) | 주인공의 아내의 T 자세, 앞모습. 몸에 붙는 운동복을 입었다. 사용자가 [`wife.md`](wife.md)의 1번 프롬프트와 1번을 고치는 프롬프트로 제미나이에서 만들었다(2304 × 1728). 특정한 실제 인물을 본뜨지 않았다. 출처와 사용 조건은 `hero-body.png`와 같다. |
-| [`people/wife-body-t-left.png`](people/wife-body-t-left.png) | 아내의 T 자세, 왼쪽 옆모습. 2번 프롬프트로 만들었다(2304 × 1728). 머리 꼭대기의 높이는 앞모습과 같고 발끝은 화면 높이의 0.4% 낮다. 두 다리가 하나로 겹쳐 있다. 출처와 사용 조건은 위와 같다. |
+| [`people/wife-body-t.png`](people/wife-body-t.png) | 주인공의 아내의 T 자세, 앞모습. 회색 수영복을 입었다. 사용자가 제미나이에서 만들었다(2304 × 1728). 처음의 운동복 그림을 2026-12-24에 바꾼 것이고, 얼굴과 머리, 자세는 같다([`wife.md`](wife.md)). 머리 꼭대기와 발끝, 손끝의 자리는 운동복 그림과 화면 폭의 0.2% 안에서 같다. 발끝이 바깥으로 조금 벌어져 있어서, 모델에서는 주인공처럼 안으로 모은다. 특정한 실제 인물을 본뜨지 않았다. 출처와 사용 조건은 `hero-body.png`와 같다. |
+| [`people/wife-body-t-left.png`](people/wife-body-t-left.png) | 아내의 T 자세, 왼쪽 옆모습. 앞모습과 함께 바꿨다(2304 × 1728). 머리 꼭대기의 높이는 앞모습과 같고 발끝은 화면 높이의 0.5% 낮다. 두 다리가 하나로 겹쳐 있다. 출처와 사용 조건은 위와 같다. |
 | [`people/mother.png`](people/mother.png) | 어머니 |
 | [`people/son.png`](people/son.png) | 큰아들 |
 | [`people/daughter.png`](people/daughter.png) | 딸 |
