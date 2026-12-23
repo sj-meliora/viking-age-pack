@@ -1392,6 +1392,33 @@ def widen_steps(WP, hips_pos, contact, cfg, m):
     return dict(before_cm=round(100 * width, 1), after_cm=round(100 * (x2["L"] - x2["R"]), 1))
 
 
+def lengthen_stride(WP, hips_pos, cfg, m):
+    """보폭을 늘린다 (Claude가 정한 결정). 발목이 엉덩관절에서 앞뒤로 오가는 폭을 scale배로 키우고 다리를 다시 푼다.
+    디딘 발이 뒤로 가는 빠르기도 scale배가 되므로, 앞으로 가는 빠르기가 그만큼 커진다. 재생만 빠르게 하면 걸음이 잦아져서
+    종종거리는 걸음으로 보인다. 사람은 빨리 갈 때 보폭과 박자를 함께 늘린다.
+    lift: 떠 있는 발이 디딘 높이보다 올라간 만큼을 이 배로 키운다(발을 더 멀리 보내는 동안 땅을 스치지 않게).
+    drop(m): 골반을 이만큼 내린다(보폭이 길어지면 디딤의 끝에서 다리가 닿지 못한다). shift(m): 발목이 오가는 가운데를
+    앞(+)으로 옮긴다."""
+    k = cfg.get("scale", 1.0)
+    heads = fk(WP, hips_pos)
+    want, out = {}, {}
+    for sd in "LR":
+        h, a = heads["thigh." + sd], heads["foot." + sd].copy()
+        y = a[:, 1] - h[:, 1]
+        c = float(y[:m].mean())
+        out[sd] = [round(100 * float(np.ptp(y[:m])), 1), round(100 * k * float(np.ptp(y[:m])), 1)]
+        a[:, 1] = h[:, 1] + c - cfg.get("shift", 0.0) + k * (y - c)
+        lo = float(np.percentile(a[:m, 2], 15))
+        a[:, 2] = np.where(a[:, 2] > lo, lo + cfg.get("lift", 1.0) * (a[:, 2] - lo), a[:, 2])
+        want[sd] = a
+    hips_pos[:, 2] -= cfg.get("drop", 0.0)
+    heads = fk(WP, hips_pos)
+    for sd in "LR":
+        two_bone_ik(WP, heads, sd, want[sd])
+    print(f"  보폭을 {k}배로: 발목이 앞뒤로 오가는 폭(cm, 전후) {out}")
+    return dict(scale=k, ankle_range_cm=out)
+
+
 def settle_pelvis(WP, cfg):
     """골반이 옆으로 기우는 폭(list)과 수직축으로 도는 폭(yaw)을 줄인다 (Claude가 정한 결정).
 
@@ -1895,6 +1922,11 @@ for clip in MC["clips"]:
             # 디딘 발을 그만큼 더 뒤로 끌어서 뒤에 남은 다리가 곧게 펴진 채 지나치게 뒤로 뻗는다.
             meta["speed"] = round(meta["speed"] * clip["speed_scale"], 3)
             print(f"  발을 묶을 빠르기를 {clip['speed_scale']}배로: {meta['speed']:.2f} m/s")
+    if clip.get("stride"):
+        meta["stride"] = lengthen_stride(WP, hips_pos, clip["stride"], len(hips_pos) - 1)
+        meta["speed"] = round(meta["speed"] * clip["stride"].get("scale", 1.0), 3)
+        print(f"  앞으로 가는 빠르기 {meta['speed']:.2f} m/s, 걸음의 빈도 분당 {120 / ((len(hips_pos) - 1) / FPS):.0f}")
+
     def slip(WP, hips_pos):
         """닿은 점(발꿈치, 발볼, 발끝 가운데 낮은 점)이 땅에 닿은 동안의 가로 빠르기(평균, m/s)와 땅에 박힌 깊이(m).
         디딘 동안은 닿은 점을 한 자리에 묶으므로 중앙값은 0이 되어서, 묶는 점이 바뀌는 순간까지 드러나는 평균을 쓴다."""

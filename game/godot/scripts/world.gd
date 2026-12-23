@@ -12,6 +12,8 @@ var house_yaw := 0.0
 var obstacles := [] # 바위와 나무({x, z, r}), 롱하우스의 벽과 문짝({seg, wall}), 버팀목과 안쪽 기둥({seg}), 화덕({box})
 var bounds := [] # 걸을 수 있는 범위의 테두리({seg, wall}). 물가, 곶의 벼랑, 개울 골짜기, 숲 비탈의 발치를 따른다.
 var _bound_cells := {} # 4 m 칸 → 그 칸 가까이의 테두리 선. 프레임마다 모든 선을 보지 않으려고 쓴다.
+var _late := [] # 개울 둘레의 바위와 나무: 덤불의 자리를 바꾸지 않게, 다 심은 뒤에 obstacles에 더한다
+var _walk_cells := {} # 주인공을 막는 선: 갈 수 있는 범위의 테두리와 울타리, 물건의 벽
 const BOUND_CELL := 4.0
 var house: Node3D
 var house_tf := Transform3D()
@@ -36,6 +38,10 @@ var _n0 := Vector2.ZERO
 var _ns := 1.0
 var _nn := Vector2i.ZERO
 var _far_h := PackedFloat32Array() # 먼 땅(32 m 격자)의 높이
+var _fine_h := PackedFloat32Array()
+var _i0 := Vector2.ZERO
+var _is := 1.0
+var _in := Vector2i.ZERO
 var _f0 := Vector2.ZERO
 var _fs := 32.0
 var _fn := Vector2i.ZERO
@@ -43,6 +49,13 @@ var _grass_d := PackedByteArray() # 풀의 밀도(0.5 m 격자, 0~255)
 var _g0 := Vector2.ZERO
 var _gs := 0.5
 var _gn := Vector2i.ZERO
+var farm: Farm # 울타리와 길 (scripts/farm.gd, #18)
+var crops: Crops # 개울 건너의 밭 (scripts/crops.gd, #19)
+var garden: Garden # 텃밭의 채소와 건초더미 (scripts/garden.gd, #19)
+var yard: Yard # 우물, 장작더미, 창고, 돼지우리 (scripts/yard.gd, #20)
+var stream_mat: ShaderMaterial
+var decks := [] # 땅 대신 디디는 널(다리와 선착장): 한쪽 끝 a, 방향 d, 길이 len, 반폭 half, 바닥의 높이 prof [[a에서 잰 거리, 높이], …]
+var animals: Animals # 우리의 돼지와 방목지의 양 (#23)
 var perf_groups := {} # 시험(--test=perf)에서 하나씩 숨겨 보는 묶음: 이름 → 노드 목록
 
 func build() -> void:
@@ -52,19 +65,46 @@ func build() -> void:
 	hnoise.fractal_octaves = 4
 	_textures()
 	_load_terrain()
+	farm = Farm.new()
+	add_child(farm)
+	farm.load_data(self)
 	_environment()
 	_house_layout()
 	_terrain()
 	_water()
 	_waterfall()
+	_wisps()
 	_water_reflection()
 	_house()
+	farm.build()
+	_stream()
+	_bridge()
+	_jetty()
+	crops = Crops.new()
+	add_child(crops)
+	crops.build(self)
+	garden = Garden.new()
+	add_child(garden)
+	garden.build(self)
+	crops.stooks()
+	yard = Yard.new()
+	add_child(yard)
+	yard.build(self)
 	_rocks()
 	_trees()
+	obstacles.append_array(_late)
+	_feet()
+	animals = Animals.new()
+	add_child(animals)
+	animals.build(self)
 	_apply_far_light()
-	_apply_hall_light(MOODS[mood].get("sky_light", 1.0))
+	_apply_hall_light(mood_values(mood).get("sky_light", 1.0))
 	_grass()
 	_flowers()
+	_roof_grass()
+	_undergrowth()
+	_birds()
+	_tall_tufts()
 
 # ---------------------------------------------------------------- 노이즈 그림
 
@@ -175,8 +215,8 @@ const MOODS := {
 		"cloud_lit": Color(1.0, 0.99, 0.97), "cloud_shade": Color(0.60, 0.65, 0.73),
 		"sun_rot": Vector3(-36, -62, 0), "sun_color": Color(1.0, 0.94, 0.84), "sun_energy": 2.6, "sun_glow": 0.6,
 		"sun_disc": 30.0, "shadow_opacity": 0.92, "cloud_shadow": 0.5,
-		"fog_color": Color(0.70, 0.78, 0.86), "fog_density": 0.00010, "aerial": 0.55, "sun_scatter": 0.08,
-		"exposure": 1.05, "saturation": 0.95, "contrast": 1.08, "sky_light": 1.35, "far_light": 0.65, "air": 0.92,
+		"fog_color": Color(0.70, 0.78, 0.86), "fog_density": 0.00010, "haze": 0.00022, "haze_color": Color(0.66, 0.75, 0.86), "aerial": 0.55, "sun_scatter": 0.08,
+		"exposure": 1.05, "saturation": 0.95, "contrast": 1.08, "sky_light": 1.35, "far_light": 0.65, "air": 0.92, "rock_fill": 0.20, "wisps": 0.0,
 	},
 	"cloud": {
 		"zenith": Color(0.56, 0.62, 0.70), "horizon": Color(0.80, 0.83, 0.87), "horizon_power": 2.0,
@@ -185,16 +225,352 @@ const MOODS := {
 		"cloud_lit": Color(0.90, 0.91, 0.93), "cloud_shade": Color(0.62, 0.65, 0.70),
 		"sun_rot": Vector3(-38, -65, 0), "sun_color": Color(1.0, 0.96, 0.90), "sun_energy": 1.1, "sun_glow": 0.25,
 		"sun_disc": 0.0, "shadow_opacity": 0.7, "cloud_shadow": 0.0,
-		"fog_color": Color(0.74, 0.77, 0.81), "fog_density": 0.00016, "aerial": 0.45, "sun_scatter": 0.0,
-		"exposure": 1.35, "saturation": 0.95, "contrast": 1.08, "sky_light": 1.45, "far_light": 0.54, "air": 0.79,
+		"fog_color": Color(0.74, 0.77, 0.81), "fog_density": 0.00016, "haze": 0.0, "haze_color": Color(0.74, 0.77, 0.81), "aerial": 0.45, "sun_scatter": 0.0,
+		"exposure": 1.35, "saturation": 0.95, "contrast": 1.08, "sky_light": 1.45, "far_light": 0.54, "air": 0.79, "rock_fill": 0.0, "wisps": 0.95,
 	},
 }
+# 계절마다 날씨의 값을 덮어쓴다. 여름은 MOODS 그대로다 (#33, Claude가 정한 결정)
+# 겨울: 해가 낮고(고도 16도) 하늘이 옅다. 눈이 빛을 되비쳐서 하늘 아래쪽(ground_h, ground_b)이 밝고 푸르스름하다.
+const SEASON_MOODS := {
+	# 가을(10월): 해가 낮고(고도 24도) 볕이 누렇다. 흐린 날에는 골짜기에 옅은 안개가 낀다
+	"autumn": {
+		"sun": {
+			"zenith": Color(0.32, 0.48, 0.72), "horizon": Color(0.82, 0.83, 0.84), "ground_h": Color(0.56, 0.51, 0.42), "ground_b": Color(0.30, 0.24, 0.15),
+			"cloud_cover": 0.46, "cloud_lit": Color(1.0, 0.97, 0.92), "cloud_shade": Color(0.60, 0.63, 0.69),
+			"sun_rot": Vector3(-24, -62, 0), "sun_color": Color(1.0, 0.89, 0.73), "sun_energy": 2.5,
+			"fog_color": Color(0.76, 0.78, 0.82), "haze": 0.00030, "haze_color": Color(0.72, 0.76, 0.82),
+			"saturation": 0.84,
+		},
+		"cloud": {
+			"zenith": Color(0.55, 0.59, 0.66), "horizon": Color(0.80, 0.82, 0.84), "ground_h": Color(0.60, 0.56, 0.49), "ground_b": Color(0.31, 0.25, 0.16),
+			"cloud_cover": 0.86, "cloud_lit": Color(0.88, 0.89, 0.90),
+			"sun_rot": Vector3(-28, -65, 0), "sun_color": Color(1.0, 0.95, 0.87), "sun_energy": 1.0,
+			"fog_density": 0.00022, "haze": 0.00026, "haze_color": Color(0.74, 0.77, 0.80),
+			"saturation": 0.86,
+		},
+	},
+	# 봄(5월): 공기가 맑고 하늘이 새파랗다
+	"spring": {
+		"sun": {
+			"zenith": Color(0.29, 0.50, 0.82), "horizon": Color(0.74, 0.84, 0.93), "cloud_cover": 0.44,
+			"sun_rot": Vector3(-40, -62, 0), "sun_color": Color(1.0, 0.96, 0.88), "haze": 0.00016,
+		},
+		"cloud": {
+			"zenith": Color(0.52, 0.62, 0.74), "cloud_cover": 0.72, "sun_energy": 1.25,
+		},
+	},
+	"winter": {
+		"sun": {
+			"zenith": Color(0.36, 0.52, 0.74), "horizon": Color(0.84, 0.85, 0.87), "ground_h": Color(0.70, 0.73, 0.78), "ground_b": Color(0.52, 0.55, 0.60),
+			"cloud_cover": 0.36, "cloud_lit": Color(1.0, 0.96, 0.92), "cloud_shade": Color(0.62, 0.66, 0.74),
+			"sun_rot": Vector3(-16, -62, 0), "sun_color": Color(1.0, 0.91, 0.80), "sun_energy": 1.55,
+			"fog_color": Color(0.76, 0.80, 0.86), "haze": 0.00034, "haze_color": Color(0.76, 0.80, 0.86),
+			"exposure": 0.74, "sky_light": 1.2, "far_light": 0.80, "rock_fill": 0.16,
+		},
+		"cloud": {
+			"zenith": Color(0.58, 0.63, 0.70), "horizon": Color(0.77, 0.80, 0.84), "ground_h": Color(0.68, 0.71, 0.75), "ground_b": Color(0.50, 0.53, 0.57),
+			"cloud_cover": 0.86, "cloud_lit": Color(0.86, 0.88, 0.91), "cloud_shade": Color(0.60, 0.64, 0.70),
+			"sun_rot": Vector3(-20, -65, 0), "sun_color": Color(0.94, 0.95, 1.0), "sun_energy": 0.7,
+			"fog_color": Color(0.73, 0.77, 0.82), "fog_density": 0.00034, "haze": 0.00020, "haze_color": Color(0.73, 0.77, 0.82),
+			"shadow_opacity": 0.45, "exposure": 0.86, "sky_light": 1.2, "far_light": 0.76, "rock_fill": 0.10,
+		},
+	},
+}
+const SEASONS := ["summer", "autumn", "winter", "spring"]
+const SEASON_NAMES := {"summer": "늦여름", "autumn": "가을", "winter": "겨울", "spring": "봄"}
+# 풀 다발을 그리는 비율: 겨울에는 눈 위로 마른 줄기만 드문드문 솟는다
+const SEASON_GRASS := {"summer": 1.0, "autumn": 1.0, "winter": 0.45, "spring": 1.0}
+# 산의 눈이 시작하는 높이(m): 봄에는 고원에 눈이 남고, 가을에는 봉우리에 첫눈이 온다
+const SEASON_SNOW_LINE := {"summer": 1150.0, "autumn": 1040.0, "winter": 1150.0, "spring": 540.0}
+# 뗏장 지붕의 그림에 곱하는 빛깔 (선형). 지붕에 심은 풀은 season.gdshaderinc가 물들인다
+const SEASON_TURF := {"summer": Vector3(1, 1, 1), "autumn": Vector3(1.18, 0.84, 0.66), "winter": Vector3(1, 1, 1), "spring": Vector3(0.96, 1.06, 0.86)}
+var season := "summer"
+var season_grass := 1.0
+var summer_only: Array[Node3D] = [] # 겨울에는 눈에 묻혀 보이지 않는 것 (고사리, 채소)
+var blooms_only: Array[Node3D] = [] # 봄과 여름에만 피는 꽃
+var turf_mats := [] # 뗏장의 재질과 원래의 바탕색 [재질, 색]
+var snow_mat: ShaderMaterial
+var snow_on := {} # 겨울에 눈을 겹쳐 그리는 재질 (바깥에 놓인 물체의 엔진 기본 재질). 바위의 셰이더는 스스로 눈을 얹는다
+
+# 이 메시가 쓰는 엔진의 기본 재질마다 겨울에 눈을 겹쳐 그린다. 집 안의 메시에는 부르지 않는다
+func snow_cover(mi: MeshInstance3D) -> void:
+	for i in mi.mesh.get_surface_count():
+		var m := mi.get_active_material(i)
+		if m is BaseMaterial3D and not String(mi.mesh.surface_get_material(i).resource_name).begins_with("stone"): snow_on[m] = true # 디딤돌과 주춧돌의 눈은 발에 쓸린다
+
+# 겨울의 흐린 날에 내리는 눈. 겨울을 처음 켤 때 만든다
+const FLAKES := 4200
+var snowfall: MultiMeshInstance3D
+func _snowfall() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 1212
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = QuadMesh.new()
+	mm.instance_count = FLAKES
+	for i in FLAKES:
+		mm.set_instance_transform(i, Transform3D())
+		mm.set_instance_custom_data(i, Color(r.randf(), r.randf(), r.randf(), r.randf()))
+	snowfall = MultiMeshInstance3D.new()
+	snowfall.multimesh = mm
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/snowfall.gdshader")
+	snowfall.material_override = m
+	snowfall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	snowfall.custom_aabb = AABB(Vector3(-400, -50, -400), Vector3(800, 400, 800)) # 자리를 셰이더가 정한다
+	_add("snowfall", snowfall)
+
+# 갈매기 한 마리의 메시 (날개폭 1.3 m): 여섯모 몸통, 꼬리, 두 마디 날개. +z가 앞이다. UV의 뜻은 bird.gdshader에 적었다
+func _bird_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var tri := func(a: Vector3, b: Vector3, c: Vector3, ua: Vector2, ub: Vector2, uc: Vector2, n: Array) -> void:
+		for e in [[a, ua, n[0]], [b, ub, n[1]], [c, uc, n[2]]]:
+			st.set_normal(e[2])
+			st.set_uv(e[1])
+			st.add_vertex(e[0])
+	var rings := [[-0.27, 0.018, 0.0], [-0.16, 0.055, -0.005], [0.0, 0.072, -0.01], [0.11, 0.055, 0.0], [0.17, 0.040, 0.012], [0.225, 0.034, 0.014], [0.24, 0.012, 0.008], [0.29, 0.003, 0.0]]
+	var ring_pt := func(i: int, k: int) -> Array:
+		var a := TAU * k / 6.0
+		var n := Vector3(cos(a), sin(a), 0.0)
+		return [Vector3(n.x * rings[i][1], n.y * rings[i][1] * 0.9 + rings[i][2], rings[i][0]), n]
+	for i in rings.size() - 1:
+		for k in 6:
+			var a: Array = ring_pt.call(i, k)
+			var b: Array = ring_pt.call(i, k + 1)
+			var c: Array = ring_pt.call(i + 1, k + 1)
+			var d: Array = ring_pt.call(i + 1, k)
+			tri.call(a[0], b[0], c[0], Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, [a[1], b[1], c[1]])
+			tri.call(a[0], c[0], d[0], Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, [a[1], c[1], d[1]])
+	var up := [Vector3.UP, Vector3.UP, Vector3.UP]
+	var ut := Vector2(0, 0.5)
+	tri.call(Vector3(-0.018, 0, -0.22), Vector3(-0.075, 0, -0.40), Vector3(0.075, 0, -0.40), ut, ut, ut, up)
+	tri.call(Vector3(-0.018, 0, -0.22), Vector3(0.075, 0, -0.40), Vector3(0.018, 0, -0.22), ut, ut, ut, up)
+	# 날개의 앞전과 뒷전: [폭 방향, 앞, 뒤]
+	var wing := [[0.05, 0.10, -0.10], [0.18, 0.125, -0.085], [0.30, 0.135, -0.06], [0.44, 0.095, -0.065], [0.56, 0.035, -0.075], [0.65, -0.045, -0.085]]
+	for s in [-1.0, 1.0]:
+		for i in wing.size() - 1:
+			var w0: Array = wing[i]
+			var w1: Array = wing[i + 1]
+			var u0 := Vector2((w0[0] - 0.05) / 0.6, 1.0)
+			var u1 := Vector2((w1[0] - 0.05) / 0.6, 1.0)
+			var a := Vector3(w0[0] * s, 0, w0[1])
+			var b := Vector3(w1[0] * s, 0, w1[1])
+			var c := Vector3(w1[0] * s, 0, w1[2])
+			var d := Vector3(w0[0] * s, 0, w0[2])
+			tri.call(a, b, c, u0, u1, u1, up)
+			tri.call(a, c, d, u0, u1, u0, up)
+	return st.commit()
+
+# 갈매기 일곱 마리와 까마귀 두 마리: 갈매기는 선착장과 덕장 위, 피요르드의 가운데를, 까마귀는 숲 비탈 위를 돈다 (#32)
+func _birds() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 3232
+	var list := []
+	for i in 4: list.append([Vector3(r.randf_range(8.0, 36.0), r.randf_range(8.0, 15.0), r.randf_range(46.0, 66.0)), r.randf_range(13.0, 22.0), r.randf_range(7.5, 9.5), 0.0, 1.0])
+	for i in 3: list.append([Vector3(r.randf_range(-40.0, 90.0), r.randf_range(22.0, 38.0), r.randf_range(110.0, 170.0)), r.randf_range(26.0, 42.0), r.randf_range(8.5, 10.5), 0.0, 1.1])
+	for i in 2: list.append([Vector3(-6.0 + 9.0 * i, 34.0 + 5.0 * i, -78.0 - 7.0 * i), 27.0 + 4.0 * i, 9.0, 1.0, 0.95])
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = _bird_mesh()
+	mm.instance_count = list.size()
+	for i in list.size():
+		var e: Array = list[i]
+		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * float(e[4])), e[0]))
+		mm.set_instance_custom_data(i, Color(e[1], r.randf(), e[2] * (1.0 if r.randf() < 0.5 else -1.0), e[3]))
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = _shader_mat("res://shaders/bird.gdshader")
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.custom_aabb = AABB(Vector3(-200, 0, -200), Vector3(400, 90, 460)) # 자리를 셰이더가 정한다
+	_add("birds", mi)
+
+# 가을의 자작나무 밑에 쌓인 잎과 떨어지는 잎 (shaders/leaf_fall.gdshader). 가을을 처음 켤 때 만든다
+var leaf_fall: Node3D
+func _leaf_fall() -> void:
+	leaf_fall = Node3D.new()
+	add_child(leaf_fall)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# 잎 한 장: 끝이 뾰족한 마름모꼴 (길이 1, 폭 0.8). 크기는 인스턴스가 정한다
+	var pts := [Vector3(0, 0, -0.5), Vector3(0.4, 0.06, 0.12), Vector3(0, 0, 0.5), Vector3(-0.4, 0.06, 0.12)]
+	var uvs := [Vector2(0.5, 0), Vector2(1, 0.6), Vector2(0.5, 1), Vector2(0, 0.6)]
+	for i in [0, 1, 2, 0, 2, 3]:
+		st.set_normal(Vector3.UP)
+		st.set_uv(uvs[i])
+		st.add_vertex(pts[i])
+	var mesh := st.commit()
+	var m := _shader_mat("res://shaders/leaf_fall.gdshader")
+	var r := RandomNumberGenerator.new()
+	r.seed = 1010
+	for t in stems:
+		if t[1] != "birch": continue
+		var p: Vector2 = t[0]
+		var k: float = t[2]
+		var near_walk := in_bounds(p.x, p.y)
+		if not near_walk and _to_bounds(p) > 12.0: continue
+		var list := []
+		for i in 460:
+			var falling := i < 12
+			var a := r.randf() * TAU
+			var rad := (0.3 + 3.9 * pow(r.randf(), 0.8)) * k
+			var q := p + Vector2(cos(a), sin(a)) * rad + (Vector2(0.6, 0.35) if falling else Vector2(0.8, 0.45) * r.randf())
+			var c := Color(r.randf(), (r.randf_range(3.2, 7.0) * k) if falling else 0.0, r.randf(), r.randf_range(0.055, 0.090))
+			var b := Basis(Vector3.UP, r.randf() * TAU) * Basis(Vector3.RIGHT, r.randf_range(-0.35, 0.35))
+			if height(q.x, q.y) < 0.5 or _under_roof(q): continue
+			var lift := 0.02 if falling or grass_density(q.x, q.y) < 0.5 or farm.grass_keep(q.x, q.y) < 0.4 else r.randf_range(0.03, 0.15) # 풀밭에서는 풀잎에 얹힌다
+			list.append([Transform3D(b, Vector3(q.x - p.x, height(q.x, q.y) + lift, q.y - p.y)), c])
+		if list.is_empty(): continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = mesh
+		mm.instance_count = list.size()
+		for i in list.size():
+			mm.set_instance_transform(i, list[i][0])
+			mm.set_instance_custom_data(i, list[i][1])
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = m
+		mi.position = Vector3(p.x, 0, p.y)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.custom_aabb = AABB(Vector3(-6, -2, -6), Vector3(12, 40, 12))
+		mi.visibility_range_end = 36.0
+		leaf_fall.add_child(mi)
+
+func _under_roof(q: Vector2) -> bool:
+	return yard_grass(q.x, q.y) <= 0.0 or farm._under_yard(q.x, q.y)
+
+func _to_bounds(p: Vector2) -> float:
+	var d := INF
+	for o in bounds: d = minf(d, _seg_dist(p, o.a, o.b))
+	return d
+
+# 눈이 앉지 않는 집 안의 자리를 눈의 재질에 알려 준다 (snow_cap.gdshader)
+func _snow_rooms() -> void:
+	var rows := [PackedVector4Array(), PackedVector4Array(), PackedVector4Array()]
+	var rooms := [[house_tf.affine_inverse(), house_info.roof.hw, house_info.rect[0] * 0.5 - 0.12, house_info.roof.zb, house_info.roof.slope, true]]
+	if yard != null:
+		for s in yard.solids:
+			if s.room != null: rooms.append([s.tf, s.roof.half[0], s.roof.half[1], s.roof.eave, s.roof.slope, false])
+	for e in rooms:
+		var t: Transform3D = e[0]
+		var rx := Vector4(t.basis.x.x, t.basis.y.x, t.basis.z.x, t.origin.x)
+		var rz := Vector4(t.basis.x.z, t.basis.y.z, t.basis.z.z, t.origin.z)
+		rows[0].append(rz if e[5] else rx) # 롱하우스는 용마루가 x축, 창고는 z축이다
+		rows[1].append(rx if e[5] else rz)
+		rows[2].append(Vector4(e[1], e[2], e[3] - t.origin.y, e[4]))
+	snow_mat.set_shader_parameter("rooms", mini(rooms.size(), 4))
+	while rows[0].size() < 4:
+		for r in rows: r.append(Vector4())
+	for i in 3: snow_mat.set_shader_parameter(["room_x", "room_z", "room_box"][i], rows[i])
+
+# 처마 끝의 고드름: 롱하우스와 창고의 처마를 따라 무리 지어 매달린다. 집은 불을 때서 눈이 녹아 길고, 창고는 짧다
+var winter_only: Array[Node3D] = []
+func _icicles() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 77
+	var nz := FastNoiseLite.new()
+	nz.seed = 9
+	nz.frequency = 0.45
+	var eaves := [] # [물체 → 세계, 처마의 반폭(x 또는 z), 반길이, 높이, 가장 긴 고드름, 용마루가 x축인지]
+	var re: Array = house_info.roof_edge
+	eaves.append([house_tf, re[1] * 0.5 + 0.02, re[0] * 0.5 - 0.1, re[2] + 0.03, 0.46, true])
+	if yard != null:
+		for s in yard.solids:
+			var rf: Dictionary = s.roof
+			eaves.append([(s.tf as Transform3D).affine_inverse(), rf.half[0] + rf.over[0], rf.half[1] + rf.over[1] - 0.1, rf.eave - rf.over[0] * rf.slope + 0.02, 0.24, false])
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 5:
+		var a := TAU * i / 5.0
+		var b := TAU * (i + 1) / 5.0
+		# 위가 굵고 아래로 뾰족하다
+		for ang in [a, b]:
+			st.set_normal(Vector3(cos(ang), 0.1, sin(ang)).normalized())
+			st.add_vertex(Vector3(cos(ang) * 0.017, 0, sin(ang) * 0.017))
+		st.set_normal(Vector3(cos((a + b) * 0.5), 0.1, sin((a + b) * 0.5)).normalized())
+		st.add_vertex(Vector3(0, -1, 0))
+	var mesh := st.commit()
+	var xs := []
+	for e in eaves:
+		var tf: Transform3D = e[0]
+		for side in [-1.0, 1.0]:
+			var t: float = -e[2]
+			while t < e[2]:
+				t += r.randf_range(0.035, 0.13)
+				var k := smoothstep(-0.12, 0.45, nz.get_noise_2d(t * 1.3 + side * 50.0, tf.origin.x))
+				var l: float = e[4] * k * r.randf_range(0.25, 1.0)
+				if l < 0.05: continue
+				var at := Vector3(t, e[3], side * e[1]) if e[5] else Vector3(side * e[1], e[3], t)
+				at += Vector3(r.randf_range(-0.02, 0.02), 0, r.randf_range(-0.02, 0.02))
+				xs.append(tf * Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3(0.6 + l * 1.6, l, 0.6 + l * 1.6)), at))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = xs.size()
+	for i in xs.size(): mm.set_instance_transform(i, xs[i])
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.80, 0.87, 0.92, 0.72)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.roughness = 0.08
+	m.metallic_specular = 0.7
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 45.0
+	_add("snowfall", mi)
+	winter_only.append(mi)
+
+# 이 날씨의 값: 여름의 값에 계절의 값을 덮어쓴다
+func mood_values(name: String) -> Dictionary:
+	var m: Dictionary = MOODS[name].duplicate()
+	m.merge(SEASON_MOODS.get(season, {}).get(name, {}), true)
+	return m
+
+func set_season(s: String) -> void:
+	if not s in SEASONS: return
+	season = s
+	var w := s == "winter"
+	RenderingServer.global_shader_parameter_set("snow_amount", 1.0 if w else 0.0)
+	RenderingServer.global_shader_parameter_set("autumn_amount", 1.0 if s == "autumn" else 0.0)
+	RenderingServer.global_shader_parameter_set("spring_amount", 1.0 if s == "spring" else 0.0)
+	for tmat in [terrain_mat, terrain_refl_mat]:
+		if tmat != null: tmat.set_shader_parameter("snow_line", SEASON_SNOW_LINE[s])
+	var tk: Vector3 = SEASON_TURF[s]
+	for t in turf_mats:
+		var lc := (t[1] as Color).srgb_to_linear()
+		t[0].albedo_color = Color(lc.r * tk.x, lc.g * tk.y, lc.b * tk.z, lc.a).linear_to_srgb()
+	season_grass = SEASON_GRASS[s]
+	for n in summer_only: n.visible = not w
+	for n in blooms_only: n.visible = s in ["summer", "spring"]
+	if snow_mat == null:
+		snow_mat = _shader_mat("res://shaders/snow_cap.gdshader")
+	for m in snow_on: m.next_pass = snow_mat if w else null
+	if w and snowfall == null:
+		_snowfall()
+		_icicles()
+		_snow_rooms()
+	for n in winter_only: n.visible = w
+	if s == "spring" and spring_only.is_empty(): _spring_flowers()
+	if s == "autumn" and leaf_fall == null: _leaf_fall()
+	if leaf_fall != null: leaf_fall.visible = s == "autumn"
+	for n in spring_only: n.visible = s == "spring"
+	if crops != null: crops.set_season(s)
+	if yard != null: yard.set_season("winter" if w else "summer")
+	apply_mood(mood)
+	if _grass_cam.x != INF: update_grass(_grass_cam3, true)
+
 var mood := "sun"
 var sky_mat: ShaderMaterial
 var terrain_mat: ShaderMaterial
 var terrain_refl_mat: ShaderMaterial
 var forest_mat: ShaderMaterial
 var grass_mat: ShaderMaterial
+var leaf_mats: Array[ShaderMaterial] = [] # 가까운 나무의 잎
 var tree_mats := [] # 가까운 나무의 재질과 원래의 바탕색 [재질, 색]
 var exposure_out := 1.0
 var saturation_out := 1.0
@@ -202,7 +578,7 @@ var contrast_out := 1.0
 
 func apply_mood(name: String) -> void:
 	mood = name
-	var m: Dictionary = MOODS[name]
+	var m := mood_values(name)
 	sun.rotation_degrees = m.sun_rot
 	sun.light_color = m.sun_color
 	sun.shadow_opacity = m.shadow_opacity
@@ -222,6 +598,25 @@ func apply_mood(name: String) -> void:
 	env.fog_light_color = m.fog_color
 	env.fog_density = m.fog_density
 	env.fog_sun_scatter = m.sun_scatter
+	if water_mat != null:
+		var sh: Color = ((m.zenith as Color).srgb_to_linear() * 0.45 + (m.horizon as Color).srgb_to_linear() * 0.55) * float(m.air)
+		water_mat.set_shader_parameter("sheen_col", Vector3(sh.r, sh.g, sh.b))
+	var sky_mean: Color = ((m.zenith as Color).srgb_to_linear() * 0.45 + (m.horizon as Color).srgb_to_linear() * 0.55) * float(m.air)
+	for sm_ in smoke_mats:
+		# 연기는 하늘빛을 받아 옅은 푸른 잿빛이다. 해가 나면 볕을 조금 더 받는다
+		var sl := sky_mean.get_luminance()
+		var sc := sky_mean.lerp(Color(sl, sl, sl), 0.45) * 1.15
+		sm_.set_shader_parameter("smoke_col", Vector3(sc.r, sc.g, sc.b))
+	if farm != null:
+		var bk := clampf(float(m.sun_energy) / float(MOODS["sun"].sun_energy), 0.35, 1.0)
+		for fm in farm.mats: fm.set_shader_parameter("bounce", Vector3(0.30, 0.29, 0.17) * bk)
+	if crops != null:
+		for cm in crops.mats: cm.set_shader_parameter("cloud_shadow_k", m.cloud_shadow)
+	if snowfall != null:
+		snowfall.visible = season == "winter" and name == "cloud" and not _grass_inside
+		snowfall.material_override.set_shader_parameter("flake_col", Vector3(sky_mean.r, sky_mean.g, sky_mean.b) * 1.25)
+	if stream_mat != null:
+		stream_mat.set_shader_parameter("sky_col", Vector3(sky_mean.r, sky_mean.g, sky_mean.b))
 	_apply_grade(m)
 	RenderingServer.global_shader_parameter_set("sun_dir", sd)
 	# 땅과 물에 지는 구름의 그늘은 하늘과 같은 구름을 읽는다
@@ -245,6 +640,8 @@ func _apply_grade(m: Dictionary) -> void:
 	saturation_out = g.saturation
 	contrast_out = g.contrast
 	env.tonemap_exposure = exposure_out
+	# 볕 든 풀밭과 자갈에서 되비친 빛이 그늘진 바위를 밝힌다. 엔진은 이 빛을 셈하지 않아서 해가 나는 날의 바위 그늘이 거의 검었다 (#30)
+	RenderingServer.global_shader_parameter_set("rock_fill", g.get("rock_fill", 0.0))
 	sun.light_energy = g.sun_energy
 	sky_mat.set_shader_parameter("sky_light", g.get("sky_light", 1.0))
 	# 하늘빛을 올리면 숲과 먼 산까지 밝아져 바랜다. 숲(가까운 나무와 먼 그림)과 먼 산은 따로 되돌린다
@@ -259,6 +656,10 @@ func _apply_grade(m: Dictionary) -> void:
 	sky_mat.set_shader_parameter("view_energy", air)
 	env.fog_aerial_perspective = aerial
 	env.fog_light_energy = air * (1.0 - m.aerial) / (1.0 - aerial)
+	# 낮은 곳에 짙은 공기 (shaders/haze.gdshaderinc)
+	var hc: Color = (m.haze_color as Color).srgb_to_linear() * air
+	RenderingServer.global_shader_parameter_set("haze", Vector4(hc.r, hc.g, hc.b, m.haze))
+	_apply_wisps(m)
 
 var far_light := 1.0
 var hall_probe: ReflectionProbe
@@ -282,12 +683,50 @@ func _apply_hall_light(sky_light: float) -> void:
 	hall_probe.ambient_color_energy = HALL_AMBIENT * k
 	hearth_base = HALL_HEARTH * k
 	hall_door.light_energy = HALL_DOOR * k
+	for r in room_lights: r[0].set(r[1], r[2] * k)
 	flame_mat.set_shader_parameter("gain", k)
+
+# 창고 안의 빛 (#20): 하늘의 주변광을 프로브로 덮고, 문으로 드는 하늘빛과 안쪽까지 번진 옅은 빛을 둔다. half는 안의 반폭과 반깊이다.
+const ROOM_AMBIENT := 0.34
+const ROOM_DOOR := 2.0
+const ROOM_FILL := 0.40
+var room_lights := [] # [노드, 속성, 기준 값]
+
+func room_light(tf: Transform3D, half: Vector2, floor_h: float, top: float) -> void:
+	var pad := 0.5
+	var probe := ReflectionProbe.new()
+	probe.size = Vector3(half.x * 2.0 + pad * 2.0, top - floor_h + 1.0, half.y * 2.0 + pad * 2.0)
+	probe.transform = tf * Transform3D(Basis(), Vector3(0, (top + floor_h) * 0.5, 0))
+	probe.origin_offset = Vector3(0, -0.4, 0)
+	probe.interior = true
+	probe.box_projection = true
+	probe.ambient_mode = ReflectionProbe.AMBIENT_COLOR
+	probe.ambient_color = Color(0.44, 0.43, 0.41)
+	probe.intensity = 0.35
+	probe.blend_distance = 0.35
+	probe.max_distance = 14.0
+	probe.update_mode = ReflectionProbe.UPDATE_ONCE
+	probe.reflection_mask = INTERIOR_LAYER
+	probe.cull_mask = 0xFFFFF & ~REFLECT_LAYER
+	_add("interior", probe)
+	room_lights.append([probe, "ambient_color_energy", ROOM_AMBIENT])
+	for q in [[Vector3(0, floor_h + 1.35, half.y - 0.35), ROOM_DOOR, 6.0, Color(0.80, 0.86, 0.95)], [Vector3(0, floor_h + 1.9, -half.y * 0.35), ROOM_FILL, 5.5, Color(0.95, 0.90, 0.82)]]:
+		var l := OmniLight3D.new()
+		l.position = tf * q[0]
+		l.light_color = q[3]
+		l.light_specular = 0.15
+		l.omni_range = q[2]
+		l.omni_attenuation = 1.2
+		l.shadow_enabled = false
+		l.light_cull_mask = INTERIOR_LAYER
+		_add("interior", l)
+		room_lights.append([l, "light_energy", q[1]])
 
 func _apply_far_light() -> void:
 	for tmat in [terrain_mat, terrain_refl_mat]:
 		if tmat != null: tmat.set_shader_parameter("far_light", far_light)
 	if forest_mat != null: forest_mat.set_shader_parameter("tone", far_light)
+	for l in leaf_mats: l.set_shader_parameter("tone", far_light)
 	for t in tree_mats:
 		# 재질의 색은 sRGB로 적으므로 선형으로 바꿔 곱해야 셰이더의 tone과 같은 만큼 어두워진다
 		var c: Color = (t[1] as Color).srgb_to_linear()
@@ -309,6 +748,12 @@ func _load_terrain() -> void:
 	_fs = f.step
 	_fn = Vector2i(int(f.nx), int(f.nz))
 	_far_h = _bytes(int(f.off), _fn.x * _fn.y * 4).to_float32_array()
+	if terrain.has("fine"):
+		var fi: Dictionary = terrain.fine
+		_i0 = Vector2(fi.x0, fi.z0)
+		_is = fi.step
+		_in = Vector2i(int(fi.nx), int(fi.nz))
+		_fine_h = _bytes(int(fi.off), _in.x * _in.y * 4).to_float32_array()
 	var g: Dictionary = terrain.grass
 	_g0 = Vector2(g.x0, g.z0)
 	_gs = g.step
@@ -324,13 +769,29 @@ func _load_terrain() -> void:
 		var b := Vector2(loop[(i + 1) % loop.size()][0], loop[(i + 1) % loop.size()][1])
 		var o := {"seg": true, "wall": true, "a": a, "b": b, "r": 0.0}
 		bounds.append(o)
-		var lo := Vector2(minf(a.x, b.x), minf(a.y, b.y)) - Vector2.ONE * 1.5
-		var hi := Vector2(maxf(a.x, b.x), maxf(a.y, b.y)) + Vector2.ONE * 1.5
-		for cx in range(floori(lo.x / BOUND_CELL), floori(hi.x / BOUND_CELL) + 1):
-			for cz in range(floori(lo.y / BOUND_CELL), floori(hi.y / BOUND_CELL) + 1):
-				var key := Vector2i(cx, cz)
-				if not _bound_cells.has(key): _bound_cells[key] = []
-				_bound_cells[key].append(o)
+		_add_cells(_bound_cells, o)
+	# 주인공이 갈 수 있는 범위: 걸을 수 있는 땅에 허리 깊이까지의 물가를 더한 것 (bake.py의 wade_mask). 풀과 나무의 자리와
+	# 짐승은 위의 테두리를 쓴다
+	loop = terrain.walk
+	for i in loop.size():
+		var a := Vector2(loop[i][0], loop[i][1])
+		var b := Vector2(loop[(i + 1) % loop.size()][0], loop[(i + 1) % loop.size()][1])
+		_add_cells(_walk_cells, {"seg": true, "wall": true, "a": a, "b": b, "r": 0.0})
+
+# 막는 선을 4 m 칸에 나눠 담는다. 테두리와 울타리(farm.gd)처럼 선이 많은 것은 여기에 담아서, 프레임마다 주인공이 있는
+# 칸의 선만 본다.
+func add_wall(o: Dictionary) -> void:
+	_add_cells(_bound_cells, o)
+	_add_cells(_walk_cells, o)
+
+func _add_cells(cells: Dictionary, o: Dictionary) -> void:
+	var lo := Vector2(minf(o.a.x, o.b.x), minf(o.a.y, o.b.y)) - Vector2.ONE * 1.5
+	var hi := Vector2(maxf(o.a.x, o.b.x), maxf(o.a.y, o.b.y)) + Vector2.ONE * 1.5
+	for cx in range(floori(lo.x / BOUND_CELL), floori(hi.x / BOUND_CELL) + 1):
+		for cz in range(floori(lo.y / BOUND_CELL), floori(hi.y / BOUND_CELL) + 1):
+			var key := Vector2i(cx, cz)
+			if not cells.has(key): cells[key] = []
+			cells[key].append(o)
 
 func _bytes(off: int, n: int) -> PackedByteArray:
 	return _tb.slice(off, off + n)
@@ -338,6 +799,15 @@ func _bytes(off: int, n: int) -> PackedByteArray:
 # 땅의 높이. 걸을 수 있는 곳과 그 둘레(가까운 격자)는 그려진 메시와 같은 삼각형으로 찾는다. 그래서 발이 그려진
 # 땅에 맞는다. 그 밖은 32 m 격자에서 겹선형으로 찾는다 (그려진 메시와 몇 m까지 다를 수 있다).
 func height(x: float, z: float) -> float:
+	# 갈라진 바위 자리(#30)는 촘촘한 격자에서 찾는다. 걸을 수 있는 땅은 여기에 들지 않는다.
+	if _in.x > 0:
+		var gx := (x - _i0.x) / _is
+		var gz := (z - _i0.y) / _is
+		if gx >= 0.0 and gz >= 0.0 and gx < _in.x - 1 and gz < _in.y - 1:
+			var ii := int(gx)
+			var ij := int(gz)
+			var iq := ij * _in.x + ii
+			return lerpf(lerpf(_fine_h[iq], _fine_h[iq + 1], gx - ii), lerpf(_fine_h[iq + _in.x], _fine_h[iq + _in.x + 1], gx - ii), gz - ij)
 	var fx := (x - _n0.x) / _ns
 	var fz := (z - _n0.y) / _ns
 	if fx >= 0.0 and fz >= 0.0 and fx <= _nn.x - 1 and fz <= _nn.y - 1:
@@ -390,18 +860,28 @@ func _terrain() -> void:
 	# 물가의 자갈 (tools/make_pebbles.py, #31)
 	tm.set_shader_parameter("peb_col", load("res://assets/ground/pebbles_col.png"))
 	tm.set_shader_parameter("peb_nrm", load("res://assets/ground/pebbles_nrm.png"))
+	# 길바닥의 흙 (tools/make_dirt.py, #31)
+	tm.set_shader_parameter("dirt_col", load("res://assets/ground/dirt_col.png"))
+	tm.set_shader_parameter("dirt_nrm", load("res://assets/ground/dirt_nrm.png"))
 	tm.set_shader_parameter("turf_col", load("res://assets/ground/turf_col.png"))
 	tm.set_shader_parameter("turf_nrm", load("res://assets/ground/turf_nrm.png"))
 	tm.set_shader_parameter("cliff_map", load("res://assets/ground/cliff.png"))
 	tm.set_shader_parameter("joint_map", load("res://assets/ground/cliff.png"))
+	var lt := _ledge_edge_tex()
+	if lt != null:
+		tm.set_shader_parameter("ledge_edge", lt)
+		tm.set_shader_parameter("ledge_rect", Vector4(_i0.x - 0.5 * _is, _i0.y - 0.5 * _is, _in.x * _is, _in.y * _is))
 	terrain_mat = tm
+	if not farm.info.is_empty():
+		tm.set_shader_parameter("farm_tex", farm.ground_tex())
+		for pl in farm.info.plots:
+			if farm.info.has("wallow"): tm.set_shader_parameter("wallow", Vector3(farm.info.wallow[0], farm.info.wallow[1], farm.info.wallow[2]))
+			if pl.name == "pigsty": tm.set_shader_parameter("pen", Vector4(pl.rect[0], pl.rect[1], pl.rect[2], pl.rect[3]))
 	if not house_info.is_empty():
 		tm.set_shader_parameter("house", Vector4(house_pos.x, house_pos.z, cos(house_yaw), sin(house_yaw)))
 		tm.set_shader_parameter("house_half", house_half())
 		var pth := house_path()
 		tm.set_shader_parameter("path_a", pth[0])
-		tm.set_shader_parameter("path_b", pth[1])
-		tm.set_shader_parameter("path_c", pth[2])
 	terrain_refl_mat = tm.duplicate()
 	var rs := Shader.new()
 	rs.code = (tm.shader as Shader).code.replace("shader_type spatial;", "shader_type spatial;\n#define REFLECT_PASS")
@@ -429,6 +909,170 @@ func _terrain() -> void:
 		mr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mr.layers = REFLECT_LAYER
 		_add("water", mr)
+
+# 물체가 땅에 닿는 자리 (#21, #30, Claude가 정한 결정): 바위, 기둥, 벽, 울타리의 밑동에 가까운 정도를 그림 한 장(한 칸 12.5 cm)에 적고,
+# 땅의 셰이더가 그 자리를 어둡게 칠한다. 화면에서 계산하는 그늘(SSAO)만으로는 옅어서, 물체가 땅에 얹힌 듯 떠 보였다(독립 평가자들의
+# 지적). 바위와 마당의 물건은 메시의 삼각형이 땅의 면을 지나는 선을 찾아 적고(_contact_lines), 벽과 울타리, 나무는 길을 막는 자료
+# (obstacles, add_wall)를 쓴다. 바위도 길을 막는 원으로 칠해 보았지만, 바위의 실제 테두리와 어긋나 그늘이 바위 밑에 숨었다.
+# 밑동의 둘레에는 밟히지 않고 베이지 않은 키 큰 풀도 심는다(_foot_tufts).
+const FEET_RECT := Rect2(-72.0, -66.0, 224.0, 104.0)
+const FEET_STEP := 0.125
+var feet := [] # [a, b, r, 닿는 그늘의 폭, 풀을 심는가, (바위의 가운데)]
+
+func _collect_feet() -> void:
+	for o in obstacles:
+		if o.has("box") or o.has("inside"): continue
+		if o.has("seg"):
+			var post: bool = (o.a as Vector2).is_equal_approx(o.b)
+			if indoors(o.a.x, o.a.y) and indoors(o.b.x, o.b.y): continue
+			feet.append([o.a, o.b, maxf(0.05, o.r - (0.08 if post else 0.0)), 0.40 if post else 0.55, post])
+	var seen := {}
+	for key in _bound_cells:
+		for o in _bound_cells[key]:
+			if not o.has("fence"): continue
+			var id := [o.a, o.b]
+			if seen.has(id): continue
+			seen[id] = true
+			var thin: bool = o.r <= Farm.WALL_R
+			feet.append([o.a, o.b, 0.04 if thin else o.r, 0.32 if thin else 0.5, not thin])
+
+# 메시가 땅의 면(3 cm 위)을 지나는 선분을 feet에 더한다. 메시의 높이가 땅에서 먼 삼각형은 땅의 높이를 찾지 않고 넘긴다
+func _contact_lines(mi: MeshInstance3D, tufts: bool) -> void:
+	if mi.mesh == null or mi.layers & 1 == 0: return
+	var tf := mi.global_transform
+	var bb := tf * mi.mesh.get_aabb()
+	var lo := INF
+	var hi := -INF
+	for i in 4:
+		for j in 4:
+			var g := height(bb.position.x + bb.size.x * i / 3.0, bb.position.z + bb.size.z * j / 3.0)
+			lo = minf(lo, g)
+			hi = maxf(hi, g)
+	lo -= 0.15
+	hi += 0.25
+	if bb.position.y > hi or bb.end.y < lo: return
+	var mid := Vector2(bb.get_center().x, bb.get_center().z)
+	var reach := clampf(minf(bb.size.x, bb.size.z) * 0.30, 0.24, 0.55)
+	for si in mi.mesh.get_surface_count():
+		var arr := mi.mesh.surface_get_arrays(si)
+		if arr.is_empty() or arr[Mesh.ARRAY_VERTEX] == null: continue
+		var vs: PackedVector3Array = tf * (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+		var idx := PackedInt32Array()
+		if arr[Mesh.ARRAY_INDEX] != null: idx = arr[Mesh.ARRAY_INDEX]
+		var n := idx.size() if not idx.is_empty() else vs.size()
+		for t in range(0, n - 2, 3):
+			var a := vs[idx[t] if not idx.is_empty() else t]
+			var b := vs[idx[t + 1] if not idx.is_empty() else t + 1]
+			var c := vs[idx[t + 2] if not idx.is_empty() else t + 2]
+			if minf(a.y, minf(b.y, c.y)) > hi or maxf(a.y, maxf(b.y, c.y)) < lo: continue
+			var da := a.y - height(a.x, a.z) - 0.03
+			var db := b.y - height(b.x, b.z) - 0.03
+			var dc := c.y - height(c.x, c.z) - 0.03
+			if (da > 0.0) == (db > 0.0) and (db > 0.0) == (dc > 0.0): continue
+			var q := []
+			if (da > 0.0) != (db > 0.0): q.append(a.lerp(b, da / (da - db)))
+			if (db > 0.0) != (dc > 0.0): q.append(b.lerp(c, db / (db - dc)))
+			if (dc > 0.0) != (da > 0.0): q.append(c.lerp(a, dc / (dc - da)))
+			if q.size() == 2: feet.append([Vector2(q[0].x, q[0].z), Vector2(q[1].x, q[1].z), 0.0, reach, tufts, mid])
+
+func _feet() -> void:
+	_collect_feet()
+	for g in perf_groups:
+		var rock: bool = g == "rocks"
+		if not rock and not g in ["yard", "beach", "training", "bridge"]: continue
+		for nd in perf_groups[g]:
+			var list: Array = nd.find_children("*", "MeshInstance3D", true, false)
+			if nd is MeshInstance3D: list.append(nd)
+			for mi in list: _contact_lines(mi, rock)
+	var w := int(FEET_RECT.size.x / FEET_STEP)
+	var h := int(FEET_RECT.size.y / FEET_STEP)
+	var px := PackedByteArray()
+	px.resize(w * h)
+	for f in feet:
+		var a: Vector2 = f[0]
+		var b: Vector2 = f[1]
+		var reach: float = f[2] + f[3]
+		var lo := ((a.min(b) - Vector2.ONE * reach - FEET_RECT.position) / FEET_STEP).floor()
+		var hi := ((a.max(b) + Vector2.ONE * reach - FEET_RECT.position) / FEET_STEP).ceil()
+		var ab := b - a
+		var l2 := ab.length_squared()
+		for j in range(maxi(int(lo.y), 0), mini(int(hi.y) + 1, h)):
+			for i in range(maxi(int(lo.x), 0), mini(int(hi.x) + 1, w)):
+				var q := FEET_RECT.position + Vector2(i + 0.5, j + 0.5) * FEET_STEP
+				var t := clampf((q - a).dot(ab) / l2, 0.0, 1.0) if l2 > 1e-9 else 0.0
+				var d := q.distance_to(a + ab * t) - float(f[2])
+				if d >= f[3]: continue
+				var v := int(255.0 * (1.0 - maxf(d, 0.0) / float(f[3])))
+				if v > px[j * w + i]: px[j * w + i] = v
+	var img := Image.create_from_data(w, h, false, Image.FORMAT_L8, px)
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	for m in [terrain_mat, terrain_refl_mat]:
+		m.set_shader_parameter("feet_tex", tex)
+		m.set_shader_parameter("feet_rect", Vector4(FEET_RECT.position.x, FEET_RECT.position.y, FEET_RECT.size.x, FEET_RECT.size.y))
+
+# 밑동의 풀: 낫과 짐승의 입이 닿지 않는 돌과 기둥, 벽의 밑에는 풀이 길게 남는다. farm.edge_tufts(울타리)와 같은 모양으로 edge에 더한다
+func _foot_tufts(edge: Dictionary, size: float, x0: float, z0: float) -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 2127
+	for f in feet:
+		if not f[4]: continue
+		var a: Vector2 = f[0]
+		var b: Vector2 = f[1]
+		var len_ := a.distance_to(b)
+		if f.size() > 5: # 바위의 테두리: 선분에서 바깥쪽으로만 심는다
+			if r.randf() > len_ * 4.0: continue
+			var at := a.lerp(b, r.randf())
+			var o: Vector2 = (at - (f[5] as Vector2)).normalized()
+			_foot_tuft(edge, size, x0, z0, at + o * r.randf_range(0.0, 0.24), at + o * 1.0, r)
+			continue
+		var round_: float = TAU * f[2]
+		for i in maxi(2, int((2.0 * len_ + round_) * 4.5)):
+			var u := r.randf() * (2.0 * len_ + round_)
+			var out_ := r.randf_range(0.0, 0.26)
+			var q := a
+			var n := Vector2.RIGHT
+			if u < 2.0 * len_:
+				n = (b - a).orthogonal().normalized() * (1.0 if u < len_ else -1.0)
+				q = a.lerp(b, fmod(u, len_) / len_)
+			else:
+				n = Vector2.from_angle((u - 2.0 * len_) / maxf(f[2], 0.01))
+				q = a if n.dot(a - b) >= 0.0 else b
+			q += n * (float(f[2]) + out_)
+			_foot_tuft(edge, size, x0, z0, q, q + n * 0.8, r)
+
+# far: 바위 밑은 풀의 밀도가 0이라 조금 바깥의 밀도를 본다
+func _foot_tuft(edge: Dictionary, size: float, x0: float, z0: float, q: Vector2, far: Vector2, r: RandomNumberGenerator) -> void:
+	var yaw := r.randf() * TAU
+	var s := r.randf_range(0.8, 1.35)
+	var hk := r.randf_range(0.8, 1.6)
+	var cd := r.randf()
+	if grass_density(far.x, far.y) < 0.4 or farm.grass_keep(far.x, far.y) < 0.7 or indoors(q.x, q.y): return
+	if r.randf() > yard_grass(far.x, far.y): return
+	var key := Vector2i(floori((q.x - x0) / size), floori((q.y - z0) / size))
+	if not edge.has(key): edge[key] = []
+	edge[key].append([Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s, s * hk, s)), Vector3(q.x, height(q.x, q.y) - 0.02, q.y)), cd])
+
+# 갈라진 바위의 벼랑 가장자리에 가까운 정도 (#33, #30, Claude가 정한 결정): 한 칸(0.33 m) 옆과 0.4 m 넘게 차이 나는 점의 비율을
+# 둘레 다섯 칸에서 평균한다. 겨울에 턱의 눈이 메시의 삼각형 모양 그대로 하얗게 덮여 종잇조각처럼 보여서, 땅의 셰이더가
+# 이 값으로 가장자리의 눈을 들쭉날쭉하게 벗긴다.
+func _ledge_edge_tex() -> ImageTexture:
+	if _in.x == 0: return null
+	var w := _in.x
+	var n := _in.y
+	var b := PackedByteArray()
+	b.resize(w * n)
+	for j in range(1, n - 1):
+		for i in range(1, w - 1):
+			var k := j * w + i
+			var h := _fine_h[k]
+			if absf(_fine_h[k + 1] - h) > 0.4 or absf(_fine_h[k - 1] - h) > 0.4 or absf(_fine_h[k + w] - h) > 0.4 or absf(_fine_h[k - w] - h) > 0.4:
+				b[k] = 255
+	var im := Image.create_from_data(w, n, false, Image.FORMAT_L8, b)
+	im.resize(w / 2, n / 2, Image.INTERPOLATE_BILINEAR)
+	im.resize(w / 3, n / 3, Image.INTERPOLATE_BILINEAR)
+	im.resize(w, n, Image.INTERPOLATE_CUBIC)
+	return ImageTexture.create_from_image(im)
 
 # 물의 판(한 변 7,000 m)을 농장 둘레는 25 m, 멀리는 250 m의 칸으로 나눈다 (#27 넷째 판, Claude가 정한 결정). 삼각형 둘로
 # 두면 폰의 GPU가 그 안의 자리를 거칠게 보간한다. 물의 셰이더는 자리를 직접 구하지만, 엔진이 그림자와 안개에 쓰는 자리는
@@ -491,8 +1135,7 @@ var refl_vp: SubViewport
 var refl_cam: Camera3D
 var refl_env: Environment
 var refl_scale := 0.5
-# 비친 그림을 8분의 1로 줄여 흐린 판 (shaders/refl_soft.gdshader). 물의 셰이더가 가까운 물에서 섞어 읽는다 (#27)
-const REFL_SOFT_DIV := 8
+# 비친 그림을 네 단계로 미리 흐려 한 장에 모은 판 (shaders/refl_soft.gdshader). 물의 셰이더가 흩어지는 폭에 맞춰 읽는다 (#27, #29)
 var refl_soft_vp: SubViewport
 var refl_soft_rect: ColorRect
 var refl_soft_mat: ShaderMaterial
@@ -534,13 +1177,13 @@ func _water_reflection() -> void:
 
 func _refl_resize(want: Vector2i) -> void:
 	refl_vp.size = want
-	var ws := Vector2i(maxi(8, want.x / REFL_SOFT_DIV), maxi(4, want.y / REFL_SOFT_DIV))
+	var ws := Vector2i(9 * maxi(8, roundi(want.x / 16.0)), 15 * maxi(4, roundi(want.y / 16.0)))
 	refl_soft_vp.size = ws
 	refl_soft_rect.size = Vector2(ws)
 	refl_soft_mat.set_shader_parameter("src_px", Vector2(1.0 / want.x, 1.0 / want.y))
-	refl_soft_mat.set_shader_parameter("sigma", 0.75 * REFL_SOFT_DIV)
-	# 물의 셰이더가 흐린 판을 섞는 정도를 정할 때 쓰는 흐린 폭(uv, 가로)
-	water_mat.set_shader_parameter("soft_w", 0.75 * REFL_SOFT_DIV / float(want.x))
+	water_mat.set_shader_parameter("soft_px", Vector2(1.0 / ws.x, 1.0 / ws.y))
+	# 옆으로 넓게 흐린 판을 섞기 시작하는 폭: 반사 그림의 화소 6개
+	water_mat.set_shader_parameter("soft_w", 6.0 / float(want.x))
 
 func _sync_refl_env() -> void:
 	# 반사에는 빛을 그대로 담는다: 노출과 색 보정, 번짐은 물을 그릴 때 화면 전체와 함께 한 번만 한다
@@ -574,6 +1217,10 @@ func update_reflection(c: Camera3D) -> void:
 	refl_cam.global_transform = Transform3D(Basis.looking_at(f, Vector3.UP), p)
 	var vpm := refl_cam.get_camera_projection() * Projection(refl_cam.global_transform.affine_inverse())
 	water_mat.set_shader_parameter("refl_vp", vpm)
+	# 흐린 판이 읽지 않을 줄: 500 m 밖의 물에서 거의 수평하게 반사된 방향이 비치는 자리 (water.gdshader의 hy와 같은 셈)
+	var fh := Vector3(f.x, 0.0, f.z).normalized()
+	var hc := vpm * Vector4(p.x + fh.x * 950.0, 4.5, p.z + fh.z * 950.0, 1.0)
+	refl_soft_mat.set_shader_parameter("hy", 0.5 - 0.5 * hc.y / hc.w if hc.w > 0.0 else 2.0)
 
 # 폭포: 물줄기는 땅의 셰이더가 건너편 벽의 겉면에 그린다(terrain.gdshader의 wf). 여기서는 그 자리를 넘기고,
 # 물에 떨어지는 바닥에 물보라(빛을 받는 흰 안개)를 세운다. (Claude가 정한 결정)
@@ -589,17 +1236,81 @@ func _waterfall() -> void:
 	waterfall_base = Vector3(bot[0], 0.0, bot[2])
 	if water_mat != null: water_mat.set_shader_parameter("wf_base", waterfall_base)
 	var q := QuadMesh.new()
-	q.size = Vector2(70, 46)
+	q.size = Vector2(120, 56) # 바람에 밀려 가는 안개 덩이까지 담는다 (#32)
 	var mi := MeshInstance3D.new()
 	mi.mesh = q
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/mist.gdshader")
 	m.set_shader_parameter("noise_b", noise_b)
 	mi.material_override = m
-	mi.position = waterfall_base + Vector3(0, 16, 4)
+	mi.position = waterfall_base + Vector3(0, 20, 4)
 	mi.layers = 1 | FAR_LAYER | REFLECT_LAYER
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_add("water", mi)
+
+# 산허리에 걸린 옅은 구름 (#29, Claude가 정한 결정): 양안의 벽을 45 m 앞에서 따라가는 띠에 shaders/wisp.gdshader가 그린다.
+# [가운데의 x, 띠의 가운데 높이, 길이, 두께, 벽(1 건너편, -1 집 쪽)] (m)
+const WISPS := [
+	[-1250.0, 420.0, 900.0, 240.0, 1.0], [-560.0, 350.0, 700.0, 200.0, 1.0], [250.0, 290.0, 720.0, 190.0, 1.0],
+	[1000.0, 400.0, 950.0, 240.0, 1.0], [-430.0, 360.0, 620.0, 180.0, -1.0], [380.0, 400.0, 700.0, 200.0, -1.0],
+]
+var wisp_mat: ShaderMaterial
+var wisp_nodes := []
+
+func _wisps() -> void:
+	wisp_mat = ShaderMaterial.new()
+	wisp_mat.shader = load("res://shaders/wisp.gdshader")
+	wisp_mat.set_shader_parameter("noise_a", noise_a)
+	wisp_mat.set_shader_parameter("noise_b", noise_b)
+	const ROWS := 5
+	for w in WISPS:
+		var cols := int(w[2] / 45.0) + 1
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var pts := []
+		for j in ROWS:
+			var y: float = w[1] + (j / float(ROWS - 1) - 0.5) * w[3]
+			# 이 높이에서 벽이 처음 나오는 곳. 버팀벽이 튀어나온 자리를 비키게 둘레 가운데 가장 앞을 고르고 고르게 편다
+			var raw := PackedFloat32Array()
+			for i in cols + 6:
+				raw.append(_wall_front(w[0] + ((i - 3) / float(cols - 1) - 0.5) * w[2], y - 12.0, w[4]))
+			var row := []
+			for i in cols:
+				var near := PackedFloat32Array()
+				for k in 5: near.append(minf(raw[i + k], minf(raw[i + k + 1], raw[mini(i + k + 2, raw.size() - 1)])))
+				var d := (near[0] + near[1] * 2.0 + near[2] * 3.0 + near[3] * 2.0 + near[4]) / 9.0
+				row.append(Vector3(w[0] + (i / float(cols - 1) - 0.5) * w[2], y, (d - 45.0) * w[4]))
+			pts.append(row)
+		var sd := fposmod(w[0] * 0.137 + w[1] * 0.31, 1.0)
+		for j in ROWS - 1:
+			for i in cols - 1:
+				for c in [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]:
+					st.set_color(Color(sd, 0, 0))
+					st.set_uv(Vector2((i + c[0]) / float(cols - 1) * w[2], (j + c[1]) / float(ROWS - 1)))
+					st.set_uv2(Vector2(w[2], w[3]))
+					st.add_vertex(pts[j + c[1]][i + c[0]])
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = wisp_mat
+		mi.layers = 1 | FAR_LAYER | REFLECT_LAYER
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_add("sky", mi)
+		wisp_nodes.append(mi)
+	_apply_wisps(mood_values(mood))
+
+func _apply_wisps(m: Dictionary) -> void:
+	if wisp_mat == null: return
+	var air: float = m.get("air", 1.0)
+	for n in wisp_nodes: n.visible = m.wisps > 0.0 # 해가 나는 날에는 벽에 남은 눈처럼 보여서 흐린 날에만 띄운다
+	wisp_mat.set_shader_parameter("strength", m.wisps)
+	wisp_mat.set_shader_parameter("lit", (m.cloud_lit as Color).srgb_to_linear() * air)
+	wisp_mat.set_shader_parameter("shade", (m.cloud_shade as Color).srgb_to_linear() * air)
+
+# 농장에서 벽 쪽으로 나아가며 땅의 높이가 처음 y를 넘는 곳까지의 거리 (m)
+func _wall_front(x: float, y: float, side: float) -> float:
+	var d := 120.0 if side < 0.0 else 540.0
+	while d < 2600.0 and height(x, d * side) < y: d += 12.0
+	return d
 
 # ---------------------------------------------------------------- 롱하우스
 
@@ -644,7 +1355,7 @@ func from_house(x: float, z: float) -> Vector2:
 	var w := house_tf * Vector3(x, 0, z)
 	return Vector2(w.x, w.z)
 
-# 문 앞에서 마당으로 나가는, 사람이 다녀서 풀이 닳은 길 (세계의 x, z). 물가로 내려가는 길은 #18에서 만든다.
+# 문 앞에서 마당으로 나가는, 사람이 다녀서 풀이 닳은 길 (세계의 x, z). 땅의 칠은 farm_ground.png가 맡고(#18), 이 세 점은 풀을 성기게 할 때 쓴다.
 func house_path() -> Array:
 	var h := house_half()
 	return [from_house(house_info.door[0], h.y + 0.1), from_house(house_info.door[0] + 0.6, h.y + 4.0),
@@ -698,6 +1409,7 @@ func _house() -> void:
 			if mat.resource_name in ["turf", "grass"]:
 				var rl := Color(ROOF_LIGHT, ROOF_LIGHT, ROOF_LIGHT).linear_to_srgb()
 				m.albedo_color = Color(m.albedo_color.r * rl.r, m.albedo_color.g * rl.g, m.albedo_color.b * rl.b, m.albedo_color.a)
+				turf_mats.append([m, m.albedo_color])
 			mi.set_surface_override_material(i, m)
 		# 지붕 위의 풀 카드는 그림자를 드리우지 않는다. 그림자가 지붕에 검은 줄을 긋는다.
 		if mi.name.begins_with("grass"):
@@ -706,6 +1418,8 @@ func _house() -> void:
 		var nm := String(mi.name)
 		if nm.begins_with("interior"):
 			mi.layers = INTERIOR_LAYER
+		else:
+			snow_cover(mi)
 		for i in mi.get_surface_override_material_count():
 			var m = mi.get_surface_override_material(i)
 			if not (m is StandardMaterial3D): continue
@@ -720,6 +1434,42 @@ func _house() -> void:
 				m.emission_energy_multiplier = 1.4
 	_interior()
 	_furniture()
+	_smoke()
+
+# 연기 구멍에서 오르는 연기 (#32). 덩이의 자리와 짙기는 셰이더가 정한다. 여기서는 덩이마다 나이의 차이와 난수만 준다.
+const SMOKE_PUFFS := 26
+var smoke_mats: Array[ShaderMaterial] = []
+
+func _smoke() -> void:
+	var lv: Array = house_info.louver # 연기 구멍의 (x, z). 높이는 용마루(6.24 m)와 덮개(7.33 m) 사이
+	add_smoke(house_tf * Vector3(lv[0], 6.95, lv[1]), 1.0, 0.34, SMOKE_PUFFS)
+
+# 한 자리에서 오르는 연기. k는 크기와 오르는 빠르기의 배율, amount는 짙기 (훈제막은 yard.gd가 부른다)
+func add_smoke(at: Vector3, k: float, amount: float, puffs: int) -> void:
+	var smoke_mat := _shader_mat("res://shaders/smoke.gdshader")
+	smoke_mat.set_shader_parameter("noise_a", noise_a)
+	smoke_mat.set_shader_parameter("k", k)
+	smoke_mat.set_shader_parameter("amount", amount)
+	smoke_mats.append(smoke_mat)
+	var q := QuadMesh.new()
+	q.size = Vector2(2, 2)
+	q.material = smoke_mat
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = q
+	mm.instance_count = puffs
+	var r := RandomNumberGenerator.new()
+	r.seed = 3232
+	for i in puffs:
+		mm.set_instance_transform(i, Transform3D())
+		mm.set_instance_custom_data(i, Color((i + r.randf() * 0.5) / puffs, r.randf(), 0, 0))
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = at
+	mi.custom_aabb = AABB(Vector3(-4, -1, -5), Vector3(24, 9, 14))
+	_add("smoke", mi)
 
 # 카메라: 주인공에서 카메라로 가는 선이 집의 벽이나 지붕에 처음 닿는 곳의 비율(0~1). 닿지 않으면 1이다.
 # 집 안에 있으면 카메라도 집 안에 머물고, 문을 지날 때는 문의 구멍으로 따라 나간다.
@@ -728,7 +1478,8 @@ func camera_clear(target: Vector3, p: Vector3) -> float:
 	var n := 36
 	for i in range(1, n + 1):
 		var t := float(i) / n
-		if _house_solid(target.lerp(p, t)): return maxf(float(i - 1) / n - 0.02, 0.0)
+		var q := target.lerp(p, t)
+		if _house_solid(q) or yard.solid(q): return maxf(float(i - 1) / n - 0.02, 0.0)
 	return 1.0
 
 # 카메라가 들어가면 안 되는 곳: 벽(문의 구멍은 뺀다)과 지붕. 면에서 CAM_MARGIN만큼 떨어뜨린다.
@@ -762,8 +1513,8 @@ func _house_solid(pw: Vector3) -> bool:
 	if p.y < house_info.door_gap[2] + m and absf(l.x - dl[0][0]) < m and l.y < dl[0][1] + m and l.y > dl[1][1] - m: return true
 	return false
 
-# 집 안(안쪽 벽면의 안과 문의 두께)인가. 주인공이 실내의 빛을 받을지와 바닥의 높이를 정한다.
-func indoors(x: float, z: float) -> bool:
+# 롱하우스의 안(안쪽 벽면의 안과 문의 두께)인가. 바닥의 높이를 정한다.
+func in_hall(x: float, z: float) -> bool:
 	if house_info.is_empty(): return false
 	var l := to_house(x, z)
 	var inn: Array = house_info.inner
@@ -771,10 +1522,14 @@ func indoors(x: float, z: float) -> bool:
 	var dg: Array = house_info.door_gap
 	return l.y > 0.0 and l.y < house_half().y + 0.02 and l.x > dg[0] and l.x < dg[1]
 
+# 실내(롱하우스나 식료품 창고)인가. 주인공이 실내의 빛을 받을지를 정한다
+func indoors(x: float, z: float) -> bool:
+	return in_hall(x, z) or (yard != null and yard.in_room(x, z))
+
 # 주인공이 디디는 높이: 집 안은 흙바닥(pipeline/structures/longhouse.py, 집터에서 0.012 m 둘레)의 위이고,
 # 바깥은 땅이다
 func floor_y(x: float, z: float) -> float:
-	return house_pos.y + 0.012 if indoors(x, z) else height(x, z)
+	return house_pos.y + 0.012 if in_hall(x, z) else maxf(height(x, z), deck_y(x, z))
 
 # 카메라가 집 안에 있는가 (0 또는 1). 노출을 올리는 데 쓴다.
 func camera_inside(p: Vector3) -> bool:
@@ -927,11 +1682,53 @@ func _furniture_node(asset: String, tf: Transform3D) -> Node3D:
 	return node
 
 # 화덕의 불이 흔들린다
+# 가끔 부는 센 바람 (#32): 잔잔한 때가 18~40초 이어지다가, 앞머리 하나나 둘이 주인공의 둘레를 쓸고 지나간다.
+# 사용자가 "가끔씩 한두번 정도 불고, 그 불때 눈에 띄는게 더 인상적일것 같아"라고 했다. 빠르기와 간격은 Claude가 정한 결정이다.
+const GUST_SPEED := 8.0  # 앞머리가 나아가는 빠르기(m/s)
+const GUST_FROM := 58.0  # 주인공보다 이만큼(m) 바람이 오는 쪽에서 일어난다
+const GUST_LIFE := 23.0  # 일어나서 잦아들 때까지(초). 주인공을 지나 약 120 m를 더 간다
+const WIND_DIR := Vector2(0.872, 0.490) # wind.gdshaderinc와 같다
+var wind_at := Vector2.ZERO # 바람이 쓸고 지나갈 가운데: 주인공의 자리 (main.gd가 넣는다)
+var gusts: Array[Dictionary] = [{}, {}]
+var gust_wait := 6.0 # 다음 바람까지 남은 시간(초)
+var gust_rng := RandomNumberGenerator.new()
+
+# 바람을 일으킨다. n은 앞머리의 수(1이나 2), power는 세기다
+func blow(n: int, power: float) -> void:
+	for i in 2:
+		if i >= n:
+			gusts[i] = {}
+			continue
+		# 둘째는 3~5초 뒤에 따라오고, 첫째보다 약하거나 비슷하다
+		var late := 0.0 if i == 0 else gust_rng.randf_range(3.0, 5.0)
+		gusts[i] = {"s": wind_at.dot(WIND_DIR) - GUST_FROM - late * GUST_SPEED, "t": -late, "k": power * (1.0 if i == 0 else gust_rng.randf_range(0.6, 0.95)), "seed": gust_rng.randf()}
+
+func _tick_wind(dt: float) -> void:
+	var on := false
+	for i in 2:
+		var g := gusts[i]
+		var v := Vector4.ZERO
+		if not g.is_empty():
+			g.t += dt
+			g.s += GUST_SPEED * dt
+			if g.t > GUST_LIFE: gusts[i] = {}
+			else:
+				on = true
+				# 멀리서 차츰 세어지고, 지나간 뒤 차츰 잦아든다
+				v = Vector4(g.s, g.k * smoothstep(0.0, 2.5, g.t) * (1.0 - smoothstep(GUST_LIFE - 6.0, GUST_LIFE, g.t)), g.seed, 0.0)
+		RenderingServer.global_shader_parameter_set("gust_a" if i == 0 else "gust_b", v)
+	if on: return
+	gust_wait -= dt
+	if gust_wait <= 0.0:
+		gust_wait = gust_rng.randf_range(18.0, 40.0)
+		blow(1 if gust_rng.randf() < 0.6 else 2, gust_rng.randf_range(0.75, 1.0))
+
 var cloud_t := 0.0
 
 func tick(dt: float) -> void:
 	cloud_t += dt
 	RenderingServer.global_shader_parameter_set("cloud_time", cloud_t)
+	_tick_wind(dt)
 	if hearth_light == null: return
 	fire_t += dt
 	var f := 0.82 + 0.12 * fire_noise.get_noise_1d(fire_t * 7.0) + 0.06 * fire_noise.get_noise_1d(fire_t * 23.0 + 40.0)
@@ -1013,6 +1810,7 @@ func _rocks() -> void:
 	for it in terrain.rocks:
 		if in_house(it[0], it[1], it[2] + 1.5): continue
 		_place_rock(meshes, mat, it[0], it[1], it[2], it[4])
+		if not it[4] and can_be(Vector2(it[0], it[1])): _late.append({"x": it[0], "z": it[1], "r": it[2] * 0.95}) # 개울가의 바위도 막는다
 	_outcrops(mat)
 
 # 곶과 서쪽 등성이의 바위 덩어리: 높이 지형만으로는 바위가 매끈한 언덕(반죽 덩어리)이 되어서, 가파른 곳에 크게 깎인 바위를
@@ -1066,7 +1864,7 @@ func _talus(r: RandomNumberGenerator, xf: Array) -> void:
 					var ss := r.randf_range(0.15, 0.42)
 					if _slope(q.x, q.y) > 0.7: continue
 					if in_bounds(q.x, q.y): ss = minf(ss, 0.26)
-					xf[kind.call(ss)].append(Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3(ss, ss * 0.8, ss)), Vector3(q.x, height(q.x, q.y) + ss * 0.1, q.y)))
+					xf[kind.call(ss)].append(Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3(ss, ss * 0.8, ss)), Vector3(q.x, height(q.x, q.y) - ss * 0.16, q.y)))
 				continue
 			# 벽까지의 거리: 네 방향에서 가파른 곳을 찾는다
 			var near := 9.0
@@ -1077,6 +1875,8 @@ func _talus(r: RandomNumberGenerator, xf: Array) -> void:
 					var qz: float = pz + sin(a) * d
 					if _slope(qx, qz) > 0.7 and height(qx, qz) > h + 0.3: near = minf(near, d)
 			if near > 5.0 or keep > 1.05 - near * 0.24: continue
+			# 높은 턱에는 비바람에 쓸려 남은 돌이 드물다. 턱마다 고르게 놓으면 납작한 돌을 뿌려 놓은 듯 보였다 (#30)
+			if h > 3.2 and keep > 0.22: continue
 			# 걸을 수 있는 땅에는 큰 돌을 두지 않는다. 벽에 바로 붙은 자리에는 발목보다 낮은 잔돌만 둔다
 			var fit := true
 			for k in 8:
@@ -1086,7 +1886,7 @@ func _talus(r: RandomNumberGenerator, xf: Array) -> void:
 				if near > 2.5: continue
 				size = 0.12 + 0.2 * big
 			var b := Basis(Vector3.UP, yaw).scaled(Vector3(size, size * sq, size * r.randf_range(0.7, 1.1)))
-			xf[kind.call(size)].append(Transform3D(b, Vector3(px, h - size * sq * 0.25, pz)))
+			xf[kind.call(size)].append(Transform3D(b, Vector3(px, h - size * sq * 0.42, pz)))
 		x += 1.15
 
 
@@ -1098,8 +1898,8 @@ func _outcrops(base_mat: ShaderMaterial) -> void:
 	# 곶의 바위 판은 그 밑의 바탕 바위(지형의 바위 칠)와 같은 밝기와 빛깔로 칠한다. 바닷가의 둥근 돌 색을 그대로 쓰면
 	# 그늘에서 바탕 바위보다 20~30% 어둡고 덜 푸르러서, 따로 붙인 돌로 읽혔다.
 	var mat: ShaderMaterial = base_mat.duplicate()
-	mat.set_shader_parameter("stone_a", Color(0.59, 0.58, 0.56))
-	mat.set_shader_parameter("stone_b", Color(0.38, 0.37, 0.37))
+	mat.set_shader_parameter("stone_a", Color(0.50, 0.48, 0.44))
+	mat.set_shader_parameter("stone_b", Color(0.31, 0.30, 0.275))
 	mat.set_shader_parameter("merged", true)
 	var r := RandomNumberGenerator.new()
 	r.seed = 3030
@@ -1119,6 +1919,9 @@ func _outcrops(base_mat: ShaderMaterial) -> void:
 			var tilt := r.randf_range(0.75, 1.0)
 			var squash := r.randf_range(0.75, 1.15)
 			z += OUTCROP_STEP
+			# 곶의 북쪽, 마당 서쪽의 바위 비탈에서는 작은 돌만 깊이 묻는다. 큰 바위는 골에 걸려 떠 보였다 (#30)
+			var inland := pz < 14.0
+			if inland: size *= 0.42
 			var h := height(px, pz)
 			if h < -1.5: continue
 			var gx := (height(px + 1.5, pz) - height(px - 1.5, pz)) / 3.0
@@ -1157,7 +1960,7 @@ func _outcrops(base_mat: ShaderMaterial) -> void:
 				lowest = minf(lowest, height(px + cos(a) * size * 0.95, pz + sin(a) * size * 0.95))
 			# 돌의 둘레에서 가장 낮은 땅까지 묻는다. 능선처럼 땅이 빨리 떨어지는 자리에서는 돌이 거의 다 묻히거나 밑면이
 			# 허공에 드러나므로 놓지 않는다 (평가자 넷이 모두 "공중에 뜬 돌"이라고 했다, #30)
-			var drop := (h - lowest) * (1.0 - tilt * 0.5) + (0.3 if slab else 0.12) * size
+			var drop := (h - lowest) * (1.0 - tilt * 0.5) + (0.3 if slab else (0.34 if inland else 0.12)) * size
 			if drop > size * squash * 0.8: continue
 			xf[mi].append(Transform3D(b, Vector3(px, h - drop, pz)))
 		x += OUTCROP_STEP
@@ -1182,6 +1985,8 @@ func _outcrops(base_mat: ShaderMaterial) -> void:
 		var mi := MeshInstance3D.new()
 		mi.mesh = _merge_rocks(cells[key])
 		mi.material_override = mat
+		# 물에 닿은 바위는 물에도 비친다. 빠뜨리면 바위에 가려야 할 먼 벽이 비친 그림에 네모난 구멍으로 드러난다 (#29)
+		if mi.mesh.get_aabb().position.y < 0.3: mi.layers = 1 | REFLECT_LAYER
 		_add("outcrops", mi)
 	outcrop_count = 0
 	for i in meshes.size(): outcrop_count += xf[i].size()
@@ -1226,6 +2031,7 @@ func _place_rock(meshes: Array, mat: Material, x: float, z: float, s: float, obs
 		var a := TAU * k / 8.0
 		ground = minf(ground, height(x + cos(a) * s * 0.9, z + sin(a) * s * 0.9))
 	mi.position = Vector3(x, ground - 0.06 * s, z)
+	if ground < 0.35: mi.layers = 1 | REFLECT_LAYER # 물가의 바위는 물에도 비친다
 	_add("rocks", mi)
 	if obstacle:
 		obstacles.append({"x": x, "z": z, "r": s * 0.95})
@@ -1242,11 +2048,13 @@ const FOREST_TILE := 450.0
 var tree_meshes := {} # "pine-a" -> Mesh
 
 func _tree_library() -> void:
+	var seen := {}
 	for sp in TREE_SPECIES:
 		var path := "res://assets/vegetation/%s.glb" % sp
 		if not ResourceLoader.exists(path): continue
 		var scn: Node = (load(path) as PackedScene).instantiate()
-		for v in ["a", "b", "c"]:
+		# a~c는 큰 나무, s1~s3은 덤불과 어린 나무(_shrubs)다
+		for v in ["a", "b", "c", "s1", "s2", "s3"]:
 			var mi := scn.find_child("%s-%s" % [sp, v], true, false) as MeshInstance3D
 			if mi == null: continue
 			var mesh: Mesh = mi.mesh
@@ -1256,15 +2064,33 @@ func _tree_library() -> void:
 				# 꼭짓점 색(수관 안쪽의 그늘과 잎마다의 빛깔)을 바탕색에 곱한다
 				m.vertex_color_use_as_albedo = true
 				if m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
-					# 잎: 카드는 뒷면을 따로 가지고 있다. 해를 등진 잎이 빛을 조금 통과시킨다.
-					m.backlight_enabled = true
-					m.backlight = Color(0.22, 0.26, 0.12)
-					m.alpha_antialiasing_mode = BaseMaterial3D.ALPHA_ANTIALIASING_OFF
+					mesh.surface_set_material(si, _leaf_material(m))
+					# 가문비나무의 바늘잎은 구운 색이 거의 검다. 먼 나무의 그림(impostor.gdshader의 spruce_near)과 같이 밝힌다 (#28)
+					if sp == "spruce": _leaf_of[m].set_shader_parameter("tint", Vector3(1.9, 1.85, 1.25))
+					if sp == "birch" and ResourceLoader.exists("res://assets/vegetation/birch-winter-color.png"):
+						_leaf_of[m].set_shader_parameter("deciduous", 1.0)
+						_leaf_of[m].set_shader_parameter("winter_tex", load("res://assets/vegetation/birch-winter-color.png"))
+					continue
+				if seen.has(m): continue # 한 GLB의 나무들은 껍질의 재질을 나눠 쓴다
+				seen[m] = true
 				m.metallic_specular = 0.2
 				m.roughness = 0.9
 				tree_mats.append([m, m.albedo_color])
 			tree_meshes["%s-%s" % [sp, v]] = mesh
 		scn.free()
+
+# 잎의 재질: 엔진의 기본 재질에서 그림만 옮겨 받아 leaves.gdshader로 바꾼다. 세 모델이 같은 재질을 나눠 쓰므로 한 번만 만든다
+var _leaf_of := {}
+func _leaf_material(m: BaseMaterial3D) -> ShaderMaterial:
+	if _leaf_of.has(m): return _leaf_of[m]
+	var l := ShaderMaterial.new()
+	l.shader = load("res://shaders/leaves.gdshader")
+	l.set_shader_parameter("color_tex", m.albedo_texture)
+	l.set_shader_parameter("normal_tex", m.normal_texture)
+	l.set_shader_parameter("noise_a", noise_a)
+	_leaf_of[m] = l
+	leaf_mats.append(l)
+	return l
 
 func _trees() -> void:
 	_tree_library()
@@ -1283,16 +2109,124 @@ func _trees() -> void:
 		var key := "%s-%s" % [sp, ["a", "b", "c"][rng.randi() % 3]]
 		if not tree_meshes.has(key): continue
 		var s := rng.randf_range(0.78, 1.05)
+		var rot := Vector3(rng.randf_range(-0.03, 0.03), rng.randf() * TAU, rng.randf_range(-0.03, 0.03))
+		if it.size() > 3: continue # 밭과 다리 때문에 뺀 나무. 뒤의 나무가 바뀌지 않게 난수만 쓴다 (#19)
 		var mi := MeshInstance3D.new()
 		mi.mesh = tree_meshes[key]
 		mi.position = Vector3(x, height(x, z) - 0.15, z)
-		mi.rotation = Vector3(rng.randf_range(-0.03, 0.03), rng.randf() * TAU, rng.randf_range(-0.03, 0.03))
+		mi.rotation = rot
 		mi.scale = Vector3.ONE * s
 		_add("trees", mi)
-		if it[2]:
+		if it[2] or can_be(Vector2(x, z)):
 			var tr := (0.16 if sp == "birch" else 0.24) * s
-			obstacles.append({"seg": true, "a": Vector2(x, z), "b": Vector2(x, z), "r": tr + 0.08})
+			(obstacles if it[2] else _late).append({"seg": true, "a": Vector2(x, z), "b": Vector2(x, z), "r": tr + 0.08})
+		stems.append([Vector2(x, z), sp, s])
+	_shrubs()
 	_forest()
+
+var stems := [] # 가까운 나무: [자리 (x, z), 종, 크기]
+const SHRUB_TILE := 90.0
+const SHRUB_FAR := 130.0 # 이보다 먼 덤불은 그리지 않는다 (m)
+
+# 덤불과 어린 나무: 가까운 나무 41그루는 고른 간격으로 서 있고 그 밑이 비어 있어서, 심어 놓은 가로수처럼 보였다.
+# 숲의 가장자리에 어린 나무와 덤불을 무리 지어 두고, 바깥의 큰 나무에는 작은 나무를 붙여 무리로 만든다.
+# 자리는 따로 둔 난수로 뽑아서 다른 것의 자리를 바꾸지 않는다. (#28, Claude가 정한 결정)
+func _shrubs() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 28281
+	var clump := FastNoiseLite.new()
+	clump.seed = 63
+	clump.frequency = 1.0 / 13.0
+	var put := [] # [종류, 자리, 돌린 각도, 크기]
+	var spots := []
+	# 큰 나무의 둘레
+	for t in stems.duplicate():
+		var p: Vector2 = t[0]
+		var out := not in_bounds(p.x, p.y)
+		if out and t[1] != "birch" and r.randf() < 0.6:
+			var a := r.randf() * TAU
+			var q := p + Vector2(cos(a), sin(a)) * r.randf_range(2.2, 4.0)
+			if _shrub_free(q, 1.0, p) and not in_bounds(q.x, q.y):
+				var mi := MeshInstance3D.new()
+				mi.mesh = tree_meshes["%s-%s" % [t[1], ["a", "b", "c"][r.randi() % 3]]]
+				mi.position = Vector3(q.x, height(q.x, q.y) - 0.15, q.y)
+				mi.rotation = Vector3(r.randf_range(-0.05, 0.05), r.randf() * TAU, r.randf_range(-0.05, 0.05))
+				mi.scale = Vector3.ONE * float(t[2]) * r.randf_range(0.42, 0.72)
+				_add("trees", mi)
+				spots.append([q, 0.4])
+		for k in r.randi_range(2, 4) if out else r.randi_range(0, 2):
+			var a := r.randf() * TAU
+			spots.append([p + Vector2(cos(a), sin(a)) * r.randf_range(1.1, 3.4), 1.0])
+	# 걸을 수 있는 땅의 바깥 테두리를 따라: 노이즈가 높은 자리에만 무리로 난다
+	for o in bounds:
+		var a: Vector2 = o.a
+		var b: Vector2 = o.b
+		for k in int(ceil(a.distance_to(b) / 1.4)):
+			var p := a.lerp(b, r.randf()) + Vector2(r.randf_range(-9.0, 9.0), r.randf_range(-9.0, 9.0))
+			if in_bounds(p.x, p.y): continue
+			if clump.get_noise_2d(p.x, p.y) < 0.12: continue
+			spots.append([p, 1.0])
+	# 마당 서쪽의 바위 등성이 뒤와 골: 마당에서 올려다보면 매끈한 맨땅이 바위 위로 드러나서, 무리를 더 촘촘히 심는다 (#30)
+	for k in 420:
+		var p := Vector2(r.randf_range(-93.0, -57.0), r.randf_range(-66.0, 14.0))
+		if in_bounds(p.x, p.y) or clump.get_noise_2d(p.x, p.y) < -0.12: continue
+		spots.append([p, 1.0])
+	for it in spots:
+		if it[1] < 1.0: continue
+		var p: Vector2 = it[0]
+		if not _shrub_free(p, 0.75): continue
+		var crowd := false
+		for q in put:
+			if (q[1] as Vector2).distance_to(p) < 1.1: crowd = true
+		if crowd: continue
+		var forest := _splat_at(p.x, p.y).a
+		var u := r.randf()
+		var kind: String
+		if forest > 0.35: kind = "spruce-s1" if u < 0.5 else (["pine-s1", "pine-s2"][r.randi() % 2] if u < 0.7 else ["birch-s1", "birch-s2", "birch-s3"][r.randi() % 3])
+		else: kind = ["pine-s1", "pine-s2"][r.randi() % 2] if u < 0.4 else (["birch-s1", "birch-s2"][r.randi() % 2] if u < 0.85 else "birch-s3")
+		if not tree_meshes.has(kind): continue
+		var s := r.randf_range(0.6, 1.15)
+		put.append([kind, p, r.randf() * TAU, s])
+		if can_be(p): (obstacles if in_bounds(p.x, p.y) else _late).append({"seg": true, "a": p, "b": p, "r": 0.32 * s})
+	var tiles := {}
+	for q in put:
+		var key := [q[0], floori(q[1].x / SHRUB_TILE), floori(q[1].y / SHRUB_TILE)]
+		if not tiles.has(key): tiles[key] = []
+		tiles[key].append(q)
+	for key in tiles:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = tree_meshes[key[0]]
+		mm.instance_count = tiles[key].size()
+		# 무리의 가운데를 노드의 자리로 둔다. 그래야 엔진이 그 자리에서 거리를 재어 먼 것을 뺀다
+		var c := Vector3((key[1] + 0.5) * SHRUB_TILE, 0.0, (key[2] + 0.5) * SHRUB_TILE)
+		for i in tiles[key].size():
+			var q: Array = tiles[key][i]
+			var y := height(q[1].x, q[1].y) - 0.06
+			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, q[2]).scaled(Vector3.ONE * float(q[3])), Vector3(q[1].x, y, q[1].y) - c))
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.position = c
+		mi.visibility_range_end = SHRUB_FAR
+		_add("shrubs", mi)
+
+# 덤불을 놓을 수 있는 자리인가: 울타리와 물건에서 떨어지고, 길과 밭과 우리가 아니고, 물가와 바위 벼랑이 아닌 곳
+func _shrub_free(p: Vector2, gap: float, but := Vector2(INF, INF)) -> bool:
+	if farm.grass_keep(p.x, p.y) < 0.95 or height(p.x, p.y) < 0.9: return false
+	var sp := _splat_at(p.x, p.y)
+	if grass_density(p.x, p.y) < 0.25 and sp.a < 0.3: return false
+	if _slope(p.x, p.y) > 0.8: return false
+	if Vector2(house_pos.x, house_pos.z).distance_to(p) < 13.0: return false
+	for o in near_bounds(p):
+		var n := _nearest(o, p)
+		if (n[0] as Vector2).distance_to(p) < gap + 0.3: return false
+	for o in obstacles:
+		var n := _nearest(o, p)
+		if (n[0] as Vector2).distance_to(but) < 0.01: continue
+		if n[2] or (n[0] as Vector2).distance_to(p) < float(n[1]) + gap: return false
+	for q in terrain.stream:
+		if absf(q[0] - p.x) < 4.0 and Vector2(q[0], q[1]).distance_to(p) < float(q[3]) + 0.9: return false
+	return true
 
 func _splat_at(x: float, z: float) -> Color:
 	var sp: Dictionary = terrain.splat
@@ -1355,6 +2289,38 @@ func _forest_stands(data: PackedFloat32Array, n: int) -> PackedVector2Array:
 		out[t] = Vector2(sp * 6 + v, clampf(k * 0.5, 0.0, 1.0))
 	return out
 
+# 집 쪽 벽의 숲이 끊긴 자리는 가까이(100~400 m)에서 비껴 보이는 매끈한 바위 면이라, 어떤 무늬를 입혀도 붓 자국으로 눌려 보인다.
+# 실제의 피요르드 벽에서는 바위의 턱과 틈마다 키 작은 자작나무와 덤불이 붙어 자란다. 숲이 빈 비탈에 2~5 m의 자작나무를 무리
+# 지어 심어 면을 끊는다. 돌려주는 값은 숲의 자료와 같은 차례(x, y, z, 칸, 크기)다. (#30, Claude가 정한 결정)
+var WALL_SHRUBS := 45000 # 심어 보는 수
+func _wall_shrubs(data: PackedFloat32Array, n: int) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	var r := RandomNumberGenerator.new()
+	r.seed = 3077
+	var f1 := FastNoiseLite.new()
+	f1.seed = 19
+	f1.frequency = 1.0 / 60.0
+	f1.fractal_octaves = 3
+	var occ := {}
+	for t in n:
+		if data[t * 5 + 2] < -60.0: occ[Vector2i(floori(data[t * 5] / 9.0), floori(data[t * 5 + 2] / 9.0))] = true
+	for k in WALL_SHRUBS:
+		var x := r.randf_range(-260.0, 520.0)
+		var z := r.randf_range(-480.0, -72.0)
+		var u := r.randf()
+		var s := r.randf_range(0.20, 0.42)
+		var big := r.randf()
+		var v := r.randi() % 6
+		if occ.has(Vector2i(floori(x / 9.0), floori(z / 9.0))): continue
+		# 무리는 비탈을 따라 위아래로 길다 (물이 흐르는 틈을 따라 자란다)
+		var m := f1.get_noise_2d(x * 1.6, z * 0.55)
+		if u > 0.16 + 1.1 * m: continue
+		var sl := _slope(x, z)
+		if sl < 0.45 or sl > 2.4: continue
+		if big < 0.12: s *= 1.5
+		out.append_array(PackedFloat32Array([x, height(x, z) - 0.3, z, 12 + v, s]))
+	return out
+
 func _forest() -> void:
 	if not terrain.has("forest") or not FileAccess.file_exists("res://data/impostor.json"): return
 	var im: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/impostor.json"))
@@ -1362,7 +2328,11 @@ func _forest() -> void:
 	mat.shader = load("res://shaders/impostor.gdshader")
 	mat.set_shader_parameter("color_tex", load("res://assets/vegetation/impostor-color.png"))
 	mat.set_shader_parameter("normal_tex", load("res://assets/vegetation/impostor-normal.png"))
-	mat.set_shader_parameter("cloud_shadow_k", MOODS[mood].cloud_shadow)
+	if im.has("birch_winter"):
+		var bu: Array = im.birch_winter.uv
+		mat.set_shader_parameter("bare_tex", load("res://assets/vegetation/impostor-birch-winter.png"))
+		mat.set_shader_parameter("bare_rect", Vector4(bu[0], bu[1], bu[2], bu[3]))
+	mat.set_shader_parameter("cloud_shadow_k", mood_values(mood).cloud_shadow)
 	forest_mat = mat
 	# 칸의 번호: 종 × 6 + 변형(a~f). 아틀라스의 칸을 이름으로 찾는다.
 	var uvs := PackedVector4Array()
@@ -1393,6 +2363,13 @@ func _forest() -> void:
 	# 바뀐다. 그러면 나무만 고친 판에서 풀 덩어리 하나가 화면의 끝에 걸려 삼각형이 5만 개 늘어난 것으로 재진다.
 	var shade := PackedFloat32Array()
 	for t in n: shade.append(rng.randf())
+	# 집 쪽 벽의 맨바위에 붙어 자라는 키 작은 자작나무 (#30)
+	var extra := _wall_shrubs(data, n)
+	data.append_array(extra)
+	for t in extra.size() / 5:
+		stand.append(Vector2(extra[t * 5 + 3], 0.5))
+		shade.append(2.0 + fmod(t * 0.6180339, 1.0)) # 1.5보다 크면 셰이더가 덤불로 그린다
+	n += extra.size() / 5
 	var tiles := {}
 	for t in n:
 		if stand[t].y <= 0.0: continue
@@ -1427,15 +2404,15 @@ func _forest() -> void:
 
 # 풀 다발의 메시: 가는 잎 여덟 장이 뿌리에서 조금씩 벌어져 휘어 오른다. UV.y는 잎의 높이(0~1)다.
 # 풀은 짧게 둔다(8~24 cm). 사람이 걷고 뛰는 것을 보려면 발이 보여야 하기 때문이다. (Claude가 정한 결정)
-func _clump_mesh() -> ArrayMesh:
+func _clump_mesh(n_tall := 6, n_short := 12) -> ArrayMesh:
 	var cr := RandomNumberGenerator.new()
 	cr.seed = 77
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# 휘는 긴 잎 여섯 장과 곧은 짧은 잎 열두 장. 삼각형은 다발마다 30개로, 굵은 잎 열 장이던 때와 같다. (#31)
 	# UV.x는 잎의 왼쪽(0)과 오른쪽(1), UV.y는 다발에서의 높이다. 셰이더가 멀리 있는 잎을 화소보다 가늘지 않게 넓힌다.
-	for b in 18:
-		var tall := b < 6
+	for b in n_tall + n_short:
+		var tall := b < n_tall
 		var segs := 2 if tall else 1
 		var ang := cr.randf() * TAU
 		var dir := Vector3(cos(ang), 0, sin(ang))
@@ -1489,10 +2466,18 @@ func _grass() -> void:
 	var nx := int(ceil(g.nx * g.step / chunk))
 	var nz := int(ceil(g.nz * g.step / chunk))
 	var hp := Vector2(house_pos.x, house_pos.z)
+	var edge := farm.edge_tufts(chunk, gx0, gz0)
+	_foot_tufts(edge, chunk, gx0, gz0)
+	var farm_rng := RandomNumberGenerator.new() # 길과 밭의 풀을 뺄 때 쓴다. 다른 것의 자리를 정하는 난수의 순서를 바꾸지 않는다
+	# 밭 때문에 동쪽으로 넓힌 칸(18번째 줄부터)은 난수를 쓰고 나서 되돌린다. 그 뒤에 놓는 것의 자리가 바뀌지 않는다 (#19)
+	var old_state := rng.state
 	for cx in nx:
+		if cx == 18: old_state = rng.state
 		for cz in nz:
 			var x0 := gx0 + cx * chunk
 			var z0 := gz0 + cz * chunk
+			farm_rng.seed = 1000 + cx * 100 + cz
+			under_rng.seed = 3131 + cx * 100 + cz
 			var pts := []
 			var tries := int(chunk * chunk * 18.0)
 			for k in tries:
@@ -1521,7 +2506,10 @@ func _grass() -> void:
 				var cd := rng.randf()
 				var dn := grass_density(pts[i].x, pts[i].z)
 				if dn < 0.9 and grass_clump.get_noise_2d(pts[i].x, pts[i].z) * 0.5 + 0.5 > dn * 1.4 - 0.05: continue
+				if farm_rng.randf() > maxf(farm.grass_keep(pts[i].x, pts[i].z), farm.path_grass(pts[i].x, pts[i].z)): continue
+				b.y *= farm.grass_height(pts[i].x, pts[i].z)
 				keep.append([Transform3D(b, pts[i]), cd])
+			for it in edge.get(Vector2i(cx, cz), []): keep.append(it)
 			if keep.is_empty(): continue
 			# 밑풀: 카메라 가까이에서는 다발 사이로 땅의 그림이 비쳐 보여서, 키 작은 다발을 더 심는다. 덩어리의 뒤쪽에 두어
 			# 가까운 덩어리에서만 그린다(update_grass). 난수를 따로 써서 다른 것의 자리를 바꾸지 않는다 (#31, Claude가 정한 결정)
@@ -1532,6 +2520,7 @@ func _grass() -> void:
 				var uz := clampf(q.z + under_rng.randf_range(-0.5, 0.5), z0, z0 + chunk)
 				if under_rng.randf() >= grass_density(ux, uz): continue
 				if hp.distance_to(Vector2(ux, uz)) < 22.0 and under_rng.randf() > yard_grass(ux, uz): continue
+				if under_rng.randf() > farm.grass_keep(ux, uz): continue
 				var us := under_rng.randf_range(0.9, 1.3)
 				var ub := Basis(Vector3.UP, under_rng.randf() * TAU).scaled(Vector3(us, us * under_rng.randf_range(0.4, 0.75), us))
 				keep.append([Transform3D(ub, Vector3(ux, height(ux, uz), uz)), under_rng.randf()])
@@ -1552,9 +2541,211 @@ func _grass() -> void:
 			grass_chunks.append(mi)
 			grass_counts.append(keep.size())
 			grass_centers.append(Vector2(x0 + chunk / 2.0, z0 + chunk / 2.0))
+	if nx > 18: rng.state = old_state
+
+# 숲 비탈의 고사리 (undergrowth.gdshader): 비탈을 덮은 이끼와 덤불은 칠이라서 윤곽이 없다. 잎 일곱에서 아홉 장(삼각형 14~18개)의
+# 고사리를 무리 지어 심어서 윤곽을 세운다. (히스의 둔덕도 메시로 만들어 보았지만, 멀리서 접시처럼 떠 보여서 칠에 맡겼다.) (#28, Claude가 정한 결정)
+const UNDER_TILE := 16.0
+const UNDER_FAR := 85.0 # 125 m면 선착장에서 볼 때 삼각형이 5.6% 늘었다. 그 거리의 고사리는 화면에서 몇 화소다
+
+func _fern_mesh(seed: int, fronds: int) -> ArrayMesh:
+	var r := RandomNumberGenerator.new()
+	r.seed = seed
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var add := func(p: Array, n: Vector3, h: Array):
+		for i in 3:
+			st.set_normal(n)
+			st.set_uv(Vector2(0.5, h[i]))
+			st.add_vertex(p[i])
+	for k in fronds: # 휘어 늘어진 잎. 끝으로 갈수록 가늘다
+		var a := TAU * (k + r.randf_range(-0.3, 0.3)) / fronds
+		var d := Vector3(cos(a), 0, sin(a))
+		var side := Vector3(-d.z, 0, d.x) * r.randf_range(0.075, 0.11)
+		var top := r.randf_range(0.34, 0.58)
+		var mid := d * 0.24 + Vector3(0, top, 0)
+		var tip := d * r.randf_range(0.58, 0.80) + Vector3(0, top * r.randf_range(0.35, 0.65), 0)
+		add.call([d * 0.03, mid - side, mid + side], -d * 0.6 + Vector3.UP, [0.0, 0.9, 0.9])
+		add.call([mid - side, tip, mid + side], d * 0.5 + Vector3.UP, [0.9, 0.7, 0.9])
+	return st.commit()
+
+func _undergrowth() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 28333
+	var n1 := FastNoiseLite.new()
+	n1.seed = 91
+	n1.frequency = 1.0 / 9.0
+	var meshes := [_fern_mesh(5, 7), _fern_mesh(6, 8), _fern_mesh(7, 9)]
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/undergrowth.gdshader")
+	var tiles := {}
+	for k in UNDER_TRIES:
+		var x := r.randf_range(-92.0, 150.0)
+		var z := r.randf_range(-104.0, -28.0)
+		var u := r.randf()
+		var v := r.randf()
+		var s := r.randf_range(0.7, 1.35)
+		var ang := r.randf() * TAU
+		var c := r.randf()
+		var sp := _splat_at(x, z)
+		var wood := sp.a if z > -69.5 else 1.0
+		if wood < 0.45 or sp.g > 0.35 or u > wood: continue
+		var m := n1.get_noise_2d(x, z)
+		if m < 0.02 or _slope(x, z) > 1.15 or in_bounds(x, z): continue
+		var kind := int(v * 2.999)
+		var key := [kind, floori(x / UNDER_TILE), floori(z / UNDER_TILE)]
+		if not tiles.has(key): tiles[key] = []
+		s *= lerpf(0.75, 1.2, smoothstep(0.02, 0.35, m))
+		tiles[key].append([Vector3(x, height(x, z) - 0.04, z), ang, s, c, r.randf_range(0.75, 1.25)])
+	for q in _ledge_spots(4021, 0.16):
+		var key := [int(q[4] * 2.999), floori(q[0].x / UNDER_TILE), floori(q[0].z / UNDER_TILE)]
+		if not tiles.has(key): tiles[key] = []
+		tiles[key].append([q[0], q[1] * TAU, lerpf(0.55, 1.0, q[2]), q[3], lerpf(0.75, 1.15, q[1])])
+	for key in tiles:
+		var at := Vector3((key[1] + 0.5) * UNDER_TILE, 0.0, (key[2] + 0.5) * UNDER_TILE)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = meshes[key[0]]
+		mm.instance_count = tiles[key].size()
+		for i in tiles[key].size():
+			var q: Array = tiles[key][i]
+			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, q[1]).scaled(Vector3(q[2], q[2] * q[4], q[2])), q[0] - at))
+			mm.set_instance_custom_data(i, Color(q[3], 0, 0, 0))
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = mat
+		mi.position = at
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = UNDER_FAR
+		_add("undergrowth", mi)
+		summer_only.append(mi)
+
+var UNDER_TRIES := 13000
+
+# 키 큰 풀 다발 (#31, Claude가 정한 결정). 마당의 풀잎은 26 m에서 끝나서, 그 너머의 풀밭은 납작한 초록 면이 되고 숲 비탈은 흐릿한
+# 칠로만 보였다. 멀리서 윤곽을 세우는 성긴 다발을 두 가지로 심는다.
+# - 숲 비탈: 이끼와 덤불 사이의 키 큰 풀. 주인공이 갈 수 없는 곳이라 가까이에서도 그대로 둔다.
+# - 풀밭: 카메라에서 20 m 안에서는 땅속으로 줄어들고(가까운 풀잎이 대신한다), 26 m부터 60 m까지 선다.
+var tall_tiles := [] # [MultiMeshInstance3D, 가운데, 수, 비탈인지]
+var TALL_SLOPE := 4.2  # 1 m²마다 심어 보는 수
+var TALL_MEADOW := 0.7
+
+func _tall_tufts() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 5519
+	var mesh := _clump_mesh(5, 0) # 멀리서만 서므로 긴 잎 다섯 장이면 된다 (삼각형 15개, 마당의 다발은 30개)
+	var nz := FastNoiseLite.new()
+	nz.seed = 57
+	nz.frequency = 1.0 / 7.0
+	var ms := grass_mat.duplicate() as ShaderMaterial
+	ms.set_shader_parameter("roof", 0.0)
+	ms.set_shader_parameter("fade_start", 55.0)
+	ms.set_shader_parameter("fade_end", 80.0)
+	ms.set_shader_parameter("base_color", Color(0.16, 0.18, 0.09))
+	ms.set_shader_parameter("tip_a", Color(0.36, 0.41, 0.18))
+	ms.set_shader_parameter("tip_b", Color(0.50, 0.49, 0.25))
+	var mm_ := grass_mat.duplicate() as ShaderMaterial
+	mm_.set_shader_parameter("fade_start", 42.0)
+	mm_.set_shader_parameter("fade_end", 62.0)
+	mm_.set_shader_parameter("near_start", 15.0)
+	mm_.set_shader_parameter("near_end", 25.0)
+	var tiles := {}
+	var hp := Vector2(house_pos.x, house_pos.z)
+	for slope in [true, false]:
+		var x0 := -92.0
+		var x1 := 150.0
+		var z0 := -104.0 if slope else -60.0
+		var z1 := -26.0 if slope else 34.0
+		for k in int((x1 - x0) * (z1 - z0) * (TALL_SLOPE if slope else TALL_MEADOW)):
+			var x := r.randf_range(x0, x1)
+			var z := r.randf_range(z0, z1)
+			var u := r.randf()
+			var s := r.randf_range(1.7, 3.0) if slope else r.randf_range(1.3, 2.1)
+			var hk := r.randf_range(0.7, 1.1)
+			var ang := r.randf() * TAU
+			var c := r.randf()
+			var m := nz.get_noise_2d(x, z)
+			if slope:
+				var sp := _splat_at(x, z)
+				var wood := sp.a if z > -69.5 else 1.0
+				var sl := _slope(x, z)
+				# 숲의 바닥이 시작되기 전의 비탈 아래쪽도 심는다. 비워 두면 번진 칠만 남은 띠가 된다
+				if (wood < 0.35 and sl < 0.10) or sp.g > 0.35 or sp.r > 0.2 or sl > 1.25 or in_bounds(x, z): continue
+				if u > 0.55 + 1.4 * m: continue
+			else:
+				if u > grass_density(x, z) * (0.75 + 0.9 * m): continue
+				if hp.distance_to(Vector2(x, z)) < 22.0 and r.randf() > yard_grass(x, z): continue
+				if farm.grass_keep(x, z) < 0.95: continue
+				s *= clampf(farm.grass_height(x, z), 0.5, 1.2)
+			var key := [slope, floori(x / UNDER_TILE), floori(z / UNDER_TILE)]
+			if not tiles.has(key): tiles[key] = []
+			tiles[key].append([Vector3(x, height(x, z) - 0.03, z), ang, s, hk, c])
+	for q in _ledge_spots(7713, 0.8):
+		var key := [true, floori(q[0].x / UNDER_TILE), floori(q[0].z / UNDER_TILE)]
+		if not tiles.has(key): tiles[key] = []
+		tiles[key].append([q[0], q[1] * TAU, lerpf(1.1, 2.3, q[2]), lerpf(0.6, 1.0, q[3]), q[4]])
+	for key in tiles:
+		var at := Vector3((key[1] + 0.5) * UNDER_TILE, 0.0, (key[2] + 0.5) * UNDER_TILE)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = mesh
+		mm.instance_count = tiles[key].size()
+		for i in tiles[key].size():
+			var q: Array = tiles[key][i]
+			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, q[1]).scaled(Vector3(q[2], q[2] * q[3], q[2])), q[0] - at))
+			mm.set_instance_custom_data(i, Color(q[4], 0, 0, 0))
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = ms if key[0] else mm_
+		mi.position = at
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_add("talltufts", mi)
+		tall_tiles.append([mi, Vector2(at.x, at.z), tiles[key].size(), key[0]])
+
+# 갈라진 바위의 턱 (#30, Claude가 정한 결정): 벼랑의 그늘에서 턱의 윗면만 해를 받으면 얇은 종잇조각처럼 튀어나와 보였다(독립 평가자
+# 둘의 지적). 실제 벼랑의 턱에는 흙이 모여 풀과 고사리가 난다. 1 m 안에서 1 m 넘게 떨어지는 자리의 완만한 윗면을 찾아
+# 무리 지어 심는다. [자리, 난수 넷]을 돌려준다. dens는 칸(0.33 m)마다 심을 확률의 위 끝이다.
+func _ledge_spots(sd: int, dens: float) -> Array:
+	var out := []
+	if _in.x == 0: return out
+	var r := RandomNumberGenerator.new()
+	r.seed = sd
+	var nz := FastNoiseLite.new()
+	nz.seed = 23
+	nz.frequency = 1.0 / 5.0
+	for j in range(3, _in.y - 3):
+		for i in range(3, _in.x - 3):
+			var k := j * _in.x + i
+			var h := _fine_h[k]
+			if h < 0.7: continue
+			var gx := (_fine_h[k + 1] - _fine_h[k - 1]) / (2.0 * _is)
+			var gz := (_fine_h[k + _in.x] - _fine_h[k - _in.x]) / (2.0 * _is)
+			if gx * gx + gz * gz > 0.80: continue
+			var lo := minf(minf(_fine_h[k + 3], _fine_h[k - 3]), minf(_fine_h[k + 3 * _in.x], _fine_h[k - 3 * _in.x]))
+			if h - lo < 1.0: continue
+			var x := _i0.x + (i + r.randf_range(-0.5, 0.5)) * _is
+			var z := _i0.y + (j + r.randf_range(-0.5, 0.5)) * _is
+			if r.randf() > dens * smoothstep(-0.25, 0.10, nz.get_noise_2d(x, z)): continue
+			out.append([Vector3(x, height(x, z) - 0.04, z), r.randf(), r.randf(), r.randf(), r.randf()])
+	return out
+
+func _update_tall_tufts(c: Vector2, inside: bool) -> void:
+	var half := UNDER_TILE * 0.71
+	for t in tall_tiles:
+		var d: float = c.distance_to(t[1])
+		var far := 80.0 if t[3] else 62.0
+		var on: bool = not inside and d - half < far and (t[3] or d + half > 15.0)
+		t[0].visible = on
+		if on: t[0].multimesh.visible_instance_count = int(t[2] * lerpf(1.0, 0.35, smoothstep(26.0, far, d)) * lerpf(0.6, 1.0, grass_level) * season_grass)
 
 # 들꽃: 흰 꽃과 노란 꽃이 풀 사이에 드문드문 핀다
+var flower_mesh: Mesh
+var flower_mat: ShaderMaterial
+
 func _flowers() -> void:
+	# 꽃을 놓을 자리는 밭을 더하기 전의 범위(개울까지)에서 뽑는다 (#19)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var petals := 6
@@ -1578,19 +2769,25 @@ func _flowers() -> void:
 		st.set_uv(Vector2(0, 0))
 		st.add_vertex(p)
 	var mesh := st.commit()
+	flower_mesh = mesh
 	var mat := ShaderMaterial.new()
+	flower_mat = mat
+	mat.set_shader_parameter("noise_a", noise_a)
 	var sh := Shader.new()
 	sh.code = """
 shader_type spatial;
 render_mode cull_disabled, world_vertex_coords;
 global uniform float wind_strength;
 global uniform vec3 hero_pos;
+uniform sampler2D noise_a : repeat_enable, filter_linear_mipmap;
+#include "res://shaders/wind.gdshaderinc"
 varying vec3 col;
 varying float petal;
 void vertex() {
 	vec3 root = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	float h = clamp((VERTEX.y - root.y) / 0.34, 0.0, 1.0);
 	VERTEX.x += sin(TIME * 2.1 + root.x * 0.4 + INSTANCE_CUSTOM.r * 6.0) * 0.03 * h * wind_strength;
+	VERTEX.xz += WIND_DIR * gust_wave(noise_a, root.xz) * 0.14 * h * wind_strength;
 	vec2 away = root.xz - hero_pos.xz;
 	float push = 1.0 - smoothstep(0.15, 0.6, length(away));
 	VERTEX.xz += normalize(away + vec2(1e-4)) * push * 0.2 * h;
@@ -1601,6 +2798,7 @@ void vertex() {
 void fragment() {
 	ALBEDO = mix(vec3(0.16, 0.24, 0.07), col, petal);
 	ROUGHNESS = 0.6;
+	SPECULAR = 0.08; // 기본값(0.5)이면 줄기가 하늘빛을 비춰 푸른 실처럼 보였다
 	BACKLIGHT = col * 0.3 * petal;
 }
 """
@@ -1611,12 +2809,13 @@ void fragment() {
 	var hi := -lo
 	for q in terrain.boundary:
 		lo = Vector2(minf(lo.x, q[0]), minf(lo.y, q[1]))
-		hi = Vector2(maxf(hi.x, q[0]), maxf(hi.y, q[1]))
+		hi = Vector2(maxf(hi.x, minf(q[0], 54.0)), maxf(hi.y, q[1]))
 	for k in 2600:
 		var x := rng.randf_range(lo.x, hi.x)
 		var z := rng.randf_range(lo.y, hi.y)
 		if grass_density(x, z) < 0.9: continue
 		if yard_grass(x, z) < 0.9: continue
+		if farm.grass_keep(x, z) < 0.95: continue
 		if noise_hint(x, z) < 0.0: continue
 		pts.append(Vector3(x, height(x, z), z))
 	var mm := MultiMesh.new()
@@ -1633,11 +2832,59 @@ void fragment() {
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_add("flowers", mi)
+	blooms_only.append(mi)
 
 func _add(group: String, n: Node) -> void:
 	add_child(n)
 	if not perf_groups.has(group): perf_groups[group] = []
 	perf_groups[group].append(n)
+
+# 봄에만 피는 낮은 꽃: 풀밭에 흰 바람꽃과 노란 민들레가 무리 지어 핀다 (#33). 봄을 처음 켤 때 만든다
+var spring_only: Array[Node3D] = []
+func _spring_flowers() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 505
+	var nz := FastNoiseLite.new()
+	nz.seed = 31
+	nz.frequency = 0.09
+	var tiles := {}
+	var lo := Vector2(-62, -46)
+	var hi := Vector2(54, 34)
+	for k in 16000:
+		var x := r.randf_range(lo.x, hi.x)
+		var z := r.randf_range(lo.y, hi.y)
+		var u := r.randf()
+		var s := r.randf_range(0.42, 0.72)
+		var c := Color(r.randf(), 0, 0, 0)
+		var white := nz.get_noise_2d(x, z)
+		var yellow := nz.get_noise_2d(x + 300.0, z)
+		var p := maxf(smoothstep(-0.02, 0.22, white), smoothstep(0.02, 0.26, yellow))
+		if u > p * 0.9 + 0.03: continue
+		c.g = 1.0 if white > yellow else 0.0
+		if grass_density(x, z) < 0.8 or yard_grass(x, z) < 0.8 or farm.grass_keep(x, z) < 0.9: continue
+		var key := Vector2i(floori(x / 18.0), floori(z / 18.0))
+		if not tiles.has(key): tiles[key] = []
+		tiles[key].append([Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3(s * 1.8, s, s * 1.8)), Vector3(x, height(x, z), z)), c])
+	for key in tiles:
+		var at := Vector3((key.x + 0.5) * 18.0, 0, (key.y + 0.5) * 18.0)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = flower_mesh
+		mm.instance_count = tiles[key].size()
+		for i in tiles[key].size():
+			var t: Transform3D = tiles[key][i][0]
+			t.origin -= at
+			mm.set_instance_transform(i, t)
+			mm.set_instance_custom_data(i, tiles[key][i][1])
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = flower_mat
+		mi.position = at
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 46.0
+		_add("flowers", mi)
+		spring_only.append(mi)
 
 func noise_hint(x: float, z: float) -> float:
 	return hnoise.get_noise_2d(x * 3.0 + 100.0, z * 3.0)
@@ -1648,6 +2895,7 @@ func apply_quality(q: Dictionary) -> void:
 	grass_level = q.grass
 	update_grass(_grass_cam3, true)
 	refl_scale = q.reflect
+	sky_mat.set_shader_parameter("cloud_steps", 8 if q.glow else 5)
 	env.ssao_enabled = q.ssao
 	env.ssil_enabled = q.ssil
 	env.glow_enabled = q.glow
@@ -1673,26 +2921,297 @@ var GRASS_LOD0 := 10.0
 var GRASS_LOD1 := 26.0
 var GRASS_FAR_K := 0.17
 
+# 뗏장 지붕의 풀 (#32, Claude가 정한 결정): 롱하우스, 창고, 훈제막의 뗏장에서 위를 보는 면에 마당의 풀과 같은 다발을 심는다.
+# 전에는 텍스처를 오린 카드를 눕혀 두었는데, 되풀이되는 크림색 종잇조각으로 보였다. 비탈마다 한 무리로 묶어, 카메라를 등진 비탈은
+# 그리지 않는다. 풀은 비탈에 조금 기대어 위로 자라고, 용마루와 처마 끝에는 더 촘촘하다.
+const ROOF_GRASS := 9.0 # 다발의 수(1 m²마다)
+# 지붕의 흰 꽃: 평가자 두 사람이 꽃이 있던 전의 훈제막 지붕을 골랐다. 무리 지은 자리에 작은 꽃을 심는다 (Claude가 정한 결정)
+const ROOF_FLOWERS := 5.0 # 꽃 무리의 가운데에서 1 m²마다
+var roof_tufts := []    # [MultiMeshInstance3D, 가운데, 비탈의 법선, 수]
+
+func _roof_grass() -> void:
+	var mat := grass_mat.duplicate() as ShaderMaterial
+	mat.set_shader_parameter("fade_start", 34.0)
+	mat.set_shader_parameter("fade_end", 50.0)
+	mat.set_shader_parameter("roof", 1.0)
+	var mesh := _clump_mesh()
+	var r := RandomNumberGenerator.new()
+	r.seed = 4401
+	var rf := RandomNumberGenerator.new() # 꽃은 따로 뽑아서 풀의 자리가 바뀌지 않게 한다
+	rf.seed = 4402
+	var blooms := []
+	for mi in find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null: continue
+		for si in mi.mesh.get_surface_count():
+			var sm: Material = mi.mesh.surface_get_material(si)
+			if sm == null or sm.resource_name != "turf": continue
+			var tf: Transform3D = house_tf * mi.transform if house.is_ancestor_of(mi) else mi.transform
+			var arr: Array = mi.mesh.surface_get_arrays(si)
+			var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+			# 위를 보는 삼각형을 비탈의 방향(앞, 뒤, 왼쪽, 오른쪽)마다 모은다
+			var slopes := {}
+			var top := -INF
+			for k in range(0, idx.size(), 3):
+				var p := [tf * vs[idx[k]], tf * vs[idx[k + 1]], tf * vs[idx[k + 2]]]
+				var n: Vector3 = (p[2] - p[0]).cross(p[1] - p[0])
+				var area := n.length() * 0.5
+				if area < 1e-5: continue
+				n = n.normalized()
+				if absf(n.y) < 0.12: continue # 처마 끝의 둥근 면까지 심는다. 박공 쪽의 곧은 면만 뺀다
+				if n.y < 0.0: n = -n
+				var key := 0
+				var ln: Vector3 = tf.basis.inverse() * n
+				if absf(ln.z) >= absf(ln.x): key = 1 if ln.z > 0.0 else 2
+				else: key = 3 if ln.x > 0.0 else 4
+				if not slopes.has(key): slopes[key] = {"tri": [], "area": 0.0, "n": Vector3.ZERO, "lo": INF}
+				slopes[key].tri.append([p, area, n])
+				slopes[key].area += area
+				slopes[key].n += n * area
+				for q in p:
+					top = maxf(top, q.y)
+					slopes[key].lo = minf(slopes[key].lo, q.y)
+			for key in slopes:
+				var sl: Dictionary = slopes[key]
+				if sl.area < 2.0: continue
+				var want := int(sl.area * ROOF_GRASS)
+				var pts := []
+				for pass_i in 2: # 두 번째에는 용마루와 처마 끝에만 더 심는다
+					for t in sl.tri:
+						var cnt: float = t[1] * ROOF_GRASS * (1.0 if pass_i == 0 else 1.6)
+						var c := int(cnt) + (1 if r.randf() < cnt - floorf(cnt) else 0)
+						for _j in c:
+							var u := r.randf()
+							var v := r.randf()
+							if u + v > 1.0:
+								u = 1.0 - u
+								v = 1.0 - v
+							var q: Vector3 = t[0][0] + (t[0][1] - t[0][0]) * u + (t[0][2] - t[0][0]) * v
+							var edge: bool = q.y > top - 0.22 or q.y < sl.lo + 0.20
+							if pass_i == 1 and not edge: continue
+							pts.append([q, t[2], edge])
+				for q in pts:
+					if q[2]: continue # 용마루와 처마 끝의 꽃은 하늘 앞에 뜬 점으로 보인다
+					var pat := grass_clump.get_noise_2d(q[0].x * 2.3 - 40.0, q[0].z * 2.3 + 23.0) * 0.5 + 0.5
+					if rf.randf() < smoothstep(0.44, 0.62, pat) * ROOF_FLOWERS / ROOF_GRASS: blooms.append(q)
+				for j in range(pts.size() - 1, 0, -1):
+					var k := r.randi() % (j + 1)
+					var x = pts[j]
+					pts[j] = pts[k]
+					pts[k] = x
+				var mm := MultiMesh.new()
+				mm.transform_format = MultiMesh.TRANSFORM_3D
+				mm.use_custom_data = true
+				mm.mesh = mesh
+				mm.instance_count = pts.size()
+				var mid := Vector3.ZERO
+				for j in pts.size():
+					var n: Vector3 = pts[j][1]
+					var up := (Vector3.UP * 0.75 + n * 0.35 + Vector3(n.x, 0, n.z) * 0.15).normalized()
+					var tall := smoothstep(0.40, 0.75, grass_clump.get_noise_2d(pts[j][0].x * 0.9 + 11.0, pts[j][0].z * 0.9 + 7.0) * 0.5 + 0.5)
+					var s := r.randf_range(0.9, 1.4)
+					var hs := s * r.randf_range(0.65, 1.0) * lerpf(0.7, 1.35, tall)
+					var side := up.cross(Vector3.FORWARD if absf(up.z) < 0.9 else Vector3.RIGHT).normalized()
+					var b := Basis(side * s, up * hs, side.cross(up) * s) * Basis(Vector3.UP, r.randf() * TAU)
+					mm.set_instance_transform(j, Transform3D(b, pts[j][0] - n * 0.02))
+					mm.set_instance_custom_data(j, Color(r.randf(), 0, 0, 0))
+					mid += pts[j][0]
+				var g := MultiMeshInstance3D.new()
+				g.multimesh = mm
+				g.material_override = mat
+				g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				g.visibility_range_end = 60.0
+				_add("roofgrass", g)
+				roof_tufts.append([g, mid / maxf(pts.size(), 1.0), (sl.n as Vector3).normalized(), pts.size()])
+	var fm := MultiMesh.new()
+	fm.transform_format = MultiMesh.TRANSFORM_3D
+	fm.use_custom_data = true
+	fm.mesh = flower_mesh
+	fm.instance_count = blooms.size()
+	for j in blooms.size():
+		var fs := rf.randf_range(0.7, 1.0)
+		# 꽃은 비탈의 바깥쪽을 본다. 곧게 세우면 밑에서 올려볼 때 납작한 꽃잎의 옆만 보여서 줄기만 남는다
+		var fu := ((blooms[j][1] as Vector3) * 0.8 + Vector3.UP * 0.3 + Vector3(rf.randf_range(-0.3, 0.3), 0, rf.randf_range(-0.3, 0.3))).normalized()
+		var fx := fu.cross(Vector3.FORWARD if absf(fu.z) < 0.9 else Vector3.RIGHT).normalized()
+		var fb := Basis(fx * fs * 1.25, fu * fs * rf.randf_range(0.42, 0.62), fx.cross(fu) * fs * 1.25) * Basis(Vector3.UP, rf.randf() * TAU)
+		fm.set_instance_transform(j, Transform3D(fb, blooms[j][0] - (blooms[j][1] as Vector3) * 0.02))
+		fm.set_instance_custom_data(j, Color(rf.randf(), 1.0 if rf.randf() < 0.85 else 0.0, 0, 0))
+	var fi := MultiMeshInstance3D.new()
+	fi.multimesh = fm
+	fi.material_override = flower_mat
+	fi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fi.visibility_range_end = 60.0
+	_add("roofgrass", fi)
+	blooms_only.append(fi)
+	# 오린 풀 카드는 그리지 않는다
+	for mi in find_children("*grass*", "MeshInstance3D", true, false):
+		if house.is_ancestor_of(mi) or String(mi.name).ends_with("_grass"): mi.visible = false
+
+func _update_roof_grass(cam_pos: Vector3, inside: bool) -> void:
+	for t in roof_tufts:
+		var to_cam: Vector3 = cam_pos - t[1]
+		var d := to_cam.length()
+		t[0].visible = not inside and d < 58.0 and to_cam.dot(t[2]) > -1.5
+		t[0].multimesh.visible_instance_count = int(t[3] * lerpf(1.0, 0.45, smoothstep(14.0, 40.0, d)) * grass_level * season_grass)
+
 func update_grass(cam_pos: Vector3, force := false) -> void:
 	var c := Vector2(cam_pos.x, cam_pos.z)
-	var inside := camera_inside(cam_pos)
+	var rm = yard.room_of(cam_pos) if yard != null else null # 식료품 창고의 안이면 그 창고
+	var inside: bool = camera_inside(cam_pos) or rm != null
 	if not force and inside == _grass_inside and c.distance_to(_grass_cam) < 1.0: return
 	_grass_cam = c
 	_grass_cam3 = cam_pos
 	_grass_inside = inside
 	var door := Vector2.ZERO
-	if inside: door = from_house(house_info.door[0], house_info.door[1])
+	var door_out := Vector2.ZERO
+	if rm != null:
+		var dp: Vector3 = rm.tf * Vector3(0, 0, rm.roof.half[1])
+		var dv: Vector3 = rm.tf.basis * Vector3(0, 0, 1)
+		door = Vector2(dp.x, dp.z)
+		door_out = Vector2(dv.x, dv.z)
+	elif inside: door = from_house(house_info.door[0], house_info.door[1])
+	if snowfall != null: snowfall.visible = season == "winter" and mood == "cloud" and not inside # 집 안에는 눈이 내리지 않는다
+	_update_roof_grass(cam_pos, inside)
+	_update_tall_tufts(c, inside)
 	for i in grass_chunks.size():
 		var gc: Vector2 = grass_centers[i]
 		var d: float = c.distance_to(gc)
 		var f := lerpf(1.0, GRASS_FAR_K, smoothstep(GRASS_LOD0, GRASS_LOD1, d)) if d < 32.0 else 0.0
-		if inside:
+		if rm != null: # 창고 안에서는 문 밖의 풀만 그린다
+			if (gc - door).dot(door_out) < -1.0 or gc.distance_to(door) > 13.0: f = 0.0
+		elif inside:
 			var l := to_house(gc.x, gc.y)
 			var front: bool = l.y > 0.0 and gc.distance_to(door) < 13.0
 			var back: bool = l.y < 0.0 and l.y > -house_half().y - 6.0 and absf(l.x) < house_half().x + 3.0
 			if not (front or back): f = 0.0
 		var u := 1.0 - smoothstep(6.0, 13.0, d) if f > 0.0 else 0.0
-		grass_chunks[i].multimesh.visible_instance_count = int((grass_base[i] * f + (grass_counts[i] - grass_base[i]) * u) * grass_level)
+		grass_chunks[i].multimesh.visible_instance_count = int((grass_base[i] * f + (grass_counts[i] - grass_base[i]) * u) * grass_level * season_grass)
+
+# ---------------------------------------------------------------- 개울과 다리 (#19)
+
+# 개울: bake.py가 1 m마다 적은 [x, z, 물의 높이, 반폭]을 잇는 띠. 색의 R에 흐르는 비탈, UV에 (가로 -1~1, 흐른 거리)를 넣는다.
+func _stream() -> void:
+	var pts: Array = terrain.get("stream", [])
+	if pts.size() < 3: return
+	var mat := _shader_mat("res://shaders/stream.gdshader")
+	stream_mat = mat
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var across := [-1.0, -0.5, 0.5, 1.0]
+	var run := 0.0
+	for i in pts.size():
+		var p: Array = pts[i]
+		var a: Array = pts[maxi(i - 1, 0)]
+		var b: Array = pts[mini(i + 1, pts.size() - 1)]
+		var d := Vector2(b[0] - a[0], b[1] - a[1])
+		var grade := (float(a[2]) - float(b[2])) / maxf(d.length(), 0.01)
+		d = d.normalized()
+		var sd := Vector2(-d.y, d.x)
+		if i > 0: run += Vector2(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]).length()
+		for u in across:
+			var q: Vector2 = Vector2(p[0], p[1]) + sd * float(p[3]) * u * 1.25
+			st.set_uv(Vector2(u, run))
+			st.set_color(Color(clampf(grade, 0.0, 1.0), smoothstep(0.0, 5.0, float(pts.size() - 1 - i)) * smoothstep(0.0, 9.0, float(i)), 0, 1))
+			st.set_normal(Vector3(-d.x * -grade, 1.0, -d.y * -grade).normalized())
+			st.set_tangent(Plane(sd.x, 0, sd.y, 1.0))
+			st.add_vertex(Vector3(q.x, float(p[2]), q.y))
+	for i in pts.size() - 1:
+		for k in 3:
+			var v0 := i * 4 + k
+			for v in [v0, v0 + 5, v0 + 1, v0, v0 + 4, v0 + 5]: st.add_index(v)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.mesh.surface_set_material(0, mat)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_add("stream", mi)
+	# 물가의 돌: 물에 반쯤 잠긴 돌과 둑의 자갈. 다리 밑과 다리로 가는 길은 비운다. 난수는 따로 쓴다
+	var r := RandomNumberGenerator.new()
+	r.seed = 1903
+	var rm := _shader_mat("res://shaders/rock.gdshader")
+	rm.set_shader_parameter("joint_map", load("res://assets/ground/cliff.png"))
+	var bi: Dictionary = terrain.get("bridge", {})
+	var meshes := []
+	for v in 3:
+		meshes.append(_rock_mesh(320 + v, 2, Vector2(0.80, 0.94), r, 1))
+		meshes[v].surface_set_material(0, rm)
+	# 물줄기를 17 m씩 끊고 큰 돌과 잔돌로 나눠서, 잔돌은 35 m, 큰 돌은 75 m까지만 그린다
+	const STEP := 17
+	for v in ceili((pts.size() - 1) / float(STEP)):
+		var tfs := [[], []]
+		for i in range(v * STEP, mini((v + 1) * STEP, pts.size() - 1)):
+			for k in 6:
+				var p: Array = pts[i]
+				var q: Array = pts[i + 1]
+				var t := r.randf()
+				var d := Vector2(q[0] - p[0], q[1] - p[1])
+				var sd := Vector2(-d.y, d.x).normalized()
+				var side := 1.0 if r.randf() < 0.5 else -1.0
+				var u := side * float(p[3]) * (r.randf_range(0.55, 1.45) if r.randf() < 0.85 else r.randf_range(0.0, 0.5))
+				var c: Vector2 = Vector2(p[0], p[1]) + d * t + sd * u
+				var s: float = 0.07 + 0.26 * pow(r.randf(), 2.2)
+				var rot := Basis.from_euler(Vector3(r.randf_range(-0.4, 0.4), r.randf() * TAU, r.randf_range(-0.4, 0.4)))
+				var sc := Vector3(s * r.randf_range(0.8, 1.3), s * r.randf_range(0.55, 0.85), s * r.randf_range(0.8, 1.3))
+				if not bi.is_empty():
+					var ab := Geometry2D.get_closest_point_to_segment(c, Vector2(bi.a[0], bi.a[1]), Vector2(bi.b[0], bi.b[1]))
+					if ab.distance_to(c) < 1.5: s = 0.0
+				if s > 0.24: _late.append({"x": c.x, "z": c.y, "r": s * 0.95}) # 발이 걸릴 만큼 큰 돌은 비켜 간다
+				if s > 0.0: tfs[0 if s > 0.17 else 1].append(Transform3D(rot.scaled_local(sc), Vector3(c.x, height(c.x, c.y) + sc.y * 0.25, c.y)))
+		for big in 2:
+			var tf: Array = tfs[big]
+			if tf.is_empty(): continue
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = meshes[(v + big) % 3]
+			mm.instance_count = tf.size()
+			for i in tf.size(): mm.set_instance_transform(i, tf[i])
+			var rn := MultiMeshInstance3D.new()
+			rn.multimesh = mm
+			rn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			rn.visibility_range_end = 75.0 if big == 0 else 35.0
+			_add("stream", rn)
+
+# 통나무 다리: 메시는 pipeline/structures/bridge.py가 만들고, 재질은 롱하우스의 나무를 함께 쓴다
+func _bridge() -> void:
+	if not terrain.has("bridge"): return
+	var bi: Dictionary = terrain.bridge
+	var a := Vector2(bi.a[0], bi.a[1])
+	var b := Vector2(bi.b[0], bi.b[1])
+	var d := (b - a).normalized()
+	decks.append({"a": a, "d": d, "len": a.distance_to(b), "half": 1.15, "prof": [[0.0, float(bi.deck)]]})
+	# 다리의 옆은 난간이 막는다: 널에서 개울로 떨어지지 않고, 개울에서 널 위로 솟아오르지 않는다 (개울은 걸어서 건넌다)
+	var side := Vector2(-d.y, d.x) * (float(bi.half) + 0.06)
+	for s in [-1.0, 1.0]:
+		add_wall({"seg": true, "wall": true, "a": a - d * 0.12 + side * s, "b": b + d * 0.12 + side * s, "r": 0.04})
+	var n: Node3D = load("res://assets/farm/bridge.glb").instantiate()
+	var x := Vector3(d.x, 0, d.y)
+	n.transform = Transform3D(Basis(x, Vector3.UP, x.cross(Vector3.UP)), Vector3(a.x, bi.deck, a.y))
+	_add("bridge", n)
+	var wood: StandardMaterial3D = null
+	for mi in house.find_children("wood", "MeshInstance3D", true, false): wood = mi.get_surface_override_material(0)
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		if wood != null: mi.set_surface_override_material(0, wood)
+		snow_cover(mi)
+
+# 선착장 (#21): 디디는 높이만 여기서 넣는다. 메시는 해변의 물체와 함께 yard.gd가 놓는다
+func _jetty() -> void:
+	if not terrain.has("jetty"): return
+	var ji: Dictionary = terrain.jetty
+	var a := Vector2(ji.a[0], ji.a[1])
+	var b := Vector2(ji.b[0], ji.b[1])
+	decks.append({"a": a, "d": (b - a).normalized(), "len": a.distance_to(b) + 0.4, "half": 1.02, "prof": ji.deck})
+
+# 다리나 선착장의 위이면 바닥의 높이, 아니면 -INF
+func deck_y(x: float, z: float) -> float:
+	for k in decks:
+		var l: Vector2 = Vector2(x, z) - k.a
+		var t: float = l.dot(k.d)
+		if t < -0.12 or t > k.len + 0.12 or absf(l.cross(k.d)) > k.half: continue
+		var p: Array = k.prof
+		var y: float = p[0][1]
+		for i in range(1, p.size()):
+			if t > p[i - 1][0]: y = lerpf(p[i - 1][1], p[i][1], clampf((t - p[i - 1][0]) / (p[i][0] - p[i - 1][0]), 0.0, 1.0))
+		return y
+	return -INF
 
 # ---------------------------------------------------------------- 길 막기
 
@@ -1701,7 +3220,7 @@ func update_grass(cam_pos: Vector3, force := false) -> void:
 # 반환값: 걸을 방향(Vector2, x와 z), 또는 서야 하면 null
 func steer(pos: Vector2, mv: Vector2, body_r: float):
 	var d := mv.normalized()
-	for o in obstacles + near_bounds(pos):
+	for o in obstacles + near_walk(pos):
 		var nr := _nearest(o, pos)
 		if nr[2]: continue # 벽 속에 들어간 경우는 push_out이 내보낸다
 		var to: Vector2 = nr[0] - pos
@@ -1725,7 +3244,7 @@ func steer(pos: Vector2, mv: Vector2, body_r: float):
 	return d.normalized()
 
 func push_out(pos: Vector2, body_r: float) -> Vector2:
-	for o in obstacles + near_bounds(pos):
+	for o in obstacles + near_walk(pos):
 		var nr := _nearest(o, pos)
 		var c: Vector2 = nr[0]
 		if nr[2]:
@@ -1737,14 +3256,60 @@ func push_out(pos: Vector2, body_r: float) -> Vector2:
 		if d < m and d > 1e-6: pos = c + dv / d * m
 	return pos
 
+# 몸을 from에서 to로 옮긴다. 짧은 걸음으로 나눠서 막는 것마다 밀어내고, 그래도 막는 선을 넘게 되면 그 걸음을 물린다.
+# 전에는 한 번에 옮기고 밀어내기만 했다. 물가의 바위가 몸을 옆으로 0.6 m까지 밀어서 물가의 선을 넘겼고, 넘어간 뒤에는 같은
+# 선이 바깥에서 벽이 되어 땅으로 돌아오지 못했다 (사용자가 0.1.75에서 찾았다. Claude가 정한 결정)
+const MOVE_STEP := 0.08
+func move(from: Vector2, to: Vector2, body_r: float) -> Vector2:
+	var p := from
+	var n := maxi(1, ceili(from.distance_to(to) / MOVE_STEP))
+	for i in n:
+		var q := push_out(p + (to - from) / n, body_r)
+		if _crosses(p, q):
+			q = p + (to - from) / n # 밀려나지 않은 걸음이라도 괜찮으면 그대로 간다
+			if _crosses(p, q): break
+		p = q
+	return p
+
+func _crosses(a: Vector2, b: Vector2) -> bool:
+	for o in near_walk(a):
+		if Geometry2D.segment_intersects_segment(a, b, o.a, o.b) != null: return true
+	return false
+
+func near_walk(pos: Vector2) -> Array:
+	return _walk_cells.get(Vector2i(floori(pos.x / BOUND_CELL), floori(pos.y / BOUND_CELL)), [])
+
+# 주인공이 갈 수 있는 범위 안인가 (경계선은 보지 않고 자리만 본다)
+func can_be(p: Vector2) -> bool:
+	return _in_loop(terrain.walk, p.x, p.y)
+
+# 몸이 잠긴 깊이(m). 널 위와 땅에서는 0이다
+func wade_depth(p: Vector3) -> float:
+	return maxf(maxf(-p.y, 0.0), brook_y(p.x, p.z) - p.y)
+
+# 개울의 물의 높이. 물줄기 밖이면 -INF다. 물줄기의 점은 z를 따라 1 m마다 있다 (bake.py)
+func brook_y(x: float, z: float) -> float:
+	var pts: Array = terrain.get("stream", [])
+	if pts.size() < 2: return -INF
+	var t := z - float(pts[0][1])
+	if t < 0.0 or t > pts.size() - 1.001: return -INF
+	var i := int(t)
+	var a: Array = pts[i]
+	var b: Array = pts[i + 1]
+	var k := t - i
+	if absf(x - lerpf(a[0], b[0], k)) > lerpf(a[3], b[3], k) * 1.25: return -INF
+	return lerpf(a[2], b[2], k)
+
 # pos 가까이(1.5 m 안)의 테두리 선
 func near_bounds(pos: Vector2) -> Array:
 	return _bound_cells.get(Vector2i(floori(pos.x / BOUND_CELL), floori(pos.y / BOUND_CELL)), [])
 
 # 걸을 수 있는 범위 안인가 (테두리의 다각형 안)
 func in_bounds(x: float, z: float) -> bool:
+	return _in_loop(terrain.boundary, x, z)
+
+func _in_loop(loop: Array, x: float, z: float) -> bool:
 	var inside := false
-	var loop: Array = terrain.boundary
 	var j := loop.size() - 1
 	for i in loop.size():
 		var a: Array = loop[i]
@@ -1753,6 +3318,15 @@ func in_bounds(x: float, z: float) -> bool:
 			inside = not inside
 		j = i
 	return inside
+
+# 몸의 가운데가 p에 있어도 되는가: 범위 안이고, 막는 선에서 r 넘게 떨어져 있다
+func can_stand(p: Vector2, r: float) -> bool:
+	if not _in_loop(terrain.walk, p.x, p.y): return false
+	if r <= 0.0: return true
+	for o in obstacles + near_walk(p):
+		var nr := _nearest(o, p)
+		if nr[2] or (nr[0] as Vector2).distance_to(p) < nr[1] + r: return false
+	return true
 
 # 장애물에서 pos에 가장 가까운 점, 그 점에서 몸의 가운데가 떨어져야 하는 거리(몸의 반지름은 빼고),
 # pos가 장애물 속에 있는지

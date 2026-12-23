@@ -35,7 +35,7 @@ func start() -> void:
 	var hy: float = w.house_yaw
 	segs = [
 		{"name": "처음 화면", "pos": Vector2(st.pos[0], st.pos[1]), "yaw": st.hero_yaw, "cam": [st.cam_yaw, 0.14, 4.2], "stick": IDLE, "spin": 0.10},
-		{"name": "물가", "pos": Vector2(0, 16), "yaw": 0.0, "cam": [PI, 0.14, 4.2], "stick": RUN, "spin": 0.0},
+		{"name": "물가", "pos": Vector2(0, 17.6), "yaw": 0.0, "cam": [PI, 0.14, 4.2], "stick": RUN, "spin": 0.0},
 		{"name": "숲 비탈", "pos": Vector2(6, -26), "yaw": PI, "cam": [0.0, 0.2, 5.0], "stick": WALK, "spin": 0.0},
 		{"name": "집 안", "pos": hall, "yaw": PI / 2.0 + hy, "cam": [-PI / 2.0 + 0.25 + hy, 0.18, 4.2], "stick": IDLE, "spin": 0.08},
 	]

@@ -58,16 +58,16 @@
    }
   },
   "walk": {
-   "speed": 1.144,
-   "frames": 35,
+   "speed": 1.479,
+   "frames": 31,
    "source": [
     47,
     181
    ],
-   "foot_slip_m_s": 0.212,
+   "foot_slip_m_s": 0.054,
    "foot_penetration_m": 0.0,
    "before_plant": {
-    "foot_slip_m_s": 0.064,
+    "foot_slip_m_s": 0.197,
     "foot_penetration_m": 0.0
    },
    "symmetry": {
@@ -77,14 +77,14 @@
      "ponytail.01": 20.9,
      "upper_arm.L": 20.6,
      "upper_arm.R": 20.6,
-     "toe.R": 12.1,
-     "toe.L": 12.1,
-     "foot.L": 9.9
+     "foot.L": 10.5,
+     "foot.R": 10.5,
+     "toe.R": 10.2
     }
    },
    "pelvis": {
     "list": [
-     10.4,
+     10.3,
      5.2
     ],
     "yaw": [
@@ -93,8 +93,8 @@
     ]
    },
    "sway": {
-    "hips_cm": 1.35,
-    "shoulders_cm": 2.65
+    "hips_cm": 1.34,
+    "shoulders_cm": 2.66
    },
    "arm_carry": {
     "L": [
@@ -108,36 +108,49 @@
    },
    "foot_toe_out": {
     "L": {
-     "before": 8.72,
+     "before": 8.01,
      "after": 5.0
     },
     "R": {
-     "before": 8.0,
+     "before": 7.98,
      "after": 5.0
     }
    },
    "foot_toe_out_after_plant": {
     "L": {
-     "before": 5.65,
+     "before": 5.75,
      "after": 5.0
     },
     "R": {
-     "before": 6.35,
+     "before": 5.81,
      "after": 5.0
+    }
+   },
+   "stride": {
+    "scale": 1.15,
+    "ankle_range_cm": {
+     "L": [
+      66.8,
+      76.9
+     ],
+     "R": [
+      66.6,
+      76.6
+     ]
     }
    }
   },
   "run": {
-   "speed": 2.905,
-   "frames": 25,
+   "speed": 3.744,
+   "frames": 23,
    "source": [
     32,
     119
    ],
-   "foot_slip_m_s": 0.054,
+   "foot_slip_m_s": 0.065,
    "foot_penetration_m": 0.0,
    "before_plant": {
-    "foot_slip_m_s": 0.38,
+    "foot_slip_m_s": 0.594,
     "foot_penetration_m": 0.0
    },
    "symmetry": {
@@ -145,10 +158,10 @@
     "share": 0.5,
     "mean_mismatch_deg": {
      "ponytail.01": 26.0,
-     "toe.L": 16.7,
-     "toe.R": 16.7,
-     "foot.L": 12.0,
-     "foot.R": 12.0,
+     "toe.L": 16.0,
+     "toe.R": 16.0,
+     "foot.R": 12.1,
+     "foot.L": 12.1,
      "forearm_twist.L": 9.8
     }
    },
@@ -170,11 +183,11 @@
    },
    "foot_toe_out": {
     "L": {
-     "before": 2.53,
+     "before": 2.22,
      "after": 3.0
     },
     "R": {
-     "before": 1.92,
+     "before": 0.33,
      "after": 3.0
     }
    },
@@ -184,8 +197,21 @@
      "after": 3.04
     },
     "R": {
-     "before": 3.05,
+     "before": 4.24,
      "after": 3.0
+    }
+   },
+   "stride": {
+    "scale": 1.18,
+    "ankle_range_cm": {
+     "L": [
+      74.1,
+      87.4
+     ],
+     "R": [
+      74.2,
+      87.6
+     ]
     }
    }
   }

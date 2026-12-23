@@ -6,6 +6,7 @@ shader_type spatial;
 render_mode diffuse_burley;
 #include "res://shaders/review_mask.gdshaderinc"
 #include "res://shaders/rock_joints.gdshaderinc"
+#include "res://shaders/snow.gdshaderinc"
 
 uniform sampler2D noise_a : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap_anisotropic;
@@ -15,8 +16,10 @@ uniform vec3 stone_b : source_color = vec3(0.33, 0.32, 0.30);
 uniform vec3 moss : source_color = vec3(0.17, 0.20, 0.09);
 uniform vec3 lichen : source_color = vec3(0.64, 0.64, 0.58);
 uniform vec3 lichen_o : source_color = vec3(0.60, 0.44, 0.20);
+global uniform float rock_fill; // 그늘진 바위가 볕 든 풀밭과 자갈에서 되받는 빛 (world.gd의 MOODS)
 uniform float moss_amount = 1.0;
 uniform float bump = 0.9;
+uniform float snow_k = 1.0; // 눈이 얹히는 정도: 사람이 밟는 디딤돌은 적다 (#33)
 uniform bool merged = false; // 여러 바위를 한 메시로 합친 것: 바위 안의 높이를 꼭짓점 색의 R에서 읽는다 (world.gd의 _merge_rocks)
 
 varying vec3 wpos;
@@ -34,6 +37,11 @@ float tri(sampler2D t, vec3 p, vec3 b, float s) {
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	// 물에 비친 그림을 그리는 카메라는 물 밑에 있다. 바위의 물에 잠긴 부분이 그 앞을 가리지 않게 물의 높이로 눌러 편다 (#29)
+	if (CAMERA_POSITION_WORLD.y < 0.0 && wpos.y < 0.0) {
+		wpos.y = 0.0;
+		VERTEX = (inverse(MODEL_MATRIX) * vec4(wpos, 1.0)).xyz;
+	}
 	wnorm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	lpos = merged ? vec3(VERTEX.x, COLOR.r * 2.0 - 1.0, VERTEX.z) : VERTEX;
 }
@@ -46,6 +54,11 @@ void fragment() {
 	float n3 = tri(noise_b, wpos, b, 3.7);
 	vec3 col = mix(stone_b, stone_a, smoothstep(0.25, 0.8, n1 * 0.7 + n2 * 0.4));
 	col *= mix(1.0, 0.84 + 0.32 * n3, mix(1.0, 0.45, joint_on));
+	// 큰 얼룩: 이끼가 얇게 앉은 초록과 녹물의 갈색. 땅의 바위(terrain.gdshader)와 같은 값이다 (#30)
+	float a1 = tri(noise_a, wpos + 7.3, b, 0.11);
+	float a2 = tri(noise_b, wpos + 3.1, b, 0.29);
+	col = mix(col, col * vec3(0.80, 0.90, 0.62), smoothstep(0.48, 0.70, a1 * 0.6 + a2 * 0.5) * 0.7);
+	col = mix(col, col * vec3(1.12, 0.94, 0.74), smoothstep(0.52, 0.72, (1.0 - a1) * 0.6 + a2 * 0.5) * 0.5);
 	// 편마암의 결: 비스듬한 층이 밝고 어둡게 번갈아 든다
 	float band = sin(dot(wpos, vec3(0.35, 1.0, 0.2)) * 3.1 + n2 * 7.0);
 	col *= 1.0 + 0.07 * band;
@@ -80,8 +93,15 @@ void fragment() {
 	col *= mix(0.62, 1.0, smoothstep(-0.18, 0.12, lpos.y));
 	float wet = 1.0 - smoothstep(0.05, 0.4, wpos.y);
 	col *= mix(1.0, 0.6, wet);
+	// 겨울: 위를 보는 면과 턱에 눈이 얹힌다 (#33)
+	float snw = 0.0;
+	if (snow_amount > 0.001) {
+		snw = snow_on(N.y, n1 * 0.4 + n2 * 0.6, 0.42, 0.66) * smoothstep(0.30, 0.55, wpos.y) * snow_k;
+		col = mix(col, SNOW_COL * (0.92 + 0.12 * n1), snw);
+	}
 	ALBEDO = col;
-	ROUGHNESS = mix(mix(0.84, 0.95, m), 0.55, wet);
+	ROUGHNESS = mix(mix(mix(0.84, 0.95, m), 0.55, wet), SNOW_ROUGH, snw);
+	SPECULAR = 0.3; // 적지 않으면 0.5라서 비껴 본 면이 하늘빛을 얹고 허옇게 뜬다
 	// 굴곡: 세 방향에서 읽은 잔 굴곡(0.7/m)과 큰 굴곡(0.23/m)을 표면의 법선에 더한다 (whiteout 섞기)
 	vec3 tx = (texture(detail_normal, wpos.zy * 0.7).rgb * 2.0 - 1.0) + (texture(detail_normal, wpos.zy * 0.23 + 0.31).rgb * 2.0 - 1.0) * 0.8;
 	vec3 ty = (texture(detail_normal, wpos.xz * 0.7).rgb * 2.0 - 1.0) + (texture(detail_normal, wpos.xz * 0.23 + 0.31).rgb * 2.0 - 1.0) * 0.8;
@@ -92,6 +112,8 @@ void fragment() {
 	tz = vec3(tz.xy * bk + N.xy, N.z);
 	vec3 wn = normalize(tx.zyx * b.x + ty.xzy * b.y + tz.xyz * b.z);
 	wn = normalize(wn - (jd - wn * dot(jd, wn)) * jw * joint_nk);
+	wn = normalize(mix(wn, N, snw * 0.8));
 	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
+	EMISSION = col * vec3(1.0, 0.92, 0.74) * rock_fill * (1.0 - 0.6 * clamp(N.y, 0.0, 1.0));
 	if (review_mask > 0.5) { ALBEDO = vec3(0.0); ROUGHNESS = 1.0; METALLIC = 0.0; SPECULAR = 0.0; EMISSION = rm_color(RM_ROCKS); }
 }

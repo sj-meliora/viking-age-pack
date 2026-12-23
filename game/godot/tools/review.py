@@ -106,6 +106,17 @@ def check_mipmaps(root=None):
     return bad
 
 
+def check_specular(root=None):
+    """빛을 받는 셰이더에 SPECULAR를 적지 않은 것을 찾는다. 적지 않으면 0이 아니라 0.5라서, 비껴 본 풀밭과 어두운 나무가
+    하늘빛을 얹고 허옇게 뜬다. 여섯 셰이더에서 빠져 있었다 (wiki/insights/settings-that-never-arrive.md)"""
+    bad = []
+    for f in sorted((Path(root or GODOT_DIR) / "shaders").glob("*.gdshader")):
+        s = "\n".join(l.split("//")[0] for l in f.read_text().splitlines()).rsplit("if (review_mask", 1)[0]  # 마지막은 이름표를 칠하는 곳
+        if "shader_type spatial" in s and "unshaded" not in s and "SPECULAR =" not in s:
+            bad.append(f.name)
+    return bad
+
+
 def work_id():
     """지금의 작업 트리의 이름: 커밋과, 커밋하지 않은 바뀐 내용의 해시"""
     sha = git("rev-parse", "HEAD")
@@ -422,8 +433,16 @@ def measure_seq(d):
         dj = np.where(wat, d2w[j], d2[j])
         fl = dj > 0.04
         heat += dj * valid
+        # 울타리, 덕장, 선착장처럼 앞에 놓인 물건이 지나가면 그 뒤의 물과 산이 가려졌다 드러난다. 그것은 깜박임이 아니므로 물건의
+        # 둘레를 뒤의 묶음에서 뺀다. 가림 그림은 every 프레임마다 있어서, 앞뒤의 가림 그림에 있는 물건도 함께 뺀다. (#21, Claude가 정한 결정)
+        near = np.zeros(cls.shape, bool)
+        for kk in keys[np.abs(keys - mid) <= every]:
+            near |= masks[kk] == CI["other"]
+        near = ndimage.binary_dilation(near, iterations=14)
         for g, names in GROUPS.items():
             m = np.isin(cls, [CI[x] for x in names]) & valid
+            if g in ("water", "forest", "far", "sky"):
+                m &= ~near
             acc[g][0] += int(m.sum())
             acc[g][1] += int((fl & m).sum())
             acc[g][2] += float(d1[min(j, d1.shape[0] - 1)][m].sum())
@@ -749,6 +768,9 @@ def run_all(report=None, quick=False):
     bad = check_mipmaps()
     if bad:
         sys.exit("밉맵 없이 불러들인 그림이 있다. .import에서 mipmaps/generate=true로 바꾸고 다시 불러들인다: " + ", ".join(bad))
+    bad = check_specular()
+    if bad:
+        sys.exit("SPECULAR를 적지 않은 셰이더가 있다(엔진은 0.5를 쓴다). 값을 적는다: " + ", ".join(bad))
     sha, wid = work_id()
     new = CACHE / "runs" / (wid + ("-quick" if quick else ""))
     if not (new / "meta.json").exists():

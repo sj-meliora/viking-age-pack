@@ -43,7 +43,7 @@ STEP = N["step"]
 # 고리의 간격: 건너편 벽의 어깨(농장에서 1.3~1.6 km)가 각지지 않도록 그 둘레를 촘촘하게 둔다. 그 전에는 간격이 거리의
 # 4.5%(1.5 km에서 68 m)이고 1.5 km 밖에서 점을 반으로 줄여서, 어깨가 둥근 언덕의 윤곽이 되었다. (Claude가 정한 결정)
 RING_GROWTH = 0.032
-RING_HALF_R = 1900.0
+RING_HALF_R = 420.0  # 밭 때문에 둘레의 점이 768개로 늘어서, 1,900 m이던 것을 당겼다. 이 거리에서 점의 간격은 7 m로, 고리의 간격(14 m)보다 촘촘하다
 RING_MAX_R = 2900.0
 SECTORS = 12
 
@@ -92,6 +92,29 @@ def near_height(x, z):
 
 chunks = []  # (이름, 꼭짓점, 법선, 삼각형)
 
+# 갈라진 바위(fjord.py의 rock_blocks)는 1 m 격자로 담기지 않는다: 턱이 1 m 너비로 눕고 모서리가 톱니가 된다. 그래서 바위가 있는
+# 칸만 3 × 3으로 더 나눈다. 나누지 않은 칸과 만나는 변의 점은 그 변의 곧은 선에 두어 틈이 벌어지지 않게 한다. (#30, Claude가 정한 결정)
+SUB = 3
+_w = F.rock_weight(GXX, -GZZ)
+_c = np.maximum(np.maximum(_w[:-1, :-1], _w[1:, :-1]), np.maximum(_w[:-1, 1:], _w[1:, 1:])) > 0.02
+FINE = _c & (GXX[:-1, :-1] < F.ROCK_BOX[1])
+_fj, _fi = np.nonzero(FINE)
+FX0, FZ0 = int(_fi.min()), int(_fj.min())  # 촘촘한 격자의 첫 칸
+FNX, FNZ = int(_fi.max()) + 1 - FX0, int(_fj.max()) + 1 - FZ0
+fgx = gx[FX0] + np.arange(FNX * SUB + 1) * (STEP / SUB)
+fgz = gz[FZ0] + np.arange(FNZ * SUB + 1) * (STEP / SUB)
+FGX, FGZ = np.meshgrid(fgx, fgz)
+FH_ = G(FGX, FGZ)
+FNRM = normals(FGX, FGZ, 0.2)
+# 나누지 않은 칸과 그 둘레의 점은 1 m 격자의 두 삼각형 위에 둔다
+_cj, _ci = np.meshgrid(np.arange(FNZ * SUB + 1), np.arange(FNX * SUB + 1), indexing="ij")
+_fine_pt = np.ones(FH_.shape, bool)
+for dj in (0, -1):
+    for di in (0, -1):
+        qj, qi = (_cj + dj) // SUB + FZ0, (_ci + di) // SUB + FX0
+        inside = (qj >= 0) & (qi >= 0) & (qj < NZ) & (qi < NX)
+        _fine_pt &= np.where(inside, FINE[np.clip(qj, 0, NZ - 1), np.clip(qi, 0, NX - 1)], False)
+
 
 def grid_tile(i0, i1, j0, j1):
     ii, jj = np.meshgrid(np.arange(i0, i1 + 1), np.arange(j0, j1 + 1))
@@ -101,15 +124,89 @@ def grid_tile(i0, i1, j0, j1):
     tris = []
     for j in range(j1 - j0):
         for i in range(i1 - i0):
+            if FINE[j0 + j, i0 + i]:
+                continue
             a = j * w + i
             b, c, d = a + 1, a + w, a + w + 1  # (i+1,j), (i,j+1), (i+1,j+1)
             tris += [(a, b, d), (a, d, c)]
     return pos, nrm, fix_winding(pos, np.array(tris, np.int32))
 
 
-hi, hj = NX // 2, NZ // 2
-for k, (i0, i1, j0, j1) in enumerate([(0, hi, 0, hj), (hi, NX, 0, hj), (0, hi, hj, NZ), (hi, NX, hj, NZ)]):
-    chunks.append((f"near{k}",) + grid_tile(i0, i1, j0, j1))
+def fine_tile():
+    """바위가 있는 칸을 3 × 3으로 나눈 조각."""
+    ids = -np.ones(FH_.shape, int)
+    q = np.argwhere(FINE[FZ0:FZ0 + FNZ, FX0:FX0 + FNX])
+    tris = []
+    for j, i in q:
+        for b in range(SUB):
+            for a in range(SUB):
+                jj, ii = j * SUB + b, i * SUB + a
+                p = [(jj, ii), (jj, ii + 1), (jj + 1, ii), (jj + 1, ii + 1)]
+                h = [FH_[t] for t in p]
+                # 두 대각선 가운데 높이의 차이가 작은 쪽으로 나눈다: 턱의 모서리가 톱니가 되지 않는다
+                if abs(h[0] - h[3]) <= abs(h[1] - h[2]):
+                    tris += [(p[0], p[1], p[3]), (p[0], p[3], p[2])]
+                else:
+                    tris += [(p[0], p[1], p[2]), (p[1], p[3], p[2])]
+    T = np.array(tris)  # (삼각형, 3, 2)
+    key = T[..., 0] * FH_.shape[1] + T[..., 1]
+    P3 = np.stack([fgx[T[..., 1]], FH_[T[..., 0], T[..., 1]], fgz[T[..., 0]]], -1)
+    fn = np.cross(P3[:, 1] - P3[:, 0], P3[:, 2] - P3[:, 0])
+    fn *= np.sign(fn[:, 1:2]) + (fn[:, 1:2] == 0)
+    fu = fn / np.linalg.norm(fn, axis=1, keepdims=True)
+    # 모서리에서 법선을 나눈다: 한 점을 함께 쓰는 면 가운데 38도 안에서 만나는 것끼리만 평균 낸다. 점마다 법선을 하나만 두면,
+    # 턱의 위와 아래의 점이 모두 위를 보아서 곧게 선 면이 평평한 땅처럼 햇빛을 받고 풀의 칠이 세로로 늘어났다. 평가자가
+    # "하얀 가시", "흘러내린 석회"라고 했다. (#30, Claude가 정한 결정)
+    flat = key.ravel()
+    order = np.argsort(flat, kind="stable")
+    start = np.flatnonzero(np.r_[True, np.diff(flat[order]) != 0])
+    end = np.r_[start[1:], len(flat)]
+    CN = np.zeros((len(flat), 3))
+    soft = ~_fine_pt  # 나누지 않은 땅과 만나는 점은 그 땅의 법선을 쓴다
+    for a, b in zip(start, end):
+        c = order[a:b]
+        f = c // 3
+        near = fu[f] @ fu[f].T > 0.788
+        n = near @ fn[f]
+        n /= np.linalg.norm(n, axis=1, keepdims=True)
+        jj, ii = divmod(int(flat[c[0]]), FH_.shape[1])
+        if soft[jj, ii]:
+            ok = fu[f] @ FNRM[jj, ii] > 0.788
+            n[ok] = FNRM[jj, ii]
+        CN[c] = n
+    q3 = np.round(CN * 100).astype(int)
+    uniq, first, inv = np.unique(np.column_stack([flat, q3]), axis=0, return_index=True, return_inverse=True)
+    pos = P3.reshape(-1, 3)[first]
+    return pos, CN[first].astype(np.float32), fix_winding(pos, inv.reshape(-1, 3).astype(np.int32))
+
+
+_coarse = near_height(FGX, FGZ)
+FH_ = np.where(_fine_pt, FH_, _coarse).astype(np.float32)
+_pos, _nrm, _tri = fine_tile()
+_zc = _pos[_tri].mean(1)[:, 2]
+_cut = np.quantile(_zc, [0, 0.25, 0.5, 0.75, 1])
+for _k in range(4):  # 남북으로 넷으로 나눠서, 화면 밖의 바위는 그리지 않는다
+    _t = _tri[(_zc >= _cut[_k]) & ((_zc < _cut[_k + 1]) | (_k == 3))]
+    _u, _inv = np.unique(_t, return_inverse=True)
+    chunks.append((f"nearfine{_k}", _pos[_u], _nrm[_u], _inv.reshape(-1, 3).astype(np.int32)))
+
+
+def near_height(x, z, _base=near_height):
+    """게임의 height()와 같다: 바위 자리에서는 촘촘한 격자에서 읽는다."""
+    x, z = np.broadcast_arrays(np.asarray(x, float), np.asarray(z, float))
+    h = np.array(_base(x, z), float)
+    fx, fz = (x - fgx[0]) * SUB / STEP, (z - fgz[0]) * SUB / STEP
+    m = (fx >= 0) & (fz >= 0) & (fx < FNX * SUB) & (fz < FNZ * SUB)
+    if m.any():
+        h[m] = ndimage.map_coordinates(FH_.astype(float), [fz[m], fx[m]], order=1)
+    return h
+
+
+# 화면 밖의 땅을 그리지 않도록 한 변이 60~72 m인 조각으로 나눈다
+xi = [int(round(v)) for v in np.linspace(0, NX, max(2, round(NX / 66)) + 1)]
+zi = [0, NZ // 2, NZ]
+for k, (a_, b_) in enumerate((a, b) for b in range(2) for a in range(len(xi) - 1)):
+    chunks.append((f"near{k}",) + grid_tile(xi[a_], xi[a_ + 1], zi[b_], zi[b_ + 1]))
 
 # ---------------------------------------------------------------- 먼 고리
 
@@ -173,7 +270,7 @@ sz = Z0 + (np.arange(sh) + 0.5) * SP
 SX, SZ = np.meshgrid(sx, sz)
 SY = -SZ
 s_h = G(SX, SZ)
-_, s_d = F.heights(SX, SY, False)
+s_d = SY - F.y_north(SX)  # 물가에서의 거리
 gzs, gxs = np.gradient(s_h, SP)
 s_slope = np.degrees(np.arctan(np.hypot(gxs, gzs)))
 s_dx = np.abs(SX - F.stream_x(SY))
@@ -182,9 +279,18 @@ n2 = F.smooth_noise(23, SX, SY, 3.0, 1.0)
 # 자갈: 물가에서 7~10 m까지(물속도 자갈), 개울이 만든 삼각주와 개울 바닥
 beach_edge = 8.0 + 1.6 * n1 + 0.6 * n2
 gravel = 1 - F.ss(beach_edge - 1.2, beach_edge + 0.6, s_d)
+# 해변의 자갈은 물결이 닿는 높이까지만이다. 곶에서는 물가에서 8 m 안에 2~4 m 높이의 바위 턱이 서 있어서, 거리만 보면 턱 위에
+# 자갈이 깔려 그늘진 벽 앞에 하얀 날개처럼 떠 보였다. (#30)
+gravel *= 1 - F.ss(0.9, 1.4, s_h)
 delta = (1 - F.ss(2.5, 5.5 + 1.5 * n1, s_dx)) * (1 - F.ss(10, 22, s_d))
 gravel = np.maximum(gravel, delta)
 gravel = np.maximum(gravel, (1 - F.ss(1.2, 2.4, s_dx)) * F.ss(-1, 2, s_d))
+# 해변과 떨어진 작은 자갈 섬은 지운다: 해변의 끝을 정하는 노이즈가 풀밭 안에 2~4 m의 자갈 얼룩을 남겼다
+_lab, _n = ndimage.label(gravel > 0.06)
+_area = np.bincount(_lab.ravel(), minlength=_n + 1) * 0.25 ** 2
+_small = _area < 60.0
+_small[0] = False
+gravel = np.where(_small[_lab], 0.0, gravel)
 # 바위: 곶의 언덕, 서쪽 등성이의 벼랑, 개울 골짜기의 벽, 숲 비탈의 벼랑
 kr = np.hypot(SX - F.KNOLL[0], SY - F.KNOLL[1])
 rock = (1 - F.ss(7.5 + 2 * n1, 11.5 + 2 * n1, kr)) * F.ss(-14, -8, s_d)
@@ -195,8 +301,12 @@ forest = F.ss(80 + 3 * n1, 88 + 3 * n1, s_d)
 # 경계는 노이즈 없이 매끈하게 잡는다. 숲의 바닥(노이즈로 들쭉날쭉한 경계)을 그대로 쓰면, 경계 둘레의 30도 비탈에
 # 바위 얼룩이 생겨서 해를 받는 비탈에 하얀 얼룩으로 보였다.
 forest_zone = F.ss(60, 75, s_d)
-steep_lo = 16 + 24 * forest_zone
-rock = np.maximum(rock, F.ss(steep_lo, steep_lo + 8, s_slope + 3 * n2))
+# 마당 서쪽의 바위 비탈: 가파른 곳만 바위이고, 턱과 골에는 흙이 쌓여 숲의 바닥이 된다 (나무도 여기에 선다). (#30)
+_rise, _ = F.west_ridge(SX, SY)
+west = F.ss(0.6, 2.2, _rise) * (1 - forest_zone) * F.ss(-1, 3, s_d) * (1 - F.ss(12, 15, 27 - kr))
+steep_lo = 16 + 24 * forest_zone + 17 * west
+rock = np.maximum(rock, F.ss(steep_lo, steep_lo + 8, s_slope + 3 * n2 + 3 * n1 * west))
+forest = np.maximum(forest, 0.38 * west * (1 - rock))
 # (숲 비탈의 아래쪽에 두었던 바위 무리는 뺐다. 해를 받는 비탈에서 눈 덮인 자리처럼 하얗게 보였다.)
 rock = np.clip(rock, 0, 1)
 # 젖은 흙: 개울 바닥의 가운데
@@ -220,13 +330,26 @@ gs = 0.25
 loop = [(float(mx[0] + (c - 1) * gs), float(-(my[0] + (r - 1) * gs))) for r, c in poly]
 if loop[0] == loop[-1]:
     loop = loop[:-1]
+
+
+def trace(m, tol=0.6):
+    """격자의 바깥 윤곽을 게임의 좌표(x, z)의 닫힌 선으로 바꾼다."""
+    c = max(measure.find_contours(np.pad(m, 1).astype(float), 0.5), key=len)
+    lp = [(float(mx[0] + (b - 1) * gs), float(-(my[0] + (a - 1) * gs))) for a, b in measure.approximate_polygon(c, tolerance=tol)]
+    return lp[:-1] if lp[0] == lp[-1] else lp
+
+
+wade = F.wade_mask(mx, my, mask, m_h, m_d)
+walk_loop = trace(wade)  # 주인공이 갈 수 있는 범위: 걸을 수 있는 땅에 허리 깊이까지의 물가를 더한 것
 seg_len = [math.dist(loop[i], loop[(i + 1) % len(loop)]) for i in range(len(loop))]
 
 # 풀의 밀도 (0.5 m 칸): 뭍이고, 자갈과 바위와 흙이 아니고, 숲의 바닥에서는 성기다
 GP = 0.5
 gw, gh_ = int(round((N["x1"] - N["x0"]) / GP)), int(round((N["y1"] - N["y0"]) / GP))
-grass_img = Image.fromarray((np.clip(splat, 0, 1) * 255).astype(np.uint8), "RGBA").resize((gw, gh_), Image.BILINEAR)
-gsp = np.asarray(grass_img).astype(float) / 255
+# 층마다 따로 평균을 낸다. 2026-12-22까지는 RGBA 그림으로 줄였는데, PIL은 RGBA를 줄일 때 투명도(여기서는 숲의 바닥)를 곱해서,
+# 숲이 아닌 곳의 자갈, 바위, 흙이 모두 0이 되었다. 그래서 개울과 해변의 자갈 위에도 풀이 났다.
+gk = int(round(GP / SP))
+gsp = np.clip(splat, 0, 1).reshape(gh_, gk, gw, gk, 4).mean((1, 3))
 gxx_, gzz_ = np.meshgrid(X0 + (np.arange(gw) + 0.5) * GP, Z0 + (np.arange(gh_) + 0.5) * GP)
 g_h = G(gxx_, gzz_)
 g_sl = np.degrees(np.arctan(np.hypot(*np.gradient(g_h, GP))))
@@ -262,7 +385,11 @@ for k in range(9):  # 곶의 발치와 언덕의 큰 바위
     rocks.append((F.KNOLL[0] + math.cos(a) * rr, -(F.KNOLL[1] + math.sin(a) * rr), float(rng.uniform(1.6, 3.2)), "knoll"))
 for y in np.linspace(-26, 40, 9):  # 개울 골짜기의 바위
     x = float(F.stream_x(np.array(y))) + rng.choice([-1, 1]) * rng.uniform(2.5, 6)
-    rocks.append((x, -float(y), float(rng.uniform(0.6, 1.5)), "gorge"))
+    r_ = float(rng.uniform(0.6, 1.5))
+    # 밭의 울타리와 다리로 가는 길에 걸리는 바위는 개울 쪽으로 옮긴다 (#19)
+    x = min(x, F.EAST_FARM[0][0] - 0.8 - r_)
+    off = 1.9 + r_ - float(F.line_dist(np.array(x), np.array(float(y)), F.CROSSING))
+    rocks.append((x, -float(y) - (max(off, 0.0) if y > 12 else 0.0), r_, "gorge"))
 for x, y, s in [(-30, 28, 1.1), (22, 40, 0.9), (-42, 2, 0.8), (34, -12, 0.7), (-18, 46, 1.3), (44, 18, 0.8)]:
     rocks.append((x, -y, s, "field"))  # 풀밭에 박힌 바위
 rocks_out = []
@@ -288,12 +415,33 @@ for x, y in trees:
     h, d = heights1(x, y)
     if h < 0.6 or math.hypot(x - F.HOUSE["x"], y - F.HOUSE["y"]) < 13:
         continue
+    # 밭과 다리로 가는 길에 걸리는 개울가의 나무는 뺀다 (#19)
+    fd_ = float(F.line_dist(np.array(x), np.array(y), F.EAST_FARM + F.EAST_FARM[:1]))
+    if bool(F.in_poly(x, y, F.EAST_FARM)) or fd_ < 1.6 or float(F.line_dist(np.array(x), np.array(y), F.CROSSING)) < 2.6:
+        trees_out.append([round(x, 2), round(-y, 2), False, True])  # 심지 않는다. 게임이 난수를 쓰는 순서를 지키려고 남긴다
+        continue
     trees_out.append([round(x, 2), round(-y, 2), bool(mask_pts(x, y))])
 # 바위와 나무 밑에는 풀이 나지 않는다
 for x, z, s, kind, ob in rocks_out:
     dens_u8[(gxx_ - x) ** 2 + (gzz_ - z) ** 2 < (s * 0.85) ** 2] = 0
-for x, z, ob in trees_out:
+for x, z, ob, *cut in trees_out:
+    if cut:
+        continue
     dens_u8[(gxx_ - x) ** 2 + (gzz_ - z) ** 2 < 0.35 ** 2] = 0
+
+# ---------------------------------------------------------------- 개울의 물
+
+# 개울의 물줄기: 숲 비탈에서 물가까지 1 m마다 [x, z, 물의 높이, 반폭]. 물은 바닥보다 12 cm쯤 높고, 아래로만 흐른다. (#19)
+stream = []
+_w = 1e9
+for y in np.arange(70.0, -31.0, -1.0):
+    x = float(F.stream_x(np.array(y)))
+    bed = near_height(x + np.linspace(-1.0, 1.0, 9), np.full(9, -y))
+    bed_ = float(np.median(bed))
+    if bed_ < 0.0:
+        break
+    _w = min(_w - 0.004, bed_ + 0.12 * min(1.0, bed_ / 0.35))  # 어귀에서는 얕아져서 피요르드의 물에 잠긴다
+    stream.append([round(x, 3), round(-float(y), 3), round(_w, 3), round(1.35 + 0.35 * math.sin(y * 0.31) + 0.2 * math.sin(y * 0.83 + 1), 2)])
 
 # ---------------------------------------------------------------- 물에 비치는 산: 물 위의 한 점에서 본 산등성이의 높이각
 
@@ -404,15 +552,24 @@ ci = np.clip(((tx_ + FAR_MAP_SIZE / 2) / FAR_MAP_SIZE * FAR_MAP_N).astype(int), 
 cj = np.clip(((tz_ + FAR_MAP_SIZE / 2) / FAR_MAP_SIZE * FAR_MAP_N).astype(int), 0, FAR_MAP_N - 1)
 p_tree = np.clip(cover[cj, ci], 0, 1) ** 1.2
 t_cav = cav[cj, ci]
-in_near = (tx_ > X0 + 1) & (tx_ < X0 + (NX - 1) * STEP - 1) & (tz_ > Z0 + 1) & (tz_ < Z0 + (NZ - 1) * STEP - 1)
+# 심을지와 종, 크기를 정하는 난수는 격자를 동쪽으로 넓히기 전의 범위(x 71까지)로 쓴다. 그래야 사용자가 판정한 숲의 나무가 같은 자리에
+# 남는다. 밭과 그 둘레의 나무는 난수를 쓴 뒤에 뺀다. (#19)
+OLD_X1 = 72.0
+in_near = (tx_ > X0 + 1) & (tx_ < OLD_X1 - 2) & (tz_ > Z0 + 1) & (tz_ < Z0 + (NZ - 1) * STEP - 1)
+in_grid = (tx_ > X0) & (tx_ < X0 + NX * STEP) & (tz_ > Z0) & (tz_ < Z0 + NZ * STEP)
 si = np.clip(((tx_ - X0) / SP).astype(int), 0, sw - 1)
 sj = np.clip(((tz_ - Z0) / SP).astype(int), 0, sh - 1)
 p_tree = np.where(in_near, splat_u8[sj, si, 3] / 255.0 * (1 - splat_u8[sj, si, 1] / 255.0), p_tree)
 keep = frs.random(tx_.size) < p_tree
-tx_, tz_, t_cav, in_near = tx_[keep], tz_[keep], t_cav[keep], in_near[keep]
-t_y = np.where(in_near, near_height(tx_, tz_), mesh_h(tx_, tz_))
+# 종과 크기의 난수는 자리마다 미리 뽑는다. 땅의 높이가 조금 바뀌어 나무 하나가 빠져도 다른 나무의 종과 크기가 바뀌지 않는다.
+# (2026-12-22까지는 심은 순서대로 뽑아서, 땅을 고칠 때마다 그 뒤의 나무가 모두 바뀌었다.)
+t_rnd = frs.random((tx_.size, 3))[keep]
+tx_, tz_, t_cav, in_near, in_grid = tx_[keep], tz_[keep], t_cav[keep], in_near[keep], in_grid[keep]
+t_y = np.where(in_grid, near_height(tx_, tz_), mesh_h(tx_, tz_))
+t_clear = F.in_poly(tx_, -tz_, F.EAST_FARM) | (F.line_dist(tx_, -tz_, F.EAST_FARM + F.EAST_FARM[:1]) < 4.5) \
+    | (F.line_dist(tx_, -tz_, F.CROSSING) < 3.5)
 forest_trees = []
-for x, z, cv, y, nr in zip(tx_, tz_, t_cav, t_y, in_near):
+for x, z, cv, y, nr, clr, (r, r_s, r_v) in zip(tx_, tz_, t_cav, t_y, in_near, t_clear, t_rnd):
     if not np.isfinite(y):
         continue
     y = float(y)
@@ -420,15 +577,20 @@ for x, z, cv, y, nr in zip(tx_, tz_, t_cav, t_y, in_near):
         continue
     if y < 1.2 or math.hypot(x - F.HOUSE["x"], -z - F.HOUSE["y"]) < 22:
         continue
-    r = frs.random()
     if y < 70 and r < 0.35 + 0.25 * (y < 25):
         sp_ = 2  # 자작나무
     elif cv > 1.2 or y > 380 or r > 0.82:
         sp_ = 0  # 소나무
     else:
         sp_ = 1  # 가문비나무
-    scale = frs.uniform(0.75, 1.12) * (0.7 if y > 450 else 1.0)
-    forest_trees.append((x, y - 0.4, z, sp_ * 6 + frs.integers(0, 6), scale))
+    scale = (0.75 + 0.37 * r_s) * (0.7 if y > 450 else 1.0)
+    # 마당 서쪽의 바위 비탈에는 어린 나무와 덤불이 많다: 턱에 뿌리를 내린 나무는 크게 자라지 못한다 (#30)
+    if nr and x < -53.5 and -z < 62 and y > 1.5:
+        sp_ = 2 if r < 0.45 else (1 if r < 0.85 else 0)
+        scale = 0.22 + 0.62 * r_s ** 1.6
+    var_ = int(r_v * 6)
+    if not clr:
+        forest_trees.append((x, y - 0.4, z, sp_ * 6 + var_, scale))
 forest_trees = np.array(forest_trees, np.float32).reshape(-1, 5)
 print("forest trees", len(forest_trees), "species", np.bincount((forest_trees[:, 3] // 6).astype(int), minlength=3))
 del FX, FZ, FH, FHd, fn, dx, dz, sx, sz, cav, slope_deg, cover, far_img, blob, wall, slab, ledge, _sz0, _sx0
@@ -462,6 +624,7 @@ FAR_STEP = 32.0
 far_x = np.arange(-3200, 3200 + 1, FAR_STEP)
 far_z = np.arange(-3200, 3200 + 1, FAR_STEP)
 FH = G(*np.meshgrid(far_x, far_z)).astype(np.float32)
+fi_off = put(FH_, np.float32)
 fh_off = put(FH, np.float32)
 g_off = put(dens_u8, np.uint8)
 sp_off = put(splat_u8, np.uint8)
@@ -499,6 +662,7 @@ stats = {
     "walk_area_m2": round(float(mask.sum() * gs * gs), 0),
     "walk_slope_deg": {"median": round(float(np.median(ws)), 2), "p90": round(float(np.percentile(ws, 90)), 2),
                        "p99": round(float(np.percentile(ws, 99)), 2), "max": round(float(ws.max()), 2)},
+    "wade_area_m2": round(float(wade.sum() * gs * gs), 0),
     "boundary_segments": len(loop),
     "boundary_length_m": round(sum(seg_len), 1),
     "tris": {"near": int(sum(c[3].shape[0] for c in chunks if c[0].startswith("near"))),
@@ -508,6 +672,8 @@ stats = {
 meta = {
     "note": "pipeline/terrain/bake.py가 만든다. 좌표는 게임의 것(x 동쪽, z 남쪽, 물의 높이 0)이다.",
     "near": {"x0": X0, "z0": Z0, "step": STEP, "nx": NX + 1, "nz": NZ + 1, "off": h_off[0]},
+    # 갈라진 바위 자리의 촘촘한 격자: 이 안에서는 height()가 이것을 읽는다
+    "fine": {"x0": float(fgx[0]), "z0": float(fgz[0]), "step": STEP / SUB, "nx": len(fgx), "nz": len(fgz), "off": fi_off[0]},
     "far": {"x0": float(far_x[0]), "z0": float(far_z[0]), "step": FAR_STEP, "nx": len(far_x), "nz": len(far_z),
             "off": fh_off[0]},
     "grass": {"x0": X0, "z0": Z0, "step": GP, "nx": gw, "nz": gh_, "off": g_off[0]},
@@ -516,6 +682,7 @@ meta = {
               "px": [int(water_u8.shape[1]), int(water_u8.shape[0])], "off": wa_off[0], "depth_m": 8.0},
     "chunks": meta_chunks,
     "boundary": [[round(x, 3), round(z, 3)] for x, z in loop],
+    "walk": [[round(x, 3), round(z, 3)] for x, z in walk_loop],
     "house": {"pos": [F.HOUSE["x"], round(F.HOUSE_H, 4), -F.HOUSE["y"]], "yaw": F.HOUSE["yaw"]},
     "start": {"pos": [START[0], -START[1]], "height": round(start_h, 3),
               "hero_yaw": round(math.atan2(look[0], look[1]), 4),
@@ -525,6 +692,11 @@ meta = {
     "skyline": {"origin": W0.tolist(), "elev": skyline},
     "waterfall": wf,
     "far_map": far_map,
+    "stream": stream,
+    # 개울을 건너는 다리의 두 끝 (게임의 x, z)과 걸을 수 있는 반폭
+    "bridge": {"a": [F.BRIDGE[0][0], -F.BRIDGE[0][1]], "b": [F.BRIDGE[1][0], -F.BRIDGE[1][1]], "half": F.BRIDGE_HALF,
+               "deck": F.DECK_H},
+    "jetty": {"a": [F.JETTY[0][0], -F.JETTY[0][1]], "b": [F.JETTY[1][0], -F.JETTY[1][1]], "half": F.JETTY_HALF, "deck": F.JETTY_DECK},
     # 숲의 나무: x, y, z, 아틀라스의 칸(종 × 6 + 변형, 종은 소나무 0, 가문비나무 1, 자작나무 2), 크기
     "forest": {"n": int(len(forest_trees)), "stride": 5, "off": fo_off[0], "species": ["pine", "spruce", "birch"]},
     "stats": stats,
@@ -540,8 +712,7 @@ base = np.zeros((NZ * PX, NX * PX, 3))
 hh = np.asarray(Image.fromarray(H.astype(np.float32)).resize((NX * PX, NZ * PX), Image.BILINEAR))
 base[:] = (128, 140, 92)
 base[hh < 0] = (80, 100, 112)
-sp_big = np.asarray(Image.fromarray((np.clip(splat, 0, 1) * 255).astype(np.uint8), "RGBA").resize(
-    (NX * PX, NZ * PX), Image.BILINEAR)).astype(float) / 255
+sp_big = np.clip(splat, 0, 1)  # PX와 SP가 같은 간격(0.25 m)이다
 for ch, col in ((0, (170, 165, 150)), (1, (120, 118, 112)), (2, (80, 64, 48)), (3, (70, 84, 60))):
     a = sp_big[..., ch:ch + 1] * (hh >= 0)[..., None]
     base = base * (1 - a) + np.array(col) * a
@@ -554,7 +725,9 @@ P = lambda x, z: ((x - X0) * PX, (z - Z0) * PX)
 d.line([P(*p) for p in loop + loop[:1]], fill=(220, 40, 40), width=2)
 for x, z, s, kind, ob in rocks_out:
     d.ellipse([P(x - s, z - s), P(x + s, z + s)], outline=(30, 30, 30), fill=(150, 150, 150) if ob else None)
-for x, z, ob in trees_out:
+for x, z, ob, *cut in trees_out:
+    if cut:
+        continue
     d.ellipse([P(x - 1.2, z - 1.2), P(x + 1.2, z + 1.2)], fill=(40, 90, 40) if ob else (90, 130, 70))
 hx, hz = F.HOUSE["x"], -F.HOUSE["y"]
 d.rectangle([P(hx - 8.12, hz - 3.12), P(hx + 8.12, hz + 3.12)], outline=(90, 60, 30), width=3)

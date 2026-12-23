@@ -23,46 +23,46 @@
  },
  "walk": {
   "shoulder": {
-   "max": 20.27,
-   "frame": 11,
+   "max": 20.25,
+   "frame": 9,
    "mean": 18.71
   },
   "armpit_inner": {
-   "max": 20.04,
-   "frame": 11,
+   "max": 20.02,
+   "frame": 9,
    "mean": 18.32
   },
   "hip": {
-   "max": 2.75,
-   "frame": 21,
-   "mean": 1.68
+   "max": 2.72,
+   "frame": 19,
+   "mean": 1.63
   },
   "other": {
-   "max": 123.49,
+   "max": 116.18,
    "frame": 1,
-   "mean": 93.06
+   "mean": 87.82
   }
  },
  "run": {
   "shoulder": {
-   "max": 30.55,
-   "frame": 19,
-   "mean": 21.81
+   "max": 29.73,
+   "frame": 17,
+   "mean": 21.72
   },
   "armpit_inner": {
-   "max": 25.05,
-   "frame": 19,
-   "mean": 19.5
+   "max": 25.11,
+   "frame": 17,
+   "mean": 19.46
   },
   "hip": {
-   "max": 13.89,
-   "frame": 17,
-   "mean": 6.07
+   "max": 24.67,
+   "frame": 15,
+   "mean": 9.18
   },
   "other": {
-   "max": 405.0,
-   "frame": 15,
-   "mean": 357.55
+   "max": 420.35,
+   "frame": 3,
+   "mean": 363.59
   }
  }
 }

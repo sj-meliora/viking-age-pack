@@ -1,0 +1,60 @@
+{
+ "sheep": {
+  "tris": 5600,
+  "size": [
+   0.43,
+   0.887,
+   1.177
+  ],
+  "bones": 22,
+  "tex": 1024,
+  "clips": {
+   "idle": {
+    "seconds": 8.0,
+    "speed": 0.0
+   },
+   "graze": {
+    "seconds": 9.0,
+    "speed": 0.0
+   },
+   "walk": {
+    "seconds": 0.98,
+    "speed": 0.52
+   },
+   "graze_walk": {
+    "seconds": 1.5,
+    "speed": 0.24
+   }
+  },
+  "radius": 0.42
+ },
+ "pig": {
+  "tris": 6400,
+  "size": [
+   0.424,
+   0.695,
+   1.391
+  ],
+  "bones": 22,
+  "tex": 1024,
+  "clips": {
+   "idle": {
+    "seconds": 8.0,
+    "speed": 0.0
+   },
+   "graze": {
+    "seconds": 9.0,
+    "speed": 0.0
+   },
+   "walk": {
+    "seconds": 0.9,
+    "speed": 0.5
+   },
+   "graze_walk": {
+    "seconds": 1.35,
+    "speed": 0.22
+   }
+  },
+  "radius": 0.5
+ }
+}

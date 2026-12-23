@@ -37,6 +37,16 @@ def shore(x):
             - 4.0 * np.exp(-((x - 60.0) / 7.0) ** 2))
 
 
+def shore_wiggle(xs, d):
+    """물가의 잔굽이: 물결이 자갈을 쓸어 모은 작은 만과 부리. 물가에서 12 m 안의 높이를 이만큼(m) 앞뒤로 민다. 물가의 줄이 자로 그은 것처럼
+    곧아서 인공 호수의 가장자리처럼 보였다 (#29, #31, Claude가 정한 결정). shore(x)는 물건의 자리를 정하는 데에도 쓰므로 바꾸지 않는다."""
+    ph = [0.7, 2.9, 5.1, 1.3, 4.2, 0.2]
+    wl = [31.0, 17.3, 11.2, 7.1, 4.7, 3.3]
+    am = [0.75, 0.70, 0.65, 0.45, 0.28, 0.16]
+    s = sum(a * np.sin(2 * np.pi * xs / w + p + 0.9 * np.sin(xs / (w * 1.7) + p)) for a, w, p in zip(am, wl, ph))
+    return s * ss(-12, -2, d) * (1 - ss(3, 12, d))
+
+
 def shore_smooth(x):
     """물가의 큰 굽이만 (곶과 삼각주를 뺀 물가). 숲 비탈과 벽은 이 줄에서 잰다."""
     return -31.0 + 2.5 * (x / 50.0) ** 2
@@ -55,6 +65,41 @@ PROFILE_D = [-60, -25, -10, -3, 0, 10, 26, 40, 54, 62, 80, 88, 98, 115, 160, 250
 PROFILE_H = [-30, -9, -2.2, -0.5, 0, 0.5, 1.7, 2.4, 2.75, 3.2, 5.0, 8.5, 17, 40, 105, 230, 480, 900]
 PROFILE = PchipInterpolator(PROFILE_D, PROFILE_H, extrapolate=True)
 WALK_D = 78.0  # 이보다 위는 숲 비탈 (가파름)
+
+
+def west_ridge(xs, ys):
+    """마당의 서쪽을 막는 바위 비탈: (높이에 더할 값, 바위가 드러나는 정도 0~1).
+
+    처음에는 x = -53.5~-62에서 15 m를 오르는 턱이 남북으로 90 m 곧게 이어졌다. 밑선도 윗선도 기울기도 같아서, 마당에서 보면
+    평평한 둑이나 무대의 막처럼 보였다. 빙하가 지나간 바위 비탈은 밑선이 들고 나고, 벼랑과 누운 비탈이 번갈아 나오며, 턱마다
+    흙이 쌓여 풀과 나무가 자란다. 그래서 밑선, 기울기, 높이를 남북으로 바꾸고, 흙이 쌓인 골 둘과 4 m 간격의 턱을 넣는다.
+    걸을 수 있는 땅(x -52보다 동쪽)은 건드리지 않는다. (#30, Claude가 정한 결정)"""
+    xs, ys = np.broadcast_arrays(np.asarray(xs, float), np.asarray(ys, float))
+    y0 = ys
+    # 벼랑과 골의 경계를 남북 자리로만 정하면 옆구리가 자로 그은 듯 동서로 곧다. 안쪽으로 갈수록 굽이지게 한다
+    ys = ys + (smooth_noise(47, xs, ys, 12, 3.4) + smooth_noise(48, xs, ys, 5, 1.0)) * ss(-55, -62, xs)
+    wave = 0.45 * np.sin(ys / 7.9 + 0.2) + 0.25 * np.sin(ys / 4.3 + 2.1) + 0.3 * np.sin(ys / 13.0 + 4.0)
+    gully = 0.9 * np.exp(-((ys - 5.0) / 4.5) ** 2) + np.exp(-((ys - 40.0) / 6.5) ** 2)
+    foot = -56.0 + 1.8 * wave - 5.0 * gully
+    warp = smooth_noise(41, xs, y0, 26, 1.7) + smooth_noise(43, xs, y0, 9, 0.7)
+    u = np.minimum(foot - xs - warp, -53.0 - xs)
+    crag = np.clip(0.6 + 0.6 * wave - 0.9 * gully, 0, 1)  # 1이면 벼랑, 0이면 누운 비탈
+    # 골은 폭 14 m 안에서 차오른다. 25 m일 때는 가까운 격자 밖(x -72 너머)까지 깊은 골이 이어져, 매끈한 둥근 벽이 보였다
+    width = 25.0 - 16.0 * crag - 11.0 * np.clip(gully, 0, 1) * (1 - crag)
+    top = 9.5 + 2.5 * crag + 1.0 * np.sin(ys / 9.1 + 1.0)
+    # 벼랑은 밑에서 곧게 서고 위에서 둥글게 눕는다 (빙하가 닦은 어깨)
+    t = np.clip(u / width, 0, 1)
+    rise = top * (ss(0, 1, t) * (1 - crag) + (1 - (1 - t) ** 2.4) * ss(0, 0.12, t) * crag) + (15.0 - top) * ss(14, 60, u)
+    # 턱: 3.2 m 간격. 자리마다 높이가 어긋나고(phase), 벼랑에서 뚜렷하다
+    phase = 0.5 * smooth_noise(45, xs, ys, 19, 0.7)
+    q = rise / 3.2 + phase
+    terr = (np.floor(q) + ss(0.45, 0.9, q - np.floor(q)) - phase) * 3.2
+    k = (0.3 + 0.6 * crag) * ss(0.5, 3.0, rise) * (1 - 0.9 * ss(width, width + 14, u))  # 윗면은 턱 없이 눕는다
+    rise = np.maximum(rise + k * (terr - rise), 0)
+    ends = ss(-27, -15, y0 + 0.8 * warp) * (1 - ss(50, 95, y0))
+    return rise * ends, crag * ss(0.3, 2.5, rise) * ends
+
+
 HOUSE_H = float(PROFILE(HOUSE["y"] - shore(np.array(HOUSE["x"]))))  # 집터의 높이
 
 
@@ -65,7 +110,8 @@ def heights(xs, ys, with_noise=True):
     # 숲 비탈(물가에서 70 m 너머)은 곶과 삼각주를 뺀 물가에서 잰다. 물가에서 잰 거리를 그대로 쓰면 곶(물가가 13 m
     # 내민 곳)이 숲 비탈과 벽 전체에 곧은 등성이로 밀려 올라가서, 집의 서쪽에 산꼭대기까지 곧은 줄이 생겼다.
     ds = ys - shore_smooth(xs)
-    h = PROFILE(np.clip(d + (ds - d) * ss(70, 110, d), -60, 700))
+    dw = d + shore_wiggle(xs, d)
+    h = PROFILE(np.clip(dw + (ds - d) * ss(70, 110, d), -60, 700))
     # 동쪽 개울이 만든 부채꼴 땅: 조금 낮고 평평하다
     fan = ss(24, 50, xs) * (1 - ss(40, 75, d)) * ss(2, 14, d)
     h = h - 0.7 * fan
@@ -75,18 +121,12 @@ def heights(xs, ys, with_noise=True):
     knoll = np.where((r < 13.0) & (d > -14), 1 - np.clip(r / 13.0, 0, 1) ** 2.5, 0.0)
     # 등성이는 마당의 서쪽 끝(걸을 수 있는 땅의 경계)에만 두고, 숲 비탈에서는 비탈에 묻힌다. (처음에는 숲 비탈까지 15 m 높은
     # 곧은 턱으로 이어져서, 집의 서쪽에 비탈을 따라 곧은 줄이 생겼다.) (Claude가 정한 결정)
-    ridge = ss(-53.5, -62.0, xs) * ss(-26, -6, ys) * (1 - ss(50, 95, ys))
-    h = h + 11.0 * knoll + 15.0 * ridge
-    # 바위의 굴곡: 매끈한 언덕이 아니라 턱과 골이 진 바위가 되도록, 곶과 등성이에만 잔 굴곡(파장 7 m와 3 m)과
-    # 1.8 m 간격의 턱을 더한다. 걸을 수 있는 범위 밖이다. (Claude가 정한 결정)
-    rock = np.clip(knoll * 2.0, 0, 1) + ridge
+    ridge, ridge_rock = west_ridge(xs, ys)
+    h = h + 11.0 * knoll + ridge
+    # 바위의 굴곡(파장 7 m)만 여기서 더하고, 갈라진 덩어리는 rock_blocks가 ground에서 만든다. 걸을 수 있는 범위 밖이다.
     if with_noise:
-        bump = smooth_noise(17, xs, ys, 7, 1.3) + smooth_noise(19, xs, ys, 3, 0.45)
-        step = 1.8
-        hr = h + bump
-        q = hr / step
-        terr = (np.floor(q) + ss(0.55, 1.0, q - np.floor(q))) * step
-        h = h + rock * (bump + 0.6 * (terr - hr))
+        rock = np.clip(knoll * 2.0, 0, 1) + ridge_rock
+        h = h + rock * smooth_noise(17, xs, ys, 7, 0.8)
     # 개울 골짜기: 개울 바닥은 물보다 높고, 위로 갈수록 골이 깊다
     dx = np.abs(xs - stream_x(ys))
     dd = np.maximum(d, 0)
@@ -105,7 +145,7 @@ def heights(xs, ys, with_noise=True):
         n = smooth_noise(3, xs, ys, 50, 0.11) + smooth_noise(5, xs, ys, 14, 0.035)
         near_house = 1 - ss(14.0, 30.0, np.hypot(xs - HOUSE["x"], ys - HOUSE["y"]))
         h = h + n * ss(2, 10, d) * ss(1.0, 8.0, dx) * (1 - 0.6 * near_house)
-    h = np.where(d > 0.5, np.maximum(h, 0.1 + 0.02 * d), h)
+    h = np.where(dw > 0.5, np.maximum(h, np.minimum(0.05 * dw, 0.1 + 0.02 * dw)), h)  # 물가에서는 0에서 고르게 오른다
     # 집터: 고르게 다진 단 (집 가운데의 높이로). 초안은 4 m 안에서 둘레의 땅과 이어서 앞마당이 15도까지 꺾였다.
     # 8 m에 걸쳐 잇는다. (Claude가 정한 결정)
     hx, hy = xs - HOUSE["x"], ys - HOUSE["y"]
@@ -178,6 +218,9 @@ def fractal(seed, x, y, lmin, lmax, amp, beta=3.4):
 
 FACE_DEG = 45.0
 WATERFALL_X = 230.0
+# 건너편 걸린 골짜기(x)의 안쪽 끝: 입구에서 안쪽으로 이 구간(m)에 걸쳐 바닥이 CIRQUE_RISE(m)만큼 올라가 고원에 닿는다
+CIRQUE_RISE = 520.0
+CIRQUE = {WATERFALL_X: (290.0, 1200.0), -660.0: (250.0, 1000.0)}
 # 걸린 골짜기: (벽, x, 입구의 높이(m), 바닥의 반폭, 골짜기의 반폭, 입구 아래). 남쪽 벽의 첫째 골짜기에서 폭포가 떨어진다.
 # 입구 아래가 "fall"이면 물이 곧게 떨어지는 벼랑이고, "dry"이면 입구 아래의 벽을 파지 않는다.
 # 북쪽(집 쪽)의 골짜기는 농장의 개울이 내려오는 골짜기다("dry"). 처음에는 개울이 입구에서 벽을 V자로 판 골을 따라
@@ -246,7 +289,16 @@ def wall(d, x, ys, side):
         bend = fractal(sd + 12, de, np.full_like(de, xv), 200, 2500, 90) * ss(0, 600, de - dl)
         r = np.abs(x - xv - bend)
         floor = hl + 0.06 * np.maximum(de - dl, 0) + fractal(sd + 13, x, ys, 60, 800, 12) * ss(0, 200, de - dl)
-        uv = floor + (hb + 90 - hl) * (np.maximum(r - rf, 0) / (rw - rf)) ** 1.7
+        if side == "S":
+            # 골짜기의 안쪽 끝(권곡): 바닥이 고원의 높이까지 오목하게 올라간다. 끝없이 이어진 골짜기는 처음 자리에서 보면 옆벽이
+            # 시선과 나란해서, 하늘선이 곧은 수직으로 끊겼다. (Claude가 정한 결정)
+            floor = floor + CIRQUE_RISE * ss(*CIRQUE[xv], de - dl) ** 1.5
+        # 입구는 그대로 두고 안쪽으로 갈수록 넓힌다. 폭이 끝까지 같으면 옆의 고원이 높아지면서 벽이 70도를 넘게 서서, 처음 자리에서
+        # 보이는 안쪽 벽이 성긴 메시(점 간격 40~90 m)에서 계단처럼 끊겼다. 골짜기의 반폭 밖에서는 기울기를 더 키우지 않는다.
+        # (Claude가 정한 결정)
+        rwi = rw + (240.0 if side == "S" else 0.0) * ss(400, 1200, de - dl)
+        w_ = np.maximum(r - rf, 0) / (rwi - rf)
+        uv = floor + (hb + 90 - hl) * np.where(w_ < 1, w_ ** 1.7, 1 + 1.7 * (w_ - 1))
         # 골짜기의 옆면은 고원처럼 둥근 굴곡이 있고, 반듯한 관이 되지 않도록 폭이 들쭉날쭉하다
         uv = uv + (fractal(sd + 7, x, ys, 80, 1600, 60, beta=3.8) + fractal(sd + 27, x, ys, 60, 600, 25)
                    + fractal(sd + 10, x, ys, 24, 320, 9.0)) * ss(0, 150, r - rf)
@@ -334,29 +386,195 @@ def heights_far(xs, ys):
 
 # 가까운 땅의 격자(지도의 좌표, m): 걸을 수 있는 범위와 그 둘레의 비탈을 1 m 간격으로 덮는다.
 # 둘레의 점은 528개(24의 배수)다. 먼 땅의 고리가 이 점에서 시작하고, 12조각으로 나누고, 반으로 두 번 줄일 수 있다.
-NEAR = dict(x0=-72.0, x1=72.0, y0=-50.0, y1=70.0, step=1.0)
+# 2026-12-22에 동쪽 끝을 72에서 192 m로 넓혔다. 다섯 식구가 먹을 밭을 개울 건너에 두기 때문이다(#19). 둘레의 점은 768개(48의 배수)다.
+NEAR = dict(x0=-96.0, x1=192.0, y0=-50.0, y1=70.0, step=1.0)
+
+# ---------------------------------------------------------------- 개울 동쪽의 밭 (#19)
+
+# 밭의 울타리 (x, y). 이 안과 다리까지의 길만 걸을 수 있다. 울타리와 개울 둑이 범위를 막으므로 보이지 않는 벽은 없다.
+# 배치는 game/design/field_map.py의 안을 따른다 (사용자가 집 옆의 밭을 빼고 개울 건너로 넓히자고 했다).
+EAST_FARM = [(68.5, 1.5), (97, 2.8), (123, 4.8), (147, 7), (170, 11.5), (183, 22), (184, 49.5), (172, 62.5), (145, 62.5), (98, 60.5),
+             (83, 61), (68.5, 57.5)]
+# 다리로 가는 길의 가운뎃줄. 개울을 건너는 통나무 다리는 BRIDGE의 두 끝 사이다.
+CROSSING = [(41.0, 7.9), (50.0, 9.5), (55.4, 10.6), (63.5, 12.4), (71.0, 14.0)]
+BRIDGE = (CROSSING[2], CROSSING[3])
+BRIDGE_HALF = 0.95  # 다리에서 걸을 수 있는 반폭
+# 선착장 (#21): 뭍 쪽 끝과 물 쪽 끝. 바닥의 높이는 뭍 쪽 끝에서 잰 거리마다 적는다. 자갈밭에서 3.9도로 올라가 물 위에서 평평하다
+JETTY = ((7.0, -27.2), (7.0, -39.2))
+JETTY_HALF = 0.85  # 선착장에서 걸을 수 있는 반폭. 말뚝(가운데에서 1.05 m)에 손이 닿지 않는 만큼이다
+BOAT = (9.15, -36.9, 0.05)  # 선착장에 묶은 배: 가운데와 돌린 각도
+JETTY_DECK = [(0.0, 0.25), (4.8, 0.58), (13.0, 0.58)]
+DECK_H = 1.95  # 다리의 바닥의 높이. 서쪽 둑(1.84 m)보다 11 cm 높다
+
+
+def in_poly(xs, ys, poly):
+    """점이 다각형 안에 있는지 (배열)."""
+    xs, ys = np.broadcast_arrays(np.asarray(xs, float), np.asarray(ys, float))
+    c = np.zeros(xs.shape, bool)
+    n = len(poly)
+    for i in range(n):
+        (ax, ay), (bx, by) = poly[i - 1], poly[i]
+        if ay == by:
+            continue
+        c ^= ((ay > ys) != (by > ys)) & (xs < (bx - ax) * (ys - ay) / (by - ay) + ax)
+    return c
+
+
+def line_dist(xs, ys, pts):
+    """꺾은선까지의 거리 (배열)."""
+    d = np.full(np.broadcast(xs, ys).shape, 1e9)
+    for (ax, ay), (bx, by) in zip(pts[:-1], pts[1:]):
+        vx, vy = bx - ax, by - ay
+        t = np.clip(((xs - ax) * vx + (ys - ay) * vy) / (vx * vx + vy * vy), 0, 1)
+        d = np.minimum(d, np.hypot(ax + vx * t - xs, ay + vy * t - ys))
+    return d
+
+
+def field_bench(xs, ys, h):
+    """개울 동쪽의 땅을 밭으로 고르게 다듬는다: 물가와 개울 쪽으로 약 5도 기운다. 원래 3~12도로 기울던 땅이라 흙을 깎는 깊이는
+    대부분 3 m 안이다. 주인공은 발을 땅에 맞추는 처리가 없어서 6.5도보다 완만해야 한다. (Claude가 정한 결정)"""
+    t = 1.72 + 0.075 * (ys - 2) + 0.051 * (np.minimum(xs, 150) - 68) + 0.028 * np.maximum(xs - 150, 0)
+    t = t + smooth_noise(71, xs, ys, 34, 0.08) + smooth_noise(73, xs, ys, 11, 0.018)
+    south = 1.0 + 0.075 * (xs - 68)
+    k = ss(62, 68.5, xs) * (1 - ss(185, 199, xs)) * ss(-13, -1, ys - south) * (1 - ss(62.5, 71, ys))
+    out = h * (1 - k) + t * k
+    # 다리의 동쪽 끝에서 밭의 문까지: 둑에 흙을 돋우고 깎은 완만한 경사로(6.4도). 다듬기 전에는 7 m 사이에 2 m를 올랐다.
+    x1 = BRIDGE[1][0]
+    r = DECK_H + 0.112 * (xs - x1)
+    w = (1 - ss(2.0, 11.0, line_dist(xs, ys, CROSSING[3:] + [(84.0, 17.2)]))) * ss(x1 - 1.2, x1 - 0.2, xs) * (1 - ss(70, 82, xs))
+    out = out * (1 - w) + r * w
+    # 다리의 서쪽 끝: 둑을 다리의 바닥까지 10 cm쯤 돋운다
+    x0 = BRIDGE[0][0]
+    w = (1 - ss(1.4, 4.0, line_dist(xs, ys, CROSSING[1:3]))) * ss(51.0, 54.0, xs) * (1 - ss(x0 + 0.2, x0 + 1.2, xs))
+    return out * (1 - w) + (DECK_H - 0.01) * w
+
+
+# ---------------------------------------------------------------- 갈라진 바위
+
+ROCK_BOX = (-96.0, -50.0, -52.0, 104.0)  # 곶의 언덕과 마당 서쪽의 바위 비탈
+# 갈라진 덩어리의 두 단계: 씨앗, 결을 따라 간 길이, 결을 가로지른 폭(m), 결의 방향(도), 높이의 어긋남(m), 윗면의 기움
+BLOCK_LEVELS = ((301, 5.4, 3.3, 82.0, 0.45, 0.10), (302, 1.9, 1.35, 74.0, 0.20, 0.16))
+_blocks_cache = {}
+
+
+def rock_weight(xs, ys):
+    """바위 덩어리로 바꾸는 정도 (0~1)."""
+    ang = np.arctan2(ys - KNOLL[1], xs - KNOLL[0])
+    r = np.hypot(xs - KNOLL[0], ys - KNOLL[1]) * (1 + 0.12 * np.sin(3 * ang + 1.0) + 0.07 * np.sin(7 * ang))
+    k = 1 - ss(12.5, 13.7, r)
+    k = k * ss(-13, -9, ys - shore(xs))
+    # 골의 옆구리처럼 흙이 붙지 못할 만큼 가파른 비탈도 바위로 갈라지게 한다. 빼 두었을 때는 골짜기 옆에 매끈한 흰 면이 남았다
+    e = 0.8
+    rx = (west_ridge(xs + e, ys)[0] - west_ridge(xs - e, ys)[0]) / (2 * e)
+    ry = (west_ridge(xs, ys + e)[0] - west_ridge(xs, ys - e)[0]) / (2 * e)
+    k = np.maximum(k, ss(0.65, 1.0, np.hypot(rx, ry)))
+    # 등성이의 뒤쪽 위(x -80 너머)는 흙이 덮인 숲의 바닥이라 갈라지게 하지 않는다. 거기까지 갈랐더니 바위의 삼각형이 두 배가 됐다
+    k = np.maximum(k, ss(0.05, 0.25, west_ridge(xs, ys)[1]) * ss(-82, -76, xs))
+    return np.clip(k, 0, 1) * (1 - ss(-54.0, -52.5, xs)) * ss(-95, -88, xs)
+
+
+def _block_cells(level):
+    """덩어리마다 가운데의 자리와 높이, 비탈을 한 번만 셈해 둔다."""
+    if level not in _blocks_cache:
+        seed, su, sv, deg, jump, tilt = BLOCK_LEVELS[level]
+        a = np.radians(deg)
+        cu = np.array([np.cos(a), np.sin(a)])
+        cv = np.array([-np.sin(a), np.cos(a)])
+        cor = np.array([(x, y) for x in ROCK_BOX[:2] for y in ROCK_BOX[2:]])
+        u0, u1 = np.floor((cor @ cu).min() / su) - 2, np.ceil((cor @ cu).max() / su) + 2
+        v0, v1 = np.floor((cor @ cv).min() / sv) - 2, np.ceil((cor @ cv).max() / sv) + 2
+        I, J = np.meshgrid(np.arange(u0, u1 + 1), np.arange(v0, v1 + 1), indexing="ij")
+        rng = np.random.default_rng(seed)
+        # 벽돌처럼 줄마다 어긋나게 놓고 흔든다
+        U = (I + 0.5 * (J % 2) + rng.uniform(-0.34, 0.34, I.shape)) * su
+        V = (J + rng.uniform(-0.30, 0.30, I.shape)) * sv
+        X, Y = U * cu[0] + V * cv[0], U * cu[1] + V * cv[1]
+        e = 1.2
+        g = [(_ground0(X + e, Y) - _ground0(X - e, Y)) / (2 * e), (_ground0(X, Y + e) - _ground0(X, Y - e)) / (2 * e)]
+        _blocks_cache[level] = dict(u0=u0, v0=v0, U=U, V=V, X=X, Y=Y, H=_ground0(X, Y), gx=g[0], gy=g[1], cu=cu, cv=cv,
+                                    o=rng.uniform(-jump, jump, I.shape), tx=rng.normal(0, tilt, I.shape),
+                                    ty=rng.normal(0, tilt, I.shape))
+    return _blocks_cache[level]
+
+
+def _block_field(level, xs, ys, big):
+    """가장 가까운 덩어리의 윗면의 높이. 덩어리 사이의 턱은 곧게 서고, 모서리만 좁게 둥글다."""
+    c = _block_cells(level)
+    su, sv = BLOCK_LEVELS[level][1:3]
+    u, v = xs * c["cu"][0] + ys * c["cu"][1], xs * c["cv"][0] + ys * c["cv"][1]
+    j0 = np.round(v / sv).astype(int)
+    out, wsum = np.zeros(xs.shape), np.zeros(xs.shape)
+    ds, vs = [], []
+    for dj in (-1, 0, 1):
+        j = j0 + dj
+        i0 = np.round(u / su - 0.5 * (j % 2)).astype(int)
+        for di in (-1, 0, 1):
+            a, b = i0 + di - int(c["u0"]), j - int(c["v0"])
+            a, b = np.clip(a, 0, c["U"].shape[0] - 1), np.clip(b, 0, c["U"].shape[1] - 1)
+            du, dv = np.abs(u - c["U"][a, b]) / su, np.abs(v - c["V"][a, b]) / sv
+            ds.append(0.6 * np.maximum(du, dv) + 0.4 * np.hypot(du, dv))  # 네모에 가까운 덩어리
+            dx, dy = xs - c["X"][a, b], ys - c["Y"][a, b]
+            val = c["o"][a, b] + c["tx"][a, b] * dx + c["ty"][a, b] * dy
+            if big:  # 큰 덩어리의 윗면은 언덕의 비탈보다 훨씬 덜 기운다: 그래서 덩어리마다 턱이 선다
+                val = val + c["H"][a, b] + 0.28 * (np.clip(c["gx"][a, b], -1.6, 1.6) * dx + np.clip(c["gy"][a, b], -1.6, 1.6) * dy)
+            vs.append(val)
+    ds = np.stack(ds)
+    dmin = ds.min(0)
+    for d, val in zip(ds, vs):
+        w = np.exp(-(d - dmin) / 0.022)
+        out += w * val
+        wsum += w
+    return out / wsum
+
+
+def rock_blocks(xs, ys, h):
+    """바위 자리의 매끈한 굴곡을, 결을 따라 갈라진 덩어리로 바꾼다. 빙하가 뜯어낸 벼랑은 둥근 주름이 아니라, 눕다시피 한
+    윗면과 곧게 선 턱이 계단처럼 이어진다. 매끈한 노이즈로만 만들었을 때는 평가자마다 "늘어뜨린 천", "녹은 양초"라고 했다.
+    (#30, Claude가 정한 결정)"""
+    w = rock_weight(xs, ys)
+    b = _block_field(0, xs, ys, True) + _block_field(1, xs, ys, False)
+    b = np.maximum(b, h - 3.2)
+    return h + w * (np.minimum(b, h + 2.6) - h)
 
 
 def ground(xs, ys):
-    """게임의 땅의 높이: 농장 둘레는 잔물결이 있는 가까운 땅, 그 밖은 피요르드 전체. 가까운 격자의 가장자리에서
+    """게임의 땅의 높이: _ground0에 갈라진 바위를 더한 것."""
+    xs, ys = np.broadcast_arrays(np.asarray(xs, float), np.asarray(ys, float))
+    h = _ground0(xs, ys)
+    m = (xs > ROCK_BOX[0]) & (xs < ROCK_BOX[1]) & (ys > ROCK_BOX[2]) & (ys < ROCK_BOX[3])
+    if m.any():
+        h = np.array(h, float)
+        h[m] = rock_blocks(xs[m], ys[m], h[m])
+    return h
+
+
+def _ground0(xs, ys):
+    """갈라진 바위를 넣기 전의 땅의 높이: 농장 둘레는 잔물결이 있는 가까운 땅, 그 밖은 피요르드 전체. 가까운 격자의 가장자리에서
     피요르드 전체의 높이로 이어진다. (두 함수는 농장 둘레의 뭍에서 거의 같고, 다른 곳은 물속과 잔물결뿐이다.)"""
     xs = np.asarray(xs, float)
     ys = np.asarray(ys, float)
     hn, _ = heights(xs, ys, True)
     hf = heights_far(xs, ys)
     wn = (1 - ss(57, 71, np.abs(xs))) * (1 - ss(-41, -49, ys)) * (1 - ss(59, 69, ys))
-    return hn * wn + hf * (1 - wn)
+    h = hn * wn + hf * (1 - wn)
+    m = (xs > 51) & (xs < 200) & (ys > -16) & (ys < 72)
+    if m.any():
+        h = np.array(h, float)
+        xb, yb = np.broadcast_arrays(xs, ys)
+        h[m] = field_bench(xb[m], yb[m], h[m])
+    return h
 
 
 def walk_mask(gs=0.25, max_slope=6.5):
     """걸을 수 있는 땅(지도의 격자). 초안의 범위에서, 바닥의 비탈이 max_slope도를 넘는 곳을 더 뺀다.
     주인공은 발을 땅에 맞추는 처리가 없어서 비탈이 완만해야 한다. (Claude가 정한 결정)
-    선착장은 아직 없으므로(#21) 넣지 않는다."""
-    xs = np.arange(-80.0, 80.0 + gs / 2, gs)
+    선착장(#21)은 다리처럼 땅이 아니라 널 위를 걷는다(게임의 floor_y).
+    개울 동쪽은 밭의 울타리 안과, 다리에서 밭의 문까지의 길이다. 다리는 땅이 아니라 다리의 바닥을 걷는다(게임의 floor_y)."""
+    xs = np.arange(-80.0, 196.0 + gs / 2, gs)
     ys = np.arange(-58.0, 72.0 + gs / 2, gs)
     GX, GY = np.meshgrid(xs, ys)
     gh = ground(GX, GY)
-    _, gd = heights(GX, GY, False)
+    gd = GY - y_north(GX)
     gy_, gx_ = np.gradient(gh, gs)
     slope = np.degrees(np.arctan(np.hypot(gx_, gy_)))
     mask = ((gd >= 0.6) & (GX <= stream_x(GY) - 8.0) & (gd <= WALK_D) & (GX >= -52.0)
@@ -367,4 +585,47 @@ def walk_mask(gs=0.25, max_slope=6.5):
     sizes = ndimage.sum(mask, lab, range(1, n + 1))
     mask = lab == (1 + int(np.argmax(sizes)))
     mask = ndimage.binary_fill_holes(mask)
+    # 밭: 울타리가 선 줄까지 (울타리가 막는다)
+    pad = ndimage.binary_dilation(in_poly(GX, GY, EAST_FARM), iterations=2)
+    # 다리로 가는 길: 개울 둑에서는 길의 양옆 1.7 m, 다리에서는 다리의 폭
+    way = line_dist(GX, GY, CROSSING) < 1.7
+    on = line_dist(GX, GY, list(BRIDGE))
+    along = (GX >= BRIDGE[0][0]) & (GX <= BRIDGE[1][0])
+    way &= ~along | (on < BRIDGE_HALF)
+    way |= (np.abs(GX - JETTY[0][0]) < JETTY_HALF) & (GY <= JETTY[0][1]) & (GY >= JETTY[1][1] + 0.35)
+    mask = ndimage.binary_fill_holes(mask | pad | way)
     return xs, ys, mask, gh, gd, slope
+
+
+WADE_DEPTH = 0.9  # 걸어 들어갈 수 있는 물의 깊이(m). 키 1.85 m인 주인공의 엉덩이까지다
+
+
+def wade_mask(xs, ys, mask, gh, gd):
+    """주인공이 갈 수 있는 땅: 걸을 수 있는 땅(walk_mask)에 허리 깊이까지의 물가를 더한다. (Claude가 정한 결정)
+    물가의 0.6 m 앞에서 보이지 않는 벽에 막히던 것을 없애고, 개울과 양쪽 둑도 넣는다. 풀과 나무의 자리와 짐승은 여전히 walk_mask를 쓴다.
+    선착장의 옆과 배의 자리는 뺀다: 선착장에서 물로 떨어지거나, 물에서 널 위로 솟아오르지 않는다."""
+    GX, GY = np.meshgrid(xs, ys)
+    gs = xs[1] - xs[0]
+    gy_, gx_ = np.gradient(gh, gs)
+    slope = np.degrees(np.arctan(np.hypot(gx_, gy_)))
+    sea = ((gh > -WADE_DEPTH) & (gh < 0.45) & (gd < 2.5) & (gd > -9.0) & (slope < 17.0) & (GX > -49.0)
+           & (GX < stream_x(GY) - 8.0) & ~(np.hypot(GX - KNOLL[0], GY - KNOLL[1]) < 16.0))
+    side = np.abs(GX - JETTY[0][0])
+    sea &= ~((side < 1.4) & (GY < JETTY[0][1] - 2.9))
+    c, k = math.cos(BOAT[2]), math.sin(BOAT[2])
+    u, v = (GX - BOAT[0]) * c + (GY - BOAT[1]) * k, -(GX - BOAT[0]) * k + (GY - BOAT[1]) * c
+    sea &= ~((np.abs(u) < 1.1) & (np.abs(v) < 3.6))
+    sea = ndimage.binary_opening(sea, iterations=2)
+    m = mask | sea
+    # 개울 (사용자가 0.1.76에서 "바다도 들어가는 마당에 개천을 못넘는건 좀 이상해"라고 했다): 마당의 울타리 밖부터 밭의 울타리까지와,
+    # 밭 아래의 동쪽 해변. 막는 것은 울타리와 가파른 비탈, 깊은 물이다. 개울이 깎은 둑은 0.5 m쯤의 턱이라 가팔라도 오르내린다.
+    # 다리의 옆은 게임이 벽으로 막는다(world.gd의 _bridge).
+    bank = np.abs(GX - stream_x(GY)) < 7.5
+    brook = ((GX > stream_x(GY) - 8.5) & (GX < 152.0) & (gh > -WADE_DEPTH) & (gd > -9.0) & (gd <= WALK_D) & (GY < 50.0)
+             & ((slope < 17.0) | (bank & (slope < 38.0) & (GY < 40.0))))
+    m |= ndimage.binary_opening(brook, iterations=2)
+    # 두 땅이 만나는 자리의 한두 칸짜리 틈을 메운다. 선착장의 옆은 다시 비운다
+    m |= ndimage.binary_closing(m, iterations=2) & (gd < 3.0) & (gd > -6.0) & ~((side < 1.4) & (side > JETTY_HALF) & (GY < JETTY[0][1] - 2.9))
+    lab, n = ndimage.label(m)
+    m = lab == (1 + int(np.argmax(ndimage.sum(m, lab, range(1, n + 1)))))
+    return ndimage.binary_fill_holes(m)

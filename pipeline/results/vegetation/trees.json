@@ -1,95 +1,155 @@
 {
  "pine": {
   "glb": "pine.glb",
-  "glb_mb": 3.03,
+  "glb_mb": 3.36,
   "trees": [
    {
-    "crown_base": 11.990827234381934,
+    "crown_base": 8.536431783631476,
     "trunk_height": 19.661195033663326,
-    "height": 20.183563089674994,
+    "height": 20.37916524649548,
     "name": "pine-a",
     "species": "pine",
     "variant": "a",
     "seed": 101,
     "forest_form": false,
     "tris": {
-     "bark": 682,
-     "leaves": 1608,
-     "total": 2290
+     "bark": 1098,
+     "leaves": 2500,
+     "total": 3598
     },
-    "crown_width": 9.464610417701293,
+    "crown_width": 8.411924908570468,
     "glb": "pine.glb",
     "node": "pine-a",
     "bbox_gltf": [
      [
-      -4.64,
+      -4.362,
       -0.4,
-      -3.917
+      -3.636
      ],
      [
-      4.825,
-      20.184,
-      4.481
+      4.05,
+      20.379,
+      3.667
      ]
     ]
    },
    {
-    "crown_base": 9.205411053284928,
+    "crown_base": 6.565328465756222,
     "trunk_height": 14.959946870025822,
-    "height": 15.654039566121202,
+    "height": 15.587619976174793,
     "name": "pine-b",
     "species": "pine",
     "variant": "b",
     "seed": 102,
     "forest_form": false,
     "tris": {
-     "bark": 720,
-     "leaves": 1564,
-     "total": 2284
+     "bark": 1114,
+     "leaves": 2368,
+     "total": 3482
     },
-    "crown_width": 7.719700360309066,
+    "crown_width": 6.937801832634989,
     "glb": "pine.glb",
     "node": "pine-b",
     "bbox_gltf": [
      [
-      -3.59,
+      -3.251,
       -0.4,
-      -3.153
+      -3.496
      ],
      [
-      3.651,
-      15.654,
-      4.567
+      3.112,
+      15.588,
+      3.441
      ]
     ]
    },
    {
-    "crown_base": 7.274444187821139,
+    "crown_base": 6.956922199894385,
     "trunk_height": 15.876099396337684,
-    "height": 16.493730299337845,
+    "height": 16.15518217715592,
     "name": "pine-c",
     "species": "pine",
     "variant": "c",
     "seed": 103,
     "forest_form": true,
     "tris": {
-     "bark": 712,
-     "leaves": 1108,
-     "total": 1820
+     "bark": 840,
+     "leaves": 1452,
+     "total": 2292
     },
-    "crown_width": 5.613357140729811,
+    "crown_width": 4.733808558184586,
     "glb": "pine.glb",
     "node": "pine-c",
     "bbox_gltf": [
      [
-      -2.967,
+      -2.644,
       -0.4,
-      -2.651
+      -2.327
      ],
      [
-      2.646,
-      16.494,
-      2.564
+      2.055,
+      16.155,
+      2.406
+     ]
+    ]
+   },
+   {
+    "crown_base": 0.0,
+    "trunk_height": 1.8440566012613637,
+    "height": 2.000721722079217,
+    "name": "pine-s1",
+    "species": "pine",
+    "variant": "s1",
+    "seed": 151,
+    "forest_form": false,
+    "tris": {
+     "bark": 30,
+     "leaves": 336,
+     "total": 366
+    },
+    "crown_width": 1.9942692097586874,
+    "glb": "pine.glb",
+    "node": "pine-s1",
+    "bbox_gltf": [
+     [
+      -0.972,
+      -0.239,
+      -0.872
+     ],
+     [
+      0.699,
+      2.001,
+      1.123
+     ]
+    ]
+   },
+   {
+    "crown_base": 0.0,
+    "trunk_height": 1.8042338218878016,
+    "height": 1.9596452758477731,
+    "name": "pine-s2",
+    "species": "pine",
+    "variant": "s2",
+    "seed": 152,
+    "forest_form": false,
+    "tris": {
+     "bark": 30,
+     "leaves": 356,
+     "total": 386
+    },
+    "crown_width": 2.1015409426189566,
+    "glb": "pine.glb",
+    "node": "pine-s2",
+    "bbox_gltf": [
+     [
+      -0.873,
+      -0.28,
+      -1.023
+     ],
+     [
+      0.78,
+      1.96,
+      1.079
      ]
     ]
    }
@@ -97,7 +157,7 @@
  },
  "spruce": {
   "glb": "spruce.glb",
-  "glb_mb": 3.15,
+  "glb_mb": 3.55,
   "trees": [
    {
     "crown_base": 0.4571910376942432,
@@ -110,22 +170,22 @@
     "forest_form": false,
     "tris": {
      "bark": 182,
-     "leaves": 2064,
-     "total": 2246
+     "leaves": 3480,
+     "total": 3662
     },
-    "crown_width": 6.469916215061604,
+    "crown_width": 7.646836759862731,
     "glb": "spruce.glb",
     "node": "spruce-a",
     "bbox_gltf": [
      [
-      -2.907,
-      -1.789,
-      -3.239
+      -3.779,
+      -2.006,
+      -4.009
      ],
      [
-      3.029,
+      3.589,
       21.967,
-      3.231
+      3.637
      ]
     ]
    },
@@ -140,22 +200,22 @@
     "forest_form": false,
     "tris": {
      "bark": 182,
-     "leaves": 1952,
-     "total": 2134
+     "leaves": 3400,
+     "total": 3582
     },
-    "crown_width": 5.076740673876662,
+    "crown_width": 5.617431549092836,
     "glb": "spruce.glb",
     "node": "spruce-b",
     "bbox_gltf": [
      [
-      -2.53,
-      -1.472,
-      -2.29
+      -2.715,
+      -1.589,
+      -2.885
      ],
      [
-      2.546,
+      2.897,
       15.523,
-      2.467
+      2.732
      ]
     ]
    },
@@ -170,22 +230,52 @@
     "forest_form": false,
     "tris": {
      "bark": 182,
-     "leaves": 1936,
-     "total": 2118
+     "leaves": 3352,
+     "total": 3534
     },
-    "crown_width": 5.611997183922654,
+    "crown_width": 5.991688533110337,
     "glb": "spruce.glb",
     "node": "spruce-c",
     "bbox_gltf": [
      [
-      -2.833,
-      -1.644,
-      -2.687
+      -2.859,
+      -1.845,
+      -3.041
      ],
      [
-      2.779,
+      3.132,
       19.869,
-      2.504
+      2.89
+     ]
+    ]
+   },
+   {
+    "crown_base": 0.0,
+    "trunk_height": 2.930621360721568,
+    "height": 3.0112231881585823,
+    "name": "spruce-s1",
+    "species": "spruce",
+    "variant": "s1",
+    "seed": 251,
+    "forest_form": false,
+    "tris": {
+     "bark": 16,
+     "leaves": 336,
+     "total": 352
+    },
+    "crown_width": 2.3209996386385217,
+    "glb": "spruce.glb",
+    "node": "spruce-s1",
+    "bbox_gltf": [
+     [
+      -1.159,
+      -0.525,
+      -1.232
+     ],
+     [
+      1.106,
+      3.011,
+      1.089
      ]
     ]
    }
@@ -193,95 +283,185 @@
  },
  "birch": {
   "glb": "birch.glb",
-  "glb_mb": 2.03,
+  "glb_mb": 2.76,
   "trees": [
    {
-    "crown_base": 3.8970728085447623,
+    "crown_base": 1.7204475248946893,
     "trunk_height": 11.404443968884596,
-    "height": 11.076863815231007,
+    "height": 11.453274133093213,
     "name": "birch-a",
     "species": "birch",
     "variant": "a",
     "seed": 301,
     "forest_form": false,
     "tris": {
-     "bark": 856,
-     "leaves": 1528,
-     "total": 2384
+     "bark": 1432,
+     "leaves": 1952,
+     "total": 3384
     },
-    "crown_width": 7.4995147344619895,
+    "crown_width": 8.888865764152165,
     "glb": "birch.glb",
     "node": "birch-a",
     "bbox_gltf": [
      [
-      -3.323,
+      -5.256,
       -0.4,
-      -3.725
+      -4.043
      ],
      [
-      3.661,
-      11.077,
-      3.775
+      3.632,
+      11.453,
+      4.424
      ]
     ]
    },
    {
-    "crown_base": 5.691745591415589,
+    "crown_base": 2.574703240488877,
     "trunk_height": 13.558477760945859,
-    "height": 13.013615676364124,
+    "height": 13.713537956383405,
     "name": "birch-b",
     "species": "birch",
     "variant": "b",
     "seed": 302,
     "forest_form": false,
     "tris": {
-     "bark": 772,
-     "leaves": 1284,
-     "total": 2056
+     "bark": 1348,
+     "leaves": 1696,
+     "total": 3044
     },
-    "crown_width": 7.812616126240389,
+    "crown_width": 8.146012992595109,
     "glb": "birch.glb",
     "node": "birch-b",
     "bbox_gltf": [
      [
-      -3.935,
+      -4.211,
       -0.4,
-      -4.016
+      -4.391
      ],
      [
-      3.628,
-      13.014,
-      3.796
+      3.149,
+      13.714,
+      3.755
      ]
     ]
    },
    {
-    "crown_base": 6.114988179008803,
+    "crown_base": 3.509472240412019,
     "trunk_height": 11.520985856625188,
-    "height": 11.042621889032143,
+    "height": 11.870808436092709,
     "name": "birch-c",
     "species": "birch",
     "variant": "c",
     "seed": 303,
     "forest_form": true,
     "tris": {
-     "bark": 784,
-     "leaves": 1292,
-     "total": 2076
+     "bark": 1360,
+     "leaves": 1764,
+     "total": 3124
     },
-    "crown_width": 6.064609934868184,
+    "crown_width": 6.309081411215823,
     "glb": "birch.glb",
     "node": "birch-c",
     "bbox_gltf": [
      [
-      -3.173,
+      -3.047,
       -0.4,
-      -3.06
+      -2.764
      ],
      [
-      2.718,
-      11.043,
-      3.005
+      3.262,
+      11.871,
+      3.41
+     ]
+    ]
+   },
+   {
+    "crown_base": 0.0,
+    "trunk_height": 1.8229250733968532,
+    "height": 1.711110848949426,
+    "name": "birch-s1",
+    "species": "birch",
+    "variant": "s1",
+    "seed": 351,
+    "forest_form": false,
+    "tris": {
+     "bark": 126,
+     "leaves": 280,
+     "total": 406
+    },
+    "crown_width": 3.0098412393071614,
+    "glb": "birch.glb",
+    "node": "birch-s1",
+    "bbox_gltf": [
+     [
+      -1.457,
+      -0.229,
+      -1.308
+     ],
+     [
+      1.553,
+      1.711,
+      1.064
+     ]
+    ]
+   },
+   {
+    "crown_base": 0.0,
+    "trunk_height": 1.639919574869375,
+    "height": 1.9667602495924295,
+    "name": "birch-s2",
+    "species": "birch",
+    "variant": "s2",
+    "seed": 352,
+    "forest_form": false,
+    "tris": {
+     "bark": 126,
+     "leaves": 280,
+     "total": 406
+    },
+    "crown_width": 2.8436555445017713,
+    "glb": "birch.glb",
+    "node": "birch-s2",
+    "bbox_gltf": [
+     [
+      -1.062,
+      -0.198,
+      -1.653
+     ],
+     [
+      1.258,
+      1.967,
+      1.191
+     ]
+    ]
+   },
+   {
+    "crown_base": 0.0,
+    "trunk_height": 4.030804127670008,
+    "height": 4.102765055239778,
+    "name": "birch-s3",
+    "species": "birch",
+    "variant": "s3",
+    "seed": 353,
+    "forest_form": false,
+    "tris": {
+     "bark": 54,
+     "leaves": 192,
+     "total": 246
+    },
+    "crown_width": 1.9607184715464232,
+    "glb": "birch.glb",
+    "node": "birch-s3",
+    "bbox_gltf": [
+     [
+      -0.749,
+      -0.158,
+      -0.753
+     ],
+     [
+      1.212,
+      4.103,
+      1.158
      ]
     ]
    }

@@ -9,6 +9,8 @@ uniform sampler2D color_tex : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic;
 uniform vec4 cell_uv[24];  // x0, y0, x1, y1 (0~1, 위가 0)
 uniform vec4 cell_geo[24]; // 폭(m), 높이(m), 밑동의 x(0~1), 밑동의 y(0~1, 위가 0)
+uniform sampler2D bare_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable; // 겨울의 자작나무 (#33)
+uniform vec4 bare_rect = vec4(0.0, 0.0, 1.0, 1.0); // 아틀라스에서 이 그림이 차지하는 띠 (x0, y0, x1, y1)
 uniform float tone = 1.0;
 uniform float cloud_shadow_k = 0.5; // 땅(terrain.gdshader)과 같은 구름의 그늘
 uniform float stand = 1.0;    // 1이면 종과 크기를 숲의 무리로 묶은 값(world.gd의 _forest_stands)을 쓴다
@@ -16,10 +18,17 @@ uniform float far_flat = 0.5; // 멀리서 갓 하나하나의 굴곡을 덜고,
 uniform float far_even = 0.3; // 멀리서 종마다의 색을 숲의 색으로 모으는 정도
 uniform float far_sink = 0.26; // 멀리서 소나무와 자작나무의 맨 줄기를 땅속으로 묻는 정도(나무 높이의 비율)
 uniform vec3 canopy : source_color = vec3(0.22, 0.27, 0.17);
+uniform vec3 spruce_near = vec3(1.9, 1.85, 1.25); // 가까운 가문비나무의 빛깔 (leaves.gdshader의 tint와 같게)
+uniform vec3 spruce_far = vec3(1.7, 1.75, 1.25); // 먼 가문비나무의 빛깔. 구운 바늘잎은 거의 검어서, 그대로 두면 흐린 날에 하늘빛의 반사만 남아 잿빛 판이 된다
+uniform float spec_far = 0.08; // 먼 나무가 하늘빛을 비추는 정도
+uniform float crown_k = 0.45;  // 먼 갓의 위아래 명암: 꼭대기는 하늘을 받아 밝고 밑은 이웃한 갓에 가려 어둡다
 uniform vec3 trunk_far : source_color = vec3(0.09, 0.08, 0.06); // 멀리서 본 숲 속의 줄기(갓 사이의 그늘에 묻힌다)
 
 // 3D를 낮은 해상도로 그려 FSR로 키울 때 엔진이 낮추는 밉맵의 치우침(-log2(1/비율))을 되돌린다 (main.gd가 넣는다)
 #include "res://shaders/review_mask.gdshaderinc"
+#include "res://shaders/haze.gdshaderinc"
+#include "res://shaders/snow.gdshaderinc"
+#include "res://shaders/season.gdshaderinc"
 global uniform float fsr_bias;
 
 #include "res://shaders/cloud_shadow.gdshaderinc"
@@ -28,6 +37,11 @@ varying vec2 v_uv;
 varying float v_shade;
 varying float v_far;
 varying float v_cloud;
+varying float v_haze;
+varying vec3 v_tint;
+varying float v_up;
+varying float v_birch; // 1이면 자작나무 (12번 칸부터)
+varying float v_shrub; // 1이면 집 쪽 벽의 바위틈에 붙은 덤불 (world.gd의 _wall_shrubs, #30)
 
 void vertex() {
 	vec3 root = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
@@ -50,12 +64,19 @@ void vertex() {
 	// 보여서, 멀리서는 줄기를 땅속으로 내려 묻는다. 가문비나무(6~11번 칸)는 가지가 밑동까지 있어서 그대로 둔다
 	float bare = (ci >= 6 && ci < 12) ? 0.0 : 1.0;
 	y -= g.y * s * far_sink * bare * v_far * stand;
+	// 덤불은 줄기를 바위틈에 묻고, 갓만 바위에 붙인다. 줄기까지 그리면 벽에 박힌 점처럼 떠 보였다
+	v_shrub = step(1.5, INSTANCE_CUSTOM.g);
+	y -= g.y * s * v_shrub * max(0.34 - far_sink * bare * v_far * stand, 0.0);
 	VERTEX = root + right * x + vec3(0.0, y, 0.0);
 	NORMAL = normalize(mix(to_cam, vec3(0.0, 1.0, 0.0), far_flat * v_far * 0.6));
 	TANGENT = right;
 	BINORMAL = vec3(0.0, 1.0, 0.0);
 	v_uv = mix(uvr.xy, uvr.zw, q);
-	v_shade = INSTANCE_CUSTOM.g;
+	v_tint = (ci >= 6 && ci < 12) ? mix(spruce_near, spruce_far, v_far) : vec3(1.0);
+	v_up = 1.0 - q.y;
+	v_birch = ci >= 12 ? 1.0 : 0.0;
+	v_shade = INSTANCE_CUSTOM.g - 2.0 * v_shrub;
+	v_haze = haze_amount(root + vec3(0.0, g.y * s * 0.5, 0.0), CAMERA_POSITION_WORLD);
 	v_cloud = cloud_shadow(root + vec3(0.0, g.y * s * 0.5, 0.0)) * smoothstep(90.0, 220.0, d) * cloud_shadow_k;
 }
 
@@ -63,30 +84,47 @@ void fragment() {
 	// 엔진이 고르는 밉맵을 그대로 읽는다(FSR로 키울 때 선명해진 몫만 되돌린다). 한 단계 더 흐린 밉맵을 읽으면 먼 갓이
 	// 흐리고 둥근 솜뭉치로 부풀었다(#28)
 	float bias = fsr_bias;
-	vec4 c = texture(color_tex, v_uv, bias);
+	bool bare = v_birch * snow_amount > 0.5;
+	vec4 c = bare ? texture(bare_tex, (v_uv - bare_rect.xy) / (bare_rect.zw - bare_rect.xy), bias) : texture(color_tex, v_uv, bias);
 	// 자르는 문턱은 거리와 상관없이 0.5다. 멀리서 낮추면 작은 밉맵의 묽은 알파까지 갓이 되어 갓이 크게 부풀었다(#28).
 	// 갓의 가장자리는 화소 하나의 폭으로 부드럽게 섞는다: 칼같이 자르면 카메라가 움직일 때 잘리는 화소가 프레임마다
 	// 바뀌어 숲이 깜박인다. 다 덮은 곳만 깊이를 미리 쓰고(depth_prepass_alpha), 가장자리는 섞어 그린다.
 	float cut = 0.5;
 	float aa = clamp((c.a - cut) / max(fwidth(c.a), 1e-3) + 0.5, 0.0, 1.0);
+	if (bare) aa = clamp(c.a * 1.35 - 0.04, 0.0, 1.0); // 성긴 잔가지는 자르지 않고 옅은 만큼 비쳐 보이게 섞는다
 	if (aa < 0.01) discard;
 	ALPHA = aa;
 	if (review_mask > 0.5) { if (aa < 0.5) discard; ALPHA = 1.0; }
-	vec3 col = c.rgb;
+	vec3 col = c.rgb * v_tint;
 	// 멀리서 보면 숲 속의 줄기는 이웃한 갓에 가려 그늘에 묻힌다: 소나무의 주황 줄기가 점으로 보이지 않게 한다
 	// 자작나무의 흰 줄기(밝고 빛깔이 옅음)도 함께 묻는다
 	float sat = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));
 	float lum0 = dot(col, vec3(0.3, 0.55, 0.15));
 	float pale = smoothstep(0.10, 0.04, sat) * smoothstep(0.22, 0.40, lum0);
-	float trunk = max(smoothstep(0.015, 0.09, col.r - col.g), pale) * v_far;
+	float leafy = max(v_birch, v_shrub) * (1.0 - smoothstep(0.10, 0.04, sat) * smoothstep(0.22, 0.40, lum0)); // 흰 줄기는 물들지 않는다
+	if (!bare) col = mix(col, season_birch(col, fract(v_shade * 7.31)), leafy);
+	float trunk = bare ? 0.0 : max(smoothstep(0.015, 0.09, col.r - col.g) * (1.0 - leafy * autumn_amount), pale) * v_far;
 	col = mix(col, trunk_far, trunk);
 	// 멀어질수록 잎의 빛이 공기에 흐려진다: 채도를 덜고 조금 어둡게 해서, 갓이 하나하나 밝은 점으로 튀지 않게 한다
 	float lum = dot(col, vec3(0.3, 0.55, 0.15));
 	col = mix(col, vec3(lum), 0.25 * v_far) * mix(1.0, 0.82, v_far);
-	col = mix(col, canopy * mix(0.75, 1.25, clamp(lum * 6.0, 0.0, 1.0)), far_even * v_far);
+	col = mix(col, canopy * mix(0.75, 1.25, clamp(lum * 6.0, 0.0, 1.0)), far_even * v_far * (1.0 - leafy * max(autumn_amount, spring_amount * 0.5)));
+	col *= mix(1.0, mix(1.0 - crown_k, 1.0 + crown_k, smoothstep(0.05, 0.95, v_up)), v_far);
+	col *= mix(vec3(1.0), vec3(1.55, 1.45, 1.05), v_shrub); // 볕을 받는 자작나무 덤불은 숲의 갓보다 밝다
+	if (snow_amount > 0.001) {
+		// 겨울: 침엽수의 갓 윗면에 눈이 얹힌다. 잎이 진 자작나무는 겨울 그림의 색을 그대로 쓴다 (#33)
+		float up2 = texture(normal_tex, v_uv, bias).g;
+		float cap = smoothstep(0.66, 0.90, up2 + (v_up - 0.5) * 0.20 + (v_shade - 0.5) * 0.16) * mix(0.72, 0.50, v_far);
+		col = bare ? c.rgb * mix(1.0, 0.85, v_far) : mix(col, SNOW_COL * mix(0.90, 0.66, v_far), cap * snow_amount);
+	}
 	ALBEDO = col * tone * mix(0.85, 1.08, v_shade) * (1.0 - v_cloud);
 	NORMAL_MAP = mix(texture(normal_tex, v_uv, bias).rgb, vec3(0.5, 0.5, 1.0), far_flat * v_far);
 	ROUGHNESS = 0.9;
-	BACKLIGHT = col * 0.25 * (1.0 - v_cloud);
+	// 기본값(0.5)이면 하늘빛의 반사가 얹혀서, 가까이 선 짙은 가문비나무가 잿빛 종이처럼 떠 보였다. 멀리서도 낮춘다:
+	// 0.5로 두었더니 흐린 날의 먼 가문비나무가 벽보다 밝은 잿빛 판으로 떴다 (#28)
+	SPECULAR = mix(0.04, spec_far, v_far);
+	BACKLIGHT = col * 0.25 * (1.0 - v_cloud) * (1.0 - v_haze);
+	ALBEDO *= 1.0 - v_haze;
+	EMISSION = haze.rgb * v_haze;
 	if (review_mask > 0.5) { ALBEDO = vec3(0.0); ROUGHNESS = 1.0; METALLIC = 0.0; SPECULAR = 0.0; EMISSION = rm_color(RM_FOREST); }
 }

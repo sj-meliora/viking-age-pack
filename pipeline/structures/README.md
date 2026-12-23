@@ -21,6 +21,15 @@ python3 pipeline/structures/render_furniture.py studio pipeline/results/furnitur
 python3 pipeline/structures/render_furniture.py studio pipeline/results/furniture/furniture.blend /tmp/fu-grey --grey             # 회색, 면의 뒤쪽은 빨강
 python3 pipeline/structures/render_furniture.py house pipeline/results/longhouse/longhouse.blend pipeline/results/furniture /tmp/fh   # 집 안에 놓고 굽기
 python3 pipeline/structures/render_furniture.py house pipeline/results/longhouse/longhouse.blend pipeline/results/furniture /tmp/fm --views in-table,top-table --size 960x544 --people meal   # 가족 다섯을 인형으로 놓고 크기 견주기 (sleep: 침대)
+python3 pipeline/structures/wattle.py pipeline/results/farm        # 바자울의 칸, 말뚝, 문짝 (wattle.blend와 tex/는 올리지 않는다)
+python3 pipeline/structures/bridge.py /tmp/bridge                  # 통나무 다리. bridge.glb와 bridge.json만 pipeline/results/farm/에 옮긴다
+python3 pipeline/structures/crops.py pipeline/results/farm         # 보리와 귀리의 그림
+python3 pipeline/structures/garden.py /tmp/garden --preview        # 텃밭의 채소와 건초더미. preview_*.png를 뺀 여섯 파일을 pipeline/results/farm/에 옮긴다
+python3 pipeline/structures/larder.py pipeline/results/farm        # 식료품 창고 안의 그림 (larder.png)
+python3 pipeline/structures/yard.py pipeline/results/farm          # 우물, 장작더미, 창고, 돼지우리의 움막과 여물통
+python3 pipeline/structures/beach.py pipeline/results/farm         # 해변의 선착장, 배, 덕장, 통, 함지, 훈제막
+python3 pipeline/structures/training.py pipeline/results/farm      # 수련장의 과녁, 도끼 과녁, 검술 말뚝, 걸상, 장작 받침
+python3 pipeline/structures/farm_layout.py pipeline/results/farm   # 울타리, 문, 길, 밭의 자리. pipeline/terrain/bake.py를 먼저 돌린다
 ```
 
 `longhouse.py`의 두 번째 인자로 설정(JSON 파일이나 dict 문자열)을 주면 치수와 색을 바꿀 수 있다. 예: `'{"length": 13, "tex": {"wood": [100, 90, 80]}}'`.
@@ -33,9 +42,18 @@ python3 pipeline/structures/render_furniture.py house pipeline/results/longhouse
 | `compare.py` | 가림 그림으로 벽과 지붕의 자리를 골라, 참고 그림의 롱하우스와 색(sRGB 중앙값, 채도)을 견준다 |
 | `furniture_tex.py` | 가구의 텍스처: 참나무, 꼭두서니 빛 양모(능직과 줄무늬), 리넨, 양털, 녹슨 쇠, 가죽, 칼날, 칠한 방패(앞면과 뒷면) |
 | `furniture.py` | 가구와 전리품을 물체마다 GLB로 내보낸다. 충돌 상자, 쓰는 자리, 거는 점은 `furniture.json`에 적는다 |
+| `wattle.py` | 바자울: 가지를 하나씩 엮은 2.4 m 칸 넷, 멀리서 쓰는 그림 칸 넷, 굵은 말뚝, 살을 댄 문짝 |
+| `bridge.py` | 개울을 건너는 통나무 다리. 재질은 비워 두고, 게임이 롱하우스의 나무를 함께 쓴다 |
+| `crops.py` | 보리와 귀리의 그림을 numpy로 그린다: 줄기의 카드(`crops.png`)와 위에서 본 밭의 타일(`crops_barley.png`, `crops_oats.png`) |
+| `garden.py` | 텃밭의 양배추, 콩, 파와 풀밭의 건초더미. 그림(`veg.png`, `hay_*.png`)과 메시(`garden.glb`)를 만든다. 재질은 게임이 입힌다 |
+| `yard.py` | 마당 둘레의 우물, 장작더미, 창고, 돼지우리의 움막과 여물통(`yard.glb`)과 길을 막는 선(`yard.json`)을 만든다. 롱하우스와 건초더미의 재질을 함께 쓴다 |
+| `larder.py` | 식료품 창고의 안: 곡식 궤, 통, 치즈 선반, 자루, 천장에 거는 햄과 양파와 약초, 그 그림(`larder.png`)을 만든다. `yard.py`가 불러 쓴다 |
+| `beach.py` | 해변의 선착장, 배, 덕장 셋, 통, 함지, 훈제막(`beach.glb`)과 길을 막는 선(`beach.json`), 말린 대구의 그림(`fish.png`)을 만든다. 훈제막은 `yard.py`의 창고를 바꿔 쓴다 |
+| `training.py` | 수련장의 물체 여섯(`training.glb`)과 길을 막는 선(`training.json`). 내보내기는 `beach.py`의 `export`를 함께 쓴다 |
+| `farm_layout.py` | 농장의 울타리, 문, 길, 텃밭의 이랑과 채소, 밭, 건초더미의 자리를 정해서 `farm.json`과 땅에 칠할 그림으로 내보낸다. 확인용 그림은 `farm_layout.png`다 |
 | `render_furniture.py` | 가구를 하나씩 구운 그림(회색 모드는 면의 뒤쪽을 빨갛게 칠한다)과, 롱하우스의 자리에 놓고 구운 그림을 만든다 |
 
-결과는 [`../results/longhouse/`](../results/longhouse)와 [`../results/furniture/`](../results/furniture)에 있다. 게임은 `game/godot/tools/sync_assets.sh`로 GLB와 충돌 정보를 가져간다.
+결과는 [`../results/longhouse/`](../results/longhouse), [`../results/furniture/`](../results/furniture), [`../results/farm/`](../results/farm)에 있다. 게임은 `game/godot/tools/sync_assets.sh`로 GLB와 충돌 정보를 가져간다.
 
 ## 형태 (Claude가 정한 결정)
 
@@ -144,12 +162,64 @@ python3 pipeline/structures/render_furniture.py house pipeline/results/longhouse
 - **담요의 옆 끝:** 접은 끝의 양옆(침대의 틀 쪽)은 말린 관의 입구가 열려 있다. 틀에 가려 거의 보이지 않는다.
 - **가까이 본 검:** 손잡이 끝(pommel)은 막대와 둥근 머리를 붙인 모양이라, 가까이 보면 실제의 세 갈래 머리보다 단순하다.
 
+## 농장의 울타리, 다리, 밭 (#18, #19, Claude가 정한 결정)
+
+밭의 크기와 자리(다섯 식구가 먹을 곡식, 개울 건너, 집 옆의 밭은 뺌)는 사용자가 정했고, 나머지 모양과 수치는 Claude가 정했다. 모양의 기준은 `references/farm-summer.jpg`와 `work-livestock.jpg`다.
+
+- **바자울 (`wattle.py`):** 엮은 높이 0.88 m, 말뚝 사이 0.6 m다. 가지 열여덟 줄이 말뚝의 앞과 뒤로 번갈아 지나간다. 칸의 양 끝에서는 줄마다 높이, 굵기, 색이 네 칸 모두 같아서, 어느 칸을 이어도 이음매가 보이지 않는다.
+- **배치 (`farm_layout.py`):** 울타리 656 m, 273칸, 문 여섯, 말뚝 43개다. 길은 문과 문을 잇는다. 울타리가 바위나 나무에서 1.2 m보다 가까우면 경고를 낸다.
+- **통나무 다리 (`bridge.py`):** 길이 8.3 m, 널 44장, 1,368 삼각형이다. 난간은 양쪽에 있다. 처음에는 Claude가 상류 쪽에만 달았는데, 사용자가 "저 다리 난간은 원래 한쪽에만 있나?"라고 물었고 개울을 걸어서 건널 수 있게 되면서, 다리의 옆이 막힌 까닭이 보이도록 양쪽에 달았다. 원점은 서쪽 끝의 바닥 가운데다.
+- **보리와 귀리 (`crops.py`):** 카드 한 칸은 0.5 × 1.0 m이고, 보리 둘과 귀리 둘이다. 보리는 휜 이삭과 긴 까끄라기, 귀리는 늘어진 낟알을 한 포기씩 그린다. 타일은 2 m다.
+- **텃밭의 채소 (`garden.py`):** 양배추는 잎 열네 장을 그릇꼴로 돌려 붙인 포기(168 삼각형, 지름 50 cm쯤)이고, 콩과 파는 엇갈린 판에 그린 포기(16, 12 삼각형)다. 이랑은 땅의 셰이더가 그리는 마루(0.7 m마다)에 맞춘다. 문에서 가운데까지와 가운데의 한 줄은 사람이 다니게 비운다.
+- **건초더미 (`garden.py`):** 장대에 풀을 쌓아 빗어 내린 고깔이다. 높이 2.3 m, 지름 2.3 m, 371 삼각형이다. 몸통 위에 늘어진 다발의 그림을 비늘처럼 덮어 윤곽을 흐트러뜨린다. 색은 `references/farm-summer.jpg`의 건초더미(sRGB 중앙값 126, 104, 78)에 맞췄고, 게임의 해 나는 날씨에서 (129, 109, 69)다.
+- **마당 둘레의 물체 (`yard.py`, #20):** 텍스처를 새로 만들지 않고 롱하우스의 나무, 뗏장, 풀, 돌과 건초더미의 짚을 함께 쓴다. 게임이 재질의 이름을 보고 입힌다.
+
+| 물체 | 크기 | 삼각형 | 모양 |
+|---|---|---|---|
+| 우물 | 바깥지름 1.7 m, 높이 1.75 m | 2,452 | 밭에서 주운 둥그스름한 돌 네 켜(게임에서는 해변의 바위와 같은 칠), 갈라진 기둥 둘, 두레박을 감는 통나무 |
+| 장작더미 | 길이 2.2 m, 높이 1.1 m | 1,533 | 넷이나 둘로 쪼갠 마구리를 하나씩 만들고 속은 어두운 판으로 막음. 모탕과 흩어진 조각 |
+| 식료품 창고 | 4.8 × 6.4 m, 처마 2.7 m | 겉 2,299, 안 8,331, 겨울 4,604, 늦여름 2,206 | 짧은 기둥 여덟과 넓적한 돌 위에 0.46 m 띄운 곳간, 뗏장 지붕, 바깥으로 열린 문, 디딤돌 둘. 안에 들어갈 수 있다 |
+| 움막 | 4.2 × 2.3 m, 높이 2.0 m | 953 | 가로로 댄 널, 뒤로 기운 널지붕, 짚을 깐 바닥. 앞의 반은 허리까지만 막음 |
+| 여물통 | 1.5 m | 86 | 파낸 통나무 |
+
+- **볏단 (`sheaves.py`, #33, Claude가 정한 결정):** 가을의 거둔 밭에 세우는 보릿단 무더기 둘이다. 높이 1.35 m, 반지름 0.72 m, 삼각형 736개와 644개이고, 재질은 건초더미와 이삭의 그림을 함께 쓴다. `python3 pipeline/structures/sheaves.py pipeline/results/farm`으로 만든다.
+- **식료품 창고의 안 (`larder.py`, #20, Claude가 정한 결정):** 사용자가 창고를 다섯 식구에 맞게 키우고, 겨울에는 천장에 돼지 뒷다리 햄이 걸린 모습을 넣자고 했다.
+  - **크기의 근거:** 다섯 식구가 한 해에 먹을 곡식을 약 570 kg으로 셈했다([밭의 셈](../../game/README.md)과 같은 가정). 부피로는 약 0.9 m³라서 궤 둘에 들어간다. 천장의 뒷다리 햄 열은 돼지 다섯 마리의 몫이라 우리에 보이는 돼지 셋보다 많다. 셈으로 정한 수가 아니라 천장이 차 보이게 고른 수다.
+  - **나누어 내보내기:** 안의 붙박이(`storehouse_in`), 겨울에 거는 것(`storehouse_winter`), 늦여름에 거는 것(`storehouse_summer`)을 따로 내보낸다. 게임은 계절에 따라 하나만 켠다.
+  - **그림:** 512 화소 한 장에 껍질, 살코기, 삼겹살의 옆, 치즈, 삼베, 낟알, 양파, 약초를 코드로 그렸다. 나무로 된 것은 롱하우스의 나무 재질을 함께 쓴다.
+  - **고친 것:** 처음의 자루는 올을 굵게 그려서 버들로 엮은 병처럼 보였다. 올을 가늘게 하고 밑을 불룩하게 처지게 했다. 햄의 껍질은 주황빛이 돌아서 어두운 갈색으로 낮췄다.
+
+- **해변의 물체 (`beach.py`, #21):** 나무로 된 것은 모두 롱하우스의 나무 재질 하나로 그린다. 배의 타르와 밧줄, 새로 깎은 노의 빛깔은 꼭짓점 색에 담는다. 재질을 나눴을 때에는 물체마다 그리기 호출이 둘에서 넷씩 들었다. 새 그림은 말린 대구(`fish.png`, 코드로 그림) 하나다.
+
+| 물체 | 크기 | 삼각형 | 모양 |
+|---|---|---|---|
+| 선착장 | 길이 13 m, 폭 1.7 m, 물 위 0.58 m | 4,616 | 물가에서 비스듬히 올라 평평해진다. 널을 맞대고 모서리를 어둡게 깎았다. 말뚝, 가로대, 밧줄, 두레박 |
+| 배 | 길이 6 m | 3,492 | 널을 겹쳐 댄 배. 겹친 자리마다 아래 널의 윗부분을 어둡게 칠했다. 앉는 널 셋, 노 둘, 바가지 |
+| 덕장 셋 | 길이 4 m씩 | 2,740 / 2,100 / 1,972 | A자 틀에 건 대구. 한 틀은 거의 비었다 |
+| 통 셋 | 높이 0.8 m쯤 | 2,412 | 하나는 뉘어 나무토막으로 괴었다 |
+| 함지 | | 1,002 | 손질한 대구를 담았다 |
+| 훈제막 | 3.8 × 4.0 m, 처마 2.0 m | 아래의 값은 3.2 m일 때: 1,448 | 창고와 같은 뗏장 지붕. 위쪽 벽이 그을렸고, 박공 밑의 구멍에서 연기가 나온다 |
+
+- **물에 비치는 판:** 선착장과 배는 물 밑에 잠긴 부분을 뺀 메시(`*_refl`)를 하나씩 더 둔다. 비친 그림을 그리는 카메라가 물 밑에 있어서, 잠긴 부분이 앞을 가리기 때문이다.
+- **널 사이의 틈을 없앤 까닭:** 처음에는 선착장의 널 사이를 1.4 cm 띄웠다. 멀리서는 한 화소보다 좁아서 점선처럼 깨졌다. 널을 맞대고 모서리에 어두운 색을 칠하니 가까이에서는 틈으로, 멀리서는 고른 면으로 보인다.
+- **수련장의 물체 (`training.py`, #22):** 재질은 롱하우스의 나무와 건초더미의 짚 둘이고, 새 그림은 없다. 기준은 `references/work-training.jpg`다.
+
+| 물체 | 크기 | 삼각형 | 모양 |
+|---|---|---|---|
+| 활 과녁 | 지름 1.16 m, 높이 2.0 m | 1,662 | 짚으로 꼰 줄을 일곱 바퀴 감은 과녁을 세 다리 틀에 기대 세움. 꽂힌 화살 셋 |
+| 도끼 과녁 | 높이 2.2 m, 토막의 지름 0.86 m | 524 | 굵은 기둥에 단 통나무 토막. 나이테, 도끼 자국, 꽂힌 도끼 둘 |
+| 검술 말뚝 둘 | 1.72 m, 1.24 m | 1,100 / 860 | 삼줄을 감고 칼자국을 냄. 낮은 것은 아이의 키에 맞춤 |
+| 걸상 | 길이 1.5 m | 224 | 목검 둘과 손도끼. 앞에 방패 둘(전리품 거치대의 방패와 같은 메시)을 기대 둠 |
+| 장작 받침 | 지름 0.62 m, 높이 0.5 m | 267 | 그루터기에 꽂힌 도끼와 쪼갠 조각 셋 |
+
+- **밭의 넓이:** 보리 3,738 m², 귀리 1,565 m², 합해 5,303 m²다. 셈은 [`game/design/field_map.py`](../../game/design/field_map.py)에 있다.
+
 ## 텍스처와 색 (Claude가 정한 결정)
 
 - **그리는 방법:** 사진이나 다른 사람의 에셋을 쓰지 않고, 노이즈와 선을 numpy로 그린다. 가로세로가 이어지게 그려서 반복해 붙여도 이음매가 없다. 판자 2 m × 4 m(2048 × 1024), 뗏장 4 m × 4 m(1024), 풀 다발 카드 네 종류, 돌(512), 흙바닥 2 m × 2 m(1024), 화덕의 재와 숯 1 m × 1 m(512)이다.
 - **판자:** 결, 나이테, 가는 갈라짐, 얼룩, 지의류, 옹이를 그리고, 결의 높낮이로 노멀 맵을 만든다.
 - **흙바닥과 화덕:** 흙바닥에는 재 얼룩, 흩어진 짚, 잔돌을 그린다. 화덕에는 재와 숯을 그리고, 숯의 갈라진 틈만 빛을 내게 한다. 둘 다 처음에는 너무 하얗게 보여서, 재의 색을 어둡게 낮췄다.
-- **뗏장:** 빗질한 것처럼 한쪽으로 누운 긴 풀잎 7만 2천 개를 아래에서 위로 겹쳐 그리고, 흙은 드문드문만 드러나게 한다. 들꽃을 조금 섞는다.
+- **뗏장:** 빗질한 것처럼 한쪽으로 누운 긴 풀잎 7만 2천 개를 아래에서 위로 겹쳐 그리고(그림의 끝을 넘어 이어지는 잎은 맨 나중에 그려 이음매의 검은 줄을 없앤다), 흙은 드문드문만 드러나게 한다. 들꽃을 조금 섞는다.
 - **색의 기준:** 참고 그림의 롱하우스와 같은 흐린 빛(`render.py`)에서 구운 그림의 벽과 지붕의 중앙값을, 봄과 가을의 참고 그림 사이에 오게 맞췄다. 맞춘 값은 `textures.py`의 `DEFAULT`에 있다.
 
 | sRGB 중앙값, 채도 | 벽 | 지붕 | 벽 / 지붕의 밝기 |

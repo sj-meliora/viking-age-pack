@@ -59,3 +59,14 @@
 - **잰 값**: 발목에서 발볼로 가는 선이 골반이 나아가는 방향에서 바깥으로 벌어진 각도(도)의 발마다의 중앙값이다. 걷기의 중앙값은 0.1도(가운데 절반 -4.5~4.2도), 뛰기는 -4.1도(-7.8~11.0도)다.
 - **넣지 않은 파일**: 받은 BVH는 저장소에 넣지 않았다. `python3 pipeline/humanoid/foot_angle_reference.py <BVH 폴더> pipeline/mocap/foot-angle-reference.json --download`를 실행하면 같은 곳에서 받아서 다시 잰다.
 - **사용 조건**: 위의 "출처와 사용 조건"과 같다. JSON에는 잰 값만 있고 동작의 기록은 들어 있지 않다.
+
+
+## 뛰는 사람들의 기준값
+
+[`run-reference.json`](run-reference.json)은 여러 사람이 뛸 때의 팔, 골반, 다리의 지표를 잰 값이다. 주인공의 뛰기를 책의 넓은 범위가 아니라 사람들의 범위에 견줄 때 쓴다.
+
+- **잰 기록**: 위의 출처와 같은 CMU 모션 캡처의 BVH 변환에서, CMU의 설명이 "run"이나 "jog"인 기록이다. 이름은 [`../humanoid/run_reference.py`](../humanoid/run_reference.py)의 `MORE`와 `foot_angle_reference.py`의 `RUN`에 있다. 18개 가운데 15개에서 한 주기를 잘라 낼 수 있었고, 사람은 여섯이다. 기록 대부분이 1.1~1.4초로 짧아서 한 사람에 한두 주기뿐인 기록이 많다.
+- **재는 방법**: 주인공을 재는 함수([`../humanoid/gait_metrics.py`](../humanoid/gait_metrics.py))로 그대로 잰다. 기록마다 주기들의 중앙값을, 사람마다 기록들의 중앙값을 내어 한 사람이 한 번만 세어지게 한다.
+- **다시 재기**: `python3 pipeline/humanoid/run_reference.py <BVH 폴더> pipeline/mocap/run-reference.json --download --hero pipeline/results/hero/motion-eval.json`. 받은 BVH는 저장소에 넣지 않았다.
+- **한계**: 여섯 사람의 10~90%는 거의 가장 작은 사람과 가장 큰 사람이다. 범위라기보다 "이만큼은 사람마다 다르다"는 뜻으로 읽는다.
+- **사용 조건**: 위의 "출처와 사용 조건"과 같다. JSON에는 잰 값만 있고 동작의 기록은 들어 있지 않다.

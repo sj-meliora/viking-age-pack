@@ -24,6 +24,9 @@ func _ready() -> void:
 	Engine.max_fps = 0
 	main.pace_fps = 0 # 1초마다 30 fps 제한을 다시 거는 처리(main._reapply_pace)를 끈다
 	main.paused = true
+	# 가끔 부는 바람은 시험에서 저절로 불지 않는다: 그림이 돌릴 때마다 달라지지 않게, 바람을 보는 구간에서만 일으킨다
+	main.world.gust_wait = INF
+	main.world.gust_rng.seed = 32
 	if args.has("quality"):
 		while Settings.level != args.quality: Settings.next_level()
 		main._apply_quality()
@@ -48,6 +51,8 @@ func _ready() -> void:
 	elif args.has("fog"): main.world.env.fog_density = float(args.fog)
 	if args.has("aerial"): main.world.env.fog_aerial_perspective = float(args.aerial)
 	# --mood=분위기 (world.gd의 MOODS: sun, cloud)
+	# --season=winter: 계절 (#33)
+	if args.has("season"): main.world.set_season(args.season)
 	if args.has("mood"):
 		main.world.apply_mood(str(args.mood))
 		main._mood_label()
@@ -90,13 +95,15 @@ func _ready() -> void:
 	if args.get("grass", "") == "0":
 		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "escape"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
 		"tones": await _tones()
 		"frames": await _frames()
 		"motion": _motion()
+		"escape": _escape()
+		"animals": _animals()
 		"camera": _camera_sway()
 		"touch": await _touch()
 		"perf": await _perf()
@@ -121,6 +128,12 @@ func _draw_frame(dt: float, stick: Dictionary) -> void:
 
 func _save(path: String) -> void:
 	get_viewport().get_texture().get_image().save_png(path)
+	# --refl=1: 물의 셰이더가 읽는 비친 그림도 함께 저장한다 (비친 모양의 구멍이나 빠진 물체를 찾을 때)
+	if args.get("refl", "") == "1":
+		var ri: Image = main.world.refl_vp.get_texture().get_image()
+		ri.convert(Image.FORMAT_RGBAF)
+		ri.linear_to_srgb()
+		ri.save_png(path.replace(".png", "-refl.png"))
 	print("saved ", path)
 
 func _set_cam(yaw: float, pitch: float, dist: float) -> void:
@@ -145,7 +158,7 @@ func _view_list() -> Array:
 		["close", S, 0.4, [0.3, 0.12, 2.6], IDLE, 1.0],
 		["back", S, 0.4, [0.3 + PI, 0.12, 2.6], IDLE, 1.0],
 		["wide", S, hy, [cy, 0.32, 9.0], IDLE, 1.0],
-		["walk", Vector3(-20, 0, 2), 1.2, [2.4, 0.2, 4.2], _stick(0, -1, 0.5), 2.0],
+		["walk", Vector3(-20, 0, -6), 1.2, [2.4, 0.2, 4.2], _stick(0, -1, 0.5), 2.0],
 		["run", Vector3(-12, 0, -8), 0.6, [3.6, 0.18, 4.6], _stick(0, -1, 1.0), 2.0],
 		["low", S, -2.4, [0.7, 0.04, 5.0], IDLE, 1.0],
 		# 옷의 결과 재질을 보는 가까운 그림 (게임에서 카메라를 가장 당긴 거리)
@@ -171,8 +184,61 @@ func _view_list() -> Array:
 		["east", Vector3(34, 0, 2), PI / 2.0, [-PI / 2.0, 0.16, 5.0], IDLE, 1.0],
 		["west", Vector3(-36, 0, 12), -0.93, [-0.93 + PI, 0.16, 5.0], IDLE, 1.0],
 		["cape", Vector3(-50, 0, 24), -1.0, [-1.0 + PI, 0.12, 5.0], IDLE, 1.0], # 서쪽 곶의 바위 덩어리를 가까이서 (#30)
-		["ridge", Vector3(-46, 0, -2), -1.5708, [-1.5708 + PI, 0.1, 5.0], IDLE, 1.0], # 마당 서쪽의 바위 등성이, 가파른 벽의 바위 판 (#30)
+		["ridge", Vector3(-44, 0, -2), -1.5708, [-1.5708 + PI, 0.1, 5.0], IDLE, 1.0], # 마당 서쪽의 바위 등성이, 가파른 벽의 바위 판 (#30)
 		["forest", Vector3(6, 0, -26), PI, [0.0, 0.2, 5.0], IDLE, 1.0],
+		# 울타리와 길 (#18): 물가의 문으로 내려가는 길, 울타리를 가까이에서 옆으로, 텃밭의 모서리, 위에서 본 마당, 풀밭의 문
+		["gate", Vector3(5.6, 0, 11.5), 0.12, [PI + 0.12, 0.16, 4.2], IDLE, 1.0],
+		["fence-close", Vector3(-6, 0, 15.2), 1.35, [1.35 + PI + 0.75, 0.10, 2.8], IDLE, 1.0],
+		["fence-side", Vector3(22, 0, 12), 0.6, [0.6 + PI, 0.14, 4.2], IDLE, 1.0],
+		["garden", Vector3(-8.5, 0, -3.5), -1.1, [-1.1 + PI, 0.2, 4.2], IDLE, 1.0],
+		["path-yard", Vector3(-3.2, 0, -5.5), 0.55, [0.55 + PI, 0.24, 5.0], IDLE, 1.0],
+		["pasture-gate", Vector3(-9.6, 0, -23), PI - 0.35, [-0.35, 0.16, 4.2], IDLE, 1.0],
+		# 개울과 다리, 밭 (#19)
+		["stream-gate", Vector3(37.0, 0, -6.6), 1.75, [1.75 + PI + 0.12, 0.14, 4.6], IDLE, 1.0],
+		["bridge", Vector3(50.5, 0, -9.6), 1.78, [1.78 + PI - 0.35, 0.18, 4.6], IDLE, 1.0],
+		["bridge-side", Vector3(59.0, 0, -11.4), 0.3, [0.3 + PI - 0.9, 0.22, 4.6], IDLE, 1.0],
+		["field-in", Vector3(71.5, 0, -15.6), 2.3, [2.3 + PI, 0.16, 4.6], IDLE, 1.0],
+		["barley", Vector3(104.0, 0, -27.0), 1.2, [1.2 + PI + 0.3, 0.12, 3.8], IDLE, 1.0],
+		["oats", Vector3(150.0, 0, -40.0), -1.45, [-1.45 + PI, 0.14, 4.2], IDLE, 1.0],
+		["field-home", Vector3(120.0, 0, -32.0), -1.60, [-1.60 + PI - 0.1, 0.10, 4.6], _stick(0, -1, 0.5), 1.0],
+		["garden", Vector3(-11.6, 0, -4.2), -0.70, [-0.70 + PI, 0.24, 4.4], IDLE, 1.0],
+		["garden-in", Vector3(-14.0, 0, 0.9), -1.35, [-1.35 + PI, 0.20, 3.4], IDLE, 1.0],
+		["hay", Vector3(-31.5, 0, -19.6), -2.0, [-2.0 + PI, 0.12, 4.6], IDLE, 1.0],
+		["well", Vector3(5.4, 0, -3.2), 2.0, [2.0 + PI - 0.45, 0.24, 3.4], IDLE, 1.0],
+		["woodpile", Vector3(12.6, 0, -12.0), -2.0, [-2.0 + PI + 0.25, 0.16, 2.8], IDLE, 1.0],
+		["storehouse", Vector3(10.6, 0, -21.8), 1.3, [1.3 + PI + 0.12, 0.12, 4.6], IDLE, 1.0],
+		# 식료품 창고의 안 (#20): 문으로 들어서며, 안에서 뒤벽 쪽으로, 천장을 올려다보며, 안에서 문 쪽으로
+		["larder-door", Vector3(11.4, 0, -19.0), PI / 2.0, [-PI / 2.0 + 0.10, 0.10, 3.6], IDLE, 1.0],
+		["larder-in", Vector3(15.6, 0, -19.0), PI / 2.0, [-PI / 2.0 + 0.06, 0.05, 3.2], IDLE, 1.0],
+		["larder-hams", Vector3(16.6, 0, -18.7), PI / 2.0 + 0.5, [-PI / 2.0 + 0.55, -0.18, 2.6], IDLE, 1.0],
+		["larder-out", Vector3(17.6, 0, -19.0), -PI / 2.0, [PI / 2.0 + 0.1, 0.10, 3.0], IDLE, 1.0],
+		["store-back", Vector3(22.5, 0, -12.8), -2.6, [-2.6 + PI, 0.12, 5.0], IDLE, 1.0],
+		["pigsty", Vector3(-18.6, 0, -11.2), -1.9, [-1.9 + PI, 0.20, 4.6], IDLE, 1.0],
+		["pigsty-in", Vector3(-21.4, 0, -11.6), -2.2, [-2.2 + PI - 0.2, 0.18, 3.6], IDLE, 1.0],
+		# 해변 (#21): 선착장으로 내려가는 길, 선착장 위에서 본 피요르드, 옆에서 본 배, 덕장, 훈제막, 물 위에서 본 농장
+		["jetty", Vector3(6.6, 0, 24.2), 0.03, [PI + 0.03 - 0.22, 0.16, 4.6], IDLE, 1.0],
+		["jetty-end", Vector3(6.9, 0, 37.6), 0.35, [0.35 + PI, 0.12, 4.2], IDLE, 1.0],
+		["jetty-side", Vector3(13.5, 0, 28.6), -0.75, [-0.75 + PI + 0.1, 0.18, 4.2], IDLE, 1.0],
+		["boat", Vector3(7.2, 0, 33.6), 0.95, [0.95 + PI - 0.35, 0.30, 3.6], IDLE, 1.0],
+		["racks", Vector3(-7.4, 0, 21.6), -0.95, [-0.95 + PI, 0.12, 4.4], IDLE, 1.0],
+		["racks-close", Vector3(-3.0, 0, 25.0), -2.6, [-2.6 + PI + 0.4, 0.08, 2.6], IDLE, 1.0],
+		["barrels", Vector3(5.9, 0, 23.6), -0.55, [-0.55 + PI - 0.2, 0.22, 3.2], IDLE, 1.0],
+		["smokehouse", Vector3(15.4, 0, 3.6), 0.42, [0.42 + PI, 0.14, 4.4], IDLE, 1.0],
+		["beach-wide", Vector3(-17.0, 0, 27.4), 1.42, [1.42 + PI, 0.18, 6.0], IDLE, 1.0],
+		["boat-low", Vector3(12.6, 0, 29.2), -0.55, [-0.55 + PI + 0.35, 0.05, 3.0], IDLE, 1.0],
+		["jetty-back", Vector3(7.0, 0, 37.8), PI, [0.0, 0.14, 5.0], IDLE, 1.0],
+		# 수련장 (#22): 길에서 본 모습, 활을 쏘는 자리, 말뚝 앞
+		["training", Vector3(17.6, 0, -4.6), 2.35, [2.35 + PI, 0.16, 5.0], IDLE, 1.0],
+		["archery", Vector3(21.0, 0, -8.6), 1.72, [1.72 + PI - 0.12, 0.10, 3.6], IDLE, 1.0],
+		["pell", Vector3(23.6, 0, -8.2), 2.75, [2.75 + PI - 0.35, 0.16, 3.2], IDLE, 1.0],
+		["yard-wide", Vector3(16.0, 0, 4.0), 2.6, [2.6 + PI, 0.20, 8.0], IDLE, 1.0],
+		# 돼지우리와 방목지 (#23): 우리의 문 앞, 우리 옆, 방목지의 문 안쪽, 양 가까이, 문 밖에서 본 방목지
+		["sty", Vector3(-18.6, 0, -13.2), -PI / 2.0, [PI / 2.0 - 0.1, 0.24, 4.2], IDLE, 1.0],
+		["sty-near", Vector3(-24.8, 0, -9.0), PI, [0.15, 0.30, 3.0], IDLE, 1.0],
+		["pasture", Vector3(-2.6, 0, -33.4), 2.0, [2.0 + PI, 0.12, 5.0], IDLE, 1.0],
+		["sheep", Vector3(4.4, 0, -33.6), 2.7, [2.7 + PI - 0.35, 0.16, 3.4], IDLE, 1.0],
+		["pasture-far", Vector3(-7.0, 0, -28.0), 2.5, [2.5 + PI, 0.16, 6.0], IDLE, 1.0],
+		["gate-back", Vector3(7.0, 0, 22.5), PI, [0.0, 0.14, 4.6], IDLE, 1.0],
 		["overview", S, hy, [cy, 0.95, 9.0], IDLE, 1.0],
 		# 올려다보기: 처음 자리에서 고개를 들어 건너편 벽의 꼭대기와 하늘을 본다. 피요르드를 따라 동쪽과 서쪽을 본다.
 		["sky-up", S, hy, [cy - 0.54, -0.55, 4.2], IDLE, 1.0],
@@ -181,10 +247,16 @@ func _view_list() -> Array:
 		["along-west", S, hy, [cy - 1.44, 0.05, 4.2], IDLE, 1.0],
 		["level", S, hy, [cy - 0.54, 0.04, 4.2], IDLE, 1.0],
 		["toward-house", S, 2.48, [2.48 + PI, 0.2, 5.0], IDLE, 1.0],
+		["smoke", Vector3(3.6, 0, 4.0), PI + 0.15, [0.15, -0.16, 5.0], IDLE, 1.0], # 지붕의 연기 (#32)
 		# 집 쪽의 벽: 마당에서 북쪽으로 고개를 들어 개울의 골과 걸린 골짜기의 입구를 본다
 		["north-up", S, 0.0, [0.0, -0.6, 4.2], IDLE, 1.0],
 	]
 	views.append_array(_house_views())
+	# --at=이름:x:z:몸의 방향:카메라 yaw:pitch:거리,...: 폰의 사진과 같은 자리를 그때그때 만들어 굽는다 (--views에 이름을 적는다)
+	for a in str(args.get("at", "")).split(",", false):
+		var f: PackedStringArray = a.split(":")
+		if f.size() < 7: continue
+		views.append([f[0], Vector3(float(f[1]), 0, float(f[2])), float(f[3]), [float(f[4]), float(f[5]), float(f[6])], IDLE, 1.0])
 	return views
 
 # 장면의 자리에 주인공과 카메라를 놓고, 정한 시간만큼 움직인 뒤 그림이 자리를 잡을 때까지 그린다
@@ -300,7 +372,8 @@ func _frames() -> void:
 	var clip: String = args.get("clip", "walk")
 	var m := 1.0 if clip == "run" else 0.5
 	var n := int(args.get("n", "48"))
-	main.hero.place(-20, 2, PI / 2.0)
+	# --x0, --z0: 시작 자리. 울타리와 건물이 몸을 가리지 않는 곳을 고른다
+	main.hero.place(float(args.get("x0", "-35")), float(args.get("z0", "2")), PI / 2.0)
 	_set_cam(1.2, 0.16, 4.4)
 	var stick := _stick(0, -1, m)
 	for i in 60: _step(1.0 / 30.0, stick) # 걸음이 자리를 잡을 때까지
@@ -326,7 +399,7 @@ func _shore_run() -> void:
 		_set_cam(st.cam_yaw, 0.14, 4.2)
 		for i in int(args.get("warm", "0")): _step(dt, stick)
 	else:
-		main.hero.place(float(args.get("x0", "0")), float(args.get("z0", "16")), 0.0)
+		main.hero.place(float(args.get("x0", "0")), float(args.get("z0", "17.6")), 0.0)
 		_set_cam(PI, float(args.get("pitch", "0.14")), float(args.get("dist", "4.2")))
 		for i in int(args.get("warm", "20")): _step(dt, stick)
 	# --scalewalk=1: 예전의 자동 화질처럼 1.0배에서 시작해 1초(30프레임)마다 0.05씩 0.5배까지 낮춘다
@@ -367,8 +440,9 @@ func _motion() -> void:
 		["stop", IDLE, 1.5, null], ["run-start2", _stick(0, -1, 1.0), 0.8, [0.0, 9.0, PI]],
 		["run2", _stick(0, -1, 1.0), 2.0, null], ["run-stop", IDLE, 1.5, null],
 		["circle", _stick(0.6, -0.8, 0.5), 6.0, [0.0, 0.0, 0.0]],
-		# 물가: 물을 향해 뛰면 걸을 수 있는 범위의 테두리(물가) 앞에서 선다
-		["shore", _stick(0, -1, 1.0), 6.0, [0.0, 20.0, 0.0]],
+		# 물가: 물을 향해 뛰면 물에 들어가면서 느려지고, 무릎 위부터는 걷다가, 허리 깊이에서 선다. 물에서 다시 뭍으로 걸어 나온다
+		["shore", _stick(0, -1, 1.0), 14.0, [0.0, 20.0, 0.0]],
+		["shore-out", _stick(0, -1, 0.5), 9.0, [0.0, 34.5, PI]],
 		# 비탈: 걸을 수 있는 곳에서 가장 가파른 줄(5.7도, 10 m)을 걸어 오르고 내린다
 		["slope-start", _stick(0, -1, 0.5), 0.8, [36.5, 12.9, -2.618]], ["slope-up", _stick(0, -1, 0.5), 6.0, null],
 		["slope-start2", _stick(0, -1, 0.5), 0.8, [30.6, 2.6, 0.5236]], ["slope-down", _stick(0, -1, 0.5), 6.0, null],
@@ -399,6 +473,34 @@ func _motion() -> void:
 	# 화덕과 아이 침대 사이의 통로를 따라 걸으면 막히지 않고 아이 침대 옆까지 간다
 	var ks: Vector2 = w.from_house(-1.5, -1.0)
 	segs.append(["house-kids", _stick(0, -1, 0.5), 3.0, [ks.x, ks.y, atan2(ex.x, ex.y)]])
+	# 바자울 (#18): 물가의 문과 풀밭의 문으로 지나가고, 울타리를 정면으로 만나면 서고, 비스듬히 만나면 따라 걷는다
+	segs.append(["fence-gate", _stick(0, -1, 0.5), 6.0, [6.2, 13.2, 0.04]])
+	segs.append(["fence-gate-north", _stick(0, -1, 1.0), 4.0, [-7.6, -26.5, 2.84]])
+	segs.append(["fence-stop", _stick(0, -1, 1.0), 3.0, [20.0, 12.0, 0.0]])
+	segs.append(["fence-slide", _stick(0, -1, 1.0), 4.0, [-20.0, 13.0, 0.85]])
+	# 개울 건너의 밭 (#19): 다리를 달려서 건너 밭의 문으로 들어가고, 귀리밭을 가로질러 뛰어가면 울타리 앞에서 선다
+	segs.append(["fence-bridge", _stick(0, -1, 1.0), 8.5, [49.0, -9.35, 1.7815]])
+	segs.append(["fence-field", _stick(0, -1, 1.0), 5.0, [155.0, -51.0, PI]])
+	# 개울: 서쪽 둑에서 물을 건너 동쪽 둑으로 뛰어 올라가고, 깎인 둑(약 0.5 m)도 걸어서 오르내린다. 다리의 옆에서는 난간 앞에서 선다
+	segs.append(["brook-cross", _stick(0, -1, 1.0), 4.5, [50.5, 7.0, PI / 2.0]])
+	segs.append(["brook-bank", _stick(0, -1, 0.5), 9.0, [56.5, -20.0, PI / 2.0]])
+	segs.append(["brook-rail", _stick(0, -1, 1.0), 2.5, [59.2, -11.4, 0.2]])
+	# 텃밭의 문으로 걸어 들어가고, 건초더미로 비스듬히 뛰어가면 옆으로 비켜 지나간다 (#19)
+	segs.append(["fence-garden", _stick(0, -1, 0.5), 5.0, [-13.4, -5.0, 0.0]])
+	# 선착장: 자갈밭에서 널 위로 올라 끝까지 걸어가면 물 앞에서 서고, 옆으로 뛰어도 떨어지지 않는다 (#21)
+	segs.append(["yard-jetty", _stick(0, -1, 0.5), 16.0, [6.8, 24.6, 0.02]])
+	segs.append(["yard-jetty-edge", _stick(0, -1, 1.0), 2.5, [7.0, 34.0, 1.2]])
+	segs.append(["yard-pell", _stick(0, -1, 1.0), 3.0, [18.6, -11.2, PI / 2.0]]) # 말뚝을 비켜 지나간다 (#22)
+	segs.append(["yard-butt", _stick(0, -1, 1.0), 3.0, [26.0, -10.5, PI / 2.0]]) # 과녁을 뚫지 않고 옆으로 비켜 간다 (#22)
+	segs.append(["yard-rack", _stick(0, -1, 1.0), 3.0, [-3.4, 19.4, 0.0]])
+	# 창고의 벽으로 뛰어가면 앞에서 서고, 우물은 옆으로 비켜 지나간다 (#20)
+	segs.append(["yard-store", _stick(0, -1, 1.0), 3.5, [9.0, -20.9, PI / 2.0]])
+	# 식료품 창고의 문으로 걸어 들어가 뒤의 자루 앞까지, 안에서 옆의 궤로 비스듬히, 안에서 돌아 나온다
+	segs.append(["store-enter", _stick(0, -1, 0.5), 7.0, [9.5, -19.0, PI / 2.0]])
+	segs.append(["store-side", _stick(0, -1, 0.5), 2.5, [15.6, -19.0, PI / 2.0 + 0.7]])
+	segs.append(["store-leave", _stick(0, -1, 0.5), 5.0, [17.6, -18.9, -PI / 2.0]])
+	segs.append(["yard-well", _stick(0, -1, 1.0), 3.5, [3.2, -4.4, PI / 2.0]])
+	segs.append(["fence-hay", _stick(0, -1, 1.0), 4.0, [-28.6, -21.6, -PI / 2.0]])
 	var report := {}
 	for s in segs:
 		if s[3] != null:
@@ -415,6 +517,7 @@ func _motion() -> void:
 			h.step(dt, s[1], main.cam.yaw)
 			var f = h.feet()
 			frames.append({"state": h.state, "speed": h.speed, "feet": f, "prev": prev, "y": h.position.y})
+			if (s[0].begins_with("fence") or s[0].begins_with("yard") or s[0].begins_with("store")): min_clear = minf(min_clear, _fence_clear(Vector2(h.position.x, h.position.z)))
 			if s[0].begins_with("house"): min_clear = minf(min_clear, _house_clear(Vector2(h.position.x, h.position.z)))
 			if args.get("trace", "") == s[0] and frames.size() % 10 == 0:
 				var l: Vector2 = main.world.to_house(h.position.x, h.position.z)
@@ -439,7 +542,7 @@ func _motion() -> void:
 				var lowv: float = h.rig.low[n.substr(n.length() - 1)]
 				if fr.feet[n][1] < lowv + Hero.HEEL_TOL and fr.prev[n][1] < lowv + Hero.HEEL_TOL:
 					if w.indoors(fr.feet[n][0], fr.feet[n][2]): continue
-					gerr.append((fr.y - w.height(fr.feet[n][0], fr.feet[n][2])) * 100.0)
+					gerr.append((fr.y - maxf(w.height(fr.feet[n][0], fr.feet[n][2]), w.deck_y(fr.feet[n][0], fr.feet[n][2]))) * 100.0)
 		var gabs := []
 		for e in gerr: gabs.append(absf(e))
 		gabs.sort()
@@ -454,11 +557,22 @@ func _motion() -> void:
 			"ground_err_p95_cm": snappedf(gabs[int(gabs.size() * 0.95)], 0.01) if gabs.size() > 0 else 0.0,
 			"ground_err_max_cm": snappedf(gabs[-1], 0.01) if gabs.size() > 0 else 0.0,
 		}
+		if s[0].begins_with("shore") or s[0].begins_with("brook"):
+			report[s[0]]["y_end"] = snappedf(h.position.y, 0.01)
+			report[s[0]]["end"] = [snappedf(h.position.x, 0.01), snappedf(h.position.z, 0.01)]
+		if (s[0].begins_with("fence") or s[0].begins_with("yard") or s[0].begins_with("store")):
+			report[s[0]]["min_clear_m"] = snappedf(min_clear, 0.001)
+			report[s[0]]["end"] = [snappedf(h.position.x, 0.01), snappedf(h.position.z, 0.01)]
+			report[s[0]]["end_inside"] = w.indoors(h.position.x, h.position.z)
 		if s[0].begins_with("house"):
 			report[s[0]]["min_clear_m"] = snappedf(min_clear, 0.001)
 			var el: Vector2 = w.to_house(h.position.x, h.position.z)
 			report[s[0]]["end_local"] = [snappedf(el.x, 0.01), snappedf(el.y, 0.01)]
 			report[s[0]]["end_inside"] = w.indoors(h.position.x, h.position.z)
+	report["animals"] = _herd_run(600.0) # 돼지와 양이 10분 동안 돌아다닌다 (#23)
+	var er := RandomNumberGenerator.new()
+	er.seed = 5
+	report["escape"] = _escape_run(er, 60, 6.0) # 물가와 테두리에서 아무렇게나 움직여도 막는 선을 넘지 않는다
 	report["model"] = h.kind
 	report["outfit"] = h.outfit
 	var out: String = args.get("out", "user://motion.json")
@@ -466,6 +580,113 @@ func _motion() -> void:
 	f.store_string(JSON.stringify(report, "  "))
 	f.close()
 	print(JSON.stringify(report))
+
+# 그리지 않고, 짐승을 secs초 동안 돌아다니게 해서 울타리를 넘거나 서로 겹치거나 한자리에 갇히는지 잰다 (#23). 뒤 절반에는
+# 주인공이 방목지를 가로질러 다닌다.
+# 새는 곳 찾기: 주인공을 이곳저곳에 놓고 마구 뛰게 해서, 막는 선(물가의 테두리, 울타리, 벽)을 건너뛰거나 걸을 수 있는
+# 범위 밖으로 나가는 자리를 센다. 사용자가 0.1.75에서 선착장 옆의 바다에 갇힌 뒤로 넣었다 (#21, Claude가 정한 결정)
+func _escape() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = int(args.get("seed", "1"))
+	var out := _escape_run(r, int(args.get("runs", "400")), float(args.get("secs", "6")))
+	print(JSON.stringify(out))
+	if args.has("out"):
+		var f := FileAccess.open(args.out, FileAccess.WRITE)
+		f.store_string(JSON.stringify(out, "  "))
+
+func _escape_run(r: RandomNumberGenerator, runs: int, secs: float) -> Dictionary:
+	var h: Hero = main.hero
+	var w = main.world
+	var loop: Array = w.terrain.walk
+	var leaks := []
+	var steps := 0
+	for k in runs:
+		# 여섯에 셋은 물가와 선착장 둘레, 하나는 개울 둘레, 둘은 테두리 전체에서 시작한다
+		var p := Vector2.ZERO
+		for tries in 200:
+			if k % 6 == 3: p = Vector2(r.randf_range(50.0, 68.0), r.randf_range(-40.0, 25.0)) # 개울과 다리 둘레
+			elif k % 3 < 2:
+				p = Vector2(r.randf_range(-50.0, 46.0), r.randf_range(22.0, 38.0))
+				if k % 3 == 1: p = Vector2(r.randf_range(0.0, 16.0), r.randf_range(24.0, 38.0))
+			else:
+				var b: Array = loop[r.randi() % loop.size()]
+				p = Vector2(b[0], b[1]) + Vector2(r.randf_range(-3, 3), r.randf_range(-3, 3))
+			if w.can_stand(p, 0.35): break
+		if not w.can_stand(p, 0.35): continue
+		h.place(p.x, p.y, r.randf() * TAU)
+		var t := 0.0
+		var hold := 0.0
+		var stick := IDLE
+		var dt: float = [1.0 / 60.0, 1.0 / 30.0, 0.05][r.randi() % 3]
+		while t < secs:
+			if hold <= 0.0:
+				hold = r.randf_range(0.2, 1.6)
+				var a := r.randf() * TAU
+				stick = _stick(cos(a), sin(a), 1.0 if r.randf() < 0.75 else 0.5)
+			hold -= dt
+			t += dt
+			steps += 1
+			var a0 := Vector2(h.position.x, h.position.z)
+			h.step(dt, stick, 0.0)
+			var a1 := Vector2(h.position.x, h.position.z)
+			var why := ""
+			for o in w.near_walk(a0):
+				if Geometry2D.segment_intersects_segment(a0, a1, o.a, o.b) != null: why = "선을 건넘"
+			if not w.can_stand(a1, 0.0): why = "범위 밖"
+			if why != "":
+				leaks.append({"why": why, "from": [snappedf(a0.x, 0.01), snappedf(a0.y, 0.01)], "to": [snappedf(a1.x, 0.01), snappedf(a1.y, 0.01)], "dt": snappedf(dt, 0.001)})
+				break
+	return {"runs": runs, "steps": steps, "leaks": leaks.size(), "where": leaks.slice(0, 40)}
+
+func _animals() -> void:
+	var out := _herd_run(float(args.get("secs", "1200")))
+	var fa := FileAccess.open(args.get("out", "user://animals.json"), FileAccess.WRITE)
+	fa.store_string(JSON.stringify(out, "  "))
+	fa.close()
+	for q in out.animals: print(JSON.stringify(q))
+
+func _herd_run(secs: float) -> Dictionary:
+	var w: World = main.world
+	var dt := 1.0 / 30.0
+	var st := []
+	for a in w.animals.list:
+		st.append({"kind": a.kind, "home": a.pos, "path": 0.0, "far": 0.0, "min_room": INF, "states": {}, "stuck": 0, "overlap": INF, "slip": 0.0})
+	var hero_min := INF
+	var n := int(secs / dt)
+	for i in n:
+		var t := i * dt
+		var hp := Vector3(0, 0, 0)
+		if t > secs * 0.5:
+			var u := fmod((t - secs * 0.5) * 1.1, 116.0)
+			hp = Vector3(-30.0 + (u if u < 58.0 else 116.0 - u), 0, -42.0 + 6.0 * sin(t * 0.13))
+		var was := []
+		for a in w.animals.list: was.append(a.pos)
+		w.animals.step(dt, hp, Vector3(0, 0, 1000))
+		for k in st.size():
+			var a: Dictionary = w.animals.list[k]
+			var s: Dictionary = st[k]
+			s.path += a.pos.distance_to(was[k])
+			s.far = maxf(s.far, a.pos.distance_to(s.home))
+			s.states[a.state] = s.states.get(a.state, 0) + 1
+			if i % 10 == 0:
+				var f := Vector2(sin(a.yaw), cos(a.yaw))
+				for e in [-1.0, 0.0, 1.0]:
+					var q: Vector2 = a.pos + f * e * a.len
+					for o in w.near_bounds(q) + w.obstacles:
+						if o == a.block or o.has("box"): continue
+						var nr: Array = w._nearest(o, q)
+						var gap: float = q.distance_to(nr[0]) - nr[1] - a.r
+						if o.has("animal"): s.overlap = minf(s.overlap, gap)
+						else: s.min_room = minf(s.min_room, gap)
+				if t > secs * 0.5: hero_min = minf(hero_min, a.pos.distance_to(Vector2(hp.x, hp.z)))
+	var out := {"secs": secs, "hero_min": snappedf(hero_min, 0.01), "animals": []}
+	for k in st.size():
+		var s: Dictionary = st[k]
+		var a: Dictionary = w.animals.list[k]
+		for q in s.states: s.states[q] = snappedf(float(s.states[q]) / n, 0.01)
+		out.animals.append({"kind": s.kind, "end": [snappedf(a.pos.x, 0.1), snappedf(a.pos.y, 0.1)], "path_m": snappedf(s.path, 0.1), "far_m": snappedf(s.far, 0.1),
+			"min_room_m": snappedf(s.min_room, 0.001), "animal_gap_m": snappedf(s.overlap, 0.001), "states": s.states})
+	return out
 
 # 그리지 않고, 똑바로 걷고 뛸 때 카메라가 좌우와 앞뒤로 얼마나 흔들리는지 잰다 (#27 넷째 판). 프레임마다 카메라, 몸의 자리
 # (디딘 발 고정이 옮기는 뿌리), 골반의 자리를 적고, 셈은 tools/cam_sway.py가 한다.
@@ -511,6 +732,17 @@ func _house_clear(p: Vector2) -> float:
 		var d: float = (p - nr[0]).length()
 		d = -d if nr[2] else d - nr[1]
 		best = minf(best, d - Hero.BODY_RADIUS)
+	return best
+
+# 몸의 가장자리에서 울타리와 문기둥, 문짝까지의 가장 짧은 거리(m)
+func _fence_clear(p: Vector2) -> float:
+	var best := INF
+	for o in main.world.near_bounds(p):
+		if not o.has("fence"): continue
+		var nr: Array = main.world._nearest(o, p)
+		best = minf(best, p.distance_to(nr[0]) - nr[1] - Hero.BODY_RADIUS)
+	for h in main.world.farm.info.get("haystacks", []): # 건초더미도 함께 잰다
+		best = minf(best, p.distance_to(Vector2(h.x, h.z)) - 1.15 * float(h.scale) - Hero.BODY_RADIUS)
 	return best
 
 # 화면을 터치해서 조이스틱과 카메라, 버튼이 되는지 본다. 터치는 Input.parse_input_event로 넣는다.
@@ -621,6 +853,15 @@ func _perf() -> void:
 		var keep: PackedStringArray = str(args["hides"]).split(",")
 		for k in hide.keys():
 			if not k in keep: hide.erase(k)
+	# --views=play,east처럼 고르면 그 장면만 센다
+	if args.has("views"):
+		var vk: PackedStringArray = str(args["views"]).split(",")
+		views = views.filter(func(v): return v[0] in vk)
+	# 밭 안에서 본 장면은 --views로 고를 때만 센다. 자가 점검의 기준선에는 아직 없다 (#19)
+	for v in _view_list():
+		if v[0] in ["jetty", "jetty-back", "beach-wide", "training", "sty", "pasture", "sheep"] and v[0] in str(args.get("views", "")).split(","): views.append([v[0], v[1], v[2], v[3]])
+	if "field" in str(args.get("views", "")):
+		views.append(["field", Vector3(104.0, 0, -27.0), 1.2, [1.5 + PI, 0.12, 3.8]])
 	var report := {}
 	for v in views:
 		main.hero.place(v[1].x, v[1].z, v[2])
@@ -711,17 +952,26 @@ func _review_seqs() -> Array:
 	var W := Vector2(-5.0, 29.8)
 	return [
 		# 물가로 달리기: 여섯째 판의 물을 고칠 때 쓴 장면과 같다(--test=shore-run의 기본값)
-		["shore-run", Vector2(0, 16), 0.0, [PI, 0.14, 4.2], _stick(0, -1, 1.0), 36, 0.0],
+		["shore-run", Vector2(0, 17.6), 0.0, [PI, 0.14, 4.2], _stick(0, -1, 1.0), 36, 0.0],
 		# 물가 바로 앞까지 뛰어가서 선다. 카메라는 가깝고 조금 내려다본다: 사용자가 "아주 가까이 가면 흔들린다"고 한 물 (#27)
 		["shore-close", Vector2(-3, 24.5), 0.0, [PI - 0.35, 0.30, 3.0], _stick(0, -1, 1.0), 48, 0.0],
 		# 처음 자리에서 건너편 벽을 따라 천천히 훑는다(프레임마다 0.003 rad, 화면 가운데에서 1화소쯤): 먼 숲과 벼랑 (#28)
 		["pan-wall", S, hy - 0.54, [cy - 0.95, 0.10, 4.2], IDLE, 36, 0.003],
 		# 서쪽의 바위 언덕과 등성이를 천천히 훑는다: 가까운 바위의 판과 틈 (#30). 자가 점검의 기본 구간은 아니다
 		["pan-west", Vector2(-34, 8), -1.5708, [-1.5708 + PI - 0.05, 0.1, 5.0], IDLE, 36, 0.003],
+		# 마당에서 개울 너머의 밭과 울타리를 천천히 훑는다: 되풀이되는 무늬가 멀리서 지글거리는지 (#19, 사용자가 0.1.76에서 찾음).
+		# 봄의 이랑이 가장 잘 드러나므로 --season=spring으로 본다. 자가 점검의 기본 구간은 아니다
+		["pan-field", Vector2(14, -5), 1.75, [4.86, 0.18, 4.6], IDLE, 24, 0.002],
+		# 개울을 걸어서 건넌다: 발 둘레의 물결 (#19). 자가 점검의 기본 구간은 아니다. --seq-step=8로 건너는 동안을 짧게 본다
+		["brook-wade", Vector2(52.5, 8.5), PI / 2.0, [PI / 2.0 + PI + 0.45, 0.30, 3.8], _stick(0, -1, 0.5), 24, 0.0],
 		# 마당을 걷는다: 풀과 가까운 땅
 		["yard-walk", S, hy, [cy, 0.16, 4.2], _stick(0, -1, 0.5), 36, 0.0],
 		# 처음 화면을 멈춘 채로 본다: 물결, 구름, 풀의 바람처럼 저절로 움직이는 것만 남는다
 		["still", S, hy, [cy, 0.14, 4.2], IDLE, 24, 0.0],
+		# 지붕의 연기가 흐르는 모습 (#32). 자가 점검의 기본 구간은 아니다
+		["smoke-still", Vector2(3.6, 4.0), PI + 0.15, [0.15, -0.16, 5.0], IDLE, 24, 0.0],
+		# 보리밭 사이의 길을 달린다: 줄기가 세워지고 눕는 거리와 바람결 (#19). 자가 점검의 기본 구간은 아니다
+		["field-run", Vector2(84, -19.0), 1.9, [1.9 + PI + 0.25, 0.14, 4.4], _stick(0, -1, 1.0), 24, 0.0],
 		# 물가에 붙어 서서 본다(주인공도 카메라도 멈춘다): 사용자가 "물가에 서 있어도 시야에 따라 계속 떨린다"고 한 물 (#27).
 		# 걸을 수 있는 땅의 남쪽 끝(z 30.1)에서 폭포 쪽, 해 쪽, 발밑의 물을 본다.
 		["shore-still-fall", W, 0.0, [-2.71, 0.14, 4.2], IDLE, 30, 0.0],
@@ -729,6 +979,11 @@ func _review_seqs() -> Array:
 		["shore-still-down", W, 0.0, [PI - 0.35, 0.30, 3.0], IDLE, 30, 0.0],
 		# 물가에 서서 폭포 쪽을 천천히 돌아본다(프레임마다 0.01 rad, 손가락으로 천천히 끄는 빠르기): "시야에 따라 떨린다" (#27)
 		["shore-pan", W, 0.0, [-2.89, 0.14, 4.2], IDLE, 36, 0.01],
+		# 가끔 부는 센 바람의 앞머리가 풀밭과 보리밭을 쓸고 지나간다. 마지막 값은 앞머리가 시작하는 자리(주인공에서 바람이 오는 쪽으로 몇 m)다.
+		# 자가 점검의 기본 구간은 아니다. --seq-step=4로 네 걸음마다 그리면 지나가는 모습 전체를 짧게 본다 (#32)
+		["gust-yard", S, hy, [cy, 0.12, 4.2], IDLE, 48, 0.0, 14.0],
+		["gust-meadow", Vector2(-20, -26), 0.4, [0.4 + PI, 0.16, 4.2], IDLE, 48, 0.0, 14.0],
+		["gust-field", Vector2(84, -19.0), 1.9, [1.9 + PI + 0.25, 0.16, 4.8], IDLE, 48, 0.0, 14.0],
 	]
 
 var _mask_saved := {}
@@ -764,7 +1019,7 @@ func _mask_begin() -> void:
 			_mask_nodes.append(n)
 	_mask_over = []
 	_mask_cover(main.hero, Color(1, 0, 0))
-	for g in ["house", "furniture"]:
+	for g in ["house", "furniture", "animals"]: # 울타리는 셰이더가 스스로 칠한다(잘라낸 자리를 지킨다)
 		for n in main.world.perf_groups.get(g, []): _mask_cover(n, Color(1, 0, 1))
 	RenderingServer.global_shader_parameter_set("review_mask", 1.0)
 
@@ -806,6 +1061,8 @@ func _set_quality(q: String) -> void:
 func _tones() -> void:
 	var set_f := []
 	var set_t := []
+	var set_l := []
+	var set_w := []
 	var out: String = args.get("out", "user://tones")
 	var views := {}
 	for v in _view_list(): views[v[0]] = v
@@ -815,16 +1072,21 @@ func _tones() -> void:
 		main.world.apply_mood(mood)
 		for name in str(args.get("views", "play,west,wall,toward-house")).split(",", false):
 			main.world.grade_test = {}
-			main.world._apply_grade(main.world.MOODS[mood])
+			main.world._apply_grade(main.world.mood_values(mood))
 			await _pose_view(views[name])
 			for va in str(args.get("variants", "now")).split("|", false):
 				var parts := va.split(";")
 				var g := {}
 				if parts.size() > 1:
 					for kv in parts[1].split(",", false): g[kv.split(":")[0]] = float(kv.split(":")[1])
-				# f.이름:값은 숲(먼 그림)의, t.이름:값은 땅의 셰이더 값이다. 다음 판에서는 기본값으로 되돌린다.
+				# f.이름:값은 숲(먼 그림)의, t.이름:값은 땅의, l.이름:값은 가까운 나무의 잎의, w.이름:값은 물의 셰이더 값이다. 다음 판에서는 기본값으로 되돌린다.
 				for k in set_f: main.world.forest_mat.set_shader_parameter(k, null)
 				for k in set_t: main.world.terrain_mat.set_shader_parameter(k, null)
+				for k in set_l:
+					for l in main.world.leaf_mats: l.set_shader_parameter(k, null)
+				set_l = []
+				for k in set_w: main.world.water_mat.set_shader_parameter(k, null)
+				set_w = []
 				set_f = []
 				set_t = []
 				for k in g:
@@ -834,8 +1096,14 @@ func _tones() -> void:
 					elif String(k).begins_with("t."):
 						main.world.terrain_mat.set_shader_parameter(String(k).substr(2), g[k])
 						set_t.append(String(k).substr(2))
+					elif String(k).begins_with("l."):
+						for l in main.world.leaf_mats: l.set_shader_parameter(String(k).substr(2), g[k])
+						set_l.append(String(k).substr(2))
+					elif String(k).begins_with("w."):
+						main.world.water_mat.set_shader_parameter(String(k).substr(2), g[k])
+						set_w.append(String(k).substr(2))
 				main.world.grade_test = g
-				main.world._apply_grade(main.world.MOODS[mood])
+				main.world._apply_grade(main.world.mood_values(mood))
 				for i in 6: await RenderingServer.frame_post_draw
 				var dir := out.path_join(parts[0]).path_join(mood)
 				DirAccess.make_dir_recursive_absolute(dir)
@@ -898,7 +1166,13 @@ func _review_seq(sq: Array, dir: String, every: int) -> void:
 		main.hero.place(sq[1].x, sq[1].y, sq[2])
 		_set_cam(sq[3][0], sq[3][1], sq[3][2])
 		for i in 20: _step(dt, sq[4])
-		for i in sq[5]:
+		if sq.size() > 7:
+			main.world.blow(1, 0.95)
+			var g: Dictionary = main.world.gusts[0]
+			g.s = Vector2(sq[1]).dot(main.world.WIND_DIR) - float(sq[7])
+			g.t = 3.0
+		for i in int(args.get("seq-n", str(sq[5]))):
+			for _k in int(args.get("seq-step", "1")) - 1: _step(dt, sq[4])
 			main.cam.yaw += sq[6]
 			if pass_i == 0:
 				await _draw_frame(dt, sq[4])

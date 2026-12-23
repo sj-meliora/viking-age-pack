@@ -15,6 +15,7 @@
 
 - [`pipeline/`](pipeline): 입력 그림에서 모델을 만드는 Blender 스크립트와 인물별 설정, 단계별 결과. 쓰는 법과 평가 방법은 [`pipeline/README.md`](pipeline/README.md)에 있다. 구조물(롱하우스)을 만드는 스크립트는 [`pipeline/structures/`](pipeline/structures)에 있다. 게임의 배경인 피요르드의 땅을 굽는 스크립트는 [`pipeline/terrain/`](pipeline/terrain)에 있고, 실제 피요르드의 높이 자료로 벽을 재는 스크립트는 [`pipeline/terrain/glacial/`](pipeline/terrain/glacial)에 있다.
 - [`pipeline/vegetation/`](pipeline/vegetation): 피요르드의 비탈에 심는 나무(소나무, 가문비나무, 자작나무)의 GLB와 먼 나무의 그림(임포스터 아틀라스)을 만드는 스크립트. 쓰는 법과 결과는 [`pipeline/vegetation/README.md`](pipeline/vegetation/README.md)에 있다.
+- [`pipeline/animals/`](pipeline/animals): 우리의 돼지와 방목지의 양의 모델, 뼈대, 텍스처, 동작을 만드는 스크립트. 쓰는 법과 방법은 [`pipeline/animals/README.md`](pipeline/animals/README.md)에 있다.
 - [`game/`](game): 주인공이 롱하우스가 있는 마당을 걷고 뛰는 안드로이드 시험용 게임(Godot 4.8). 에셋 묶음의 시험장이기도 하다. 조작, 화질, 배경과 빛, 빌드와 릴리즈는 [`game/README.md`](game/README.md)에 있다. APK는 [`.github/workflows/hero-walk-android.yml`](.github/workflows/hero-walk-android.yml)이 만든다. 게임을 이 환경에서 굽고 재서 스스로 판정하는 자가 점검의 기준선은 [`game/review/`](game/review)에 있고, 쓰는 법은 [`game/README.md`](game/README.md)의 "자가 점검 구조"에 있다. 폰과 같은 조건(0.5배+FSR1)으로 굽고 물의 흔들림을 재는 도구는 [`game/review/phone/`](game/review/phone)에 있다.
 
 - [`wiki/`](wiki): 작업하면서 얻은 지식을 모은 위키(Karpathy의 LLM Wiki 패턴). 깨달음과 개선 거리(`insights/`), 주인공(`hero/`), 세계(`world/`), 게임(`game/`), 일하는 방법(`method/`)으로 나눈다. 규칙은 [`wiki/README.md`](wiki/README.md)에 있다.

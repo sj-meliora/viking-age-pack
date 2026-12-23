@@ -1,0 +1,22 @@
+{
+ "tris": {
+  "cabbage_a": 168,
+  "cabbage_b": 168,
+  "bean_a": 16,
+  "onion_a": 12,
+  "haystack_a": 371,
+  "haystack_b": 371
+ },
+ "haystack": {
+  "radius": 1.15,
+  "height": 2.3
+ },
+ "cells": 6,
+ "glb_kb": 57.9,
+ "png_kb": {
+  "veg.png": 593,
+  "hay_col.png": 575,
+  "hay_nrm.png": 543,
+  "hay_card.png": 138
+ }
+}

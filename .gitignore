@@ -13,6 +13,13 @@ game/godot/data/terrain.json
 game/godot/data/terrain.bin
 game/godot/assets/terrain/
 game/godot/assets/vegetation/
+game/godot/assets/farm/
+game/godot/assets/animals/
+game/godot/data/animals.json
+game/godot/data/farm.json
+game/godot/data/yard.json
+game/godot/data/beach.json
+game/godot/data/training.json
 game/godot/data/impostor.json
 game/godot/data/trees.json
 

@@ -52,6 +52,57 @@ float cloud_n2(vec2 uv, float th) {
 	return n - e * cloud_edge * rim;
 }
 
+// 두께가 있는 구름 (#29, Claude가 정한 결정): 밑면(cloud_height)에서 꼭대기까지 여러 층을 가까운 것부터 겹쳐 읽는다.
+// 위로 갈수록 문턱값을 올려서, 밑은 평평하고 두꺼운 속만 솟는다. 밑면은 잿빛, 솟은 꼭대기와 해 쪽의 옆은 밝다.
+uniform float cloud_vol = 1.0;        // 0이면 평평한 구름으로 그린다
+uniform float cloud_thick = 350.0;    // 밑면에서 꼭대기까지(m)
+uniform float cloud_rise = 0.22;      // 꼭대기에서 문턱값이 오르는 만큼
+uniform float cloud_run = 450.0;      // 층이 옆으로 벌어지는 거리의 끝(m)
+uniform float cloud_comb = 0.7;       // 층마다 읽는 그림을 층 사이 간격의 이만큼으로 흐린다. 0이면 옛 방식
+uniform int cloud_steps = 8;          // 층의 수 (낮은 화질에서는 5)
+
+vec4 cloud_volume(vec3 d, vec3 pos, vec3 sky_col, float sd) {
+	float th = 1.0 - cloud_cover;
+	vec2 sun2 = normalize(sun_dir.xz + vec2(1e-4)) * (420.0 / cloud_scale);
+	vec2 drift = cloud_wind * cloud_time;
+	// 수평선 가까이에서는 층 사이가 옆으로 크게 벌어져 계단이 보이므로 두께를 줄인다
+	float tk = min(cloud_thick, cloud_run * d.y);
+	// 층을 여덟 장만 겹치므로, 층 사이의 간격보다 잔 무늬를 층마다 읽으면 그 무늬가 층의 수만큼 되풀이되어
+	// 구름의 가장자리가 빗살처럼 보였다. 층마다 읽는 그림은 간격만큼 흐리게 하고, 잔 무늬는 밑면에서 한 번만 읽어
+	// 모든 층에 같이 뺀다 (#29, Claude가 정한 결정).
+	float t0 = 2.0 * (cloud_height - pos.y) / (d.y + sqrt(d.y * d.y + 0.005));
+	vec2 uv0 = (pos.xz + d.xz * t0 - drift) / cloud_scale;
+	float gap = length(d.xz) * 2.0 * tk / float(cloud_steps) / (d.y + sqrt(d.y * d.y + 0.005)) / cloud_scale;
+	float texels = float(textureSize(cloud_tex, 0).x);
+	float lod = max(log2(max(gap * texels * cloud_comb, 1.0)), log2(max(t0 / cloud_scale * texels * 0.0016 / max(d.y, 0.05), 1.0)));
+	float fine = (texture(cloud_tex, uv0 * 5.1 + vec2(0.37, 0.71)).g - 0.5) * 0.6 + (texture(cloud_tex, uv0 * 11.3 + vec2(0.13, 0.57)).g - 0.5) * 0.4;
+	vec3 acc = vec3(0.0);
+	float left = 1.0;
+	for (int i = 0; i < cloud_steps; i++) {
+		float h = (float(i) + 0.5) / float(cloud_steps);
+		float H = cloud_height + tk * h;
+		float t = 2.0 * (H - pos.y) / (d.y + sqrt(d.y * d.y + 0.005));
+		vec2 uv = (pos.xz + d.xz * t - drift) / cloud_scale;
+		vec4 c = cloud_comb > 0.0 ? textureLod(cloud_tex, uv, lod) : texture(cloud_tex, uv);
+		float e = cloud_comb > 0.0 ? fine : texture(cloud_tex, uv * 5.1 + vec2(0.37, 0.71)).g - 0.5;
+		float n = c.r - e * (0.10 + 0.10 * h);
+		float a = smoothstep(0.0, cloud_soft * 1.6, n - th - cloud_rise * h) * 0.55;
+		a = 1.0 - pow(1.0 - a, 8.0 / float(cloud_steps));
+		if (a < 0.003) continue;
+		float ns = texture(cloud_tex, uv + sun2, 1.0).r; // 해 쪽이 더 두꺼우면 그늘
+		float side = clamp((c.r - ns) * 3.5, -0.5, 0.5);
+		float core = clamp((c.r - th) * 3.2, 0.0, 1.0);
+		float l = clamp(mix(0.50 - 0.50 * core, 1.0, smoothstep(0.05, 0.85, h)) + side * 0.7, 0.0, 1.0);
+		vec3 cc = mix(cloud_shade.rgb, cloud_lit.rgb, l);
+		cc += sun_color.rgb * (pow(sd, 5.0) * 0.45) * (1.0 - core);
+		acc += cc * a * left;
+		left *= 1.0 - a;
+		if (left < 0.03) break;
+	}
+	float o = 1.0 - left;
+	return vec4(o > 1e-3 ? acc / o : sky_col, o);
+}
+
 float cloud_d(float n) {
 	float th = 1.0 - cloud_cover;
 	return smoothstep(th - cloud_soft * 0.5, th + cloud_soft * 0.5, n);
@@ -75,6 +126,12 @@ void sky() {
 		if (!AT_CUBEMAP_PASS) wp -= cloud_wind * cloud_time;
 		vec2 uv = wp / cloud_scale;
 		float th = 1.0 - cloud_cover;
+		if (cloud_vol > 0.5 && !AT_CUBEMAP_PASS) {
+			vec4 v = d.y > 0.004 ? cloud_volume(d, POSITION, col, sd) : vec4(0.0);
+			float far = smoothstep(0.32, 0.0, d.y);
+			dens = v.a * smoothstep(0.0, 0.06, d.y) * cloud_opacity;
+			col = mix(col, mix(v.rgb, horizon_color.rgb * 1.02, far * 0.55), dens);
+		} else {
 		float n = cloud_v2 > 0.5 ? cloud_n2(uv, th) : cloud_n(uv);
 		dens = cloud_d(n);
 		if (dens > 0.0) {
@@ -109,6 +166,7 @@ void sky() {
 			cc = mix(cc, horizon_color.rgb * 1.02, far * 0.55);
 			dens *= smoothstep(0.0, 0.06, d.y) * cloud_opacity;
 			col = mix(col, cc, dens);
+		}
 		}
 		if (!AT_CUBEMAP_PASS) {
 			float disc = smoothstep(sun_disc - 0.00002, sun_disc + 0.00001, dot(d, sun_dir));

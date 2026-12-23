@@ -24,5 +24,6 @@ void fragment() {
 	col *= mix(0.6, 1.0, smoothstep(0.0, 0.25, wy));
 	ALBEDO = col;
 	ROUGHNESS = 0.88;
+	SPECULAR = 0.3; // 적지 않으면 0.5라서 비껴 본 면이 하늘빛을 얹고 허옇게 뜬다
 	if (review_mask > 0.5) { ALBEDO = vec3(0.0); ROUGHNESS = 1.0; METALLIC = 0.0; SPECULAR = 0.0; EMISSION = rm_color(RM_STRUCTURE); }
 }
