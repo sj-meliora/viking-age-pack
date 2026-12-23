@@ -1,567 +1,617 @@
 {
- "sha": "998cb35bed43777c0c3b09691221ffb7aa9c930f",
- "accepted": "2026-12-22",
- "note": "PR #35를 병합한 판 (사용자: 물과 벽의 깜박임이 느껴지지 않는다)",
+ "sha": "8fcc55fd88696b5319c45987a237c484620cf711",
+ "accepted": "2026-12-23",
+ "note": "",
  "motion_ok": true,
  "seqs": {
   "high-sun/pan-wall": {
    "water": {
-    "flicker": 0.0142,
-    "motion": 0.00246,
-    "frac": 0.087
+    "flicker": 0.0089,
+    "motion": 0.00215,
+    "frac": 0.0473
    },
    "forest": {
-    "flicker": 0.0387,
-    "motion": 0.00534,
-    "frac": 0.2067
+    "flicker": 0.0212,
+    "motion": 0.00373,
+    "frac": 0.1641
    },
    "far": {
-    "flicker": 0.0275,
-    "motion": 0.00444,
-    "frac": 0.1509
+    "flicker": 0.0087,
+    "motion": 0.00297,
+    "frac": 0.128
    },
    "cliff": {
-    "flicker": 0.0284,
-    "motion": 0.00442,
-    "frac": 0.1094
+    "flicker": 0.0298,
+    "motion": 0.00432,
+    "frac": 0.1109
    },
    "grass": {
-    "flicker": 0.6831,
-    "motion": 0.04933,
-    "frac": 0.462
+    "flicker": 0.6867,
+    "motion": 0.05499,
+    "frac": 0.421
    },
    "near": {
-    "flicker": 0.672,
-    "motion": 0.04856,
-    "frac": 0.473
+    "flicker": 0.686,
+    "motion": 0.05493,
+    "frac": 0.4217
    },
    "other": {
-    "flicker": 0.3856,
-    "motion": 0.03056,
-    "frac": 0.0262
+    "flicker": 0.4403,
+    "motion": 0.03518,
+    "frac": 0.1104
    }
   },
   "high-sun/shore-close": {
    "water": {
-    "flicker": 0.0183,
-    "motion": 0.01266,
-    "frac": 0.3295
+    "flicker": 0.0464,
+    "motion": 0.02251,
+    "frac": 0.3557
    },
    "forest": {
-    "flicker": 0.0039,
-    "motion": 0.00188,
-    "frac": 0.1104
+    "flicker": 0.007,
+    "motion": 0.0021,
+    "frac": 0.0988
    },
    "far": {
-    "flicker": 0.0016,
-    "motion": 0.00138,
-    "frac": 0.0447
+    "flicker": 0.0086,
+    "motion": 0.00241,
+    "frac": 0.0381
    },
    "cliff": {
-    "flicker": 0.0006,
-    "motion": 0.00103,
-    "frac": 0.0162
+    "flicker": 0.0259,
+    "motion": 0.00557,
+    "frac": 0.0145
    },
    "near": {
-    "flicker": 0.8215,
-    "motion": 0.09643,
-    "frac": 0.447
+    "flicker": 0.8398,
+    "motion": 0.10878,
+    "frac": 0.3679
+   },
+   "other": {
+    "flicker": 0.8999,
+    "motion": 0.17299,
+    "frac": 0.0642
    }
   },
   "high-sun/shore-pan": {
    "water": {
-    "flicker": 0.0183,
-    "motion": 0.00956,
-    "frac": 0.2743
+    "flicker": 0.0135,
+    "motion": 0.00788,
+    "frac": 0.2151
    },
    "forest": {
-    "flicker": 0.0365,
-    "motion": 0.00526,
-    "frac": 0.2063
+    "flicker": 0.0269,
+    "motion": 0.00422,
+    "frac": 0.2039
    },
    "far": {
-    "flicker": 0.036,
-    "motion": 0.00562,
-    "frac": 0.1276
+    "flicker": 0.0185,
+    "motion": 0.00439,
+    "frac": 0.1225
    },
    "cliff": {
-    "flicker": 0.0358,
-    "motion": 0.00561,
-    "frac": 0.0828
+    "flicker": 0.0183,
+    "motion": 0.00456,
+    "frac": 0.0816
    },
    "near": {
-    "flicker": 0.7785,
-    "motion": 0.07686,
-    "frac": 0.3326
+    "flicker": 0.7794,
+    "motion": 0.07652,
+    "frac": 0.3478
+   },
+   "other": {
+    "flicker": 0.6257,
+    "motion": 0.06373,
+    "frac": 0.0182
    }
   },
   "high-sun/shore-run": {
    "water": {
-    "flicker": 0.0064,
-    "motion": 0.00228,
-    "frac": 0.1377
+    "flicker": 0.0266,
+    "motion": 0.0062,
+    "frac": 0.0848
    },
    "forest": {
-    "flicker": 0.003,
-    "motion": 0.00175,
-    "frac": 0.2096
+    "flicker": 0.0046,
+    "motion": 0.00157,
+    "frac": 0.1924
    },
    "far": {
-    "flicker": 0.0015,
-    "motion": 0.00129,
-    "frac": 0.1301
+    "flicker": 0.0016,
+    "motion": 0.00116,
+    "frac": 0.118
    },
    "cliff": {
-    "flicker": 0.0014,
-    "motion": 0.00118,
-    "frac": 0.0901
+    "flicker": 0.0025,
+    "motion": 0.00127,
+    "frac": 0.0867
    },
    "grass": {
-    "flicker": 0.7656,
-    "motion": 0.06772,
-    "frac": 0.4194
+    "flicker": 0.8086,
+    "motion": 0.09386,
+    "frac": 0.2621
    },
    "near": {
-    "flicker": 0.7298,
-    "motion": 0.06515,
-    "frac": 0.4752
+    "flicker": 0.7699,
+    "motion": 0.08783,
+    "frac": 0.3993
+   },
+   "other": {
+    "flicker": 0.8715,
+    "motion": 0.14591,
+    "frac": 0.1124
    }
   },
   "high-sun/shore-still-down": {
    "water": {
-    "flicker": 0.0002,
-    "motion": 0.00054,
-    "frac": 0.4519
+    "flicker": 0.0015,
+    "motion": 0.00096,
+    "frac": 0.4243
    },
    "forest": {
-    "flicker": 0.0001,
-    "motion": 4e-05,
-    "frac": 0.1102
+    "flicker": 0.0,
+    "motion": 2e-05,
+    "frac": 0.1122
    },
    "far": {
-    "flicker": 0.0001,
-    "motion": 6e-05,
-    "frac": 0.0448
+    "flicker": 0.0,
+    "motion": 3e-05,
+    "frac": 0.0428
    },
    "cliff": {
     "flicker": 0.0,
     "motion": 1e-05,
-    "frac": 0.0161
+    "frac": 0.0156
    },
    "near": {
-    "flicker": 0.0014,
-    "motion": 0.00069,
-    "frac": 0.3082
+    "flicker": 0.0024,
+    "motion": 0.00089,
+    "frac": 0.3358
    }
   },
   "high-sun/shore-still-fall": {
    "water": {
-    "flicker": 0.0004,
-    "motion": 0.00059,
-    "frac": 0.2762
+    "flicker": 0.0005,
+    "motion": 0.00055,
+    "frac": 0.221
    },
    "forest": {
-    "flicker": 0.0,
-    "motion": 2e-05,
-    "frac": 0.2062
+    "flicker": 0.0003,
+    "motion": 6e-05,
+    "frac": 0.2066
    },
    "far": {
-    "flicker": 0.0,
-    "motion": 2e-05,
-    "frac": 0.1308
+    "flicker": 0.001,
+    "motion": 0.00018,
+    "frac": 0.1265
    },
    "cliff": {
-    "flicker": 0.0,
-    "motion": 2e-05,
-    "frac": 0.0841
+    "flicker": 0.0018,
+    "motion": 0.00033,
+    "frac": 0.0827
    },
    "near": {
-    "flicker": 0.0014,
-    "motion": 0.0006,
-    "frac": 0.3307
+    "flicker": 0.0029,
+    "motion": 0.00081,
+    "frac": 0.3466
+   },
+   "other": {
+    "flicker": 0.0027,
+    "motion": 0.00037,
+    "frac": 0.0187
    }
   },
   "high-sun/shore-still-sun": {
    "sky": {
-    "flicker": 0.0,
-    "motion": 9e-05,
-    "frac": 0.038
+    "flicker": 0.0001,
+    "motion": 6e-05,
+    "frac": 0.0345
    },
    "water": {
-    "flicker": 0.0004,
-    "motion": 0.00076,
-    "frac": 0.2646
+    "flicker": 0.0007,
+    "motion": 0.00067,
+    "frac": 0.2323
    },
    "forest": {
-    "flicker": 0.0001,
-    "motion": 3e-05,
-    "frac": 0.1445
+    "flicker": 0.0,
+    "motion": 1e-05,
+    "frac": 0.143
    },
    "far": {
-    "flicker": 0.0001,
-    "motion": 3e-05,
-    "frac": 0.0802
+    "flicker": 0.0,
+    "motion": 2e-05,
+    "frac": 0.0807
    },
    "cliff": {
-    "flicker": 0.0001,
-    "motion": 3e-05,
-    "frac": 0.0534
+    "flicker": 0.0004,
+    "motion": 5e-05,
+    "frac": 0.0559
    },
    "grass": {
-    "flicker": 0.0295,
-    "motion": 0.00226,
-    "frac": 0.0246
+    "flicker": 0.0065,
+    "motion": 0.00056,
+    "frac": 0.0162
    },
    "near": {
-    "flicker": 0.0031,
-    "motion": 0.00062,
-    "frac": 0.4225
+    "flicker": 0.004,
+    "motion": 0.00103,
+    "frac": 0.4396
+   },
+   "other": {
+    "flicker": 0.036,
+    "motion": 0.00358,
+    "frac": 0.0156
    }
   },
   "high-sun/still": {
    "sky": {
-    "flicker": 0.0001,
-    "motion": 9e-05,
-    "frac": 0.0504
+    "flicker": 0.0,
+    "motion": 4e-05,
+    "frac": 0.0542
    },
    "water": {
-    "flicker": 0.0003,
-    "motion": 0.00013,
-    "frac": 0.0568
+    "flicker": 0.0001,
+    "motion": 3e-05,
+    "frac": 0.0345
    },
    "forest": {
-    "flicker": 0.0002,
-    "motion": 7e-05,
-    "frac": 0.1926
+    "flicker": 0.0011,
+    "motion": 0.00025,
+    "frac": 0.1561
    },
    "far": {
-    "flicker": 0.0001,
-    "motion": 5e-05,
-    "frac": 0.0644
+    "flicker": 0.001,
+    "motion": 0.00021,
+    "frac": 0.0619
    },
    "cliff": {
-    "flicker": 0.0,
-    "motion": 3e-05,
-    "frac": 0.0405
+    "flicker": 0.0007,
+    "motion": 0.00015,
+    "frac": 0.0462
    },
    "grass": {
-    "flicker": 0.0612,
-    "motion": 0.00471,
-    "frac": 0.5226
+    "flicker": 0.0223,
+    "motion": 0.00208,
+    "frac": 0.4815
    },
    "near": {
-    "flicker": 0.0601,
-    "motion": 0.00463,
-    "frac": 0.5327
+    "flicker": 0.0222,
+    "motion": 0.00208,
+    "frac": 0.4843
    },
    "other": {
-    "flicker": 0.0036,
-    "motion": 0.00039,
-    "frac": 0.046
+    "flicker": 0.0099,
+    "motion": 0.00111,
+    "frac": 0.1045
    }
   },
   "high-sun/yard-walk": {
    "sky": {
-    "flicker": 0.0153,
-    "motion": 0.00236,
-    "frac": 0.0432
+    "flicker": 0.0029,
+    "motion": 0.00051,
+    "frac": 0.0443
    },
    "water": {
-    "flicker": 0.0028,
-    "motion": 0.00053,
-    "frac": 0.0598
+    "flicker": 0.004,
+    "motion": 0.00085,
+    "frac": 0.0355
    },
    "forest": {
-    "flicker": 0.0262,
-    "motion": 0.00359,
-    "frac": 0.1904
+    "flicker": 0.0085,
+    "motion": 0.00162,
+    "frac": 0.151
    },
    "far": {
-    "flicker": 0.0039,
-    "motion": 0.00097,
-    "frac": 0.0574
+    "flicker": 0.0014,
+    "motion": 0.00085,
+    "frac": 0.0543
    },
    "cliff": {
-    "flicker": 0.0036,
-    "motion": 0.00071,
-    "frac": 0.0346
+    "flicker": 0.0054,
+    "motion": 0.00127,
+    "frac": 0.0404
    },
    "grass": {
-    "flicker": 0.6535,
-    "motion": 0.05087,
-    "frac": 0.5469
+    "flicker": 0.6939,
+    "motion": 0.06296,
+    "frac": 0.513
    },
    "near": {
-    "flicker": 0.6438,
-    "motion": 0.05013,
-    "frac": 0.5575
+    "flicker": 0.6927,
+    "motion": 0.06285,
+    "frac": 0.5162
    },
    "other": {
-    "flicker": 0.3192,
-    "motion": 0.03336,
-    "frac": 0.0403
+    "flicker": 0.4693,
+    "motion": 0.06289,
+    "frac": 0.0979
    }
   },
   "low-sun/pan-wall": {
    "water": {
-    "flicker": 0.0305,
-    "motion": 0.0035,
-    "frac": 0.0849
+    "flicker": 0.0096,
+    "motion": 0.00288,
+    "frac": 0.0486
    },
    "forest": {
-    "flicker": 0.0614,
-    "motion": 0.00795,
-    "frac": 0.1853
+    "flicker": 0.0288,
+    "motion": 0.00555,
+    "frac": 0.1468
    },
    "far": {
-    "flicker": 0.061,
-    "motion": 0.00822,
-    "frac": 0.1427
+    "flicker": 0.0285,
+    "motion": 0.00601,
+    "frac": 0.1237
    },
    "cliff": {
-    "flicker": 0.0594,
-    "motion": 0.00797,
-    "frac": 0.105
+    "flicker": 0.0421,
+    "motion": 0.00672,
+    "frac": 0.1068
    },
    "grass": {
-    "flicker": 0.5704,
-    "motion": 0.03819,
-    "frac": 0.4002
+    "flicker": 0.5658,
+    "motion": 0.03984,
+    "frac": 0.372
    },
    "near": {
-    "flicker": 0.5625,
-    "motion": 0.03776,
-    "frac": 0.4091
+    "flicker": 0.565,
+    "motion": 0.03981,
+    "frac": 0.3734
    },
    "other": {
-    "flicker": 0.4148,
-    "motion": 0.03391,
-    "frac": 0.0244
+    "flicker": 0.3946,
+    "motion": 0.0327,
+    "frac": 0.093
    }
   },
   "low-sun/shore-close": {
    "water": {
-    "flicker": 0.0251,
-    "motion": 0.01094,
-    "frac": 0.3279
+    "flicker": 0.0565,
+    "motion": 0.01958,
+    "frac": 0.3545
    },
    "forest": {
-    "flicker": 0.0027,
-    "motion": 0.00203,
-    "frac": 0.0995
+    "flicker": 0.0046,
+    "motion": 0.00211,
+    "frac": 0.0886
    },
    "far": {
-    "flicker": 0.0203,
-    "motion": 0.00375,
-    "frac": 0.0415
+    "flicker": 0.009,
+    "motion": 0.00277,
+    "frac": 0.0341
    },
    "cliff": {
-    "flicker": 0.0012,
-    "motion": 0.00148,
-    "frac": 0.015
+    "flicker": 0.0267,
+    "motion": 0.00602,
+    "frac": 0.0133
    },
    "near": {
-    "flicker": 0.7851,
-    "motion": 0.08212,
-    "frac": 0.4435
+    "flicker": 0.8105,
+    "motion": 0.09421,
+    "frac": 0.3663
+   },
+   "other": {
+    "flicker": 0.9002,
+    "motion": 0.17208,
+    "frac": 0.0637
    }
   },
   "low-sun/shore-pan": {
    "water": {
-    "flicker": 0.0307,
-    "motion": 0.00894,
-    "frac": 0.2733
+    "flicker": 0.0219,
+    "motion": 0.00775,
+    "frac": 0.2154
    },
    "forest": {
-    "flicker": 0.058,
-    "motion": 0.00757,
-    "frac": 0.1891
+    "flicker": 0.0321,
+    "motion": 0.00561,
+    "frac": 0.1888
    },
    "far": {
-    "flicker": 0.1083,
-    "motion": 0.01014,
-    "frac": 0.1185
+    "flicker": 0.065,
+    "motion": 0.00802,
+    "frac": 0.1125
    },
    "cliff": {
-    "flicker": 0.1071,
-    "motion": 0.01013,
-    "frac": 0.0789
+    "flicker": 0.0708,
+    "motion": 0.0084,
+    "frac": 0.0773
    },
    "near": {
-    "flicker": 0.7415,
-    "motion": 0.06539,
-    "frac": 0.3309
+    "flicker": 0.7462,
+    "motion": 0.06658,
+    "frac": 0.346
+   },
+   "other": {
+    "flicker": 0.6596,
+    "motion": 0.06525,
+    "frac": 0.0172
    }
   },
   "low-sun/shore-run": {
    "water": {
-    "flicker": 0.0081,
-    "motion": 0.00229,
-    "frac": 0.1363
+    "flicker": 0.0269,
+    "motion": 0.00544,
+    "frac": 0.0848
    },
    "forest": {
-    "flicker": 0.0021,
-    "motion": 0.00189,
-    "frac": 0.19
+    "flicker": 0.003,
+    "motion": 0.00174,
+    "frac": 0.1728
    },
    "far": {
-    "flicker": 0.0356,
-    "motion": 0.00447,
-    "frac": 0.1298
+    "flicker": 0.0093,
+    "motion": 0.00233,
+    "frac": 0.1128
    },
    "cliff": {
-    "flicker": 0.0017,
-    "motion": 0.0016,
-    "frac": 0.0874
+    "flicker": 0.0045,
+    "motion": 0.00187,
+    "frac": 0.0839
    },
    "grass": {
-    "flicker": 0.6886,
-    "motion": 0.05363,
-    "frac": 0.3447
+    "flicker": 0.7473,
+    "motion": 0.07459,
+    "frac": 0.2304
    },
    "near": {
-    "flicker": 0.644,
-    "motion": 0.05106,
-    "frac": 0.4067
+    "flicker": 0.7088,
+    "motion": 0.07174,
+    "frac": 0.3678
+   },
+   "other": {
+    "flicker": 0.8593,
+    "motion": 0.12763,
+    "frac": 0.1056
    }
   },
   "low-sun/shore-still-down": {
    "water": {
-    "flicker": 0.0007,
-    "motion": 0.00096,
-    "frac": 0.4505
+    "flicker": 0.0003,
+    "motion": 0.00102,
+    "frac": 0.423
    },
    "forest": {
     "flicker": 0.0,
-    "motion": 0.00016,
-    "frac": 0.0997
+    "motion": 0.00012,
+    "frac": 0.1007
    },
    "far": {
     "flicker": 0.0001,
-    "motion": 0.00017,
-    "frac": 0.0403
+    "motion": 0.00011,
+    "frac": 0.038
    },
    "cliff": {
     "flicker": 0.0,
-    "motion": 0.00011,
-    "frac": 0.0149
+    "motion": 8e-05,
+    "frac": 0.0143
    },
    "near": {
-    "flicker": 0.0019,
-    "motion": 0.00127,
-    "frac": 0.3071
+    "flicker": 0.0071,
+    "motion": 0.00211,
+    "frac": 0.3348
    }
   },
   "low-sun/shore-still-fall": {
    "water": {
-    "flicker": 0.0004,
-    "motion": 0.00065,
-    "frac": 0.275
+    "flicker": 0.0003,
+    "motion": 0.00068,
+    "frac": 0.221
    },
    "forest": {
-    "flicker": 0.0,
-    "motion": 0.0001,
-    "frac": 0.1895
+    "flicker": 0.0009,
+    "motion": 0.00024,
+    "frac": 0.1871
    },
    "far": {
-    "flicker": 0.0,
-    "motion": 0.00015,
-    "frac": 0.1213
+    "flicker": 0.0012,
+    "motion": 0.00026,
+    "frac": 0.1151
    },
    "cliff": {
-    "flicker": 0.0,
-    "motion": 0.00016,
-    "frac": 0.0799
+    "flicker": 0.0016,
+    "motion": 0.00033,
+    "frac": 0.0782
    },
    "near": {
-    "flicker": 0.0015,
-    "motion": 0.00115,
-    "frac": 0.3291
+    "flicker": 0.0044,
+    "motion": 0.00161,
+    "frac": 0.3449
+   },
+   "other": {
+    "flicker": 0.0044,
+    "motion": 0.00086,
+    "frac": 0.0177
    }
   },
   "low-sun/shore-still-sun": {
    "sky": {
     "flicker": 0.0,
-    "motion": 0.00034,
-    "frac": 0.0356
+    "motion": 0.00028,
+    "frac": 0.0328
    },
    "water": {
-    "flicker": 0.0007,
-    "motion": 0.00102,
-    "frac": 0.2637
+    "flicker": 0.0023,
+    "motion": 0.00124,
+    "frac": 0.2311
    },
    "forest": {
-    "flicker": 0.0001,
-    "motion": 0.00019,
-    "frac": 0.133
+    "flicker": 0.0005,
+    "motion": 0.00021,
+    "frac": 0.1305
    },
    "far": {
-    "flicker": 0.0008,
-    "motion": 0.00022,
-    "frac": 0.076
+    "flicker": 0.0,
+    "motion": 0.0001,
+    "frac": 0.0738
    },
    "cliff": {
-    "flicker": 0.0001,
-    "motion": 0.00015,
-    "frac": 0.0504
+    "flicker": 0.0002,
+    "motion": 0.00012,
+    "frac": 0.0524
    },
    "grass": {
-    "flicker": 0.0152,
-    "motion": 0.00169,
-    "frac": 0.0147
+    "flicker": 0.0048,
+    "motion": 0.00077,
+    "frac": 0.0129
    },
    "near": {
-    "flicker": 0.0021,
-    "motion": 0.00105,
-    "frac": 0.411
+    "flicker": 0.0032,
+    "motion": 0.00126,
+    "frac": 0.4301
+   },
+   "other": {
+    "flicker": 0.0285,
+    "motion": 0.00337,
+    "frac": 0.0121
    }
   }
  },
  "perf": {
   "east/all": {
-   "draw_calls": 244,
-   "objects": 300,
-   "primitives": 854465
+   "draw_calls": 400,
+   "objects": 450,
+   "primitives": 1077890
   },
   "fjord/all": {
-   "draw_calls": 189,
-   "objects": 236,
-   "primitives": 485791
+   "draw_calls": 238,
+   "objects": 291,
+   "primitives": 565642
   },
   "forest/all": {
-   "draw_calls": 255,
-   "objects": 305,
-   "primitives": 835727
+   "draw_calls": 440,
+   "objects": 505,
+   "primitives": 1208062
   },
   "in-door/all": {
-   "draw_calls": 232,
-   "objects": 298,
-   "primitives": 637835
+   "draw_calls": 312,
+   "objects": 380,
+   "primitives": 752434
   },
   "in-hall/all": {
-   "draw_calls": 280,
-   "objects": 357,
-   "primitives": 562190
+   "draw_calls": 466,
+   "objects": 544,
+   "primitives": 781830
   },
   "play/all": {
-   "draw_calls": 235,
-   "objects": 309,
-   "primitives": 941259
+   "draw_calls": 410,
+   "objects": 494,
+   "primitives": 1229757
   },
   "toward-house/all": {
-   "draw_calls": 286,
-   "objects": 362,
-   "primitives": 983504
+   "draw_calls": 498,
+   "objects": 578,
+   "primitives": 1265408
   },
   "wall/all": {
-   "draw_calls": 214,
-   "objects": 278,
-   "primitives": 918849
+   "draw_calls": 317,
+   "objects": 399,
+   "primitives": 1069513
   },
   "wide/all": {
-   "draw_calls": 265,
-   "objects": 339,
-   "primitives": 768138
+   "draw_calls": 459,
+   "objects": 544,
+   "primitives": 1032368
   }
  }
 }
