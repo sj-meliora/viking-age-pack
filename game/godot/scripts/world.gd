@@ -90,6 +90,7 @@ func build() -> void:
 	yard.build(self)
 	_rocks()
 	_trees()
+	_feet()
 	animals = Animals.new()
 	add_child(animals)
 	animals.build(self)
@@ -894,6 +895,149 @@ func _terrain() -> void:
 		mr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mr.layers = REFLECT_LAYER
 		_add("water", mr)
+
+# 물체가 땅에 닿는 자리 (#21, #30, Claude가 정한 결정): 바위, 기둥, 벽, 울타리의 밑동에 가까운 정도를 그림 한 장(한 칸 12.5 cm)에 적고,
+# 땅의 셰이더가 그 자리를 어둡게 칠한다. 화면에서 계산하는 그늘(SSAO)만으로는 옅어서, 물체가 땅에 얹힌 듯 떠 보였다(독립 평가자들의
+# 지적). 바위와 마당의 물건은 메시의 삼각형이 땅의 면을 지나는 선을 찾아 적고(_contact_lines), 벽과 울타리, 나무는 길을 막는 자료
+# (obstacles, add_wall)를 쓴다. 바위도 길을 막는 원으로 칠해 보았지만, 바위의 실제 테두리와 어긋나 그늘이 바위 밑에 숨었다.
+# 밑동의 둘레에는 밟히지 않고 베이지 않은 키 큰 풀도 심는다(_foot_tufts).
+const FEET_RECT := Rect2(-72.0, -66.0, 224.0, 104.0)
+const FEET_STEP := 0.125
+var feet := [] # [a, b, r, 닿는 그늘의 폭, 풀을 심는가, (바위의 가운데)]
+
+func _collect_feet() -> void:
+	for o in obstacles:
+		if o.has("box") or o.has("inside"): continue
+		if o.has("seg"):
+			var post: bool = (o.a as Vector2).is_equal_approx(o.b)
+			if indoors(o.a.x, o.a.y) and indoors(o.b.x, o.b.y): continue
+			feet.append([o.a, o.b, maxf(0.05, o.r - (0.08 if post else 0.0)), 0.40 if post else 0.55, post])
+	var seen := {}
+	for key in _bound_cells:
+		for o in _bound_cells[key]:
+			if not o.has("fence"): continue
+			var id := [o.a, o.b]
+			if seen.has(id): continue
+			seen[id] = true
+			var thin: bool = o.r <= Farm.WALL_R
+			feet.append([o.a, o.b, 0.04 if thin else o.r, 0.32 if thin else 0.5, not thin])
+
+# 메시가 땅의 면(3 cm 위)을 지나는 선분을 feet에 더한다. 메시의 높이가 땅에서 먼 삼각형은 땅의 높이를 찾지 않고 넘긴다
+func _contact_lines(mi: MeshInstance3D, tufts: bool) -> void:
+	if mi.mesh == null or mi.layers & 1 == 0: return
+	var tf := mi.global_transform
+	var bb := tf * mi.mesh.get_aabb()
+	var lo := INF
+	var hi := -INF
+	for i in 4:
+		for j in 4:
+			var g := height(bb.position.x + bb.size.x * i / 3.0, bb.position.z + bb.size.z * j / 3.0)
+			lo = minf(lo, g)
+			hi = maxf(hi, g)
+	lo -= 0.15
+	hi += 0.25
+	if bb.position.y > hi or bb.end.y < lo: return
+	var mid := Vector2(bb.get_center().x, bb.get_center().z)
+	var reach := clampf(minf(bb.size.x, bb.size.z) * 0.30, 0.24, 0.55)
+	for si in mi.mesh.get_surface_count():
+		var arr := mi.mesh.surface_get_arrays(si)
+		if arr.is_empty() or arr[Mesh.ARRAY_VERTEX] == null: continue
+		var vs: PackedVector3Array = tf * (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+		var idx := PackedInt32Array()
+		if arr[Mesh.ARRAY_INDEX] != null: idx = arr[Mesh.ARRAY_INDEX]
+		var n := idx.size() if not idx.is_empty() else vs.size()
+		for t in range(0, n - 2, 3):
+			var a := vs[idx[t] if not idx.is_empty() else t]
+			var b := vs[idx[t + 1] if not idx.is_empty() else t + 1]
+			var c := vs[idx[t + 2] if not idx.is_empty() else t + 2]
+			if minf(a.y, minf(b.y, c.y)) > hi or maxf(a.y, maxf(b.y, c.y)) < lo: continue
+			var da := a.y - height(a.x, a.z) - 0.03
+			var db := b.y - height(b.x, b.z) - 0.03
+			var dc := c.y - height(c.x, c.z) - 0.03
+			if (da > 0.0) == (db > 0.0) and (db > 0.0) == (dc > 0.0): continue
+			var q := []
+			if (da > 0.0) != (db > 0.0): q.append(a.lerp(b, da / (da - db)))
+			if (db > 0.0) != (dc > 0.0): q.append(b.lerp(c, db / (db - dc)))
+			if (dc > 0.0) != (da > 0.0): q.append(c.lerp(a, dc / (dc - da)))
+			if q.size() == 2: feet.append([Vector2(q[0].x, q[0].z), Vector2(q[1].x, q[1].z), 0.0, reach, tufts, mid])
+
+func _feet() -> void:
+	_collect_feet()
+	for g in perf_groups:
+		var rock: bool = g == "rocks"
+		if not rock and not g in ["yard", "beach", "training", "bridge"]: continue
+		for nd in perf_groups[g]:
+			var list: Array = nd.find_children("*", "MeshInstance3D", true, false)
+			if nd is MeshInstance3D: list.append(nd)
+			for mi in list: _contact_lines(mi, rock)
+	var w := int(FEET_RECT.size.x / FEET_STEP)
+	var h := int(FEET_RECT.size.y / FEET_STEP)
+	var px := PackedByteArray()
+	px.resize(w * h)
+	for f in feet:
+		var a: Vector2 = f[0]
+		var b: Vector2 = f[1]
+		var reach: float = f[2] + f[3]
+		var lo := ((a.min(b) - Vector2.ONE * reach - FEET_RECT.position) / FEET_STEP).floor()
+		var hi := ((a.max(b) + Vector2.ONE * reach - FEET_RECT.position) / FEET_STEP).ceil()
+		var ab := b - a
+		var l2 := ab.length_squared()
+		for j in range(maxi(int(lo.y), 0), mini(int(hi.y) + 1, h)):
+			for i in range(maxi(int(lo.x), 0), mini(int(hi.x) + 1, w)):
+				var q := FEET_RECT.position + Vector2(i + 0.5, j + 0.5) * FEET_STEP
+				var t := clampf((q - a).dot(ab) / l2, 0.0, 1.0) if l2 > 1e-9 else 0.0
+				var d := q.distance_to(a + ab * t) - float(f[2])
+				if d >= f[3]: continue
+				var v := int(255.0 * (1.0 - maxf(d, 0.0) / float(f[3])))
+				if v > px[j * w + i]: px[j * w + i] = v
+	var img := Image.create_from_data(w, h, false, Image.FORMAT_L8, px)
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	for m in [terrain_mat, terrain_refl_mat]:
+		m.set_shader_parameter("feet_tex", tex)
+		m.set_shader_parameter("feet_rect", Vector4(FEET_RECT.position.x, FEET_RECT.position.y, FEET_RECT.size.x, FEET_RECT.size.y))
+
+# 밑동의 풀: 낫과 짐승의 입이 닿지 않는 돌과 기둥, 벽의 밑에는 풀이 길게 남는다. farm.edge_tufts(울타리)와 같은 모양으로 edge에 더한다
+func _foot_tufts(edge: Dictionary, size: float, x0: float, z0: float) -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 2127
+	for f in feet:
+		if not f[4]: continue
+		var a: Vector2 = f[0]
+		var b: Vector2 = f[1]
+		var len_ := a.distance_to(b)
+		if f.size() > 5: # 바위의 테두리: 선분에서 바깥쪽으로만 심는다
+			if r.randf() > len_ * 4.0: continue
+			var at := a.lerp(b, r.randf())
+			var o: Vector2 = (at - (f[5] as Vector2)).normalized()
+			_foot_tuft(edge, size, x0, z0, at + o * r.randf_range(0.0, 0.24), at + o * 1.0, r)
+			continue
+		var round_: float = TAU * f[2]
+		for i in maxi(2, int((2.0 * len_ + round_) * 4.5)):
+			var u := r.randf() * (2.0 * len_ + round_)
+			var out_ := r.randf_range(0.0, 0.26)
+			var q := a
+			var n := Vector2.RIGHT
+			if u < 2.0 * len_:
+				n = (b - a).orthogonal().normalized() * (1.0 if u < len_ else -1.0)
+				q = a.lerp(b, fmod(u, len_) / len_)
+			else:
+				n = Vector2.from_angle((u - 2.0 * len_) / maxf(f[2], 0.01))
+				q = a if n.dot(a - b) >= 0.0 else b
+			q += n * (float(f[2]) + out_)
+			_foot_tuft(edge, size, x0, z0, q, q + n * 0.8, r)
+
+# far: 바위 밑은 풀의 밀도가 0이라 조금 바깥의 밀도를 본다
+func _foot_tuft(edge: Dictionary, size: float, x0: float, z0: float, q: Vector2, far: Vector2, r: RandomNumberGenerator) -> void:
+	var yaw := r.randf() * TAU
+	var s := r.randf_range(0.8, 1.35)
+	var hk := r.randf_range(0.8, 1.6)
+	var cd := r.randf()
+	if grass_density(far.x, far.y) < 0.4 or farm.grass_keep(far.x, far.y) < 0.7 or indoors(q.x, q.y): return
+	if r.randf() > yard_grass(far.x, far.y): return
+	var key := Vector2i(floori((q.x - x0) / size), floori((q.y - z0) / size))
+	if not edge.has(key): edge[key] = []
+	edge[key].append([Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s, s * hk, s)), Vector3(q.x, height(q.x, q.y) - 0.02, q.y)), cd])
 
 # 갈라진 바위의 벼랑 가장자리에 가까운 정도 (#33, #30, Claude가 정한 결정): 한 칸(0.33 m) 옆과 0.4 m 넘게 차이 나는 점의 비율을
 # 둘레 다섯 칸에서 평균한다. 겨울에 턱의 눈이 메시의 삼각형 모양 그대로 하얗게 덮여 종잇조각처럼 보여서, 땅의 셰이더가
@@ -2265,6 +2409,7 @@ func _grass() -> void:
 	var nz := int(ceil(g.nz * g.step / chunk))
 	var hp := Vector2(house_pos.x, house_pos.z)
 	var edge := farm.edge_tufts(chunk, gx0, gz0)
+	_foot_tufts(edge, chunk, gx0, gz0)
 	var farm_rng := RandomNumberGenerator.new() # 길과 밭의 풀을 뺄 때 쓴다. 다른 것의 자리를 정하는 난수의 순서를 바꾸지 않는다
 	# 밭 때문에 동쪽으로 넓힌 칸(18번째 줄부터)은 난수를 쓰고 나서 되돌린다. 그 뒤에 놓는 것의 자리가 바뀌지 않는다 (#19)
 	var old_state := rng.state

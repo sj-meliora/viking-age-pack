@@ -96,6 +96,9 @@ uniform vec2 house_half = vec2(0.0);
 uniform vec2 path_a; // 문 앞
 // 길과 밭 (pipeline/structures/farm_layout.py가 굽는다, splat과 같은 범위): R 길(가운데 1, 가장자리 2/3), G 갈아엎은 흙, B 울타리 밑 (#18)
 uniform sampler2D farm_tex : hint_default_black, repeat_disable, filter_linear;
+uniform sampler2D feet_tex : hint_default_black, repeat_disable, filter_linear_mipmap; // 물체의 밑동에 가까운 정도 (world.gd의 _feet)
+uniform vec4 feet_rect = vec4(0.0);
+uniform float feet_k = 0.62; // 밑동의 그늘의 세기 (시험용: --tparam=feet_k:0)
 uniform vec3 wallow; // 돼지가 뒹구는 진흙 웅덩이의 (x, z, 반지름) (#20)
 uniform vec4 pen; // 돼지우리의 (x0, z0, x1, z1). 이 안의 흙은 짐승이 밟은 진흙이다
 uniform vec3 path_col : source_color = vec3(0.335, 0.285, 0.205); // 밟혀서 드러난 마른 흙
@@ -527,6 +530,13 @@ void fragment() {
 		vec3 sc = SNOW_COL * (0.84 + 0.24 * n1) * (0.94 + 0.12 * n4);
 		near_col = mix(near_col, sc, snw);
 		near_col *= mix(vec3(1.0), vec3(0.70, 0.66, 0.61), snow_amount * trod * mix(0.9, 0.55, packed)); // 밟힌 길은 눈이 녹아 질척하고, 다져진 눈에는 흙이 묻는다
+	}
+
+	// 물체의 밑동에 고이는 그늘 (world.gd의 _feet, #21): 돌과 기둥, 벽의 밑은 하늘이 가려 어둡고 축축하다. 눈은 빛을 되비춰 덜 어둡다
+	vec2 ftuv = (p - feet_rect.xy) / feet_rect.zw;
+	if (feet_rect.z > 1.0 && w_near > 0.0 && min(ftuv.x, ftuv.y) > 0.0 && max(ftuv.x, ftuv.y) < 1.0) {
+		float ft = texture(feet_tex, ftuv).r * (0.72 + 0.56 * n4);
+		near_col *= 1.0 - feet_k * smoothstep(0.05, 1.0, ft) * mix(1.0, 0.55, snw);
 	}
 
 	// ---- 먼 산: pipeline/terrain/bake.py가 구운 상세 지도(far_map, 2 m/화소)의 굴곡과 숲으로 칠한다.

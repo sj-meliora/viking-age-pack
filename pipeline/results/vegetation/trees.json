@@ -283,12 +283,12 @@
  },
  "birch": {
   "glb": "birch.glb",
-  "glb_mb": 2.4,
+  "glb_mb": 2.76,
   "trees": [
    {
     "crown_base": 1.7204475248946893,
     "trunk_height": 11.404443968884596,
-    "height": 11.804800809250505,
+    "height": 11.453274133093213,
     "name": "birch-a",
     "species": "birch",
     "variant": "a",
@@ -296,29 +296,29 @@
     "forest_form": false,
     "tris": {
      "bark": 1432,
-     "leaves": 1736,
-     "total": 3168
+     "leaves": 1952,
+     "total": 3384
     },
-    "crown_width": 9.186566635210692,
+    "crown_width": 8.888865764152165,
     "glb": "birch.glb",
     "node": "birch-a",
     "bbox_gltf": [
      [
-      -5.406,
+      -5.256,
       -0.4,
-      -3.725
+      -4.043
      ],
      [
-      3.781,
-      11.805,
-      4.682
+      3.632,
+      11.453,
+      4.424
      ]
     ]
    },
    {
     "crown_base": 2.574703240488877,
     "trunk_height": 13.558477760945859,
-    "height": 13.579024891244478,
+    "height": 13.713537956383405,
     "name": "birch-b",
     "species": "birch",
     "variant": "b",
@@ -326,29 +326,29 @@
     "forest_form": false,
     "tris": {
      "bark": 1348,
-     "leaves": 1564,
-     "total": 2912
+     "leaves": 1696,
+     "total": 3044
     },
-    "crown_width": 8.31765568483102,
+    "crown_width": 8.146012992595109,
     "glb": "birch.glb",
     "node": "birch-b",
     "bbox_gltf": [
      [
-      -3.857,
+      -4.211,
       -0.4,
-      -4.499
+      -4.391
      ],
      [
-      3.335,
-      13.579,
-      3.819
+      3.149,
+      13.714,
+      3.755
      ]
     ]
    },
    {
     "crown_base": 3.509472240412019,
     "trunk_height": 11.520985856625188,
-    "height": 11.850575505014344,
+    "height": 11.870808436092709,
     "name": "birch-c",
     "species": "birch",
     "variant": "c",
@@ -356,29 +356,29 @@
     "forest_form": true,
     "tris": {
      "bark": 1360,
-     "leaves": 1596,
-     "total": 2956
+     "leaves": 1764,
+     "total": 3124
     },
-    "crown_width": 6.195699028092959,
+    "crown_width": 6.309081411215823,
     "glb": "birch.glb",
     "node": "birch-c",
     "bbox_gltf": [
      [
-      -3.331,
+      -3.047,
       -0.4,
-      -2.884
+      -2.764
      ],
      [
-      2.865,
-      11.851,
-      3.112
+      3.262,
+      11.871,
+      3.41
      ]
     ]
    },
    {
     "crown_base": 0.0,
     "trunk_height": 1.8229250733968532,
-    "height": 1.7792937250378693,
+    "height": 1.711110848949426,
     "name": "birch-s1",
     "species": "birch",
     "variant": "s1",
@@ -389,26 +389,26 @@
      "leaves": 280,
      "total": 406
     },
-    "crown_width": 3.218212815558876,
+    "crown_width": 3.0098412393071614,
     "glb": "birch.glb",
     "node": "birch-s1",
     "bbox_gltf": [
      [
-      -1.565,
-      -0.282,
-      -1.358
+      -1.457,
+      -0.229,
+      -1.308
      ],
      [
-      1.653,
-      1.779,
-      1.174
+      1.553,
+      1.711,
+      1.064
      ]
     ]
    },
    {
     "crown_base": 0.0,
     "trunk_height": 1.639919574869375,
-    "height": 2.0845605310814657,
+    "height": 1.9667602495924295,
     "name": "birch-s2",
     "species": "birch",
     "variant": "s2",
@@ -419,26 +419,26 @@
      "leaves": 280,
      "total": 406
     },
-    "crown_width": 3.0753675975948087,
+    "crown_width": 2.8436555445017713,
     "glb": "birch.glb",
     "node": "birch-s2",
     "bbox_gltf": [
      [
-      -1.159,
-      -0.243,
-      -1.784
+      -1.062,
+      -0.198,
+      -1.653
      ],
      [
-      1.295,
-      2.085,
-      1.292
+      1.258,
+      1.967,
+      1.191
      ]
     ]
    },
    {
     "crown_base": 0.0,
     "trunk_height": 4.030804127670008,
-    "height": 4.158690822412853,
+    "height": 4.102765055239778,
     "name": "birch-s3",
     "species": "birch",
     "variant": "s3",
@@ -449,19 +449,19 @@
      "leaves": 192,
      "total": 246
     },
-    "crown_width": 2.1950914726567152,
+    "crown_width": 1.9607184715464232,
     "glb": "birch.glb",
     "node": "birch-s3",
     "bbox_gltf": [
      [
-      -0.866,
+      -0.749,
       -0.158,
-      -0.864
+      -0.753
      ],
      [
-      1.329,
-      4.159,
-      1.205
+      1.212,
+      4.103,
+      1.158
      ]
     ]
    }

@@ -45,9 +45,10 @@ FOLIAGE = {
     # 가지 하나. 왼쪽 끝(u=0)이 줄기, 가운뎃줄은 위에서 36% 아래(v=0.64)다. 그 아래로 잔가지가 늘어진다.
     "spruce": [{"uv": (0.0, 1 - (i + 1) / 3, 1.0, 1 - i / 3), "size": (3.0, 1.0), "anchor": (0.0, 0.64)}
                for i in range(3)],
-    # 늘어진 잔가지. 위의 가운데(v=0.97)에 붙어서 아래로 늘어진다.
+    # 늘어진 잔가지. 위의 가운데(v=0.97)에 붙어서 아래로 늘어진다. 그림은 칸의 가운데를 원점으로 그린다(draw_at). 붙는 점을 원점으로
+    # 그리던 때에는 가지의 위쪽 절반이 칸 밖으로 잘려서, 잎 뭉치의 윗변이 칼로 자른 듯 반듯하고 아래 절반은 비어 있었다 (#28)
     "birch": [{"uv": (0.5 * (i % 2), 0.5 * (1 - i // 2), 0.5 * (i % 2) + 0.5, 0.5 * (1 - i // 2) + 0.5),
-               "size": (1.0, 1.0), "anchor": (0.5, 0.97)} for i in range(4)],
+               "size": (1.0, 1.0), "anchor": (0.5, 0.97), "draw_at": (0.5, 0.5)} for i in range(4)],
 }
 
 # 껍질의 띠 (u0, u1). 모든 종이 같다.
@@ -571,15 +572,18 @@ def birch_leaf(cv, rng, attach, hang_dir, size, color):
 
 def birch_twigs(cv, rng, variant):
     """위 가운데에서 아래로 늘어진 가는 잔가지 여럿과 잎."""
-    ntw = [12, 14, 11, 13][variant]
+    ntw = [10, 12, 9, 11][variant]
     ao = lambda p: 0.62 + 0.38 * smooth(-0.25, 0.2, p[2])
     top = np.array([0.0, 0.47, 0.0])
     tw_col = col((66, 52, 44))
     # 위의 가로 가지: 잔가지가 여기에서 늘어진다
     span = [0.3, 0.36, 0.26, 0.33][variant]
-    cl, cr = top + np.array([-span * 0.8, -0.16, 0.0]), top + np.array([span * 0.8, -0.18, 0.02])
-    cv.segment(cl, top, 0.005, tw_col)
-    cv.segment(top, cr, 0.005, tw_col)
+    # 가운데에서 양쪽으로 휘어 처지는 활 모양이고, 끝의 높이가 서로 다르다
+    dl, dr = rng.uniform(0.05, 0.16), rng.uniform(0.05, 0.16)
+    bow = lambda f: top + np.array([f * span, -(dl if f < 0 else dr) * abs(f) ** 1.7 - 0.012 * abs(math.sin(f * 7.0)), 0.0])
+    fs = np.linspace(-1, 1, 11)
+    for f0, f1 in zip(fs[:-1], fs[1:]):
+        cv.segment(bow(f0), bow(f1), 0.0045 - 0.002 * max(abs(f0), abs(f1)), tw_col)
 
     def leaf_at(q, n_leaves, size=(0.035, 0.06)):
         for _ in range(n_leaves):
@@ -590,13 +594,13 @@ def birch_twigs(cv, rng, variant):
             birch_leaf(cv, rng, at, hang, rng.uniform(*size), tuple(c * (0.5 + 0.5 * ao(at))))
 
     for k in range(ntw):
-        f = rng.uniform(-1, 1)
-        # 잔가지가 시작하는 높이를 들쭉날쭉하게 둔다. 모두 같은 높이에서 시작하면 카드의 윗변이 반듯한 선으로 보인다 (#28)
-        p = top + np.array([f * span, -0.04 * abs(f) - 0.20 * f * f - rng.uniform(0.0, 0.16), rng.uniform(-0.22, 0.22)])
+        # 잔가지는 가로 가지의 위에서 고르게 떨어져 시작한다
+        f = -1 + 2 * (k + rng.uniform(0.1, 0.9)) / ntw
+        p = bow(f)
         a0 = math.radians(rng.uniform(-25, 25) + 15 * f)
         d = np.array([math.sin(a0) * 0.6, -1.0, rng.uniform(-0.3, 0.3)])
         d /= np.linalg.norm(d)
-        L = rng.uniform(0.55, 0.95)
+        L = rng.uniform(0.40, 0.92)
         nseg = 14
         pts = [p]
         for i in range(nseg):
@@ -606,13 +610,15 @@ def birch_twigs(cv, rng, variant):
             if abs(q[0]) > 0.45:
                 d[0] = -d[0] * 0.5
                 q = pts[-1] + d * (L / nseg)
-            q[1] = max(q[1], -0.47)
+            if q[1] < -0.455: # 칸의 아래 끝에서 자르지 않고 가지를 거기에서 끝낸다
+                break
             pts.append(q)
+        nseg = len(pts) - 1
         for i in range(nseg):
-            cv.segment(pts[i], pts[i + 1], 0.0045 * (1 - i / nseg) + 0.0015, tw_col * ao(pts[i]))
+            cv.segment(pts[i], pts[i + 1], 0.0026 * (1 - i / nseg) + 0.0013, tw_col * ao(pts[i]))
         for i in range(1, nseg + 1):
             q = pts[i]
-            leaf_at(q, int(rng.integers(3, 6)), (0.04, 0.066))
+            leaf_at(q, int(rng.integers(2, 5)), (0.030, 0.050))
             if i % 2 == 0 and i < nseg:
                 sd = np.array([rng.choice([-1, 1]) * rng.uniform(0.4, 1.0), -rng.uniform(0.2, 1.0), rng.uniform(-0.6, 0.6)])
                 sd /= np.linalg.norm(sd)
@@ -620,8 +626,8 @@ def birch_twigs(cv, rng, variant):
                 e[0] = np.clip(e[0], -0.47, 0.47)
                 e[1] = max(e[1], -0.47)
                 cv.segment(q, e, 0.0016, tw_col * ao(q))
-                for j in range(int(rng.integers(3, 6))):
-                    leaf_at(q + (e - q) * rng.uniform(0.25, 1.0), 1, (0.03, 0.052))
+                for j in range(int(rng.integers(3, 7))):
+                    leaf_at(q + (e - q) * rng.uniform(0.25, 1.0), 1, (0.026, 0.044))
 
 
 def make_foliage(species, rng, out_dir, scale=1.0):
@@ -636,7 +642,7 @@ def make_foliage(species, rng, out_dir, scale=1.0):
         x0, x1 = int(round(u0 * S)), int(round(u1 * S))
         y0, y1 = int(round((1 - v1) * S)), int(round((1 - v0) * S))
         w, h = int((x1 - x0) * scale), int((y1 - y0) * scale)
-        cv = Canvas(w, h, cell["size"], cell["anchor"], ss=3)
+        cv = Canvas(w, h, cell["size"], cell.get("draw_at", cell["anchor"]), ss=3)
         if species == "pine":
             pine_clump(cv, rng, i)
         elif species == "spruce":

@@ -50,8 +50,8 @@ void vertex() {
 	float t = TIME;
 	float gust = wind_wave(patch_noise, root.xz);
 	float wave = sin(t * 1.9 + dot(root.xz, vec2(0.35, 0.22)) + rnd * 6.28) * 0.5 + 0.5;
-	float flutter = sin(t * 7.0 + rnd * 40.0) * 0.15;
-	float bend = (0.25 + gust * 1.7 + wave * 0.4 + flutter) * wind_strength;
+	float flutter = sin(t * 5.0 + rnd * 40.0) * 0.05;
+	float bend = (0.32 + gust * 1.7 + wave * 0.26 + flutter) * wind_strength;
 	vec3 off = vec3(WIND_DIR.x, 0.0, WIND_DIR.y) * bend * 0.07;
 
 	// 주인공이 밟고 지나가면 다발이 바깥으로 눕는다

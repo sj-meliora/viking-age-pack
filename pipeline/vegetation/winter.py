@@ -73,12 +73,15 @@ def bare_twigs(cv, rng, variant, thick):
                     nd /= np.linalg.norm(nd)
                     twig(pts[i], nd, L * rng.uniform(0.22, 0.42), w1 * 1.1, w1 * 0.7, level + 1)
 
-    cl, cr = top + np.array([-span * 0.9, -0.14, 0.0]), top + np.array([span * 0.9, -0.16, 0.02])
-    for a, b in ((cl, top), (top, cr)):
-        cv.segment(a, b, 0.0065 * thick, T.col(TWIG[1]))
-    for _ in range(ntw):
-        f = rng.uniform(-1, 1)
-        p = top + np.array([f * span, -0.15 * abs(f) - rng.uniform(0.0, 0.10), rng.uniform(-0.2, 0.2)])
+    # 가운데에서 양쪽으로 휘어 처지는 활 모양의 가로 가지. 잔가지는 그 위에서 시작한다
+    dl, dr = rng.uniform(0.05, 0.16), rng.uniform(0.05, 0.16)
+    bow = lambda f: top + np.array([f * span, -(dl if f < 0 else dr) * abs(f) ** 1.7 - 0.012 * abs(math.sin(f * 7.0)), 0.0])
+    fs = np.linspace(-1, 1, 11)
+    for f0, f1 in zip(fs[:-1], fs[1:]):
+        cv.segment(bow(f0), bow(f1), (0.0060 - 0.002 * max(abs(f0), abs(f1))) * thick, T.col(TWIG[1]))
+    for k in range(ntw):
+        f = -1 + 2 * (k + rng.uniform(0.1, 0.9)) / ntw
+        p = bow(f)
         a0 = math.radians(rng.uniform(-35, 35) + 25 * f)
         d = np.array([math.sin(a0), -math.cos(a0), rng.uniform(-0.3, 0.3)])
         twig(p, d / np.linalg.norm(d), rng.uniform(0.45, 0.85), 0.0046, 0.0020, 0)
@@ -92,7 +95,7 @@ def card(path, thick, seed=3317):
     for i, cell in enumerate(T.FOLIAGE["birch"]):
         u0, v0, u1, v1 = cell["uv"]
         x0, x1, y0, y1 = int(round(u0 * N)), int(round(u1 * N)), int(round((1 - v1) * N)), int(round((1 - v0) * N))
-        cv = T.Canvas(x1 - x0, y1 - y0, cell["size"], cell["anchor"], ss=3)
+        cv = T.Canvas(x1 - x0, y1 - y0, cell["size"], cell["draw_at"], ss=3)
         bare_twigs(cv, rng, i, thick)
         c, a, n = cv.render()
         rgb[y0:y1, x0:x1], al[y0:y1, x0:x1], nr[y0:y1, x0:x1] = c, a, n

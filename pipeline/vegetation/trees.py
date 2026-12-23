@@ -480,6 +480,9 @@ def spruce(seed, forest=False):
 
 # ---------------------------------------------------------------- 자작나무
 
+BIRCH_TWIG = np.array([0.24, 0.17, 0.14])  # 가는 가지의 껍질 (흰 껍질의 그림에 곱하는 색)
+
+
 def birch(seed, forest=False):
     rng = np.random.default_rng(seed)
     m = Mesh()
@@ -516,10 +519,11 @@ def birch(seed, forest=False):
         p0 = trunk_at(path, h)
         bp = arc(p0, az, lambda s: e0 - bend * s ** 1.6, L, 3)
         rb = 0.018 + 0.016 * L
-        cc = [np.ones(3) * (0.9 - 0.25 * i / 3) for i in range(4)]
+        # 흰 껍질은 굵은 밑동 쪽에만 있고, 가는 가지는 붉은 갈색이다. 끝까지 희면 멀리서 숨구멍의 검은 점과 섞여 흰 점선으로 보였다 (#28)
+        cc = [np.ones(3) * 0.88, np.array([0.50, 0.42, 0.37]), BIRCH_TWIG, BIRCH_TWIG * 0.9]
         tube(m, bp, [rb * (1 - 0.8 * i / 3) for i in range(4)], 4, TT.BARK_COLS["Br"], cc, v_start=rng.uniform(0, 1))
         out = np.array([math.cos(az), math.sin(az), 0.0])
-        for s in np.arange(rng.uniform(0.28, 0.42), 1.0, rng.uniform(0.15, 0.21)):
+        for s in np.arange(rng.uniform(0.22, 0.36), 1.0, rng.uniform(0.13, 0.18)):
             i = min(2, int(s * 3))
             q = bp[i] + (bp[i + 1] - bp[i]) * (s * 3 - i)
             attach.append((q, out))
@@ -532,7 +536,7 @@ def birch(seed, forest=False):
             L2 = L * rng.uniform(0.35, 0.55)
             e2 = e0 * 0.7
             sp = arc(q, az2, lambda s: e2 - bend * 1.2 * s ** 1.4, L2, 2)
-            tube(m, sp, [rb * 0.45, rb * 0.28, rb * 0.12], 3, TT.BARK_COLS["Br"], [np.ones(3) * 0.62] * 3, v_start=0)
+            tube(m, sp, [rb * 0.45, rb * 0.28, rb * 0.12], 3, TT.BARK_COLS["Br"], [BIRCH_TWIG] * 3, v_start=0)
             o2 = np.array([math.cos(az2), math.sin(az2), 0.0])
             attach.append((sp[1], o2))
             attach.append((sp[-1], o2))
@@ -571,8 +575,12 @@ def birch(seed, forest=False):
                 xa = any_perp(hd)
             ya = -hd
             base = jitter_col(rng, 1.0, 0.07)
-            sc = rng.uniform(0.85, 1.45)
-            flat_card(m, q + rng.normal(0, 0.1, 3), xa, ya, cells[int(rng.integers(4))], sc, nrm_fn,
+            # 가지 전체가 그려진 그림(tree_tex.py의 draw_at)이라, 위쪽 절반만 보이던 때(0.85~1.45)보다 작게 매단다 (#28)
+            # 길이는 폭보다 더 들쭉날쭉하게 늘여서, 가지의 층 사이로 긴 잔가지가 내려오게 한다
+            sc = rng.uniform(0.75, 1.15)
+            cell = dict(cells[int(rng.integers(4))])
+            cell["size"] = (cell["size"][0], cell["size"][1] * rng.uniform(1.0, 1.45))
+            flat_card(m, q + rng.normal(0, 0.12, 3), xa, ya, cell, sc, nrm_fn,
                       lambda p, base=base: base * ao_of(p))
     return m, {"height": float(H), "crown_base": float(cb)}
 
@@ -620,7 +628,7 @@ def birch_shrub(seed, tall=False):
             fn = unit(np.cross(up, any_perp(up)) + rng.normal(0, 0.6, 3))
             xa = unit(np.cross(up, fn))
             base = jitter_col(rng, 1.0, 0.09)
-            sc = rng.uniform(0.55, 0.85) if not tall else rng.uniform(0.6, 1.0) * (1.15 - 0.6 * s)
+            sc = rng.uniform(0.45, 0.72) if not tall else rng.uniform(0.5, 0.85) * (1.15 - 0.6 * s)
             flat_card(m, q - up * 0.1, xa, -up, cells[int(rng.integers(4))], sc, nrm_fn, lambda p, b=base: b * ao(p))
     return m, {"height": float(H), "crown_base": 0.0}
 
