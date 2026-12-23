@@ -10,7 +10,7 @@
 녹음은 우분투 저장소의 blanket과 minetest-data 꾸러미에서 받는다. 만든 사람과 사용 조건은 README.md의 표에 있다.
 minetest-data를 풀 때 dpkg-deb를 쓰므로 데비안 계열의 리눅스에서 돌린다.
 """
-import hashlib, io, os, subprocess, sys, tarfile, tempfile, urllib.request
+import hashlib, os, subprocess, sys, tarfile, tempfile, urllib.request
 import numpy as np
 import scipy.signal as ss
 
@@ -19,29 +19,31 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "../../game/godot/assets/sound")
 POOL = "https://archive.ubuntu.com/ubuntu/pool/universe/"
 PACKS = [
-    # 주소, 지문(SHA-256), {꾸러미 속의 이름: 부르는 이름}
+    # 주소, 지문(SHA-256), {꾸러미 속의 길의 끝: 부르는 이름}
     ("b/blanket/blanket_0.8.0.orig.tar.gz", "46bc401182a738d9b4986b7491dfe330127117a511c24b81309b49ed5b9e6e83",
-     {"wind.ogg": "wind", "stream.ogg": "stream", "waves.ogg": "waves"}),
+     {"sounds/wind.ogg": "wind", "sounds/stream.ogg": "stream", "sounds/waves.ogg": "waves"}),
     ("m/minetest/minetest-data_5.6.1+dfsg+~1.9.0mt8+dfsg-4build3_all.deb", "64cacc715fc86f51f25aa6da4c3b8bf6255eb7ee62bdcfc14252d4f47ed4a7f9",
-     {"env_sounds_water.%d.ogg" % i: "water%d" % i for i in range(1, 5)} | {"fire_fire.%d.ogg" % i: "fire%d" % i for i in range(1, 4)}),
+     {"sounds/env_sounds_water.%d.ogg" % i: "water%d" % i for i in range(1, 5)} | {"sounds/fire_fire.%d.ogg" % i: "fire%d" % i for i in range(1, 4)}),
 ]
 
 
 # ---------------------------------------------------------------- 녹음
-def fetch():
+def fetch(packs=None):
     """꾸러미를 받아 지문을 확인하고, 녹음만 꺼낸다"""
     out = {}
-    for url, sha, names in PACKS:
+    for url, sha, names in packs or PACKS:
         path = os.path.join(tempfile.gettempdir(), os.path.basename(url))
         if not os.path.exists(path) or hashlib.sha256(open(path, "rb").read()).hexdigest() != sha:
-            data = urllib.request.urlopen(POOL + url, timeout=300).read()
+            data = urllib.request.urlopen(POOL + url, timeout=600).read()
             assert hashlib.sha256(data).hexdigest() == sha, "받은 꾸러미의 지문이 다르다: " + url
             open(path, "wb").write(data)
-        raw = subprocess.run(["dpkg-deb", "--fsys-tarfile", path], capture_output=True, check=True).stdout if path.endswith(".deb") else open(path, "rb").read()
-        with tarfile.open(fileobj=io.BytesIO(raw)) as t:
-            for m in t.getmembers():
-                n = os.path.basename(m.name)
-                if n in names and "/sounds/" in m.name: out[names[n]] = decode(t.extractfile(m).read())
+        p = subprocess.Popen(["dpkg-deb", "--fsys-tarfile", path] if path.endswith(".deb") else ["gzip", "-dc", path], stdout=subprocess.PIPE)
+        with tarfile.open(fileobj=p.stdout, mode="r|") as t:
+            for m in t:
+                k = next((k for k in names if m.name.endswith("/" + k)), None)
+                if k and m.isfile(): out[names[k]] = decode(t.extractfile(m).read())
+        p.stdout.close()
+        p.wait()
     return out
 
 

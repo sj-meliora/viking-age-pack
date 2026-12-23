@@ -234,6 +234,6 @@ jobs:
           설치: 폰에서 아래의 APK를 받아서 열어요. 처음에는 브라우저나 파일 앱에 "출처를 알 수 없는 앱 설치"를 허용해야 해요.
           조작과 화질 설정은 저장소의 game/README.md에 있어요.
 
-          소리: 물결은 Luftrum(freesound 48412, CC BY 4.0), 장작불은 Dynamicell(freesound 17548, CC BY 3.0)의 녹음을 다듬었어요. 나머지 소리의 출처는 pipeline/sound/README.md에 있어요.
+          소리: 물결은 Luftrum(freesound 48412, CC BY 4.0), 장작불은 Dynamicell(freesound 17548, CC BY 3.0), 발소리는 Mito551(minetest-game, CC BY-SA 3.0), swuing(freesound 38873, 38874, 38876, CC BY 3.0), Erdie(freesound 41579, CC BY 3.0), EminYILDIRIM(freesound 608663, CC BY 4.0), 양은 Unknown Horizons Team(CC BY-SA 3.0), 돼지는 MegaGlest의 Titus Tscharntke(CC BY-SA 3.0)의 녹음을 다듬었어요. 나머지 소리의 출처는 pipeline/sound/README.md에 있어요.
           NOTES
           gh release create "$tag" "$APK" $kind --target "$GITHUB_SHA" --title "주인공 걷기 ${VERSION}" --notes-file notes.md

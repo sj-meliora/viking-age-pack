@@ -2,7 +2,7 @@
 title: 바람과 물, 불의 소리
 kind: 부품
 status: 지금
-updated: 2026-12-23
+updated: 2026-12-24
 sources:
   - 'game/README.md "소리 (#38, Claude가 정한 결정)"'
   - pipeline/sound/README.md
@@ -42,12 +42,12 @@ sources:
 
 - 듣기 좋은지, 크기가 알맞은지는 사용자의 판정을 기다린다.
 - 바람의 녹음은 낮고 고르다. 분류기는 바람으로 듣지 못하고(0.11), 폰 스피커에서는 거의 안 들릴 수 있다.
-- 발소리, 돼지와 양의 녹음도 우분투 꾸러미에 있다(`cdogs-sdl-data`, `minetest-data`, `megaglest-data`). 사용 조건은 #42에서 파일마다 확인한다.
 - 음악을 튼 채로 게임을 켤 때와 전화가 올 때의 동작을 확인하지 못했다.
 - 물가는 분류기가 "배"로 듣는다(0.37). 물결의 녹음 자체도 배 0.31로 듣는다.
 
 ## 관련된 쪽
 
+- [발소리와 새, 짐승의 소리](life-sounds.md)
 - [하루의 시각](time-of-day.md)
 - [물가의 자갈 해변과 거품](shore-beach.md)
 - [풀과 땅의 칠](grass-ground.md)

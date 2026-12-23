@@ -3592,6 +3592,19 @@ func near_walk(pos: Vector2) -> Array:
 func can_be(p: Vector2) -> bool:
 	return _in_loop(terrain.walk, p.x, p.y)
 
+# 발밑의 땅 (#42): 발소리를 고를 때 쓴다. 땅의 셰이더가 칠하는 것과 같은 그림을 읽는다
+func ground_kind(p: Vector3) -> String:
+	if in_hall(p.x, p.z): return "path"
+	if deck_y(p.x, p.z) > height(p.x, p.z): return "wood"
+	if wade_depth(p) > 0.03: return "water"
+	if indoors(p.x, p.z): return "path"
+	if season == "winter": return "snow"
+	var sp := _splat_at(p.x, p.z)
+	if maxf(sp.r, sp.b) > 0.4: return "gravel"
+	var g := farm._at(p.x, p.z)
+	if maxf(g.r, g.g) > 0.6 or yard_grass(p.x, p.z) < 0.35: return "path"
+	return "grass"
+
 # 몸이 잠긴 깊이(m). 널 위와 땅에서는 0이다
 func wade_depth(p: Vector3) -> float:
 	return maxf(maxf(-p.y, 0.0), brook_y(p.x, p.z) - p.y)

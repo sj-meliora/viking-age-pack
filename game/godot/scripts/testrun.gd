@@ -101,7 +101,7 @@ func _ready() -> void:
 	if args.get("grass", "") == "0":
 		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "escape", "sound"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "escape", "sound", "soles"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -118,6 +118,7 @@ func _ready() -> void:
 		"review": await _review()
 		"bench": await _bench()
 		"sound": await _sound()
+		"soles": _soles()
 	get_tree().quit()
 
 func _stick(x: float, y: float, m: float) -> Dictionary:
@@ -1269,6 +1270,33 @@ func _bench() -> void:
 # 소리 (#38): 자리마다 게임을 실제 시간으로 돌리며 나오는 소리를 그대로 받아 적는다. 화면 없이(--headless) 돈다.
 #   tools/godot.sh --headless -- --test=sound --out=...   그다음 tools/check_sound.py <폴더>
 # 이름, x, z, 몸의 방향, 카메라의 방향, 초, 무엇을 하는가
+# 발꿈치와 발끝의 점이 땅에서 얼마나 떠 있는지와, hero.gd가 발소리를 알린 때를 적는다 (#42). check_steps.py가 어긋남을 잰다
+func _soles() -> void:
+	main.paused = true
+	var info := []
+	var got := []
+	main.hero.stepped.connect(func(part, _at, _run): got.append([part, part == "heel"]))
+	for fps in [30.0, 60.0, 120.0]:
+		for q in [["walk", 0.55], ["run", 1.0]]:
+			for lead in [0.0, 0.068]:
+				main.hero.place(-34.0, -8.0, 0.0)
+				main.cam.yaw = PI
+				main.hero.lead = lead
+				var rows := []
+				var ev := []
+				for i in int(fps * 5.0):
+					got.clear()
+					_step(1.0 / fps, _stick(0.0, 1.0, q[1]))
+					if i < fps * 1.0: continue
+					var r := [snappedf(i / fps, 0.0001)]
+					for k in ["Lheel", "Ltoe", "Rheel", "Rtoe"]: r.append(snappedf(main.hero.sole_y(k[0], k.substr(1)), 0.0001))
+					rows.append(r)
+					for g in got: ev.append([r[0], g[0], g[1]])
+				info.append({"name": q[0], "fps": fps, "lead": lead, "rows": rows, "events": ev})
+	var f := FileAccess.open(str(args.get("out", "user://soles.json")), FileAccess.WRITE)
+	f.store_string(JSON.stringify(info))
+	f.close()
+
 const SOUND_SPOTS := [
 	["yard", -10.0, -5.0, 0.98, -2.16, 10.0, ""],
 	["yard-gust", -10.0, -5.0, 0.98, -2.16, 16.0, "gust"],
@@ -1280,6 +1308,18 @@ const SOUND_SPOTS := [
 	["hall", 1.0, -14.0, 1.57, -1.57, 12.0, ""],
 	["hall-gust", 1.0, -14.0, 1.57, -1.57, 14.0, "gust"],
 	["walk-in", 0.0, 0.0, 0.0, 0.0, 16.0, "enter"],
+	# 발소리 (#42): 한 가지 땅을 똑바로 걷거나 뛴다. 바람과 물, 짐승은 끄고 발소리만 받아 적는다
+	["step-grass", -34.0, -2.0, 0.0, 3.14, 6.0, "walk"],
+	["step-path", 6.5, 2.0, 0.0, 3.14, 6.0, "walk"],
+	["step-gravel", 22.0, 27.5, 1.57, -1.57, 6.0, "walk"],
+	["step-wood", 7.0, 29.0, 0.0, 3.14, 6.0, "walk"],
+	["step-water", 24.0, 33.0, 1.57, -1.57, 6.0, "walk"],
+	["run-grass", -34.0, -8.0, 0.0, 3.14, 4.0, "run"],
+	["run-gravel", 22.0, 27.5, 1.57, -1.57, 5.0, "run"],
+	# 새와 짐승: 아침의 마당, 우리 앞, 방목지
+	["birds", -10.0, 5.0, -1.25, 1.89, 40.0, "life"],
+	["sty", -18.6, -13.2, -1.57, 1.47, 30.0, "life"],
+	["pasture", 4.4, -33.6, 2.7, 5.5, 40.0, "life"],
 ]
 func _sound() -> void:
 	var out: String = args.get("out", "user://sound")
@@ -1288,6 +1328,9 @@ func _sound() -> void:
 	var want := str(args.get("spots", ""))
 	var rec := AudioEffectRecord.new()
 	AudioServer.add_bus_effect(0, rec)
+	var cap := AudioEffectCapture.new() # 섞은 소리의 양을 센다. 화면 없이 돌 때에는 소리의 시계가 게임의 시계와 다르게 간다
+	cap.buffer_length = 90.0
+	AudioServer.add_bus_effect(0, cap)
 	main.paused = true
 	var info := []
 	for q in SOUND_SPOTS:
@@ -1304,11 +1347,21 @@ func _sound() -> void:
 		else:
 			main.hero.place(q[1], q[2], q[3])
 			main.cam.yaw = q[4]
+		var feet_only := str(q[6]) in ["walk", "run"]
+		if feet_only: stick = _stick(sin(q[3]), cos(q[3]), 0.55 if q[6] == "walk" else 1.0)
+		AudioServer.set_bus_mute(AudioServer.get_bus_index("Outside"), feet_only)
+		main.sound.life.quiet_animals = feet_only
+		main.sound.life.keep_log = true
+		main.sound.life.log_steps = []
+		main.sound.life.log_calls = []
+		main.sound.life.clock = cap
 		main._update_camera(0.0, true)
 		for i in 60: # 소리가 자리를 잡을 때까지
 			await get_tree().process_frame
 			_step(1.0 / 60.0, IDLE)
 		rec.set_recording_active(true)
+		cap.clear_buffer()
+		var c0 := cap.get_pushed_frames() / AudioServer.get_mix_rate()
 		if q[6] == "gust": main.world.blow(1, 1.0)
 		var t0 := Time.get_ticks_usec()
 		var last := t0
@@ -1323,7 +1376,15 @@ func _sound() -> void:
 			track.append([snappedf((now - t0) / 1e6, 0.001), snappedf(main.indoor_k, 0.001), snappedf(main.sound.p_wind.volume_db, 0.01), snappedf(main.sound.p_gust[0].volume_db, 0.01)])
 		rec.set_recording_active(false)
 		rec.get_recording().save_to_wav(out.path_join(str(q[0]) + ".wav"))
-		info.append({"name": q[0], "track": track})
+		if feet_only: # 녹음 효과는 앞의 몇십 ms를 빠뜨린다. 때를 잴 소리는 시계와 같은 곳에서 받는다
+			var raw := FileAccess.open(out.path_join(str(q[0]) + ".f32"), FileAccess.WRITE)
+			raw.store_buffer(cap.get_buffer(cap.get_frames_available()).to_byte_array())
+			raw.close()
+		var steps := []
+		for l in main.sound.life.log_steps: steps.append([snappedf((l[0] - t0) / 1e6, 0.001), l[1], l[2], snappedf(l[3], 0.01), l[4], snappedf(l[5] - c0, 0.0001), snappedf(l[6], 0.0001)])
+		var calls := []
+		for l in main.sound.life.log_calls: calls.append([snappedf((l[0] - t0) / 1e6, 0.01), l[1], snappedf(l[2], 0.1)])
+		info.append({"name": q[0], "track": track, "calls": calls, "clock": main.world.clock, "steps": steps, "lead": snappedf(main.hero.lead, 0.0001), "rate": AudioServer.get_mix_rate()})
 	var f := FileAccess.open(out.path_join("sound.json"), FileAccess.WRITE)
 	f.store_string(JSON.stringify(info))
 	f.close()

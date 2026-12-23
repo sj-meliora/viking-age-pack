@@ -34,6 +34,7 @@ var _noise: Image
 var _scan := 0.0
 var rng := RandomNumberGenerator.new()
 var bus_world := 0
+var life: LifeSounds # 발소리와 새, 짐승 (#42)
 var bus_out := 0
 var bus_in := 0
 var lp_out: AudioEffectLowPassFilter
@@ -75,6 +76,9 @@ func setup(m: Node3D) -> void:
 	p_torch.pitch_scale = 1.18
 	for i in 7: swashes.append(_load("swash%d" % i, false))
 	for i in 10: voices.append(_p3("", 4.0, 60.0))
+	life = LifeSounds.new()
+	add_child(life)
+	life.setup(self)
 	set_on(on, true)
 
 func _bus(name: String, to: String) -> int:
@@ -129,6 +133,7 @@ func set_on(v: bool, snap := false) -> void:
 
 func _stop() -> void:
 	for p in [p_wind, p_shore, p_brook, p_falls, p_fire, p_torch] + p_gust + voices: p.stop()
+	life.stop()
 
 static func db(k: float) -> float:
 	return linear_to_db(maxf(k, 0.0001))

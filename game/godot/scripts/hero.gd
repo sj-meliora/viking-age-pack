@@ -45,6 +45,10 @@ var world # World: 바위와 울타리
 var safe_pos := Vector3.ZERO # 갈 수 있는 범위 안에 있던 마지막 자리
 var safe_t := 0.0
 var wade := 0.0 # 몸이 잠긴 깊이(m). 0이면 땅 위다
+signal stepped(part: String, at: Vector3, run: float) # 발꿈치(heel)나 발끝(toe)이 닿거나, 서면서 발을 내려놓는(settle) 때 (발소리, #42)
+var lead := 0.0 # 소리가 늦게 들리는 시간(초). life_sounds.gd가 넣는다
+var heard := -1.0 # 발소리를 알린 데까지의 박자
+var settle := -1.0 # 멈추면서 마지막 발을 내려놓을 때까지 남은 시간(초)
 var inside := false # 집 안에 있으면 실내의 빛(층 2)을 받는다
 
 func _ready() -> void:
@@ -100,6 +104,7 @@ func _load_rig(path: String) -> Dictionary:
 		r.pass[a] = g.pass
 		for key in low: low[key] = min(low[key], g.low[key])
 	r.low = low
+	r.sole = _read_soles(r)
 	transform = saved_tf
 	# 세 동작을 섞는 트리: idle과 walk를 섞고, 그것과 run을 섞는다. 걷기와 뛰기의 시간은 박자로 직접 정한다.
 	var tree := AnimationTree.new()
@@ -206,6 +211,71 @@ func _read_gait(r: Dictionary, a: String) -> Dictionary:
 			passes.append(fposmod((i + d0 / (d0 - d1)) / n - lead, 1.0))
 	return {"lead": lead, "pass": passes, "low": low}
 
+# 발바닥의 두 점(발꿈치, 발끝)을 서 있는 자세에서 뼈에 붙여 둔다. 발목의 뼈는 땅에서 8 cm쯤 떠 있어서, 그 높이로는 닿는 때를 알 수 없다 (#42)
+func _read_soles(r: Dictionary) -> Dictionary:
+	var ap: AnimationPlayer = r.ap
+	var sk: Skeleton3D = r.sk
+	ap.play("idle")
+	ap.seek(0.0, true)
+	var out := {}
+	for side in ["L", "R"]:
+		var a := _bone_pos(sk, r.bones["foot." + side])
+		var t := _bone_pos(sk, r.bones["toe." + side])
+		var f := Vector3(t.x - a.x, 0, t.z - a.z).normalized()
+		var y := minf(0.0, t.y)
+		out[side + "heel"] = (sk.global_transform * sk.get_bone_global_pose(r.bones["foot." + side])).affine_inverse() * (Vector3(a.x, y, a.z) - f * 0.05)
+		out[side + "toe"] = (sk.global_transform * sk.get_bone_global_pose(r.bones["toe." + side])).affine_inverse() * (Vector3(t.x, y, t.z) + f * 0.03)
+	# 걷기와 뛰기의 한 바퀴에서 두 점이 땅에 닿는 때(동작의 0~1)
+	r.sole = out
+	r.touch = {}
+	for g in ["walk", "run"]:
+		ap.play(g)
+		var up := {}
+		var was := {}
+		var list := []
+		for i in 480: # 두 바퀴를 돌아서, 처음에 이미 닿아 있던 발도 다음 바퀴에서 잡는다
+			ap.seek(float(r.dur[g]) * (i % 240) / 240.0, true)
+			for k in out:
+				var y := (sk.global_transform * sk.get_bone_global_pose(r.bones[("foot." if k.ends_with("heel") else "toe.") + k[0]]) * (out[k] as Vector3)).y
+				if y > SOLE_OFF: up[k] = true
+				elif y < SOLE_ON and up.get(k, false):
+					up[k] = false
+					if i >= 240: list.append([((i % 240) - (SOLE_ON - y) / maxf(float(was[k]) - y, 1e-4)) / 240.0, k])
+				was[k] = y
+		r.touch[g] = list
+	ap.stop()
+	return out
+
+const SOLE_ON := 0.008  # 발바닥의 점이 이보다 낮으면 닿은 것으로 본다 (m)
+const SOLE_OFF := 0.035 # 이보다 높이 들려야 뗀 것으로 본다
+
+func sole_y(side: String, part: String) -> float:
+	return _sole(side, part).y - position.y
+
+func _sole(side: String, part: String) -> Vector3:
+	var sk: Skeleton3D = rig.sk
+	return sk.global_transform * sk.get_bone_global_pose(rig.bones[("foot." if part == "heel" else "toe.") + side]) * (rig.sole[side + part] as Vector3)
+
+# 소리는 내라고 한 뒤 조금 늦게 들린다(lead). 걸음은 같은 동작이 되풀이되므로, 그 시간과 프레임의 절반만큼 앞선 박자로 닿을 때를 미리 안다.
+func _tell_steps(dt: float, adv: float) -> void:
+	if settle >= 0.0:
+		settle -= dt
+		if settle < 0.0: stepped.emit("settle", position, 0.0)
+	var gait: float = w.walk + w.run
+	if adv <= 0.0 or gait < 0.3:
+		heard = -1.0
+		return
+	var g := "run" if w.run > w.walk else "walk"
+	var to := phase + adv / dt * (lead + dt * 0.5)
+	if heard < 0.0: heard = to - adv
+	var span := wrapf(to - heard, -0.5, 0.5)
+	if span <= 0.0: return # 걸음이 느려져 앞선 박자가 뒤로 물러나면 기다린다
+	for t in rig.touch[g]:
+		if fposmod(float(t[0]) - float(rig.offs[g]) - heard, 1.0) >= span: continue
+		var q := _sole(t[1][0], t[1].substr(1))
+		stepped.emit(t[1].substr(1), Vector3(q.x, position.y, q.z), w.run / gait)
+	heard = fposmod(to, 1.0)
+
 # 뼈의 자리(세계 좌표). 걸음을 읽을 때는 주인공을 원점에 두므로 주인공의 좌표와 같다.
 static func _bone_pos(sk: Skeleton3D, i: int) -> Vector3:
 	return sk.global_transform * sk.get_bone_global_pose(i).origin
@@ -267,7 +337,9 @@ func step(dt: float, stick: Dictionary, cam_yaw: float) -> void:
 		var crossed := false
 		for q in passes:
 			if fposmod(q - prev, 1.0) <= adv: crossed = true
-		if crossed or gait < 0.05 or stop_wait > 0.8: moving = ""
+		if crossed or gait < 0.05 or stop_wait > 0.8:
+			moving = ""
+			if gait > 0.3: settle = BLEND_T
 	var target := moving if moving != "" else "idle"
 	state = target
 
@@ -298,6 +370,7 @@ func step(dt: float, stick: Dictionary, cam_yaw: float) -> void:
 		lock = {"key": plant.key, "world": _planted_point(plant.key).world}
 	var moved := Vector2(position.x - before.x, position.z - before.z).length() / maxf(dt, 1e-6)
 	speed += (moved - speed) * (1.0 - exp(-dt / 0.25))
+	_tell_steps(dt, adv)
 
 # 땅을 디딘 점: 발목(발꿈치 쪽)이나 발가락 뼈가 걷기와 뛰기에서의 가장 낮은 높이 가까이에 있으면 디딘 것으로 본다.
 # 지난 프레임에 고정한 점이 아직 디뎌 있으면 그 점을 계속 쓴다.

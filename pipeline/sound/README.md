@@ -1,6 +1,6 @@
 # 게임의 소리
 
-시험용 게임의 바람, 물가, 개울, 폭포, 화덕의 소리를 실제 녹음을 다듬어 만든다(이슈 #38). 결과는 [`game/godot/assets/sound/`](../../game/godot/assets/sound)에 들어간다. 게임에서 어떻게 들려주는지는 [`game/README.md`](../../game/README.md)의 "소리"에 있다.
+시험용 게임의 바람, 물가, 개울, 폭포, 화덕의 소리(이슈 #38)와 발소리, 새, 양, 돼지의 소리(이슈 #42)를 실제 녹음을 다듬어 만든다. 결과는 [`game/godot/assets/sound/`](../../game/godot/assets/sound)에 들어간다. 게임에서 어떻게 들려주는지는 [`game/README.md`](../../game/README.md)의 "소리"에 있다.
 
 ## 출처와 사용 조건
 
@@ -11,15 +11,27 @@
 | `falls` | gluckose, [freesound 333987](https://freesound.org/people/gluckose/sounds/333987/) | CC0 1.0 | 1.4~1.75배 느리게 돌려 여섯 겹으로 쌓음 |
 | `shore`, `swash0~6` | Luftrum, [freesound 48412](https://freesound.org/people/Luftrum/sounds/48412/) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | 물결 하나씩 잘라 내고 낮은 소리를 뺌 |
 | `fire` | Dynamicell, [freesound 17548](https://www.freesound.org/people/Dynamicell/sounds/17548/) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | 세 토막을 잇고 바닥 잡음을 줄임 |
+| `step_path`, `step_grass`, `step_gravel`, `step_wood`에 섞은 흙 밟는 소리와 풀 밟는 소리 | Mito551, minetest-game (`default_dirt_footstep`, `default_grass_footstep`) | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | 빠르기를 조금씩 바꿔 여섯으로 나누고, 다른 녹음과 섞음 |
+| `step_gravel` | Ali_6868, [freesound 꾸러미 21608](https://freesound.org/people/Ali_6868/packs/21608/) | CC0 1.0 | 한 걸음씩 자르고 흙 밟는 소리를 얹음 |
+| `step_wood` | swuing, freesound [38873](https://freesound.org/people/swuing/sounds/38873/), [38874](https://freesound.org/people/swuing/sounds/38874/), [38876](https://freesound.org/people/swuing/sounds/38876/) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | 260 Hz 위를 8 dB 올림 |
+| `step_wood` | Erdie, [freesound 41579](https://freesound.org/people/Erdie/sounds/41579/) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | 단단한 바닥을 밟는 소리를 얹음 |
+| `step_water` | EminYILDIRIM, [freesound 608663](https://freesound.org/people/EminYILDIRIM/sounds/608663/)과 swuing 38873 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), CC BY 3.0 | 한 걸음씩 자름 |
+| `step_snow` | Ryding, [freesound 94337](https://freesound.org/people/Ryding/sounds/94337/) | CC0 1.0 | 한 걸음씩 자름 |
+| `bird_*` | kvgarlic, [freesound 156826](https://freesound.org/people/kvgarlic/sounds/156826/) | CC0 1.0 | 울음 열넷을 잘라 냄 |
+| `sheep_*` | Unknown Horizons Team | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | 울음 여섯을 잘라 냄 |
+| `pig_*` | MegaGlest (Titus Tscharntke) | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | 앞뒤를 자르고 크기를 맞춤 |
 
-- 녹음은 freesound에서 바로 받지 않고, 우분투 저장소의 `blanket` 0.8.0과 `minetest-data` 5.6.1 꾸러미에서 받는다. 만든 사람과 조건은 두 꾸러미의 문서(`SOUNDS_LICENSING.md`, 모드마다의 `README.txt`)에서 옮겼다.
-- CC BY인 두 녹음은 만든 사람을 적어야 쓸 수 있다. 그래서 이 표와 릴리즈의 설명에 이름을 적는다. 소리를 바꾸면 두 곳을 함께 고친다.
-- 받은 꾸러미는 저장소에 넣지 않는다. [`make_sounds.py`](make_sounds.py)가 받아서 지문(SHA-256)을 확인한다.
+**`step_{path,grass,gravel,wood}_*.ogg`, `sheep_*.ogg`, `pig_*.ogg`는 CC BY-SA 3.0이다.** 다듬은 파일도 같은 조건으로 나눈다. 이 조건은 이 파일들에만 걸리고, 다른 소리나 게임의 코드에는 걸리지 않는 것으로 본다(Claude의 판단이며 법률 검토는 아니다). 제품에 쓸 때에는 조건이 더 가벼운 녹음으로 바꾸는 것을 제안한다.
+
+- 녹음은 freesound에서 바로 받지 않고, 우분투 저장소의 `blanket` 0.8.0, `minetest-data` 5.6.1, `cdogs-sdl-data` 2.0.0, `unknown-horizons` 2019.1, `megaglest-data` 3.13.0 꾸러미에서 받는다. 만든 사람과 조건은 꾸러미의 문서(`SOUNDS_LICENSING.md`, 모드마다의 `README.txt`, `copyright`)에서 옮겼다.
+- CC BY와 CC BY-SA인 녹음은 만든 사람을 적어야 쓸 수 있다. 그래서 이 표와 릴리즈의 설명에 이름을 적는다. 소리를 바꾸면 두 곳을 함께 고친다.
+- 받은 꾸러미는 저장소에 넣지 않는다. [`make_sounds.py`](make_sounds.py)와 [`make_life.py`](make_life.py)가 받아서 지문(SHA-256)을 확인한다.
 
 ## 쓰는 법
 
 ```sh
 python3 pipeline/sound/make_sounds.py                       # 모두 다시 만든다 (약 20초, numpy, scipy, ffmpeg, dpkg-deb)
+python3 pipeline/sound/make_life.py                         # 발소리와 짐승의 소리 (약 1분, 꾸러미 500 MB를 임시 폴더에 받는다)
 python3 pipeline/sound/listen.py <yamnet.tflite> <파일> ...  # 분류기가 무엇으로 듣는지
 ```
 
@@ -34,6 +46,11 @@ python3 pipeline/sound/listen.py <yamnet.tflite> <파일> ...  # 분류기가 �
 | `shore.ogg` | 57초, 되풀이 | 조금 떨어져서 들리는 물가 |
 | `swash0~6.ogg` | 5초, 한 번 | 밀려왔다 물러나는 물결 하나 |
 | `fire.ogg` | 11초, 되풀이 | 화덕의 장작불 |
+| `step_{grass,path,gravel,wood,water,snow}_*.ogg` | 0.2~0.4초, 한 번 | 한 걸음. 땅마다 다섯에서 일곱 가지 |
+| `bird_0~13.ogg` | 1~3초, 한 번 | 작은 새의 울음 하나 |
+| `sheep_0~5.ogg`, `pig_0~5.ogg` | 0.3~1.7초, 한 번 | 양과 돼지의 울음 하나 |
+
+갈매기와 까마귀는 사용 조건이 맞는 녹음을 찾지 못해서 넣지 않았다. `tuxpaint-stamps`의 갈매기와 까마귀는 GPL-2라서 쓰지 않는다. 새의 녹음은 북아메리카에서 한 것이라, 노르웨이의 새로 바꾸는 것이 낫다.
 
 ## 처음에는 합성했다
 
