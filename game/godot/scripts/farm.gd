@@ -61,6 +61,13 @@ func _under_yard(x: float, z: float) -> bool:
 		if absf(l.x) < o[2].x and absf(l.y) < o[2].y: return true
 	return false
 
+# 길의 가운데에 밟히지 않은 풀이 남는 구간 (terrain.gdshader의 path_strip과 같은 식, #31)
+func path_grass(x: float, z: float) -> float:
+	var u := (1.0 - _at(x, z).r) * 3.0
+	if u > 0.34: return 0.0
+	var s := smoothstep(0.0, 0.55, sin(x * 0.23 + 1.3) * sin(z * 0.19 + 0.4) + 0.35 * sin((x + z) * 0.41))
+	return 0.6 * s * (1.0 - smoothstep(0.10, 0.34, u))
+
 # 풀의 키의 배율: 길가의 풀은 밟혀서 짧다
 func grass_height(x: float, z: float) -> float:
 	return lerpf(0.5, 1.0, smoothstep(1.0, 2.4, (1.0 - _at(x, z).r) * 3.0)) * lerpf(1.0, 0.42, mown(x, z))

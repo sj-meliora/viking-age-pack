@@ -93,6 +93,18 @@ uniform sampler2D farm_tex : hint_default_black, repeat_disable, filter_linear;
 uniform vec3 wallow; // 돼지가 뒹구는 진흙 웅덩이의 (x, z, 반지름) (#20)
 uniform vec4 pen; // 돼지우리의 (x0, z0, x1, z1). 이 안의 흙은 짐승이 밟은 진흙이다
 uniform vec3 path_col : source_color = vec3(0.335, 0.285, 0.205); // 밟혀서 드러난 마른 흙
+// 길바닥의 흙(tools/make_dirt.py, 한 장이 2.4 m 사방): R 흙의 밝기, G 돌(0이면 흙), B 틈의 그늘 / 노멀 맵 (#31)
+uniform sampler2D dirt_col : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D dirt_nrm : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform float dirt_on = 1.0;    // 시험용: 0이면 옛 흙(노이즈)으로 그린다
+uniform float dirt_nk = 0.9;    // 흙의 굴곡의 세기
+uniform float dirt_bias = 0.6;  // 자갈처럼 조금 흐린 밉맵에서 읽어 폰에서 반짝이지 않게 한다
+uniform float dirt_fade = 24.0; // 이 거리(m)에서 흙의 굴곡이 사라진다
+uniform vec3 dirt_soil : source_color = vec3(0.392, 0.344, 0.262);
+// 길의 가운데에 밟히지 않은 풀이 남는 구간 (0~1). farm.gd의 path_strip과 같은 식이다
+float path_strip(vec2 q) {
+	return smoothstep(0.0, 0.55, sin(q.x * 0.23 + 1.3) * sin(q.y * 0.19 + 0.4) + 0.35 * sin((q.x + q.y) * 0.41));
+}
 uniform float path_k = 1.0;
 
 #include "res://shaders/cloud_shadow.gdshaderinc"
@@ -389,6 +401,9 @@ void fragment() {
 	float furrow = 0.0;
 	float mud = 0.0;
 	float puddle = 0.0;
+	vec2 du1 = p * 0.4167;
+	vec2 du2 = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * p * 0.35 + vec2(0.21, 0.58);
+	float dsel = 0.0;
 	if (fg.r + fg.g + fg.b > 0.004) {
 		float pu = (1.0 - fg.r) * 3.0;
 		float ragged = pu + (n3 - 0.5) * 0.75 + (n4 - 0.5) * 0.5;
@@ -398,6 +413,21 @@ void fragment() {
 		vec3 pc2 = path_col * (0.72 + 0.56 * n4) * (0.86 + 0.28 * n3);
 		pc2 = mix(pc2, gravel * (0.75 + 0.5 * n4), grit * 0.7);
 		pc2 *= mix(0.86, 1.0, smoothstep(0.0, 0.5, pu)); // 가운데가 더 다져져 짙다
+		if (dirt_on > 0.5 && trod > 0.003) {
+			// 두 번(돌려서 크기를 달리해) 읽고, 큰 얼룩마다 한쪽을 골라 되풀이가 덜 보이게 한다
+			dsel = smoothstep(0.46, 0.54, texture(noise_a, p * 0.11 + 0.2).r);
+			vec3 dc = mix(texture(dirt_col, du1, dirt_bias).rgb, texture(dirt_col, du2, dirt_bias).rgb, dsel);
+			// 발이 닿는 두 줄은 다져져 돌이 묻히고, 가운데 등과 가장자리에는 돌이 드러난다
+			float track = smoothstep(0.16, 0.36, pu) * (1.0 - smoothstep(0.58, 0.82, pu));
+			float lay = smoothstep(0.03, 0.20, dc.g) * mix(1.0, 0.45, track);
+			vec3 sc = dirt_soil * (0.42 + 1.05 * dc.r) * (0.80 + 0.40 * n3) * mix(1.0, 0.90, track);
+			sc *= mix(1.0, 0.74, smoothstep(0.56, 0.72, n2) * (1.0 - 0.4 * n4)); // 물기가 남은 자리는 짙다
+			vec3 st = gravel * vec3(1.03, 1.0, 0.95) * (0.30 + 0.85 * dc.g);
+			pc2 = mix(sc, st, lay) * (0.55 + 0.50 * dc.b);
+			grit = 0.0;
+			// 가운데에 풀이 남은 구간. 눈길에서는 두 줄이 바퀴 자국처럼 보여서 겨울에는 거의 없앤다
+			trod *= 1.0 - 0.80 * (1.0 - 0.9 * snow_amount) * path_strip(p) * (1.0 - smoothstep(0.10, 0.34, pu + (n3 - 0.5) * 0.3 + (n4 - 0.5) * 0.2));
+		}
 		near_col = mix(near_col, near_col * 0.72, (1.0 - smoothstep(0.0, 0.35, abs(ragged - 1.12))) * 0.8 * step(0.01, fg.r)); // 길섶 풀의 그늘
 		near_col = mix(near_col, pc2, trod);
 		grav = max(grav, trod * grit);
@@ -441,12 +471,14 @@ void fragment() {
 		// 얇게 덮인 자리: 마른 풀과 흙이 군데군데 비친다
 		float thinly = smoothstep(0.22, 0.44, n2 * 0.55 + n3 * 0.30 + n4 * 0.15);
 		float swept = smoothstep(0.34, 0.72, wpos.y + (n2 - 0.5) * 0.35 + (n3 - 0.5) * 0.15);
-		float worn = clamp(max(trod * 0.95, yard * mix(0.72, 0.12, furrow)) + max(mud, puddle), 0.0, 1.0); // 갈아 둔 밭과 텃밭에는 고르게 쌓인다
+		// 발로 밟은 눈길: 흙이 드러난 자리와 다져진 눈이 1~2 m 얼룩으로 섞인다
+		float packed = smoothstep(0.36, 0.60, texture(noise_a, p * 0.23 + 0.6).r * 0.65 + n3 * 0.35);
+		float worn = clamp(max(trod * mix(0.96, 0.22, packed), yard * mix(0.72, 0.12, furrow)) + max(mud, puddle), 0.0, 1.0); // 갈아 둔 밭과 텃밭에는 고르게 쌓인다
 		snw = snow_amount * up * mix(0.45, 1.0, thinly) * swept * (1.0 - worn);
 		// 이랑의 등에는 눈이 얇고 골에는 깊다
 		vec3 sc = SNOW_COL * (0.84 + 0.24 * n1) * (0.94 + 0.12 * n4);
 		near_col = mix(near_col, sc, snw);
-		near_col *= 1.0 - 0.35 * snow_amount * trod; // 밟힌 길은 눈이 녹아 질척하다
+		near_col *= mix(vec3(1.0), vec3(0.70, 0.66, 0.61), snow_amount * trod * mix(0.9, 0.55, packed)); // 밟힌 길은 눈이 녹아 질척하고, 다져진 눈에는 흙이 묻는다
 	}
 
 	// ---- 먼 산: pipeline/terrain/bake.py가 구운 상세 지도(far_map, 2 m/화소)의 굴곡과 숲으로 칠한다.
@@ -695,6 +727,15 @@ void fragment() {
 		fnm.y += fs; // BINORMAL이 -z를 본다
 		NORMAL_MAP = normalize(fnm) * 0.5 + 0.5;
 		NORMAL_MAP_DEPTH = mix(NORMAL_MAP_DEPTH, 1.0, furrow);
+	}
+	// 길바닥의 굴곡: 박힌 돌과 부스러진 흙 (#31)
+	float dw = trod * dirt_on * w_near * (1.0 - smoothstep(dirt_fade * 0.35, dirt_fade, cam_d));
+	if (dw > 0.01) {
+		vec2 g1 = texture(dirt_nrm, du1, dirt_bias).rg * 2.0 - 1.0;
+		vec2 g2 = mat2(vec2(0.8, -0.6), vec2(0.6, 0.8)) * (texture(dirt_nrm, du2, dirt_bias).rg * 2.0 - 1.0);
+		vec2 g = mix(g1, g2, dsel) * dirt_nk;
+		NORMAL_MAP = mix(NORMAL_MAP, vec3(g, sqrt(max(1.0 - dot(g, g), 0.05))) * 0.5 + 0.5, dw);
+		NORMAL_MAP_DEPTH = mix(NORMAL_MAP_DEPTH, 1.0, dw);
 	}
 	// 자갈의 굴곡: 둘째 판은 돌려 읽었으므로 기울기를 되돌린다. 멀면 돌이 화소보다 작아져 반짝이므로 흐린다 (#31)
 	float pw = sp.r * peb_on * w_near * (1.0 - smoothstep(peb_fade * 0.35, peb_fade, cam_d)) * (1.0 - rk);

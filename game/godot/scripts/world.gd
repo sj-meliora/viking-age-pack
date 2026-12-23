@@ -98,6 +98,7 @@ func build() -> void:
 	_flowers()
 	_roof_grass()
 	_undergrowth()
+	_birds()
 	_tall_tufts()
 
 # ---------------------------------------------------------------- 노이즈 그림
@@ -315,6 +316,133 @@ func _snowfall() -> void:
 	snowfall.custom_aabb = AABB(Vector3(-400, -50, -400), Vector3(800, 400, 800)) # 자리를 셰이더가 정한다
 	_add("snowfall", snowfall)
 
+# 갈매기 한 마리의 메시 (날개폭 1.3 m): 여섯모 몸통, 꼬리, 두 마디 날개. +z가 앞이다. UV의 뜻은 bird.gdshader에 적었다
+func _bird_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var tri := func(a: Vector3, b: Vector3, c: Vector3, ua: Vector2, ub: Vector2, uc: Vector2, n: Array) -> void:
+		for e in [[a, ua, n[0]], [b, ub, n[1]], [c, uc, n[2]]]:
+			st.set_normal(e[2])
+			st.set_uv(e[1])
+			st.add_vertex(e[0])
+	var rings := [[-0.27, 0.018, 0.0], [-0.16, 0.055, -0.005], [0.0, 0.072, -0.01], [0.11, 0.055, 0.0], [0.17, 0.040, 0.012], [0.225, 0.034, 0.014], [0.24, 0.012, 0.008], [0.29, 0.003, 0.0]]
+	var ring_pt := func(i: int, k: int) -> Array:
+		var a := TAU * k / 6.0
+		var n := Vector3(cos(a), sin(a), 0.0)
+		return [Vector3(n.x * rings[i][1], n.y * rings[i][1] * 0.9 + rings[i][2], rings[i][0]), n]
+	for i in rings.size() - 1:
+		for k in 6:
+			var a: Array = ring_pt.call(i, k)
+			var b: Array = ring_pt.call(i, k + 1)
+			var c: Array = ring_pt.call(i + 1, k + 1)
+			var d: Array = ring_pt.call(i + 1, k)
+			tri.call(a[0], b[0], c[0], Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, [a[1], b[1], c[1]])
+			tri.call(a[0], c[0], d[0], Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, [a[1], c[1], d[1]])
+	var up := [Vector3.UP, Vector3.UP, Vector3.UP]
+	var ut := Vector2(0, 0.5)
+	tri.call(Vector3(-0.018, 0, -0.22), Vector3(-0.075, 0, -0.40), Vector3(0.075, 0, -0.40), ut, ut, ut, up)
+	tri.call(Vector3(-0.018, 0, -0.22), Vector3(0.075, 0, -0.40), Vector3(0.018, 0, -0.22), ut, ut, ut, up)
+	# 날개의 앞전과 뒷전: [폭 방향, 앞, 뒤]
+	var wing := [[0.05, 0.10, -0.10], [0.18, 0.125, -0.085], [0.30, 0.135, -0.06], [0.44, 0.095, -0.065], [0.56, 0.035, -0.075], [0.65, -0.045, -0.085]]
+	for s in [-1.0, 1.0]:
+		for i in wing.size() - 1:
+			var w0: Array = wing[i]
+			var w1: Array = wing[i + 1]
+			var u0 := Vector2((w0[0] - 0.05) / 0.6, 1.0)
+			var u1 := Vector2((w1[0] - 0.05) / 0.6, 1.0)
+			var a := Vector3(w0[0] * s, 0, w0[1])
+			var b := Vector3(w1[0] * s, 0, w1[1])
+			var c := Vector3(w1[0] * s, 0, w1[2])
+			var d := Vector3(w0[0] * s, 0, w0[2])
+			tri.call(a, b, c, u0, u1, u1, up)
+			tri.call(a, c, d, u0, u1, u0, up)
+	return st.commit()
+
+# 갈매기 일곱 마리와 까마귀 두 마리: 갈매기는 선착장과 덕장 위, 피요르드의 가운데를, 까마귀는 숲 비탈 위를 돈다 (#32)
+func _birds() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 3232
+	var list := []
+	for i in 4: list.append([Vector3(r.randf_range(8.0, 36.0), r.randf_range(8.0, 15.0), r.randf_range(46.0, 66.0)), r.randf_range(13.0, 22.0), r.randf_range(7.5, 9.5), 0.0, 1.0])
+	for i in 3: list.append([Vector3(r.randf_range(-40.0, 90.0), r.randf_range(22.0, 38.0), r.randf_range(110.0, 170.0)), r.randf_range(26.0, 42.0), r.randf_range(8.5, 10.5), 0.0, 1.1])
+	for i in 2: list.append([Vector3(-6.0 + 9.0 * i, 34.0 + 5.0 * i, -78.0 - 7.0 * i), 27.0 + 4.0 * i, 9.0, 1.0, 0.95])
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = _bird_mesh()
+	mm.instance_count = list.size()
+	for i in list.size():
+		var e: Array = list[i]
+		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * float(e[4])), e[0]))
+		mm.set_instance_custom_data(i, Color(e[1], r.randf(), e[2] * (1.0 if r.randf() < 0.5 else -1.0), e[3]))
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = _shader_mat("res://shaders/bird.gdshader")
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.custom_aabb = AABB(Vector3(-200, 0, -200), Vector3(400, 90, 460)) # 자리를 셰이더가 정한다
+	_add("birds", mi)
+
+# 가을의 자작나무 밑에 쌓인 잎과 떨어지는 잎 (shaders/leaf_fall.gdshader). 가을을 처음 켤 때 만든다
+var leaf_fall: Node3D
+func _leaf_fall() -> void:
+	leaf_fall = Node3D.new()
+	add_child(leaf_fall)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# 잎 한 장: 끝이 뾰족한 마름모꼴 (길이 1, 폭 0.8). 크기는 인스턴스가 정한다
+	var pts := [Vector3(0, 0, -0.5), Vector3(0.4, 0.06, 0.12), Vector3(0, 0, 0.5), Vector3(-0.4, 0.06, 0.12)]
+	var uvs := [Vector2(0.5, 0), Vector2(1, 0.6), Vector2(0.5, 1), Vector2(0, 0.6)]
+	for i in [0, 1, 2, 0, 2, 3]:
+		st.set_normal(Vector3.UP)
+		st.set_uv(uvs[i])
+		st.add_vertex(pts[i])
+	var mesh := st.commit()
+	var m := _shader_mat("res://shaders/leaf_fall.gdshader")
+	var r := RandomNumberGenerator.new()
+	r.seed = 1010
+	for t in stems:
+		if t[1] != "birch": continue
+		var p: Vector2 = t[0]
+		var k: float = t[2]
+		var near_walk := in_bounds(p.x, p.y)
+		if not near_walk and _to_bounds(p) > 12.0: continue
+		var list := []
+		for i in 460:
+			var falling := i < 12
+			var a := r.randf() * TAU
+			var rad := (0.3 + 3.9 * pow(r.randf(), 0.8)) * k
+			var q := p + Vector2(cos(a), sin(a)) * rad + (Vector2(0.6, 0.35) if falling else Vector2(0.8, 0.45) * r.randf())
+			var c := Color(r.randf(), (r.randf_range(3.2, 7.0) * k) if falling else 0.0, r.randf(), r.randf_range(0.055, 0.090))
+			var b := Basis(Vector3.UP, r.randf() * TAU) * Basis(Vector3.RIGHT, r.randf_range(-0.35, 0.35))
+			if height(q.x, q.y) < 0.5 or _under_roof(q): continue
+			var lift := 0.02 if falling or grass_density(q.x, q.y) < 0.5 or farm.grass_keep(q.x, q.y) < 0.4 else r.randf_range(0.03, 0.15) # 풀밭에서는 풀잎에 얹힌다
+			list.append([Transform3D(b, Vector3(q.x - p.x, height(q.x, q.y) + lift, q.y - p.y)), c])
+		if list.is_empty(): continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = mesh
+		mm.instance_count = list.size()
+		for i in list.size():
+			mm.set_instance_transform(i, list[i][0])
+			mm.set_instance_custom_data(i, list[i][1])
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = m
+		mi.position = Vector3(p.x, 0, p.y)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.custom_aabb = AABB(Vector3(-6, -2, -6), Vector3(12, 40, 12))
+		mi.visibility_range_end = 36.0
+		leaf_fall.add_child(mi)
+
+func _under_roof(q: Vector2) -> bool:
+	return yard_grass(q.x, q.y) <= 0.0 or farm._under_yard(q.x, q.y)
+
+func _to_bounds(p: Vector2) -> float:
+	var d := INF
+	for o in bounds: d = minf(d, _seg_dist(p, o.a, o.b))
+	return d
+
 # 눈이 앉지 않는 집 안의 자리를 눈의 재질에 알려 준다 (snow_cap.gdshader)
 func _snow_rooms() -> void:
 	var rows := [PackedVector4Array(), PackedVector4Array(), PackedVector4Array()]
@@ -423,6 +551,8 @@ func set_season(s: String) -> void:
 		_snow_rooms()
 	for n in winter_only: n.visible = w
 	if s == "spring" and spring_only.is_empty(): _spring_flowers()
+	if s == "autumn" and leaf_fall == null: _leaf_fall()
+	if leaf_fall != null: leaf_fall.visible = s == "autumn"
 	for n in spring_only: n.visible = s == "spring"
 	if crops != null: crops.set_season(s)
 	if yard != null: yard.set_season("winter" if w else "summer")
@@ -713,6 +843,9 @@ func _terrain() -> void:
 	# 물가의 자갈 (tools/make_pebbles.py, #31)
 	tm.set_shader_parameter("peb_col", load("res://assets/ground/pebbles_col.png"))
 	tm.set_shader_parameter("peb_nrm", load("res://assets/ground/pebbles_nrm.png"))
+	# 길바닥의 흙 (tools/make_dirt.py, #31)
+	tm.set_shader_parameter("dirt_col", load("res://assets/ground/dirt_col.png"))
+	tm.set_shader_parameter("dirt_nrm", load("res://assets/ground/dirt_nrm.png"))
 	tm.set_shader_parameter("turf_col", load("res://assets/ground/turf_col.png"))
 	tm.set_shader_parameter("turf_nrm", load("res://assets/ground/turf_nrm.png"))
 	tm.set_shader_parameter("cliff_map", load("res://assets/ground/cliff.png"))
@@ -918,14 +1051,14 @@ func _waterfall() -> void:
 	waterfall_base = Vector3(bot[0], 0.0, bot[2])
 	if water_mat != null: water_mat.set_shader_parameter("wf_base", waterfall_base)
 	var q := QuadMesh.new()
-	q.size = Vector2(70, 46)
+	q.size = Vector2(120, 56) # 바람에 밀려 가는 안개 덩이까지 담는다 (#32)
 	var mi := MeshInstance3D.new()
 	mi.mesh = q
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/mist.gdshader")
 	m.set_shader_parameter("noise_b", noise_b)
 	mi.material_override = m
-	mi.position = waterfall_base + Vector3(0, 16, 4)
+	mi.position = waterfall_base + Vector3(0, 20, 4)
 	mi.layers = 1 | FAR_LAYER | REFLECT_LAYER
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_add("water", mi)
@@ -2079,7 +2212,7 @@ func _grass() -> void:
 				var cd := rng.randf()
 				var dn := grass_density(pts[i].x, pts[i].z)
 				if dn < 0.9 and grass_clump.get_noise_2d(pts[i].x, pts[i].z) * 0.5 + 0.5 > dn * 1.4 - 0.05: continue
-				if farm_rng.randf() > farm.grass_keep(pts[i].x, pts[i].z): continue
+				if farm_rng.randf() > maxf(farm.grass_keep(pts[i].x, pts[i].z), farm.path_grass(pts[i].x, pts[i].z)): continue
 				b.y *= farm.grass_height(pts[i].x, pts[i].z)
 				keep.append([Transform3D(b, pts[i]), cd])
 			for it in edge.get(Vector2i(cx, cz), []): keep.append(it)

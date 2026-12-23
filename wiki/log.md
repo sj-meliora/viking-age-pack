@@ -55,3 +55,4 @@
 - 2026-12-23 10:16 [수집] 사용자가 0.1.68을 폰에서 보고 농장을 마음에 들어 했다. 함께 짚은 물 위의 얼룩, 걷고 뛰는 빠르기, 창고의 크기를 고쳐 적었다. 깨달음의 후보 셋을 더했다 (`game/water-reflection.md`, `hero/warrior-gait.md`, `world/farm-yard.md`, `insights/README.md`)
 - 2026-12-23 11:33 [개선] 겨울을 만들었다: 눈 덮인 땅과 지붕, 잎을 떨군 자작나무, 고드름, 내리는 눈, 물가의 얼음, 낮은 해. 수련장의 방패 뒷면이 까맣던 것도 고쳤다 (`game/seasons.md`, `game/light-weather.md`, `world/trees.md`)
 - 2026-12-23 12:27 [개선] 가을과 봄을 만들어 네 계절을 채웠다. 겨울 산이 잿빛이던 것과, 올려다본 구름의 가장자리가 빗살처럼 보이던 것도 고쳤다 (`game/seasons.md`, `game/light-weather.md`, `world/trees.md`)
+- 2026-12-23 13:33 [개선] 밋밋하던 흙길에 박힌 돌과 밟힌 두 줄, 가운데의 풀을 넣고, 갈매기와 까마귀, 바람에 날리는 물안개, 가을의 낙엽을 더했다 (`game/grass-ground.md`, `world/waterfall.md`, `world/animals.md`, `game/seasons.md`)
