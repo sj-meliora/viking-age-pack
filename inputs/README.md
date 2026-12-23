@@ -38,6 +38,7 @@
 | [`people/wife-body-t-left.png`](people/wife-body-t-left.png) | 아내의 T 자세, 왼쪽 옆모습. 앞모습과 함께 바꿨다(2304 × 1728). 머리 꼭대기의 높이는 앞모습과 같고 발끝은 화면 높이의 0.5% 낮다. 두 다리가 하나로 겹쳐 있다. 출처와 사용 조건은 위와 같다. |
 | [`people/wife-body-t-back.png`](people/wife-body-t-back.png) | 아내의 T 자세, 뒷모습. 2-1번 프롬프트로 만들었다(2304 × 1728). 앞모습의 좌우를 뒤집은 것과 견주면 머리 꼭대기와 발끝, 손끝의 자리가 화면의 0.2% 안에서 같고, 몸통의 폭은 1 cm 안에서 같다(키 168 cm 기준). 두 발목은 앞모습보다 2 cm쯤 안쪽에 있어서, 다리의 자리는 앞모습을 따른다. 출처와 사용 조건은 위와 같다. |
 | [`people/wife-clothed-t.png`](people/wife-clothed-t.png) | 옷 입은 아내의 T 자세, 앞모습. 3번 프롬프트로 만들었다(2304 × 1728). 얼굴과 머리, 손이 `wife-body-t.png`와 겹친다. 잰 값과 프롬프트와 다른 곳은 [`wife.md`](wife.md)의 "3번을 써 본 결과"에 있다. 출처와 사용 조건은 위와 같다. |
+| [`people/wife-clothed-t-left.png`](people/wife-clothed-t-left.png) | 옷 입은 아내의 T 자세, 왼쪽 옆모습. 4번 프롬프트로 만든 뒤에 사용자가 가슴과 허리의 선을 몸에 맞게 고쳤다(2304 × 1728). 잰 값은 [`wife.md`](wife.md)의 "4번을 써 본 결과"에 있다. 출처와 사용 조건은 위와 같다. |
 | [`people/mother.png`](people/mother.png) | 어머니 |
 | [`people/son.png`](people/son.png) | 큰아들 |
 | [`people/daughter.png`](people/daughter.png) | 딸 |
