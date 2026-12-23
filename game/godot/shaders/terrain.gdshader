@@ -64,6 +64,10 @@ uniform vec3 rust : source_color = vec3(0.36, 0.30, 0.24);
 uniform vec3 lichen_col : source_color = vec3(0.50, 0.50, 0.45);
 uniform vec3 snow_col : source_color = vec3(0.90, 0.92, 0.95);
 // 먼 땅의 상세 지도: RG 기울기(x, z), B 둘레보다 높은 정도, A 나무가 덮은 정도. far_rect는 (x0, z0, 폭, 깊이)다.
+uniform float swash_h = 0.055;  // 밀려오는 물결이 자갈 위로 오르는 높이 (m). 해변의 기울기가 0.06이라 1 m 안팎을 덮는다 (#32)
+uniform float swash_t = 5.6;    // 한 번 밀려왔다 물러나는 시간 (초)
+uniform vec3 swash_water : source_color = vec3(0.235, 0.270, 0.215); // water.gdshader의 shallow와 같은 빛
+uniform vec3 swash_foam : source_color = vec3(0.78, 0.80, 0.79);     // water.gdshader의 foam_col과 같은 빛
 uniform sampler2D far_map : repeat_disable, filter_linear_mipmap_anisotropic;
 uniform vec4 far_rect = vec4(-2048.0, -2048.0, 4096.0, 4096.0);
 // 폭포: 건너편 벽의 골(x = wf.x)을 따라 물까지 내리는 흰 물줄기. 땅의 겉면에 직접 그려서 늘 골에 붙어 흐른다.
@@ -321,6 +325,30 @@ void fragment() {
 	float wl = wpos.y - (0.42 + (n2 - 0.5) * 0.12);
 	float wrack = exp(-wl * wl / 0.0008) * smoothstep(0.45, 0.65, texture(noise_b, p * 0.6 + 0.2).r * 0.7 + n4 * 0.5) * wrack_k;
 	pstone = mix(pstone, vec3(0.035, 0.026, 0.014) * (0.8 + 0.4 * n4), wrack * 0.85);
+	// 밀려오는 물결: 얇은 물이 앞에 거품을 달고 자갈 위로 빠르게 올랐다가 천천히 물러나고, 지나간 자리는 잠깐 번들거린다.
+	// 물의 판은 평평해서 땅 위로 오르지 못하므로 땅의 칠로 그린다. 높이로 정해서 물가의 굴곡을 그대로 따른다 (#32, Claude가 정한 결정)
+	float film = 0.0;
+	float gloss = 0.0;
+#ifndef REFLECT_PASS
+	if (swash_h > 0.0 && sp.r > 0.02 && wpos.y < 0.12 && wpos.y > -0.12 && cam_d < 80.0 && snow_amount < 0.99) {
+		float sfade = (1.0 - smoothstep(45.0, 80.0, cam_d)) * (1.0 - snow_amount);
+		float ph = fract(TIME / swash_t + p.x * 0.021 + texture(noise_a, p * 0.012).r * 1.3); // 자리마다 다른 때에 밀려온다
+		float amp = swash_h * (0.35 + 1.3 * texture(noise_a, p * 0.045 + 0.3).r);
+		float up = smoothstep(0.0, 0.34, ph);
+		float back = smoothstep(0.34, 1.0, ph);
+		float lace = texture(noise_b, p * 0.35).r * 0.7 + texture(noise_b, p * 1.3).r * 0.4;
+		float run = amp * up * (1.0 - back) + (texture(noise_b, p * 0.55 + 0.13).r - 0.5) * 0.014 * up * (1.0 - back);
+		float fd = run - wpos.y; // 이 자리에 덮인 물의 두께
+		film = smoothstep(0.0, 0.006, fd) * smoothstep(0.0, 0.12, ph) * (1.0 - smoothstep(0.88, 1.0, ph)) * sfade;
+		gloss = max(film, smoothstep(0.0, 0.008, amp * up - wpos.y) * (1.0 - smoothstep(0.45, 0.95, ph)) * sfade);
+		float front = smoothstep(-0.001, 0.003, fd) * (1.0 - smoothstep(0.007, mix(0.030, 0.016, back), fd));
+		float froth = front * smoothstep(0.50, 0.80, lace + front * 0.17) * up * mix(1.0, 0.25, back) * (1.0 - smoothstep(0.85, 1.0, ph)) * sfade;
+		pstone *= mix(1.0, 0.86, gloss);
+		pstone = mix(pstone, swash_water, film * 0.36 * smoothstep(0.0, 0.035, fd));
+		pstone = mix(pstone, swash_foam, froth * 0.78);
+		gloss *= 1.0 - froth;
+	}
+#endif
 	grav_col = mix(grav_col * mix(1.0, 0.62, wet), pstone, peb_on);
 	wet = mix(wet, wet2, peb_on);
 	near_col = mix(near_col, grav_col, sp.r);
@@ -682,6 +710,7 @@ void fragment() {
 	ALBEDO = col;
 	float near_rough = mix(mix(mix(0.96, 0.85, max(rk, sp.g)), mix(0.78, 0.93, max(trod, furrow)), yard), mix(0.7, 0.42, peb_on), wet * sp.r);
 	near_rough = mix(mix(near_rough, 0.62, mud), 0.24, puddle);
+	near_rough = mix(near_rough, 0.16, gloss * sp.r);
 	near_rough = mix(near_rough, SNOW_ROUGH, snw);
 	ROUGHNESS = mix(mix(mix(0.95, 0.72, sn), 0.4, wfall), near_rough, w_near);
 	// 풀밭은 잎이 빛을 흩어서 비껴 봐도 하늘을 비추지 않는다. 기본값(0.5)이면 풀잎이 끝나는 32 m 밖의 땅이 하늘빛을 얹어서
@@ -692,6 +721,7 @@ void fragment() {
 	SPECULAR = mix(spec0, mead_spec, max(grassy, (1.0 - w_near) * gw * homely));
 	// 밟혀 다져진 마른 흙(길, 마당, 우리, 텃밭)도 0.5면 해를 마주 볼 때 하늘을 비춰 콘크리트처럼 허옇게 뜬다. 젖은 진흙과 웅덩이만 비춘다 (#23)
 	SPECULAR = mix(SPECULAR, 0.18, w_near * yard * (1.0 - sp.r) * (1.0 - max(puddle, mud * 0.45)));
+	SPECULAR = mix(SPECULAR, 0.20, film * sp.r * w_near); // 얇은 물이 하늘을 물의 판보다 밝게 비추면 둘이 만나는 자리에 줄이 진다 (#32)
 	SPECULAR = mix(SPECULAR, SNOW_SPEC, max(snw * w_near, snow_amount * sn * (1.0 - w_near)));
 	// 폭포의 흰 물은 그늘에서도 조금 밝다 (물보라가 하늘빛을 흩뿌린다)
 	EMISSION = vec3(0.10, 0.11, 0.12) * wfall * (1.0 - w_near);
@@ -748,6 +778,7 @@ void fragment() {
 		NORMAL_MAP = mix(NORMAL_MAP, pn, pw);
 		NORMAL_MAP_DEPTH = mix(NORMAL_MAP_DEPTH, 1.0, pw);
 	}
+	NORMAL_MAP_DEPTH *= 1.0 - (0.35 * gloss + 0.5 * film) * sp.r; // 얇은 물이 돌의 굴곡을 덮는다
 	// 눈은 풀과 자갈의 굴곡을 덮는다: 바람이 만든 완만한 둔덕(1~3 m)만 남긴다 (#33)
 	if (snw > 0.01) {
 		vec2 s1 = texture(detail_normal, p * 0.16).rg * 2.0 - 1.0;

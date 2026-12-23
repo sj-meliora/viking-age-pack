@@ -29,14 +29,17 @@ uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap;
 uniform vec3 deep : source_color = vec3(0.075, 0.150, 0.165);
 uniform vec3 shallow : source_color = vec3(0.235, 0.270, 0.215); // 얕은 물: 자갈 위의 올리브빛
 uniform float body_gain = 1.0;    // 물속에서 되돌아 나오는 빛의 배율 (은빛 물의 시험 값 2.0)
-uniform float sheen_k = 0.0;      // 바람이 거친 물이 하늘을 넓게 비추는 몫. 시험 값 0.5는 비친 모양의 떨림을 0.015에서 0.85 화소로 키워서 꺼 두었다 (#29)
+uniform float sheen_k = 0.4;      // 바람이 거친 물이 하늘을 넓게 비추는 몫. 가까운 물까지 넣고 빨리 흘리면 비친 모양의 떨림이 0.015에서 0.85 화소로 커진다. 그래서 먼 물에만 넣고 거의 세워 둔다 (#29)
 // 잔물결의 밝기 (#29, Claude가 정한 결정): 이쪽으로 기운 면은 물속의 빛을, 저쪽으로 누운 면은 하늘을 더 보인다. 그 차이를 하늘의
 // 평균색으로만 더해서, 비친 그림의 자리는 옮기지 않는다. 보이는 잔물결(nw)로 정하면 폭포 쪽의 가장자리 떨림이 0에서 0.53 화소로
 // 늘었다. 비친 그림을 미는 느린 물결(d1, d2)로 정하면 떨림이 그대로다(폭포 쪽 0, 해 쪽 0.48에서 0.39 화소).
 uniform float ripple_k = 2.0;
 uniform float lane_bend = 0.08;   // 바람결이 굽는 정도
-uniform float lane_lo = 0.15;     // 바람결이 어두운 물에서 은빛 띠로 바뀌는 범위
-uniform float lane_hi = 0.90;
+uniform float lane_drift = 0.08;  // 바람결이 흘러가는 빠르기 (m/s)
+uniform float lane_gust = 0.0;   // 바람결에 섞는 센 바람 얼룩의 몫
+uniform float lane_from = 60.0;  // 이 거리(m)부터 바람결이 보인다. 0이면 화소의 크기로 정한다
+uniform float lane_lo = 0.42;     // 바람결이 어두운 물에서 은빛 띠로 바뀌는 범위
+uniform float lane_hi = 0.60;
 uniform vec3 sheen_col = vec3(0.35, 0.42, 0.50); // 거친 물에 비치는 하늘의 평균 빛 (선형, world.gd가 날씨마다 넣는다)
 uniform float slope_rms = 0.11;   // 물결의 기울기 RMS (초속 2~3 m의 바람)
 uniform float wave_bias = 2.0;    // 물결 그림을 이만큼(두 단계) 흐린 밉맵에서 읽는다
@@ -45,7 +48,7 @@ uniform float wave_bias = 2.0;    // 물결 그림을 이만큼(두 단계) 흐�
 #include "res://shaders/snow.gdshaderinc"
 uniform vec3 ice_col : source_color = vec3(0.66, 0.72, 0.76); // 물가의 얇은 얼음 (#33)
 global uniform float fsr_bias;    // FSR이 낮춘 밉맵의 치우침을 되돌린다 (main.gd)
-uniform float clear_depth = 0.34; // 이 깊이(m)에서 바닥이 63% 가려진다
+uniform float clear_depth = 0.5; // 시선이 닿는 바닥이 이 깊이(m)일 때 바닥이 63% 가려진다
 uniform float edge_alpha = 0.36;  // 물가의 가장 얕은 물도 이만큼은 덮는다
 uniform float refl_dist = 450.0;  // 반사된 방향으로 이만큼(m) 간 점을 읽는다 (건너편 벽까지의 거리쯤)
 uniform float debug_mirror = 0.0; // 시험용: 1이면 물을 거울로 그려서 비친 것만 본다
@@ -238,7 +241,15 @@ void fragment() {
 	if (duv.x > 0.0 && duv.y > 0.0 && duv.x < 1.0 && duv.y < 1.0) depth = texture(depth_tex, duv).r * depth_max;
 	float sh = 1.0 - smoothstep(0.0, 3.6, depth);
 	vec3 body = mix(deep, shallow, sh) * body_gain;
-	float a = max(1.0 - exp(-depth / clear_depth), edge_alpha);
+	// 비스듬히 보면 시선은 수면 바로 아래가 아니라 더 멀고 깊은 바닥에 닿는다. 바로 아래의 깊이로 가리면, 바닥이 급히 깊어지는
+	// 턱의 윤곽이 얕은 물 위에 곧은 선으로 비친다. 시선을 따라 두 번 나아가며 닿는 바닥의 깊이를 어림한다 (#31)
+	float seen = depth;
+	if (depth < 3.0 && v.y > 0.02) {
+		vec2 step_uv = -v.xz / v.y / depth_rect.zw;
+		seen = max(seen, texture(depth_tex, duv + step_uv * min(seen, 6.0)).r * depth_max);
+		seen = max(seen, texture(depth_tex, duv + step_uv * min(seen, 6.0)).r * depth_max);
+	}
+	float a = max(1.0 - exp(-seen / clear_depth * clamp(0.42 / max(v.y, 0.01), 1.0, 4.0)), edge_alpha); // 낮게 보면 물속을 더 길게 지난다
 
 	// 물가의 물거품: 물결이 밀려와 얕은 띠를 덮었다 빠진다
 	float swash = 0.5 + 0.5 * sin(t * 0.9 + p.x * 0.35 + p.y * 0.22 + texture(noise_a, p * 0.05).r * 6.0);
@@ -289,11 +300,11 @@ void fragment() {
 
 	// 바람이 스친 거친 물은 여러 방향으로 기운 면이 섞여서, 건너편의 어두운 벽 대신 하늘의 평균 빛을 띤다. 그래서 피요르드의
 	// 물에는 어두운 거울과 은빛 띠가 갈마든다. 띠는 바람을 따라 길고, 가장자리가 넓고 느려서 움직여도 떨리지 않는다 (#29)
-	vec2 lp = p + vec2(-t * 0.7, 0.0);
+	vec2 lp = p + vec2(-t * lane_drift, 0.0);
 	float lane = texture(noise_b, vec2(lp.x * 0.0007, lp.y * 0.0042 + texture(noise_a, lp * 0.0009).r * lane_bend)).r * 0.55
 		+ texture(noise_a, vec2(lp.x * 0.0031, lp.y * 0.0170 + 0.37)).r * 0.30 + texture(noise_b, vec2(lp.x * 0.011, lp.y * 0.046)).r * 0.15;
-	float ruffle = smoothstep(lane_lo, lane_hi, lane * 0.75 + gust * 0.25);
-	refl = mix(refl, sheen_col, sheen_k * ruffle * smoothstep(0.004, 0.06, pix_m) * refl_on);
+	float ruffle = smoothstep(lane_lo, lane_hi, lane * (1.0 - lane_gust) + gust * lane_gust);
+	refl = mix(refl, sheen_col, sheen_k * ruffle * (lane_from > 0.0 ? smoothstep(lane_from, lane_from * 3.0, length(wpos - CAMERA_POSITION_WORLD)) : smoothstep(0.004, 0.06, pix_m)) * refl_on);
 
 	// 잔물결의 밝기: 느린 물결의 기울기를 줄이지 않고(disp_amp 없이) 읽은 면의 프레넬과, 비친 그림에 쓴 면의 프레넬의 차이
 	vec2 srp = (d1 * 0.70 + d2 * 0.72) * slope_rms * wind;
