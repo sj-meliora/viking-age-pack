@@ -337,7 +337,44 @@ func _apply_hall_light(sky_light: float) -> void:
 	hall_probe.ambient_color_energy = HALL_AMBIENT * k
 	hearth_base = HALL_HEARTH * k
 	hall_door.light_energy = HALL_DOOR * k
+	for r in room_lights: r[0].set(r[1], r[2] * k)
 	flame_mat.set_shader_parameter("gain", k)
+
+# 창고 안의 빛 (#20): 하늘의 주변광을 프로브로 덮고, 문으로 드는 하늘빛과 안쪽까지 번진 옅은 빛을 둔다. half는 안의 반폭과 반깊이다.
+const ROOM_AMBIENT := 0.34
+const ROOM_DOOR := 2.0
+const ROOM_FILL := 0.40
+var room_lights := [] # [노드, 속성, 기준 값]
+
+func room_light(tf: Transform3D, half: Vector2, floor_h: float, top: float) -> void:
+	var pad := 0.5
+	var probe := ReflectionProbe.new()
+	probe.size = Vector3(half.x * 2.0 + pad * 2.0, top - floor_h + 1.0, half.y * 2.0 + pad * 2.0)
+	probe.transform = tf * Transform3D(Basis(), Vector3(0, (top + floor_h) * 0.5, 0))
+	probe.origin_offset = Vector3(0, -0.4, 0)
+	probe.interior = true
+	probe.box_projection = true
+	probe.ambient_mode = ReflectionProbe.AMBIENT_COLOR
+	probe.ambient_color = Color(0.44, 0.43, 0.41)
+	probe.intensity = 0.35
+	probe.blend_distance = 0.35
+	probe.max_distance = 14.0
+	probe.update_mode = ReflectionProbe.UPDATE_ONCE
+	probe.reflection_mask = INTERIOR_LAYER
+	probe.cull_mask = 0xFFFFF & ~REFLECT_LAYER
+	_add("interior", probe)
+	room_lights.append([probe, "ambient_color_energy", ROOM_AMBIENT])
+	for q in [[Vector3(0, floor_h + 1.35, half.y - 0.35), ROOM_DOOR, 6.0, Color(0.80, 0.86, 0.95)], [Vector3(0, floor_h + 1.9, -half.y * 0.35), ROOM_FILL, 5.5, Color(0.95, 0.90, 0.82)]]:
+		var l := OmniLight3D.new()
+		l.position = tf * q[0]
+		l.light_color = q[3]
+		l.light_specular = 0.15
+		l.omni_range = q[2]
+		l.omni_attenuation = 1.2
+		l.shadow_enabled = false
+		l.light_cull_mask = INTERIOR_LAYER
+		_add("interior", l)
+		room_lights.append([l, "light_energy", q[1]])
 
 func _apply_far_light() -> void:
 	for tmat in [terrain_mat, terrain_refl_mat]:
@@ -881,8 +918,8 @@ func _house_solid(pw: Vector3) -> bool:
 	if p.y < house_info.door_gap[2] + m and absf(l.x - dl[0][0]) < m and l.y < dl[0][1] + m and l.y > dl[1][1] - m: return true
 	return false
 
-# 집 안(안쪽 벽면의 안과 문의 두께)인가. 주인공이 실내의 빛을 받을지와 바닥의 높이를 정한다.
-func indoors(x: float, z: float) -> bool:
+# 롱하우스의 안(안쪽 벽면의 안과 문의 두께)인가. 바닥의 높이를 정한다.
+func in_hall(x: float, z: float) -> bool:
 	if house_info.is_empty(): return false
 	var l := to_house(x, z)
 	var inn: Array = house_info.inner
@@ -890,10 +927,14 @@ func indoors(x: float, z: float) -> bool:
 	var dg: Array = house_info.door_gap
 	return l.y > 0.0 and l.y < house_half().y + 0.02 and l.x > dg[0] and l.x < dg[1]
 
+# 실내(롱하우스나 식료품 창고)인가. 주인공이 실내의 빛을 받을지를 정한다
+func indoors(x: float, z: float) -> bool:
+	return in_hall(x, z) or (yard != null and yard.in_room(x, z))
+
 # 주인공이 디디는 높이: 집 안은 흙바닥(pipeline/structures/longhouse.py, 집터에서 0.012 m 둘레)의 위이고,
 # 바깥은 땅이다
 func floor_y(x: float, z: float) -> float:
-	return house_pos.y + 0.012 if indoors(x, z) else maxf(height(x, z), deck_y(x, z))
+	return house_pos.y + 0.012 if in_hall(x, z) else maxf(height(x, z), deck_y(x, z))
 
 # 카메라가 집 안에 있는가 (0 또는 1). 노출을 올리는 데 쓴다.
 func camera_inside(p: Vector3) -> bool:
@@ -2279,20 +2320,29 @@ func _update_roof_grass(cam_pos: Vector3, inside: bool) -> void:
 
 func update_grass(cam_pos: Vector3, force := false) -> void:
 	var c := Vector2(cam_pos.x, cam_pos.z)
-	var inside := camera_inside(cam_pos)
+	var rm = yard.room_of(cam_pos) if yard != null else null # 식료품 창고의 안이면 그 창고
+	var inside: bool = camera_inside(cam_pos) or rm != null
 	if not force and inside == _grass_inside and c.distance_to(_grass_cam) < 1.0: return
 	_grass_cam = c
 	_grass_cam3 = cam_pos
 	_grass_inside = inside
 	var door := Vector2.ZERO
-	if inside: door = from_house(house_info.door[0], house_info.door[1])
+	var door_out := Vector2.ZERO
+	if rm != null:
+		var dp: Vector3 = rm.tf * Vector3(0, 0, rm.roof.half[1])
+		var dv: Vector3 = rm.tf.basis * Vector3(0, 0, 1)
+		door = Vector2(dp.x, dp.z)
+		door_out = Vector2(dv.x, dv.z)
+	elif inside: door = from_house(house_info.door[0], house_info.door[1])
 	_update_roof_grass(cam_pos, inside)
 	_update_tall_tufts(c, inside)
 	for i in grass_chunks.size():
 		var gc: Vector2 = grass_centers[i]
 		var d: float = c.distance_to(gc)
 		var f := lerpf(1.0, GRASS_FAR_K, smoothstep(GRASS_LOD0, GRASS_LOD1, d)) if d < 32.0 else 0.0
-		if inside:
+		if rm != null: # 창고 안에서는 문 밖의 풀만 그린다
+			if (gc - door).dot(door_out) < -1.0 or gc.distance_to(door) > 13.0: f = 0.0
+		elif inside:
 			var l := to_house(gc.x, gc.y)
 			var front: bool = l.y > 0.0 and gc.distance_to(door) < 13.0
 			var back: bool = l.y < 0.0 and l.y > -house_half().y - 6.0 and absf(l.x) < house_half().x + 3.0

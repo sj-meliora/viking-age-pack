@@ -10,7 +10,10 @@ const CAM_MARGIN := 0.22 # 카메라를 벽에서 떼어 놓는 거리 (m)
 var w: World
 var footprints := [] # 풀이 나지 않는 밑자리: [가운데 (x, z), 돌린 각도, 반폭]
 var boats := [] # 물에 떠서 흔들리는 것: [노드, 놓은 자리]
-var solids := [] # 카메라가 들어가면 안 되는 건물: {tf(세계 → 물체), roof}
+var solids := [] # 카메라가 들어가면 안 되는 건물: {tf(세계 → 물체), roof, room}
+# 들어갈 수 있는 창고 (#20): {tf(물체 → 세계), inv, room, roof, seasons: 계절 이름 → 메시}. 안의 모양은 pipeline/structures/larder.py가 만든다
+var rooms := []
+var season := "summer" # 천장에 걸린 것: summer(늦여름) 또는 winter(겨울). 세계의 계절(#33)이 생기면 그것을 따른다
 
 var mats := {}
 
@@ -22,6 +25,12 @@ func build(world: World) -> void:
 	_place("beach", w.farm.info.get("beach", []))
 	_place("training", w.farm.info.get("training", [])) # 수련장 (#22, training.py)
 
+# 계절: 지금은 식료품 창고의 천장에 걸린 것만 바뀐다 (#33을 준비한다)
+func set_season(s: String) -> void:
+	season = s
+	for r in rooms:
+		for k in r.seasons: r.seasons[k].visible = k == s
+
 func _materials() -> void:
 	for k in ["wood", "turf", "grass", "stone"]:
 		for mi in w.house.find_children(k, "MeshInstance3D", true, false): mats[k] = mi.get_surface_override_material(0)
@@ -31,6 +40,20 @@ func _materials() -> void:
 		var fresh: BaseMaterial3D = mats.wood.duplicate()
 		fresh.albedo_color = Color(1.30, 1.16, 0.92)
 		mats["fresh"] = fresh
+	# 창고 안의 고기, 치즈, 자루, 낟알 (larder.png의 칸). 카메라 가까이 온 것은 비쳐 보이게 한다. 천장에 걸린 고기가
+	# 주인공을 가리지 않게 하기 위해서다 (롱하우스의 안 기둥과 같은 방법)
+	if ResourceLoader.exists("res://assets/farm/larder.png"):
+		var lm := StandardMaterial3D.new()
+		lm.albedo_texture = load("res://assets/farm/larder.png")
+		lm.vertex_color_use_as_albedo = true
+		lm.roughness = 0.72
+		lm.metallic_specular = 0.3
+		lm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		_near_fade(lm)
+		mats["larder"] = lm
+		if mats.get("wood") is BaseMaterial3D:
+			mats["wood_in"] = mats.wood.duplicate()
+			_near_fade(mats.wood_in)
 	# 우물의 돌: 해변과 풀밭의 바위와 같은 칠. 판과 틈의 그림은 큰 벽에 쓰는 것이라 끈다
 	var field: ShaderMaterial = w._shader_mat("res://shaders/rock.gdshader")
 	field.set_shader_parameter("merged", true)
@@ -46,6 +69,11 @@ func _materials() -> void:
 			fm.set_shader_parameter("tex", load("res://assets/farm/fish.png"))
 			fm.set_shader_parameter("sway", 0.05 if k == "fish" else 0.0)
 			mats[k] = fm
+
+func _near_fade(m: BaseMaterial3D) -> void:
+	m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER
+	m.distance_fade_min_distance = 0.35
+	m.distance_fade_max_distance = 0.9
 
 # kind: assets/farm/<kind>.glb와 data/<kind>.json. 성능을 잴 때 쓰는 무리의 이름이기도 하다
 func _place(kind: String, items: Array) -> void:
@@ -138,7 +166,8 @@ func _place(kind: String, items: Array) -> void:
 							mats[pm].albedo_color = pm.albedo_color * Color(0.62, 0.57, 0.48)
 						sm.set_surface_override_material(i, mats[pm])
 		if inf.has("smoke"): w.add_smoke(tf * Vector3(inf.smoke[0], inf.smoke[2], -inf.smoke[1]), 0.42, 0.24, 20)
-		if inf.has("roof"): solids.append({"tf": tf.affine_inverse(), "roof": inf.roof})
+		if inf.has("roof"): solids.append({"tf": tf.affine_inverse(), "roof": inf.roof, "room": inf.get("room")})
+		if inf.has("room"): _room(kind, nm, inf, tf, meshes)
 	for group in batch:
 		var am := ArrayMesh.new()
 		for mn in batch[group]:
@@ -147,6 +176,76 @@ func _place(kind: String, items: Array) -> void:
 		var bi := MeshInstance3D.new()
 		bi.mesh = am
 		w._add(kind, bi)
+
+# 들어갈 수 있는 창고의 안 (#20, Claude가 정한 결정). 안의 메시는 롱하우스의 실내처럼 층 2에 두어 하늘의 주변광 대신 실내의 프로브와
+# 문으로 드는 빛만 받는다. 불을 피우지 않는 곳이라 빛은 열린 문과 널 사이의 틈에서만 온다.
+const ROOM_RANGE := 60.0 # 이보다 멀면 안을 그리지 않고 문을 검게 막는다
+
+func _room(kind: String, nm: String, inf: Dictionary, tf: Transform3D, meshes: Dictionary) -> void:
+	var rm: Dictionary = inf.room
+	var hd := float(inf.roof.half[1])
+	var fl := float(rm.floor)
+	var r := {"tf": tf, "inv": tf.affine_inverse(), "room": rm, "roof": inf.roof, "seasons": {}}
+	for key in ["in", "summer", "winter"]:
+		if not meshes.has(nm + "_" + key): continue
+		var mi := MeshInstance3D.new()
+		mi.mesh = meshes[nm + "_" + key]
+		mi.transform = tf
+		mi.layers = World.INTERIOR_LAYER
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = ROOM_RANGE
+		for i in mi.mesh.get_surface_count():
+			var mn: String = mi.mesh.surface_get_material(i).resource_name
+			if mn == "wood": mn = "wood_in"
+			if mats.has(mn): mi.set_surface_override_material(i, mats[mn])
+		w._add(kind, mi)
+		if key != "in": r.seasons[key] = mi
+	var dark := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(rm.door[0] * 2.0, rm.door[1] - fl)
+	var dm := StandardMaterial3D.new()
+	dm.albedo_color = Color(0.05, 0.045, 0.04)
+	dm.metallic_specular = 0.0
+	q.material = dm
+	dark.mesh = q
+	dark.transform = tf * Transform3D(Basis(), Vector3(0, (rm.door[1] + fl) * 0.5, hd - 0.01))
+	dark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	dark.visibility_range_begin = ROOM_RANGE
+	w._add(kind, dark)
+	# 디디는 높이: 디딤돌을 오르는 길과 마루
+	var st: Dictionary = rm.steps
+	var out := tf.basis * Vector3(0, 0, 1) # 문이 보는 쪽
+	var d := Vector2(-out.x, -out.z).normalized()
+	var a := tf * Vector3(0, 0, hd + float(st.run))
+	var prof := []
+	for p in st.prof: prof.append([p[0], tf.origin.y + p[1]])
+	w.decks.append({"a": Vector2(a.x, a.z), "d": d, "len": float(st.run) + 0.1, "half": st.half, "prof": prof})
+	var b := tf * Vector3(0, 0, hd + 0.03)
+	w.decks.append({"a": Vector2(b.x, b.z), "d": d, "len": hd * 2.0, "half": rm.inner[0], "prof": [[0.0, tf.origin.y + fl]]})
+	# 저장한 것은 지나가지 못한다. 줄지어 있어서 벽처럼 따라 걷는다
+	for bl in rm.block:
+		var p0 := tf * Vector3(bl[0], 0, -bl[1])
+		var p1 := tf * Vector3(bl[2], 0, -bl[3])
+		w.add_wall({"seg": true, "a": Vector2(p0.x, p0.z), "b": Vector2(p1.x, p1.z), "r": bl[4], "wall": true, "fence": true})
+	w.room_light(tf, Vector2(rm.inner[0], rm.inner[1]), fl, float(inf.roof.eave) + float(inf.roof.half[0]) * float(inf.roof.slope))
+	rooms.append(r)
+	set_season(season)
+
+# 창고의 안(문의 두께를 넣는다)인가
+func in_room(x: float, z: float) -> bool:
+	for r in rooms:
+		var l: Vector3 = r.inv * Vector3(x, 0, z)
+		var rm: Dictionary = r.room
+		if absf(l.x) < rm.inner[0] and absf(l.z) < rm.inner[1]: return true
+		if absf(l.x) < rm.door[0] and l.z > 0.0 and l.z < float(r.roof.half[1]) + 0.05: return true
+	return false
+
+# 카메라가 창고 안에 있으면 그 창고, 아니면 null
+func room_of(p: Vector3):
+	for r in rooms:
+		var l: Vector3 = r.inv * p
+		if absf(l.x) < r.room.inner[0] and absf(l.z) < r.room.inner[1] and l.y > 0.0 and l.y < float(r.roof.eave) + (float(r.roof.half[0]) - absf(l.x)) * float(r.roof.slope): return r
+	return null
 
 # 배는 잔물결을 타고 느리게 흔들린다: 위아래 1.5 cm, 좌우로 기울기 1도, 앞뒤로 0.4도. 여러 주기를 섞어서 되풀이가 드러나지 않는다
 var _bob_t := 0.0
@@ -171,5 +270,11 @@ func solid(p: Vector3) -> bool:
 		if ax > float(rf.half[0]) + float(rf.over[0]) + CAM_MARGIN or az > float(rf.half[1]) + float(rf.over[1]) + CAM_MARGIN: continue
 		var under: float = rf.eave + (rf.half[0] - ax) * rf.slope # 이 자리의 지붕널 아랫면
 		if l.y > under - CAM_MARGIN and l.y < under + rf.thick + 0.4: return true
-		if l.y < under and l.y > rf.floor - CAM_MARGIN and ax < rf.half[0] + CAM_MARGIN and az < rf.half[1] + CAM_MARGIN: return true
+		if l.y < under and l.y > rf.floor - CAM_MARGIN and ax < rf.half[0] + CAM_MARGIN and az < rf.half[1] + CAM_MARGIN:
+			var rm = s.room
+			if rm == null: return true
+			# 들어갈 수 있는 창고: 안과 문의 구멍은 비었다. 천장과 마루에서는 떨어진다
+			if ax < rm.inner[0] - CAM_MARGIN and az < rm.inner[1] - CAM_MARGIN:
+				if l.y < rf.floor + 0.12: return true
+			elif not (l.z > 0.0 and ax < rm.door[0] - 0.12 and l.y > rf.floor and l.y < rm.door[1] - 0.12): return true
 	return false

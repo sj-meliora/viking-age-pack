@@ -37,7 +37,7 @@ mkdir -p "$here/assets/farm"
 cp "$farm/wattle.glb" "$farm/farm_ground.png" "$farm/bridge.glb" "$here/assets/farm/"
 cp "$farm/farm_crops.png" "$farm/crops.png" "$farm/crops_barley.png" "$farm/crops_oats.png" "$here/assets/farm/"
 cp "$farm/garden.glb" "$farm/veg.png" "$farm/hay_col.png" "$farm/hay_nrm.png" "$farm/hay_card.png" "$here/assets/farm/"
-cp "$farm/yard.glb" "$here/assets/farm/"
+cp "$farm/yard.glb" "$farm/larder.png" "$here/assets/farm/"
 cp "$farm/farm.json" "$here/data/farm.json"
 cp "$farm/yard.json" "$here/data/yard.json"
 cp "$farm/beach.glb" "$farm/fish.png" "$here/assets/farm/"
@@ -66,7 +66,7 @@ mipmaps/generate=true
 detect_3d/compress_to=0
 IMP
 done
-for t in farm_ground farm_crops crops crops_barley crops_oats veg hay_col hay_nrm hay_card fish; do
+for t in farm_ground farm_crops crops crops_barley crops_oats veg hay_col hay_nrm hay_card fish larder; do
 [ -f "$here/assets/farm/$t.png.import" ] || cat > "$here/assets/farm/$t.png.import" <<'IMP'
 [remap]
 

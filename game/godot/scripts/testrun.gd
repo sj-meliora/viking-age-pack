@@ -48,6 +48,8 @@ func _ready() -> void:
 	elif args.has("fog"): main.world.env.fog_density = float(args.fog)
 	if args.has("aerial"): main.world.env.fog_aerial_perspective = float(args.aerial)
 	# --mood=분위기 (world.gd의 MOODS: sun, cloud)
+	# --season=winter: 식료품 창고의 천장에 걸린 것 (#20)
+	if args.has("season"): main.world.yard.set_season(args.season)
 	if args.has("mood"):
 		main.world.apply_mood(str(args.mood))
 		main._mood_label()
@@ -201,6 +203,11 @@ func _view_list() -> Array:
 		["well", Vector3(5.4, 0, -3.2), 2.0, [2.0 + PI - 0.45, 0.24, 3.4], IDLE, 1.0],
 		["woodpile", Vector3(12.6, 0, -12.0), -2.0, [-2.0 + PI + 0.25, 0.16, 2.8], IDLE, 1.0],
 		["storehouse", Vector3(10.6, 0, -21.8), 1.3, [1.3 + PI + 0.12, 0.12, 4.6], IDLE, 1.0],
+		# 식료품 창고의 안 (#20): 문으로 들어서며, 안에서 뒤벽 쪽으로, 천장을 올려다보며, 안에서 문 쪽으로
+		["larder-door", Vector3(11.4, 0, -19.0), PI / 2.0, [-PI / 2.0 + 0.10, 0.10, 3.6], IDLE, 1.0],
+		["larder-in", Vector3(15.6, 0, -19.0), PI / 2.0, [-PI / 2.0 + 0.06, 0.05, 3.2], IDLE, 1.0],
+		["larder-hams", Vector3(16.6, 0, -18.7), PI / 2.0 + 0.5, [-PI / 2.0 + 0.55, -0.18, 2.6], IDLE, 1.0],
+		["larder-out", Vector3(17.6, 0, -19.0), -PI / 2.0, [PI / 2.0 + 0.1, 0.10, 3.0], IDLE, 1.0],
 		["store-back", Vector3(22.5, 0, -12.8), -2.6, [-2.6 + PI, 0.12, 5.0], IDLE, 1.0],
 		["pigsty", Vector3(-18.6, 0, -11.2), -1.9, [-1.9 + PI, 0.20, 4.6], IDLE, 1.0],
 		["pigsty-in", Vector3(-21.4, 0, -11.6), -2.2, [-2.2 + PI - 0.2, 0.18, 3.6], IDLE, 1.0],
@@ -477,7 +484,11 @@ func _motion() -> void:
 	segs.append(["yard-butt", _stick(0, -1, 1.0), 3.0, [26.0, -10.5, PI / 2.0]]) # 과녁을 뚫지 않고 옆으로 비켜 간다 (#22)
 	segs.append(["yard-rack", _stick(0, -1, 1.0), 3.0, [-3.4, 19.4, 0.0]])
 	# 창고의 벽으로 뛰어가면 앞에서 서고, 우물은 옆으로 비켜 지나간다 (#20)
-	segs.append(["yard-store", _stick(0, -1, 1.0), 3.5, [9.0, -19.3, PI / 2.0]])
+	segs.append(["yard-store", _stick(0, -1, 1.0), 3.5, [9.0, -20.9, PI / 2.0]])
+	# 식료품 창고의 문으로 걸어 들어가 뒤의 자루 앞까지, 안에서 옆의 궤로 비스듬히, 안에서 돌아 나온다
+	segs.append(["store-enter", _stick(0, -1, 0.5), 7.0, [9.5, -19.0, PI / 2.0]])
+	segs.append(["store-side", _stick(0, -1, 0.5), 2.5, [15.6, -19.0, PI / 2.0 + 0.7]])
+	segs.append(["store-leave", _stick(0, -1, 0.5), 5.0, [17.6, -18.9, -PI / 2.0]])
 	segs.append(["yard-well", _stick(0, -1, 1.0), 3.5, [3.2, -4.4, PI / 2.0]])
 	segs.append(["fence-hay", _stick(0, -1, 1.0), 4.0, [-28.6, -21.6, -PI / 2.0]])
 	var report := {}
@@ -496,7 +507,7 @@ func _motion() -> void:
 			h.step(dt, s[1], main.cam.yaw)
 			var f = h.feet()
 			frames.append({"state": h.state, "speed": h.speed, "feet": f, "prev": prev, "y": h.position.y})
-			if (s[0].begins_with("fence") or s[0].begins_with("yard")): min_clear = minf(min_clear, _fence_clear(Vector2(h.position.x, h.position.z)))
+			if (s[0].begins_with("fence") or s[0].begins_with("yard") or s[0].begins_with("store")): min_clear = minf(min_clear, _fence_clear(Vector2(h.position.x, h.position.z)))
 			if s[0].begins_with("house"): min_clear = minf(min_clear, _house_clear(Vector2(h.position.x, h.position.z)))
 			if args.get("trace", "") == s[0] and frames.size() % 10 == 0:
 				var l: Vector2 = main.world.to_house(h.position.x, h.position.z)
@@ -536,9 +547,10 @@ func _motion() -> void:
 			"ground_err_p95_cm": snappedf(gabs[int(gabs.size() * 0.95)], 0.01) if gabs.size() > 0 else 0.0,
 			"ground_err_max_cm": snappedf(gabs[-1], 0.01) if gabs.size() > 0 else 0.0,
 		}
-		if (s[0].begins_with("fence") or s[0].begins_with("yard")):
+		if (s[0].begins_with("fence") or s[0].begins_with("yard") or s[0].begins_with("store")):
 			report[s[0]]["min_clear_m"] = snappedf(min_clear, 0.001)
 			report[s[0]]["end"] = [snappedf(h.position.x, 0.01), snappedf(h.position.z, 0.01)]
+			report[s[0]]["end_inside"] = w.indoors(h.position.x, h.position.z)
 		if s[0].begins_with("house"):
 			report[s[0]]["min_clear_m"] = snappedf(min_clear, 0.001)
 			var el: Vector2 = w.to_house(h.position.x, h.position.z)

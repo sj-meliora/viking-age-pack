@@ -50,6 +50,7 @@ var btn_model: Button
 var btn_quality: Button
 var btn_swap: Button
 var btn_mood: Button
+var btn_season: Button
 var btn_bench: Button
 var btn_photo: Button
 var ui_layer: CanvasLayer
@@ -159,9 +160,11 @@ func _build_ui() -> void:
 	spacer2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer2.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row2.add_child(spacer2)
+	btn_season = _button(row2, "", _on_season)
+	_season_label()
 	btn_photo = _button(row2, "사진", func(): take_photo(false))
 	btn_bench = _button(row2, "재기 (30초)", start_bench)
-	input.blockers = [btn_outfit, btn_model, btn_quality, btn_mood, btn_swap, btn_photo, btn_bench]
+	input.blockers = [btn_outfit, btn_model, btn_quality, btn_mood, btn_swap, btn_season, btn_photo, btn_bench]
 
 	toast = Label.new()
 	toast.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -386,6 +389,14 @@ func _on_mood() -> void:
 func _mood_label() -> void:
 	btn_mood.text = "날씨: " + ("해" if world.mood == "sun" else "흐림")
 
+# 계절 (#33을 준비한다): 지금은 식료품 창고의 천장에 걸린 것만 늦여름과 겨울 사이에서 바뀐다
+func _on_season() -> void:
+	world.yard.set_season("winter" if world.yard.season == "summer" else "summer")
+	_season_label()
+
+func _season_label() -> void:
+	btn_season.text = "창고: " + ("늦여름" if world.yard.season == "summer" else "겨울")
+
 func _on_quality() -> void:
 	Settings.next_level()
 	_apply_quality()
@@ -519,7 +530,7 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	world.farm.update(p)
 	world.crops.update(p, world.grass_level)
 	world.animals.step(dt, hero.position, p)
-	var want_in := 1.0 if world.camera_inside(p) else 0.0
+	var want_in := 1.0 if world.camera_inside(p) or world.yard.room_of(p) != null else 0.0
 	indoor_k = want_in if snap else lerpf(indoor_k, want_in, 1.0 - exp(-dt * 2.5))
 	world.env.tonemap_exposure = lerpf(world.exposure_out, EXPOSURE_IN / world.hall_k, indoor_k)
 	world.env.adjustment_saturation = lerpf(world.saturation_out, SATURATION_IN, indoor_k)

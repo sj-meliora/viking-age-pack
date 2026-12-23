@@ -10,7 +10,7 @@
 
 물체의 앞은 -y다. 원점은 땅에 닿는 자리의 가운데다. 놓는 자리는 farm_layout.py가 정한다.
 모양 (Claude가 정한 결정): 기준은 references/의 농장 그림들이다. 창고는 노르웨이의 곳간(stabbur)처럼 쥐가 오르지 못하게 짧은 기둥과
-넓적한 돌 위에 띄운다. 움막은 널을 가로로 댄 낮은 비가림이다.
+넓적한 돌 위에 띄운다. 다섯 식구의 한 해 식량이 들어가는 크기이고, 안은 larder.py가 만든다. 움막은 널을 가로로 댄 낮은 비가림이다.
 """
 import json
 import math
@@ -117,23 +117,28 @@ def card(part, p0, p1, p2, p3, nrm, ct, root=0.6):
 
 # ---------------------------------------------------------------- 창고
 
+LEAF = math.radians(16)  # 열린 문짝이 앞벽과 이루는 각
+
+
 def storehouse(smoke=False):
     """띄운 곳간. smoke이면 같은 짜임의 작은 훈제막(#21)이다: 땅에 놓은 토대, 낮은 처마, 박공 꼭대기의 연기 구멍, 그을린 널."""
-    W, D, PITCH = 3.2, 4.5, math.radians(40)
-    FLOOR, EAVE = 0.62, 2.45
-    OX, OF, OB, TH = 0.42, 0.75, 0.35, 0.24  # 처마, 앞과 뒤의 박공에서 나온 지붕, 뗏장의 두께
+    W, D, PITCH = 4.8, 6.4, math.radians(40)
+    FLOOR, EAVE = 0.46, 2.70
+    OX, OF, OB, TH = 0.46, 0.95, 0.38, 0.24  # 처마, 앞과 뒤의 박공에서 나온 지붕, 뗏장의 두께
+    DW, DH = 1.15, 2.0  # 문의 폭과 높이. 키 1.85 m의 주인공과 뒤따르는 카메라가 지나간다
     if smoke:
-        D, PITCH, FLOOR, EAVE, OF = 3.2, math.radians(43), 0.14, 1.80, 0.45
+        W, D, PITCH, FLOOR, EAVE, OF = 3.8, 4.0, math.radians(43), 0.14, 2.0, 0.5
+        DW, DH = 0.95, 1.72
     T, cp, sp = math.tan(PITCH), math.cos(PITCH), math.sin(PITCH)
     wood, turf, grass, stone = Part("wood"), Part("turf"), Part("grass"), Part("stone")
     hw, hd = W / 2, D / 2
     under = lambda x: EAVE + 0.10 + (hw - abs(x)) * T  # 지붕널의 아랫면
-    # 기둥 여섯: 땅에 박은 짧은 기둥, 쥐를 막는 넓적한 돌
+    # 기둥 여덟: 땅에 박은 짧은 기둥, 쥐를 막는 넓적한 돌
     k = 0
     for x in () if smoke else (-hw + 0.12, hw - 0.12):
-        for y in (-hd + 0.15, 0.0, hd - 0.15):
-            log(wood, (x, y, -0.15), (x + rnd(-0.02, 0.02), y, 0.40), 0.14, 0.115, lambda t: g(0.42 + 0.25 * t), sides=7, segs=1)
-            rock(stone, (x, y, 0.435), 0.27, 0.25, 0.045, g(rnd(0.8, 0.95)), sides=7, seed=70 + k)
+        for y in (-hd + 0.15, -hd / 3, hd / 3, hd - 0.15):
+            log(wood, (x, y, -0.40), (x + rnd(-0.02, 0.02), y, FLOOR - 0.22), 0.15, 0.125, lambda t: g(0.42 + 0.25 * t), sides=7, segs=1)
+            rock(stone, (x, y, FLOOR - 0.185), 0.29, 0.27, 0.045, g(rnd(0.8, 0.95)), sides=7, seed=70 + k)
             k += 1
     if smoke:  # 네 귀의 주춧돌
         for x in (-hw, hw):
@@ -145,7 +150,8 @@ def storehouse(smoke=False):
     for y in (-hd + 0.10, hd - 0.10):
         log(wood, (-hw - 0.22, y, FLOOR - 0.02), (hw + 0.22, y, FLOOR - 0.02), 0.10, 0.09, g(0.66), sides=7, segs=1)
     if not smoke:
-        poly(wood, [(-hw, -hd, 0.52), (-hw, hd, 0.52), (hw, hd, 0.52), (hw, -hd, 0.52)], (0, 0, -1), g(0.22))
+        zu = FLOOR - 0.10
+        poly(wood, [(-hw, -hd, zu), (-hw, hd, zu), (hw, hd, zu), (hw, -hd, zu)], (0, 0, -1), g(0.22))
     # 벽: 세로 널. 처마 밑은 그늘지고 아래는 비가 튀어 어둡다
     sh = lambda z: (0.70 + 0.30 * min(1, (z - 0.5) / 0.7)) * (1.0 if z < EAVE - 0.45 else 0.80)
     if smoke:  # 처마 밑과 박공의 위쪽은 연기에 그을려 검다
@@ -153,27 +159,30 @@ def storehouse(smoke=False):
     HOLE = under(0) - 0.42  # 훈제막의 박공 꼭대기에 낸 연기 구멍
     cut = (lambda z: min(z, HOLE)) if smoke else (lambda z: z)
     gz = lambda o: (lambda a: cut(under(-hw + a if o > 0 else hw - a) - 0.02))
-    DW = 0.92
     wall(wood, (-hw, -hd, 0), (1, 0, 0), (0, -1, 0), W, FLOOR, gz(1), 0.035, sh, skip=(hw - DW / 2 - 0.02, hw + DW / 2 + 0.02))
     wall(wood, (hw, hd, 0), (-1, 0, 0), (0, 1, 0), W, FLOOR, gz(-1), 0.035, sh)
     wall(wood, (hw, -hd, 0), (0, 1, 0), (1, 0, 0), D, FLOOR, lambda a: EAVE + 0.12, 0.035, sh)
     wall(wood, (-hw, hd, 0), (0, -1, 0), (-1, 0, 0), D, FLOOR, lambda a: EAVE + 0.12, 0.035, sh)
     q = 0.015
-    for s in (-1, 1):
+    for s in (-1, 1) if smoke else ():  # 문을 닫아 둔 훈제막: 널 사이로 보이는 어두운 안
         poly(wood, [(-hw, s * (hd - q), FLOOR), (hw, s * (hd - q), FLOOR), (hw, s * (hd - q), under(hw)), (0, s * (hd - q), under(0)), (-hw, s * (hd - q), under(hw))], (0, s, 0), g(0.12))
         poly(wood, [(s * (hw - q), -hd, FLOOR), (s * (hw - q), hd, FLOOR), (s * (hw - q), hd, under(hw)), (s * (hw - q), -hd, under(hw))], (s, 0, 0), g(0.12))
     for x in (-hw, hw):
         for y in (-hd, hd):
             box(wood, (x, y, (FLOOR + EAVE) / 2 + 0.04), (0.075, 0, 0), (0, 0.075, 0), (0, 0, (EAVE - FLOOR) / 2 + 0.06), g(rnd(0.75, 0.9)), skip=("-z", "+z"))
     # 문: 널 넷을 안으로 들이고 가로대 둘로 묶었다. 문틀과 문 위의 널
-    DT = FLOOR + 1.62
-    a = -DW / 2
-    for i in range(4):
-        b = a + DW / 4
-        box(wood, ((a + b) / 2, -hd + 0.02, (FLOOR + DT) / 2), ((b - a) / 2 - 0.004, 0, 0), (0, 0.02, 0), (0, 0, (DT - FLOOR) / 2), g(rnd(0.62, 0.78), 1.04), skip=("+y", "-z", "+z"))
-        a = b
+    DT = FLOOR + DH
+    if smoke:
+        o, u = Vector((-DW / 2, -hd + 0.02, 0)), Vector((1, 0, 0))
+    else:  # 식료품 창고의 문은 바깥으로 활짝 열어, 앞벽에 비스듬히 기대 두었다. 돌쩌귀는 오른쪽 문설주다
+        o, u = Vector((DW / 2 + 0.10, -hd - 0.11, 0)), Vector((math.cos(LEAF), -math.sin(LEAF), 0))
+    nv = Vector((-u.y, u.x, 0))
+    sk = ("+y", "-z", "+z") if smoke else ()
+    for i in range(4 if smoke else 5):
+        b = DW / (4 if smoke else 5)
+        box(wood, o + u * b * (i + 0.5) + Vector((0, 0, (FLOOR + DT) / 2)), u * (b / 2 - 0.004), nv * 0.02, (0, 0, (DT - FLOOR) / 2 - (0 if smoke else 0.02)), g(rnd(0.62, 0.78), 1.04), skip=sk)
     for z in (FLOOR + 0.35, DT - 0.35):
-        box(wood, (0, -hd - 0.012, z), (DW / 2 - 0.05, 0, 0), (0, 0.016, 0), (0, 0, 0.055), g(0.72), grain=0, skip=("+y",))
+        box(wood, o + u * (DW / 2) - nv * 0.032 + Vector((0, 0, z)), u * (DW / 2 - 0.05), nv * 0.016, (0, 0, 0.055), g(0.72), grain=0, skip=("+y",) if smoke else ())
     for sx in (-1, 1):
         box(wood, (sx * (DW / 2 + 0.05), -hd - 0.03, (FLOOR + DT) / 2), (0.06, 0, 0), (0, 0.045, 0), (0, 0, (DT - FLOOR) / 2 + 0.04), g(0.92), skip=("+y",))
     box(wood, (0, -hd - 0.035, DT + 0.07), (DW / 2 + 0.17, 0, 0), (0, 0.05, 0), (0, 0, 0.075), g(0.95), grain=0, skip=("+y",))
@@ -186,12 +195,12 @@ def storehouse(smoke=False):
     if smoke:
         rock(stone, (0.02, -hd - 0.42, 0.0), 0.50, 0.28, 0.08, g(0.9), sides=8, seed=81)
     else:
-        rock(stone, (0.02, -hd - 0.50, 0.10), 0.52, 0.30, 0.20, g(0.9), sides=8, seed=81)
-        rock(stone, (-0.06, -hd - 1.02, 0.0), 0.46, 0.27, 0.13, g(0.85), sides=7, seed=82)
+        rock(stone, (0.0, -hd - 0.40, 0.10), 0.78, 0.31, 0.21, g(0.9), sides=9, seed=81)
+        rock(stone, (-0.05, -hd - 0.88, -0.02), 0.72, 0.31, 0.16, g(0.85), sides=8, seed=82)
     # 지붕널의 아랫면과 서까래 끝, 용마루와 처마의 통나무
     ye0, ye1, xe = -hd - OF, hd + OB, hw + OX
     for s in (-1, 1):
-        nb = 16  # 처마 밑에서 올려다보이는 지붕널: 비탈을 따라 놓인 널마다 밝기가 다르다
+        nb = 14 if smoke else 22  # 처마 밑에서 올려다보이는 지붕널: 비탈을 따라 놓인 널마다 밝기가 다르다
         for i in range(nb):
             a, b = lerp(ye0, ye1, i / nb), lerp(ye0, ye1, (i + 1) / nb)
             uo, vo = rnd(0, 1), rnd(0, 1)
@@ -251,7 +260,7 @@ def storehouse(smoke=False):
             L = ln + 0.42
             box(wood, c0 + d * (L / 2), d * (L / 2), Vector((0, 0.02, 0)), nn * 0.135, g(rnd(0.82, 0.98)), grain=0)
     # 풀: 비탈의 다발, 용마루의 선 풀, 처마에 늘어진 풀
-    for _ in range(30):
+    for _ in range(30 if smoke else 48):
         x, y = rnd(-xe + 0.15, xe - 0.25), rnd(ye0 + 0.35, ye1 - 0.35)
         s = 1 if x >= 0 else -1
         if abs(x) < 0.25:
@@ -278,9 +287,22 @@ def storehouse(smoke=False):
             card(grass, (x, y - w / 2, z), (x, y + w / 2, z), (x + s * o, y + w / 2, z - h), (x + s * o, y - w / 2, z - h), (s * 0.6, 0, 1), rnd(0.8, 0.95), root=0.75)
             y += rnd(0.42, 0.6)
     r = [hw + 0.10, hd + 0.10]
-    walls = [[-r[0], -r[1], r[0], -r[1]], [r[0], -r[1], r[0], r[1]], [r[0], r[1], -r[0], r[1]], [-r[0], r[1], -r[0], -r[1]]]
-    return [wood, turf, grass, stone], dict(walls=walls, height=round(tz(0, 0), 2), roof=dict(half=[hw, hd], over=[OX, max(OF, OB)], eave=round(EAVE + 0.10, 3), slope=round(T, 4), thick=round(thick, 3), floor=0.0 if smoke else 0.5),
-                                          **({"smoke": [0, round(-hd - 0.12, 3), round(HOLE + 0.12, 3)]} if smoke else {}))
+    walls = [[r[0], -r[1], r[0], r[1]], [r[0], r[1], -r[0], r[1]], [-r[0], r[1], -r[0], -r[1]]]
+    d = dict(height=round(tz(0, 0), 2), roof=dict(half=[hw, hd], over=[OX, max(OF, OB)], eave=round(EAVE + 0.10, 3), slope=round(T, 4), thick=round(thick, 3), floor=0.0 if smoke else FLOOR))
+    if smoke:
+        return [wood, turf, grass, stone], dict(d, walls=[[-r[0], -r[1], r[0], -r[1]]] + walls, smoke=[0, round(-hd - 0.12, 3), round(HOLE + 0.12, 3)])
+    # 식료품 창고: 열린 문으로 들어간다. 앞벽은 문의 양쪽으로 나누고, 열린 문짝과 디딤돌의 옆을 막는다
+    import larder
+    inside, block = larder.interior(sys.modules[__name__], dict(hw=hw, hd=hd, floor=FLOOR, eave=EAVE, under=under, dw=DW, dt=DT))
+    dg = DW / 2 + 0.06
+    o = Vector((DW / 2 + 0.10, -hd - 0.11, 0))
+    e = o + u * DW
+    walls += [[-hw, -hd, -dg, -hd], [dg, -hd, hw, -hd], [round(o.x + 0.08, 3), round(o.y - 0.05, 3), round(e.x, 3), round(e.y, 3)],
+              [-0.80, -hd - 0.12, -0.80, -hd - 0.98], [0.80, -hd - 0.35, 0.80, -hd - 0.98]]
+    room = dict(inner=[round(hw - 0.03, 3), round(hd - 0.03, 3)], floor=FLOOR, door=[round(DW / 2, 3), round(DT, 3)], block=[[round(q, 3) for q in b] for b in block],
+                # 디딤돌을 오르는 높이: 문 앞 1.25 m에서부터의 거리와 땅에서의 높이
+                steps=dict(half=0.74, run=1.25, prof=[[0.0, 0.0], [0.22, 0.13], [0.55, 0.16], [0.72, 0.30], [1.05, 0.33], [1.22, FLOOR]]))
+    return [wood, turf, grass, stone], dict(d, walls=[[round(q, 3) for q in w] for w in walls], room=room, parts=inside)
 
 
 # ---------------------------------------------------------------- 돼지우리의 움막
@@ -543,7 +565,7 @@ def main(out):
     os.makedirs(out, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     mats = {}
-    for m in ("wood", "fresh", "turf", "grass", "stone", "field", "hay"):
+    for m in ("wood", "fresh", "turf", "grass", "stone", "field", "hay", "larder"):
         mm = mats[m] = bpy.data.materials.new(m)
         mm.use_nodes = True
         vc = mm.node_tree.nodes.new("ShaderNodeVertexColor")
@@ -555,6 +577,15 @@ def main(out):
         parts, d = fn()
         d["tris"] = {p.name: sum(len(f[0]) - 2 for f in p.F) for p in parts}
         d["tris"]["all"] = sum(d["tris"].values())
+        for key, ps in d.pop("parts", {}).items():  # 창고의 안(in)과 계절마다 다른 것(summer, winter)은 메시를 따로 둔다
+            d["tris"]["room_" + key] = sum(len(f[0]) - 2 for p in ps for f in p.F)
+            bpy.ops.object.select_all(action="DESELECT")
+            obs = [lh.to_object(p, mats[p.mat]) for p in ps]
+            for o in obs:
+                o.select_set(True)
+            bpy.context.view_layer.objects.active = obs[0]
+            bpy.ops.object.join()
+            obs[0].name = obs[0].data.name = name + "_" + key
         bpy.ops.object.select_all(action="DESELECT")
         obs = [lh.to_object(p, mats[p.mat]) for p in parts]
         for o in obs[:]:
