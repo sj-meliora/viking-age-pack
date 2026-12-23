@@ -29,6 +29,7 @@ var cam_clear := 1.0 # 카메라가 집에 막혀 당겨진 비율 (1이면 막�
 var cam_ground := 1.0 # 카메라가 땅에 막혀 당겨진 비율
 var indoor_k := 0.0 # 카메라가 집 안에 있는 정도(0~1). 집 안에서는 노출을 올린다(눈이 어둠에 익는 것처럼).
 const EXPOSURE_IN := 1.7
+const EXPOSURE_NIGHT_IN := 2.3 # 밤의 집 안: 창과 문의 빛이 없으므로 화덕의 빛에 눈이 익은 만큼 더 올린다 (#37)
 # 집 안의 채도와 대비. 바깥의 값을 바꿔도(#29) 사용자가 좋다고 한 집 안의 색이 바뀌지 않게 따로 둔다.
 const SATURATION_IN := 1.05
 const CONTRAST_IN := 1.04
@@ -51,6 +52,8 @@ var btn_quality: Button
 var btn_swap: Button
 var btn_mood: Button
 var btn_season: Button
+var btn_time: Button
+var btn_sound: Button
 var btn_bench: Button
 var btn_photo: Button
 var ui_layer: CanvasLayer
@@ -96,6 +99,7 @@ func _ready() -> void:
 	_build_ui()
 	_apply_quality()
 	_update_camera(0.0, true)
+	_start_sound()
 	var t := get_tree().create_timer(9.0)
 	t.timeout.connect(func(): _hide_hint())
 	# 시험 (game/tests/): 명령줄에 --test=... 가 있을 때만 붙는다
@@ -162,10 +166,13 @@ func _build_ui() -> void:
 	spacer2.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row2.add_child(spacer2)
 	btn_season = _button(row2, "", _on_season)
+	btn_time = _button(row2, "", _on_time)
 	_season_label()
+	_time_label()
+	btn_sound = _button(row2, "", _on_sound)
 	btn_photo = _button(row2, "사진", func(): take_photo(false))
 	btn_bench = _button(row2, "재기 (30초)", start_bench)
-	input.blockers = [btn_outfit, btn_model, btn_quality, btn_mood, btn_swap, btn_season, btn_photo, btn_bench]
+	input.blockers = [btn_outfit, btn_model, btn_quality, btn_mood, btn_swap, btn_season, btn_time, btn_sound, btn_photo, btn_bench]
 
 	toast = Label.new()
 	toast.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -399,6 +406,16 @@ func _on_season() -> void:
 func _season_label() -> void:
 	btn_season.text = "계절: " + str(World.SEASON_NAMES[world.season])
 
+# 시각 (#37): 늦은 오후, 저녁, 밤, 아침, 낮으로 넘어가고, "흐름"이면 하루가 24분에 흐른다 (scripts/daylight.gd)
+var time_pick := "late"
+func _on_time() -> void:
+	time_pick = Daylight.ORDER[(Daylight.ORDER.find(time_pick) + 1) % Daylight.ORDER.size()]
+	world.skip_to(time_pick)
+	_time_label()
+
+func _time_label() -> void:
+	btn_time.text = "시각: " + str(Daylight.NAMES[time_pick])
+
 func _on_quality() -> void:
 	Settings.next_level()
 	_apply_quality()
@@ -544,7 +561,7 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	world.animals.step(dt, hero.position, p)
 	var want_in := 1.0 if world.camera_inside(p) or world.yard.room_of(p) != null else 0.0
 	indoor_k = want_in if snap else lerpf(indoor_k, want_in, 1.0 - exp(-dt * 2.5))
-	world.env.tonemap_exposure = lerpf(world.exposure_out, EXPOSURE_IN / world.hall_k, indoor_k)
+	world.env.tonemap_exposure = lerpf(world.exposure_out, EXPOSURE_IN / world.hall_k * lerpf(EXPOSURE_NIGHT_IN, 1.0, smoothstep(0.12, 0.75, world.day_k)), indoor_k)
 	world.env.adjustment_saturation = lerpf(world.saturation_out, SATURATION_IN, indoor_k)
 	world.env.adjustment_contrast = lerpf(world.contrast_out, CONTRAST_IN, indoor_k)
 
@@ -585,6 +602,32 @@ func _update_auto(dt: float) -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS_PATH)
 	cfg.set_value("auto", "scale", render_scale)
+	cfg.save(SETTINGS_PATH)
+
+# 소리 (#38). 켜고 끈 것을 기억한다. 시험에서는 --test=sound일 때만 켠다
+var sound: Soundscape
+func _start_sound() -> void:
+	var quiet := false
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--test=") and a != "--test=sound": quiet = true
+	if quiet:
+		btn_sound.text = "소리: 끔"
+		return
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	sound = Soundscape.new()
+	sound.on = bool(cfg.get_value("sound", "on", true))
+	add_child(sound)
+	sound.setup(self)
+	btn_sound.text = "소리: " + ("켬" if sound.on else "끔")
+
+func _on_sound() -> void:
+	if sound == null: return
+	sound.set_on(not sound.on)
+	btn_sound.text = "소리: " + ("켬" if sound.on else "끔")
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("sound", "on", sound.on)
 	cfg.save(SETTINGS_PATH)
 
 func _update_hud(dt: float) -> void:

@@ -13,26 +13,28 @@ render_mode use_debanding;
 global uniform float cloud_time;
 #include "res://shaders/review_mask.gdshaderinc"
 
-uniform vec3 sun_dir = vec3(0.0, 0.6, 0.8); // 해가 있는 쪽 (단위 벡터)
-uniform vec4 zenith_color : source_color = vec4(0.36, 0.55, 0.82, 1.0);
-uniform vec4 horizon_color : source_color = vec4(0.76, 0.84, 0.91, 1.0);
+// 시각에 따라 바뀌는 값은 전역 값이다 (#37). 전역 값은 바뀌어도 큐브맵을 다시 굽지 않으므로, 눈에 보이는 하늘은 프레임마다
+// 부드럽게 바꾸고, 땅을 비추는 큐브맵은 world.gd가 bake를 바꿀 때(시각이 흐르면 1초 남짓마다)만 다시 굽는다. 색은 선형 값이다.
+global uniform vec3 sky_sun;      // 해가 있는 쪽 (단위 벡터). 밤에는 땅 밑에 있다
+global uniform vec3 sky_zenith;
+global uniform vec3 sky_horizon;
+global uniform vec3 sky_ground_h;
+global uniform vec3 sky_ground_b;
+global uniform vec3 sky_sun_col;
+global uniform vec3 sky_cloud_lit;
+global uniform vec3 sky_cloud_shade;
+global uniform vec3 sky_dusk;     // 노을: 해가 있는 쪽의 지평선에만 더하는 빛
+global uniform vec4 sky_misc;     // x: 해 둘레의 빛, y: 눈에 보이는 하늘의 밝기(큐브맵은 1), z: 해의 원반의 밝기
+uniform float bake = 0.0;         // 큐브맵을 다시 굽게 하는 값. 그림에는 쓰지 않는다
 uniform float horizon_power = 3.0; // 클수록 지평선의 옅은 띠가 좁다
-uniform vec4 ground_bottom_color : source_color = vec4(0.30, 0.26, 0.17, 1.0);
-uniform vec4 ground_horizon_color : source_color = vec4(0.64, 0.62, 0.56, 1.0);
-uniform vec4 sun_color : source_color = vec4(1.0, 0.95, 0.86, 1.0);
 uniform float sun_disc = 0.99996; // 해의 원반의 크기(코사인)
-uniform float sun_disc_energy = 30.0;
-uniform float sun_glow = 0.5; // 해 둘레의 빛
 uniform sampler2D cloud_tex : filter_linear_mipmap, repeat_enable;
 uniform float cloud_cover = 0.45;
 uniform float cloud_soft = 0.12;
 uniform float cloud_scale = 9000.0; // 텍스처 한 장이 덮는 넓이(m)
 uniform float cloud_height = 2200.0;
-uniform vec4 cloud_lit : source_color = vec4(1.0, 0.99, 0.97, 1.0);
-uniform vec4 cloud_shade : source_color = vec4(0.62, 0.67, 0.75, 1.0);
 uniform float cloud_opacity = 1.0;
 uniform vec2 cloud_wind = vec2(9.0, 3.0); // 구름이 흘러가는 빠르기(m/s)
-uniform float view_energy = 1.0; // 눈에 보이는 하늘의 밝기 (큐브맵은 1)
 uniform float sky_light = 1.0; // 땅과 집을 비추는 하늘빛의 세기. 보이는 하늘의 밝기는 그대로 두고 그늘과 풀밭만 밝힌다 (#29, Claude가 정한 결정)
 
 uniform float cloud_v2 = 1.0;   // 시험용: 0이면 옛 구름(빛과 가장자리)으로 그린다
@@ -63,7 +65,7 @@ uniform int cloud_steps = 8;          // 층의 수 (낮은 화질에서는 5)
 
 vec4 cloud_volume(vec3 d, vec3 pos, vec3 sky_col, float sd) {
 	float th = 1.0 - cloud_cover;
-	vec2 sun2 = normalize(sun_dir.xz + vec2(1e-4)) * (420.0 / cloud_scale);
+	vec2 sun2 = normalize(sky_sun.xz + vec2(1e-4)) * (420.0 / cloud_scale);
 	vec2 drift = cloud_wind * cloud_time;
 	// 수평선 가까이에서는 층 사이가 옆으로 크게 벌어져 계단이 보이므로 두께를 줄인다
 	float tk = min(cloud_thick, cloud_run * d.y);
@@ -93,8 +95,8 @@ vec4 cloud_volume(vec3 d, vec3 pos, vec3 sky_col, float sd) {
 		float side = clamp((c.r - ns) * 3.5, -0.5, 0.5);
 		float core = clamp((c.r - th) * 3.2, 0.0, 1.0);
 		float l = clamp(mix(0.50 - 0.50 * core, 1.0, smoothstep(0.05, 0.85, h)) + side * 0.7, 0.0, 1.0);
-		vec3 cc = mix(cloud_shade.rgb, cloud_lit.rgb, l);
-		cc += sun_color.rgb * (pow(sd, 5.0) * 0.45) * (1.0 - core);
+		vec3 cc = mix(sky_cloud_shade, sky_cloud_lit, l);
+		cc += sky_sun_col * (pow(sd, 5.0) * 0.45) * (1.0 - core);
 		acc += cc * a * left;
 		left *= 1.0 - a;
 		if (left < 0.03) break;
@@ -114,9 +116,13 @@ void sky() {
 	float dens = 0.0;
 	if (d.y >= 0.0) {
 		float hz = pow(1.0 - d.y, horizon_power);
-		col = mix(zenith_color.rgb, horizon_color.rgb, hz);
-		float sd = max(dot(d, sun_dir), 0.0);
-		col += sun_color.rgb * (pow(sd, 6.0) * 0.18 + pow(sd, 48.0) * 0.35) * sun_glow;
+		col = mix(sky_zenith, sky_horizon, hz);
+		float sd = max(dot(d, sky_sun), 0.0);
+		col += sky_sun_col * (pow(sd, 6.0) * 0.18 + pow(sd, 48.0) * 0.35) * sky_misc.x;
+
+		// 노을: 해가 있는 쪽의 낮은 하늘에만 번진다. 온 하늘의 지평선을 물들이면 그늘까지 갈색이 된다
+		vec2 az = normalize(d.xz + vec2(1e-5)) * normalize(sky_sun.xz + vec2(1e-5));
+		col += sky_dusk * pow(0.5 + 0.5 * (az.x + az.y), 3.0) * pow(1.0 - d.y, 7.0);
 
 		// 구름
 		// 구름의 면은 땅처럼 둥글게 휜다. 평평한 면에 거리의 끝만 두면(d.y를 0.035에서 자르면) 수평선 바로 위의 구름이
@@ -130,12 +136,12 @@ void sky() {
 			vec4 v = d.y > 0.004 ? cloud_volume(d, POSITION, col, sd) : vec4(0.0);
 			float far = smoothstep(0.32, 0.0, d.y);
 			dens = v.a * smoothstep(0.0, 0.06, d.y) * cloud_opacity;
-			col = mix(col, mix(v.rgb, horizon_color.rgb * 1.02, far * 0.55), dens);
+			col = mix(col, mix(v.rgb, sky_horizon * 1.02, far * 0.55), dens);
 		} else {
 		float n = cloud_v2 > 0.5 ? cloud_n2(uv, th) : cloud_n(uv);
 		dens = cloud_d(n);
 		if (dens > 0.0) {
-			vec2 ts = normalize(sun_dir.xz + vec2(1e-4)) * (260.0 / cloud_scale);
+			vec2 ts = normalize(sky_sun.xz + vec2(1e-4)) * (260.0 / cloud_scale);
 			vec3 cc;
 			if (cloud_v2 > 0.5) {
 				// 두께: 문턱값 위로 얼마나 올라왔나. 밑에서 올려다보면 두꺼운 속은 해를 가려 잿빛이고,
@@ -148,35 +154,35 @@ void sky() {
 				float under = smoothstep(0.05, 0.5, d.y); // 머리 위로 갈수록 구름의 밑면이 보인다
 				float shade = clamp(tb * mix(0.45, 0.95, under) + side * 0.3 - (1.0 - thick) * 0.25, 0.0, 1.0);
 				shade = shade * shade * (3.0 - 2.0 * shade);
-				cc = mix(cloud_lit.rgb, cloud_shade.rgb, shade);
+				cc = mix(sky_cloud_lit, sky_cloud_shade, shade);
 				// 해 쪽의 얇은 가장자리: 은빛 둘레
 				float rimlit = (1.0 - thick) * (1.0 - smoothstep(-0.2, 0.4, side));
-				cc += sun_color.rgb * (pow(sd, 4.0) * 0.5 + 0.06) * rimlit;
+				cc += sky_sun_col * (pow(sd, 4.0) * 0.5 + 0.06) * rimlit;
 				// 얇은 곳은 뒤의 하늘빛이 비친다
 				cc = mix(cc, col, (1.0 - thick) * 0.15);
 			} else {
 				float n2 = cloud_n(uv + ts);
 				float thick = clamp((n - (1.0 - cloud_cover)) * 3.0, 0.0, 1.0);
 				float shade = clamp((n2 - n) * 4.0 + thick * 0.55, 0.0, 1.0);
-				cc = mix(cloud_lit.rgb, cloud_shade.rgb, shade);
-				cc += sun_color.rgb * pow(sd, 5.0) * (1.0 - thick) * 0.45;
+				cc = mix(sky_cloud_lit, sky_cloud_shade, shade);
+				cc += sky_sun_col * pow(sd, 5.0) * (1.0 - thick) * 0.45;
 			}
 			// 먼 구름은 지평선의 옅은 공기에 묻힌다
 			float far = smoothstep(0.32, 0.0, d.y);
-			cc = mix(cc, horizon_color.rgb * 1.02, far * 0.55);
+			cc = mix(cc, sky_horizon * 1.02, far * 0.55);
 			dens *= smoothstep(0.0, 0.06, d.y) * cloud_opacity;
 			col = mix(col, cc, dens);
 		}
 		}
 		if (!AT_CUBEMAP_PASS) {
-			float disc = smoothstep(sun_disc - 0.00002, sun_disc + 0.00001, dot(d, sun_dir));
-			col += sun_color.rgb * disc * sun_disc_energy * (1.0 - dens);
+			float disc = smoothstep(sun_disc - 0.00002, sun_disc + 0.00001, dot(d, sky_sun));
+			col += sky_sun_col * disc * sky_misc.z * (1.0 - dens);
 		}
 	} else {
 		float c = clamp(-d.y, 0.0, 1.0);
-		col = mix(ground_horizon_color.rgb, ground_bottom_color.rgb, clamp(1.0 - pow(1.0 - c, 50.0), 0.0, 1.0));
+		col = mix(sky_ground_h, sky_ground_b, clamp(1.0 - pow(1.0 - c, 50.0), 0.0, 1.0));
 	}
-	if (!AT_CUBEMAP_PASS) col *= view_energy;
+	if (!AT_CUBEMAP_PASS) col *= sky_misc.y;
 	else col *= sky_light;
 	if (review_mask > 0.5 && !AT_CUBEMAP_PASS) col = rm_color(dens > 0.5 ? RM_CLOUD : RM_SKY);
 	COLOR = col;

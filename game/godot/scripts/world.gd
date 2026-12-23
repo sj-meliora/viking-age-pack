@@ -525,11 +525,71 @@ func _icicles() -> void:
 	_add("snowfall", mi)
 	winter_only.append(mi)
 
-# 이 날씨의 값: 여름의 값에 계절의 값을 덮어쓴다
+# 이 날씨의 값: 여름의 값에 계절의 값을 덮어쓰고, 늦은 오후가 아니면 그 시각의 빛으로 바꾼다 (scripts/daylight.gd)
 func mood_values(name: String) -> Dictionary:
 	var m: Dictionary = MOODS[name].duplicate()
 	m.merge(SEASON_MOODS.get(season, {}).get(name, {}), true)
+	if time_name == "late": return m
+	var s := Daylight.sun_at(clock, season, m.sun_rot)
+	m = Daylight.apply(m, MOODS["sun"], s, 1.0 if name == "sun" else 0.4)
+	m["sun_alt"] = s.alt
+	m["sun_az"] = s.az
 	return m
+
+# ---------------------------------------------------------------- 시각 (#37)
+
+var time_name := "late" # Daylight.ORDER 가운데 하나. "flow"는 시각이 흐른다
+var clock := 15.0
+var flow_speed := FLOW_HOURS # 시험에서는 0으로 멈춘다
+const FLOW_HOURS := 1.0 / 60.0 # 흐를 때 1초에 지나는 시간: 하루가 24분이다 (Claude가 정한 결정)
+var _flow_to := "" # 시각 버튼으로 고른 시각까지 빠르게 넘기는 중이면 그 이름
+var _flow_left := 0.0
+var _flow_rate := 0.0
+const SKIP_TIME := 2.6 # 시각을 바꿀 때 하늘이 넘어가는 시간(s)
+
+func _late_rot() -> Vector3:
+	return SEASON_MOODS.get(season, {}).get(mood, {}).get("sun_rot", MOODS[mood].sun_rot)
+
+# 시각을 바로 바꾼다
+func set_time(name: String) -> void:
+	_flow_to = ""
+	_pass_t = -1.0
+	_pass_wait = 30.0
+	if time_name != "flow": clock = Daylight.clock_of(time_name, season, _late_rot())
+	_key_clock = clock
+	_key_night = false
+	time_name = name
+	apply_mood(mood)
+
+# 시각을 앞으로 빠르게 넘겨서 바꾼다 (버튼)
+func skip_to(name: String) -> void:
+	if name == "flow":
+		set_time(name)
+		return
+	var from := clock if time_name == "flow" else Daylight.clock_of(time_name, season, _late_rot())
+	set_time("flow")
+	clock = from
+	_flow_left = fposmod(Daylight.clock_of(name, season, _late_rot()) - from, 24.0)
+	_flow_rate = _flow_left / SKIP_TIME
+	_flow_to = name
+
+func _tick_time(dt: float) -> void:
+	if time_name != "flow": return
+	_bake_left -= dt
+	if _flow_to != "":
+		# 처음과 끝을 천천히 넘긴다
+		var k := clampf(1.0 - _flow_left / maxf(_flow_rate * SKIP_TIME, 1e-4), 0.0, 1.0)
+		var step := _flow_rate * dt * lerpf(0.35, 1.7, sin(k * PI))
+		if step >= _flow_left:
+			set_time(_flow_to)
+			return
+		_flow_left -= step
+		clock = fposmod(clock + step, 24.0)
+	elif flow_speed == 0.0: return
+	else:
+		clock = fposmod(clock + flow_speed * dt, 24.0)
+		_tick_pass(dt)
+	apply_mood(mood)
 
 func set_season(s: String) -> void:
 	if not s in SEASONS: return
@@ -566,6 +626,15 @@ func set_season(s: String) -> void:
 
 var mood := "sun"
 var sky_mat: ShaderMaterial
+const SKY_COLORS := {"zenith": "sky_zenith", "horizon": "sky_horizon", "ground_h": "sky_ground_h", "ground_b": "sky_ground_b",
+	"sun_color": "sky_sun_col", "cloud_lit": "sky_cloud_lit", "cloud_shade": "sky_cloud_shade"}
+const BAKE_EVERY := 1.2 # 시각이 흐를 때 하늘빛의 큐브맵을 다시 굽는 간격(s). 그 사이에 해는 0.3도 움직인다
+var _bake_left := 0.0
+var _bake_n := 0.0
+
+static func _lin(c: Color) -> Vector3:
+	var l := c.srgb_to_linear()
+	return Vector3(l.r, l.g, l.b)
 var terrain_mat: ShaderMaterial
 var terrain_refl_mat: ShaderMaterial
 var forest_mat: ShaderMaterial
@@ -578,29 +647,47 @@ var contrast_out := 1.0
 
 func apply_mood(name: String) -> void:
 	mood = name
+	if time_name != "flow": clock = Daylight.clock_of(time_name, season, _late_rot())
 	var m := mood_values(name)
 	sun.rotation_degrees = m.sun_rot
 	sun.light_color = m.sun_color
 	sun.shadow_opacity = m.shadow_opacity
+	var sky_dir: Vector3 = sun.transform.basis.z.normalized() # 하늘에 그리는 해가 있는 쪽
+	var tint: Vector3 = m.get("day_tint", Vector3.ONE) # 늦은 오후에 견준 하늘빛
+	var day: float = m.get("day", 1.0)
+	var key: float = m.get("key", 1.0) # 늦은 오후에 견준 직사광
+	if m.has("sun_alt"):
+		sky_dir = Daylight.dir(m.sun_alt, m.sun_az)
+		_key_light(m)
+		key = float(m.sun_energy) / float(mood_base(name).sun_energy)
 	var sd: Vector3 = sun.transform.basis.z.normalized()
+	RenderingServer.global_shader_parameter_set("day_tint", tint)
+	day_k = day
 	var sm := sky_mat
-	sm.set_shader_parameter("sun_dir", sd)
-	sm.set_shader_parameter("zenith_color", m.zenith)
-	sm.set_shader_parameter("horizon_color", m.horizon)
-	sm.set_shader_parameter("horizon_power", m.horizon_power)
-	sm.set_shader_parameter("ground_horizon_color", m.ground_h)
-	sm.set_shader_parameter("ground_bottom_color", m.ground_b)
-	sm.set_shader_parameter("sun_color", m.sun_color)
-	sm.set_shader_parameter("sun_glow", m.sun_glow)
-	sm.set_shader_parameter("sun_disc_energy", m.sun_disc)
-	for k in ["cloud_cover", "cloud_soft", "cloud_opacity", "cloud_lit", "cloud_shade"]:
-		sm.set_shader_parameter(k, m[k])
+	for k in SKY_COLORS: RenderingServer.global_shader_parameter_set(SKY_COLORS[k], _lin(m[k]))
+	RenderingServer.global_shader_parameter_set("sky_sun", sky_dir)
+	RenderingServer.global_shader_parameter_set("sky_dusk", m.get("dusk", Vector3.ZERO))
+	RenderingServer.global_shader_parameter_set("sky_misc", Vector4(m.sun_glow, m.air, m.sun_disc, 0.0))
+	for k in ["horizon_power", "cloud_cover", "cloud_soft", "cloud_opacity"]:
+		if sm.get_shader_parameter(k) != m[k]: sm.set_shader_parameter(k, m[k])
+	# 땅을 비추는 큐브맵: 시각이 흐르는 동안에는 가끔만 다시 굽는다
+	if time_name != "flow" or _bake_left <= 0.0:
+		_bake_left = 0.15 if _flow_to != "" else BAKE_EVERY
+		_bake_n = fposmod(_bake_n + 1.0, 1000.0)
+		sm.set_shader_parameter("bake", _bake_n)
 	env.fog_light_color = m.fog_color
 	env.fog_density = m.fog_density
 	env.fog_sun_scatter = m.sun_scatter
 	if water_mat != null:
 		var sh: Color = ((m.zenith as Color).srgb_to_linear() * 0.45 + (m.horizon as Color).srgb_to_linear() * 0.55) * float(m.air)
 		water_mat.set_shader_parameter("sheen_col", Vector3(sh.r, sh.g, sh.b))
+		# 해의 반짝임은 늦은 오후의 색에 직사광의 비율을 곱한다. 밤에는 달빛의 색이 된다
+		var gl := Vector3(1.0, 0.94, 0.84)
+		if m.has("sun_alt"):
+			var lc := sun.light_color.srgb_to_linear()
+			var l0 := (mood_base(name).sun_color as Color).srgb_to_linear()
+			gl *= Vector3(lc.r / l0.r, lc.g / l0.g, lc.b / l0.b) * key
+		water_mat.set_shader_parameter("sun_col", gl)
 	var sky_mean: Color = ((m.zenith as Color).srgb_to_linear() * 0.45 + (m.horizon as Color).srgb_to_linear() * 0.55) * float(m.air)
 	for sm_ in smoke_mats:
 		# 연기는 하늘빛을 받아 옅은 푸른 잿빛이다. 해가 나면 볕을 조금 더 받는다
@@ -608,10 +695,10 @@ func apply_mood(name: String) -> void:
 		var sc := sky_mean.lerp(Color(sl, sl, sl), 0.45) * 1.15
 		sm_.set_shader_parameter("smoke_col", Vector3(sc.r, sc.g, sc.b))
 	if farm != null:
-		var bk := clampf(float(m.sun_energy) / float(MOODS["sun"].sun_energy), 0.35, 1.0)
+		var bk := clampf(float(m.sun_energy) / float(MOODS["sun"].sun_energy), 0.35 * minf(day, 1.0), 1.0)
 		for fm in farm.mats: fm.set_shader_parameter("bounce", Vector3(0.30, 0.29, 0.17) * bk)
 	if crops != null:
-		for cm in crops.mats: cm.set_shader_parameter("cloud_shadow_k", m.cloud_shadow)
+		for cm in crops.mats: cm.set_shader_parameter("cloud_shadow_k", m.cloud_shadow * minf(key, 1.0))
 	if snowfall != null:
 		snowfall.visible = season == "winter" and name == "cloud" and not _grass_inside
 		snowfall.material_override.set_shader_parameter("flake_col", Vector3(sky_mean.r, sky_mean.g, sky_mean.b) * 1.25)
@@ -623,8 +710,67 @@ func apply_mood(name: String) -> void:
 	RenderingServer.global_shader_parameter_set("cloud_params", Vector4(m.cloud_cover, m.cloud_soft, 9000.0, 2200.0))
 	RenderingServer.global_shader_parameter_set("cloud_wind", Vector2(9.0, 3.0))
 	for tmat in [terrain_mat, terrain_refl_mat, forest_mat]:
-		if tmat != null: tmat.set_shader_parameter("cloud_shadow_k", m.cloud_shadow)
+		if tmat != null: tmat.set_shader_parameter("cloud_shadow_k", m.cloud_shadow * minf(key, 1.0))
 	if refl_env != null: _sync_refl_env()
+
+# 시각을 셈하기 전의 값 (늦은 오후)
+func mood_base(name: String) -> Dictionary:
+	var m: Dictionary = MOODS[name].duplicate()
+	m.merge(SEASON_MOODS.get(season, {}).get(name, {}), true)
+	return m
+
+var day_k := 1.0 # 늦은 오후에 견준 하늘빛의 밝기. 집 안에 드는 빛에 쓴다
+
+# 해가 산 뒤로 지면 직사광을 끄고, 어두워지면 달빛으로 바꾼다. 직사광 하나로 두 빛을 이어 쓰되, 둘 다 꺼진 사이에 방향을 바꾼다.
+# 달은 해의 맞은편에 있다(보름달). 하늘의 달은 #41에서 그린다
+func _key_light(m: Dictionary) -> void:
+	var night := smoothstep(-2.0, -5.0, float(m.sun_alt)) # 봄의 한밤에도 해는 -5도까지만 내려간다. 그때에도 달빛이 다 차야 한다
+	if night > 0.0:
+		sun.light_color = Daylight.MOON_COLOR
+		m.sun_energy = Daylight.MOON_ENERGY * night * float(mood_base(mood).sun_energy) / float(MOODS["sun"].sun_energy)
+	# 시각이 흐르는 동안 빛의 방향을 프레임마다 조금씩 돌리면 그림자를 매번 다시 그려서, 그림자의 가장자리와 풀밭이
+	# 자글거렸다(멈췄을 때 3.1%, 흐를 때 10.3%). 그래서 방향은 멈춰 두고, 구름이 해를 가려 그림자가 사라진 동안에만 옮긴다.
+	# 빛이 거의 없는 해질녘과, 버튼으로 빠르게 넘길 때에는 바로 따라간다 (Claude가 정한 결정)
+	var u := {"alt": m.sun_alt, "az": m.sun_az}
+	if time_name == "flow" and _flow_to == "" and float(m.sun_energy) > 0.05 and (night > 0.0) == _key_night:
+		if _pass_t >= PASS_OUT and not _pass_moved: # 구름이 해를 다 가렸다
+			_pass_moved = true
+			_key_clock = fposmod(clock + flow_speed * _pass_wait * 0.5, 24.0)
+		u = Daylight.sun_at(_key_clock, season, mood_base(mood).sun_rot)
+	else: _key_clock = clock
+	_key_night = night > 0.0
+	if _key_night: sun.rotation_degrees = Vector3(-clampf(-u.alt + 6.0, 24.0, 40.0), 180.0 - fposmod(u.az + 180.0, 360.0), 0)
+	else: sun.rotation_degrees = Vector3(-maxf(u.alt, 3.0), 180.0 - float(u.az), 0)
+	m.sun_energy = float(m.sun_energy) * _pass_k()
+
+# 시각이 흐를 때 해를 지나가는 구름: 2.6초 동안 가리고, 0.8초 머물고, 3.4초 동안 걷힌다. 그 사이의 간격은 24~40초다
+const PASS_OUT := 2.6
+const PASS_HOLD := 0.8
+const PASS_IN := 3.4
+const PASS_DIM := 0.06
+var _pass_t := -1.0 # 0보다 작으면 구름이 없다
+var _pass_wait := 30.0
+var _pass_moved := false
+var _key_clock := 15.0
+var _key_night := false
+
+func _pass_k() -> float:
+	if _pass_t < 0.0: return 1.0
+	var k := smoothstep(0.0, PASS_OUT, _pass_t) - smoothstep(PASS_OUT + PASS_HOLD, PASS_OUT + PASS_HOLD + PASS_IN, _pass_t)
+	return lerpf(1.0, PASS_DIM, k)
+
+func start_pass() -> void:
+	_pass_t = 0.0
+	_pass_moved = false
+	_pass_wait = randf_range(24.0, 40.0)
+
+func _tick_pass(dt: float) -> void:
+	if _pass_t < 0.0:
+		_pass_wait -= dt
+		if _pass_wait <= 0.0: start_pass()
+	else:
+		_pass_t += dt
+		if _pass_t > PASS_OUT + PASS_HOLD + PASS_IN: _pass_t = -1.0
 
 # 화면의 색 보정: 톤 매핑, 노출, 채도, 대비. grade_test는 시험(--test=tones)에서 값을 덮어쓸 때만 쓴다.
 var grade_test := {}
@@ -641,9 +787,9 @@ func _apply_grade(m: Dictionary) -> void:
 	contrast_out = g.contrast
 	env.tonemap_exposure = exposure_out
 	# 볕 든 풀밭과 자갈에서 되비친 빛이 그늘진 바위를 밝힌다. 엔진은 이 빛을 셈하지 않아서 해가 나는 날의 바위 그늘이 거의 검었다 (#30)
-	RenderingServer.global_shader_parameter_set("rock_fill", g.get("rock_fill", 0.0))
+	RenderingServer.global_shader_parameter_set("rock_fill", g.get("rock_fill", 0.0) * minf(float(g.get("day", 1.0)), 1.0))
 	sun.light_energy = g.sun_energy
-	sky_mat.set_shader_parameter("sky_light", g.get("sky_light", 1.0))
+	if sky_mat.get_shader_parameter("sky_light") != g.get("sky_light", 1.0): sky_mat.set_shader_parameter("sky_light", g.get("sky_light", 1.0))
 	# 하늘빛을 올리면 숲과 먼 산까지 밝아져 바랜다. 숲(가까운 나무와 먼 그림)과 먼 산은 따로 되돌린다
 	far_light = g.get("far_light", 1.0)
 	_apply_far_light()
@@ -653,7 +799,7 @@ func _apply_grade(m: Dictionary) -> void:
 	# 밝아져 먼 산이 하얗게 바랜다. 그래서 큐브맵에서 읽는 몫을 줄이고, 안개의 두 몫이 똑같이 air배가 되게 한다 (#29)
 	var air: float = g.get("air", 1.0)
 	var aerial: float = m.aerial * air / g.get("sky_light", 1.0)
-	sky_mat.set_shader_parameter("view_energy", air)
+	RenderingServer.global_shader_parameter_set("sky_misc", Vector4(m.sun_glow, air, m.sun_disc, 0.0))
 	env.fog_aerial_perspective = aerial
 	env.fog_light_energy = air * (1.0 - m.aerial) / (1.0 - aerial)
 	# 낮은 곳에 짙은 공기 (shaders/haze.gdshaderinc)
@@ -673,6 +819,7 @@ var hall_k := 1.0
 const HALL_AMBIENT := 0.38
 const HALL_HEARTH := 1.7
 const HALL_DOOR := 0.9
+const HALL_PROBE := 0.35
 
 const HALL_POW := 0.7 # 하늘빛이 실내의 모든 빛을 똑같이 올리지는 않아서, 그대로 나누면 집 안이 전보다 어두워진다
 
@@ -682,8 +829,9 @@ func _apply_hall_light(sky_light: float) -> void:
 	if hall_probe == null: return
 	hall_probe.ambient_color_energy = HALL_AMBIENT * k
 	hearth_base = HALL_HEARTH * k
-	hall_door.light_energy = HALL_DOOR * k
-	for r in room_lights: r[0].set(r[1], r[2] * k)
+	hall_door.light_energy = HALL_DOOR * k * day_k
+	hall_probe.intensity = HALL_PROBE * day_k
+	for r in room_lights: r[0].set(r[1], r[2] * (1.0 if r.size() > 3 else k) * day_k)
 	flame_mat.set_shader_parameter("gain", k)
 
 # 창고 안의 빛 (#20): 하늘의 주변광을 프로브로 덮고, 문으로 드는 하늘빛과 안쪽까지 번진 옅은 빛을 둔다. half는 안의 반폭과 반깊이다.
@@ -721,6 +869,7 @@ func room_light(tf: Transform3D, half: Vector2, floor_h: float, top: float) -> v
 		l.light_cull_mask = INTERIOR_LAYER
 		_add("interior", l)
 		room_lights.append([l, "light_energy", q[1]])
+	room_lights.append([probe, "intensity", 0.35, true])
 
 func _apply_far_light() -> void:
 	for tmat in [terrain_mat, terrain_refl_mat]:
@@ -1568,7 +1717,7 @@ func _interior() -> void:
 	probe.ambient_color = Color(0.40, 0.40, 0.41)
 	probe.ambient_color_energy = HALL_AMBIENT
 	hall_probe = probe
-	probe.intensity = 0.35
+	probe.intensity = HALL_PROBE
 	probe.blend_distance = 0.4
 	probe.max_distance = 20.0
 	probe.update_mode = ReflectionProbe.UPDATE_ONCE
@@ -1726,6 +1875,7 @@ func _tick_wind(dt: float) -> void:
 var cloud_t := 0.0
 
 func tick(dt: float) -> void:
+	_tick_time(dt)
 	cloud_t += dt
 	RenderingServer.global_shader_parameter_set("cloud_time", cloud_t)
 	_tick_wind(dt)

@@ -52,6 +52,7 @@ uniform vec3 shrub_col : source_color = vec3(0.158, 0.196, 0.100);
 uniform vec3 moss_floor : source_color = vec3(0.10, 0.14, 0.05);
 uniform vec3 grass_far : source_color = vec3(0.230, 0.265, 0.109); // 풀잎이 끝나는 거리에서 풀밭이 보이는 색
 // 먼 산
+global uniform vec3 day_tint; // 늦은 오후에 견준 하늘빛 (#37)
 uniform float far_light = 1.0; // 먼 산과 벽의 밝기. 땅이 받는 하늘빛을 올려도 먼 산이 바래지 않게 되돌린다 (#29)
 uniform vec3 spruce : source_color = vec3(0.10, 0.16, 0.10);
 uniform vec3 pine : source_color = vec3(0.15, 0.20, 0.11);
@@ -765,7 +766,7 @@ void fragment() {
 	SPECULAR = mix(SPECULAR, 0.20, film * sp.r * w_near); // 얇은 물이 하늘을 물의 판보다 밝게 비추면 둘이 만나는 자리에 줄이 진다 (#32)
 	SPECULAR = mix(SPECULAR, SNOW_SPEC, max(snw * w_near, snow_amount * sn * (1.0 - w_near)));
 	// 폭포의 흰 물은 그늘에서도 조금 밝다 (물보라가 하늘빛을 흩뿌린다)
-	EMISSION = vec3(0.10, 0.11, 0.12) * wfall * (1.0 - w_near);
+	EMISSION = vec3(0.10, 0.11, 0.12) * day_tint * wfall * (1.0 - w_near);
 	EMISSION += near_col * vec3(1.0, 0.92, 0.74) * rock_fill * w_near * rw * (1.0 - 0.6 * clamp(nw.y, 0.0, 1.0));
 	// 먼 곳은 상세 지도의 기울기로 빛을 받는다(메시는 멀수록 성기다)
 	// 벼랑에서는 늘어난 상세 지도의 기울기를 반쯤 무르게 하고, 벼랑의 그림의 기울기를 더한다

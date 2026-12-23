@@ -162,6 +162,9 @@ def render(out, sha=None, quick=False):
     if quick:
         rv += ["--qualities=high", "--moods=sun", "--views=play,wall,fjord,waterline,forest,in-hall",
                "--seqs=shore-run,pan-wall"]
+    elif (gdir / "scripts" / "daylight.gd").exists():
+        # 다른 시각 (#37): 장면은 아침, 밤, 저녁, 움직이는 구간은 저녁부터 시각이 흐르는 것까지. 기존 장면과 구간은 늦은 오후에 멈춰 둔다
+        rv += ["--times=morning,night,evening,flow", "--time-views=play,along-west", "--time-seqs=still"]
     _, times["review"] = sh(rv, cwd=gdir, log=out / "review.log")
     _, times["perf"] = sh(["sh", "tools/godot.sh", "--resolution", f"{RES[0]}x{RES[1]}", "--",
                            "--test=perf", "--hides=all", f"--out={out / 'perf.json'}"], cwd=gdir, log=out / "perf.log")
@@ -186,7 +189,8 @@ def fill_missing(base, new):
     """새 판에 있고 기준 판에 없는 움직이는 구간(새로 더한 구간)을 기준의 커밋에서 마저 굽는다"""
     base = Path(base)
     meta = json.load(open(base / "meta.json"))
-    missing = sorted(seq_keys(new) - seq_keys(base))
+    # 시각이 붙은 구간(high-sun-evening/still)은 시각이 없던 판에서 구울 수 없다
+    missing = sorted(k for k in seq_keys(new) - seq_keys(base) if k.count("-", 0, k.index("/")) == 1)
     if not missing or "dirty" in (meta.get("work") or ""):
         return False
     gdir = checkout(meta["sha"])

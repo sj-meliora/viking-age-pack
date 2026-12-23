@@ -56,6 +56,9 @@ func _ready() -> void:
 	if args.has("mood"):
 		main.world.apply_mood(str(args.mood))
 		main._mood_label()
+	# --time=evening: 시각 (#37, Daylight.ORDER). --clock=21.5: 시각을 그 시로 멈춘다
+	if args.has("time"): _set_time(str(args.time))
+	if args.has("clock"): _set_clock(float(args.clock))
 	# --mirror=1: 물을 거울로 그린다(비친 그림만 본다).
 	if args.get("mirror", "") == "1": main.world.water_mat.set_shader_parameter("debug_mirror", 1.0)
 	# --wparam=이름:값,이름:값: 물의 셰이더 값을 바꿔서 무엇이 깜박이는지 하나씩 끄고 잰다 (#27)
@@ -95,10 +98,11 @@ func _ready() -> void:
 	if args.get("grass", "") == "0":
 		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "escape"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "escape", "sound"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
+		"day": await _day()
 		"tones": await _tones()
 		"frames": await _frames()
 		"motion": _motion()
@@ -110,6 +114,7 @@ func _ready() -> void:
 		"shore-run": await _shore_run()
 		"review": await _review()
 		"bench": await _bench()
+		"sound": await _sound()
 	get_tree().quit()
 
 func _stick(x: float, y: float, m: float) -> Dictionary:
@@ -1055,6 +1060,29 @@ func _set_quality(q: String) -> void:
 	while Settings.level != q: Settings.next_level()
 	main._apply_quality()
 
+# 하루를 한 자리에서 이어 본다 (#37). --day-view=set-west --day-n=48 --day-from=0 --day-to=24: 시각을 고르게 나눠 한 장씩 저장하고,
+# 그때의 해의 높이와 빛의 세기를 day.json에 적는다. 빛이 튀는 곳이 있는지 tools 없이 이웃한 두 장의 차이로 본다.
+func _day() -> void:
+	var out: String = args.get("out", "user://day")
+	DirAccess.make_dir_recursive_absolute(out)
+	var views := {}
+	for v in _view_list(): views[v[0]] = v
+	_hide_ui()
+	var n := int(args.get("day-n", "48"))
+	var a := float(args.get("day-from", "0"))
+	var b := float(args.get("day-to", "24"))
+	await _pose_view(views[str(args.get("day-view", "play"))])
+	var rec := []
+	for i in n:
+		_set_clock(lerpf(a, b, float(i) / n))
+		for k in 4: await RenderingServer.frame_post_draw
+		_save(out.path_join("%03d.png" % i))
+		var m: Dictionary = main.world.mood_values(main.world.mood)
+		rec.append({"clock": main.world.clock, "alt": m.sun_alt, "az": m.sun_az, "light": main.world.sun.light_energy, "exposure": main.world.exposure_out, "day": m.day})
+	var f := FileAccess.open(out.path_join("day.json"), FileAccess.WRITE)
+	f.store_string(JSON.stringify(rec))
+	f.close()
+
 # 색 보정의 판을 견준다 (#29). 자리마다 한 번만 자세를 잡고, 판마다 보정만 바꿔 저장한다.
 # --variants="이름;exposure:1.1,saturation:0.9|이름;tonemap:4" --moods=sun,cloud --views=play,west
 # 폴더: <out>/<판>/<날씨>/<장면>.png. 이름만 적은 판은 지금의 값이다. 쓸 수 있는 값은 world.gd의 _apply_grade에 있다. tonemap은 Environment.ToneMapper의 번호다.
@@ -1112,6 +1140,8 @@ func _tones() -> void:
 # 점검 구조의 그림. --qualities=high,low --moods=sun,cloud --views=이름,이름 --seqs=이름,이름 --seq-low=이름,이름
 # --mask-every=3. 폴더: <out>/<화질>-<날씨>/<장면>.png와 <장면>-mask.png,
 # <out>/seq/<화질>-<날씨>/<구간>/000.png …, m000.png …(가림 그림), cams.json
+# --times=morning,evening,night --time-views=play,along-west --time-seqs=still: 늦은 오후 다음에 이 시각들도 그린다 (#37).
+# 폴더는 <화질>-<날씨>-<시각>이다
 func _review() -> void:
 	var out: String = args.get("out", "user://review")
 	var qualities: PackedStringArray = str(args.get("qualities", "high,low")).split(",", false)
@@ -1138,21 +1168,40 @@ func _review() -> void:
 		for mood in moods:
 			main.world.apply_mood(mood)
 			main._mood_label()
-			var dir := out.path_join("%s-%s" % [q, mood])
-			DirAccess.make_dir_recursive_absolute(dir)
-			for name in want_views:
-				if not views.has(name):
-					push_warning("점검 구조: 없는 장면 " + name)
-					continue
-				await _pose_view(views[name])
-				_save(dir.path_join(name + ".png"))
-				await _save_mask(dir.path_join(name + "-mask.png"))
-			if mood != seq_mood: continue
-			for sq in _review_seqs():
-				if not want_seqs.has(sq[0]): continue
-				if q != qualities[0] and not low_seqs.has(sq[0]): continue
-				await _review_seq(sq, out.path_join("seq").path_join("%s-%s" % [q, mood]).path_join(sq[0]), every)
+			var first: String = main.world.time_name
+			for t: String in PackedStringArray([first]) + str(args.get("times", "")).split(",", false):
+				var sub: String = "%s-%s" % [q, mood]
+				if t != first:
+					sub += "-" + t
+					_set_time(t)
+				var dir := out.path_join(sub)
+				DirAccess.make_dir_recursive_absolute(dir)
+				for name in (want_views if t == first else str(args.get("time-views", "")).split(",", false)):
+					if not views.has(name):
+						push_warning("점검 구조: 없는 장면 " + name)
+						continue
+					await _pose_view(views[name])
+					_save(dir.path_join(name + ".png"))
+					if args.get("masks", "1") == "1": await _save_mask(dir.path_join(name + "-mask.png"))
+				if mood != seq_mood: continue
+				var time_seqs := str(args.get("time-seqs", "")).split(",", false)
+				for sq in _review_seqs():
+					if not (want_seqs if t == first else time_seqs).has(sq[0]): continue
+					if t == first and q != qualities[0] and not low_seqs.has(sq[0]): continue
+					await _review_seq(sq, out.path_join("seq").path_join(sub).path_join(sq[0]), every)
+			if main.world.time_name != first: _set_time(first)
 	print("review done in %.0f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
+
+func _set_time(t: String) -> void:
+	main.world.set_time(t)
+	main.time_pick = t
+	main._time_label()
+
+func _set_clock(h: float) -> void:
+	main.world.flow_speed = 0.0
+	_set_time("flow")
+	main.world.clock = fposmod(h, 24.0)
+	main.world.apply_mood(main.world.mood)
 
 # 움직이는 구간 하나: 먼저 그림을 모두 그리고, 같은 걸음을 처음부터 되풀이하며 every 프레임마다 가림 그림을 그린다.
 # 가림 그림을 사이사이에 그리면 그만큼 물결과 구름의 시간이 더 흘러서, 깜박임을 재는 데 쓰는 고른 간격이 깨진다.
@@ -1166,6 +1215,8 @@ func _review_seq(sq: Array, dir: String, every: int) -> void:
 		main.hero.place(sq[1].x, sq[1].y, sq[2])
 		_set_cam(sq[3][0], sq[3][1], sq[3][2])
 		for i in 20: _step(dt, sq[4])
+		# --pass=1: 시각이 흐를 때 해를 지나가는 구름을 바로 띄운다 (#37)
+		if args.get("pass", "") == "1" and main.world.time_name == "flow": main.world.start_pass()
 		if sq.size() > 7:
 			main.world.blow(1, 0.95)
 			var g: Dictionary = main.world.gusts[0]
@@ -1205,4 +1256,66 @@ func _bench() -> void:
 	var p2: String = await main.take_photo(false)
 	var f := FileAccess.open(out.path_join("bench.json"), FileAccess.WRITE)
 	f.store_string(JSON.stringify({"result": r[0], "photo_result": p1, "photo_scene": p2}, " "))
+	f.close()
+
+# 소리 (#38): 자리마다 게임을 실제 시간으로 돌리며 나오는 소리를 그대로 받아 적는다. 화면 없이(--headless) 돈다.
+#   tools/godot.sh --headless -- --test=sound --out=...   그다음 tools/check_sound.py <폴더>
+# 이름, x, z, 몸의 방향, 카메라의 방향, 초, 무엇을 하는가
+const SOUND_SPOTS := [
+	["yard", -10.0, -5.0, 0.98, -2.16, 10.0, ""],
+	["yard-gust", -10.0, -5.0, 0.98, -2.16, 16.0, "gust"],
+	["field", 96.0, -14.0, 0.0, 3.14, 8.0, ""],
+	["brook", 51.0, 2.0, 1.57, -1.57, 10.0, ""],
+	["shore", 20.0, 25.0, 0.0, 3.14, 12.0, ""],
+	["jetty", 7.0, 38.0, 0.0, 3.14, 12.0, ""],
+	["shore-turn", 20.0, 25.0, 0.0, 3.14, 12.0, "turn"],
+	["hall", 1.0, -14.0, 1.57, -1.57, 12.0, ""],
+	["hall-gust", 1.0, -14.0, 1.57, -1.57, 14.0, "gust"],
+	["walk-in", 0.0, 0.0, 0.0, 0.0, 16.0, "enter"],
+]
+func _sound() -> void:
+	var out: String = args.get("out", "user://sound")
+	DirAccess.make_dir_recursive_absolute(out)
+	Engine.max_fps = 60
+	var want := str(args.get("spots", ""))
+	var rec := AudioEffectRecord.new()
+	AudioServer.add_bus_effect(0, rec)
+	main.paused = true
+	var info := []
+	for q in SOUND_SPOTS:
+		if want != "" and not str(q[0]) in want.split(","): continue
+		main.world.gusts = [{}, {}] as Array[Dictionary]
+		main.world.gust_wait = INF
+		var stick := IDLE
+		if q[6] == "enter": # 문 앞에서 걸어 들어간다
+			var dr: Array = main.world.house_info.door
+			var d0: Vector3 = main.world.house_tf * Vector3(dr[0], 0, dr[1])
+			main.hero.place(d0.x, d0.z + 7.0, PI)
+			main.cam.yaw = 0.0
+			stick = _stick(0.0, -1.0, 0.6)
+		else:
+			main.hero.place(q[1], q[2], q[3])
+			main.cam.yaw = q[4]
+		main._update_camera(0.0, true)
+		for i in 60: # 소리가 자리를 잡을 때까지
+			await get_tree().process_frame
+			_step(1.0 / 60.0, IDLE)
+		rec.set_recording_active(true)
+		if q[6] == "gust": main.world.blow(1, 1.0)
+		var t0 := Time.get_ticks_usec()
+		var last := t0
+		var track := []
+		while Time.get_ticks_usec() - t0 < float(q[5]) * 1e6:
+			await get_tree().process_frame
+			var now := Time.get_ticks_usec()
+			var dt := minf((now - last) / 1e6, 0.05)
+			last = now
+			if q[6] == "turn": main.cam.yaw = q[4] + TAU * (now - t0) / 1e6 / float(q[5])
+			_step(dt, stick)
+			track.append([snappedf((now - t0) / 1e6, 0.001), snappedf(main.indoor_k, 0.001), snappedf(main.sound.p_wind.volume_db, 0.01), snappedf(main.sound.p_gust[0].volume_db, 0.01)])
+		rec.set_recording_active(false)
+		rec.get_recording().save_to_wav(out.path_join(str(q[0]) + ".wav"))
+		info.append({"name": q[0], "track": track})
+	var f := FileAccess.open(out.path_join("sound.json"), FileAccess.WRITE)
+	f.store_string(JSON.stringify(info))
 	f.close()
