@@ -1832,6 +1832,8 @@ rig.py는 evaluate.py가 쓴 `analysis.json`의 관절을 읽는다. export.py�
 | [`humanoid/pec_eval.py`](humanoid/pec_eval.py) | 쉬는 자세에서 가슴 앞면의 세로 단면을 재서 대흉근 아래 경계의 골 깊이와 기울기의 꺾임을 낸다. |
 | [`humanoid/bvh.py`](humanoid/bvh.py) | BVH(모션 캡처)를 읽는다. motion.py와 motion_eval.py, arm_reference.py가 쓴다. |
 | [`humanoid/arm_reference.py`](humanoid/arm_reference.py) | 여러 사람의 걷기 모션 캡처에서 팔을 앞뒤로 흔드는 모양(손목의 앞끝과 뒤끝, 위팔과 팔꿈치의 각도)을 재서 기준값을 만든다. |
+| [`humanoid/gait_metrics.py`](humanoid/gait_metrics.py) | 관절의 자리에서 자세와 걸음의 지표를 셈한다. motion_eval.py와 run_reference.py가 함께 쓴다. |
+| [`humanoid/run_reference.py`](humanoid/run_reference.py) | 여섯 사람의 뛰기 모션 캡처를 주인공과 같은 함수로 재서 기준값을 만든다. |
 | [`humanoid/render_anim.py`](humanoid/render_anim.py) | 동작을 프레임마다 구워서 GIF와 띠를 만든다. 카메라의 높이(`EL`, m)와 방향(`AZ`), 확대(`ZOOM`), 가운데의 높이(`CZ`)를 환경 변수로 준다. |
 | [`humanoid/foot_fit.py`](humanoid/foot_fit.py) | 사진의 카메라(원근)로 발이나 신발을 그려서 맨몸 사진이나 옷 그림과 견준다. 옆모습은 가까운 발의 위 윤곽과 발꿈치, 발끝의 자리를, 앞모습은 두 발의 IoU를, 뒷모습은 발꿈치의 폭을 잰다. |
 | [`humanoid/foot_angle_eval.py`](humanoid/foot_angle_eval.py) | 동작마다 발끝이 바깥으로 벌어진 각도를 디딘 발과 떠 있는 발로 나눠 잰다. |

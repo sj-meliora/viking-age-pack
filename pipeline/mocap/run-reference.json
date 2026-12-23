@@ -1,0 +1,365 @@
+{
+ "comment": "run_reference.py가 잰 값. pct는 사람들의 10, 25, 50, 75, 90번째 백분위수다. 지표의 뜻은 motion_eval.py에 있다.",
+ "people": 6,
+ "pct": {
+  "elbow_min": [
+   71.97,
+   74.8,
+   81.11,
+   92.92,
+   97.56
+  ],
+  "elbow_max": [
+   112.77,
+   118.41,
+   125.37,
+   128.28,
+   134.22
+  ],
+  "elbow_mean": [
+   97.87,
+   100.13,
+   102.65,
+   110.32,
+   112.84
+  ],
+  "arm_abduction_mean": [
+   2.28,
+   2.93,
+   5.55,
+   10.12,
+   15.43
+  ],
+  "shoulder_sag_range": [
+   32.04,
+   35.8,
+   44.66,
+   45.71,
+   55.24
+  ],
+  "wrist_front_rel": [
+   0.17,
+   0.19,
+   0.26,
+   0.3,
+   0.36
+  ],
+  "wrist_back_rel": [
+   -0.42,
+   -0.3,
+   -0.18,
+   -0.06,
+   -0.01
+  ],
+  "wrist_swing_rel": [
+   0.29,
+   0.31,
+   0.42,
+   0.62,
+   0.7
+  ],
+  "wrist_back_share": [
+   0.05,
+   0.15,
+   0.39,
+   0.54,
+   0.67
+  ],
+  "arm_leg_corr": [
+   -0.94,
+   -0.92,
+   -0.9,
+   -0.89,
+   -0.89
+  ],
+  "pelvis_list_range": [
+   9.12,
+   10.1,
+   11.51,
+   12.41,
+   13.11
+  ],
+  "pelvis_rot_range": [
+   10.65,
+   10.79,
+   11.16,
+   13.51,
+   14.45
+  ],
+  "pelvis_bob_cm": [
+   6.42,
+   8.75,
+   8.91,
+   9.4,
+   9.77
+  ],
+  "pelvis_sway_cm": [
+   2.37,
+   2.7,
+   3.09,
+   4.04,
+   4.59
+  ],
+  "shoulder_sway_cm": [
+   2.51,
+   2.67,
+   3.2,
+   3.36,
+   4.33
+  ],
+  "sway_ratio": [
+   0.84,
+   0.89,
+   1.02,
+   1.08,
+   1.12
+  ],
+  "step_width_cm": [
+   -0.93,
+   1.58,
+   2.51,
+   4.53,
+   6.84
+  ],
+  "trunk_lean_mean": [
+   -1.11,
+   0.34,
+   2.92,
+   5.65,
+   17.24
+  ],
+  "trunk_lean_range": [
+   4.83,
+   5.38,
+   7.2,
+   11.6,
+   13.01
+  ],
+  "knee_max": [
+   96.28,
+   100.62,
+   108.36,
+   112.89,
+   114.46
+  ],
+  "knee_contact": [
+   38.83,
+   39.68,
+   41.0,
+   44.49,
+   51.64
+  ],
+  "hip_sag_range": [
+   57.86,
+   59.35,
+   66.47,
+   75.67,
+   91.83
+  ],
+  "speed": [
+   2.59,
+   2.72,
+   3.12,
+   3.53,
+   3.7
+  ],
+  "steps_per_min": [
+   157.38,
+   158.91,
+   162.25,
+   163.63,
+   178.57
+  ]
+ },
+ "rows": {
+  "02": {
+   "cycles": 3.0,
+   "elbow_min": 74.05,
+   "elbow_max": 116.84,
+   "elbow_mean": 96.31,
+   "arm_abduction_mean": 10.91,
+   "shoulder_sag_range": 64.67,
+   "wrist_front_rel": 0.4,
+   "wrist_back_rel": -0.33,
+   "wrist_swing_rel": 0.73,
+   "wrist_back_share": 0.45,
+   "arm_leg_corr": -0.89,
+   "pelvis_list_range": 9.92,
+   "pelvis_rot_range": 11.09,
+   "pelvis_bob_cm": 9.98,
+   "pelvis_sway_cm": 2.17,
+   "shoulder_sway_cm": 2.51,
+   "sway_ratio": 1.16,
+   "step_width_cm": 1.28,
+   "trunk_lean_mean": -0.09,
+   "trunk_lean_range": 8.34,
+   "knee_max": 109.94,
+   "knee_contact": 41.25,
+   "hip_sag_range": 58.04,
+   "speed": 2.68,
+   "steps_per_min": 156.52,
+   "clips": [
+    "02_03"
+   ]
+  },
+  "09": {
+   "cycles": 1.5,
+   "elbow_min": 77.06,
+   "elbow_max": 123.11,
+   "elbow_mean": 103.07,
+   "arm_abduction_mean": 7.74,
+   "shoulder_sag_range": 43.92,
+   "wrist_front_rel": 0.32,
+   "wrist_back_rel": -0.15,
+   "wrist_swing_rel": 0.47,
+   "wrist_back_share": 0.33,
+   "arm_leg_corr": -0.9,
+   "pelvis_list_range": 12.38,
+   "pelvis_rot_range": 11.22,
+   "pelvis_bob_cm": 8.9,
+   "pelvis_sway_cm": 3.1,
+   "shoulder_sway_cm": 3.14,
+   "sway_ratio": 1.07,
+   "step_width_cm": 2.49,
+   "trunk_lean_mean": 4.21,
+   "trunk_lean_range": 5.14,
+   "knee_max": 115.05,
+   "knee_contact": 38.33,
+   "hip_sag_range": 77.68,
+   "speed": 3.57,
+   "steps_per_min": 160.9,
+   "clips": [
+    "09_01",
+    "09_02",
+    "09_03",
+    "09_06"
+   ]
+  },
+  "16": {
+   "cycles": 2.0,
+   "elbow_min": 95.5,
+   "elbow_max": 127.62,
+   "elbow_mean": 112.74,
+   "arm_abduction_mean": 2.79,
+   "shoulder_sag_range": 33.1,
+   "wrist_front_rel": 0.25,
+   "wrist_back_rel": 0.0,
+   "wrist_swing_rel": 0.29,
+   "wrist_back_share": 0.01,
+   "arm_leg_corr": -0.9,
+   "pelvis_list_range": 10.64,
+   "pelvis_rot_range": 10.62,
+   "pelvis_bob_cm": 8.93,
+   "pelvis_sway_cm": 3.08,
+   "shoulder_sway_cm": 3.27,
+   "sway_ratio": 1.09,
+   "step_width_cm": 5.2,
+   "trunk_lean_mean": 1.64,
+   "trunk_lean_range": 6.06,
+   "knee_max": 98.56,
+   "knee_contact": 40.76,
+   "hip_sag_range": 57.68,
+   "speed": 2.83,
+   "steps_per_min": 163.6,
+   "clips": [
+    "16_35",
+    "16_36",
+    "16_45",
+    "16_08"
+   ]
+  },
+  "35": {
+   "cycles": 3.0,
+   "elbow_min": 99.62,
+   "elbow_max": 128.5,
+   "elbow_mean": 112.94,
+   "arm_abduction_mean": 1.76,
+   "shoulder_sag_range": 30.98,
+   "wrist_front_rel": 0.26,
+   "wrist_back_rel": -0.03,
+   "wrist_swing_rel": 0.29,
+   "wrist_back_share": 0.09,
+   "arm_leg_corr": -0.93,
+   "pelvis_list_range": 8.31,
+   "pelvis_rot_range": 14.62,
+   "pelvis_bob_cm": 9.56,
+   "pelvis_sway_cm": 2.57,
+   "shoulder_sway_cm": 2.51,
+   "sway_ratio": 0.87,
+   "step_width_cm": -3.14,
+   "trunk_lean_mean": 6.13,
+   "trunk_lean_range": 4.52,
+   "knee_max": 113.87,
+   "knee_contact": 45.57,
+   "hip_sag_range": 63.3,
+   "speed": 3.4,
+   "steps_per_min": 163.64,
+   "clips": [
+    "35_17",
+    "35_22",
+    "35_25"
+   ]
+  },
+  "38": {
+   "cycles": 9.0,
+   "elbow_min": 85.16,
+   "elbow_max": 108.7,
+   "elbow_mean": 99.43,
+   "arm_abduction_mean": 19.95,
+   "shoulder_sag_range": 45.4,
+   "wrist_front_rel": 0.17,
+   "wrist_back_rel": -0.2,
+   "wrist_swing_rel": 0.37,
+   "wrist_back_share": 0.57,
+   "arm_leg_corr": -0.89,
+   "pelvis_list_range": 13.8,
+   "pelvis_rot_range": 14.27,
+   "pelvis_bob_cm": 8.7,
+   "pelvis_sway_cm": 4.82,
+   "shoulder_sway_cm": 5.28,
+   "sway_ratio": 0.96,
+   "step_width_cm": 8.48,
+   "trunk_lean_mean": -2.13,
+   "trunk_lean_range": 13.33,
+   "knee_max": 93.99,
+   "knee_contact": 39.32,
+   "hip_sag_range": 69.64,
+   "speed": 2.49,
+   "steps_per_min": 158.24,
+   "clips": [
+    "38_03"
+   ]
+  },
+  "127": {
+   "cycles": 3.5,
+   "elbow_min": 69.89,
+   "elbow_max": 139.95,
+   "elbow_mean": 102.23,
+   "arm_abduction_mean": 3.36,
+   "shoulder_sag_range": 45.81,
+   "wrist_front_rel": 0.17,
+   "wrist_back_rel": -0.52,
+   "wrist_swing_rel": 0.67,
+   "wrist_back_share": 0.77,
+   "arm_leg_corr": -0.96,
+   "pelvis_list_range": 12.43,
+   "pelvis_rot_range": 10.69,
+   "pelvis_bob_cm": 4.13,
+   "pelvis_sway_cm": 4.36,
+   "shoulder_sway_cm": 3.38,
+   "sway_ratio": 0.82,
+   "step_width_cm": 2.54,
+   "trunk_lean_mean": 28.35,
+   "trunk_lean_range": 12.69,
+   "knee_max": 106.78,
+   "knee_contact": 57.71,
+   "hip_sag_range": 105.98,
+   "speed": 3.84,
+   "steps_per_min": 193.51,
+   "clips": [
+    "127_03",
+    "127_06"
+   ]
+  }
+ }
+}

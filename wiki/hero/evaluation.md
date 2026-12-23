@@ -2,7 +2,7 @@
 title: 주인공을 평가하는 방법
 kind: 방법
 status: 지금
-updated: 2026-12-21
+updated: 2026-12-23
 sources:
   - pipeline/README.md "스스로 개선하는 방법"
   - pipeline/README.md "사람의 범위에 맞춘 자세와 동작 (PR #9 뒤의 첫째 작업)"
@@ -11,7 +11,7 @@ sources:
   - pipeline/README.md "사용자의 판정에서 나온 점검 항목"
   - pipeline/results/hero/README.md "파일"
   - pipeline/humanoid/ 의 평가 스크립트 docstring
-  - pipeline/mocap/README.md "팔 흔들기의 기준값", "발끝 각도의 기준값"
+  - pipeline/mocap/README.md "팔 흔들기의 기준값", "발끝 각도의 기준값", "뛰는 사람들의 기준값"
   - PR #9
   - PR #11
   - PR #13
@@ -43,6 +43,7 @@ sources:
 | `motion_eval.py` | 자세, 관절의 각도, 걸음, 튐(관절의 가속도의 98번째 백분위), 파고듦을 `NORMS`의 범위와 원본 모션 캡처에 견준다. 뒤에 `wrist_back_share`, 골반의 기울기, 흔들림의 비를 더했다 |
 | `deform_eval.py` | 선형 스키닝이 접은 면의 넓이(cm²). 면마다 굽힌 뒤의 법선과 가중치로 섞은 회전으로 돌린 쉬는 자세의 법선이 35도보다 벌어진 면을 센다. 어깨, 엉덩이, 겨드랑이 안쪽, 그 밖으로 나눈다 |
 | `arm_reference.py` | CMU의 22명, 팔 52개의 걷기에서 손목이 어깨관절보다 앞뒤로 간 거리를 잰다 |
+| `run_reference.py` | 여섯 사람의 뛰기(기록 15개)를 주인공과 같은 함수(`gait_metrics.py`)로 재서 지표마다 10~90%의 범위를 낸다 |
 | `foot_angle_reference.py`, `foot_angle_eval.py` | 사람들(걷기 27명 61발, 뛰기 8명 18발)과 주인공의 디딘 발의 발끝 각도. 두 스크립트가 같은 정의를 쓴다 |
 
 - `NORMS`의 범위는 보행 분석의 교과서적인 값(Perry의 Gait Analysis, Winter의 Biomechanics, 뛰기는 Novacheck 1998)을 맨발의 이 빠르기에 맞게 넓게 잡은 것이다. 튐에는 범위를 두지 않고 원본과 견준다.
