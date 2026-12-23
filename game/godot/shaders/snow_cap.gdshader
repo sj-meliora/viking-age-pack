@@ -40,7 +40,9 @@ void fragment() {
 	float s = snow_on(n.y, nz, lo, hi);
 	// 밟고 다니는 널(선착장, 다리, 문턱)의 눈은 다져지고 군데군데 벗겨진다. 지붕과 보처럼 높은 곳은 고르게 덮인다
 	float tread = smoothstep(0.90, 0.97, n.y) * (1.0 - smoothstep(2.6, 3.4, v_w.y));
-	s *= mix(1.0, smoothstep(0.34, 0.56, a * 0.45 + b * 0.55), tread);
+	// 얼룩이 잘고 가장자리가 또렷하면 표범 무늬를 칠한 것처럼 보였다. 바람에 몰린 큰 자리로 넓고 부드럽게 남긴다
+	float drift = texture(noise_a, q * 0.11 + 0.3).r * 0.62 + texture(noise_b, q * 0.24).r * 0.38;
+	s *= mix(1.0, smoothstep(0.36, 0.60, drift + (b - 0.5) * 0.10), tread);
 	s *= smoothstep(0.10, 0.30, v_w.y); // 물에 잠기는 말뚝과 배의 밑에는 앉지 않는다
 	if (s < 0.01) discard;
 	ALBEDO = SNOW_COL * (0.90 + 0.14 * a);

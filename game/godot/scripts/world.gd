@@ -470,6 +470,25 @@ func _snow_rooms() -> void:
 		for r in rows: r.append(Vector4())
 	for i in 3: snow_mat.set_shader_parameter(["room_x", "room_z", "room_box"][i], rows[i])
 
+# 지붕에 두껍게 쌓인 눈 (roof_snow.gd). 겨울을 처음 켤 때 만든다
+func _roof_snow() -> void:
+	var nz := FastNoiseLite.new()
+	nz.seed = 31
+	nz.frequency = 0.5
+	nz.fractal_type = FastNoiseLite.FRACTAL_NONE # 잔 옥타브는 메시의 간격보다 촘촘해서 골함석 같은 골로 보인다
+	var list := [[house_tf, RoofSnow.HOUSE]]
+	if yard != null:
+		for s in yard.solids: list.append([(s.tf as Transform3D).affine_inverse(), RoofSnow.STORE if s.room != null else RoofSnow.SMOKE])
+	var mat := _shader_mat("res://shaders/snow_slab.gdshader")
+	for e in list:
+		var mi := MeshInstance3D.new()
+		mi.mesh = RoofSnow.mesh(e[1], nz, e[0])
+		mi.transform = e[0]
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF # 지붕이 이미 드리운다
+		_add("snowroof", mi)
+		winter_only.append(mi)
+
 # 처마 끝의 고드름: 롱하우스와 창고의 처마를 따라 무리 지어 매달린다. 집은 불을 때서 눈이 녹아 길고, 창고는 짧다
 var winter_only: Array[Node3D] = []
 func _icicles() -> void:
@@ -616,6 +635,7 @@ func set_season(s: String) -> void:
 	if w and snowfall == null:
 		_snowfall()
 		_icicles()
+		_roof_snow()
 		_snow_rooms()
 	for n in winter_only: n.visible = w
 	if s == "spring" and spring_only.is_empty(): _spring_flowers()

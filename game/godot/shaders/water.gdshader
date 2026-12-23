@@ -343,9 +343,14 @@ void fragment() {
 		float i3 = texture(noise_b, p * 0.62 + 0.4).r;
 		float reach = 0.18 + 1.05 * smoothstep(0.38, 0.68, i1) + (i2 - 0.5) * 0.5;
 		ice = smoothstep(reach, reach - 0.10, depth);
-		float crack = smoothstep(0.0, 0.035, abs(i2 - 0.5)) * smoothstep(0.0, 0.03, abs(i3 - 0.5) + 0.012);
+		// 바깥으로 갈수록 금이 벌어져 조각으로 떨어진다. 한 장으로 끝나면 종이를 오려 놓은 것처럼 보였다 (독립 평가)
+		float outer = smoothstep(reach - 0.55, reach - 0.05, depth);
+		float cw = mix(0.035, 0.085, outer);
+		float crack = smoothstep(cw * outer * 0.5, cw, abs(i2 - 0.5)) * smoothstep(0.0, 0.03, abs(i3 - 0.5) + 0.012);
+		ice *= mix(1.0, smoothstep(0.10, 0.55, crack), outer);
 		float white = smoothstep(0.44, 0.66, i3 * 0.5 + i1 * 0.5) * 0.40 + (1.0 - smoothstep(0.03, 0.22, depth)) * 0.50;
 		vec3 ic = mix(ice_col * 0.42, mix(ice_col, SNOW_COL, 0.4), white) * mix(0.66, 1.0, crack);
+		ic *= 1.0 + 0.45 * outer * (1.0 - smoothstep(cw, cw * 2.2, abs(i2 - 0.5))) * smoothstep(0.6, 1.0, crack); // 들린 가장자리에 서리가 앉아 밝다
 		ice *= snow_amount;
 		ALBEDO = mix(ALBEDO, ic * (1.0 - 0.35 * fres), ice);
 		EMISSION = mix(EMISSION, sheen_col * fres * 0.55, ice);
