@@ -170,6 +170,18 @@ sky_dusk={
 "type": "vec3",
 "value": Vector3(0, 0, 0)
 }
+mist={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+mist_sun={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+haze_dir={
+"type": "vec3",
+"value": Vector3(0, 1, 0)
+}
 sky_misc={
 "type": "vec4",
 "value": Vector4(0.6, 1, 30, 1)

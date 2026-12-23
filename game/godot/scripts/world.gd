@@ -672,6 +672,7 @@ func apply_mood(name: String) -> void:
 	var sm := sky_mat
 	for k in SKY_COLORS: RenderingServer.global_shader_parameter_set(SKY_COLORS[k], _lin(m[k]))
 	RenderingServer.global_shader_parameter_set("sky_sun", sky_dir)
+	RenderingServer.global_shader_parameter_set("haze_dir", sky_dir)
 	RenderingServer.global_shader_parameter_set("sky_dusk", m.get("dusk", Vector3.ZERO))
 	RenderingServer.global_shader_parameter_set("sky_under", m.get("under", Vector3.ZERO))
 	var bl: Vector3 = m.get("belt", Vector3.ZERO)
@@ -686,7 +687,7 @@ func apply_mood(name: String) -> void:
 		_bake_n = fposmod(_bake_n + 1.0, 1000.0)
 		sm.set_shader_parameter("bake", _bake_n)
 	env.fog_light_color = m.fog_color
-	env.fog_density = m.fog_density
+	env.fog_density = m.fog_density * (1.0 + 1.6 * float(m.get("mist", 0.0)) * MIST_SEASON[season])
 	env.fog_sun_scatter = m.sun_scatter
 	if water_mat != null:
 		var sh: Color = ((m.zenith as Color).srgb_to_linear() * 0.45 + (m.horizon as Color).srgb_to_linear() * 0.55) * float(m.air)
@@ -883,6 +884,7 @@ func _apply_grade(m: Dictionary) -> void:
 	# 낮은 곳에 짙은 공기 (shaders/haze.gdshaderinc)
 	var hc: Color = (m.haze_color as Color).srgb_to_linear() * air
 	RenderingServer.global_shader_parameter_set("haze", Vector4(hc.r, hc.g, hc.b, m.haze))
+	_apply_mist(g, hc)
 	_apply_wisps(m)
 
 var far_light := 1.0
@@ -1486,6 +1488,71 @@ func _waterfall() -> void:
 	mi.layers = 1 | FAR_LAYER | REFLECT_LAYER
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_add("water", mi)
+
+# 아침의 물안개 (#40, Claude가 정한 결정): 멀수록 물과 벽의 밑동이 잠기는 얇은 층(haze.gdshaderinc)과, 물 위를 흐르는 덩이
+# (mist_bank.gdshader)로 나눈다. 찬 계절일수록 물과 공기의 온도 차가 커서 짙다.
+const MIST := 0.0032
+const MIST_SEASON := {"summer": 0.85, "autumn": 1.2, "winter": 1.15, "spring": 0.95}
+var mist_mat: ShaderMaterial
+var mist_banks: MultiMeshInstance3D
+
+func _apply_mist(m: Dictionary, hc: Color) -> void:
+	var k: float = float(m.get("mist", 0.0)) * MIST_SEASON[season] * (1.0 if mood == "sun" else 0.8)
+	RenderingServer.global_shader_parameter_set("mist", Vector4(hc.r, hc.g, hc.b, MIST * k))
+	var c := (m.sun_color as Color).srgb_to_linear()
+	var e: float = clampf(float(m.sun_energy) / 2.6, 0.0, 1.0) * float(m.get("air", 1.0)) * k
+	RenderingServer.global_shader_parameter_set("mist_sun", Vector4(c.r * e, c.g * e, c.b * e, 0.32 if e > 0.01 and mood == "sun" else 0.0))
+	if k > 0.0 and mist_banks == null and water_mat != null: _mist_banks()
+	if mist_banks != null:
+		mist_banks.visible = k > 0.01
+		mist_mat.set_shader_parameter("strength", minf(k, 1.0))
+
+func _mist_banks() -> void:
+	mist_mat = ShaderMaterial.new()
+	mist_mat.shader = load("res://shaders/mist_bank.gdshader")
+	mist_mat.set_shader_parameter("noise_b", noise_b)
+	mist_mat.render_priority = 1 # 물 위에 그린다
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = q
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 40
+	var at := []
+	for i in 400: # 물 위에만, 서로 너무 가깝지 않게
+		if at.size() >= 54: break
+		var p := Vector2(rng.randf_range(-1300.0, 1300.0), rng.randf_range(62.0, 520.0))
+		if height(p.x, p.y) > -2.0: continue
+		var ok := true
+		for o in at: ok = ok and Vector2(o.x - p.x, (o.y - p.y) * 2.0).length() > 85.0
+		if ok: at.append(p)
+	# 풀밭과 밭의 낮은 덩이: 땅이 고른 자리에만 놓는다. 비탈에 놓으면 카드가 땅에 잘려 곧은 선이 보인다
+	var low := []
+	for i in 900:
+		if low.size() >= 22: break
+		var p := Vector2(rng.randf_range(-36.0, 40.0), rng.randf_range(-64.0, -34.0)) if low.size() < 10 else Vector2(rng.randf_range(48.0, 150.0), rng.randf_range(-48.0, 14.0))
+		var y := height(p.x, p.y)
+		if y < 0.4: continue
+		var ok := true
+		for a in 8: ok = ok and absf(height(p.x + cos(a * PI / 4.0) * 9.0, p.y + sin(a * PI / 4.0) * 9.0) - y) < 0.7
+		for o in low: ok = ok and Vector2(o.x - p.x, o.z - p.y).length() > 11.0
+		if ok: low.append(Vector3(p.x, y - 0.1, p.y))
+	mm.instance_count = at.size() + low.size()
+	for i in low.size():
+		mm.set_instance_transform(at.size() + i, Transform3D(Basis(), low[i]))
+		mm.set_instance_custom_data(at.size() + i, Color(rng.randf(), rng.randf_range(16.0, 24.0), rng.randf_range(1.6, 2.8), rng.randf_range(0.30, 0.55)))
+	for i in at.size():
+		mm.set_instance_transform(i, Transform3D(Basis(), Vector3(at[i].x, 0.0, at[i].y)))
+		mm.set_instance_custom_data(i, Color(rng.randf(), rng.randf_range(120.0, 260.0), rng.randf_range(9.0, 20.0), rng.randf_range(0.35, 0.75)))
+	mist_banks = MultiMeshInstance3D.new()
+	mist_banks.multimesh = mm
+	mist_banks.material_override = mist_mat
+	mist_banks.layers = 1 | FAR_LAYER
+	mist_banks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mist_banks.custom_aabb = AABB(Vector3(-1500, -5, -100), Vector3(3000, 60, 800))
+	_add("water", mist_banks)
 
 # 산허리에 걸린 옅은 구름 (#29, Claude가 정한 결정): 양안의 벽을 45 m 앞에서 따라가는 띠에 shaders/wisp.gdshader가 그린다.
 # [가운데의 x, 띠의 가운데 높이, 길이, 두께, 벽(1 건너편, -1 집 쪽)] (m)

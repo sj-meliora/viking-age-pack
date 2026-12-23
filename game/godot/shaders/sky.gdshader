@@ -20,6 +20,7 @@ global uniform vec3 sky_zenith;
 global uniform vec3 sky_horizon;
 global uniform vec3 sky_ground_h;
 global uniform vec3 sky_ground_b;
+#include "res://shaders/haze.gdshaderinc"
 global uniform vec3 sky_sun_col;
 global uniform vec3 sky_cloud_lit;
 global uniform vec3 sky_cloud_shade;
@@ -199,7 +200,14 @@ void sky() {
 		float c = clamp(-d.y, 0.0, 1.0);
 		col = mix(sky_ground_h, sky_ground_b, clamp(1.0 - pow(1.0 - c, 50.0), 0.0, 1.0));
 	}
-	if (!AT_CUBEMAP_PASS) col *= sky_misc.y;
+	if (!AT_CUBEMAP_PASS) {
+		col *= sky_misc.y;
+		if (mist.a > 0.0) { // 낮은 하늘도 물안개에 잠긴다. 빛줄기는 산과 이어진다 (#40)
+			float mt = mist.a * MIST_H * exp(-max(POSITION.y, 0.0) / MIST_H) / max(d.y, 0.003);
+			col = mix(col, mist_rgb(d, sky_sun), 1.0 - exp(-min(mt, mist.a * 3000.0)));
+			col += mist_shafts(d, sky_sun);
+		}
+	}
 	else col *= sky_light;
 	if (review_mask > 0.5 && !AT_CUBEMAP_PASS) col = rm_color(dens > 0.5 ? RM_CLOUD : RM_SKY);
 	// 해가 질 때 (#39): 땅을 비추는 빛은 구름의 붉은빛을 덜어 낸다. 그대로 두면 모래와 나무가 모두 자줏빛으로 물든다

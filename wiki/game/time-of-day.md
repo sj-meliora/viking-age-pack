@@ -40,6 +40,7 @@ sources:
 ## 관련된 쪽
 
 - [저녁노을과 집의 불빛](sunset-lights.md)
+- [아침의 물안개와 빛줄기](morning-mist.md)
 - [빛, 날씨, 안개](light-weather.md)
 - [네 계절의 구조](seasons.md)
 - [깜박임과 떨림](flicker.md)

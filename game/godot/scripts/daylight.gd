@@ -195,6 +195,8 @@ static func apply(m: Dictionary, base: Dictionary, sun: Dictionary, warm: float)
 	for c in ADDS: o[c] = (a[c] as Vector3).lerp(b[c], t) * warm * float(m.get("air", 1.0))
 	o["haze_back"] = Vector3.ONE.lerp((a.haze_back as Vector3).lerp(b.haze_back, t), warm)
 	o["p"] = p
+	# 물안개: 새벽에 차올라 해가 산등성이를 넘을 때 가장 짙고, 해가 오르면 걷힌다 (#40)
+	o["mist"] = smoothstep(-1.1, -0.45, p) * (1.0 - smoothstep(0.15, 0.80, p)) if sun.am else 0.0
 	o["day"] = (o.day_tint as Vector3).dot(lum)
 	o["key"] = lerpf(a.sun_energy, b.sun_energy, t)
 	# 흐린 밤에는 달빛이 거의 없어서 화면이 까맣다. 눈이 어둠에 익은 만큼 노출을 더 올린다
