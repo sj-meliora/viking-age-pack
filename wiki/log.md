@@ -59,3 +59,4 @@
 - 2026-12-23 14:44 [개선] 물가에 작은 물결이 밀려왔다 물러나게 하고, 얕은 물을 가로지르던 곧은 선을 없애고, 먼 물에 거의 멈춘 바람결을 넣었다. 0.1.68과 0.1.72의 독립 평가(새 판 19, 전 2, 차이 없음 7)도 적었다 (`game/water-waves.md`, `game/shore-beach.md`, `game/blind-critics.md`, `insights/improvements.md`)
 - 2026-12-23 16:05 [개선] 풀, 이삭, 나뭇잎, 풀밭의 칠이 함께 읽는 바람의 띠를 만들고, 흐린 날 산허리에 옅은 구름을 걸고, 종잇조각 같던 바위턱에 풀과 고사리를 심고 겨울의 눈 가장자리를 벗겼다 (`game/grass-ground.md`, `game/sky-clouds.md`, `game/rocks-cliffs.md`)
 - 2026-12-23 17:11 [개선] 위쪽 절반이 잘려 있던 자작나무의 잎 그림을 고쳐 늘어진 성긴 가지로 만들고, 물체가 땅에 닿는 자리에 그늘과 키 큰 풀을 넣고, 바람 속에서 잎마다 떠는 몫을 줄였다 (`world/trees.md`, `world/impostor-forest.md`, `game/grass-ground.md`, `insights/improvements.md`)
+- 2026-12-23 17:20 [점검] 16:05의 기록과 문서에 나뭇잎도 바람의 띠를 읽는다고 적었지만, 읽는 것은 풀, 이삭, 새싹, 채소의 잎, 풀밭의 칠이다. 나무의 잎은 아직 따로 흔들려서 문서를 고치고 남은 문제에 넣었다 (`game/grass-ground.md`)
