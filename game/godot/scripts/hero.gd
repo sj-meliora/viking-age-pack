@@ -21,6 +21,9 @@ const MODELS := {
 }
 
 var speeds := {"walk": 1.145, "run": 3.251} # 모션 캡처의 빠르기(m/s), scores.json에서 온다
+# 동작을 트는 배율. 뛰기의 보폭은 동작에서 이미 늘렸고(pipeline/characters/hero.json의 stride), 여기서는 박자만 조금 올린다.
+# 박자는 분당 164걸음에서 173걸음이 된다. 모션 캡처에서 4 m/s로 뛰는 사람들의 160~187걸음 안이다 (Claude가 정한 결정)
+const RATE := {"walk": 1.0, "run": 1.06}
 
 var yaw := 0.0
 var target_yaw := 0.0
@@ -246,7 +249,7 @@ func step(dt: float, stick: Dictionary, cam_yaw: float) -> void:
 
 	var adv := 0.0
 	if gait > 1e-4:
-		adv = (w.walk / rig.dur.walk + w.run / rig.dur.run) / gait * dt
+		adv = (w.walk * RATE.walk / rig.dur.walk + w.run * RATE.run / rig.dur.run) / gait * dt
 		phase = fmod(phase + adv, 1.0)
 
 	# 멈출 때는 하던 걸음을 이어 가다가 두 발이 나란히 지나는 때에 선다
@@ -269,7 +272,7 @@ func step(dt: float, stick: Dictionary, cam_yaw: float) -> void:
 	rotation.y = yaw
 	_apply_pose(dt)
 
-	pace = w.walk * speeds.walk + w.run * speeds.run
+	pace = w.walk * speeds.walk * RATE.walk + w.run * speeds.run * RATE.run
 	var before := position
 	var plant = _planted_point("")
 	if plant != null and lock != null and lock.key == plant.key:

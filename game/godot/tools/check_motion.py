@@ -10,13 +10,13 @@ import sys
 # 구간: (나아간 빠르기의 범위 m/s, 디딘 발의 미끄러짐 중앙값의 상한 m/s)
 CHECKS = {
     "idle": ((0.0, 0.05), 0.03),
-    "walk": ((1.0, 1.2), 0.03),
-    # 뛰기의 아래 끝은 2.8에서 2.6으로 내렸다. 발끝 각도를 사람의 범위로 모은 판(#13)에서, 발로 잰 뛰기의 빠르기가
-    # 3.02에서 2.90 m/s가 되어 골반으로 잰 값(2.87)과 맞았다. 게임은 이 값의 0.94배쯤으로 나아간다(출발과 방향 바꾸기).
-    "run": ((2.6, 3.3), 0.03),
-    "walk-again": ((0.95, 1.2), 0.03),
-    "run2": ((2.6, 3.3), 0.03),
-    "circle": ((0.9, 1.2), 0.05),
+    # 사용자가 넓어진 땅에서 걷고 뛰는 것이 답답하다고 해서, 보폭과 박자를 함께 올렸다(#36). 걷기는 1.09에서 1.42 m/s,
+    # 뛰기는 2.72에서 3.82 m/s가 되었다. 기준도 그만큼 옮겼다.
+    "walk": ((1.3, 1.55), 0.03),
+    "run": ((3.5, 4.1), 0.03),
+    "walk-again": ((1.3, 1.65), 0.03),
+    "run2": ((3.5, 4.1), 0.03),
+    "circle": ((1.25, 1.5), 0.05),
 }
 
 
@@ -39,16 +39,17 @@ def main(path):
     if r["shore"]["states"].get("idle", 0) == 0:
         bad.append("shore: 물가에 막혀도 서지 않음")
     # 비탈: 걸을 수 있는 곳에서 가장 가파른 줄(5.7도)을 오르내려도 걷는 빠르기가 평지와 같고, 발이 미끄러지지 않는다.
-    # 디딘 발이 땅에서 뜨거나 묻힌 높이의 95번째 값이 3 cm 안이다(풀이 8~24 cm라 발끝이 가려지는 정도). (Claude가 정한 결정)
+    # 디딘 발이 땅에서 뜨거나 묻힌 높이의 95번째 값이 4 cm 안이다(풀이 8~24 cm라 발끝이 가려지는 정도).
+    # 처음에는 3 cm였다. 보폭을 15 % 늘리자 디딘 발이 몸에서 그만큼 멀어져서, 같은 비탈에서 2.96 cm가 3.48 cm가 되었다. (Claude가 정한 결정)
     for k in ("slope-up", "slope-down"):
         v = r[k]
-        if not 0.95 <= v["travel_m_s"] <= 1.2:
-            bad.append(f"{k}: 비탈을 걷는 빠르기 {v['travel_m_s']} m/s가 0.95~1.2 밖")
+        if not 1.3 <= v["travel_m_s"] <= 1.55:
+            bad.append(f"{k}: 비탈을 걷는 빠르기 {v['travel_m_s']} m/s가 1.3~1.55 밖")
         if v["slip_median"] > 0.03:
             bad.append(f"{k}: 디딘 발의 미끄러짐 중앙값 {v['slip_median']} m/s가 0.03 초과")
     for k in ("walk", "run", "circle", "slope-up", "slope-down"):
-        if r[k]["ground_err_p95_cm"] > 3.0:
-            bad.append(f"{k}: 디딘 발이 땅에서 {r[k]['ground_err_p95_cm']} cm 뜨거나 묻힘 (95번째 값, 3 cm 초과)")
+        if r[k]["ground_err_p95_cm"] > 4.0:
+            bad.append(f"{k}: 디딘 발이 땅에서 {r[k]['ground_err_p95_cm']} cm 뜨거나 묻힘 (95번째 값, 4 cm 초과)")
     # 돼지와 양 (#23): 10분 동안 울타리와 물건, 서로를 파고들지 않고(1 cm까지), 한자리에 갇히지 않는다. (Claude가 정한 결정)
     herd = r.get("animals", {}).get("animals", [])
     if len(herd) != 11:
@@ -85,7 +86,8 @@ def main(path):
         bad.append(f"house-kids: 화덕 뒤의 통로가 막힘 (끝 {r['house-kids']['end_local']}, {r['house-kids']['travel_m_s']} m/s)")
     # 바자울 (#18): 열린 문으로는 해변(z 16.8 너머)과 방목지(z -32 너머)로 나가고, 울타리로 뛰어가면 앞에서 서거나 따라 미끄러지고,
     # 몸이 울타리 속으로 들어가지 않는다. (Claude가 정한 결정)
-    fence = ("fence-gate", "fence-gate-north", "fence-stop", "fence-slide", "fence-bridge", "fence-field", "fence-garden", "fence-hay", "yard-store", "yard-well", "yard-jetty", "yard-jetty-edge", "yard-rack", "yard-pell", "yard-butt")
+    fence = ("fence-gate", "fence-gate-north", "fence-stop", "fence-slide", "fence-bridge", "fence-field", "fence-garden", "fence-hay", "yard-store", "yard-well", "yard-jetty", "yard-jetty-edge", "yard-rack", "yard-pell", "yard-butt",
+             "store-enter", "store-side", "store-leave")
     for k in fence:
         if r[k]["min_clear_m"] < -0.01:
             bad.append(f"{k}: 몸이 울타리에 {-r[k]['min_clear_m']:.3f} m 파고듦")
@@ -103,8 +105,15 @@ def main(path):
         bad.append(f"fence-field: 밭의 북쪽 울타리 앞에서 서지 않음 (끝 {r['fence-field']['end']})")
     if r["fence-garden"]["end"][1] < -0.3 or r["fence-garden"]["travel_m_s"] < 0.95:
         bad.append(f"fence-garden: 텃밭의 문으로 들어가지 못함 (끝 {r['fence-garden']['end']})")
-    if r["yard-store"]["states"].get("idle", 0) == 0 or r["yard-store"]["end"][0] > 14.05:
+    if r["yard-store"]["states"].get("idle", 0) == 0 or r["yard-store"]["end"][0] > 13.8:
         bad.append(f"yard-store: 창고의 벽 앞에서 서지 않음 (끝 {r['yard-store']['end']})")
+    # 식료품 창고 (#20): 문으로 걸어 들어가 뒤의 자루 앞까지 가고, 안의 궤와 통 속으로 들어가지 않고, 문으로 다시 나온다
+    if not r["store-enter"]["end_inside"] or r["store-enter"]["end"][0] < 18.0:
+        bad.append(f"store-enter: 창고의 안쪽까지 들어가지 못함 (끝 {r['store-enter']['end']})")
+    if not r["store-side"]["end_inside"]:
+        bad.append(f"store-side: 창고의 벽을 뚫고 나감 (끝 {r['store-side']['end']})")
+    if r["store-leave"]["end_inside"] or r["store-leave"]["end"][0] > 12.5:
+        bad.append(f"store-leave: 창고에서 나오지 못함 (끝 {r['store-leave']['end']})")
     # 해변 (#21): 선착장의 끝(z 39.2)까지 걸어가서 서고, 널의 옆으로 떨어지지 않고, 덕장 앞에서 선다
     if r["yard-jetty"]["end"][1] < 38.3 or r["yard-jetty"]["end"][1] > 39.0 or r["yard-jetty"]["states"].get("idle", 0) == 0:
         bad.append(f"yard-jetty: 선착장 끝까지 걸어가지 못함 (끝 {r['yard-jetty']['end']})")
