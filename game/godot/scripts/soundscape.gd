@@ -1,5 +1,5 @@
 extends Node
-# 소리의 풍경 (#38, Claude가 정한 결정): 바람, 물가, 개울, 폭포, 화덕. 소리는 pipeline/sound/make_sounds.py가 코드로 만든다.
+# 소리의 풍경 (#38, Claude가 정한 결정): 바람, 물가, 개울, 폭포, 화덕. 소리는 pipeline/sound/make_sounds.py가 실제 녹음을 다듬어 만든다.
 #
 # - 눈에 보이는 것과 같은 때에 들린다. 센 바람은 앞머리가 있는 자리에서 다가와 귓가를 지나가고(wind.gdshaderinc와 같은 식),
 #   물결은 땅의 셰이더가 그 자리에 물을 밀어 올리는 때에 맞춰 하나씩 친다(terrain.gdshader의 swash와 같은 식).
@@ -10,7 +10,7 @@ class_name Soundscape
 const DIR := "res://assets/sound/"
 const SWASH_T := 5.6 # terrain.gdshader의 swash_t
 const STATION := 8.0 # 물결이 치는 자리의 간격 (m)
-const HEAR := 30.0 # 물결을 하나하나 들려주는 거리 (m)
+const HEAR := 20.0 # 물결을 하나하나 들려주는 거리 (m)
 const FALLS := Vector3(231, 60, 555) # 폭포의 아래쪽
 
 var main: Node3D
@@ -58,7 +58,7 @@ func setup(m: Node3D) -> void:
 	add_child(p_wind)
 	for i in 2: p_gust.append(_p3("gust", 9.0, 90.0))
 	p_shore = _p3("shore", 9.0, 130.0)
-	p_brook = _p3("brook", 6.0, 70.0)
+	p_brook = _p3("brook", 4.5, 60.0)
 	p_brook.attenuation_filter_cutoff_hz = 12000.0
 	p_falls = _p3("falls", 1.0, 0.0)
 	p_falls.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
@@ -71,7 +71,7 @@ func setup(m: Node3D) -> void:
 	var hr: Array = world.house_info.get("hearth", [])
 	if hr.size() >= 2: p_fire.position = world.house_tf * Vector3(hr[0], 0.5, hr[1])
 	for i in 7: swashes.append(_load("swash%d" % i, false))
-	for i in 10: voices.append(_p3("", 5.5, 60.0))
+	for i in 10: voices.append(_p3("", 4.0, 60.0))
 	set_on(on, true)
 
 func _bus(name: String, to: String) -> int:
@@ -175,7 +175,7 @@ func _process(dt: float) -> void:
 			var o := World.WIND_DIR * (d - 5.0)
 			p_gust[i].position = ear + Vector3(o.x, 5.0, o.y)
 		p_gust[i].volume_db = lerpf(p_gust[i].volume_db, db(k * k * 1.25), 1.0 - exp(-dt * 6.0)) if k > 0.0 else move_toward(p_gust[i].volume_db, -80.0, dt * 40.0)
-	p_wind.volume_db = -8.0 + 7.0 * here
+	p_wind.volume_db = -18.0 + 15.0 * here # 잔잔할 때에는 거의 들리지 않는다
 	# 물
 	_scan -= dt
 	if _scan <= 0.0:
@@ -186,9 +186,11 @@ func _process(dt: float) -> void:
 		var b := _nearest3(ear)
 		p_brook.position = p_brook.position.lerp(b, y) if p_brook.position != Vector3.ZERO else b
 		_swash(at, winter)
-	p_shore.volume_db = -7.0 if winter else -3.0
-	p_brook.volume_db = -5.0 if winter else 2.0
-	p_falls.volume_db = (-24.0 if winter else -19.0) + 20.0 * log(560.0 / maxf(ear.distance_to(FALLS), 60.0)) / log(10.0)
+	p_shore.volume_db = -16.0 if winter else -12.0 # 물결 사이의 조용함이 살아 있게, 바닥 소리는 아주 작게
+	p_brook.volume_db = -5.0 if winter else 1.5
+	# 폭포는 물가로 나가야 물 위로 건너온다. 마당에서는 비탈과 나무에 가려 들리지 않는다
+	var near := 1.0 - smoothstep(6.0, 48.0, at.distance_to(Vector2(p_shore.position.x, p_shore.position.z)))
+	p_falls.volume_db = (-24.0 if winter else -19.0) + db(near)
 	p_fire.volume_db = 1.0
 
 func _nearest2(p: Vector2) -> Vector2:
@@ -228,7 +230,7 @@ func _swash(at: Vector2, winter: bool) -> void:
 			v.stream = swashes[rng.randi() % swashes.size()]
 			v.position = Vector3(p.x, 0.1, p.y)
 			var amp := 0.35 + 1.3 * _na(p.x * 0.045 + 0.3, p.y * 0.045 + 0.3)
-			v.volume_db = -5.0 + 20.0 * log(amp) / log(10.0) + rng.randf_range(-1.5, 1.5)
+			v.volume_db = -3.0 + 20.0 * log(amp) / log(10.0) + rng.randf_range(-1.5, 1.5)
 			v.pitch_scale = rng.randf_range(0.93, 1.07)
 			v.play(ph * SWASH_T)
 		s.ph = ph

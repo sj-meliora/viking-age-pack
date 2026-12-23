@@ -7,7 +7,9 @@
 - LUFS: 전체의 크기. 순간: 0.4초마다의 크기의 가장 작은 값과 큰 값. 봉우리: dBFS
 - 튐: 이웃한 0.1초의 크기가 갑자기 커진 폭의 최댓값(dB). 물결이나 불티처럼 본래 튀는 소리는 크다
 - 좌우: 왼쪽에서 오른쪽을 뺀 크기(dB)의 범위
-기준 (Claude가 정한 결정): 자리마다 -36~-18 LUFS, 봉우리 -3 dBFS 아래, 소리가 끊긴 곳(-60 LUFS 아래)이 없다
+- 폰 바닥: 폰 스피커가 내는 500 Hz 위에서, 0.1초마다 잰 크기의 아래 10%(dB). 늘 깔려 있는 잡음의 크기다. 틈: 위 5%와의 차이
+기준 (Claude가 정한 결정): 봉우리 -3 dBFS 아래, -18 LUFS 아래, 마당과 밭(잔잔할 때)의 폰 바닥 -58 dB 아래, 물가의 틈 9 dB 넘게.
+처음에는 "소리가 끊긴 곳이 없다"를 기준으로 삼았다가, 모든 자리에 잡음을 깔아 "지지직거리는 노이즈"라는 판정을 받았다. 조용한 곳은 조용해야 한다
 """
 import glob, os, sys
 import numpy as np
@@ -39,13 +41,15 @@ def blocks(k, sr, w, h):
 
 def main():
     d = sys.argv[1]; bad = 0; rows = []
-    print(f"{'자리':12s} {'LUFS':>6s} {'순간':>14s} {'봉우리':>7s} {'튐':>5s} {'좌우':>13s}")
+    print(f"{'자리':12s} {'LUFS':>6s} {'순간':>14s} {'봉우리':>7s} {'튐':>5s} {'좌우':>13s} {'폰 바닥':>6s} {'틈':>5s}")
     for f in sorted(glob.glob(os.path.join(d, "*.wav"))):
         sr, x = wavfile.read(f); x = x.astype(float) / 32768; x = x if x.ndim == 2 else np.stack([x, x], 1); x = x[int(0.3 * sr):]
         k = kweight(x, sr); m = blocks(k, sr, 0.4, 0.1); t = blocks(k, sr, 0.1, 0.1)
         tot = loud((k ** 2).mean(0).sum()); mo = loud(m.sum(1)); st = np.diff(loud(t.sum(1))); lr = 10 * np.log10((m[:, 0] + 1e-12) / (m[:, 1] + 1e-12)); pk = 20 * np.log10(np.abs(x).max() + 1e-9)
-        ok = -36 <= tot <= -18 and pk < -3 and mo.min() > -60; bad += not ok
-        print(f"{os.path.basename(f)[:-4]:12s} {tot:6.1f} {mo.min():6.1f}~{mo.max():6.1f} {pk:7.1f} {st.max():5.1f} {lr.min():5.1f}~{lr.max():5.1f}  {'' if ok else '기준 밖'}")
+        n = os.path.basename(f)[:-4]
+        h = ss.sosfilt(ss.butter(4, 500, "hp", fs=sr, output="sos"), x.mean(1)); e = 10 * np.log10(blocks(h[:, None], sr, 0.1, 0.1)[:, 0] + 1e-12); lo, up = np.percentile(e, 10), np.percentile(e, 95)
+        ok = tot < -18 and pk < -3 and (n not in ("yard", "field") or lo < -58) and (n not in ("shore", "jetty", "shore-turn") or up - lo > 9); bad += not ok
+        print(f"{os.path.basename(f)[:-4]:12s} {tot:6.1f} {mo.min():6.1f}~{mo.max():6.1f} {pk:7.1f} {st.max():5.1f} {lr.min():5.1f}~{lr.max():5.1f} {lo:6.1f} {up - lo:5.1f}  {'' if ok else '기준 밖'}")
         rows.append((os.path.basename(f)[:-4], sr, x, mo))
     if len(sys.argv) > 2:
         import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
