@@ -101,9 +101,10 @@ if [ -f "$veg/impostor.json" ]; then
 	mkdir -p "$here/assets/vegetation"
 	cp "$veg/pine.glb" "$veg/spruce.glb" "$veg/birch.glb" "$veg/impostor-color.png" "$veg/impostor-normal.png" "$here/assets/vegetation/"
 	cp "$veg/impostor.json" "$here/data/impostor.json"
+	cp "$veg/birch-winter-color.png" "$veg/impostor-birch-winter.png" "$here/assets/vegetation/" # 겨울의 자작나무 (#33)
 	# 숲의 아틀라스는 밉맵을 만든다: 기본값(밉맵 없음)으로 불러들이면 몇 화소짜리 먼 나무가 원본 그림을 그대로 찍어서,
 	# 카메라가 조금만 움직여도 숲이 깜박였다(#28). 예전에 기본값으로 만들어진 .import도 고쳐 쓴다.
-	for t in impostor-color impostor-normal; do
+	for t in impostor-color impostor-normal birch-winter-color impostor-birch-winter; do
 		imp="$here/assets/vegetation/$t.png.import"
 		if [ ! -f "$imp" ] || ! grep -q "mipmaps/generate=true" "$imp"; then
 			cat > "$imp" <<'IMP'

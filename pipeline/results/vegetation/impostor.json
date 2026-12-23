@@ -526,5 +526,14 @@
    "height_m": 10.755,
    "crown_width_m": 5.463
   }
- ]
+ ],
+ "birch_winter": {
+  "file": "impostor-birch-winter.png",
+  "uv": [
+   0.001953,
+   0.711914,
+   0.84668,
+   0.998047
+  ]
+ }
 }

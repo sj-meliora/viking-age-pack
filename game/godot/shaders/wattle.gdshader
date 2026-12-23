@@ -12,6 +12,7 @@ uniform float cut = 0.45;
 uniform vec3 bounce = vec3(0.30, 0.29, 0.17);
 
 #include "res://shaders/review_mask.gdshaderinc"
+#include "res://shaders/snow.gdshaderinc"
 
 void fragment() {
 	vec4 c = texture(color_tex, UV);
@@ -32,6 +33,8 @@ void fragment() {
 	ALBEDO = mix(col, vec3(l) * vec3(1.03, 1.0, 0.94), grey) * tone;
 	NORMAL_MAP = texture(normal_tex, UV).rgb;
 	vec3 wn = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
+	// 겨울: 누운 가지의 윗면과 말뚝의 머리, 건초더미의 위에 눈이 얹힌다 (#33)
+	if (snow_amount > 0.001) ALBEDO = mix(ALBEDO, SNOW_COL, snow_on(wn.y, l * 1.6, 0.42, 0.72));
 	EMISSION = ALBEDO * bounce * (0.75 - 0.35 * wn.y);
 	ROUGHNESS = 0.92;
 	SPECULAR = 0.2;

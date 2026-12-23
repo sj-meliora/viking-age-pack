@@ -10,10 +10,33 @@ const CAM_MARGIN := 0.22 # 카메라를 벽에서 떼어 놓는 거리 (m)
 var w: World
 var footprints := [] # 풀이 나지 않는 밑자리: [가운데 (x, z), 돌린 각도, 반폭]
 var boats := [] # 물에 떠서 흔들리는 것: [노드, 놓은 자리]
+var _shields := {} # 바깥용으로 고친 방패의 메시. 두 방패가 나눠 쓴다
+# 방패의 색은 어두운 집 안에 맞춘 것이라 햇빛 아래에서는 앞면이 새하얗다. 볕에 바래고 흙이 묻은 만큼 낮춘다.
+# 뒷면은 앞면과 재질을 나눠 쓰는 어두운 참나무인데, 기대 놓으면 아래를 보아 빛도 적게 받아서 까맣게 보인다.
+# 그래서 재질을 밝히고, 앞을 보는 꼭짓점의 색만 그만큼 낮춘다
+func _outdoor_shield(m: Mesh) -> Mesh:
+	if _shields.has(m): return _shields[m]
+	var back := Color(1.6, 1.6, 1.6) # 재질의 색은 sRGB로, 꼭짓점의 색은 선형으로 곱해진다
+	var front := Color(0.62, 0.57, 0.48).srgb_to_linear() * (1.0 / back.srgb_to_linear().r)
+	var out := ArrayMesh.new()
+	for i in m.get_surface_count():
+		var ar := m.surface_get_arrays(i)
+		var nn: PackedVector3Array = ar[Mesh.ARRAY_NORMAL]
+		var cc: PackedColorArray = ar[Mesh.ARRAY_COLOR]
+		for k in cc.size():
+			if nn[k].z > -0.5: cc[k] = Color(cc[k].r * front.r, cc[k].g * front.g, cc[k].b * front.b, 1.0)
+		ar[Mesh.ARRAY_COLOR] = cc
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ar)
+		var pm: BaseMaterial3D = m.surface_get_material(i).duplicate()
+		pm.albedo_color = pm.albedo_color * back
+		out.surface_set_material(i, pm)
+	_shields[m] = out
+	return out
+
 var solids := [] # 카메라가 들어가면 안 되는 건물: {tf(세계 → 물체), roof, room}
 # 들어갈 수 있는 창고 (#20): {tf(물체 → 세계), inv, room, roof, seasons: 계절 이름 → 메시}. 안의 모양은 pipeline/structures/larder.py가 만든다
 var rooms := []
-var season := "summer" # 천장에 걸린 것: summer(늦여름) 또는 winter(겨울). 세계의 계절(#33)이 생기면 그것을 따른다
+var season := "summer" # 천장에 걸린 것: summer(늦여름) 또는 winter(겨울). 세계의 계절(world.gd의 set_season)을 따른다
 
 var mats := {}
 
@@ -25,7 +48,7 @@ func build(world: World) -> void:
 	_place("beach", w.farm.info.get("beach", []))
 	_place("training", w.farm.info.get("training", [])) # 수련장 (#22, training.py)
 
-# 계절: 지금은 식료품 창고의 천장에 걸린 것만 바뀐다 (#33을 준비한다)
+# 식료품 창고의 천장에 걸린 것을 계절에 맞춘다. world.gd의 set_season이 부른다 (#33)
 func set_season(s: String) -> void:
 	season = s
 	for r in rooms:
@@ -59,6 +82,7 @@ func _materials() -> void:
 	field.set_shader_parameter("merged", true)
 	field.set_shader_parameter("joint_on", 0.0)
 	field.set_shader_parameter("moss_amount", 0.5)
+	field.set_shader_parameter("snow_k", 0.45) # 우물과 디딤돌의 눈은 사람 손과 발에 쓸린다
 	field.set_shader_parameter("stone_a", Color(0.43, 0.415, 0.385))
 	field.set_shader_parameter("stone_b", Color(0.28, 0.27, 0.25))
 	mats["field"] = field
@@ -146,6 +170,7 @@ func _place(kind: String, items: Array) -> void:
 				mi.layers = World.REFLECT_LAYER
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			w._add(kind, mi)
+			if not key.ends_with("_refl"): w.snow_cover(mi)
 			if inf.get("bob", false): boats.append([mi, tf])
 		# 기대 놓은 방패: 전리품 거치대의 방패와 같은 메시다. 26 m 안에서만 그리고, 그림자는 걸상의 것으로 충분하다
 		for p in inf.get("props", []):
@@ -157,14 +182,7 @@ func _place(kind: String, items: Array) -> void:
 			for sm in node.find_children("*", "MeshInstance3D", true, false):
 				sm.visibility_range_end = 26.0
 				sm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				# 방패의 색은 어두운 집 안에 맞춘 것이라 햇빛 아래에서는 새하얗다. 볕에 바래고 흙이 묻은 만큼 낮춘다
-				for i in sm.mesh.get_surface_count():
-					var pm: Material = sm.mesh.surface_get_material(i)
-					if pm is BaseMaterial3D:
-						if not mats.has(pm): # 두 방패가 같은 재질을 나눠 쓴다
-							mats[pm] = pm.duplicate()
-							mats[pm].albedo_color = pm.albedo_color * Color(0.62, 0.57, 0.48)
-						sm.set_surface_override_material(i, mats[pm])
+				sm.mesh = _outdoor_shield(sm.mesh)
 		if inf.has("smoke"): w.add_smoke(tf * Vector3(inf.smoke[0], inf.smoke[2], -inf.smoke[1]), 0.42, 0.24, 20)
 		if inf.has("roof"): solids.append({"tf": tf.affine_inverse(), "roof": inf.roof, "room": inf.get("room")})
 		if inf.has("room"): _room(kind, nm, inf, tf, meshes)
@@ -176,6 +194,7 @@ func _place(kind: String, items: Array) -> void:
 		var bi := MeshInstance3D.new()
 		bi.mesh = am
 		w._add(kind, bi)
+		w.snow_cover(bi)
 
 # 들어갈 수 있는 창고의 안 (#20, Claude가 정한 결정). 안의 메시는 롱하우스의 실내처럼 층 2에 두어 하늘의 주변광 대신 실내의 프로브와
 # 문으로 드는 빛만 받는다. 불을 피우지 않는 곳이라 빛은 열린 문과 널 사이의 틈에서만 온다.

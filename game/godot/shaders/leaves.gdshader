@@ -15,10 +15,14 @@ uniform vec3 tint = vec3(1.0);  // 종마다의 빛깔: 가문비나무는 구�
 uniform float sway = 1.0;     // 바람에 흔들리는 정도
 
 #include "res://shaders/review_mask.gdshaderinc"
+#include "res://shaders/snow.gdshaderinc"
+uniform float deciduous = 0.0; // 1이면 겨울에 잎이 지고, 카드의 그림이 잔가지(winter_tex)로 바뀐다 (자작나무)
+uniform sampler2D winter_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 global uniform float fsr_bias;
 global uniform float wind_strength;
 
 varying vec3 v_wp;
+varying float v_ny;
 
 void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -30,22 +34,39 @@ void vertex() {
 	float fine = sin(TIME * 5.3 + ph * 4.1) * 0.5 + sin(TIME * 7.1 + ph * 6.3) * 0.5;
 	vec3 off = vec3(0.8, 0.0, 0.45) * (slow * 0.055 * reach + fine * 0.012) + vec3(0.0, 1.0, 0.0) * (slow * 0.02 * reach + fine * 0.008);
 	VERTEX += (inverse(MODEL_MATRIX) * vec4(off * wind_strength * sway, 0.0)).xyz;
+	v_ny = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz).y;
 	NORMAL = normalize(NORMAL + vec3(0.0, lift, 0.0));
 }
 
 void fragment() {
-	vec4 c = texture(color_tex, UV, fsr_bias);
+	bool bare = deciduous * snow_amount > 0.5;
+	vec4 c = bare ? texture(winter_tex, UV, fsr_bias) : texture(color_tex, UV, fsr_bias);
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = cut;
+	if (bare) {
+		// 잔가지는 멀리서 화소보다 가늘어져 밉맵의 알파가 옅어진다. 한 문턱으로 자르면 가지가 사라지거나 잎 같은 덩어리로 뭉친다.
+		// 그림의 칸(밉맵의 텍셀)마다 문턱을 달리해서, 옅은 만큼 성기게 남긴다. 칸은 카드에 붙어 있어서 카메라가 움직여도 끓지 않는다
+		vec2 fw = max(fwidth(UV) * 1024.0, vec2(1.0));
+		float lv = floor(log2(max(fw.x, fw.y)) + 0.5);
+		vec2 tx = floor(UV * 1024.0 / exp2(lv));
+		float hs = fract(sin(dot(tx, vec2(12.9898, 78.233))) * 43758.5453);
+		ALPHA_SCISSOR_THRESHOLD = mix(0.40, 0.06 + 0.62 * hs, smoothstep(0.5, 2.0, lv));
+	}
 	vec3 col = c.rgb * tint * mix(vec3(1.0), COLOR.rgb, shade_k);
 	// 뭉치마다 빛깔이 조금씩 다르다: 어떤 가지는 누렇고 어떤 가지는 푸르다
 	float n = sin(v_wp.x * 1.7 + v_wp.y * 1.1) * sin(v_wp.y * 1.9 - v_wp.z * 1.3) * 0.5 + sin(v_wp.x * 0.6 - v_wp.z * 0.8 + v_wp.y * 0.5) * 0.5;
 	col *= 1.0 + n * vary;
 	col = mix(col, col * vec3(1.18, 1.0, 0.72), clamp(n, 0.0, 1.0) * vary * 2.0);
+	if (bare) col = c.rgb * mix(vec3(1.0), COLOR.rgb, shade_k * 0.5);
 	ALBEDO = col * tone;
 	NORMAL_MAP = texture(normal_tex, UV, fsr_bias).rgb;
+	// 겨울: 위를 보는 가지마다 눈이 얹히고, 밑과 속은 짙은 바늘잎이 남는다 (#33)
+	if (snow_amount > 0.001 && !bare) {
+		float sk = snow_on(v_ny + (NORMAL_MAP.g - 0.5) * 0.9, 0.5 + n * 0.5, 0.18, 0.62) * smoothstep(0.35, 0.75, COLOR.g);
+		ALBEDO = mix(ALBEDO, SNOW_COL * 0.95, sk * 0.9);
+	}
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.2;
-	BACKLIGHT = col * vec3(1.05, 1.0, 0.6) * through;
+	BACKLIGHT = bare ? vec3(0.0) : col * vec3(1.05, 1.0, 0.6) * through;
 	if (review_mask > 0.5) { ALBEDO = vec3(0.0); ROUGHNESS = 1.0; METALLIC = 0.0; SPECULAR = 0.0; EMISSION = rm_color(RM_OTHER); }
 }

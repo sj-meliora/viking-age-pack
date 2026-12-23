@@ -7,6 +7,7 @@ render_mode cull_disabled, world_vertex_coords, diffuse_lambert_wrap, specular_s
 
 #include "res://shaders/review_mask.gdshaderinc"
 #include "res://shaders/meadow.gdshaderinc"
+#include "res://shaders/snow.gdshaderinc"
 global uniform vec3 hero_pos;
 global uniform float wind_strength;
 
@@ -63,6 +64,11 @@ void vertex() {
 	float hh = h * h;
 	wpos += off * hh;
 	wpos.y = root.y + (wpos.y - root.y) * shrink;
+	if (snow_amount > 0.001) {
+		// 눈 위로는 풀이 무성하던 자리의 키 큰 줄기만 무리 지어 솟는다. 나머지는 눈에 묻힌다
+		float up_k = smoothstep(0.50, 0.64, texture(patch_noise, root.xz * 0.062 + 0.21).r + (rnd - 0.5) * 0.20);
+		wpos.y = root.y + (wpos.y - root.y) * mix(1.0, up_k * (0.6 + 0.8 * fract(rnd * 5.7)), snow_amount) - 0.03 * snow_amount * (1.0 - up_k);
+	}
 	VERTEX = wpos;
 
 	// 잎의 빛: 다발마다 끝의 색과 마른 정도가 조금씩 다르다
@@ -74,6 +80,11 @@ void vertex() {
 	tip *= mix(0.84, 1.06, rnd) * mix(0.86, 1.04, smoothstep(0.2, 0.6, patch2));
 	tip = mix(tip, mix(tip_b, dry, 0.5), 0.35 * roof);
 	v_col = meadow_tint(patch_noise, root.xz, tip);
+	// 겨울: 눈 위로 마른 줄기만 솟는다. 다발의 아래쪽은 눈에 묻혀서 짧고, 빛깔은 바랜 밀짚색이다 (#33)
+	if (snow_amount > 0.001) {
+		float gy = dot(v_col, vec3(0.30, 0.59, 0.11));
+		v_col = mix(v_col, gy * mix(vec3(1.38, 1.02, 0.56), vec3(1.18, 0.88, 0.58), rnd), snow_amount);
+	}
 	// 빛을 받는 방향은 잎의 면보다 위쪽에 가깝게 해서, 잎이 면마다 번쩍이지 않게 한다
 	NORMAL = normalize(mix(NORMAL, vec3(0.0, 1.0, 0.0), 0.7));
 }
@@ -85,7 +96,7 @@ void fragment() {
 	vec3 col = mix(mix(base_color, v_col, root_k), v_col, smoothstep(0.05, 0.9, h));
 	// 다발의 아래쪽은 서로 가려서 어둡다
 	float ao = mix(root_ao, 1.0, smoothstep(0.0, 0.8, h));
-	ALBEDO = col * ao;
+	ALBEDO = mix(col * ao, SNOW_COL * 0.9, snow_amount * (1.0 - smoothstep(0.10, 0.34, h)));
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.08;
 	BACKLIGHT = v_col * 0.3 * h;

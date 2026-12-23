@@ -29,6 +29,7 @@
 ```sh
 python3 pipeline/vegetation/trees.py pipeline/results/vegetation                 # 텍스처 + GLB + trees.json (1분쯤)
 python3 pipeline/vegetation/impostor.py pipeline/results/vegetation/tex pipeline/results/vegetation   # 아틀라스 + impostor.json (1분쯤)
+python3 pipeline/vegetation/winter.py pipeline/results/vegetation                 # 잎을 떨군 자작나무: 잔가지 카드와 먼 나무의 그림 (30초쯤)
 R=pipeline/results/vegetation
 python3 pipeline/vegetation/preview.py lineup  $R/tex $R/lineup.jpg --size 1800x620 --samples 32
 python3 pipeline/vegetation/preview.py closeup $R/tex $R/closeup.jpg --samples 32
@@ -173,7 +174,7 @@ python3 pipeline/vegetation/preview.py sheet   $R $R/atlas-sheet.jpg            
 - **먼 숲:** 2차원 시험에서 바늘잎나무가 많은 숲은 참고 그림보다 줄기가 많이 보이고 수관이 닫히지 않는다. 비탈의 먼 숲은 나무를 더 빽빽하게 심고, 땅을 수관의 색으로 칠해서 메워야 할 것으로 본다.
 - **아틀라스는 옆에서 본 한 장뿐이다.** 판이 카메라를 따라 돌므로 어느 쪽에서 봐도 같고, 산 위에서 내려다보면 납작하다. 가까운 나무와 먼 판이 바뀌는 곳을 부드럽게 잇는 일(디더링 등)은 게임이 한다.
 - **바람이 없다.** 흔들림의 정도(높이와 줄기에서의 거리)를 꼭짓점에 따로 넣지 않았다. 게임의 셰이더가 높이로 어림해야 한다.
-- **여름 잎뿐이다.** 가을의 노란 자작나무와 겨울은 아직 없다. 자작나무는 잎의 색만 바꾸면 되고, 바늘잎나무는 그대로 쓸 수 있다.
+- **계절은 늦여름과 겨울뿐이다.** 가을의 노란 자작나무와 봄의 새잎은 아직 없다. 겨울의 자작나무는 `winter.py`가 만든다.
 - **판정용 그림은 Blender의 빛이다.** 게임의 빛과 톤 매핑은 다르므로 폰 화면에서 다시 봐야 한다.
 
 ## 게임에 넣은 방법

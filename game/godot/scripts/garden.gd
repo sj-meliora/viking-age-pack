@@ -66,6 +66,7 @@ func _vegetables() -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if key == "onion_a" else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		mi.visibility_range_end = SEEN
 		w._add("garden", mi)
+		w.summer_only.append(mi) # 거두어들인 뒤의 텃밭은 비어 있다 (#33)
 
 func _hay_mat(card: bool) -> ShaderMaterial:
 	var m := ShaderMaterial.new()

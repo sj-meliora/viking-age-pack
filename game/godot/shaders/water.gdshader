@@ -42,6 +42,8 @@ uniform float slope_rms = 0.11;   // 물결의 기울기 RMS (초속 2~3 m의 �
 uniform float wave_bias = 2.0;    // 물결 그림을 이만큼(두 단계) 흐린 밉맵에서 읽는다
 #include "res://shaders/review_mask.gdshaderinc"
 #include "res://shaders/haze.gdshaderinc"
+#include "res://shaders/snow.gdshaderinc"
+uniform vec3 ice_col : source_color = vec3(0.66, 0.72, 0.76); // 물가의 얇은 얼음 (#33)
 global uniform float fsr_bias;    // FSR이 낮춘 밉맵의 치우침을 되돌린다 (main.gd)
 uniform float clear_depth = 0.34; // 이 깊이(m)에서 바닥이 63% 가려진다
 uniform float edge_alpha = 0.36;  // 물가의 가장 얕은 물도 이만큼은 덮는다
@@ -308,10 +310,28 @@ void fragment() {
 	}
 	EMISSION = (mir + sun_col * glint * (1.0 - foam)) * refl_on;
 	ALPHA = clamp(mix(a, 1.0, fres) + foam * 0.8, 0.0, 1.0);
+	// 겨울: 잔잔하고 얕은 물가에 얇은 얼음이 언다. 가장자리는 들쭉날쭉하고, 조각난 판 사이로 물이 보인다. 얼음은 물결이 없고
+	// 하늘을 흐리게만 비춘다. 물가에 붙은 쪽에는 눈이 얹힌다 (#33, Claude가 정한 결정)
+	float ice = 0.0;
+	if (snow_amount > 0.001 && depth < 2.2) {
+		float i1 = texture(noise_a, p * 0.055 + 0.17).r;
+		float i2 = texture(noise_b, p * 0.21).r;
+		float i3 = texture(noise_b, p * 0.62 + 0.4).r;
+		float reach = 0.18 + 1.05 * smoothstep(0.38, 0.68, i1) + (i2 - 0.5) * 0.5;
+		ice = smoothstep(reach, reach - 0.10, depth);
+		float crack = smoothstep(0.0, 0.035, abs(i2 - 0.5)) * smoothstep(0.0, 0.03, abs(i3 - 0.5) + 0.012);
+		float white = smoothstep(0.44, 0.66, i3 * 0.5 + i1 * 0.5) * 0.40 + (1.0 - smoothstep(0.03, 0.22, depth)) * 0.50;
+		vec3 ic = mix(ice_col * 0.42, mix(ice_col, SNOW_COL, 0.4), white) * mix(0.66, 1.0, crack);
+		ice *= snow_amount;
+		ALBEDO = mix(ALBEDO, ic * (1.0 - 0.35 * fres), ice);
+		EMISSION = mix(EMISSION, sheen_col * fres * 0.55, ice);
+		NORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz, ice));
+		ALPHA = mix(ALPHA, 0.96, ice);
+	}
 	float hz = haze_amount(wpos, CAMERA_POSITION_WORLD);
 	ALBEDO *= 1.0 - hz;
 	EMISSION = mix(EMISSION, haze.rgb, hz);
-	ROUGHNESS = clamp(0.04 + unres * 2.0, 0.04, 0.4) + foam * 0.6;
+	ROUGHNESS = mix(clamp(0.04 + unres * 2.0, 0.04, 0.4) + foam * 0.6, 0.45, ice);
 	METALLIC = 0.0;
 	SPECULAR = mix(mix(0.35, 0.1, foam), 0.0, refl_on);
 	if (debug_mirror > 0.5) { ALBEDO = vec3(0.0); EMISSION = refl; ROUGHNESS = 1.0; SPECULAR = 0.0; ALPHA = 1.0; }

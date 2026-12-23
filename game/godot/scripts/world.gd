@@ -92,7 +92,7 @@ func build() -> void:
 	add_child(animals)
 	animals.build(self)
 	_apply_far_light()
-	_apply_hall_light(MOODS[mood].get("sky_light", 1.0))
+	_apply_hall_light(mood_values(mood).get("sky_light", 1.0))
 	_grass()
 	_flowers()
 	_roof_grass()
@@ -222,6 +222,168 @@ const MOODS := {
 		"exposure": 1.35, "saturation": 0.95, "contrast": 1.08, "sky_light": 1.45, "far_light": 0.54, "air": 0.79, "rock_fill": 0.0,
 	},
 }
+# 계절마다 날씨의 값을 덮어쓴다. 여름은 MOODS 그대로다 (#33, Claude가 정한 결정)
+# 겨울: 해가 낮고(고도 16도) 하늘이 옅다. 눈이 빛을 되비쳐서 하늘 아래쪽(ground_h, ground_b)이 밝고 푸르스름하다.
+const SEASON_MOODS := {
+	"winter": {
+		"sun": {
+			"zenith": Color(0.36, 0.52, 0.74), "horizon": Color(0.84, 0.85, 0.87), "ground_h": Color(0.70, 0.73, 0.78), "ground_b": Color(0.52, 0.55, 0.60),
+			"cloud_cover": 0.36, "cloud_lit": Color(1.0, 0.96, 0.92), "cloud_shade": Color(0.62, 0.66, 0.74),
+			"sun_rot": Vector3(-16, -62, 0), "sun_color": Color(1.0, 0.91, 0.80), "sun_energy": 1.55,
+			"fog_color": Color(0.76, 0.80, 0.86), "haze": 0.00034, "haze_color": Color(0.76, 0.80, 0.86),
+			"exposure": 0.74, "sky_light": 1.2, "far_light": 0.80, "rock_fill": 0.16,
+		},
+		"cloud": {
+			"zenith": Color(0.58, 0.63, 0.70), "horizon": Color(0.77, 0.80, 0.84), "ground_h": Color(0.68, 0.71, 0.75), "ground_b": Color(0.50, 0.53, 0.57),
+			"cloud_cover": 0.86, "cloud_lit": Color(0.86, 0.88, 0.91), "cloud_shade": Color(0.60, 0.64, 0.70),
+			"sun_rot": Vector3(-20, -65, 0), "sun_color": Color(0.94, 0.95, 1.0), "sun_energy": 0.7,
+			"fog_color": Color(0.73, 0.77, 0.82), "fog_density": 0.00034, "haze": 0.00020, "haze_color": Color(0.73, 0.77, 0.82),
+			"shadow_opacity": 0.45, "exposure": 0.86, "sky_light": 1.2, "far_light": 0.76, "rock_fill": 0.10,
+		},
+	},
+}
+const SEASONS := ["summer", "winter"]
+const SEASON_NAMES := {"summer": "늦여름", "winter": "겨울"}
+# 풀 다발을 그리는 비율: 겨울에는 눈 위로 마른 줄기만 드문드문 솟는다
+const SEASON_GRASS := {"summer": 1.0, "winter": 0.45}
+var season := "summer"
+var season_grass := 1.0
+var summer_only: Array[Node3D] = [] # 겨울에는 눈에 묻혀 보이지 않는 것 (꽃, 고사리, 채소)
+var snow_mat: ShaderMaterial
+var snow_on := {} # 겨울에 눈을 겹쳐 그리는 재질 (바깥에 놓인 물체의 엔진 기본 재질). 바위의 셰이더는 스스로 눈을 얹는다
+
+# 이 메시가 쓰는 엔진의 기본 재질마다 겨울에 눈을 겹쳐 그린다. 집 안의 메시에는 부르지 않는다
+func snow_cover(mi: MeshInstance3D) -> void:
+	for i in mi.mesh.get_surface_count():
+		var m := mi.get_active_material(i)
+		if m is BaseMaterial3D and not String(mi.mesh.surface_get_material(i).resource_name).begins_with("stone"): snow_on[m] = true # 디딤돌과 주춧돌의 눈은 발에 쓸린다
+
+# 겨울의 흐린 날에 내리는 눈. 겨울을 처음 켤 때 만든다
+const FLAKES := 4200
+var snowfall: MultiMeshInstance3D
+func _snowfall() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 1212
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = QuadMesh.new()
+	mm.instance_count = FLAKES
+	for i in FLAKES:
+		mm.set_instance_transform(i, Transform3D())
+		mm.set_instance_custom_data(i, Color(r.randf(), r.randf(), r.randf(), r.randf()))
+	snowfall = MultiMeshInstance3D.new()
+	snowfall.multimesh = mm
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/snowfall.gdshader")
+	snowfall.material_override = m
+	snowfall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	snowfall.custom_aabb = AABB(Vector3(-400, -50, -400), Vector3(800, 400, 800)) # 자리를 셰이더가 정한다
+	_add("snowfall", snowfall)
+
+# 눈이 앉지 않는 집 안의 자리를 눈의 재질에 알려 준다 (snow_cap.gdshader)
+func _snow_rooms() -> void:
+	var rows := [PackedVector4Array(), PackedVector4Array(), PackedVector4Array()]
+	var rooms := [[house_tf.affine_inverse(), house_info.roof.hw, house_info.rect[0] * 0.5 - 0.12, house_info.roof.zb, house_info.roof.slope, true]]
+	if yard != null:
+		for s in yard.solids:
+			if s.room != null: rooms.append([s.tf, s.roof.half[0], s.roof.half[1], s.roof.eave, s.roof.slope, false])
+	for e in rooms:
+		var t: Transform3D = e[0]
+		var rx := Vector4(t.basis.x.x, t.basis.y.x, t.basis.z.x, t.origin.x)
+		var rz := Vector4(t.basis.x.z, t.basis.y.z, t.basis.z.z, t.origin.z)
+		rows[0].append(rz if e[5] else rx) # 롱하우스는 용마루가 x축, 창고는 z축이다
+		rows[1].append(rx if e[5] else rz)
+		rows[2].append(Vector4(e[1], e[2], e[3] - t.origin.y, e[4]))
+	snow_mat.set_shader_parameter("rooms", mini(rooms.size(), 4))
+	while rows[0].size() < 4:
+		for r in rows: r.append(Vector4())
+	for i in 3: snow_mat.set_shader_parameter(["room_x", "room_z", "room_box"][i], rows[i])
+
+# 처마 끝의 고드름: 롱하우스와 창고의 처마를 따라 무리 지어 매달린다. 집은 불을 때서 눈이 녹아 길고, 창고는 짧다
+var winter_only: Array[Node3D] = []
+func _icicles() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 77
+	var nz := FastNoiseLite.new()
+	nz.seed = 9
+	nz.frequency = 0.45
+	var eaves := [] # [물체 → 세계, 처마의 반폭(x 또는 z), 반길이, 높이, 가장 긴 고드름, 용마루가 x축인지]
+	var re: Array = house_info.roof_edge
+	eaves.append([house_tf, re[1] * 0.5 + 0.02, re[0] * 0.5 - 0.1, re[2] + 0.03, 0.46, true])
+	if yard != null:
+		for s in yard.solids:
+			var rf: Dictionary = s.roof
+			eaves.append([(s.tf as Transform3D).affine_inverse(), rf.half[0] + rf.over[0], rf.half[1] + rf.over[1] - 0.1, rf.eave - rf.over[0] * rf.slope + 0.02, 0.24, false])
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 5:
+		var a := TAU * i / 5.0
+		var b := TAU * (i + 1) / 5.0
+		# 위가 굵고 아래로 뾰족하다
+		for ang in [a, b]:
+			st.set_normal(Vector3(cos(ang), 0.1, sin(ang)).normalized())
+			st.add_vertex(Vector3(cos(ang) * 0.017, 0, sin(ang) * 0.017))
+		st.set_normal(Vector3(cos((a + b) * 0.5), 0.1, sin((a + b) * 0.5)).normalized())
+		st.add_vertex(Vector3(0, -1, 0))
+	var mesh := st.commit()
+	var xs := []
+	for e in eaves:
+		var tf: Transform3D = e[0]
+		for side in [-1.0, 1.0]:
+			var t: float = -e[2]
+			while t < e[2]:
+				t += r.randf_range(0.035, 0.13)
+				var k := smoothstep(-0.12, 0.45, nz.get_noise_2d(t * 1.3 + side * 50.0, tf.origin.x))
+				var l: float = e[4] * k * r.randf_range(0.25, 1.0)
+				if l < 0.05: continue
+				var at := Vector3(t, e[3], side * e[1]) if e[5] else Vector3(side * e[1], e[3], t)
+				at += Vector3(r.randf_range(-0.02, 0.02), 0, r.randf_range(-0.02, 0.02))
+				xs.append(tf * Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3(0.6 + l * 1.6, l, 0.6 + l * 1.6)), at))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = xs.size()
+	for i in xs.size(): mm.set_instance_transform(i, xs[i])
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.80, 0.87, 0.92, 0.72)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.roughness = 0.08
+	m.metallic_specular = 0.7
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 45.0
+	_add("snowfall", mi)
+	winter_only.append(mi)
+
+# 이 날씨의 값: 여름의 값에 계절의 값을 덮어쓴다
+func mood_values(name: String) -> Dictionary:
+	var m: Dictionary = MOODS[name].duplicate()
+	m.merge(SEASON_MOODS.get(season, {}).get(name, {}), true)
+	return m
+
+func set_season(s: String) -> void:
+	if not s in SEASONS: return
+	season = s
+	var w := s == "winter"
+	RenderingServer.global_shader_parameter_set("snow_amount", 1.0 if w else 0.0)
+	season_grass = SEASON_GRASS[s]
+	for n in summer_only: n.visible = not w
+	if snow_mat == null:
+		snow_mat = _shader_mat("res://shaders/snow_cap.gdshader")
+	for m in snow_on: m.next_pass = snow_mat if w else null
+	if w and snowfall == null:
+		_snowfall()
+		_icicles()
+		_snow_rooms()
+	for n in winter_only: n.visible = w
+	if crops != null: crops.set_winter(w)
+	if yard != null: yard.set_season("winter" if w else "summer")
+	apply_mood(mood)
+	if _grass_cam.x != INF: update_grass(_grass_cam3, true)
+
 var mood := "sun"
 var sky_mat: ShaderMaterial
 var terrain_mat: ShaderMaterial
@@ -236,7 +398,7 @@ var contrast_out := 1.0
 
 func apply_mood(name: String) -> void:
 	mood = name
-	var m: Dictionary = MOODS[name]
+	var m := mood_values(name)
 	sun.rotation_degrees = m.sun_rot
 	sun.light_color = m.sun_color
 	sun.shadow_opacity = m.shadow_opacity
@@ -270,6 +432,9 @@ func apply_mood(name: String) -> void:
 		for fm in farm.mats: fm.set_shader_parameter("bounce", Vector3(0.30, 0.29, 0.17) * bk)
 	if crops != null:
 		for cm in crops.mats: cm.set_shader_parameter("cloud_shadow_k", m.cloud_shadow)
+	if snowfall != null:
+		snowfall.visible = season == "winter" and name == "cloud" and not _grass_inside
+		snowfall.material_override.set_shader_parameter("flake_col", Vector3(sky_mean.r, sky_mean.g, sky_mean.b) * 1.25)
 	if stream_mat != null:
 		stream_mat.set_shader_parameter("sky_col", Vector3(sky_mean.r, sky_mean.g, sky_mean.b))
 	_apply_grade(m)
@@ -825,6 +990,8 @@ func _house() -> void:
 		var nm := String(mi.name)
 		if nm.begins_with("interior"):
 			mi.layers = INTERIOR_LAYER
+		else:
+			snow_cover(mi)
 		for i in mi.get_surface_override_material_count():
 			var m = mi.get_surface_override_material(i)
 			if not (m is StandardMaterial3D): continue
@@ -1429,6 +1596,9 @@ func _tree_library() -> void:
 					mesh.surface_set_material(si, _leaf_material(m))
 					# 가문비나무의 바늘잎은 구운 색이 거의 검다. 먼 나무의 그림(impostor.gdshader의 spruce_near)과 같이 밝힌다 (#28)
 					if sp == "spruce": _leaf_of[m].set_shader_parameter("tint", Vector3(1.9, 1.85, 1.25))
+					if sp == "birch" and ResourceLoader.exists("res://assets/vegetation/birch-winter-color.png"):
+						_leaf_of[m].set_shader_parameter("deciduous", 1.0)
+						_leaf_of[m].set_shader_parameter("winter_tex", load("res://assets/vegetation/birch-winter-color.png"))
 					continue
 				if seen.has(m): continue # 한 GLB의 나무들은 껍질의 재질을 나눠 쓴다
 				seen[m] = true
@@ -1686,7 +1856,11 @@ func _forest() -> void:
 	mat.shader = load("res://shaders/impostor.gdshader")
 	mat.set_shader_parameter("color_tex", load("res://assets/vegetation/impostor-color.png"))
 	mat.set_shader_parameter("normal_tex", load("res://assets/vegetation/impostor-normal.png"))
-	mat.set_shader_parameter("cloud_shadow_k", MOODS[mood].cloud_shadow)
+	if im.has("birch_winter"):
+		var bu: Array = im.birch_winter.uv
+		mat.set_shader_parameter("bare_tex", load("res://assets/vegetation/impostor-birch-winter.png"))
+		mat.set_shader_parameter("bare_rect", Vector4(bu[0], bu[1], bu[2], bu[3]))
+	mat.set_shader_parameter("cloud_shadow_k", mood_values(mood).cloud_shadow)
 	forest_mat = mat
 	# 칸의 번호: 종 × 6 + 변형(a~f). 아틀라스의 칸을 이름으로 찾는다.
 	var uvs := PackedVector4Array()
@@ -1968,6 +2142,7 @@ func _undergrowth() -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.visibility_range_end = UNDER_FAR
 		_add("undergrowth", mi)
+		summer_only.append(mi)
 
 var UNDER_TRIES := 13000
 
@@ -2055,7 +2230,7 @@ func _update_tall_tufts(c: Vector2, inside: bool) -> void:
 		var far := 80.0 if t[3] else 62.0
 		var on: bool = not inside and d - half < far and (t[3] or d + half > 15.0)
 		t[0].visible = on
-		if on: t[0].multimesh.visible_instance_count = int(t[2] * lerpf(1.0, 0.35, smoothstep(26.0, far, d)) * lerpf(0.6, 1.0, grass_level))
+		if on: t[0].multimesh.visible_instance_count = int(t[2] * lerpf(1.0, 0.35, smoothstep(26.0, far, d)) * lerpf(0.6, 1.0, grass_level) * season_grass)
 
 # 들꽃: 흰 꽃과 노란 꽃이 풀 사이에 드문드문 핀다
 var flower_mesh: Mesh
@@ -2145,6 +2320,7 @@ void fragment() {
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_add("flowers", mi)
+	summer_only.append(mi)
 
 func _add(group: String, n: Node) -> void:
 	add_child(n)
@@ -2307,6 +2483,7 @@ func _roof_grass() -> void:
 	fi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	fi.visibility_range_end = 60.0
 	_add("roofgrass", fi)
+	summer_only.append(fi)
 	# 오린 풀 카드는 그리지 않는다
 	for mi in find_children("*grass*", "MeshInstance3D", true, false):
 		if house.is_ancestor_of(mi) or String(mi.name).ends_with("_grass"): mi.visible = false
@@ -2316,7 +2493,7 @@ func _update_roof_grass(cam_pos: Vector3, inside: bool) -> void:
 		var to_cam: Vector3 = cam_pos - t[1]
 		var d := to_cam.length()
 		t[0].visible = not inside and d < 58.0 and to_cam.dot(t[2]) > -1.5
-		t[0].multimesh.visible_instance_count = int(t[3] * lerpf(1.0, 0.45, smoothstep(14.0, 40.0, d)) * grass_level)
+		t[0].multimesh.visible_instance_count = int(t[3] * lerpf(1.0, 0.45, smoothstep(14.0, 40.0, d)) * grass_level * season_grass)
 
 func update_grass(cam_pos: Vector3, force := false) -> void:
 	var c := Vector2(cam_pos.x, cam_pos.z)
@@ -2334,6 +2511,7 @@ func update_grass(cam_pos: Vector3, force := false) -> void:
 		door = Vector2(dp.x, dp.z)
 		door_out = Vector2(dv.x, dv.z)
 	elif inside: door = from_house(house_info.door[0], house_info.door[1])
+	if snowfall != null: snowfall.visible = season == "winter" and mood == "cloud" and not inside # 집 안에는 눈이 내리지 않는다
 	_update_roof_grass(cam_pos, inside)
 	_update_tall_tufts(c, inside)
 	for i in grass_chunks.size():
@@ -2348,7 +2526,7 @@ func update_grass(cam_pos: Vector3, force := false) -> void:
 			var back: bool = l.y < 0.0 and l.y > -house_half().y - 6.0 and absf(l.x) < house_half().x + 3.0
 			if not (front or back): f = 0.0
 		var u := 1.0 - smoothstep(6.0, 13.0, d) if f > 0.0 else 0.0
-		grass_chunks[i].multimesh.visible_instance_count = int((grass_base[i] * f + (grass_counts[i] - grass_base[i]) * u) * grass_level)
+		grass_chunks[i].multimesh.visible_instance_count = int((grass_base[i] * f + (grass_counts[i] - grass_base[i]) * u) * grass_level * season_grass)
 
 # ---------------------------------------------------------------- 개울과 다리 (#19)
 
@@ -2448,6 +2626,7 @@ func _bridge() -> void:
 	for mi in house.find_children("wood", "MeshInstance3D", true, false): wood = mi.get_surface_override_material(0)
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
 		if wood != null: mi.set_surface_override_material(0, wood)
+		snow_cover(mi)
 
 # 선착장 (#21): 디디는 높이만 여기서 넣는다. 메시는 해변의 물체와 함께 yard.gd가 놓는다
 func _jetty() -> void:

@@ -48,8 +48,8 @@ func _ready() -> void:
 	elif args.has("fog"): main.world.env.fog_density = float(args.fog)
 	if args.has("aerial"): main.world.env.fog_aerial_perspective = float(args.aerial)
 	# --mood=분위기 (world.gd의 MOODS: sun, cloud)
-	# --season=winter: 식료품 창고의 천장에 걸린 것 (#20)
-	if args.has("season"): main.world.yard.set_season(args.season)
+	# --season=winter: 계절 (#33)
+	if args.has("season"): main.world.set_season(args.season)
 	if args.has("mood"):
 		main.world.apply_mood(str(args.mood))
 		main._mood_label()
@@ -991,7 +991,7 @@ func _tones() -> void:
 		main.world.apply_mood(mood)
 		for name in str(args.get("views", "play,west,wall,toward-house")).split(",", false):
 			main.world.grade_test = {}
-			main.world._apply_grade(main.world.MOODS[mood])
+			main.world._apply_grade(main.world.mood_values(mood))
 			await _pose_view(views[name])
 			for va in str(args.get("variants", "now")).split("|", false):
 				var parts := va.split(";")
@@ -1022,7 +1022,7 @@ func _tones() -> void:
 						main.world.water_mat.set_shader_parameter(String(k).substr(2), g[k])
 						set_w.append(String(k).substr(2))
 				main.world.grade_test = g
-				main.world._apply_grade(main.world.MOODS[mood])
+				main.world._apply_grade(main.world.mood_values(mood))
 				for i in 6: await RenderingServer.frame_post_draw
 				var dir := out.path_join(parts[0]).path_join(mood)
 				DirAccess.make_dir_recursive_absolute(dir)

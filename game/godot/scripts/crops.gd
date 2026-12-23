@@ -22,6 +22,8 @@ var _centers := PackedVector2Array()
 var _counts := PackedInt32Array()
 var _cam := Vector2(INF, INF)
 var mats := []
+var _shells: Array[MeshInstance3D] = [] # 멀리서 본 밭의 윗면
+var _level := 1.0
 
 func _at(x: float, z: float) -> Color:
 	var i := int((x - _rect.x) / _rect.z * _img.get_width())
@@ -104,6 +106,7 @@ func _shell(lo: Vector2, hi: Vector2) -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mi.extra_cull_margin = 1.2
 			w._add("crops", mi)
+			_shells.append(mi)
 
 func _kind_near(q: Array) -> float:
 	var r := 0.0
@@ -162,7 +165,14 @@ func _stalks(lo: Vector2, hi: Vector2) -> void:
 			_counts.append(it.size())
 
 # 카메라가 1 m 넘게 움직이면 덩어리마다 세우는 포기의 수를 바꾼다. 셰이더가 17~25 m에서 포기를 줄여 윗면 속으로 숨긴다.
+var winter := false
+func set_winter(on: bool) -> void:
+	winter = on
+	for n in _shells: n.visible = not on # 거둔 밭에는 그루터기만 남는다
+	if _cam.x != INF: update(Vector3(_cam.x, 0, _cam.y), _level, true)
+
 func update(cam: Vector3, level: float, force := false) -> void:
+	_level = level
 	var c := Vector2(cam.x, cam.z)
 	if _chunks.is_empty() or (not force and c.distance_to(_cam) < 1.0): return
 	_cam = c

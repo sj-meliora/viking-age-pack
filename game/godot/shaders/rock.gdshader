@@ -6,6 +6,7 @@ shader_type spatial;
 render_mode diffuse_burley;
 #include "res://shaders/review_mask.gdshaderinc"
 #include "res://shaders/rock_joints.gdshaderinc"
+#include "res://shaders/snow.gdshaderinc"
 
 uniform sampler2D noise_a : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap_anisotropic;
@@ -18,6 +19,7 @@ uniform vec3 lichen_o : source_color = vec3(0.60, 0.44, 0.20);
 global uniform float rock_fill; // 그늘진 바위가 볕 든 풀밭과 자갈에서 되받는 빛 (world.gd의 MOODS)
 uniform float moss_amount = 1.0;
 uniform float bump = 0.9;
+uniform float snow_k = 1.0; // 눈이 얹히는 정도: 사람이 밟는 디딤돌은 적다 (#33)
 uniform bool merged = false; // 여러 바위를 한 메시로 합친 것: 바위 안의 높이를 꼭짓점 색의 R에서 읽는다 (world.gd의 _merge_rocks)
 
 varying vec3 wpos;
@@ -91,8 +93,14 @@ void fragment() {
 	col *= mix(0.62, 1.0, smoothstep(-0.18, 0.12, lpos.y));
 	float wet = 1.0 - smoothstep(0.05, 0.4, wpos.y);
 	col *= mix(1.0, 0.6, wet);
+	// 겨울: 위를 보는 면과 턱에 눈이 얹힌다 (#33)
+	float snw = 0.0;
+	if (snow_amount > 0.001) {
+		snw = snow_on(N.y, n1 * 0.4 + n2 * 0.6, 0.42, 0.66) * smoothstep(0.30, 0.55, wpos.y) * snow_k;
+		col = mix(col, SNOW_COL * (0.92 + 0.12 * n1), snw);
+	}
 	ALBEDO = col;
-	ROUGHNESS = mix(mix(0.84, 0.95, m), 0.55, wet);
+	ROUGHNESS = mix(mix(mix(0.84, 0.95, m), 0.55, wet), SNOW_ROUGH, snw);
 	SPECULAR = 0.3; // 적지 않으면 0.5라서 비껴 본 면이 하늘빛을 얹고 허옇게 뜬다
 	// 굴곡: 세 방향에서 읽은 잔 굴곡(0.7/m)과 큰 굴곡(0.23/m)을 표면의 법선에 더한다 (whiteout 섞기)
 	vec3 tx = (texture(detail_normal, wpos.zy * 0.7).rgb * 2.0 - 1.0) + (texture(detail_normal, wpos.zy * 0.23 + 0.31).rgb * 2.0 - 1.0) * 0.8;
@@ -104,6 +112,7 @@ void fragment() {
 	tz = vec3(tz.xy * bk + N.xy, N.z);
 	vec3 wn = normalize(tx.zyx * b.x + ty.xzy * b.y + tz.xyz * b.z);
 	wn = normalize(wn - (jd - wn * dot(jd, wn)) * jw * joint_nk);
+	wn = normalize(mix(wn, N, snw * 0.8));
 	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 	EMISSION = col * vec3(1.0, 0.92, 0.74) * rock_fill * (1.0 - 0.6 * clamp(N.y, 0.0, 1.0));
 	if (review_mask > 0.5) { ALBEDO = vec3(0.0); ROUGHNESS = 1.0; METALLIC = 0.0; SPECULAR = 0.0; EMISSION = rm_color(RM_ROCKS); }

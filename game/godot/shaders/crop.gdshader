@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode cull_disabled, world_vertex_coords, diffuse_lambert_wrap, specular_disabled;
 
 #include "res://shaders/review_mask.gdshaderinc"
+#include "res://shaders/snow.gdshaderinc"
 global uniform vec3 hero_pos;
 global uniform float wind_strength;
 global uniform float fsr_bias;
@@ -49,11 +50,15 @@ void vertex() {
 
 void fragment() {
 	if (!FRONT_FACING) NORMAL = -NORMAL;
+	// 겨울: 거둔 밭의 그루터기. 낫으로 벤 높이(12~18 cm) 위는 그리지 않는다 (#33)
+	if (snow_amount > 0.5 && (v_h > 0.10 + 0.09 * fract(v_k * 37.0) || fract(v_k * 91.7) < 0.35)) discard; // 셋 가운데 하나는 눈에 다 묻힌다
 	vec4 c = texture(tex, UV, fsr_bias);
 	// 멀리서는 줄기가 화소보다 가늘어서 밉맵의 알파가 옅어진다. 자르는 값을 낮춰 성기지 않게 한다
 	if (c.a < mix(0.42, 0.14, smoothstep(3.0, 16.0, v_d))) discard;
-	float ao = mix(0.35, 1.0, smoothstep(0.1, 0.8, v_h));
+	float ao = max(mix(0.35, 1.0, smoothstep(0.1, 0.8, v_h)), snow_amount);
 	ALBEDO = c.rgb * v_k * gain;
+	// 그루터기는 바랜 짚빛이고 밑동은 눈에 묻힌다. 그림의 밑동은 잎의 그늘이라 거의 검어서 그대로 쓰지 않는다
+	if (snow_amount > 0.5) ALBEDO = mix(vec3(0.36, 0.31, 0.225) * v_k, SNOW_COL * 0.9, 1.0 - smoothstep(0.02, 0.07, v_h));
 	AO = ao;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.08; // 기본값이면 비껴 본 먼 밭에 하늘빛이 얹혀 모래밭처럼 허옇게 보인다 (#19)

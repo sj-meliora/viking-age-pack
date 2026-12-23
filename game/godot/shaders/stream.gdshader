@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, specular_schlick_ggx;
 
 #include "res://shaders/review_mask.gdshaderinc"
+#include "res://shaders/snow.gdshaderinc"
 global uniform float fsr_bias;
 uniform sampler2D noise_a : repeat_enable, filter_linear_mipmap;
 uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap;
@@ -50,5 +51,14 @@ void fragment() {
 	ROUGHNESS = mix(0.12, 0.7, foam);
 	SPECULAR = 0.0;
 	ALPHA = edge * COLOR.g * mix(0.70, 0.95, max(foam, fr));
+	// 겨울: 둑에서부터 얼음과 눈이 덮고, 물살이 센 가운데만 열려 있다 (#33)
+	if (snow_amount > 0.001) {
+		float ib = texture(noise_b, v_w.xz * 0.42).r;
+		float ice = snow_amount * smoothstep(0.40, 0.56, abs(u) + (ib - 0.5) * 0.7 - grade * 0.6);
+		ALBEDO = mix(ALBEDO, SNOW_COL * mix(0.72, 1.0, smoothstep(0.5, 0.8, abs(u))), ice);
+		EMISSION *= 1.0 - 0.85 * ice;
+		ROUGHNESS = mix(ROUGHNESS, 0.7, ice);
+		ALPHA = max(ALPHA, ice * edge * COLOR.g);
+	}
 	if (review_mask > 0.5) { ALBEDO = vec3(0.0); EMISSION = rm_color(RM_WATER); ALPHA = step(0.5, edge); }
 }

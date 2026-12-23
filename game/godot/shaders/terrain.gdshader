@@ -97,6 +97,7 @@ uniform float path_k = 1.0;
 
 #include "res://shaders/cloud_shadow.gdshaderinc"
 #include "res://shaders/review_mask.gdshaderinc"
+#include "res://shaders/snow.gdshaderinc"
 #include "res://shaders/haze.gdshaderinc"
 #include "res://shaders/rock_joints.gdshaderinc"
 #include "res://shaders/meadow.gdshaderinc"
@@ -424,6 +425,22 @@ void fragment() {
 	// 가파른 곳은 바위가 드러난다
 	near_col = mix(near_col, rock_c, rk);
 	near_col *= mix(0.82 + 0.36 * n4, 1.0, rw); // 위에서 내려다본 잔 얼룩은 가파른 바위에서 세로로 늘어나므로 뺀다
+	// 겨울: 풀은 마르고, 밟히지 않은 땅과 바위의 턱에 눈이 쌓인다. 물결이 닿는 해변과 길, 우리의 진흙에는 남지 않는다 (#33)
+	float snw = 0.0;
+	if (snow_amount > 0.001 && w_near > 0.002) {
+		float ly = dot(near_col, vec3(0.30, 0.59, 0.11));
+		near_col = mix(near_col, ly * vec3(1.34, 1.02, 0.62), snow_amount * 0.85 * (1.0 - rw) * (1.0 - sp.r) * (1.0 - yard));
+		float up = smoothstep(0.60, 0.84, nw.y + (n3 - 0.5) * 0.22 + (n2 - 0.5) * 0.14);
+		// 얇게 덮인 자리: 마른 풀과 흙이 군데군데 비친다
+		float thinly = smoothstep(0.22, 0.44, n2 * 0.55 + n3 * 0.30 + n4 * 0.15);
+		float swept = smoothstep(0.34, 0.72, wpos.y + (n2 - 0.5) * 0.35 + (n3 - 0.5) * 0.15);
+		float worn = clamp(max(trod * 0.95, yard * mix(0.72, 0.12, furrow)) + max(mud, puddle), 0.0, 1.0); // 갈아 둔 밭과 텃밭에는 고르게 쌓인다
+		snw = snow_amount * up * mix(0.45, 1.0, thinly) * swept * (1.0 - worn);
+		// 이랑의 등에는 눈이 얇고 골에는 깊다
+		vec3 sc = SNOW_COL * (0.84 + 0.24 * n1) * (0.94 + 0.12 * n4);
+		near_col = mix(near_col, sc, snw);
+		near_col *= 1.0 - 0.35 * snow_amount * trod; // 밟힌 길은 눈이 녹아 질척하다
+	}
 
 	// ---- 먼 산: pipeline/terrain/bake.py가 구운 상세 지도(far_map, 2 m/화소)의 굴곡과 숲으로 칠한다.
 	// 지도 밖(2 km 너머)은 메시의 높이와 경사로 칠한다.
@@ -495,6 +512,7 @@ void fragment() {
 	// 벼랑의 판과 틈: 벽을 옆에서 본 그림을 크기를 달리해 두 번(128 m와 410 m) 읽는다. 물에 비친 그림에는 넣지 않는다
 	vec3 cliff_d = vec3(0.0);
 	float cliff_w = 0.0;
+	float cliff_ledge = 0.0; // 벼랑의 턱: 여름에는 풀이, 겨울에는 눈이 앉는다
 #ifndef REFLECT_PASS
 	cliff_w = cliff_on * (1.0 - w_near) * smoothstep(0.10, 0.34, fslope);
 	if (cliff_w > 0.01) {
@@ -524,6 +542,7 @@ void fragment() {
 		}
 		cliff_d /= 1.0 + length(cliff_d) * cliff_soft; // 가장 센 굴곡을 누른다: 해를 받는 턱이 흰 점선으로 떴다
 		cl *= mix(1.0, clamp(1.0 + (bt.x - 0.47) * 3.4, 0.35, 1.7), cliff_tk * cliff_w);
+		cliff_ledge = bt.y * cliff_w;
 		cl = mix(cl, heath_green * 0.9, clamp(bt.y * 1.6, 0.0, 1.0) * 0.55 * cliff_w * (1.0 - smoothstep(tl, tl + 300.0, h)));
 	}
 #endif
@@ -555,6 +574,16 @@ void fragment() {
 	float sh = h + (f1 - 0.5) * 220.0 + (f3 - 0.5) * 60.0 - cav * 25.0;
 	float sn = smoothstep(snow_line - 60.0, snow_line + 60.0, sh);
 	sn *= 1.0 - smoothstep(0.42, 0.66, fslope - min(cav, 0.0) * 0.04);
+	if (snow_amount > 0.001) {
+		// 겨울에는 물가까지 눈이 덮인다. 벼랑은 턱과 금에만 얹혀서 바위가 드러나고, 숲은 갓 사이의 바닥이 희다 (#33)
+		float ws = 1.0 - smoothstep(0.24, 0.50, fslope + (f3 - 0.5) * 0.24 - clamp(cav, -2.0, 2.0) * -0.02);
+		ws = max(ws, clamp(cliff_ledge * 2.8, 0.0, 1.0) * 0.9 * (1.0 - smoothstep(0.62, 0.86, fslope)));
+		ws *= mix(1.0, 0.42 + 0.35 * smoothstep(0.4, 0.62, fcrown * 0.6 + fcrown2 * 0.4), thin);
+		ws *= smoothstep(1.0, 4.0, h + (f3 - 0.5) * 3.0);
+		sn = max(sn, snow_amount * ws);
+		float lf = dot(far_col, vec3(0.30, 0.59, 0.11));
+		far_col = mix(far_col, lf * vec3(1.16, 1.02, 0.80), snow_amount * 0.6 * (1.0 - thin * 0.6));
+	}
 	far_col = mix(far_col, snow_col * (0.86 + 0.14 * f3) * mix(0.82, 1.0, smoothstep(-2.0, 1.0, cav)), sn);
 	// 골은 빛이 덜 든다
 	far_col *= mix(1.0, clamp(0.8 + cav * 0.06, 0.62, 1.0), w_map * (1.0 - sn * 0.5));
@@ -610,6 +639,7 @@ void fragment() {
 	ALBEDO = col;
 	float near_rough = mix(mix(mix(0.96, 0.85, max(rk, sp.g)), mix(0.78, 0.93, max(trod, furrow)), yard), mix(0.7, 0.42, peb_on), wet * sp.r);
 	near_rough = mix(mix(near_rough, 0.62, mud), 0.24, puddle);
+	near_rough = mix(near_rough, SNOW_ROUGH, snw);
 	ROUGHNESS = mix(mix(mix(0.95, 0.72, sn), 0.4, wfall), near_rough, w_near);
 	// 풀밭은 잎이 빛을 흩어서 비껴 봐도 하늘을 비추지 않는다. 기본값(0.5)이면 풀잎이 끝나는 32 m 밖의 땅이 하늘빛을 얹어서
 	// 모래밭처럼 허옇게 떠 보였다. 풀잎(0.08)에 맞춘다. (#31)
@@ -619,6 +649,7 @@ void fragment() {
 	SPECULAR = mix(spec0, mead_spec, max(grassy, (1.0 - w_near) * gw * homely));
 	// 밟혀 다져진 마른 흙(길, 마당, 우리, 텃밭)도 0.5면 해를 마주 볼 때 하늘을 비춰 콘크리트처럼 허옇게 뜬다. 젖은 진흙과 웅덩이만 비춘다 (#23)
 	SPECULAR = mix(SPECULAR, 0.18, w_near * yard * (1.0 - sp.r) * (1.0 - max(puddle, mud * 0.45)));
+	SPECULAR = mix(SPECULAR, SNOW_SPEC, max(snw * w_near, snow_amount * sn * (1.0 - w_near)));
 	// 폭포의 흰 물은 그늘에서도 조금 밝다 (물보라가 하늘빛을 흩뿌린다)
 	EMISSION = vec3(0.10, 0.11, 0.12) * wfall * (1.0 - w_near);
 	EMISSION += near_col * vec3(1.0, 0.92, 0.74) * rock_fill * w_near * rw * (1.0 - 0.6 * clamp(nw.y, 0.0, 1.0));
@@ -664,6 +695,14 @@ void fragment() {
 		vec3 pn = vec3(g, sqrt(max(1.0 - dot(g, g), 0.05))) * 0.5 + 0.5;
 		NORMAL_MAP = mix(NORMAL_MAP, pn, pw);
 		NORMAL_MAP_DEPTH = mix(NORMAL_MAP_DEPTH, 1.0, pw);
+	}
+	// 눈은 풀과 자갈의 굴곡을 덮는다: 바람이 만든 완만한 둔덕(1~3 m)만 남긴다 (#33)
+	if (snw > 0.01) {
+		vec2 s1 = texture(detail_normal, p * 0.16).rg * 2.0 - 1.0;
+		vec2 s2 = texture(detail_normal, p * 0.55 + 0.3).rg * 2.0 - 1.0;
+		vec2 sg = s1 * 0.30 + s2 * 0.16;
+		NORMAL_MAP = mix(NORMAL_MAP, vec3(sg, sqrt(max(1.0 - dot(sg, sg), 0.05))) * 0.5 + 0.5, snw);
+		NORMAL_MAP_DEPTH = mix(NORMAL_MAP_DEPTH, 1.0, snw);
 	}
 	float hz = haze_amount(wpos, CAMERA_POSITION_WORLD);
 	ALBEDO *= 1.0 - hz;
