@@ -6,7 +6,7 @@
 - 프롬프트는 공통 조건 뒤에 대상별 묘사를 붙여서 쓴다.
 - 입력 그림은 생성에 그대로 쓰는 원본이므로 PNG로 둔다.
 - 시험 결과에 따라 프롬프트를 고치면 이 문서도 함께 고친다. 프롬프트는 Claude가 제안한 것이다.
-- 주인공의 아내를 만드는 프롬프트는 [`wife.md`](wife.md)에 따로 있다. 그림 여섯 장이고, 아직 써 보지 않았다.
+- 주인공의 아내를 만드는 프롬프트는 [`wife.md`](wife.md)에 따로 있다. 그림 여섯 장이고, 1번이 나왔다.
 
 ## 만든 입력 그림
 
@@ -34,6 +34,7 @@
 | [`people/hero-clothed-t-left.png`](people/hero-clothed-t-left.png) | 옷 입은 주인공의 T 자세, 왼쪽 옆모습. 사용자가 `hero-body-t-left.png`와 `hero-clothed-t.png`를 첨부하고 아래의 "옷 입은 주인공"의 2번 프롬프트로 제미나이에서 만들었다. `hero-body-t-left.png`와 픽셀까지 겹친다. 출처와 사용 조건은 `hero-body.png`와 같다. |
 | [`people/hero-clothed-a-left.png`](people/hero-clothed-a-left.png) | 옷 입은 주인공의 A 자세, 왼쪽 옆모습. 사용자가 `hero-body-a-left.png`와 `hero-clothed-t.png`를 첨부하고 아래의 "옷 입은 주인공"의 2번 프롬프트로 제미나이에서 만들었다. `hero-body-a-left.png`와 픽셀까지 겹친다. 출처와 사용 조건은 `hero-body.png`와 같다. |
 | [`people/hero-clothed-a.png`](people/hero-clothed-a.png) | 옷 입은 주인공의 A 자세, 앞모습. 서 있기의 옷을 판정할 때 견주는 그림이다. 사용자가 `hero-body-a.png`와 `hero-clothed-t.png`를 첨부하고 아래의 "옷 입은 주인공"의 2번 프롬프트로 제미나이에서 만들었다. `hero-body-a.png`와 픽셀까지 겹친다. 출처와 사용 조건은 `hero-body.png`와 같다. |
+| [`people/wife-body-t.png`](people/wife-body-t.png) | 주인공의 아내의 T 자세, 앞모습. 몸에 붙는 운동복을 입었다. 사용자가 [`wife.md`](wife.md)의 1번 프롬프트와 1번을 고치는 프롬프트로 제미나이에서 만들었다(2304 × 1728). 특정한 실제 인물을 본뜨지 않았고, 사용자가 보고 이 그림으로 정했다. 출처와 사용 조건은 `hero-body.png`와 같다. |
 | [`people/mother.png`](people/mother.png) | 어머니 |
 | [`people/son.png`](people/son.png) | 큰아들 |
 | [`people/daughter.png`](people/daughter.png) | 딸 |
