@@ -29,6 +29,8 @@ uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap;
 uniform vec3 deep : source_color = vec3(0.075, 0.150, 0.165);
 uniform vec3 shallow : source_color = vec3(0.235, 0.270, 0.215); // 얕은 물: 자갈 위의 올리브빛
 uniform float body_gain = 1.0;    // 물속에서 되돌아 나오는 빛의 배율 (은빛 물의 시험 값 2.0)
+global uniform vec4 sky_night;    // z: 오로라의 세기 (#41)
+uniform vec2 aurora_floor = vec2(0.05, 0.70); // 오로라가 뜬 밤에 비친 그림을 덧보태는 몫 (둘레, 초록빛이 어린 자리). 실제의 비율(내려다볼 때 2%)로는 검은 물에 오로라가 어리지 않는다
 uniform float sheen_k = 0.4;      // 바람이 거친 물이 하늘을 넓게 비추는 몫. 가까운 물까지 넣고 빨리 흘리면 비친 모양의 떨림이 0.015에서 0.85 화소로 커진다. 그래서 먼 물에만 넣고 거의 세워 둔다 (#29)
 // 잔물결의 밝기 (#29, Claude가 정한 결정): 이쪽으로 기운 면은 물속의 빛을, 저쪽으로 누운 면은 하늘을 더 보인다. 그 차이를 하늘의
 // 평균색으로만 더해서, 비친 그림의 자리는 옮기지 않는다. 보이는 잔물결(nw)로 정하면 폭포 쪽의 가장자리 떨림이 0에서 0.53 화소로
@@ -321,7 +323,7 @@ void fragment() {
 	vec2 srp = (d1 * 0.70 + d2 * 0.72) * slope_rms * wind;
 	float fw = 0.02 + 0.98 * pow(1.0 - clamp(dot(normalize(vec3(-srp.x, 1.0, -srp.y)), v), 0.0, 1.0), 5.0);
 	float ripple = (fw - fres) * ripple_k * (0.35 + 0.65 * ruffle) * (1.0 - foam) + ring * 0.16;
-	float rf = fres * (1.0 - foam);
+	float rf = (fres + (1.0 - fres) * smoothstep(0.0, 0.2, sky_night.z) * mix(aurora_floor.x, aurora_floor.y, smoothstep(0.08, 0.55, (refl.g - refl.r) / max(refl.g, 1e-3)))) * (1.0 - foam);
 	ALBEDO = mix(body * (1.0 - rf * refl_on), foam_col, foam);
 	vec3 mir = max(refl * rf + sheen_col * ripple, refl * rf * 0.25);
 	if (refl_knee > 0.0) {

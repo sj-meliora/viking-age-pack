@@ -664,6 +664,7 @@ func apply_mood(name: String) -> void:
 		sky_dir = Daylight.dir(m.sun_alt, m.sun_az)
 		m["far_col"] = m.sun_color
 		m["far_energy"] = m.sun_energy
+		_night_lift(m)
 		_key_light(m)
 		key = float(m.sun_energy) / float(mood_base(name).sun_energy)
 	var sd: Vector3 = sun.transform.basis.z.normalized()
@@ -679,6 +680,7 @@ func apply_mood(name: String) -> void:
 	RenderingServer.global_shader_parameter_set("sky_belt", Vector4(bl.x, bl.y, bl.z, clampf(bl.x / 0.13, 0.0, 1.0)))
 	_far_sun(m, sky_dir)
 	_sky_misc(m)
+	_night_sky(m)
 	for k in ["horizon_power", "cloud_cover", "cloud_soft", "cloud_opacity"]:
 		if sm.get_shader_parameter(k) != m[k]: sm.set_shader_parameter(k, m[k])
 	# 땅을 비추는 큐브맵: 시각이 흐르는 동안에는 가끔만 다시 굽는다
@@ -715,6 +717,13 @@ func apply_mood(name: String) -> void:
 		snowfall.material_override.set_shader_parameter("flake_col", Vector3(sky_mean.r, sky_mean.g, sky_mean.b) * 1.25)
 	if stream_mat != null:
 		stream_mat.set_shader_parameter("sky_col", Vector3(sky_mean.r, sky_mean.g, sky_mean.b))
+		# 비친 둑의 빛은 계절의 색을 띠고, 하늘이 어두워진 만큼 어두워진다. 고정해 두었을 때는 겨울 밤에 개울만 초록으로 빛났다 (#41)
+		var bank: Vector3 = {"autumn": Vector3(0.080, 0.062, 0.030), "winter": Vector3(0.150, 0.165, 0.190)}.get(season, Vector3(0.055, 0.075, 0.040))
+		if m.has("sun_alt"):
+			var b0 := mood_base(name)
+			var mean0: Color = ((b0.zenith as Color).srgb_to_linear() * 0.45 + (b0.horizon as Color).srgb_to_linear() * 0.55) * float(b0.air)
+			bank *= clampf(sky_mean.get_luminance() / maxf(mean0.get_luminance(), 1e-4), 0.0, 1.2)
+		stream_mat.set_shader_parameter("bank_col", bank)
 	_apply_grade(m)
 	if dusk != null: dusk.apply(day)
 	RenderingServer.global_shader_parameter_set("sun_dir", sd)
@@ -735,13 +744,13 @@ var dusk: DuskLights # 저녁의 불빛 (#39)
 var day_k := 1.0 # 늦은 오후에 견준 하늘빛의 밝기. 집 안에 드는 빛에 쓴다
 
 # 해가 산 뒤로 지면 직사광을 끄고, 어두워지면 달빛으로 바꾼다. 직사광 하나로 두 빛을 이어 쓰되, 둘 다 꺼진 사이에 방향을 바꾼다.
-# 달은 해의 맞은편에 있다(보름달). 하늘의 달은 #41에서 그린다
+# 달의 길은 Daylight.moon_at이 정하고, 하늘의 달과 별은 shaders/night_sky.gdshaderinc가 그린다 (#41)
 func _key_light(m: Dictionary) -> void:
 	var night := smoothstep(-3.4, -5.2, float(m.sun_alt)) # 봄의 한밤에도 해는 -5도까지만 내려간다. 그때에도 달빛이 다 차야 한다
 	sun.light_specular = lerpf(1.0, 0.25, night) # 달을 마주 보면 풀 밑의 땅이 잿빛으로 번들거렸다
 	if night > 0.0:
 		sun.light_color = Daylight.MOON_COLOR
-		m.sun_energy = Daylight.MOON_ENERGY * night * float(mood_base(mood).sun_energy) / float(MOODS["sun"].sun_energy)
+		m.sun_energy = Daylight.MOON_ENERGY * NIGHT_MOON[season] * night * float(mood_base(mood).sun_energy) / float(MOODS["sun"].sun_energy)
 	# 시각이 흐르는 동안 빛의 방향을 프레임마다 조금씩 돌리면 그림자를 매번 다시 그려서, 그림자의 가장자리와 풀밭이
 	# 자글거렸다(멈췄을 때 3.1%, 흐를 때 10.3%). 그래서 방향은 멈춰 두고, 구름이 해를 가려 그림자가 사라진 동안에만 옮긴다.
 	# 빛이 거의 없는 해질녘과, 버튼으로 빠르게 넘길 때에는 바로 따라간다 (Claude가 정한 결정)
@@ -753,9 +762,50 @@ func _key_light(m: Dictionary) -> void:
 		u = Daylight.sun_at(_key_clock, season, mood_base(mood).sun_rot)
 	else: _key_clock = clock
 	_key_night = night > 0.0
-	if _key_night: sun.rotation_degrees = Vector3(-clampf(-u.alt + 6.0, 24.0, 40.0), 180.0 - fposmod(u.az + 180.0, 360.0), 0)
+	if _key_night:
+		var mo := Daylight.moon_at(u)
+		sun.rotation_degrees = Vector3(-maxf(mo.alt, 16.0), 180.0 - mo.az, 0)
 	else: sun.rotation_degrees = Vector3(-maxf(u.alt, 3.0), 180.0 - float(u.az), 0)
 	m.sun_energy = float(m.sun_energy) * _pass_k()
+
+# 밤하늘 (#41, Claude가 정한 결정): 별과 오로라는 맑은 날에만 보인다. 여름과 봄의 밤은 이 위도에서 완전히 어두워지지 않으므로 별이 드물고
+# 오로라가 없다. 오로라의 세기는 천천히 커졌다 작아진다.
+const STARS := {"summer": 0.45, "autumn": 1.0, "winter": 1.0, "spring": 0.35}
+const AURORA := {"summer": 0.0, "autumn": 0.75, "winter": 1.0, "spring": 0.0}
+# 눈밭에 맞춘 노출로는 겨울밤의 눈이 아닌 것(사람, 배, 물)이 모두 까맣다. 땅이 받는 하늘빛을 올리고 달빛을 낮춰 차이를 줄인다
+const NIGHT_AMB := {"summer": 1.35, "autumn": 2.1, "winter": 2.6, "spring": 1.2}
+const NIGHT_MOON := {"summer": 1.0, "autumn": 1.0, "winter": 0.75, "spring": 1.0}
+
+func _night_lift(m: Dictionary) -> void:
+	var k := smoothstep(-1.0, -5.0, float(m.sun_alt))
+	m["amb"] = float(m.get("amb", 1.0)) * lerpf(1.0, NIGHT_AMB[season], k)
+	m["far_light"] = float(m.get("far_light", 1.0)) * lerpf(1.0, 1.5, k) # 건너편 벽이 까만 판이 되지 않게
+
+var night_test := Vector3.ONE # 시험용: 별, 달, 오로라에 곱하는 값
+var _night_k := 0.0
+
+func _night_sky(m: Dictionary) -> void:
+	var stars := 0.0
+	var moon := Vector4(0, 1, 0, 0)
+	_night_k = 0.0
+	if m.has("sun_alt"):
+		var alt: float = m.sun_alt
+		var clear := 1.0 if mood == "sun" else 0.0
+		_night_k = smoothstep(-3.0, -6.0, alt) * clear * night_test.z
+		stars = smoothstep(-2.0, -5.5, alt) * STARS[season] * clear * night_test.x
+		var mo := Daylight.moon_at({"az": m.sun_az})
+		var d := Daylight.dir(mo.alt, mo.az)
+		moon = Vector4(d.x, d.y, d.z, smoothstep(3.0, -3.5, alt) * (1.0 if mood == "sun" else 0.25) * night_test.y)
+	RenderingServer.global_shader_parameter_set("sky_moon", moon)
+	_night = Vector4(stars, clock / 24.0 * TAU, 0.0, 0.10 * smoothstep(-1.0, -5.0, float(m.get("sun_alt", 90.0))) if mood == "sun" else 0.0)
+	_aurora_flow()
+
+var _night := Vector4.ZERO
+func _aurora_flow() -> void: # 프레임마다 (전역 값이라 큐브맵을 다시 굽지 않는다)
+	var t := Time.get_ticks_msec() / 1000.0 if aurora_clock < 0.0 else aurora_clock
+	_night.z = 0.16 * _night_k * AURORA[season] * (0.72 + 0.28 * sin(t * 0.071) * sin(t * 0.029 + 1.0))
+	RenderingServer.global_shader_parameter_set("sky_night", _night)
+var aurora_clock := -1.0
 
 # 산의 그늘과 벽에 남는 볕 (#39, mountain_shade.gd): 해가 낮아질수록 먼 벽에 산의 그늘을 넣는다. 마당의 직사광은 해가 산등성이에
 # 닿으면 꺼지지만 벽의 위쪽에는 해가 지평선에 닿을 때까지 볕이 남으므로, 마당에서 빠진 만큼의 볕을 먼 벽에 따로 더한다.
@@ -2036,6 +2086,7 @@ func tick(dt: float) -> void:
 	_tick_shade()
 	cloud_t += dt
 	RenderingServer.global_shader_parameter_set("cloud_time", cloud_t)
+	if _night_k > 0.0: _aurora_flow()
 	_tick_wind(dt)
 	if hearth_light == null: return
 	fire_t += dt

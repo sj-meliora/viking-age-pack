@@ -81,6 +81,10 @@ func _ready() -> void:
 	for kv in String(args.get("tparam", "")).split(",", false):
 		var tv: PackedStringArray = kv.split(":")
 		main.world.terrain_mat.set_shader_parameter(tv[0], float(tv[1]))
+	# --night=별:달:오로라: 밤하늘의 세 가지에 곱하는 값 (#41)
+	if args.has("night"):
+		var nv := str(args.night).split(":")
+		main.world.night_test = Vector3(float(nv[0]), float(nv[1]), float(nv[2]))
 	# --sparam=이름:값,이름:값: 하늘의 셰이더 값을 바꾼다 (#29)
 	for kv in String(args.get("sparam", "")).split(",", false):
 		var sv: PackedStringArray = kv.split(":")
@@ -988,6 +992,8 @@ func _review_seqs() -> Array:
 		["shore-still-down", W, 0.0, [PI - 0.35, 0.30, 3.0], IDLE, 30, 0.0],
 		# 물가에 서서 폭포 쪽을 천천히 돌아본다(프레임마다 0.01 rad, 손가락으로 천천히 끄는 빠르기): "시야에 따라 떨린다" (#27)
 		["shore-pan", W, 0.0, [-2.89, 0.14, 4.2], IDLE, 36, 0.01],
+		# 밤하늘을 천천히 훑는다: 별이 켜졌다 꺼지는지 (#41). --times=night --time-seqs=night-pan으로 본다. 자가 점검의 기본 구간은 아니다
+		["night-pan", Vector2(6.9, 36.5), 1.30, [4.34, -0.10, 4.6], IDLE, 30, 0.003],
 		# 가끔 부는 센 바람의 앞머리가 풀밭과 보리밭을 쓸고 지나간다. 마지막 값은 앞머리가 시작하는 자리(주인공에서 바람이 오는 쪽으로 몇 m)다.
 		# 자가 점검의 기본 구간은 아니다. --seq-step=4로 네 걸음마다 그리면 지나가는 모습 전체를 짧게 본다 (#32)
 		["gust-yard", S, hy, [cy, 0.12, 4.2], IDLE, 48, 0.0, 14.0],

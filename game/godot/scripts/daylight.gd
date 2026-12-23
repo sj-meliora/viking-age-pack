@@ -131,6 +131,13 @@ static func _sun(h: float, season: String, q: Dictionary) -> Dictionary:
 	elif alt < LOW: p = 0.12 * (alt - SKYLINE) / (LOW - SKYLINE)
 	return {"alt": alt, "az": az, "p": p, "am": h < 0.0}
 
+# 달 (#41, Claude가 정한 결정): 해가 지면 피요르드의 동쪽 끝에서 뜨고, 밤새 남쪽 벽 위로 올라간다. 달이 실제로 지나는 길 대신,
+# 농장에서 본 산등성이(동 5도, 남 28~33도)보다 늘 높은 길을 골랐다. 밤의 시작 화면에서 동쪽 골짜기 위에 달이 보인다.
+static func moon_at(sun: Dictionary) -> Dictionary:
+	var v := clampf(fposmod(float(sun.az) - SET_AZ + 20.0, 360.0) - 20.0, 0.0, 188.0) / 188.0 # 해가 진 때 0, 뜨는 때 1
+	if v > 0.0 and fposmod(float(sun.az) - SET_AZ, 360.0) > 188.0: v = 0.0 # 낮
+	return {"alt": 8.0 + 34.0 * pow(v, 3.0), "az": 101.0 + 119.0 * pow(v, 6.0)}
+
 static func dir(alt: float, az: float) -> Vector3: # 게임의 축: x 동쪽, z 남쪽
 	var a := deg_to_rad(alt)
 	var b := deg_to_rad(az)

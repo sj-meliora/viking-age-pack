@@ -28,6 +28,7 @@ global uniform vec3 sky_dusk;     // 노을: 해가 있는 쪽의 지평선에�
 global uniform vec3 sky_under;    // 낮은 해가 밑에서 비춘 구름의 밑면 (#39)
 global uniform vec4 sky_belt;     // rgb: 해를 등진 하늘의 분홍 띠, a: 그 밑에 차오르는 푸른 그늘 (#39)
 global uniform vec4 sky_misc;     // x: 해 둘레의 빛, y: 눈에 보이는 하늘의 밝기(큐브맵은 1), z: 해의 원반의 밝기, w: 땅을 비추는 하늘빛의 비율
+#include "res://shaders/night_sky.gdshaderinc"
 uniform float bake = 0.0;         // 큐브맵을 다시 굽게 하는 값. 그림에는 쓰지 않는다
 uniform float horizon_power = 3.0; // 클수록 지평선의 옅은 띠가 좁다
 uniform float sun_disc = 0.99996; // 해의 원반의 크기(코사인)
@@ -67,7 +68,7 @@ uniform float cloud_comb = 0.7;       // 층마다 읽는 그림을 층 사이 �
 uniform int cloud_steps = 8;          // 층의 수 (낮은 화질에서는 5)
 
 vec4 cloud_volume(vec3 d, vec3 pos, vec3 sky_col, float sd) {
-	float th = 1.0 - cloud_cover;
+	float th = 1.0 - cloud_cover + sky_night.w;
 	vec2 sun2 = normalize(sky_sun.xz + vec2(1e-4)) * (420.0 / cloud_scale);
 	vec2 drift = cloud_wind * cloud_time;
 	// 수평선 가까이에서는 층 사이가 옆으로 크게 벌어져 계단이 보이므로 두께를 줄인다
@@ -111,7 +112,7 @@ vec4 cloud_volume(vec3 d, vec3 pos, vec3 sky_col, float sd) {
 }
 
 float cloud_d(float n) {
-	float th = 1.0 - cloud_cover;
+	float th = 1.0 - cloud_cover + sky_night.w;
 	return smoothstep(th - cloud_soft * 0.5, th + cloud_soft * 0.5, n);
 }
 
@@ -149,7 +150,7 @@ void sky() {
 		vec2 wp = POSITION.xz + d.xz * t;
 		if (!AT_CUBEMAP_PASS) wp -= cloud_wind * cloud_time;
 		vec2 uv = wp / cloud_scale;
-		float th = 1.0 - cloud_cover;
+		float th = 1.0 - cloud_cover + sky_night.w;
 		if (cloud_vol > 0.5 && !AT_CUBEMAP_PASS) {
 			vec4 v = d.y > 0.004 ? cloud_volume(d, POSITION, col, sd) : vec4(0.0);
 			float far = smoothstep(0.32, 0.0, d.y);
@@ -202,13 +203,25 @@ void sky() {
 	}
 	if (!AT_CUBEMAP_PASS) {
 		col *= sky_misc.y;
+		if (d.y > 0.0 && sky_moon.w + sky_night.x > 0.0) { // 밤하늘 (#41)
+			float px = max(length(dFdx(EYEDIR)), length(dFdy(EYEDIR))); // 화소 하나의 각
+			vec4 mn = sky_moon.w > 0.0 ? night_moon(d, px, cloud_tex) : vec4(0.0);
+			float open = 1.0 - dens;
+			if (sky_night.x > 0.0) col += night_stars(d, px, cloud_tex) * sky_night.x * open * smoothstep(0.03, 0.30, d.y) * (1.0 - mn.a);
+			if (sky_night.z > 0.0) col += night_aurora(d, TIME, cloud_tex) * sky_night.z * (0.15 + 0.85 * open);
+			col += night_halo(d) * sky_moon.w * (1.0 + 1.2 * dens);
+			col += mn.rgb * mn.a * 0.24 * sky_moon.w * (1.0 - 0.85 * dens); // 이지러진 쪽도 달무리가 앞을 덮어서 하늘보다 어둡지 않다
+		}
 		if (mist.a > 0.0) { // 낮은 하늘도 물안개에 잠긴다. 빛줄기는 산과 이어진다 (#40)
 			float mt = mist.a * MIST_H * exp(-max(POSITION.y, 0.0) / MIST_H) / max(d.y, 0.003);
 			col = mix(col, mist_rgb(d, sky_sun), 1.0 - exp(-min(mt, mist.a * 3000.0)));
 			col += mist_shafts(d, sky_sun);
 		}
 	}
-	else col *= sky_light;
+	else {
+		col *= sky_light;
+		col += vec3(0.010, 0.050, 0.024) * sky_night.z * max(d.y, 0.0); // 오로라의 빛이 눈과 땅에 옅게 어린다 (#41)
+	}
 	if (review_mask > 0.5 && !AT_CUBEMAP_PASS) col = rm_color(dens > 0.5 ? RM_CLOUD : RM_SKY);
 	// 해가 질 때 (#39): 땅을 비추는 빛은 구름의 붉은빛을 덜어 낸다. 그대로 두면 모래와 나무가 모두 자줏빛으로 물든다
 	if (AT_CUBEMAP_PASS) {
