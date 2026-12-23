@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode cull_disabled, world_vertex_coords, diffuse_lambert_wrap, specular_schlick_ggx;
 
 #include "res://shaders/review_mask.gdshaderinc"
+#include "res://shaders/wind.gdshaderinc"
 global uniform vec3 hero_pos;
 global uniform float wind_strength;
 uniform sampler2D noise_a : repeat_enable, filter_linear_mipmap;
@@ -29,7 +30,7 @@ void vertex() {
 	q.y *= tall * mix(0.75, 1.15, fract(rnd * 5.3)) * k;
 	vec3 sd = normalize(cross(vec3(0.0, 1.0, 0.0), NORMAL) + vec3(1e-5));
 	q += sd * (UV.x - 0.5) * 2.0 * max(d * px_w - 0.006, 0.0);
-	float gust = smoothstep(0.35, 0.72, texture(noise_a, root.xz * 0.021 - vec2(TIME * 0.045, TIME * 0.026)).r);
+	float gust = wind_wave(noise_a, root.xz);
 	q.xz += vec2(0.872, 0.490) * (0.2 + gust + 0.2 * sin(TIME * 2.3 + rnd * 6.28)) * wind_strength * 0.03 * v_h * v_h;
 	vec2 away = root.xz + vec2(0.0, dz) - hero_pos.xz;
 	float push = 1.0 - smoothstep(0.15, 0.50, length(away));

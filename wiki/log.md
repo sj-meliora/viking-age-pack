@@ -56,4 +56,5 @@
 - 2026-12-23 11:33 [개선] 겨울을 만들었다: 눈 덮인 땅과 지붕, 잎을 떨군 자작나무, 고드름, 내리는 눈, 물가의 얼음, 낮은 해. 수련장의 방패 뒷면이 까맣던 것도 고쳤다 (`game/seasons.md`, `game/light-weather.md`, `world/trees.md`)
 - 2026-12-23 12:27 [개선] 가을과 봄을 만들어 네 계절을 채웠다. 겨울 산이 잿빛이던 것과, 올려다본 구름의 가장자리가 빗살처럼 보이던 것도 고쳤다 (`game/seasons.md`, `game/light-weather.md`, `world/trees.md`)
 - 2026-12-23 13:33 [개선] 밋밋하던 흙길에 박힌 돌과 밟힌 두 줄, 가운데의 풀을 넣고, 갈매기와 까마귀, 바람에 날리는 물안개, 가을의 낙엽을 더했다 (`game/grass-ground.md`, `world/waterfall.md`, `world/animals.md`, `game/seasons.md`)
-- 2026-12-23 14:50 [개선] 물가에 작은 물결이 밀려왔다 물러나게 하고, 얕은 물을 가로지르던 곧은 선을 없애고, 먼 물에 거의 멈춘 바람결을 넣었다. 0.1.68과 0.1.72의 독립 평가(새 판 19, 전 2, 차이 없음 7)도 적었다 (`game/water-waves.md`, `game/shore-beach.md`, `game/blind-critics.md`, `insights/improvements.md`)
+- 2026-12-23 14:44 [개선] 물가에 작은 물결이 밀려왔다 물러나게 하고, 얕은 물을 가로지르던 곧은 선을 없애고, 먼 물에 거의 멈춘 바람결을 넣었다. 0.1.68과 0.1.72의 독립 평가(새 판 19, 전 2, 차이 없음 7)도 적었다 (`game/water-waves.md`, `game/shore-beach.md`, `game/blind-critics.md`, `insights/improvements.md`)
+- 2026-12-23 16:05 [개선] 풀, 이삭, 나뭇잎, 풀밭의 칠이 함께 읽는 바람의 띠를 만들고, 흐린 날 산허리에 옅은 구름을 걸고, 종잇조각 같던 바위턱에 풀과 고사리를 심고 겨울의 눈 가장자리를 벗겼다 (`game/grass-ground.md`, `game/sky-clouds.md`, `game/rocks-cliffs.md`)

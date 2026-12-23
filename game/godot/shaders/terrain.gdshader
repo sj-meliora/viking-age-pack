@@ -64,6 +64,8 @@ uniform vec3 rust : source_color = vec3(0.36, 0.30, 0.24);
 uniform vec3 lichen_col : source_color = vec3(0.50, 0.50, 0.45);
 uniform vec3 snow_col : source_color = vec3(0.90, 0.92, 0.95);
 // 먼 땅의 상세 지도: RG 기울기(x, z), B 둘레보다 높은 정도, A 나무가 덮은 정도. far_rect는 (x0, z0, 폭, 깊이)다.
+global uniform float wind_strength;
+uniform float wind_k = 0.50;    // 바람이 지나가는 풀밭이 밝아지는 정도 (#32)
 uniform float swash_h = 0.055;  // 밀려오는 물결이 자갈 위로 오르는 높이 (m). 해변의 기울기가 0.06이라 1 m 안팎을 덮는다 (#32)
 uniform float swash_t = 5.6;    // 한 번 밀려왔다 물러나는 시간 (초)
 uniform vec3 swash_water : source_color = vec3(0.235, 0.270, 0.215); // water.gdshader의 shallow와 같은 빛
@@ -113,6 +115,7 @@ uniform float path_k = 1.0;
 
 #include "res://shaders/cloud_shadow.gdshaderinc"
 #include "res://shaders/review_mask.gdshaderinc"
+#include "res://shaders/wind.gdshaderinc"
 #include "res://shaders/snow.gdshaderinc"
 #include "res://shaders/season.gdshaderinc"
 #include "res://shaders/haze.gdshaderinc"
@@ -127,6 +130,10 @@ float seg_dist(vec2 p, vec2 a, vec2 b) {
 	float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
 	return length(a + ab * t - p);
 }
+
+// 갈라진 바위의 벼랑 가장자리에 가까운 정도 (world.gd의 _ledge_edge_tex, 겨울에만 읽는다)
+uniform sampler2D ledge_edge : hint_default_black, filter_linear, repeat_disable;
+uniform vec4 ledge_rect = vec4(0.0, 0.0, 1.0, 1.0);
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -273,6 +280,12 @@ void fragment() {
 		g = mix(g, tg, turf_w);
 	}
 	g = meadow_tint(noise_a, p, g);
+#ifndef REFLECT_PASS
+	// 풀잎이 서지 않는 먼 풀밭에도 같은 바람이 지나간다. 눌려 보이는 먼 곳에서는 밉맵이 띠를 저절로 지운다 (#32)
+	if (wind_k > 0.0 && cam_d < 240.0 && snow_amount < 0.99) {
+		g *= 1.0 + wind_k * (wind_wave(noise_a, p) - 0.3) * wind_strength * (1.0 - snow_amount) * (1.0 - smoothstep(140.0, 240.0, cam_d));
+	}
+#endif
 	// 흙이 드러난 자리: 군데군데의 얼룩
 	float bare = smoothstep(0.72, 0.82, n2 * 0.75 + n3 * 0.35) * 0.6;
 	vec3 near_col = mix(g, dirt * (0.8 + 0.4 * n4), bare);
@@ -496,6 +509,13 @@ void fragment() {
 		float ly = dot(near_col, vec3(0.30, 0.59, 0.11));
 		near_col = mix(near_col, ly * vec3(1.34, 1.02, 0.62), snow_amount * 0.85 * (1.0 - rw) * (1.0 - sp.r) * (1.0 - yard));
 		float up = smoothstep(0.60, 0.84, nw.y + (n3 - 0.5) * 0.22 + (n2 - 0.5) * 0.14);
+		// 좁은 턱과 벼랑의 가장자리: 바람에 쓸려 얇고, 바위가 들쭉날쭉 드러난다
+		vec2 lu = (p - ledge_rect.xy) / ledge_rect.zw;
+		if (lu.x > 0.0 && lu.y > 0.0 && lu.x < 1.0 && lu.y < 1.0) {
+			float le = textureLod(ledge_edge, lu, 0.0).r;
+			float ln = texture(noise_b, p * 0.61 + 0.17).r * 0.6 + texture(noise_b, p * 1.9).r * 0.4;
+			up *= 1.0 - 0.92 * smoothstep(-0.12, 0.12, le * 1.6 + 0.08 - ln);
+		}
 		// 얇게 덮인 자리: 마른 풀과 흙이 군데군데 비친다
 		float thinly = smoothstep(0.22, 0.44, n2 * 0.55 + n3 * 0.30 + n4 * 0.15);
 		float swept = smoothstep(0.34, 0.72, wpos.y + (n2 - 0.5) * 0.35 + (n3 - 0.5) * 0.15);

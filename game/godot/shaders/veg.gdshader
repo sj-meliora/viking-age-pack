@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode cull_disabled, world_vertex_coords, diffuse_lambert_wrap, specular_schlick_ggx;
 
 #include "res://shaders/review_mask.gdshaderinc"
+#include "res://shaders/wind.gdshaderinc"
 #include "res://shaders/season.gdshaderinc"
 global uniform vec3 hero_pos;
 global uniform float wind_strength;
@@ -25,7 +26,7 @@ void vertex() {
 	v_up = h;
 	v_d = distance(root.xz, CAMERA_POSITION_WORLD.xz);
 	float rnd = INSTANCE_CUSTOM.r;
-	float gust = smoothstep(0.35, 0.72, texture(noise_a, root.xz * 0.021 - vec2(TIME * 0.045, TIME * 0.026)).r);
+	float gust = wind_wave(noise_a, root.xz);
 	float bend = (0.15 + gust * 0.8 + 0.22 * sin(TIME * 2.1 + rnd * 6.28)) * wind_strength * flex;
 	VERTEX.xz += vec2(0.872, 0.490) * bend * 0.07 * h * h;
 	vec2 away = root.xz - hero_pos.xz;

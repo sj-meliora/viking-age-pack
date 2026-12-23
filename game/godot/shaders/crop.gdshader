@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode cull_disabled, world_vertex_coords, diffuse_lambert_wrap, specular_disabled;
 
 #include "res://shaders/review_mask.gdshaderinc"
+#include "res://shaders/wind.gdshaderinc"
 #include "res://shaders/snow.gdshaderinc"
 #include "res://shaders/season.gdshaderinc"
 global uniform vec3 hero_pos;
@@ -33,8 +34,7 @@ void vertex() {
 	p.y = root.y + (p.y - root.y) * (1.0 - 0.45 * sink);
 	// 바람: 밭을 건너가는 물결(윗면의 셰이더와 같은 식)과 포기마다의 떨림
 	float t = TIME;
-	float gust = texture(noise_a, root.xz * 0.021 - vec2(t * 0.045, t * 0.026)).r;
-	float wave = smoothstep(0.35, 0.72, gust);
+	float wave = wind_wave(noise_a, root.xz);
 	float bend = (0.25 + wave * 1.5 + 0.18 * sin(t * 2.3 + rnd * 6.28 + dot(root.xz, vec2(0.5, 0.3)))) * wind_strength;
 	float hh = h * h;
 	p.xz += vec2(0.872, 0.490) * bend * 0.10 * hh;
@@ -45,7 +45,7 @@ void vertex() {
 	p.y -= push * 0.30 * hh;
 	VERTEX = p;
 	float big = texture(noise_a, root.xz * 0.017 + 0.3).r;
-	v_k = mix(0.84, 1.12, rnd) * mix(0.90, 1.10, smoothstep(0.3, 0.7, big)) * (1.0 + 0.10 * wave);
+	v_k = mix(0.84, 1.12, rnd) * mix(0.90, 1.10, smoothstep(0.3, 0.7, big)) * (1.0 + 0.20 * (wave - 0.2));
 	NORMAL = normalize(mix(NORMAL, vec3(0.0, 1.0, 0.0), 0.75));
 }
 

@@ -71,6 +71,7 @@ func build() -> void:
 	_terrain()
 	_water()
 	_waterfall()
+	_wisps()
 	_water_reflection()
 	_house()
 	farm.build()
@@ -211,7 +212,7 @@ const MOODS := {
 		"sun_rot": Vector3(-36, -62, 0), "sun_color": Color(1.0, 0.94, 0.84), "sun_energy": 2.6, "sun_glow": 0.6,
 		"sun_disc": 30.0, "shadow_opacity": 0.92, "cloud_shadow": 0.5,
 		"fog_color": Color(0.70, 0.78, 0.86), "fog_density": 0.00010, "haze": 0.00022, "haze_color": Color(0.66, 0.75, 0.86), "aerial": 0.55, "sun_scatter": 0.08,
-		"exposure": 1.05, "saturation": 0.95, "contrast": 1.08, "sky_light": 1.35, "far_light": 0.65, "air": 0.92, "rock_fill": 0.20,
+		"exposure": 1.05, "saturation": 0.95, "contrast": 1.08, "sky_light": 1.35, "far_light": 0.65, "air": 0.92, "rock_fill": 0.20, "wisps": 0.0,
 	},
 	"cloud": {
 		"zenith": Color(0.56, 0.62, 0.70), "horizon": Color(0.80, 0.83, 0.87), "horizon_power": 2.0,
@@ -221,7 +222,7 @@ const MOODS := {
 		"sun_rot": Vector3(-38, -65, 0), "sun_color": Color(1.0, 0.96, 0.90), "sun_energy": 1.1, "sun_glow": 0.25,
 		"sun_disc": 0.0, "shadow_opacity": 0.7, "cloud_shadow": 0.0,
 		"fog_color": Color(0.74, 0.77, 0.81), "fog_density": 0.00016, "haze": 0.0, "haze_color": Color(0.74, 0.77, 0.81), "aerial": 0.45, "sun_scatter": 0.0,
-		"exposure": 1.35, "saturation": 0.95, "contrast": 1.08, "sky_light": 1.45, "far_light": 0.54, "air": 0.79, "rock_fill": 0.0,
+		"exposure": 1.35, "saturation": 0.95, "contrast": 1.08, "sky_light": 1.45, "far_light": 0.54, "air": 0.79, "rock_fill": 0.0, "wisps": 0.95,
 	},
 }
 # 계절마다 날씨의 값을 덮어쓴다. 여름은 MOODS 그대로다 (#33, Claude가 정한 결정)
@@ -654,6 +655,7 @@ func _apply_grade(m: Dictionary) -> void:
 	# 낮은 곳에 짙은 공기 (shaders/haze.gdshaderinc)
 	var hc: Color = (m.haze_color as Color).srgb_to_linear() * air
 	RenderingServer.global_shader_parameter_set("haze", Vector4(hc.r, hc.g, hc.b, m.haze))
+	_apply_wisps(m)
 
 var far_light := 1.0
 var hall_probe: ReflectionProbe
@@ -850,6 +852,10 @@ func _terrain() -> void:
 	tm.set_shader_parameter("turf_nrm", load("res://assets/ground/turf_nrm.png"))
 	tm.set_shader_parameter("cliff_map", load("res://assets/ground/cliff.png"))
 	tm.set_shader_parameter("joint_map", load("res://assets/ground/cliff.png"))
+	var lt := _ledge_edge_tex()
+	if lt != null:
+		tm.set_shader_parameter("ledge_edge", lt)
+		tm.set_shader_parameter("ledge_rect", Vector4(_i0.x - 0.5 * _is, _i0.y - 0.5 * _is, _in.x * _is, _in.y * _is))
 	terrain_mat = tm
 	if not farm.info.is_empty():
 		tm.set_shader_parameter("farm_tex", farm.ground_tex())
@@ -888,6 +894,27 @@ func _terrain() -> void:
 		mr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mr.layers = REFLECT_LAYER
 		_add("water", mr)
+
+# 갈라진 바위의 벼랑 가장자리에 가까운 정도 (#33, #30, Claude가 정한 결정): 한 칸(0.33 m) 옆과 0.4 m 넘게 차이 나는 점의 비율을
+# 둘레 다섯 칸에서 평균한다. 겨울에 턱의 눈이 메시의 삼각형 모양 그대로 하얗게 덮여 종잇조각처럼 보여서, 땅의 셰이더가
+# 이 값으로 가장자리의 눈을 들쭉날쭉하게 벗긴다.
+func _ledge_edge_tex() -> ImageTexture:
+	if _in.x == 0: return null
+	var w := _in.x
+	var n := _in.y
+	var b := PackedByteArray()
+	b.resize(w * n)
+	for j in range(1, n - 1):
+		for i in range(1, w - 1):
+			var k := j * w + i
+			var h := _fine_h[k]
+			if absf(_fine_h[k + 1] - h) > 0.4 or absf(_fine_h[k - 1] - h) > 0.4 or absf(_fine_h[k + w] - h) > 0.4 or absf(_fine_h[k - w] - h) > 0.4:
+				b[k] = 255
+	var im := Image.create_from_data(w, n, false, Image.FORMAT_L8, b)
+	im.resize(w / 2, n / 2, Image.INTERPOLATE_BILINEAR)
+	im.resize(w / 3, n / 3, Image.INTERPOLATE_BILINEAR)
+	im.resize(w, n, Image.INTERPOLATE_CUBIC)
+	return ImageTexture.create_from_image(im)
 
 # 물의 판(한 변 7,000 m)을 농장 둘레는 25 m, 멀리는 250 m의 칸으로 나눈다 (#27 넷째 판, Claude가 정한 결정). 삼각형 둘로
 # 두면 폰의 GPU가 그 안의 자리를 거칠게 보간한다. 물의 셰이더는 자리를 직접 구하지만, 엔진이 그림자와 안개에 쓰는 자리는
@@ -1062,6 +1089,70 @@ func _waterfall() -> void:
 	mi.layers = 1 | FAR_LAYER | REFLECT_LAYER
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_add("water", mi)
+
+# 산허리에 걸린 옅은 구름 (#29, Claude가 정한 결정): 양안의 벽을 45 m 앞에서 따라가는 띠에 shaders/wisp.gdshader가 그린다.
+# [가운데의 x, 띠의 가운데 높이, 길이, 두께, 벽(1 건너편, -1 집 쪽)] (m)
+const WISPS := [
+	[-1250.0, 420.0, 900.0, 240.0, 1.0], [-560.0, 350.0, 700.0, 200.0, 1.0], [250.0, 290.0, 720.0, 190.0, 1.0],
+	[1000.0, 400.0, 950.0, 240.0, 1.0], [-430.0, 360.0, 620.0, 180.0, -1.0], [380.0, 400.0, 700.0, 200.0, -1.0],
+]
+var wisp_mat: ShaderMaterial
+var wisp_nodes := []
+
+func _wisps() -> void:
+	wisp_mat = ShaderMaterial.new()
+	wisp_mat.shader = load("res://shaders/wisp.gdshader")
+	wisp_mat.set_shader_parameter("noise_a", noise_a)
+	wisp_mat.set_shader_parameter("noise_b", noise_b)
+	const ROWS := 5
+	for w in WISPS:
+		var cols := int(w[2] / 45.0) + 1
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var pts := []
+		for j in ROWS:
+			var y: float = w[1] + (j / float(ROWS - 1) - 0.5) * w[3]
+			# 이 높이에서 벽이 처음 나오는 곳. 버팀벽이 튀어나온 자리를 비키게 둘레 가운데 가장 앞을 고르고 고르게 편다
+			var raw := PackedFloat32Array()
+			for i in cols + 6:
+				raw.append(_wall_front(w[0] + ((i - 3) / float(cols - 1) - 0.5) * w[2], y - 12.0, w[4]))
+			var row := []
+			for i in cols:
+				var near := PackedFloat32Array()
+				for k in 5: near.append(minf(raw[i + k], minf(raw[i + k + 1], raw[mini(i + k + 2, raw.size() - 1)])))
+				var d := (near[0] + near[1] * 2.0 + near[2] * 3.0 + near[3] * 2.0 + near[4]) / 9.0
+				row.append(Vector3(w[0] + (i / float(cols - 1) - 0.5) * w[2], y, (d - 45.0) * w[4]))
+			pts.append(row)
+		var sd := fposmod(w[0] * 0.137 + w[1] * 0.31, 1.0)
+		for j in ROWS - 1:
+			for i in cols - 1:
+				for c in [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]:
+					st.set_color(Color(sd, 0, 0))
+					st.set_uv(Vector2((i + c[0]) / float(cols - 1) * w[2], (j + c[1]) / float(ROWS - 1)))
+					st.set_uv2(Vector2(w[2], w[3]))
+					st.add_vertex(pts[j + c[1]][i + c[0]])
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = wisp_mat
+		mi.layers = 1 | FAR_LAYER | REFLECT_LAYER
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_add("sky", mi)
+		wisp_nodes.append(mi)
+	_apply_wisps(mood_values(mood))
+
+func _apply_wisps(m: Dictionary) -> void:
+	if wisp_mat == null: return
+	var air: float = m.get("air", 1.0)
+	for n in wisp_nodes: n.visible = m.wisps > 0.0 # 해가 나는 날에는 벽에 남은 눈처럼 보여서 흐린 날에만 띄운다
+	wisp_mat.set_shader_parameter("strength", m.wisps)
+	wisp_mat.set_shader_parameter("lit", (m.cloud_lit as Color).srgb_to_linear() * air)
+	wisp_mat.set_shader_parameter("shade", (m.cloud_shade as Color).srgb_to_linear() * air)
+
+# 농장에서 벽 쪽으로 나아가며 땅의 높이가 처음 y를 넘는 곳까지의 거리 (m)
+func _wall_front(x: float, y: float, side: float) -> float:
+	var d := 120.0 if side < 0.0 else 540.0
+	while d < 2600.0 and height(x, d * side) < y: d += 12.0
+	return d
 
 # ---------------------------------------------------------------- 롱하우스
 
@@ -2303,6 +2394,10 @@ func _undergrowth() -> void:
 		if not tiles.has(key): tiles[key] = []
 		s *= lerpf(0.75, 1.2, smoothstep(0.02, 0.35, m))
 		tiles[key].append([Vector3(x, height(x, z) - 0.04, z), ang, s, c, r.randf_range(0.75, 1.25)])
+	for q in _ledge_spots(4021, 0.16):
+		var key := [int(q[4] * 2.999), floori(q[0].x / UNDER_TILE), floori(q[0].z / UNDER_TILE)]
+		if not tiles.has(key): tiles[key] = []
+		tiles[key].append([q[0], q[1] * TAU, lerpf(0.55, 1.0, q[2]), q[3], lerpf(0.75, 1.15, q[1])])
 	for key in tiles:
 		var at := Vector3((key[1] + 0.5) * UNDER_TILE, 0.0, (key[2] + 0.5) * UNDER_TILE)
 		var mm := MultiMesh.new()
@@ -2383,6 +2478,10 @@ func _tall_tufts() -> void:
 			var key := [slope, floori(x / UNDER_TILE), floori(z / UNDER_TILE)]
 			if not tiles.has(key): tiles[key] = []
 			tiles[key].append([Vector3(x, height(x, z) - 0.03, z), ang, s, hk, c])
+	for q in _ledge_spots(7713, 0.8):
+		var key := [true, floori(q[0].x / UNDER_TILE), floori(q[0].z / UNDER_TILE)]
+		if not tiles.has(key): tiles[key] = []
+		tiles[key].append([q[0], q[1] * TAU, lerpf(1.1, 2.3, q[2]), lerpf(0.6, 1.0, q[3]), q[4]])
 	for key in tiles:
 		var at := Vector3((key[1] + 0.5) * UNDER_TILE, 0.0, (key[2] + 0.5) * UNDER_TILE)
 		var mm := MultiMesh.new()
@@ -2401,6 +2500,33 @@ func _tall_tufts() -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_add("talltufts", mi)
 		tall_tiles.append([mi, Vector2(at.x, at.z), tiles[key].size(), key[0]])
+
+# 갈라진 바위의 턱 (#30, Claude가 정한 결정): 벼랑의 그늘에서 턱의 윗면만 해를 받으면 얇은 종잇조각처럼 튀어나와 보였다(독립 평가자
+# 둘의 지적). 실제 벼랑의 턱에는 흙이 모여 풀과 고사리가 난다. 1 m 안에서 1 m 넘게 떨어지는 자리의 완만한 윗면을 찾아
+# 무리 지어 심는다. [자리, 난수 넷]을 돌려준다. dens는 칸(0.33 m)마다 심을 확률의 위 끝이다.
+func _ledge_spots(sd: int, dens: float) -> Array:
+	var out := []
+	if _in.x == 0: return out
+	var r := RandomNumberGenerator.new()
+	r.seed = sd
+	var nz := FastNoiseLite.new()
+	nz.seed = 23
+	nz.frequency = 1.0 / 5.0
+	for j in range(3, _in.y - 3):
+		for i in range(3, _in.x - 3):
+			var k := j * _in.x + i
+			var h := _fine_h[k]
+			if h < 0.7: continue
+			var gx := (_fine_h[k + 1] - _fine_h[k - 1]) / (2.0 * _is)
+			var gz := (_fine_h[k + _in.x] - _fine_h[k - _in.x]) / (2.0 * _is)
+			if gx * gx + gz * gz > 0.80: continue
+			var lo := minf(minf(_fine_h[k + 3], _fine_h[k - 3]), minf(_fine_h[k + 3 * _in.x], _fine_h[k - 3 * _in.x]))
+			if h - lo < 1.0: continue
+			var x := _i0.x + (i + r.randf_range(-0.5, 0.5)) * _is
+			var z := _i0.y + (j + r.randf_range(-0.5, 0.5)) * _is
+			if r.randf() > dens * smoothstep(-0.25, 0.10, nz.get_noise_2d(x, z)): continue
+			out.append([Vector3(x, height(x, z) - 0.04, z), r.randf(), r.randf(), r.randf(), r.randf()])
+	return out
 
 func _update_tall_tufts(c: Vector2, inside: bool) -> void:
 	var half := UNDER_TILE * 0.71
