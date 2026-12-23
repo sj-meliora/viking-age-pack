@@ -52,3 +52,4 @@
 - 2026-12-23 05:03 [개선] 숲 비탈의 번진 칠에서 얼룩을 덜고 풀을 더 심었다. 방목지로 나가는 길의 끝을 풀 속으로 사라지게 했다 (`game/grass-ground.md`, `insights/improvements.md`)
 - 2026-12-23 06:10 [수집] 먼 벽의 공기, 숲 비탈, 길의 독립 평가(열네 쌍, 두 사람의 답이 같음: 새 판 아홉, 전 둘, 차이 없음 셋)를 적었다. 에뮬레이터의 기기 시험이 `fc1e2df`부터 끝나지 않는 것을 찾았다 (`game/blind-critics.md`, `game/photo-capture.md`)
 - 2026-12-23 06:32 [개선] 해가 나는 날의 공기를 낮은 곳에만 짙게 하고, 물에 느린 물결의 밝기를 넣고, 건너편 골짜기의 끝을 막고, 지붕에 흰 꽃을 심었다. 기기 시험은 땅을 그리지 않게 했다 (`game/light-weather.md`, `game/water-waves.md`, `world/glacial-walls.md`)
+- 2026-12-23 10:16 [수집] 사용자가 0.1.68을 폰에서 보고 농장을 마음에 들어 했다. 함께 짚은 물 위의 얼룩, 걷고 뛰는 빠르기, 창고의 크기를 고쳐 적었다. 깨달음의 후보 셋을 더했다 (`game/water-reflection.md`, `hero/warrior-gait.md`, `world/farm-yard.md`, `insights/README.md`)

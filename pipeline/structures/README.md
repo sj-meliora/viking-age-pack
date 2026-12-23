@@ -25,6 +25,7 @@ python3 pipeline/structures/wattle.py pipeline/results/farm        # 바자울�
 python3 pipeline/structures/bridge.py /tmp/bridge                  # 통나무 다리. bridge.glb와 bridge.json만 pipeline/results/farm/에 옮긴다
 python3 pipeline/structures/crops.py pipeline/results/farm         # 보리와 귀리의 그림
 python3 pipeline/structures/garden.py /tmp/garden --preview        # 텃밭의 채소와 건초더미. preview_*.png를 뺀 여섯 파일을 pipeline/results/farm/에 옮긴다
+python3 pipeline/structures/larder.py pipeline/results/farm        # 식료품 창고 안의 그림 (larder.png)
 python3 pipeline/structures/yard.py pipeline/results/farm          # 우물, 장작더미, 창고, 돼지우리의 움막과 여물통
 python3 pipeline/structures/beach.py pipeline/results/farm         # 해변의 선착장, 배, 덕장, 통, 함지, 훈제막
 python3 pipeline/structures/training.py pipeline/results/farm      # 수련장의 과녁, 도끼 과녁, 검술 말뚝, 걸상, 장작 받침
@@ -46,6 +47,7 @@ python3 pipeline/structures/farm_layout.py pipeline/results/farm   # 울타리, 
 | `crops.py` | 보리와 귀리의 그림을 numpy로 그린다: 줄기의 카드(`crops.png`)와 위에서 본 밭의 타일(`crops_barley.png`, `crops_oats.png`) |
 | `garden.py` | 텃밭의 양배추, 콩, 파와 풀밭의 건초더미. 그림(`veg.png`, `hay_*.png`)과 메시(`garden.glb`)를 만든다. 재질은 게임이 입힌다 |
 | `yard.py` | 마당 둘레의 우물, 장작더미, 창고, 돼지우리의 움막과 여물통(`yard.glb`)과 길을 막는 선(`yard.json`)을 만든다. 롱하우스와 건초더미의 재질을 함께 쓴다 |
+| `larder.py` | 식료품 창고의 안: 곡식 궤, 통, 치즈 선반, 자루, 천장에 거는 햄과 양파와 약초, 그 그림(`larder.png`)을 만든다. `yard.py`가 불러 쓴다 |
 | `beach.py` | 해변의 선착장, 배, 덕장 셋, 통, 함지, 훈제막(`beach.glb`)과 길을 막는 선(`beach.json`), 말린 대구의 그림(`fish.png`)을 만든다. 훈제막은 `yard.py`의 창고를 바꿔 쓴다 |
 | `training.py` | 수련장의 물체 여섯(`training.glb`)과 길을 막는 선(`training.json`). 내보내기는 `beach.py`의 `export`를 함께 쓴다 |
 | `farm_layout.py` | 농장의 울타리, 문, 길, 텃밭의 이랑과 채소, 밭, 건초더미의 자리를 정해서 `farm.json`과 땅에 칠할 그림으로 내보낸다. 확인용 그림은 `farm_layout.png`다 |
@@ -176,9 +178,15 @@ python3 pipeline/structures/farm_layout.py pipeline/results/farm   # 울타리, 
 |---|---|---|---|
 | 우물 | 바깥지름 1.7 m, 높이 1.75 m | 2,452 | 밭에서 주운 둥그스름한 돌 네 켜(게임에서는 해변의 바위와 같은 칠), 갈라진 기둥 둘, 두레박을 감는 통나무 |
 | 장작더미 | 길이 2.2 m, 높이 1.1 m | 1,533 | 넷이나 둘로 쪼갠 마구리를 하나씩 만들고 속은 어두운 판으로 막음. 모탕과 흩어진 조각 |
-| 창고 | 4.5 × 3.2 m, 높이 4.0 m | 1,773 | 짧은 기둥과 넓적한 돌 위에 0.6 m 띄운 곳간, 뗏장 지붕, 문 앞의 디딤돌 |
+| 식료품 창고 | 4.8 × 6.4 m, 처마 2.7 m | 겉 2,299, 안 8,331, 겨울 4,604, 늦여름 2,206 | 짧은 기둥 여덟과 넓적한 돌 위에 0.46 m 띄운 곳간, 뗏장 지붕, 바깥으로 열린 문, 디딤돌 둘. 안에 들어갈 수 있다 |
 | 움막 | 4.2 × 2.3 m, 높이 2.0 m | 953 | 가로로 댄 널, 뒤로 기운 널지붕, 짚을 깐 바닥. 앞의 반은 허리까지만 막음 |
 | 여물통 | 1.5 m | 86 | 파낸 통나무 |
+
+- **식료품 창고의 안 (`larder.py`, #20, Claude가 정한 결정):** 사용자가 창고를 다섯 식구에 맞게 키우고, 겨울에는 천장에 돼지 뒷다리 햄이 걸린 모습을 넣자고 했다.
+  - **크기의 근거:** 다섯 식구가 한 해에 먹을 곡식을 약 570 kg으로 셈했다([밭의 셈](../../game/README.md)과 같은 가정). 부피로는 약 0.9 m³라서 궤 둘에 들어간다. 천장의 뒷다리 햄 열은 돼지 다섯 마리의 몫이라 우리에 보이는 돼지 셋보다 많다. 셈으로 정한 수가 아니라 천장이 차 보이게 고른 수다.
+  - **나누어 내보내기:** 안의 붙박이(`storehouse_in`), 겨울에 거는 것(`storehouse_winter`), 늦여름에 거는 것(`storehouse_summer`)을 따로 내보낸다. 게임은 계절에 따라 하나만 켠다.
+  - **그림:** 512 화소 한 장에 껍질, 살코기, 삼겹살의 옆, 치즈, 삼베, 낟알, 양파, 약초를 코드로 그렸다. 나무로 된 것은 롱하우스의 나무 재질을 함께 쓴다.
+  - **고친 것:** 처음의 자루는 올을 굵게 그려서 버들로 엮은 병처럼 보였다. 올을 가늘게 하고 밑을 불룩하게 처지게 했다. 햄의 껍질은 주황빛이 돌아서 어두운 갈색으로 낮췄다.
 
 - **해변의 물체 (`beach.py`, #21):** 나무로 된 것은 모두 롱하우스의 나무 재질 하나로 그린다. 배의 타르와 밧줄, 새로 깎은 노의 빛깔은 꼭짓점 색에 담는다. 재질을 나눴을 때에는 물체마다 그리기 호출이 둘에서 넷씩 들었다. 새 그림은 말린 대구(`fish.png`, 코드로 그림) 하나다.
 
@@ -189,7 +197,7 @@ python3 pipeline/structures/farm_layout.py pipeline/results/farm   # 울타리, 
 | 덕장 셋 | 길이 4 m씩 | 2,740 / 2,100 / 1,972 | A자 틀에 건 대구. 한 틀은 거의 비었다 |
 | 통 셋 | 높이 0.8 m쯤 | 2,412 | 하나는 뉘어 나무토막으로 괴었다 |
 | 함지 | | 1,002 | 손질한 대구를 담았다 |
-| 훈제막 | 3.2 × 3.2 m | 1,448 | 창고와 같은 뗏장 지붕. 위쪽 벽이 그을렸고, 박공 밑의 구멍에서 연기가 나온다 |
+| 훈제막 | 3.8 × 4.0 m, 처마 2.0 m | 아래의 값은 3.2 m일 때: 1,448 | 창고와 같은 뗏장 지붕. 위쪽 벽이 그을렸고, 박공 밑의 구멍에서 연기가 나온다 |
 
 - **물에 비치는 판:** 선착장과 배는 물 밑에 잠긴 부분을 뺀 메시(`*_refl`)를 하나씩 더 둔다. 비친 그림을 그리는 카메라가 물 밑에 있어서, 잠긴 부분이 앞을 가리기 때문이다.
 - **널 사이의 틈을 없앤 까닭:** 처음에는 선착장의 널 사이를 1.4 cm 띄웠다. 멀리서는 한 화소보다 좁아서 점선처럼 깨졌다. 널을 맞대고 모서리에 어두운 색을 칠하니 가까이에서는 틈으로, 멀리서는 고른 면으로 보인다.
