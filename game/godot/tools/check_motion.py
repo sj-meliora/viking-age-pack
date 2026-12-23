@@ -107,6 +107,12 @@ def main(path):
         bad.append(f"fence-stop: 울타리 앞에서 서지 않음 (끝 {r['fence-stop']['end']})")
     if r["fence-slide"]["travel_m_s"] < 1.5:
         bad.append(f"fence-slide: 울타리를 따라 나아가지 않음 ({r['fence-slide']['travel_m_s']} m/s)")
+    if r["brook-cross"]["end"][0] < 63.0 or r["brook-cross"]["travel_m_s"] < 2.2:
+        bad.append(f"brook-cross: 개울을 뛰어서 건너지 못함 (끝 {r['brook-cross']['end']})")
+    if r["brook-bank"]["end"][0] < 65.0:
+        bad.append(f"brook-bank: 개울의 둑을 걸어서 오르지 못함 (끝 {r['brook-bank']['end']})")
+    if r["brook-rail"]["y_end"] < 1.8:
+        bad.append(f"brook-rail: 다리의 옆으로 떨어짐 (끝 {r['brook-rail']['end']})")
     if r["fence-bridge"]["end"][0] < 69.5 or r["fence-bridge"]["travel_m_s"] < 2.4:
         bad.append(f"fence-bridge: 다리를 건너 밭의 문으로 들어가지 못함 (끝 {r['fence-bridge']['end']})")
     if r["fence-field"]["states"].get("idle", 0) == 0 or r["fence-field"]["end"][1] < -62.6:
@@ -137,7 +143,7 @@ def main(path):
         bad.append(f"yard-well: 우물을 비켜 지나가지 못함 (끝 {r['yard-well']['end']})")
     if r["fence-hay"]["end"][0] > -36.5 or r["fence-hay"]["travel_m_s"] < 1.8:
         bad.append(f"fence-hay: 건초더미를 비켜 지나가지 못함 (끝 {r['fence-hay']['end']})")
-    for k in ["idle", "walk", "run", "walk-again", "run2", "circle", "shore", "shore-out", "slope-up", "slope-down", *house, *fence]:
+    for k in ["idle", "walk", "run", "walk-again", "run2", "circle", "shore", "shore-out", "brook-cross", "brook-bank", "brook-rail", "slope-up", "slope-down", *house, *fence]:
         v = r[k]
         extra = f"  몸과 벽 사이 최소 {v['min_clear_m']:.3f} m  끝 {v.get('end_local', v.get('end'))}" if "min_clear_m" in v else ""
         ge = f"  땅과의 차 p95 {v.get('ground_err_p95_cm', 0):.1f} cm"

@@ -6,6 +6,8 @@ render_mode blend_mix, depth_draw_opaque, cull_back, specular_schlick_ggx;
 #include "res://shaders/review_mask.gdshaderinc"
 #include "res://shaders/snow.gdshaderinc"
 global uniform float fsr_bias;
+global uniform vec3 hero_pos;
+global uniform float hero_wake;   // 물속을 걷는 정도 (0~1, main.gd)
 uniform sampler2D noise_a : repeat_enable, filter_linear_mipmap;
 uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap;
 uniform sampler2D detail_normal : hint_normal, repeat_enable, filter_linear_mipmap;
@@ -42,12 +44,19 @@ void fragment() {
 	float foam = smoothstep(0.62, 0.86, f1 * 0.6 + f2 * 0.5 + smoothstep(0.04, 0.30, grade) * 0.30 - 0.06);
 	foam *= smoothstep(0.035, 0.10, grade) * 0.62;
 	float edge = 1.0 - smoothstep(0.62, 1.0, abs(u) + (f2 - 0.5) * 0.35);
+	// 개울을 걷는 주인공의 발 둘레: 물결이 고리로 퍼지고 거품이 인다 (바다의 water.gdshader와 같은 방식)
+	float hd = length(v_w.xz - hero_pos.xz);
+	float ring = 0.0;
+	if (hd < 2.5 && hero_pos.y < v_w.y + 0.03) {
+		ring = sin(hd * 14.0 - TIME * 7.0) * exp(-hd * 1.9) * hero_wake;
+		foam = max(foam, (1.0 - smoothstep(0.14, 0.48, hd + (f1 - 0.5) * 0.5)) * 0.55 * hero_wake);
+	}
 	vec3 stones = body * (0.55 + 0.9 * texture(noise_b, v_w.xz * 1.1).r);
-	ALBEDO = mix(stones, foam_col, foam);
+	ALBEDO = mix(stones * (1.0 + 0.5 * min(ring, 0.0)), foam_col, foam);
 	// 비스듬히 본 개울은 하늘이 아니라 건너편 둑의 풀과 숲을 비춘다. 하늘만 비추게 했을 때는 멀리서 하늘색 띠를 깐 것처럼 보였다 (#29)
 	vec3 rw = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
 	vec3 seen = mix(bank_col, sky_col, smoothstep(0.18, 0.62, rw.y));
-	EMISSION = seen * fr * (1.0 - foam) * 0.9;
+	EMISSION = seen * fr * (1.0 - foam) * 0.9 + sky_col * max(ring, 0.0) * 0.22;
 	ROUGHNESS = mix(0.12, 0.7, foam);
 	SPECULAR = 0.0;
 	ALPHA = edge * COLOR.g * mix(0.70, 0.95, max(foam, fr));

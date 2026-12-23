@@ -481,6 +481,10 @@ func _motion() -> void:
 	# 개울 건너의 밭 (#19): 다리를 달려서 건너 밭의 문으로 들어가고, 귀리밭을 가로질러 뛰어가면 울타리 앞에서 선다
 	segs.append(["fence-bridge", _stick(0, -1, 1.0), 8.5, [49.0, -9.35, 1.7815]])
 	segs.append(["fence-field", _stick(0, -1, 1.0), 5.0, [155.0, -51.0, PI]])
+	# 개울: 서쪽 둑에서 물을 건너 동쪽 둑으로 뛰어 올라가고, 깎인 둑(약 0.5 m)도 걸어서 오르내린다. 다리의 옆에서는 난간 앞에서 선다
+	segs.append(["brook-cross", _stick(0, -1, 1.0), 4.5, [50.5, 7.0, PI / 2.0]])
+	segs.append(["brook-bank", _stick(0, -1, 0.5), 9.0, [56.5, -20.0, PI / 2.0]])
+	segs.append(["brook-rail", _stick(0, -1, 1.0), 2.5, [59.2, -11.4, 0.2]])
 	# 텃밭의 문으로 걸어 들어가고, 건초더미로 비스듬히 뛰어가면 옆으로 비켜 지나간다 (#19)
 	segs.append(["fence-garden", _stick(0, -1, 0.5), 5.0, [-13.4, -5.0, 0.0]])
 	# 선착장: 자갈밭에서 널 위로 올라 끝까지 걸어가면 물 앞에서 서고, 옆으로 뛰어도 떨어지지 않는다 (#21)
@@ -553,7 +557,7 @@ func _motion() -> void:
 			"ground_err_p95_cm": snappedf(gabs[int(gabs.size() * 0.95)], 0.01) if gabs.size() > 0 else 0.0,
 			"ground_err_max_cm": snappedf(gabs[-1], 0.01) if gabs.size() > 0 else 0.0,
 		}
-		if s[0].begins_with("shore"):
+		if s[0].begins_with("shore") or s[0].begins_with("brook"):
 			report[s[0]]["y_end"] = snappedf(h.position.y, 0.01)
 			report[s[0]]["end"] = [snappedf(h.position.x, 0.01), snappedf(h.position.z, 0.01)]
 		if (s[0].begins_with("fence") or s[0].begins_with("yard") or s[0].begins_with("store")):
@@ -597,10 +601,11 @@ func _escape_run(r: RandomNumberGenerator, runs: int, secs: float) -> Dictionary
 	var leaks := []
 	var steps := 0
 	for k in runs:
-		# 셋에 둘은 물가와 선착장 둘레에서, 나머지는 테두리 전체에서 시작한다
+		# 여섯에 셋은 물가와 선착장 둘레, 하나는 개울 둘레, 둘은 테두리 전체에서 시작한다
 		var p := Vector2.ZERO
 		for tries in 200:
-			if k % 3 < 2:
+			if k % 6 == 3: p = Vector2(r.randf_range(50.0, 68.0), r.randf_range(-40.0, 25.0)) # 개울과 다리 둘레
+			elif k % 3 < 2:
 				p = Vector2(r.randf_range(-50.0, 46.0), r.randf_range(22.0, 38.0))
 				if k % 3 == 1: p = Vector2(r.randf_range(0.0, 16.0), r.randf_range(24.0, 38.0))
 			else:

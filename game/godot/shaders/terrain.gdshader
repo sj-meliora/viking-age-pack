@@ -108,6 +108,7 @@ uniform sampler2D dirt_nrm : hint_normal, repeat_enable, filter_linear_mipmap_an
 uniform float dirt_on = 1.0;    // 시험용: 0이면 옛 흙(노이즈)으로 그린다
 uniform float dirt_nk = 0.9;    // 흙의 굴곡의 세기
 uniform float dirt_bias = 0.6;  // 자갈처럼 조금 흐린 밉맵에서 읽어 폰에서 반짝이지 않게 한다
+uniform float row_k = 0.30;     // 이랑의 줄을 지우는 자리: 화소 하나가 줄의 이만큼을 덮으면 고른 색이 된다
 uniform float dirt_fade = 24.0; // 이 거리(m)에서 흙의 굴곡이 사라진다
 uniform vec3 dirt_soil : source_color = vec3(0.392, 0.344, 0.262);
 // 길의 가운데에 밟히지 않은 풀이 남는 구간 (0~1). farm.gd의 path_strip과 같은 식이다
@@ -443,6 +444,10 @@ void fragment() {
 	vec3 fg = texture(farm_tex, clamp(suv, 0.0, 1.0)).rgb * path_k;
 	float trod = 0.0;
 	float furrow = 0.0;
+	// 이랑의 줄(0.7 m)이 화소 몇 개보다 좁아지면 고른 색으로 바꾼다. 그대로 그리면 먼 밭에 소용돌이 같은 물결무늬가 생긴다(모아레, 사용자가
+	// 0.1.76에서 찾음). row_w는 화소 하나가 덮는 줄의 몫이다. 봄의 먼 밭은 비껴 봐서 싹이 흙을 가리므로 고른 색도 싹 쪽에 둔다 (#33)
+	float row_w = length(vec2(dFdx(p.y), dFdy(p.y))) * 1.4286;
+	float rows = 1.0 - smoothstep(row_k * 0.45, row_k, row_w);
 	float mud = 0.0;
 	float puddle = 0.0;
 	vec2 du1 = p * 0.4167;
@@ -479,12 +484,18 @@ void fragment() {
 		float inpen = step(pen.x, p.x) * step(p.x, pen.z) * step(pen.y, p.y) * step(p.y, pen.w);
 		float till = smoothstep(0.25, 0.7, fg.g + (n3 - 0.5) * 0.4);
 		furrow = till * (1.0 - inpen);
-		float ridge = 0.5 + 0.5 * sin(p.y * 8.976 + (n2 - 0.5) * 1.2);
+		float ridge = 0.5 + 0.5 * sin(p.y * 8.976 + (n2 - 0.5) * 1.2) * rows;
 		vec3 till_col = soil * 1.25 * (0.7 + 0.6 * n4) * mix(1.0, 0.62 + 0.62 * ridge, 1.0 - inpen);
 		if (autumn_amount + spring_amount > 0.001) {
 			float litter = smoothstep(0.40, 0.62, n3 * 0.5 + n4 * 0.5);
 			till_col = mix(till_col, vec3(0.225, 0.156, 0.074) * (0.7 + 0.6 * n4), autumn_amount * mix(0.30, 0.75, litter) * (1.0 - inpen));
-			float sprout = smoothstep(0.35, 0.95, ridge) * mix(0.10, 1.0, smoothstep(12.0, 25.0, cam_d));
+			// 싹은 고르게 나지 않는다: 줄마다 성긴 자리가 있고, 멀리서는 앞 이랑의 싹이 뒤 이랑의 흙을 가린다
+			float full = smoothstep(0.35, 0.95, ridge) * mix(1.0, 0.55 + 0.9 * n4, 0.6);
+			// 줄을 지운 먼 밭이 고른 연두색 한 장이 되지 않게, 이랑을 따라 길게 늘인 얼룩(싹이 성긴 자리)을 둔다.
+			// 얼룩은 텍스처라서 멀어지면 밉맵이 알아서 고르게 만든다
+			float thin = texture(noise_b, vec2(p.x * 0.011, p.y * 0.075)).r * 0.6 + texture(noise_b, vec2(p.x * 0.05 + 0.3, p.y * 0.21)).r * 0.4;
+			float even = mix(0.40, 0.70, smoothstep(25.0, 70.0, cam_d)) * mix(0.35, 1.35, smoothstep(0.34, 0.66, thin));
+			float sprout = mix(even, full, rows) * mix(0.10, 1.0, smoothstep(12.0, 25.0, cam_d));
 			till_col = mix(till_col, vec3(0.105, 0.150, 0.040) * (0.7 + 0.6 * n3), spring_amount * 0.62 * sprout * (1.0 - inpen));
 		}
 		near_col = mix(near_col, till_col, till);
@@ -782,7 +793,7 @@ void fragment() {
 	NORMAL_MAP_DEPTH *= 1.0 - 0.97 * puddle; // 고인 물은 평평하다
 	// 이랑의 굴곡
 	if (furrow > 0.01) {
-		float fs = cos(p.y * 8.976 + (n2 - 0.5) * 1.2) * 0.55 * furrow * (1.0 - smoothstep(10.0, 40.0, cam_d));
+		float fs = cos(p.y * 8.976 + (n2 - 0.5) * 1.2) * 0.55 * furrow * rows * (1.0 - smoothstep(10.0, 40.0, cam_d));
 		vec3 fnm = NORMAL_MAP * 2.0 - 1.0;
 		fnm.y += fs; // BINORMAL이 -z를 본다
 		NORMAL_MAP = normalize(fnm) * 0.5 + 0.5;

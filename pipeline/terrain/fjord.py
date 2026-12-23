@@ -602,7 +602,7 @@ WADE_DEPTH = 0.9  # 걸어 들어갈 수 있는 물의 깊이(m). 키 1.85 m인 
 
 def wade_mask(xs, ys, mask, gh, gd):
     """주인공이 갈 수 있는 땅: 걸을 수 있는 땅(walk_mask)에 허리 깊이까지의 물가를 더한다. (Claude가 정한 결정)
-    물가의 0.6 m 앞에서 보이지 않는 벽에 막히던 것을 없앤다. 풀과 나무의 자리와 짐승은 여전히 walk_mask를 쓴다.
+    물가의 0.6 m 앞에서 보이지 않는 벽에 막히던 것을 없애고, 개울과 양쪽 둑도 넣는다. 풀과 나무의 자리와 짐승은 여전히 walk_mask를 쓴다.
     선착장의 옆과 배의 자리는 뺀다: 선착장에서 물로 떨어지거나, 물에서 널 위로 솟아오르지 않는다."""
     GX, GY = np.meshgrid(xs, ys)
     gs = xs[1] - xs[0]
@@ -617,6 +617,13 @@ def wade_mask(xs, ys, mask, gh, gd):
     sea &= ~((np.abs(u) < 1.1) & (np.abs(v) < 3.6))
     sea = ndimage.binary_opening(sea, iterations=2)
     m = mask | sea
+    # 개울 (사용자가 0.1.76에서 "바다도 들어가는 마당에 개천을 못넘는건 좀 이상해"라고 했다): 마당의 울타리 밖부터 밭의 울타리까지와,
+    # 밭 아래의 동쪽 해변. 막는 것은 울타리와 가파른 비탈, 깊은 물이다. 개울이 깎은 둑은 0.5 m쯤의 턱이라 가팔라도 오르내린다.
+    # 다리의 옆은 게임이 벽으로 막는다(world.gd의 _bridge).
+    bank = np.abs(GX - stream_x(GY)) < 7.5
+    brook = ((GX > stream_x(GY) - 8.5) & (GX < 152.0) & (gh > -WADE_DEPTH) & (gd > -9.0) & (gd <= WALK_D) & (GY < 50.0)
+             & ((slope < 17.0) | (bank & (slope < 38.0) & (GY < 40.0))))
+    m |= ndimage.binary_opening(brook, iterations=2)
     # 두 땅이 만나는 자리의 한두 칸짜리 틈을 메운다. 선착장의 옆은 다시 비운다
     m |= ndimage.binary_closing(m, iterations=2) & (gd < 3.0) & (gd > -6.0) & ~((side < 1.4) & (side > JETTY_HALF) & (GY < JETTY[0][1] - 2.9))
     lab, n = ndimage.label(m)

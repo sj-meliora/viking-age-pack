@@ -12,6 +12,7 @@ var house_yaw := 0.0
 var obstacles := [] # 바위와 나무({x, z, r}), 롱하우스의 벽과 문짝({seg, wall}), 버팀목과 안쪽 기둥({seg}), 화덕({box})
 var bounds := [] # 걸을 수 있는 범위의 테두리({seg, wall}). 물가, 곶의 벼랑, 개울 골짜기, 숲 비탈의 발치를 따른다.
 var _bound_cells := {} # 4 m 칸 → 그 칸 가까이의 테두리 선. 프레임마다 모든 선을 보지 않으려고 쓴다.
+var _late := [] # 개울 둘레의 바위와 나무: 덤불의 자리를 바꾸지 않게, 다 심은 뒤에 obstacles에 더한다
 var _walk_cells := {} # 주인공을 막는 선: 갈 수 있는 범위의 테두리와 울타리, 물건의 벽
 const BOUND_CELL := 4.0
 var house: Node3D
@@ -91,6 +92,7 @@ func build() -> void:
 	yard.build(self)
 	_rocks()
 	_trees()
+	obstacles.append_array(_late)
 	_feet()
 	animals = Animals.new()
 	add_child(animals)
@@ -1808,6 +1810,7 @@ func _rocks() -> void:
 	for it in terrain.rocks:
 		if in_house(it[0], it[1], it[2] + 1.5): continue
 		_place_rock(meshes, mat, it[0], it[1], it[2], it[4])
+		if not it[4] and can_be(Vector2(it[0], it[1])): _late.append({"x": it[0], "z": it[1], "r": it[2] * 0.95}) # 개울가의 바위도 막는다
 	_outcrops(mat)
 
 # 곶과 서쪽 등성이의 바위 덩어리: 높이 지형만으로는 바위가 매끈한 언덕(반죽 덩어리)이 되어서, 가파른 곳에 크게 깎인 바위를
@@ -2114,9 +2117,9 @@ func _trees() -> void:
 		mi.rotation = rot
 		mi.scale = Vector3.ONE * s
 		_add("trees", mi)
-		if it[2]:
+		if it[2] or can_be(Vector2(x, z)):
 			var tr := (0.16 if sp == "birch" else 0.24) * s
-			obstacles.append({"seg": true, "a": Vector2(x, z), "b": Vector2(x, z), "r": tr + 0.08})
+			(obstacles if it[2] else _late).append({"seg": true, "a": Vector2(x, z), "b": Vector2(x, z), "r": tr + 0.08})
 		stems.append([Vector2(x, z), sp, s])
 	_shrubs()
 	_forest()
@@ -2184,7 +2187,7 @@ func _shrubs() -> void:
 		if not tree_meshes.has(kind): continue
 		var s := r.randf_range(0.6, 1.15)
 		put.append([kind, p, r.randf() * TAU, s])
-		if in_bounds(p.x, p.y): obstacles.append({"seg": true, "a": p, "b": p, "r": 0.32 * s})
+		if can_be(p): (obstacles if in_bounds(p.x, p.y) else _late).append({"seg": true, "a": p, "b": p, "r": 0.32 * s})
 	var tiles := {}
 	for q in put:
 		var key := [q[0], floori(q[1].x / SHRUB_TILE), floori(q[1].y / SHRUB_TILE)]
@@ -3151,6 +3154,7 @@ func _stream() -> void:
 				if not bi.is_empty():
 					var ab := Geometry2D.get_closest_point_to_segment(c, Vector2(bi.a[0], bi.a[1]), Vector2(bi.b[0], bi.b[1]))
 					if ab.distance_to(c) < 1.5: s = 0.0
+				if s > 0.24: _late.append({"x": c.x, "z": c.y, "r": s * 0.95}) # 발이 걸릴 만큼 큰 돌은 비켜 간다
 				if s > 0.0: tfs[0 if s > 0.17 else 1].append(Transform3D(rot.scaled_local(sc), Vector3(c.x, height(c.x, c.y) + sc.y * 0.25, c.y)))
 		for big in 2:
 			var tf: Array = tfs[big]
@@ -3174,6 +3178,10 @@ func _bridge() -> void:
 	var b := Vector2(bi.b[0], bi.b[1])
 	var d := (b - a).normalized()
 	decks.append({"a": a, "d": d, "len": a.distance_to(b), "half": 1.15, "prof": [[0.0, float(bi.deck)]]})
+	# 다리의 옆은 난간이 막는다: 널에서 개울로 떨어지지 않고, 개울에서 널 위로 솟아오르지 않는다 (개울은 걸어서 건넌다)
+	var side := Vector2(-d.y, d.x) * (float(bi.half) + 0.06)
+	for s in [-1.0, 1.0]:
+		add_wall({"seg": true, "wall": true, "a": a - d * 0.12 + side * s, "b": b + d * 0.12 + side * s, "r": 0.04})
 	var n: Node3D = load("res://assets/farm/bridge.glb").instantiate()
 	var x := Vector3(d.x, 0, d.y)
 	n.transform = Transform3D(Basis(x, Vector3.UP, x.cross(Vector3.UP)), Vector3(a.x, bi.deck, a.y))
@@ -3277,7 +3285,20 @@ func can_be(p: Vector2) -> bool:
 
 # 몸이 잠긴 깊이(m). 널 위와 땅에서는 0이다
 func wade_depth(p: Vector3) -> float:
-	return maxf(-p.y, 0.0)
+	return maxf(maxf(-p.y, 0.0), brook_y(p.x, p.z) - p.y)
+
+# 개울의 물의 높이. 물줄기 밖이면 -INF다. 물줄기의 점은 z를 따라 1 m마다 있다 (bake.py)
+func brook_y(x: float, z: float) -> float:
+	var pts: Array = terrain.get("stream", [])
+	if pts.size() < 2: return -INF
+	var t := z - float(pts[0][1])
+	if t < 0.0 or t > pts.size() - 1.001: return -INF
+	var i := int(t)
+	var a: Array = pts[i]
+	var b: Array = pts[i + 1]
+	var k := t - i
+	if absf(x - lerpf(a[0], b[0], k)) > lerpf(a[3], b[3], k) * 1.25: return -INF
+	return lerpf(a[2], b[2], k)
 
 # pos 가까이(1.5 m 안)의 테두리 선
 func near_bounds(pos: Vector2) -> Array:

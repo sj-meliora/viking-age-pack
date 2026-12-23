@@ -9,7 +9,8 @@
 - bridge.blend, bridge.json: 확인용 파일, 삼각형 수와 크기.
 
 모양 (Claude가 정한 결정): 굵은 통나무 셋을 건너지르고, 그 위에 반으로 쪼갠 널을 가로로 깐다. 널의 폭, 길이, 놓인 각도가
-조금씩 다르다. 널의 양 끝을 가는 통나무로 눌러 고정하고, 물이 내려오는 쪽에만 난간을 단다. 가운데는 물에 선 버팀 기둥이 받친다.
+조금씩 다르다. 널의 양 끝을 가는 통나무로 눌러 고정하고, 양쪽에 난간을 단다(처음에는 물이
+내려오는 쪽에만 달았다. 개울을 걸어서 건널 수 있게 하면서, 다리의 옆으로 떨어지지 않는 까닭이 보이게 아래쪽에도 달았다). 가운데는 물에 선 버팀 기둥이 받친다.
 길이는 pipeline/terrain/fjord.py의 BRIDGE에서 읽는다.
 """
 import json
@@ -69,19 +70,19 @@ def build():
     # 널의 끝을 누르는 가는 통나무와 나무못
     for y in (-0.98, 0.98):
         log(p, (-0.25, y, 0.045), (L + 0.2, y + rnd(-0.02, 0.02), 0.05), 0.058, 0.046, c(0.78), sides=6, segs=4, bow=0.012)
-    # 난간: 물이 내려오는 북쪽(+Y)에만 단다
-    posts = [0.35, L * 0.36, L * 0.68, L - 0.4]
-    tops = []
-    for x_ in posts:
-        lean = rnd(-0.03, 0.03)
-        h = rnd(0.92, 1.0)
-        log(p, (x_, 1.02, -0.42), (x_ + lean, 1.07 + rnd(-0.02, 0.02), h), 0.052, 0.040, c(rnd(0.7, 0.85)), sides=6, segs=1)
-        tops.append((x_ + lean, 1.07, h - 0.07))
-    for a, b in zip(tops[:-1], tops[1:]):
-        ext = Vector(b) - Vector(a)
-        e = ext.normalized() * 0.16
-        log(p, Vector(a) - e + Vector((0, -0.05, rnd(-0.015, 0.015))), Vector(b) + e + Vector((0, -0.05, rnd(-0.015, 0.015))), 0.036, 0.030,
-            c(rnd(0.78, 0.95)), sides=6, segs=2, bow=0.02)
+    # 난간: 물이 내려오는 북쪽(+Y)과 내려가는 쪽. 기둥의 자리는 서로 조금 어긋난다
+    for side, posts in ((1, [0.35, L * 0.36, L * 0.68, L - 0.4]), (-1, [0.42, L * 0.33, L * 0.66, L - 0.35])):
+        tops = []
+        for x_ in posts:
+            lean = rnd(-0.03, 0.03)
+            h = rnd(0.92, 1.0)
+            log(p, (x_, side * 1.02, -0.42), (x_ + lean, side * (1.07 + rnd(-0.02, 0.02)), h), 0.052, 0.040, c(rnd(0.7, 0.85)), sides=6, segs=1)
+            tops.append((x_ + lean, side * 1.07, h - 0.07))
+        for a, b in zip(tops[:-1], tops[1:]):
+            ext = Vector(b) - Vector(a)
+            e = ext.normalized() * 0.16
+            log(p, Vector(a) - e + Vector((0, -0.05 * side, rnd(-0.015, 0.015))), Vector(b) + e + Vector((0, -0.05 * side, rnd(-0.015, 0.015))),
+                0.036, 0.030, c(rnd(0.78, 0.95)), sides=6, segs=2, bow=0.02)
     return p, L, n
 
 

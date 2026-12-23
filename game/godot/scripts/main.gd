@@ -470,7 +470,7 @@ func step(dt: float) -> void:
 	_update_camera(dt, false, look)
 	RenderingServer.global_shader_parameter_set("hero_pos", hero.position)
 	# 물속에서 걸으면 다리 둘레에 물결이 퍼진다 (water.gdshader)
-	wake = lerpf(wake, clampf(hero.speed / 1.2, 0.0, 1.0) * smoothstep(0.02, 0.25, hero.wade), 1.0 - exp(-dt * 2.5))
+	wake = lerpf(wake, clampf(hero.speed / 1.2, 0.0, 1.0) * smoothstep(0.02, 0.13, hero.wade), 1.0 - exp(-dt * 2.5))
 	RenderingServer.global_shader_parameter_set("hero_wake", wake)
 	_update_auto(dt)
 	_update_hud(dt)
