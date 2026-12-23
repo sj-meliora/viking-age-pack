@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode cull_disabled, world_vertex_coords, diffuse_lambert_wrap, specular_schlick_ggx;
 
 #include "res://shaders/review_mask.gdshaderinc"
+#include "res://shaders/season.gdshaderinc"
 global uniform float wind_strength;
 uniform vec3 fern_lo : source_color = vec3(0.150, 0.175, 0.080);
 uniform vec3 fern_hi : source_color = vec3(0.310, 0.355, 0.160);
@@ -21,6 +22,15 @@ void vertex() {
 	VERTEX.xz += vec2(0.8, 0.45) * sway;
 	v_lo = fern_lo;
 	v_hi = mix(fern_hi, fern_dry, smoothstep(0.78, 0.98, r) * 0.7) * mix(0.75, 1.12, fract(r * 7.3));
+	// 고사리는 서리를 맞으면 녹슨 갈색이 되고, 봄에는 키가 작은 연두색이다
+	if (autumn_amount > 0.001) {
+		v_lo = mix(v_lo, dot(v_lo, vec3(0.30, 0.59, 0.11)) * vec3(1.70, 0.80, 0.30), autumn_amount * 0.8);
+		v_hi = mix(v_hi, dot(v_hi, vec3(0.30, 0.59, 0.11)) * mix(vec3(1.95, 0.74, 0.20), vec3(1.55, 0.92, 0.24), fract(r * 3.7)), autumn_amount * 0.9);
+	}
+	if (spring_amount > 0.001) {
+		v_hi = season_green(v_hi, r, 0.8);
+		VERTEX = mix(VERTEX, root, 0.38 * spring_amount);
+	}
 	NORMAL = normalize(mix(NORMAL, vec3(0.0, 1.0, 0.0), 0.45));
 }
 

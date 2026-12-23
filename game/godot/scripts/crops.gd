@@ -62,6 +62,8 @@ func build(world: World) -> void:
 	hi = (hi + Vector2.ONE).ceil()
 	_shell(lo, hi)
 	_stalks(lo, hi)
+	_lo = lo
+	_hi = hi
 
 func _shell(lo: Vector2, hi: Vector2) -> void:
 	var mat := ShaderMaterial.new()
@@ -124,6 +126,7 @@ func _stalks(lo: Vector2, hi: Vector2) -> void:
 	mat.set_shader_parameter("noise_a", w.noise_a)
 	mats.append(mat)
 	mesh.surface_set_material(0, mat)
+	_stalk = mesh
 	var r := RandomNumberGenerator.new()
 	for cx in int(ceil((hi.x - lo.x) / CHUNK)):
 		for cz in int(ceil((hi.y - lo.y) / CHUNK)):
@@ -164,11 +167,73 @@ func _stalks(lo: Vector2, hi: Vector2) -> void:
 			_centers.append(o + Vector2.ONE * CHUNK * 0.5)
 			_counts.append(it.size())
 
+# 가을에 베어 말리는 단: 여덟 단씩 기대 세운 무더기를 밭마다 줄지어 놓는다 (pipeline/structures/sheaves.py, #33)
+var _stalk: Mesh
+var _sprout: Mesh
+var _stook_nodes: Array[MultiMeshInstance3D] = []
+var _stook_blocks := []
+var _lo := Vector2()
+var _hi := Vector2()
+# 건초의 재질을 나눠 쓰므로 garden.gd를 만든 뒤에 world.gd가 부른다
+func stooks() -> void:
+	if _img == null or w.garden.hay == null or not ResourceLoader.exists("res://assets/farm/sheaves.glb"): return
+	var lo := _lo
+	var hi := _hi
+	var by := {"hay": w.garden.hay, "ears": w.garden._hay_mat(true, "crops")}
+	var scn: Node = (load("res://assets/farm/sheaves.glb") as PackedScene).instantiate()
+	var meshes: Array[Mesh] = []
+	for mi in scn.find_children("*", "MeshInstance3D", true, false):
+		for i in mi.mesh.get_surface_count():
+			var bm: Material = mi.mesh.surface_get_material(i)
+			if bm != null and by.has(bm.resource_name): mi.mesh.surface_set_material(i, by[bm.resource_name])
+		meshes.append(mi.mesh)
+	scn.free()
+	var r := RandomNumberGenerator.new()
+	r.seed = 1933
+	var lists := {}
+	var x := lo.x + 4.0
+	while x < hi.x:
+		var z := lo.y + 3.5
+		while z < hi.y:
+			var p := Vector2(x + r.randf_range(-0.7, 0.7), z + r.randf_range(-0.9, 0.9))
+			var pick := r.randi() % meshes.size()
+			var s := r.randf_range(0.90, 1.08)
+			var yaw := r.randf() * TAU
+			z += 7.6
+			var c := _at(p.x, p.y)
+			if c.r + c.g < 0.5 or c.b < 0.7: continue
+			var key := "%d_%d" % [pick, int((p.x - lo.x) / 40.0)]
+			if not lists.has(key): lists[key] = [pick, []]
+			lists[key][1].append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(s, s, s)), Vector3(p.x, w.height(p.x, p.y) - 0.02, p.y)))
+			_stook_blocks.append({"x": p.x, "z": p.y, "r": 0.72 * s})
+		x += 8.6
+	for key in lists:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = meshes[lists[key][0]]
+		mm.instance_count = lists[key][1].size()
+		for i in lists[key][1].size(): mm.set_instance_transform(i, lists[key][1][i])
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.visible = false
+		w._add("garden", mi)
+		_stook_nodes.append(mi)
+
 # 카메라가 1 m 넘게 움직이면 덩어리마다 세우는 포기의 수를 바꾼다. 셰이더가 17~25 m에서 포기를 줄여 윗면 속으로 숨긴다.
-var winter := false
-func set_winter(on: bool) -> void:
-	winter = on
-	for n in _shells: n.visible = not on # 거둔 밭에는 그루터기만 남는다
+# 계절 (#33): 늦여름에만 익은 이삭이 선다. 가을과 겨울에는 그루터기, 봄에는 한 뼘 남짓한 싹이라 멀리서 보는 윗면이 없다
+func set_season(s: String) -> void:
+	for n in _shells: n.visible = s == "summer"
+	# 봄에는 포기의 메시를 풀 다발로 바꿔서, 이랑을 따라 돋은 싹으로 쓴다
+	if s == "spring" and _sprout == null:
+		_sprout = w._clump_mesh(5, 4)
+		var sm: ShaderMaterial = w._shader_mat("res://shaders/sprout.gdshader")
+		sm.set_shader_parameter("noise_a", w.noise_a)
+		_sprout.surface_set_material(0, sm)
+	for mm in _chunks: mm.mesh = _sprout if s == "spring" else _stalk
+	for n in _stook_nodes: n.visible = s == "autumn"
+	for o in _stook_blocks:
+		w.obstacles.erase(o)
+		if s == "autumn": w.obstacles.append(o)
 	if _cam.x != INF: update(Vector3(_cam.x, 0, _cam.y), _level, true)
 
 func update(cam: Vector3, level: float, force := false) -> void:

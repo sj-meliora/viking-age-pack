@@ -83,6 +83,7 @@ func build() -> void:
 	garden = Garden.new()
 	add_child(garden)
 	garden.build(self)
+	crops.stooks()
 	yard = Yard.new()
 	add_child(yard)
 	yard.build(self)
@@ -225,6 +226,33 @@ const MOODS := {
 # 계절마다 날씨의 값을 덮어쓴다. 여름은 MOODS 그대로다 (#33, Claude가 정한 결정)
 # 겨울: 해가 낮고(고도 16도) 하늘이 옅다. 눈이 빛을 되비쳐서 하늘 아래쪽(ground_h, ground_b)이 밝고 푸르스름하다.
 const SEASON_MOODS := {
+	# 가을(10월): 해가 낮고(고도 24도) 볕이 누렇다. 흐린 날에는 골짜기에 옅은 안개가 낀다
+	"autumn": {
+		"sun": {
+			"zenith": Color(0.32, 0.48, 0.72), "horizon": Color(0.82, 0.83, 0.84), "ground_h": Color(0.56, 0.51, 0.42), "ground_b": Color(0.30, 0.24, 0.15),
+			"cloud_cover": 0.46, "cloud_lit": Color(1.0, 0.97, 0.92), "cloud_shade": Color(0.60, 0.63, 0.69),
+			"sun_rot": Vector3(-24, -62, 0), "sun_color": Color(1.0, 0.89, 0.73), "sun_energy": 2.5,
+			"fog_color": Color(0.76, 0.78, 0.82), "haze": 0.00030, "haze_color": Color(0.72, 0.76, 0.82),
+			"saturation": 0.84,
+		},
+		"cloud": {
+			"zenith": Color(0.55, 0.59, 0.66), "horizon": Color(0.80, 0.82, 0.84), "ground_h": Color(0.60, 0.56, 0.49), "ground_b": Color(0.31, 0.25, 0.16),
+			"cloud_cover": 0.86, "cloud_lit": Color(0.88, 0.89, 0.90),
+			"sun_rot": Vector3(-28, -65, 0), "sun_color": Color(1.0, 0.95, 0.87), "sun_energy": 1.0,
+			"fog_density": 0.00022, "haze": 0.00026, "haze_color": Color(0.74, 0.77, 0.80),
+			"saturation": 0.86,
+		},
+	},
+	# 봄(5월): 공기가 맑고 하늘이 새파랗다
+	"spring": {
+		"sun": {
+			"zenith": Color(0.29, 0.50, 0.82), "horizon": Color(0.74, 0.84, 0.93), "cloud_cover": 0.44,
+			"sun_rot": Vector3(-40, -62, 0), "sun_color": Color(1.0, 0.96, 0.88), "haze": 0.00016,
+		},
+		"cloud": {
+			"zenith": Color(0.52, 0.62, 0.74), "cloud_cover": 0.72, "sun_energy": 1.25,
+		},
+	},
 	"winter": {
 		"sun": {
 			"zenith": Color(0.36, 0.52, 0.74), "horizon": Color(0.84, 0.85, 0.87), "ground_h": Color(0.70, 0.73, 0.78), "ground_b": Color(0.52, 0.55, 0.60),
@@ -242,13 +270,19 @@ const SEASON_MOODS := {
 		},
 	},
 }
-const SEASONS := ["summer", "winter"]
-const SEASON_NAMES := {"summer": "늦여름", "winter": "겨울"}
+const SEASONS := ["summer", "autumn", "winter", "spring"]
+const SEASON_NAMES := {"summer": "늦여름", "autumn": "가을", "winter": "겨울", "spring": "봄"}
 # 풀 다발을 그리는 비율: 겨울에는 눈 위로 마른 줄기만 드문드문 솟는다
-const SEASON_GRASS := {"summer": 1.0, "winter": 0.45}
+const SEASON_GRASS := {"summer": 1.0, "autumn": 1.0, "winter": 0.45, "spring": 1.0}
+# 산의 눈이 시작하는 높이(m): 봄에는 고원에 눈이 남고, 가을에는 봉우리에 첫눈이 온다
+const SEASON_SNOW_LINE := {"summer": 1150.0, "autumn": 1040.0, "winter": 1150.0, "spring": 540.0}
+# 뗏장 지붕의 그림에 곱하는 빛깔 (선형). 지붕에 심은 풀은 season.gdshaderinc가 물들인다
+const SEASON_TURF := {"summer": Vector3(1, 1, 1), "autumn": Vector3(1.18, 0.84, 0.66), "winter": Vector3(1, 1, 1), "spring": Vector3(0.96, 1.06, 0.86)}
 var season := "summer"
 var season_grass := 1.0
-var summer_only: Array[Node3D] = [] # 겨울에는 눈에 묻혀 보이지 않는 것 (꽃, 고사리, 채소)
+var summer_only: Array[Node3D] = [] # 겨울에는 눈에 묻혀 보이지 않는 것 (고사리, 채소)
+var blooms_only: Array[Node3D] = [] # 봄과 여름에만 피는 꽃
+var turf_mats := [] # 뗏장의 재질과 원래의 바탕색 [재질, 색]
 var snow_mat: ShaderMaterial
 var snow_on := {} # 겨울에 눈을 겹쳐 그리는 재질 (바깥에 놓인 물체의 엔진 기본 재질). 바위의 셰이더는 스스로 눈을 얹는다
 
@@ -369,8 +403,17 @@ func set_season(s: String) -> void:
 	season = s
 	var w := s == "winter"
 	RenderingServer.global_shader_parameter_set("snow_amount", 1.0 if w else 0.0)
+	RenderingServer.global_shader_parameter_set("autumn_amount", 1.0 if s == "autumn" else 0.0)
+	RenderingServer.global_shader_parameter_set("spring_amount", 1.0 if s == "spring" else 0.0)
+	for tmat in [terrain_mat, terrain_refl_mat]:
+		if tmat != null: tmat.set_shader_parameter("snow_line", SEASON_SNOW_LINE[s])
+	var tk: Vector3 = SEASON_TURF[s]
+	for t in turf_mats:
+		var lc := (t[1] as Color).srgb_to_linear()
+		t[0].albedo_color = Color(lc.r * tk.x, lc.g * tk.y, lc.b * tk.z, lc.a).linear_to_srgb()
 	season_grass = SEASON_GRASS[s]
 	for n in summer_only: n.visible = not w
+	for n in blooms_only: n.visible = s in ["summer", "spring"]
 	if snow_mat == null:
 		snow_mat = _shader_mat("res://shaders/snow_cap.gdshader")
 	for m in snow_on: m.next_pass = snow_mat if w else null
@@ -379,7 +422,9 @@ func set_season(s: String) -> void:
 		_icicles()
 		_snow_rooms()
 	for n in winter_only: n.visible = w
-	if crops != null: crops.set_winter(w)
+	if s == "spring" and spring_only.is_empty(): _spring_flowers()
+	for n in spring_only: n.visible = s == "spring"
+	if crops != null: crops.set_season(s)
 	if yard != null: yard.set_season("winter" if w else "summer")
 	apply_mood(mood)
 	if _grass_cam.x != INF: update_grass(_grass_cam3, true)
@@ -982,6 +1027,7 @@ func _house() -> void:
 			if mat.resource_name in ["turf", "grass"]:
 				var rl := Color(ROOF_LIGHT, ROOF_LIGHT, ROOF_LIGHT).linear_to_srgb()
 				m.albedo_color = Color(m.albedo_color.r * rl.r, m.albedo_color.g * rl.g, m.albedo_color.b * rl.b, m.albedo_color.a)
+				turf_mats.append([m, m.albedo_color])
 			mi.set_surface_override_material(i, m)
 		# 지붕 위의 풀 카드는 그림자를 드리우지 않는다. 그림자가 지붕에 검은 줄을 긋는다.
 		if mi.name.begins_with("grass"):
@@ -2320,12 +2366,59 @@ void fragment() {
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_add("flowers", mi)
-	summer_only.append(mi)
+	blooms_only.append(mi)
 
 func _add(group: String, n: Node) -> void:
 	add_child(n)
 	if not perf_groups.has(group): perf_groups[group] = []
 	perf_groups[group].append(n)
+
+# 봄에만 피는 낮은 꽃: 풀밭에 흰 바람꽃과 노란 민들레가 무리 지어 핀다 (#33). 봄을 처음 켤 때 만든다
+var spring_only: Array[Node3D] = []
+func _spring_flowers() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 505
+	var nz := FastNoiseLite.new()
+	nz.seed = 31
+	nz.frequency = 0.09
+	var tiles := {}
+	var lo := Vector2(-62, -46)
+	var hi := Vector2(54, 34)
+	for k in 16000:
+		var x := r.randf_range(lo.x, hi.x)
+		var z := r.randf_range(lo.y, hi.y)
+		var u := r.randf()
+		var s := r.randf_range(0.42, 0.72)
+		var c := Color(r.randf(), 0, 0, 0)
+		var white := nz.get_noise_2d(x, z)
+		var yellow := nz.get_noise_2d(x + 300.0, z)
+		var p := maxf(smoothstep(-0.02, 0.22, white), smoothstep(0.02, 0.26, yellow))
+		if u > p * 0.9 + 0.03: continue
+		c.g = 1.0 if white > yellow else 0.0
+		if grass_density(x, z) < 0.8 or yard_grass(x, z) < 0.8 or farm.grass_keep(x, z) < 0.9: continue
+		var key := Vector2i(floori(x / 18.0), floori(z / 18.0))
+		if not tiles.has(key): tiles[key] = []
+		tiles[key].append([Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3(s * 1.8, s, s * 1.8)), Vector3(x, height(x, z), z)), c])
+	for key in tiles:
+		var at := Vector3((key.x + 0.5) * 18.0, 0, (key.y + 0.5) * 18.0)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = flower_mesh
+		mm.instance_count = tiles[key].size()
+		for i in tiles[key].size():
+			var t: Transform3D = tiles[key][i][0]
+			t.origin -= at
+			mm.set_instance_transform(i, t)
+			mm.set_instance_custom_data(i, tiles[key][i][1])
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = flower_mat
+		mi.position = at
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 46.0
+		_add("flowers", mi)
+		spring_only.append(mi)
 
 func noise_hint(x: float, z: float) -> float:
 	return hnoise.get_noise_2d(x * 3.0 + 100.0, z * 3.0)
@@ -2483,7 +2576,7 @@ func _roof_grass() -> void:
 	fi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	fi.visibility_range_end = 60.0
 	_add("roofgrass", fi)
-	summer_only.append(fi)
+	blooms_only.append(fi)
 	# 오린 풀 카드는 그리지 않는다
 	for mi in find_children("*grass*", "MeshInstance3D", true, false):
 		if house.is_ancestor_of(mi) or String(mi.name).ends_with("_grass"): mi.visible = false

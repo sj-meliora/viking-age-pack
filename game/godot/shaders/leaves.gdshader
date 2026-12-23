@@ -16,6 +16,7 @@ uniform float sway = 1.0;     // 바람에 흔들리는 정도
 
 #include "res://shaders/review_mask.gdshaderinc"
 #include "res://shaders/snow.gdshaderinc"
+#include "res://shaders/season.gdshaderinc"
 uniform float deciduous = 0.0; // 1이면 겨울에 잎이 지고, 카드의 그림이 잔가지(winter_tex)로 바뀐다 (자작나무)
 uniform sampler2D winter_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 global uniform float fsr_bias;
@@ -23,10 +24,12 @@ global uniform float wind_strength;
 
 varying vec3 v_wp;
 varying float v_ny;
+varying float v_tree; // 나무마다의 무작위 값 (0~1)
 
 void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_wp = wp;
+	v_tree = fract(sin(dot(MODEL_MATRIX[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
 	// 바람: 가지가 느리게 오가고 잎이 잘게 떤다. 줄기(껍질)는 움직이지 않으므로 줄기에서 먼 잎일수록 크게 움직인다
 	float reach = clamp(length(VERTEX.xz) / 2.5, 0.0, 1.0);
 	float ph = dot(wp, vec3(0.55, 0.35, 0.45));
@@ -58,6 +61,7 @@ void fragment() {
 	col *= 1.0 + n * vary;
 	col = mix(col, col * vec3(1.18, 1.0, 0.72), clamp(n, 0.0, 1.0) * vary * 2.0);
 	if (bare) col = c.rgb * mix(vec3(1.0), COLOR.rgb, shade_k * 0.5);
+	else if (deciduous > 0.5) col = season_birch(col, clamp(v_tree + n * 0.35, 0.0, 1.0)); // 나무마다 물든 정도가 다르다
 	ALBEDO = col * tone;
 	NORMAL_MAP = texture(normal_tex, UV, fsr_bias).rgb;
 	// 겨울: 위를 보는 가지마다 눈이 얹히고, 밑과 속은 짙은 바늘잎이 남는다 (#33)

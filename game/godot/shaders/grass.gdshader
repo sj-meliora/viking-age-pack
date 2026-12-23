@@ -6,8 +6,9 @@ shader_type spatial;
 render_mode cull_disabled, world_vertex_coords, diffuse_lambert_wrap, specular_schlick_ggx;
 
 #include "res://shaders/review_mask.gdshaderinc"
-#include "res://shaders/meadow.gdshaderinc"
 #include "res://shaders/snow.gdshaderinc"
+#include "res://shaders/season.gdshaderinc"
+#include "res://shaders/meadow.gdshaderinc"
 global uniform vec3 hero_pos;
 global uniform float wind_strength;
 
@@ -30,6 +31,7 @@ uniform float near_end = -1.0;
 
 varying float v_h;
 varying vec3 v_col;
+varying vec3 v_base; // 밑동의 색
 
 void vertex() {
 	vec3 wpos = VERTEX; // world_vertex_coords: VERTEX는 세계 좌표다
@@ -80,6 +82,7 @@ void vertex() {
 	tip *= mix(0.84, 1.06, rnd) * mix(0.86, 1.04, smoothstep(0.2, 0.6, patch2));
 	tip = mix(tip, mix(tip_b, dry, 0.5), 0.35 * roof);
 	v_col = meadow_tint(patch_noise, root.xz, tip);
+	v_base = season_green(base_color, rnd, 0.8);
 	// 겨울: 눈 위로 마른 줄기만 솟는다. 다발의 아래쪽은 눈에 묻혀서 짧고, 빛깔은 바랜 밀짚색이다 (#33)
 	if (snow_amount > 0.001) {
 		float gy = dot(v_col, vec3(0.30, 0.59, 0.11));
@@ -93,7 +96,7 @@ void fragment() {
 	// 양면으로 그리는 잎의 뒷면도 앞면과 같은 법선을 쓴다 (Godot은 뒷면의 법선을 뒤집는다)
 	if (!FRONT_FACING) NORMAL = -NORMAL;
 	float h = v_h;
-	vec3 col = mix(mix(base_color, v_col, root_k), v_col, smoothstep(0.05, 0.9, h));
+	vec3 col = mix(mix(v_base, v_col, root_k), v_col, smoothstep(0.05, 0.9, h));
 	// 다발의 아래쪽은 서로 가려서 어둡다
 	float ao = mix(root_ao, 1.0, smoothstep(0.0, 0.8, h));
 	ALBEDO = mix(col * ao, SNOW_COL * 0.9, snow_amount * (1.0 - smoothstep(0.10, 0.34, h)));

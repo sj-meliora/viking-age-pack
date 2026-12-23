@@ -368,7 +368,8 @@ func _frames() -> void:
 	var clip: String = args.get("clip", "walk")
 	var m := 1.0 if clip == "run" else 0.5
 	var n := int(args.get("n", "48"))
-	main.hero.place(-20, 2, PI / 2.0)
+	# --x0, --z0: 시작 자리. 울타리와 건물이 몸을 가리지 않는 곳을 고른다
+	main.hero.place(float(args.get("x0", "-35")), float(args.get("z0", "2")), PI / 2.0)
 	_set_cam(1.2, 0.16, 4.4)
 	var stick := _stick(0, -1, m)
 	for i in 60: _step(1.0 / 30.0, stick) # 걸음이 자리를 잡을 때까지

@@ -389,7 +389,7 @@ func _on_mood() -> void:
 func _mood_label() -> void:
 	btn_mood.text = "날씨: " + ("해" if world.mood == "sun" else "흐림")
 
-# 계절 (#33): 늦여름과 겨울을 바꿔 본다. 눈, 빛, 풀, 창고의 천장에 걸린 것이 함께 바뀐다 (world.gd의 set_season)
+# 계절 (#33): 늦여름, 가을, 겨울, 봄을 차례로 바꿔 본다. 눈, 잎, 밭, 빛, 창고의 천장에 걸린 것이 함께 바뀐다 (world.gd의 set_season)
 func _on_season() -> void:
 	var all: Array = World.SEASONS
 	world.set_season(all[(all.find(world.season) + 1) % all.size()])

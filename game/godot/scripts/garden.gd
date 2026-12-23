@@ -68,14 +68,14 @@ func _vegetables() -> void:
 		w._add("garden", mi)
 		w.summer_only.append(mi) # 거두어들인 뒤의 텃밭은 비어 있다 (#33)
 
-func _hay_mat(card: bool) -> ShaderMaterial:
+func _hay_mat(card: bool, img := "hay_card") -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	var sh: Shader = load("res://shaders/wattle.gdshader")
 	if card:
 		var s := Shader.new()
 		s.code = sh.code.replace("shader_type spatial;", "shader_type spatial;\n#define CARD").replace("cull_back", "cull_disabled")
 		sh = s
-		m.set_shader_parameter("color_tex", load("res://assets/farm/hay_card.png"))
+		m.set_shader_parameter("color_tex", load("res://assets/farm/%s.png" % img))
 	else:
 		m.set_shader_parameter("color_tex", load("res://assets/farm/hay_col.png"))
 		m.set_shader_parameter("normal_tex", load("res://assets/farm/hay_nrm.png"))

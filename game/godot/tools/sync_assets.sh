@@ -36,6 +36,7 @@ farm="$here/../../pipeline/results/farm"
 mkdir -p "$here/assets/farm"
 cp "$farm/wattle.glb" "$farm/farm_ground.png" "$farm/bridge.glb" "$here/assets/farm/"
 cp "$farm/farm_crops.png" "$farm/crops.png" "$farm/crops_barley.png" "$farm/crops_oats.png" "$here/assets/farm/"
+[ -f "$farm/sheaves.glb" ] && cp "$farm/sheaves.glb" "$here/assets/farm/" # 가을의 볏단 (sheaves.py)
 cp "$farm/garden.glb" "$farm/veg.png" "$farm/hay_col.png" "$farm/hay_nrm.png" "$farm/hay_card.png" "$here/assets/farm/"
 cp "$farm/yard.glb" "$farm/larder.png" "$here/assets/farm/"
 cp "$farm/farm.json" "$here/data/farm.json"

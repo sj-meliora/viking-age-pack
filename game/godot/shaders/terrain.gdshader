@@ -98,6 +98,7 @@ uniform float path_k = 1.0;
 #include "res://shaders/cloud_shadow.gdshaderinc"
 #include "res://shaders/review_mask.gdshaderinc"
 #include "res://shaders/snow.gdshaderinc"
+#include "res://shaders/season.gdshaderinc"
 #include "res://shaders/haze.gdshaderinc"
 #include "res://shaders/rock_joints.gdshaderinc"
 #include "res://shaders/meadow.gdshaderinc"
@@ -282,7 +283,7 @@ void fragment() {
 	// 비껴 본 비탈에서는 어떤 얼룩도 한쪽으로 눌려 번진 붓 자국이 된다. 얼룩의 차이를 덜고, 무늬는 심어 둔 풀과 고사리가 맡는다 (#31)
 	vec3 fmid = mix(mix(floor_lo, floor_hi, 0.5), needle_col, 0.18);
 	ff = mix(ff, fmid * (0.8 + 0.4 * dot(ff, vec3(0.33)) / max(dot(fmid, vec3(0.33)), 1e-3) * 0.5), floor_calm * pside * smoothstep(8.0, 22.0, cam_d));
-	near_col = mix(near_col, ff, sp.a);
+	near_col = mix(near_col, season_green(ff, n1, 0.55), sp.a);
 	// 흙(개울 바닥)
 	near_col = mix(near_col, soil * (0.7 + 0.6 * n4), sp.b);
 	// 자갈: 잿빛 돌이 박힌 해변. 물가는 젖어서 어둡다.
@@ -406,6 +407,12 @@ void fragment() {
 		furrow = till * (1.0 - inpen);
 		float ridge = 0.5 + 0.5 * sin(p.y * 8.976 + (n2 - 0.5) * 1.2);
 		vec3 till_col = soil * 1.25 * (0.7 + 0.6 * n4) * mix(1.0, 0.62 + 0.62 * ridge, 1.0 - inpen);
+		if (autumn_amount + spring_amount > 0.001) {
+			float litter = smoothstep(0.40, 0.62, n3 * 0.5 + n4 * 0.5);
+			till_col = mix(till_col, vec3(0.225, 0.156, 0.074) * (0.7 + 0.6 * n4), autumn_amount * mix(0.30, 0.75, litter) * (1.0 - inpen));
+			float sprout = smoothstep(0.35, 0.95, ridge) * mix(0.10, 1.0, smoothstep(12.0, 25.0, cam_d));
+			till_col = mix(till_col, vec3(0.105, 0.150, 0.040) * (0.7 + 0.6 * n3), spring_amount * 0.62 * sprout * (1.0 - inpen));
+		}
 		near_col = mix(near_col, till_col, till);
 		// 돼지우리의 진흙 웅덩이: 돼지가 뒹구는 큰 웅덩이 하나와 발자국에 고인 작은 물. 물 둘레의 진흙은 젖어 짙다 (#20)
 		if (inpen > 0.5) {
@@ -484,7 +491,11 @@ void fragment() {
 	float fcrown2 = far_tex(noise_b, wpos, vec3(0.0, 1.0, 0.0), vq, vqx, vqy, vw, 0.083, 0.31);
 	float birch = smoothstep(0.6, 0.85, f2 * 0.6 + texture(noise_a, p * 0.031).r * 0.6);
 	vec3 conifer = mix(spruce, pine, smoothstep(0.3, 0.8, f3));
-	vec3 forest = mix(conifer, birch_col, birch * 0.6);
+	// 가을에는 자작나무의 무리가 벽에 주황 얼룩으로 드러나고, 히스와 산버들이 붉게 물든다. 봄에는 연둣빛이 돈다
+	vec3 hgreen = season_green(heath_green, f3, 0.85);
+	vec3 hdry = heath;
+	if (autumn_amount > 0.001) hdry = mix(heath, dot(heath, vec3(0.30, 0.59, 0.11)) * vec3(1.70, 0.78, 0.34), autumn_amount * 0.75);
+	vec3 forest = mix(conifer, season_birch(birch_col, f2), birch * mix(0.6, 0.85, autumn_amount));
 	// 갓 하나하나는 멀리서 한 점보다 작으므로, 밝고 어두운 차이를 작게 둔다(얼룩무늬로 보이지 않게)
 	forest *= mix(0.78, 1.1, smoothstep(0.25, 0.8, fcrown * 0.7 + fcrown2 * 0.45));
 	// 숲의 가장자리는 듬성하다: 나무 사이로 바닥(히스와 바위)이 비친다
@@ -502,11 +513,11 @@ void fragment() {
 	cl = mix(cl, cliff * 0.42, clamp(wetline, 0.0, 0.85));
 	cl = mix(cl, lichen_col, smoothstep(0.6, 2.4, cav) * 0.25 * (1.0 - rib_soft * rib * 0.7));
 	// 덜 가파른 턱에는 풀과 히스가 앉는다
-	vec3 ground_far = mix(heath * (0.8 + 0.4 * f3), heath_green * (0.85 + 0.3 * f2), smoothstep(0.4, 0.7, f2));
-	ground_far = mix(ground_far, heath_green * 1.1, (1.0 - smoothstep(tl - 200.0, tl, h)) * 0.6);
+	vec3 ground_far = mix(hdry * (0.8 + 0.4 * f3), hgreen * (0.85 + 0.3 * f2), smoothstep(0.4, 0.7, f2));
+	ground_far = mix(ground_far, hgreen * 1.1, (1.0 - smoothstep(tl - 200.0, tl, h)) * 0.6);
 	// 농장에서 가까운 낮은 비탈은 잿빛 히스가 아니라 숲 바닥의 이끼와 풀이다. 가까운 격자의 칠과 이어진다 (#30)
 	float homely = (1.0 - smoothstep(110.0, 210.0, length(p))) * (1.0 - smoothstep(45.0, 85.0, h));
-	ground_far = mix(ground_far, mix(mix(floor_lo, floor_hi, f3), needle_col, smoothstep(0.45, 0.75, f2) * 0.5), homely * 0.85);
+	ground_far = mix(ground_far, season_green(mix(mix(floor_lo, floor_hi, f3), needle_col, smoothstep(0.45, 0.75, f2) * 0.5), f2, 0.6), homely * 0.85);
 	forest = mix(forest, ground_far * 0.85, homely * 0.8); // 가까이서는 갓의 색이 아니라 나무 밑의 땅이 보인다
 	float gw = (1.0 - smoothstep(0.28, 0.46, fslope + (f3 - 0.5) * 0.1)) * 0.9;
 	// 벼랑의 판과 틈: 벽을 옆에서 본 그림을 크기를 달리해 두 번(128 m와 410 m) 읽는다. 물에 비친 그림에는 넣지 않는다
@@ -543,7 +554,7 @@ void fragment() {
 		cliff_d /= 1.0 + length(cliff_d) * cliff_soft; // 가장 센 굴곡을 누른다: 해를 받는 턱이 흰 점선으로 떴다
 		cl *= mix(1.0, clamp(1.0 + (bt.x - 0.47) * 3.4, 0.35, 1.7), cliff_tk * cliff_w);
 		cliff_ledge = bt.y * cliff_w;
-		cl = mix(cl, heath_green * 0.9, clamp(bt.y * 1.6, 0.0, 1.0) * 0.55 * cliff_w * (1.0 - smoothstep(tl, tl + 300.0, h)));
+		cl = mix(cl, hgreen * 0.9, clamp(bt.y * 1.6, 0.0, 1.0) * 0.55 * cliff_w * (1.0 - smoothstep(tl, tl + 300.0, h)));
 	}
 #endif
 	// 덤불과 너덜: 나무 사이의 비탈이 흐린 얼룩뿐이면 붓으로 문지른 그림처럼 보인다. 2~6 m의 덤불(윗머리는 밝고 밑은 그늘)과
@@ -556,7 +567,7 @@ void fragment() {
 		float g2 = far_tex(noise_b, wpos, fns, vq, vqx, vqy, vw, 0.27, 0.57);
 		float bush = smoothstep(0.50, 0.60, g1 * 0.72 + g2 * 0.28);
 		float lit = clamp((g1 - g1u) * 5.0, -1.0, 1.0);
-		vec3 bushc = mix(heath_green, conifer, 0.45) * (0.72 + 0.42 * lit);
+		vec3 bushc = mix(mix(hgreen, season_birch(hgreen, g2), autumn_amount * 0.6), conifer, 0.45) * (0.72 + 0.42 * lit);
 		ground_far = mix(ground_far, bushc, bush * 0.75 * far_clump * (1.0 - smoothstep(tl, tl + 260.0, h)));
 		float stone = smoothstep(0.60, 0.68, g2) * smoothstep(0.45, 0.62, f3) * (1.0 - bush);
 		ground_far = mix(ground_far, cliff * 1.25, stone * 0.6 * far_clump);
@@ -597,7 +608,7 @@ void fragment() {
 		// 굽이: 짧은 굽이(0.006)와 센 흰빛이 겹쳐 번개처럼 꺾여 보여서, 굽이를 길고 얕게 한다 (#30, Claude가 정한 결정)
 		float meander = (textureLod(noise_a, vec2(h * 0.0028, 0.31), 3.0).r - 0.5) * 9.0;
 		float wl = p.x - wf.x + meander;
-		float width = mix(13.0, 5.5, sqrt(ht));
+		float width = mix(13.0, 5.5, sqrt(ht)) * (1.0 + 0.55 * spring_amount - 0.35 * snow_amount); // 눈 녹은 물로 봄에 불어나고, 겨울에는 가늘다
 		float d0 = abs(wl);
 		// 물줄기 다섯: 위 끝에서는 한 줄기이고, 턱에 부딪힐 때마다 갈라져 저마다 다른 굵기로 흩어졌다 모인다.
 		// 처음에는 굵기가 고른 세 줄기라 흰 끈을 붙인 것처럼 보였다. (#30, Claude가 정한 결정)
@@ -634,7 +645,7 @@ void fragment() {
 	float cshade = cloud_shadow(wpos) * smoothstep(90.0, 220.0, cam_d);
 	far_col *= 1.0 - cshade * cloud_shadow_k;
 
-	far_col *= far_light;
+	far_col *= mix(far_light, 1.12, snow_amount * sn); // 숲과 바위를 누르는 값(far_light)을 눈에까지 곱하면 겨울 산이 잿빛이 된다 (#33)
 	vec3 col = mix(far_col, near_col, w_near);
 	ALBEDO = col;
 	float near_rough = mix(mix(mix(0.96, 0.85, max(rk, sp.g)), mix(0.78, 0.93, max(trod, furrow)), yard), mix(0.7, 0.42, peb_on), wet * sp.r);

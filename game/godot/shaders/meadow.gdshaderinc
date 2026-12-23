@@ -4,9 +4,10 @@
 vec3 meadow_tint(sampler2D na, vec2 xz, vec3 col) {
 	float d = texture(na, xz * 0.019 + vec2(0.17, 0.53)).r * 0.55 + texture(na, xz * 0.083 + 0.29).r * 0.45;
 	float lush = 1.0 - smoothstep(0.38, 0.51, d); // 물기가 있는 자리: 짙고 덜 누런 풀
-	float straw = smoothstep(0.52, 0.66, d);      // 마른 자리: 씨가 여문 누런 풀
+	float straw = smoothstep(0.52, 0.66, d) * (1.0 - spring_amount * 0.9); // 마른 자리: 씨가 여문 누런 풀. 봄에는 없다
 	float y = dot(col, vec3(0.30, 0.59, 0.11));
 	col = mix(vec3(y), col, 0.93);
 	col = mix(col, col * vec3(0.62, 0.78, 0.72), lush * 0.85);
-	return mix(col, y * vec3(1.32, 1.10, 0.48), straw * 0.55);
+	col = mix(col, y * vec3(1.32, 1.10, 0.48), straw * 0.55);
+	return season_green(col, smoothstep(0.34, 0.60, d), 0.88);
 }

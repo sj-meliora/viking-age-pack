@@ -28,6 +28,7 @@ uniform vec3 trunk_far : source_color = vec3(0.09, 0.08, 0.06); // 멀리서 본
 #include "res://shaders/review_mask.gdshaderinc"
 #include "res://shaders/haze.gdshaderinc"
 #include "res://shaders/snow.gdshaderinc"
+#include "res://shaders/season.gdshaderinc"
 global uniform float fsr_bias;
 
 #include "res://shaders/cloud_shadow.gdshaderinc"
@@ -100,12 +101,14 @@ void fragment() {
 	float sat = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));
 	float lum0 = dot(col, vec3(0.3, 0.55, 0.15));
 	float pale = smoothstep(0.10, 0.04, sat) * smoothstep(0.22, 0.40, lum0);
-	float trunk = bare ? 0.0 : max(smoothstep(0.015, 0.09, col.r - col.g), pale) * v_far;
+	float leafy = max(v_birch, v_shrub) * (1.0 - smoothstep(0.10, 0.04, sat) * smoothstep(0.22, 0.40, lum0)); // 흰 줄기는 물들지 않는다
+	if (!bare) col = mix(col, season_birch(col, fract(v_shade * 7.31)), leafy);
+	float trunk = bare ? 0.0 : max(smoothstep(0.015, 0.09, col.r - col.g) * (1.0 - leafy * autumn_amount), pale) * v_far;
 	col = mix(col, trunk_far, trunk);
 	// 멀어질수록 잎의 빛이 공기에 흐려진다: 채도를 덜고 조금 어둡게 해서, 갓이 하나하나 밝은 점으로 튀지 않게 한다
 	float lum = dot(col, vec3(0.3, 0.55, 0.15));
 	col = mix(col, vec3(lum), 0.25 * v_far) * mix(1.0, 0.82, v_far);
-	col = mix(col, canopy * mix(0.75, 1.25, clamp(lum * 6.0, 0.0, 1.0)), far_even * v_far);
+	col = mix(col, canopy * mix(0.75, 1.25, clamp(lum * 6.0, 0.0, 1.0)), far_even * v_far * (1.0 - leafy * max(autumn_amount, spring_amount * 0.5)));
 	col *= mix(1.0, mix(1.0 - crown_k, 1.0 + crown_k, smoothstep(0.05, 0.95, v_up)), v_far);
 	col *= mix(vec3(1.0), vec3(1.55, 1.45, 1.05), v_shrub); // 볕을 받는 자작나무 덤불은 숲의 갓보다 밝다
 	if (snow_amount > 0.001) {

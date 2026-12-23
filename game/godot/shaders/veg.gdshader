@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode cull_disabled, world_vertex_coords, diffuse_lambert_wrap, specular_schlick_ggx;
 
 #include "res://shaders/review_mask.gdshaderinc"
+#include "res://shaders/season.gdshaderinc"
 global uniform vec3 hero_pos;
 global uniform float wind_strength;
 global uniform float fsr_bias;
@@ -32,6 +33,7 @@ void vertex() {
 	VERTEX.xz += normalize(away + vec2(1e-4)) * push * 0.22 * h;
 	VERTEX.y -= push * 0.35 * (VERTEX.y - root.y);
 	v_k = mix(0.86, 1.12, fract(rnd * 7.13));
+	VERTEX = mix(VERTEX, root, 0.62 * spring_amount); // 봄에는 모종이다 (#33)
 	NORMAL = normalize(mix(NORMAL, vec3(0.0, 1.0, 0.0), mix(0.55, 0.25, solid)));
 }
 
@@ -40,7 +42,7 @@ void fragment() {
 	if (!FRONT_FACING && solid < 0.5) NORMAL = -NORMAL;
 	vec4 c = texture(tex, UV, fsr_bias);
 	if (c.a < mix(0.45, 0.20, smoothstep(4.0, 22.0, v_d))) discard;
-	ALBEDO = c.rgb * mix(1.0, COLOR.r, 0.75) * v_k * gain;
+	ALBEDO = season_green(c.rgb, fract(v_k * 17.0), mix(0.75, 0.30, solid)) * mix(1.0, COLOR.r, 0.75) * v_k * gain; // 콩과 파는 누렇게 마르고, 양배추는 푸르다
 	AO = COLOR.r;
 	AO_LIGHT_AFFECT = 0.35;
 	ROUGHNESS = mix(1.0, 0.62, solid);
