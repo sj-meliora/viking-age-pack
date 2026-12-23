@@ -241,6 +241,11 @@ func _view_list() -> Array:
 		["north-up", S, 0.0, [0.0, -0.6, 4.2], IDLE, 1.0],
 	]
 	views.append_array(_house_views())
+	# --at=이름:x:z:몸의 방향:카메라 yaw:pitch:거리,...: 폰의 사진과 같은 자리를 그때그때 만들어 굽는다 (--views에 이름을 적는다)
+	for a in str(args.get("at", "")).split(",", false):
+		var f: PackedStringArray = a.split(":")
+		if f.size() < 7: continue
+		views.append([f[0], Vector3(float(f[1]), 0, float(f[2])), float(f[3]), [float(f[4]), float(f[5]), float(f[6])], IDLE, 1.0])
 	return views
 
 # 장면의 자리에 주인공과 카메라를 놓고, 정한 시간만큼 움직인 뒤 그림이 자리를 잡을 때까지 그린다

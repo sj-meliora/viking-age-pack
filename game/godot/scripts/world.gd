@@ -570,8 +570,7 @@ var refl_vp: SubViewport
 var refl_cam: Camera3D
 var refl_env: Environment
 var refl_scale := 0.5
-# 비친 그림을 8분의 1로 줄여 흐린 판 (shaders/refl_soft.gdshader). 물의 셰이더가 가까운 물에서 섞어 읽는다 (#27)
-const REFL_SOFT_DIV := 8
+# 비친 그림을 네 단계로 미리 흐려 한 장에 모은 판 (shaders/refl_soft.gdshader). 물의 셰이더가 흩어지는 폭에 맞춰 읽는다 (#27, #29)
 var refl_soft_vp: SubViewport
 var refl_soft_rect: ColorRect
 var refl_soft_mat: ShaderMaterial
@@ -613,13 +612,13 @@ func _water_reflection() -> void:
 
 func _refl_resize(want: Vector2i) -> void:
 	refl_vp.size = want
-	var ws := Vector2i(maxi(8, want.x / REFL_SOFT_DIV), maxi(4, want.y / REFL_SOFT_DIV))
+	var ws := Vector2i(9 * maxi(8, roundi(want.x / 16.0)), 15 * maxi(4, roundi(want.y / 16.0)))
 	refl_soft_vp.size = ws
 	refl_soft_rect.size = Vector2(ws)
 	refl_soft_mat.set_shader_parameter("src_px", Vector2(1.0 / want.x, 1.0 / want.y))
-	refl_soft_mat.set_shader_parameter("sigma", 0.75 * REFL_SOFT_DIV)
-	# 물의 셰이더가 흐린 판을 섞는 정도를 정할 때 쓰는 흐린 폭(uv, 가로)
-	water_mat.set_shader_parameter("soft_w", 0.75 * REFL_SOFT_DIV / float(want.x))
+	water_mat.set_shader_parameter("soft_px", Vector2(1.0 / ws.x, 1.0 / ws.y))
+	# 옆으로 넓게 흐린 판을 섞기 시작하는 폭: 반사 그림의 화소 6개
+	water_mat.set_shader_parameter("soft_w", 6.0 / float(want.x))
 
 func _sync_refl_env() -> void:
 	# 반사에는 빛을 그대로 담는다: 노출과 색 보정, 번짐은 물을 그릴 때 화면 전체와 함께 한 번만 한다
@@ -653,6 +652,10 @@ func update_reflection(c: Camera3D) -> void:
 	refl_cam.global_transform = Transform3D(Basis.looking_at(f, Vector3.UP), p)
 	var vpm := refl_cam.get_camera_projection() * Projection(refl_cam.global_transform.affine_inverse())
 	water_mat.set_shader_parameter("refl_vp", vpm)
+	# 흐린 판이 읽지 않을 줄: 500 m 밖의 물에서 거의 수평하게 반사된 방향이 비치는 자리 (water.gdshader의 hy와 같은 셈)
+	var fh := Vector3(f.x, 0.0, f.z).normalized()
+	var hc := vpm * Vector4(p.x + fh.x * 950.0, 4.5, p.z + fh.z * 950.0, 1.0)
+	refl_soft_mat.set_shader_parameter("hy", 0.5 - 0.5 * hc.y / hc.w if hc.w > 0.0 else 2.0)
 
 # 폭포: 물줄기는 땅의 셰이더가 건너편 벽의 겉면에 그린다(terrain.gdshader의 wf). 여기서는 그 자리를 넘기고,
 # 물에 떨어지는 바닥에 물보라(빛을 받는 흰 안개)를 세운다. (Claude가 정한 결정)

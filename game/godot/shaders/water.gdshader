@@ -77,8 +77,10 @@ uniform float soft_far = 0.0;     // 시험용: 먼 물에서도 흐린 판을 �
 uniform float soft_on = 1.0;      // 1이면 비친 그림이 옆으로 넓게 흩어지는 곳(먼 물)에서 흐린 판(refl_soft)을 섞는다 (#27, Claude가 정한 결정)
 uniform float res_ref = 1280.0;   // 화소의 크기를 이 가로 화소 수의 화면으로 환산해 물결을 읽는다 (0이면 환산하지 않는다). 시험한 화면의 폭이다 (#27)
 uniform sampler2D refl_tex : filter_linear, repeat_disable;
-uniform sampler2D refl_soft : filter_linear, repeat_disable; // world.gd가 refl_tex를 8분의 1로 줄여 흐린 판
-uniform float soft_w = 0.009375;  // 흐린 판의 흐린 폭(가로, uv). world.gd가 반사 그림의 크기에 맞춰 넣는다
+uniform sampler2D refl_soft : filter_linear, repeat_disable; // refl_tex를 네 단계로 미리 흐려 모은 판 (refl_soft.gdshader)
+uniform vec2 soft_px = vec2(0.003, 0.003); // 그 판의 화소 하나의 크기(uv). world.gd가 넣는다
+uniform float soft_h = 0.025;     // 그 판의 오른쪽(옆으로도 넓게 흐린 판)의 가로 흐림(uv)
+uniform float soft_w = 0.009375;  // 비친 그림이 옆으로 이만큼 흩어지는 물부터 옆으로 넓게 흐린 판만 읽는다(uv)
 uniform mat4 refl_vp;
 uniform float refl_on = 0.0;
 global uniform vec3 sun_dir;
@@ -150,10 +152,26 @@ vec3 refl_above(sampler2D tex, vec2 uv, float hy, float up) {
 	return refl_at(tex, uv);
 }
 
-// 비친 그림을 네 자리에서 읽어 섞는다(위아래로 길고 옆으로 좁은 흐림)
-vec3 refl_taps(sampler2D tex, vec2 ruv, vec2 o1, vec2 o2, float hy, float up) {
-	return refl_above(tex, ruv + o1, hy, up) * 0.32 + refl_above(tex, ruv - o1, hy, up) * 0.32
-		+ refl_above(tex, ruv + o2, hy, up) * 0.18 + refl_above(tex, ruv - o2, hy, up) * 0.18;
+// 미리 흐린 판의 k단계(0~3)를 읽는다. wide가 1이면 옆으로도 넓게 흐린 판이다
+vec3 soft_at(vec2 uv, float k, float wide) {
+	float n = exp2(3.0 - k);
+	float x = wide > 0.5 ? 8.0 + uv.x : uv.x * 8.0;
+	float x0 = wide > 0.5 ? 8.0 : 0.0, x1 = wide > 0.5 ? 9.0 : 8.0;
+	float y0 = 16.0 - 2.0 * n;
+	vec2 h = soft_px * 0.5;
+	return texture(refl_soft, vec2(clamp(x / 9.0, x0 / 9.0 + h.x, x1 / 9.0 - h.x),
+		clamp((y0 + clamp(uv.y, 0.0, 1.0) * n) / 15.0, y0 / 15.0 + h.y, (y0 + n) / 15.0 - h.y))).rgb;
+}
+
+// 비친 그림을 세로로 sv(uv, 표준 편차)만큼 흐리게 읽는다: 그 폭을 사이에 둔 두 단계를 분산이 맞게 섞는다
+vec3 refl_blur(vec2 ruv, float sv, float hy, float up, float wide) {
+	if (up != 0.0) ruv.y = hy + up * max((ruv.y - hy) * up, 0.0);
+	float l = log2(max(sv, 1e-4) / 0.006);
+	if (l < 0.0 && wide < 0.5) return mix(refl_at(refl_tex, ruv), soft_at(ruv, 0.0, 0.0), exp2(2.0 * l));
+	l = clamp(l, 0.0, 3.0);
+	float k = min(floor(l), 2.0);
+	float w = (exp2(2.0 * (l - k)) - 1.0) / 3.0;
+	return mix(soft_at(ruv, k, wide), soft_at(ruv, k + 1.0, wide), w);
 }
 
 void fragment() {
@@ -250,14 +268,17 @@ void fragment() {
 		// 옆으로 기운 물결은 반사의 방위를 기울기의 두 배에 내려다보는 각의 사인을 곱한 만큼 바꾼다(가로 시야 약 1.67
 		// 라디안). 비스듬히 먼 물은 이 값이 작아서 예전의 비율(세로 흐림의 0.16배)을 아래 끝으로 둔다.
 		float dh = clamp(max(1.6 * unres * v.y / 1.67, dv * 0.16), 0.0, 0.05);
-		vec2 o1 = vec2(dh * 0.75, dv * 0.45);
-		vec2 o2 = vec2(-dh * 1.25, dv * 1.25);
-		refl = refl_taps(refl_tex, ruv, o1, o2, hy, up);
-		// 옆으로 흩어지는 폭이 반사 그림의 화소 몇 개를 넘는 가까운 물은 흐린 판을 섞는다: 가는 폭포나 밝은 하늘의 가장자리가
-		// 물결의 등성이마다 가는 실선으로 비치지 않고, 넓고 부드러운 빛으로 비친다.
+		// 네 자리를 읽던 때의 흐림(±0.45, ±1.25배의 폭)과 같은 표준 편차로 읽는다 (#29)
+		float sv = 0.83 * dv;
+		refl = refl_blur(ruv, sv, hy, up, 0.0);
+		// 옆으로 흩어지는 폭이 반사 그림의 화소 몇 개를 넘는 가까운 물은 옆으로도 흐린 판을 섞는다: 가는 폭포나 밝은 하늘의
+		// 가장자리가 물결의 등성이마다 가는 실선으로 비치지 않고, 넓고 부드러운 빛으로 비친다.
 		float dh_soft = max(1.6 * unres * v.y / 1.67, dv * 0.16 * soft_far);
 		float m = soft_on * smoothstep(0.25, 1.0, dh_soft / soft_w);
-		if (m > 0.002) refl = mix(refl, refl_taps(refl_soft, ruv, o1, o2, hy, up), m);
+		if (m > 0.002) {
+			float ho = sqrt(max(dh * dh - soft_h * soft_h, 0.0));
+			refl = mix(refl, (refl_blur(ruv + vec2(ho, 0.0), sv, hy, up, 1.0) + refl_blur(ruv - vec2(ho, 0.0), sv, hy, up, 1.0)) * 0.5, m);
+		}
 	}
 	// 해의 반짝임: 물결이 해를 비추는 자리. 화소보다 작은 물결이 많으면 넓고 약하게 퍼진다.
 	vec3 hv = normalize(normalize(sun_dir) + v);
