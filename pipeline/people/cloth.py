@@ -25,6 +25,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
 import conf  # noqa: E402
+from stand import recede  # noqa: E402
 import fit as FT  # noqa: E402
 import measure as MS  # noqa: E402
 import pose  # noqa: E402
@@ -58,6 +59,27 @@ def clip(V, T, A, g):
     V, A, out = np.array(V), np.array(A), np.array(out)
     u, inv = np.unique(out, return_inverse=True)
     return V[u], inv.reshape(-1, 3), A[u]
+
+
+def refine(V, T, W, near, rounds=2):
+    """near(V)가 참인 삼각형의 변을 반으로 나눈다. 둘레의 삼각형도 함께 나눠서 틈이 생기지 않는다."""
+    for _ in range(rounds):
+        k = near(V)[T].any(1); e = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1); cut = np.unique(np.concatenate([e[:len(T)][k], e[len(T):2 * len(T)][k], e[2 * len(T):][k]]), axis=0); n = len(V); ix = {tuple(a): n + i for i, a in enumerate(cut)}
+        V = np.concatenate([V, V[cut].mean(1)]); W = np.concatenate([W, W[cut].mean(1)]); out = []
+        for a, b, c in T:
+            m = [ix.get((min(p, q), max(p, q))) for p, q in ((a, b), (b, c), (c, a))]; g = [i for i in range(3) if m[i] is not None]
+            if not g: out.append((a, b, c)); continue
+            if len(g) == 3: out += [(a, m[0], m[2]), (m[0], b, m[1]), (m[2], m[1], c), (m[0], m[1], m[2])]; continue
+            r = g[0] if len(g) == 1 else [i for i in range(3) if m[i] is None][0]; p = [a, b, c]; p = p[r:] + p[:r]; q = m[r:] + m[:r]
+            out += [(p[0], q[0], p[2]), (q[0], p[1], p[2])] if len(g) == 1 else [(q[1], p[2], q[2]), (p[0], p[1], q[1]), (p[0], q[1], q[2])]
+        T = np.array(out)
+    return V, T, W
+
+
+def chest(P, mask, h, o):
+    """가슴 가운데의 앞선을 옆모습의 윤곽에 맞춘다. 가운데에서 가장 많이 옮기고 옆으로 갈수록 덜 옮긴다."""
+    H_, W_ = mask.shape; s = R.SPAN * H_ / h; zz = np.arange(o["z"][0], o["z"][1] + 1e-6, .005); row = lambda z: int(round(R.TOP * H_ + (h - z) * s)); want = np.array([(np.flatnonzero(mask[row(z)])[0] - W_ / 2) / s for z in zz]); mid = (np.abs(P[:, 0]) < .02) & (P[:, 1] < 0); a = P[mid]; a = a[np.argsort(a[:, 2])]; have = nd.gaussian_filter1d(np.interp(zz, a[:, 2], a[:, 1]), 1); d = nd.gaussian_filter1d(want + o["ease"] - have, 1.5, mode="nearest"); w = np.clip((o["half"][1] - np.abs(P[:, 0])) / (o["half"][1] - o["half"][0]), 0, 1); w = w * w * (3 - 2 * w)
+    k = np.interp(P[:, 2], zz, d, left=0, right=0) * np.clip((P[:, 2] - zz[0]) / .015, 0, 1) * w * np.clip(-P[:, 1] / .03, 0, 1); print("가슴의 앞선: 옮긴 값 %s mm" % (d[::3] * 1e3).round(1).tolist()); return P + k[:, None] * [0, 1, 0]
 
 
 def boundary(T):
@@ -228,9 +250,16 @@ def upper(tp, V, cfg, cc, masks):
     # 자르기: 목둘레, 소맷부리, 아래
     P0, T, W = P, F.T, tp.w.astype(float)
     if "back" in c: P0 = P = P + np.clip((P[:, 1:2] - 0.02) / 0.05, 0, 1) * np.clip((0.2 - np.abs(P[:, :1])) / 0.05, 0, 1) * [0, c["back"], 0]
+    if "front" in c: P0 = P = chest(P, masks["left"], cfg["height"], c["front"])
+    rd = cfg.get("join", {}).get("body", {}).get("round")
+    if rd: P0 = P = recede(P, rd, 0.004)
     nk = np.array(c["neck"], float)                          # [방위각(앞 0, 옆 90, 뒤 180), 높이]
     az = np.degrees(np.arctan2(np.abs(P[:, 0]), -(P[:, 1] - c["neck_y"])))
-    P, T, W = clip(P0, T, W, np.where(np.abs(P0[:, 0]) < 0.16, np.interp(az, nk[:, 0], nk[:, 1]) - P0[:, 2], 1))
+    line = lambda V: np.where(V[:, 1] < c["neck_y"], np.interp(np.abs(V[:, 0]), *np.array(c["neck_x"]["front"]).T), np.interp(np.abs(V[:, 0]), *np.array(c["neck_x"]["back"]).T)) if "neck_x" in c else np.interp(np.degrees(np.arctan2(np.abs(V[:, 0]), -(V[:, 1] - c["neck_y"]))), nk[:, 0], nk[:, 1])      # 깃의 높이: 방위각이나, 앞과 뒤의 가로 자리로 적는다
+    if c.get("fine"):                                         # 깃의 선이 큰 삼각형에서 꺾이지 않게, 선에 가까운 곳을 잘게 나눈다
+        edge_ = lambda V: (np.abs(V[:, 0]) < 0.13) & (np.abs(line(V) - V[:, 2]) < 0.03)
+        P0, T, W = refine(P0, T, W, edge_, c["fine"])
+    P, T, W = clip(P0, T, W, np.where(np.abs(P0[:, 0]) < 0.16, line(P0) - P0[:, 2], 1))
     P, T, W = clip(P, T, W, c["cuff"] - np.abs(P[:, 0]))
     # 겉 드레스의 윗단에서 조금 아래까지만 남긴다
     tz = np.array(cc["dress"]["top"], float)
@@ -389,15 +418,15 @@ def f_mid(q, tip, heel, M, o):
     return float((((tip + heel) / 2 - o) @ M.T)[0])
 
 
-def cuffs(P, T, W, cu):
+def cuffs(P, T, W, cu, deep=(0.66, 0.03)):
     """소맷부리의 안쪽: 가장자리에서 안으로 접혀 들어가 팔을 감싸는 고리."""
     v, t, w, n = [], [], [], 0
     for l in boundary(T):
         q = P[l]
         if np.abs(np.abs(q[:, 0]) - cu).max() > 0.004:
             continue
-        c = q.mean(0); s = np.sign(c[0]); m = len(l)
-        a = q + [-s * 0.004, 0, 0]; b = c + (q - c) * 0.66 - [s * 0.03, 0, 0]
+        c = q.mean(0) if deep[0] > 0.6 else (q.max(0) + q.min(0)) / 2; s = np.sign(c[0]); m = len(l)
+        a = (q if deep[0] > 0.6 else c + (q - c) * 0.94) + [-s * 0.004, 0, 0]; b = c + (q - c) * deep[0] - [s * deep[1], 0, 0]
         v += [q, c + (a - c) * [1, 0.94, 0.94], b]; w += [W[l]] * 3
         for i in range(m):
             j = (i + 1) % m
@@ -439,7 +468,7 @@ def main():
     # ---- 속 드레스의 윗부분
     P, TT, W = upper(tp, V, cfg, cc, masks)
     put("shift", P, TT, None_uv(TT), W)
-    q = cuffs(P, TT, W, cc["shift"]["cuff"])
+    q = cuffs(P, TT, W, cc["shift"]["cuff"], *([cc["shift"]["cuff_in"]] if "cuff_in" in cc["shift"] else []))
     put("cuffs", q[0], q[1], None_uv(q[1]), q[2])
     # ---- 겉 드레스
     D = cc["dress"]
@@ -457,6 +486,8 @@ def main():
         k = zs[-1] + (zs - zs[-1]) * (top[j] - zs[-1]) / (zs[0] - zs[-1])
         o = np.argsort(zs)
         H[:, j] = np.stack([np.interp(k, zs[o], G[o, j, q]) for q in range(3)], 1)
+    rd = cfg.get("join", {}).get("body", {}).get("round")
+    if rd: H = recede(H.reshape(-1, 3), rd, 0.0).reshape(H.shape)
     # 겉 드레스의 모양은 그림에서 읽었으니 그대로 두고, 그 밑의 속 드레스를 안으로 넣는다
     P = tuck(P, H, th, top)
     S["shift.v"] = P
@@ -539,6 +570,7 @@ def main():
     t = t[(v[t][:, :, 2] < cc["shoe"]["top"]).any(1)]
     lw = [i for i, b in enumerate(tp.bones) if b.endswith(".L")]
     w = body_weights(tp, V, v)
+    if "move" in cc["shoe"]: v = v * cc["shoe"].get("scale", [1, 1, 1]) + cc["shoe"]["move"]      # 그림의 신발의 자리와 크기로
     put("shoe_l", v, t, None_uv(t), w)
     mir = [tp.bones.index(b[:-2] + (".R" if b.endswith(".L") else ".L")) if b.endswith((".L", ".R")) else i for i, b in enumerate(tp.bones)]
     put("shoe_r", v * [-1, 1, 1], t[:, ::-1], None_uv(t), w[:, mir])

@@ -89,7 +89,10 @@ def main():
     skin = np.asarray(Image.open(os.path.join(work, "skin.png")).convert("RGBA")).copy(); hair = np.asarray(Image.open(os.path.join(work, "hair.png")).convert("RGBA")).copy(); S, HS = skin.shape[0], hair.shape[0]
     st, su = tx["skin_t"], tx["skin_uv"]; k = (hz["hairy"][st].min(1) > .5) & (V[st][:, :, 2].min(1) > 1.45); st, su = st[k], su[k]; Nc = R.vnormals(V, tp.tris[tp.tri_group == 0]); Nc = np.where(np.isfinite(Nc), Nc, 0); y, x, p, nn, _ = at(su, S, V[st], Nc[st])
     # 색 맞추기: 영상과 그림이 함께 보는 뒤통수의 옆
-    c, q = look(p); k = (nn[:, 1] > .25) & (nn[:, 1] < .6) & (np.abs(nn[:, 0]) > .6) & seen(q) & (p[:, 2] > o.get("match_z", [1.60])[0]) & (p[:, 2] < o.get("match_z", [0, 9])[1]); old = skin[y, x, :3].astype("f4"); gain = np.median(old[k], 0) / np.median(c[k], 0) if k.sum() > 50 else np.ones(3); gain = 1 + (gain - 1) * o["match"]; print("그림의 색에 곱한 값", gain.round(3).tolist(), "화소", int(k.sum())); I *= gain; I[:] = I.clip(0, 255)
+    c, q = look(p); k = (nn[:, 1] > .25) & (nn[:, 1] < .6) & (np.abs(nn[:, 0]) > .6) & seen(q) & (p[:, 2] > o.get("match_z", [1.60])[0]) & (p[:, 2] < o.get("match_z", [0, 9])[1]); old = skin[y, x, :3].astype("f4"); gain = np.median(old[k], 0) / np.median(c[k], 0) if k.sum() > 50 else np.ones(3)
+    if k.sum() <= 50:                                        # 두피가 긴 머리에 가린 인물은 흘러내린 머리에서 견준다
+        t_ = hz["fall.t"]; e_ = hz["fall.inner"][t_].min(1) > .5; v_ = hz["fall.v"]; N_ = R.vnormals(v_, t_[~e_]); y_, x_, p_, n_, _ = at(tx["fall.uv"][~e_], HS, v_[t_[~e_]], np.where(np.isfinite(N_), N_, 0)[t_[~e_]]); j_ = slice(None, None, 37); c_ = look(p_[j_])[0]; k = (watched(p_[j_], n_[j_], P, TT, cam) > .4) & (n_[j_][:, 1] > .1); gain = np.median(hair[y_[j_], x_[j_], :3][k], 0) / np.median(c_[k], 0) if k.sum() > 50 else gain
+    gain = 1 + (gain - 1) * o["match"]; print("그림의 색에 곱한 값", gain.round(3).tolist(), "화소", int(k.sum())); I *= gain; I[:] = I.clip(0, 255)
     # 뒤통수
     c, q = look(p); w = smooth(nn[:, 1], *o["cap"]) * smooth(p[:, 1], 0.0, .03); nw = soft(y, x, new_(p, nn), S, o["soft"]); w = (w * nw)[:, None]; skin[y, x, :3] = (old * (1 - w) + c * w).clip(0, 255)
     # 정수리: 위에서 본 평면에 가닥을 그린다. 앞쪽은 가르마에서 땋은 머리로, 뒤쪽은 가마에서 둘레로 흐른다

@@ -95,8 +95,31 @@ def ear_decal(cfg, b, V, tp, tx, skin, f, f0, Nv, NL=None):
         s = lambda v, o=1: nd.map_coordinates(v, [q[:, 1], q[:, 0]], order=o, mode="nearest"); inp = inside(cfg["turn"]["ear"]["outline"], a.shape[:2]); far, at = nd.distance_transform_edt(~inp, return_indices=True); r_ = s(far.astype("f4")); up = X[:, 2] > V[core, 2].max() - .020; face = (q[:, 0] < 690) & (sum(s(a[..., c]) for c in range(3)) > 230) & (s(sk) > 1.35)
         pull = (r_ > 0) & ~face & (r_ < np.where(up & (cs > .45), 4, 14)); ix = np.clip(q[:, :2].round().astype(int), 0, [a.shape[1] - 1, a.shape[0] - 1]); q[pull, 0], q[pull, 1] = at[1][ix[pull, 1], ix[pull, 0]], at[0][ix[pull, 1], ix[pull, 0]]      # 귀의 가장자리는 영상의 귀 안쪽에서 색을 가져와, 배경의 머리카락이 묻지 않게 한다
         col = np.stack([s(a[..., c]) for c in range(3)], 1) / LIT.gain(Ng / (np.linalg.norm(Ng, axis=1)[:, None] + 1e-9), p, i, np.zeros(len(N), bool)); top_ = up & (r_ > 0) & ~pull & ~face; good = (cs > .05) & ((r_ <= 0) | pull | face | top_); gs = good & ~top_; M = np.zeros((n, n)); M[y[gs], x[gs]] = 1; w_ = nd.gaussian_filter(M, 10); f_ = np.stack([nd.gaussian_filter(np.where(M > 0, 1, 0) * np.bincount(y[gs] * n + x[gs], col[gs, c], n * n).reshape(n, n), 10) for c in range(3)], -1) / (w_[..., None] + 1e-4); base = np.median(col[gs], 0) * .93; h = np.clip(w_ / .02, 0, 1)[..., None]; f_ = f_ * h + base * (1 - h)
-        p0, a0, sd0, z0, sk0 = f0[1], f0[2], f0[3], f0[4], f0[6]; q0 = proj(X * 1e3, p0); s0 = lambda v, o=1: nd.map_coordinates(v, [q0[:, 1], q0[:, 0]], order=o, mode="nearest"); c1 = -(N @ rot(*p0[:3]).T)[:, 1] / (np.linalg.norm(N, axis=1) + 1e-9); g0 = (sum(s0(a0[..., c]) for c in range(3)) > 230) & (q0[:, 2] < s0(z0, 0) + 1.5) & (s0(sk0) > 1.35) & (s0(sd0) < -2.5); w0 = np.clip((c1 - cs - .25) / .3, 0, 1) * g0; col = col * (1 - w0[:, None]) + np.stack([s0(a0[..., c]) for c in range(3)], 1) / LIT.gain(Ng / (np.linalg.norm(Ng, axis=1)[:, None] + 1e-9), p0, 0, np.zeros(len(N), bool)) * w0[:, None]; good = good | (w0 > .5)
+        p0, a0, sd0, z0, sk0 = f0[1], f0[2], f0[3], f0[4], f0[6]; q0 = proj(X * 1e3, p0); s0 = lambda v, o=1: nd.map_coordinates(v, [q0[:, 1], q0[:, 0]], order=o, mode="nearest"); c1 = -(N @ rot(*p0[:3]).T)[:, 1] / (np.linalg.norm(N, axis=1) + 1e-9); g0 = (sum(s0(a0[..., c]) for c in range(3)) > 230) & (q0[:, 2] < s0(z0, 0) + 1.5) & (s0(sk0) > 1.35) & (s0(sd0) < -2.5); w0 = np.clip((c1 - cs - .25) / .3, 0, 1) * g0 * cfg["turn"]["ear"].get("frontal", 1); col = col * (1 - w0[:, None]) + np.stack([s0(a0[..., c]) for c in range(3)], 1) / LIT.gain(Ng / (np.linalg.norm(Ng, axis=1)[:, None] + 1e-9), p0, 0, np.zeros(len(N), bool)) * w0[:, None]; good = good | (w0 > .5)
         u = np.maximum(np.clip((cs - .05) / .2, 0, 1) * good, w0); d = np.min([(X[:, 0] - (bx["inner"] - .004)) / .004, np.full(len(X), 1.0)], 0).clip(0, 1) * (skin[y, x, 3] < 200) * np.maximum(u, (X[:, 0] > bx["inner"] + .003) * 1.0); r = col * u[:, None] + f_[y, x] * (1 - u[:, None]); skin[y, x, :3] = (r * d[:, None] + skin[y, x, :3] * (1 - d[:, None])).clip(0, 255)
+
+
+def behind_ear(cfg, V, v0, skin, st, su, td, bc, f):
+    """귀의 뒤와 귓불 뒤의 살은 영상에서 늘 머리카락에 덮여 있다. 옆에서 본 장의 머리카락을 그대로 비추고, 귀가 비치는 자리는 가장 가까운 머리카락의 색을 쓴다."""
+    o = cfg["turn"]["ear"].get("behind")
+    if not o: return
+    bx = cfg["fit"]["face"]["ear"]; i, p, a, sd, z, low, sk = f; y, x = np.nonzero(td >= 0); t = st[td[y, x]]; w = bc[y, x][..., None]; X = (V[t] * w).sum(1); X0 = (v0[t] * w).sum(1); S_ = np.abs(X0[:, 0]); ear = (S_ > bx["inner"] - .001) & (X0[:, 1:] > np.array(bx["lo"])).all(1) & (X0[:, 1:] < np.array(bx["hi"])).all(1); yb = np.interp(X[:, 2], [q[0] for q in o["from"]], [q[1] for q in o["from"]])
+    k = ~ear & (X[:, 2] > o["from"][0][0]) & (X[:, 2] < o["from"][-1][0]) & (X[:, 1] > yb - .002) & (S_ > .03); y, x, X, yb = y[k], x[k], X[k], yb[k]; q = proj(X * [np.where(X[:, 0] > 0, 1, -1)[:, None] * [1, 0, 0] + [0, 1, 1]][0] * 1e3, p); hairy = nd.binary_erosion((sk < o["skin"]) & ~inside(cfg["turn"]["ear"]["outline"], a.shape[:2], 0), iterations=3); at = nd.distance_transform_edt(~hairy, return_distances=False, return_indices=True); ix = np.clip(q[:, :2].round().astype(int), 0, [a.shape[1] - 1, a.shape[0] - 1]); u, v = at[1][ix[:, 1], ix[:, 0]], at[0][ix[:, 1], ix[:, 0]]
+    c = a[v, u].astype(float) * o["dark"]; w = np.clip((X[:, 1] - yb + .002) / .004, 0, 1)[:, None]; skin[y, x, :3] = (skin[y, x, :3] * (1 - w) + c * w).clip(0, 255); print("귀 뒤를 머리카락으로 칠한 화소 %d" % len(y))
+
+
+def finish(cfg, V, v0, skin, st, td, bc):
+    """콧구멍의 안쪽을 어둡게 칠하고, 볼과 귀 사이의 좁은 앞면에서 늘어난 화소를 둘레의 살빛으로 고르게 한다."""
+    y, x = np.nonzero(td >= 0); t = st[td[y, x]]; w = bc[y, x][..., None]; X0 = (v0[t] * w).sum(1); o = cfg["turn"]["nostril"].get("deep"); n = skin.shape[0]
+    if o:
+        X = (V[t] * w).sum(1); k = np.linalg.norm(X - V[o["line"][1]] * 1, axis=1) < .02; k |= np.linalg.norm(X * [-1, 1, 1] - V[o["line"][1]], axis=1) < .02; X = X[k] * np.stack([np.sign(X[k, 0]), np.ones(k.sum()), np.ones(k.sum())], 1); L = V[o["line"]]; d = np.full(len(X), 9.)
+        for a, b in zip(L[:-1], L[1:]): u = np.clip(((X - a) @ (b - a)) / ((b - a) @ (b - a)), 0, 1)[:, None]; d = np.minimum(d, np.linalg.norm(X - a - u * (b - a), axis=1))
+        i = np.clip((o["radius"] - d * 1e3) / o["soft"] + .5, 0, 1)[:, None]; skin[y[k], x[k], :3] = (skin[y[k], x[k], :3] * (1 - i) + np.array(o["color"], float) * i).clip(0, 255)
+    o = cfg["turn"]["ear"].get("strip")
+    if o:
+        S_ = np.abs(X0[:, 0]); e = lambda v, a, b, s: np.clip(np.minimum(v - a, b - v) / s, 0, 1); i = e(S_, *o["x"], .003) * e(X0[:, 1], *o["y"], .003) * e(X0[:, 2], *o["z"], .004)
+        for g in (1, -1):
+            k = (i > 0) & (X0[:, 0] * g > 0); M = np.zeros((n, n), "f4"); M[y[k], x[k]] = 1; A = np.where(M[..., None] > 0, skin[..., :3], 0).astype("f4"); s = o["blur"]; h = nd.gaussian_filter(M, s) + 1e-4; c = np.stack([nd.gaussian_filter(A[..., q], s) / h for q in range(3)], -1)[y[k], x[k]]; j = i[k][:, None]; skin[y[k], x[k], :3] = (skin[y[k], x[k], :3] * (1 - j) + c * j).clip(0, 255)
 
 
 def nostril(skin, st, su, td, bc, V, Nv, box, big, p0, NL=None):
@@ -268,7 +291,7 @@ def main():
     if only == "tex": return
     if only != "hair":
         skin = np.asarray(Image.open(os.path.join(work, "skin.png")).convert("RGBA")).copy(); st, su = tx["skin_t"], tx["skin_uv"]; NL = light.even(cfg, work, V, st) if LIT.on else None; Nv = R.vnormals(V, tp.tris[tp.tri_group == 0]); Nv = calm(Nv, tp.tris[tp.tri_group == 0], hz["hairy"].astype(bool), V) if crown else Nv; k = V[st][:, :, 2].min(1) > 1.33; g_ = GL(skin.shape[0], skin.shape[0], 1); td, bc_ = texels(g_, su, skin.shape[0]); bald = (td >= 0) & ~(hz["hairy"][st].any(1))[np.maximum(td, 0)] & ((V[st][:, :, 2].max(1) < 1.50) & (np.abs(V[st][:, :, 0]).max(1) < .066))[np.maximum(td, 0)]; clean(skin, cfg, bald); ok = apply(skin, skin.shape[0], su[k], V[st[k]], Nv[st[k]], True, mark=True, NL=None if NL is None else NL[k])
-        ear_decal(cfg, b, V, tp, tx, skin, next(q for q in fr if q[0] == cfg["turn"]["ear"]["frame"]), fr[0], Nv, NL); nostril(skin, st, su, td, bc_, V, Nv, cfg["turn"]["nostril"]["box"], big, fr[0][1], NL); mouth(skin, st, su, td, bc_, V, tp.tris[tp.tri_group == 0], cfg["turn"]["lips"]["paint"], cfg["turn"]["lips"]["line"], big, fr[0][1], Nv, NL)
+        ear_decal(cfg, b, V, tp, tx, skin, next(q for q in fr if q[0] == cfg["turn"]["ear"]["frame"]), fr[0], Nv, NL); behind_ear(cfg, V, b["v0"], skin, st, su, td, bc_, next(q for q in fr if q[0] == cfg["turn"]["ear"]["frame"])); nostril(skin, st, su, td, bc_, V, Nv, cfg["turn"]["nostril"]["box"], big, fr[0][1], NL); mouth(skin, st, su, td, bc_, V, tp.tris[tp.tri_group == 0], cfg["turn"]["lips"]["paint"], cfg["turn"]["lips"]["line"], big, fr[0][1], Nv, NL); finish(cfg, V, b["v0"], skin, st, td, bc_)
         skin[..., :3] = np.where((td >= 0)[..., None], skin[..., :3], fill(skin[..., :3], td >= 0, 7))
         skin = eye_tone(cfg, work, out, skin); Image.fromarray(skin).save(os.path.join(work, "skin.png"))
         if only == "skin": return
