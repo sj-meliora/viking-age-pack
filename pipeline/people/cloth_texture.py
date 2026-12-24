@@ -328,7 +328,7 @@ def main():
         o = pushpull(np.clip(o, 0, 1), nd.binary_erosion(m, iterations=2).astype(float))
         l = o @ [0.3, 0.59, 0.11]
         bump[slice_(box)] += nd.gaussian_filter(l / l.mean(), 1.0) * 2.2
-        o = o * (np.median(l[m]) / np.maximum(nd.gaussian_filter(l, 30), 1e-4))[..., None] ** 0.5 * 1.25
+        o = o * (np.median(l[m]) / np.maximum(nd.gaussian_filter(l, 30), 1e-4))[..., None] ** 0.5 * cfg["cloth"]["brooch"].get("gain", 1.25)
         img[slice_(box)] = np.clip(o, 0, 1); metal[slice_(box)] = 0.85; rough[slice_(box)] = 0.42
         island("brooch_l", box, buv); island("brooch_r", box, C["brooch_r.uv"])
     if "beads.v" in C:                                       # ---- 구슬 줄: 앞모습을 그대로 비춘다
