@@ -13,12 +13,12 @@
 | 1 | 얼굴만 크게, 앞모습 | 없음 (나온 그림은 `lady-face-red.png`) | `lady-face-red.png` |
 | 1-1 | 1번을 금발로, 빛과 입술 고치기 (써 보고 버림) | `lady-face-red.png` | 없음 |
 | 1-2 | 1번을 스무 살의 금발로 고치기 (써 보고 버림) | `lady-face-red.png` | 없음 |
-| 1-3 | 열아홉 살의 금발로 새로 만들기 (참고용으로 둠) | 없음 | `lady-face-blonde.png` |
-| 1-4 | 스물세 살의 새 인물 만들기 | 없음 | `lady-face.png` |
-| 2 | 옷, T 자세, 앞모습 | 1-4번 | `lady-clothed-t.png` |
+| 1-3 | 열아홉 살의 금발로 새로 만들기 (2번 그림의 얼굴) | 없음 | `lady-face-blonde.png` |
+| 1-4 | 스물세 살의 새 인물 만들기 (아직 받지 않음) | 없음 | `lady-face.png` |
+| 2 | 옷, T 자세, 앞모습 (만듦) | 1-3번 | `lady-clothed-t.png` |
 | 3 | 옷, T 자세, 왼쪽 옆모습 | 2번 | `lady-clothed-t-left.png` |
 | 4 | 옷, T 자세, 뒷모습 | 2번, 3번 | `lady-clothed-t-back.png` |
-| 5 | 얼굴이 정면에서 왼쪽 옆까지 도는 영상 | 1-4번으로 Claude가 만드는 첫 장면 | `lady-face-turn.mp4` |
+| 5 | 얼굴이 정면에서 왼쪽 옆까지 도는 영상 | 1-3번으로 Claude가 만든 첫 장면 `lady-face-turn-start.png` | `lady-face-turn.mp4` |
 
 **1번이 가장 중요하다.** 얼굴이 마음에 들 때까지 1번만 여러 장 만들고, 하나를 고른 뒤에 2번으로 넘어간다. 농부의 아내 그림은 첨부하지 않는다. 얼굴과 체형이 닮아 간다.
 
