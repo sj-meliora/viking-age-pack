@@ -1,0 +1,26 @@
+# 영주의 아내의 모델
+
+[`pipeline/people/`](../../people)이 만든 결과다. 아직 게임에 넣지 않았다. 사진과 도는 영상에 맞추는 작업의 상황과 남은 문제는 [`wiki/world/lady.md`](../../../wiki/world/lady.md)에 있다. 이 인물은 옷을 다 입은 모습으로만 만든다.
+
+| 파일 | 내용 |
+|---|---|
+| `lady-day.glb`, `lady-day.json` | 옷 입은 모델. 서 있기(`idle`)와 걷기(`walk`, 1.21 m/s) |
+| `lady-skin.png`, `lady-hair.png` | 살과 머리카락의 색 |
+| `lady-cloth.png`, `lady-cloth-orm.png`, `lady-cloth-n.png` | 옷의 색, 거칠기와 금속, 굴곡 |
+| `compare-head.jpg` | 도는 영상의 다섯 장(위)과 같은 카메라로 그린 모델(아래) |
+| `compare-clothed.jpg`, `compare-top.jpg` | 옷 입은 사진 석 장(위)과 같은 카메라로 그린 모델(아래) |
+| `game.jpg` | 시험용 사본의 게임에서 늦은 오후의 빛으로 찍은 모습 |
+| `work/` | 이어서 작업할 때 쓰는 중간 결과: 머리의 정점(`head.npz`), 머리카락, 색, 영상 240장의 카메라(`cam3.npz`), 시선, 떼어 낸 빛 |
+
+| 잰 것 | 값 |
+|---|---|
+| 삼각형 | 27,243 (살 7,951, 머리카락 9,233, 옷 9,591, 속눈썹 468) |
+| 뼈 | 116 |
+| 키 | 파일 안에서는 1.68 m. 게임에 넣을 때 1.0238배로 키워 172 cm로 만든다 |
+| 옷 입은 사진과 겹친 비율 | 앞 95.6%, 왼쪽 94.2%, 뒤 93.6% |
+
+## 출처와 사용 조건
+
+- **모양과 색:** 사용자가 제미나이로 만든 그림과 영상([`inputs/people/`](../../../inputs/people)의 `lady-*`)에서 옮겼다. 사용 조건은 [`inputs/README.md`](../../../inputs/README.md)에 있다.
+- **바탕 메시:** MakeHuman의 기본 사람, CC0 1.0 ([`pipeline/templates/makehuman/README.md`](../../templates/makehuman/README.md)).
+- **동작:** CMU의 모션 캡처 `82_08`(서 있기)과 `43_01`(걷기) ([`pipeline/mocap/README.md`](../../mocap/README.md)).
