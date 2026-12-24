@@ -42,6 +42,8 @@
 | [`people/wife-clothed-t-back.png`](people/wife-clothed-t-back.png) | 옷 입은 아내의 T 자세, 뒷모습. 5번 프롬프트로 만들었다(2304 × 1728). 옷의 폭이 앞모습과 0.3 cm 안에서 같다. 잰 값은 [`wife.md`](wife.md)의 "5번을 써 본 결과"에 있다. 출처와 사용 조건은 위와 같다. |
 | [`people/wife-clothed-a.png`](people/wife-clothed-a.png) | 옷 입은 아내의 A 자세, 앞모습. 6번 프롬프트로 만들었다(2304 × 1728). 팔 말고는 `wife-clothed-t.png`와 같다. 모델의 팔을 내린 모습과 어깨선을 견주는 데 쓴다. 출처와 사용 조건은 위와 같다. |
 | [`people/wife-night-t.png`](people/wife-night-t.png) | 밤 옷(아마 속옷)을 입은 아내의 T 자세, 앞모습. 7번 프롬프트로 만들었다(2304 × 1728). 얼굴과 머리, 손, 발이 `wife-body-t.png`와 겹친다. 잰 값은 [`wife.md`](wife.md)의 "7번을 써 본 결과"에 있다. 출처와 사용 조건은 위와 같다. |
+| [`people/wife-night-t-left.png`](people/wife-night-t-left.png) | 밤 옷을 입은 아내의 T 자세, 왼쪽 옆모습. 8번 프롬프트로 만들었다(2304 × 1728). 잰 값은 [`wife.md`](wife.md)의 "8번을 써 본 결과"에 있다. 출처와 사용 조건은 위와 같다. |
+| [`people/wife-night-t-back.png`](people/wife-night-t-back.png) | 밤 옷을 입은 아내의 T 자세, 뒷모습. 9번 프롬프트로 만들었다(2304 × 1728). 잰 값은 [`wife.md`](wife.md)의 "9번을 써 본 결과"에 있다. 출처와 사용 조건은 위와 같다. |
 | [`people/mother.png`](people/mother.png) | 어머니 |
 | [`people/son.png`](people/son.png) | 큰아들 |
 | [`people/daughter.png`](people/daughter.png) | 딸 |
