@@ -3,20 +3,39 @@ extends Node
 #
 # - 눈에 보이는 것과 같은 때에 들린다. 센 바람은 앞머리가 있는 자리에서 다가와 귓가를 지나가고(wind.gdshaderinc와 같은 식),
 #   물결은 땅의 셰이더가 그 자리에 물을 밀어 올리는 때에 맞춰 하나씩 친다(terrain.gdshader의 swash와 같은 식).
-# - 듣는 자리는 카메라다. 카메라를 돌리면 들리는 쪽이 바뀐다.
-# - 집 안에서는 바깥의 소리가 먹먹해지고, 밖에서는 화덕의 소리가 벽 너머로 먹먹하게 들린다.
+# - 듣는 자리는 주인공의 머리다. 카메라를 돌리면 들리는 쪽(왼쪽, 오른쪽)만 바뀌고 크기는 바뀌지 않는다. 처음에는 카메라에서 들어서,
+#   카메라를 돌리다 횃불 곁을 지날 때마다 불소리가 났다. 사용자가 "캐릭터가 횃불 근처에 있을때만 소리가 들려야지"라고 판정했다.
+# - 봄, 여름, 가을에는 산들바람이 분다. 바람의 앞머리가 나무를 지나갈 때 그 나무의 잎이 스친다. 우우 하는 센 바람은 겨울에만 난다.
+#   사용자가 "따듯한 봄이나 여름 가을의 아침이나 낮에 부는 소리로는 어색해"라고 판정했다.
+# - 집 안에서는 바깥의 소리가 먹먹해지고, 화덕의 소리는 문 가까이에서만 새어 나온다.
+# - 켜고 화면이 고르게 나올 때까지는 아무 소리도 내지 않는다.
 class_name Soundscape
 
 const DIR := "res://assets/sound/"
 const SWASH_T := 5.6 # terrain.gdshader의 swash_t
 const STATION := 8.0 # 물결이 치는 자리의 간격 (m)
 const HEAR := 20.0 # 물결을 하나하나 들려주는 거리 (m)
+const LEAF_DB := -9.0 # 겨울의 센 바람보다 6 dB쯤 작다
+const LEAF_FAR := 42.0 # 잎이 스치는 소리를 들려주는 나무까지의 거리 (m)
+const LEAF_SEASON := {"summer": [1.0, 1.0], "autumn": [1.15, 1.08], "spring": [0.75, 1.05], "winter": [0.0, 1.0]} # 크기, 빠르기. 마른 잎은 조금 높고 크다
+const TORCH_NEAR := 1.2 # 횃불의 소리는 여기서부터 작아져서 (m)
+const TORCH_FAR := 6.0 # 여기에서 없어진다 (m). 주인공에서 잰다
+const WAKE_GAP_MS := 90 # 프레임의 간격이 이보다 짧은 것이
+const WAKE_FRAMES := 20 # 이만큼 이어지면 화면이 고르게 나온다고 본다
 const FALLS := Vector3(231, 60, 555) # 폭포의 아래쪽
 
 var main: Node3D
 var world: World
 var on := true
 var level := 0.0 # 켜고 끌 때의 크기 (0~1)
+var awake := false # 화면이 고르게 나오기 시작했는가. 그전에는 조용하다
+var woke_ms := -1 # 켠 뒤 소리가 시작된 때 (시험)
+var _calm := 0
+var _last_ms := 0
+var _fade := 2.2
+var ear := Vector3.ZERO # 듣는 자리: 주인공의 머리
+var listener: AudioListener3D
+var hall_k := 0.0 # 주인공이 롱하우스 안에 있는 정도
 var clock := 0.0 # 셰이더의 TIME과 같이 가는 시계
 var shore_line := PackedVector2Array() # 물가의 선 (x, z). 2 m 간격
 var stations: Array[Dictionary] = []
@@ -30,6 +49,10 @@ var p_fire: AudioStreamPlayer3D
 var p_torch: AudioStreamPlayer3D # 가장 가까운 횃불 (#39)
 var voices: Array[AudioStreamPlayer3D] = []
 var swashes: Array[AudioStream] = []
+var breezes: Array[AudioStream] = []
+var leaves: Array[AudioStreamPlayer3D] = []
+var trees: Array[Dictionary] = [] # {p, was: 바람마다 앞머리가 지나갔는가}
+var _last_breeze := -1
 var _noise: Image
 var _scan := 0.0
 var rng := RandomNumberGenerator.new()
@@ -60,7 +83,7 @@ func setup(m: Node3D) -> void:
 	add_child(p_wind)
 	for i in 2: p_gust.append(_p3("gust", 9.0, 90.0))
 	p_shore = _p3("shore", 9.0, 130.0)
-	p_brook = _p3("brook", 4.5, 60.0)
+	p_brook = _p3("brook", 4.5, 46.0)
 	p_brook.attenuation_filter_cutoff_hz = 12000.0
 	p_falls = _p3("falls", 1.0, 0.0)
 	p_falls.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
@@ -72,14 +95,24 @@ func setup(m: Node3D) -> void:
 	p_fire.attenuation_filter_cutoff_hz = 20500.0
 	var hr: Array = world.house_info.get("hearth", [])
 	if hr.size() >= 2: p_fire.position = world.house_tf * Vector3(hr[0], 0.5, hr[1])
-	p_torch = _p3("fire", 1.3, 16.0)
-	p_torch.pitch_scale = 1.18
+	p_torch = _p3("torch", 1.0, 0.0)
+	p_torch.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED # 크기는 주인공까지의 거리로 직접 정한다
+	p_torch.panning_strength = 0.5
+	for i in 6: breezes.append(_load("breeze%d" % i, false))
+	for i in 6:
+		leaves.append(_p3("", 9.0, 70.0))
+		leaves[i].attenuation_filter_cutoff_hz = 9000.0
+	for t in world.terrain.get("trees", []): trees.append({"p": Vector3(t[0], world.height(t[0], t[1]) + 4.0, t[1]), "was": [true, true]})
+	trees.append({"p": Vector3.INF, "was": [true, true]}) # 주인공 곁의 풀
+	listener = AudioListener3D.new()
+	add_child(listener)
+	listener.make_current()
 	for i in 7: swashes.append(_load("swash%d" % i, false))
 	for i in 10: voices.append(_p3("", 4.0, 60.0))
 	life = LifeSounds.new()
 	add_child(life)
 	life.setup(self)
-	set_on(on, true)
+	_last_ms = Time.get_ticks_msec()
 
 func _bus(name: String, to: String) -> int:
 	var i := AudioServer.get_bus_index(name)
@@ -125,14 +158,13 @@ func _find_shore() -> void:
 			run = 0.0
 			stations.append({"p": shore_line[i], "ph": -1.0})
 
-func set_on(v: bool, snap := false) -> void:
+func set_on(v: bool) -> void:
 	on = v
-	if snap: level = 1.0 if on else 0.0
-	if on and not p_wind.playing:
+	if on and awake and not p_wind.playing:
 		for p in [p_wind, p_shore, p_brook, p_falls, p_fire, p_torch] + p_gust: p.play(rng.randf() * p.stream.get_length())
 
 func _stop() -> void:
-	for p in [p_wind, p_shore, p_brook, p_falls, p_fire, p_torch] + p_gust + voices: p.stop()
+	for p in [p_wind, p_shore, p_brook, p_falls, p_fire, p_torch] + p_gust + voices + leaves: p.stop()
 	life.stop()
 
 static func db(k: float) -> float:
@@ -151,25 +183,43 @@ func gust_passed(g: Dictionary, at: Vector2) -> float:
 	var q := Vector2(at.dot(wd), at.dot(Vector2(-wd.y, wd.x)))
 	return float(g.s) + (_na(q.y * 0.0075 + g.seed, 0.31 + g.seed) - 0.5) * 26.0 - q.x
 
+# 켜고 나서 땅과 나무를 만들고 셰이더를 옮기는 동안에는 화면이 멈춰 있는데, 소리는 따로 돌아서 회색 화면에서 먼저 들렸다.
+# 프레임이 고르게 나오기 시작하면 그때부터 1.7초에 걸쳐 켠다. 오프닝의 소리를 넣는다면 이 앞에 넣는다
+func _wake() -> void:
+	var now := Time.get_ticks_msec()
+	_calm = _calm + 1 if now - _last_ms < WAKE_GAP_MS else 0
+	_last_ms = now
+	if _calm < WAKE_FRAMES: return
+	awake = true
+	woke_ms = now
+	_fade = 0.6
+	set_on(on)
+
 func _process(dt: float) -> void:
 	clock = fmod(clock + dt, 3600.0)
 	if main == null: return
-	level = move_toward(level, 1.0 if on else 0.0, dt * 2.2)
+	if not awake: _wake()
+	level = move_toward(level, 1.0 if on and awake else 0.0, dt * _fade)
+	if level >= 1.0: _fade = 2.2
 	AudioServer.set_bus_volume_db(bus_world, db(level * level))
 	if level <= 0.0:
 		if p_wind.playing: _stop()
 		return
-	var ear := main.camera.global_position as Vector3
+	ear = main.hero.position + Vector3(0, 1.65, 0)
+	listener.global_transform = Transform3D(Basis(Vector3.UP, main.camera.global_rotation.y), ear)
 	var at := Vector2(ear.x, ear.z)
-	var inside: float = main.indoor_k
+	var inside: float = main.hero_in_k
+	hall_k = lerpf(hall_k, 1.0 if world.in_hall(ear.x, ear.z) else 0.0, 1.0 - exp(-dt * 2.0))
 	var winter: bool = world.season == "winter"
 	# 벽: 집 안에서는 바깥이, 밖에서는 화덕이 먹먹하다
 	AudioServer.set_bus_effect_enabled(bus_out, 0, inside > 0.01)
 	lp_out.cutoff_hz = lerpf(20000.0, 620.0, pow(inside, 0.35))
 	AudioServer.set_bus_volume_db(bus_out, -14.0 * inside)
-	AudioServer.set_bus_effect_enabled(bus_in, 0, inside < 0.99)
-	lp_in.cutoff_hz = lerpf(900.0, 20000.0, pow(inside, 3.0))
-	AudioServer.set_bus_volume_db(bus_in, lerpf(-9.0, 0.0, inside))
+	AudioServer.set_bus_effect_enabled(bus_in, 0, hall_k < 0.99)
+	lp_in.cutoff_hz = lerpf(900.0, 20000.0, pow(hall_k, 3.0))
+	var dr: Array = world.house_info.get("door", [0.0, 0.0])
+	var out_door := 1.0 - smoothstep(1.0, 5.0, ear.distance_to(world.house_tf * Vector3(dr[0], 1.65, dr[1])))
+	AudioServer.set_bus_volume_db(bus_in, db(lerpf(0.35 * out_door, 1.0, hall_k)))
 	# 바람
 	var here := 0.0
 	for i in 2:
@@ -182,8 +232,10 @@ func _process(dt: float) -> void:
 			# 소리는 앞머리의 바로 뒤, 풀이 가장 눕는 자리에서 난다. 머리 위로 조금 띄워서 지나갈 때 좌우가 확 바뀌지 않는다
 			var o := World.WIND_DIR * (d - 5.0)
 			p_gust[i].position = ear + Vector3(o.x, 5.0, o.y)
+		if not winter: k = 0.0
 		p_gust[i].volume_db = lerpf(p_gust[i].volume_db, db(k * k * 1.25), 1.0 - exp(-dt * 6.0)) if k > 0.0 else move_toward(p_gust[i].volume_db, -80.0, dt * 40.0)
-	p_wind.volume_db = -18.0 + 15.0 * here # 잔잔할 때에는 거의 들리지 않는다
+	p_wind.volume_db = -18.0 + 15.0 * here if winter else -30.0 + 7.0 * here # 잔잔할 때에는 거의 들리지 않는다
+	_rustle(winter)
 	# 물
 	_scan -= dt
 	if _scan <= 0.0:
@@ -201,10 +253,39 @@ func _process(dt: float) -> void:
 	p_falls.volume_db = (-24.0 if winter else -19.0) + db(near)
 	p_fire.volume_db = 1.0
 	var tl: float = world.dusk.lit if world.dusk != null else 0.0
+	var td := INF
 	if tl > 0.0:
 		for l in world.dusk.torches:
-			if l.position.distance_squared_to(ear) < p_torch.position.distance_squared_to(ear): p_torch.position = l.position
-	p_torch.volume_db = db(tl) - 3.0
+			var d := Vector2(l.position.x, l.position.z).distance_to(at)
+			if d < td:
+				td = d
+				p_torch.position = l.position
+	p_torch.volume_db = -4.0 + db(tl * pow(1.0 - smoothstep(TORCH_NEAR, TORCH_FAR, td), 1.5))
+
+# 산들바람: 앞머리가 지나가는 나무마다 잎이 한 번 스친다. 눈에 보이는 가지가 흔들리는 때와 같다
+func _rustle(winter: bool) -> void:
+	var se: Array = LEAF_SEASON[world.season]
+	for t in trees:
+		var grass: bool = t.p == Vector3.INF
+		var p: Vector3 = ear + Vector3(World.WIND_DIR.x, -1.2, World.WIND_DIR.y) * 2.5 if grass else t.p
+		for i in 2:
+			var g: Dictionary = world.gusts[i]
+			var past := g.is_empty() or gust_passed(g, Vector2(p.x, p.z)) > 0.0
+			var hit: bool = past and not t.was[i] and not g.is_empty()
+			t.was[i] = past
+			if not hit or winter or p.distance_to(ear) > LEAF_FAR: continue
+			var v: AudioStreamPlayer3D = null
+			for q in leaves:
+				if not q.playing: v = q
+			if v == null: continue
+			var n := rng.randi() % breezes.size()
+			if n == _last_breeze: n = (n + 1) % breezes.size()
+			_last_breeze = n
+			v.stream = breezes[n]
+			v.position = p
+			v.volume_db = LEAF_DB + db(float(g.k) * float(se[0])) + (-5.0 if grass else 0.0) + rng.randf_range(-2.0, 1.0)
+			v.pitch_scale = float(se[1]) * (0.86 if grass else 1.0) * rng.randf_range(0.93, 1.06)
+			v.play()
 
 func _nearest2(p: Vector2) -> Vector2:
 	var best := Vector2.ZERO

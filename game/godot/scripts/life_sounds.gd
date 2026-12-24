@@ -29,7 +29,7 @@ var reply := {}
 var sun := {}
 var _slow := 0.0
 var log_steps: Array = [] # 시험에서만 쓴다: 닿은 때와 땅
-var log_calls: Array = [] # 시험: 새와 짐승이 운 때, 종류, 카메라까지의 거리
+var log_calls: Array = [] # 시험: 새와 짐승이 운 때, 종류, 듣는 자리까지의 거리
 var keep_log := false
 var clock: AudioEffectCapture = null # 시험에서 소리의 시계를 읽는다
 var quiet_animals := false # 시험에서 발소리만 잴 때
@@ -127,14 +127,14 @@ func _birds(dt: float) -> void:
 			v.volume_db = -8.0 + rng.randf_range(-2.0, 1.0)
 			v.pitch_scale = float(s.pitch) * rng.randf_range(0.985, 1.015)
 			v.play()
-			if keep_log: log_calls.append([Time.get_ticks_usec(), "bird", (s.pos as Vector3).distance_to(sound.main.camera.global_position)])
+			if keep_log: log_calls.append([Time.get_ticks_usec(), "bird", (s.pos as Vector3).distance_to(sound.ear)])
 		s.left -= 1
 		s.next = rng.randf_range(4.5, 11.0)
 		if s.left <= 0: singers.erase(s)
 
-# 카메라에서 12~60 m 떨어진 나무에 한 마리가 앉는다
+# 주인공에게서 12~60 m 떨어진 나무에 한 마리가 앉는다
 func _sit() -> void:
-	var ear: Vector3 = sound.main.camera.global_position
+	var ear: Vector3 = sound.ear
 	var near := []
 	for q in perches:
 		var d := q.distance_to(ear)
@@ -148,7 +148,7 @@ func _sit() -> void:
 	singers.append({"pos": at, "song": rng.randi() % SONGS.size(), "left": rng.randi_range(2, 5), "next": 0.1, "pitch": rng.randf_range(0.96, 1.05)})
 
 func _animals(dt: float) -> void:
-	var ear: Vector3 = sound.main.camera.global_position
+	var ear: Vector3 = sound.ear
 	var night := 1.0 if sun.is_empty() else smoothstep(-0.7, -0.1, float(sun.p))
 	for kind in wait:
 		# 가까이 있으면 자주, 멀면 드물게 들린다: 방목지에서는 평균 13초, 마당에서는 1분쯤에 한 번 운다
@@ -189,7 +189,7 @@ func _call(kind: String, a: Dictionary) -> void:
 	# 작은 짐승일수록 목소리가 높다. 새끼 양은 확실히 높다
 	v.pitch_scale = (1.32 if a.mother >= 0 else clampf(1.0 + (1.0 - float(a.scale)) * 0.5, 0.9, 1.12)) * rng.randf_range(0.97, 1.03)
 	v.play()
-	if keep_log: log_calls.append([Time.get_ticks_usec(), kind, v.position.distance_to(sound.main.camera.global_position)])
+	if keep_log: log_calls.append([Time.get_ticks_usec(), kind, v.position.distance_to(sound.ear)])
 
 func stop() -> void:
 	for p in feet: p.stop()

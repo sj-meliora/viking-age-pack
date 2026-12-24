@@ -1314,6 +1314,10 @@ const SOUND_SPOTS := [
 	["hall", 1.0, -14.0, 1.57, -1.57, 12.0, ""],
 	["hall-gust", 1.0, -14.0, 1.57, -1.57, 14.0, "gust"],
 	["walk-in", 0.0, 0.0, 0.0, 0.0, 16.0, "enter"],
+	["woods-gust", 51.0, 2.0, 1.57, -1.57, 16.0, "gust"],
+	# 횃불(4.55, 18.1): 곁에 서서 카메라를 돌리는 것과, 7 m 떨어져서 카메라만 횃불 곁을 지나게 돌리는 것. --time=night로 잰다
+	["torch-near", 5.6, 18.3, 0.0, 3.14, 10.0, "turn"],
+	["torch-apart", 4.55, 11.1, 0.0, 3.14, 10.0, "turn"],
 	# 발소리 (#42): 한 가지 땅을 똑바로 걷거나 뛴다. 바람과 물, 짐승은 끄고 발소리만 받아 적는다
 	["step-grass", -34.0, -2.0, 0.0, 3.14, 6.0, "walk"],
 	["step-path", 6.5, 2.0, 0.0, 3.14, 6.0, "walk"],
@@ -1327,6 +1331,19 @@ const SOUND_SPOTS := [
 	["sty", -18.6, -13.2, -1.57, 1.47, 30.0, "life"],
 	["pasture", 4.4, -33.6, 2.7, 5.5, 40.0, "life"],
 ]
+# 켠 직후: 땅과 셰이더를 만드느라 화면이 멈춰 있는 것을 3초 동안 흉내 내고, 그동안 조용한지 받아 적는다
+func _sound_start(rec: AudioEffectRecord, out: String) -> Dictionary:
+	rec.set_recording_active(true)
+	var t0 := Time.get_ticks_msec()
+	for i in 5:
+		await get_tree().process_frame
+		OS.delay_msec(600)
+	var stall := Time.get_ticks_msec() - t0
+	while Time.get_ticks_msec() - t0 < stall + 5000: await get_tree().process_frame
+	rec.set_recording_active(false)
+	rec.get_recording().save_to_wav(out.path_join("start.wav"))
+	return {"name": "start", "stall": stall / 1000.0, "woke": (main.sound.woke_ms - t0) / 1000.0, "track": [], "calls": [], "steps": [], "lead": 0.0, "rate": AudioServer.get_mix_rate()}
+
 func _sound() -> void:
 	var out: String = args.get("out", "user://sound")
 	DirAccess.make_dir_recursive_absolute(out)
@@ -1337,8 +1354,10 @@ func _sound() -> void:
 	var cap := AudioEffectCapture.new() # 섞은 소리의 양을 센다. 화면 없이 돌 때에는 소리의 시계가 게임의 시계와 다르게 간다
 	cap.buffer_length = 90.0
 	AudioServer.add_bus_effect(0, cap)
-	main.paused = true
 	var info := []
+	if want == "" or "start" in want.split(","): info.append(await _sound_start(rec, out))
+	main.paused = true
+	while not main.sound.awake: await get_tree().process_frame
 	for q in SOUND_SPOTS:
 		if want != "" and not str(q[0]) in want.split(","): continue
 		main.world.gusts = [{}, {}] as Array[Dictionary]
@@ -1379,7 +1398,7 @@ func _sound() -> void:
 			last = now
 			if q[6] == "turn": main.cam.yaw = q[4] + TAU * (now - t0) / 1e6 / float(q[5])
 			_step(dt, stick)
-			track.append([snappedf((now - t0) / 1e6, 0.001), snappedf(main.indoor_k, 0.001), snappedf(main.sound.p_wind.volume_db, 0.01), snappedf(main.sound.p_gust[0].volume_db, 0.01)])
+			track.append([snappedf((now - t0) / 1e6, 0.001), snappedf(main.hero_in_k, 0.001), snappedf(main.sound.p_wind.volume_db, 0.01), snappedf(main.sound.p_gust[0].volume_db, 0.01), snappedf(main.sound.p_torch.volume_db, 0.01)])
 		rec.set_recording_active(false)
 		rec.get_recording().save_to_wav(out.path_join(str(q[0]) + ".wav"))
 		if feet_only: # 녹음 효과는 앞의 몇십 ms를 빠뜨린다. 때를 잴 소리는 시계와 같은 곳에서 받는다
