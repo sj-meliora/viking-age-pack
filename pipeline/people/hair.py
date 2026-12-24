@@ -103,9 +103,10 @@ def locks(cfg):
 NU, NV = 81, 52
 
 
-def fall(cfg, body_v, body_t, seat, nu=NU, nv=NV):
+def fall(cfg, body_v, body_t, seat, nu=NU, nv=NV, raw=False):
     """흘러내리는 머리. 바깥 면과 안쪽 면을 앞 끝에서 이어 붙인 판이다. u는 왼쪽 앞 끝(-1)에서 뒤(0)를 지나 오른쪽 앞 끝(1).
-    맨 윗줄은 땋은 머리 밑에서 머리의 겉면에 묻히고, 거기서 아래로 갈수록 설정에 적은 단면으로 바뀐다."""
+    맨 윗줄은 땋은 머리 밑에서 머리의 겉면에 묻히고, 거기서 아래로 갈수록 설정에 적은 단면으로 바뀐다.
+    raw: 윗줄을 묻기 전의 두 면만 돌려준다(crown.py가 정수리에서 내려오는 줄을 따로 잇는다)."""
     f = cfg["hair"]["fall"]
     z = np.array(f["z"])
     zz = np.linspace(z[0], z[-1], nv)
@@ -129,7 +130,7 @@ def fall(cfg, body_v, body_t, seat, nu=NU, nv=NV):
         y = np.where(t < np.pi / 2, yc + (yb - yc) * np.abs(np.cos(t)) ** k, yc - (yc - yf) * np.abs(np.cos(t)) ** 0.8 / max(np.abs(np.cos(t1)) ** 0.8, 1e-6))
         # 등보다 안쪽으로 들어가지 않게
         ix = np.clip(np.round(1152 / 2 - x * s).astype(int), 0, 1151); iz = int(np.clip(round(R.TOP * 864 + (cfg["height"] - zz[j]) * s), 0, 863))
-        sk = np.where((zz[j] < 1.40) & (skin[iz, ix] > -0.5), skin[iz, ix], -1)
+        sk = np.where((zz[j] < f.get("skin", 1.40)) & (skin[iz, ix] > -0.5), skin[iz, ix], -1)
         y = np.maximum(y, sk + 0.008)
         out[j] = np.stack([x, y, np.full(nu, zz[j])], 1)
         # 안쪽 면: 바깥 면에서 두께만큼 가운데 쪽으로
@@ -141,7 +142,7 @@ def fall(cfg, body_v, body_t, seat, nu=NU, nv=NV):
         inn[j, :, 1] = np.maximum(inn[j, :, 1], np.where(sk > -0.5, sk + 0.002, inn[j, :, 1]))
         inn[j, :, 1] = np.minimum(inn[j, :, 1], out[j, :, 1] + 0.004)
     # 다발의 굴곡
-    lk = locks(cfg)
+    lk = locks(cfg) if f["relief"] else {v: np.zeros((864, 1152)) for v in ("back", "left")}
     ix = np.clip(576 - out[..., 0] * s, 0, 1151); iz = np.clip(R.TOP * 864 + (cfg["height"] - out[..., 2]) * s, 0, 863)
     rb = nd.map_coordinates(lk["back"], [iz, ix], order=1)
     iy = np.clip(576 + out[..., 1] * s, 0, 1151)
@@ -153,6 +154,8 @@ def fall(cfg, body_v, body_t, seat, nu=NU, nv=NV):
     rel = rb * wb + rs * (1 - wb)
     amp = f["relief"] * np.interp(zz, [1.10, 1.30, 1.50, 1.56], [1.2, 1.0, 0.6, 0.2])[:, None] * np.clip((1 - np.abs(u)) / 0.1, 0.2, 1)
     out += N * (rel * amp)[..., None]
+    if raw:
+        return out, inn, u
     # 윗줄을 머리의 겉면에 묻는다
     top = np.array(f["root"], float)
     top = np.concatenate([top, (top * [-1, 1, 1])[::-1][1:]])
@@ -173,6 +176,12 @@ def fall(cfg, body_v, body_t, seat, nu=NU, nv=NV):
             if dz:                                            # 안쪽 면은 머리 속에 묻힌다
                 q[:, :2] *= 1 - 0.08 * (1 - e)
             a[j] = q
+    return sheet(out, inn, u)
+
+
+def sheet(out, inn, u, v=None):
+    """바깥 면과 안쪽 면의 격자를 네 가장자리에서 이어 붙인 판."""
+    nv, nu = out.shape[:2]; v = np.linspace(0, 1, nv) if v is None else v
     P = np.concatenate([out.reshape(-1, 3), inn.reshape(-1, 3)])
     T0 = grid_tris(nu, nv)
     n = nu * nv
@@ -182,7 +191,7 @@ def fall(cfg, body_v, body_t, seat, nu=NU, nv=NV):
         q0, q1 = a[:-1], a[1:]
         t = np.concatenate([np.stack([q0, q1, q1 + n], 1), np.stack([q0, q1 + n, q0 + n], 1)])
         T.append(t if flip else t[:, ::-1])
-    uv = np.stack(np.meshgrid((u + 1) / 2, np.linspace(0, 1, nv)), -1).reshape(-1, 2)
+    uv = np.stack(np.meshgrid((u + 1) / 2, v), -1).reshape(-1, 2)
     return dict(v=P, t=np.concatenate(T), uv=np.concatenate([uv, uv]), inner=np.r_[np.zeros(n), np.ones(n)])
 
 
@@ -281,6 +290,9 @@ def main():
         seat.n = n
         return q
 
+    if "crown" in hc:                                        # 머리띠와, 정수리를 넘어 두른 땋은 머리
+        import crown
+        V, G = crown.build(cfg, V, F.T, F.body, hairy, depth); finish(out, hc, V, hairy, depth, G); return
     G = {"fall": fall(cfg, V, F.T, seat)}
     PP, TT, UU, off = [], [], [], 0
     for m, b in enumerate(hc["braids"]):
@@ -305,7 +317,12 @@ def main():
     mid = c + np.stack([a * k["radius"] * 0.9, 0.004 + 0.004 * (1 - a * a), a * k["radius"] * 0.35], 1)
     v2, t2, uv2 = braid(mid, np.tile([0, 1.0, 0], (24, 1)), (k["width"] * 0.9, k["width"] * 0.9), 1.6, 24)
     G["knot"] = dict(v=np.concatenate([v, v2]), t=np.concatenate([t, t2 + len(v)]), uv=np.concatenate([uv, uv2]))
-    if "warp" in hc:
+    finish(out, hc, V, hairy, depth, G)
+
+
+def finish(out, hc, V, hairy, depth, G):
+    """영상의 윤곽에 맞춘 옮김을 더하고 저장한다."""
+    if "warp" in hc and "crown" not in hc:                      # 정수리를 두른 머리 모양은 crown.py가 옮김까지 더한다
         k = np.where(hairy, np.clip(depth / 0.02, 0, 1), 0)[:, None]; V = V + warp(V, hc["warp"]) * k
         for g in G.values(): g["v"] = g["v"] + warp(g["v"], hc["warp"])
     save = {"cap_v": V, "hairy": hairy, "depth": depth}
