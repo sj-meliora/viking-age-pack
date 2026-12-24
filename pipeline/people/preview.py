@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""색을 입힌 모델을 여러 방향에서 그려 입력 그림과 견준다. 옷에 가리는 몸통은 짙은 회색 운동복으로 칠한다.
+
+실행: python3 pipeline/people/preview.py <설정.json> <출력 폴더> <그림> [방향(도),방향,...] [가운데 z] [보이는 높이 m] [칸의 너비]
+방향 0은 앞, -90은 인물의 왼쪽, 180은 뒤.
+"""
+import json
+import os
+import sys
+from multiprocessing import Pool
+
+import numpy as np
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
+sys.path.insert(0, HERE)
+import pose  # noqa: E402
+import raster as R  # noqa: E402
+from texture import lin, srgb  # noqa: E402
+
+
+def load(cfg, out):
+    """그릴 면을 모은다: 정점, 법선, 삼각형, 모서리마다의 무늬 좌표, 텍스처의 번호(-1은 한 가지 색), 색."""
+    tp = pose.Tpl(os.path.join(ROOT, "pipeline", "templates", "makehuman", "body-%s.npz" % cfg["name"]))
+    V0 = np.load(os.path.join(out, "body_t.npz"))["v"]
+    hz, tx = np.load(os.path.join(out, "hair.npz")), np.load(os.path.join(out, "tex.npz"))
+    V = V0.copy(); b = np.unique(tp.f[tp.group == 0]); V[b] = hz["cap_v"][b]
+    T = tp.tris[tp.tri_group == 0]
+    key = {tuple(t): i for i, t in enumerate(tx["skin_t"].tolist())}
+    rest = np.array([tuple(t) not in key for t in T.tolist()])
+    P, N, TT, UV, K, C, n = [], [], [], [], [], [], 0
+    def add(v, nn, t, uv, k, col):
+        nonlocal n
+        P.append(v); N.append(nn); TT.append(t + n); UV.append(uv); K.append(np.full(len(t), k)); C.append(col); n += len(v)
+    nb = R.vnormals(V, T)
+    add(V, nb, tx["skin_t"], tx["skin_uv"], 0, np.zeros((len(tx["skin_t"]), 3)))
+    c = V[T[rest]].mean(1)
+    skin = lin(np.array([198, 152, 131]) / 255.); cloth = lin(np.array([70, 74, 80]) / 255.)
+    wear = (c[:, 2] > 0.70) & (np.abs(c[:, 0]) < 0.185)
+    add(V, nb, T[rest], np.zeros((rest.sum(), 3, 2)), -1, np.where(wear[:, None], cloth, skin))
+    ex, ey, es = cfg["atlas"]["skin"]["eye"]; S = cfg["atlas"]["skin"]["size"]
+    for g in (1, 2):
+        t = tp.tris[tp.tri_group == g]; v = V0[np.unique(t)]
+        x0 = (1 if g == 1 else -1) * (v[:, 0].min() + v[:, 0].max()) / 2 * (1 if g == 1 else -1)
+        c0 = np.array([x0, (v[:, 2].min() + v[:, 2].max()) / 2])
+        q = np.stack([(V0[t][..., 0] - c0[0]), -(V0[t][..., 2] - c0[1])], -1) / cfg["eye"]["radius"]
+        uv = (np.clip(q, -0.98, 0.98) * 0.5 + 0.5) * es / S + np.array([ex, ey]) / S
+        add(V0, R.vnormals(V0, t), t, uv, 0, np.zeros((len(t), 3)))
+    for k in ("fall", "braid_l", "braid_r", "knot", "cards"):
+        v, t = hz[k + ".v"], hz[k + ".t"]
+        add(v, R.vnormals(v, t), t, tx[k + ".uv"], 1, np.zeros((len(t), 3)))
+    return [np.concatenate(a) for a in (P, N, TT, UV, K, C)]
+
+
+def shade(args):
+    G, tex, yaw, zc, hh, W, H = args
+    P, N, T, UV, K, C = G
+    a = np.radians(yaw)
+    M = np.array([[np.cos(a), np.sin(a), 0], [-np.sin(a), np.cos(a), 0], [0, 0, 1]])
+    s = H / hh
+    p, n = P @ M.T, N @ M.T
+    Q = np.stack([W / 2 + p[:, 0] * s, H / 2 + (zc - p[:, 2]) * s, p[:, 1]], 1)
+    def look(tri):
+        tid, bc, z = R.raster(Q, tri, W, H)
+        return tid, bc, z
+    # 투명한 머리끝은 나중에 덧그린다
+    al = np.zeros(len(T), bool)
+    al[K == 1] = True
+    img = np.full((H, W, 3), 0.90); zb = np.full((H, W), np.inf)
+    for sel in (np.flatnonzero(~al), np.flatnonzero(al)):
+        for peel in range(4):
+            tid, bc, z = look(T[sel])
+            m = (tid >= 0) & (z < zb)
+            f = sel[np.maximum(tid, 0)]
+            col = C[f].copy(); alpha = np.ones((H, W))
+            for k in (0, 1):
+                u = m & (K[f] == k)
+                if not u.any():
+                    continue
+                q = (UV[f[u]] * bc[u][..., None]).sum(1); t = tex[k]; h, w = t.shape[:2]
+                xy = np.clip(q * [w, h] - 0.5, 0, [w - 1.001, h - 1.001]); i = xy.astype(int); r = xy - i
+                v = sum(t[i[:, 1] + b, i[:, 0] + c] * ((r[:, 0] if c else 1 - r[:, 0]) * (r[:, 1] if b else 1 - r[:, 1]))[:, None] for b in (0, 1) for c in (0, 1))
+                col[u] = v[:, :3]; alpha[u] = v[:, 3]
+            nn = (n[T[f]] * bc[..., None]).sum(2); nn /= np.linalg.norm(nn, axis=2)[..., None] + 1e-9
+            nn = np.where(((K[f] == 1) & (nn[..., 1] > 0))[..., None], -nn, nn)
+            L = np.array([-0.40, -0.75, 0.55]); L /= np.linalg.norm(L)
+            lit = 0.62 + 0.20 * nn[..., 2] + 0.55 * np.clip(nn @ L, 0, 1)
+            on = m & (alpha > 0.5)
+            img[on] = (col * lit[..., None])[on]; zb[on] = z[on]
+            if not (sel.size and al[sel[0]]):
+                break
+            cut = np.unique(tid[m & (alpha <= 0.5)])             # 구멍이 난 면을 걷어 내고 그 뒤를 다시 그린다
+            if len(cut) == 0:
+                break
+            keep = np.ones(len(sel), bool); keep[cut] = False; sel = sel[keep]
+    return (srgb(img) * 255 + 0.5).astype("u1")
+
+
+def main():
+    cfg = json.load(open(sys.argv[1])); out = sys.argv[2]
+    yaws = [float(a) for a in sys.argv[4].split(",")] if len(sys.argv) > 4 else [0, -90, 180]
+    zc, hh, w = (float(a) for a in (sys.argv[5:8] if len(sys.argv) > 7 else (0.86, 1.80, 700)))
+    G = load(cfg, out)
+    tex = []
+    for f in ("skin.png", "hair.png"):
+        a = np.asarray(Image.open(os.path.join(out, f)).convert("RGBA"), np.float32) / 255
+        tex.append(np.dstack([lin(a[..., :3]), a[..., 3]]))
+    W, H = int(w), int(w * 1.25)
+    with Pool(min(4, len(yaws))) as p:
+        ims = p.map(shade, [(G, tex, y, zc, hh, W, H) for y in yaws])
+    n = 3 if len(ims) > 4 else len(ims)
+    rows = [np.concatenate(ims[i:i + n] + [np.full_like(ims[0], 255)] * (n - len(ims[i:i + n])), 1) for i in range(0, len(ims), n)]
+    Image.fromarray(np.concatenate(rows, 0)).save(sys.argv[3], quality=90)
+
+
+if __name__ == "__main__":
+    main()
