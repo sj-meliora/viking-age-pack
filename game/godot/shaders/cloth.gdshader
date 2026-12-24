@@ -1,0 +1,27 @@
+// 식구의 옷 (#45, #55). 엔진의 기본 재질과 같지만, 옷깃과 소맷부리의 안쪽 면이 다르다. 안쪽 면은 아래를 보아서 하늘빛을 거의
+// 받지 못하고, 목 뒤에 새까만 구멍처럼 보였다. 실제로는 살과 천에 되비친 빛이 든다. 그래서 안쪽 면은 위에서 드는 하늘빛의 일부로 밝힌다.
+shader_type spatial;
+render_mode cull_disabled, specular_schlick_ggx;
+
+uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D orm : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable; // 초록: 거칠기, 파랑: 쇠붙이(브로치)
+uniform float fill = 0.0;                            // 볕 든 땅에서 되비친 빛 (people.gd가 때마다 넣는다)
+uniform vec3 fill_color = vec3(1.0, 0.86, 0.66);
+uniform float inside = 0.42;                         // 안쪽 면에 드는 빛의 몫
+
+void fragment() {
+	ALBEDO = texture(tex, UV).rgb;
+	vec3 o = texture(orm, UV).rgb;
+	ROUGHNESS = o.g;
+	METALLIC = o.b;
+	SPECULAR = 0.16;
+	EMISSION = ALBEDO * fill_color * fill * 0.25;
+	if (FRONT_FACING) {
+		NORMAL_MAP = texture(normal_tex, UV).rgb;
+	} else {
+		NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(0.0, 1.6, 0.0, 0.0)).xyz);
+		AO = inside;
+		METALLIC = 0.0;
+	}
+}

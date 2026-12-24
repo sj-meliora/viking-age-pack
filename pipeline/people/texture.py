@@ -26,7 +26,9 @@ from scipy.spatial import cKDTree
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
+import carve  # noqa: E402
 import conf  # noqa: E402
+import occlude  # noqa: E402
 import pose  # noqa: E402
 import raster as R  # noqa: E402
 
@@ -269,6 +271,9 @@ def main():
     base = np.clip((1.425 - p[..., 2]) / 0.02, 0, 1) * (kp == 1)
     Wt["left"] *= 1 - base; Wt["right"] *= 1 - base
     hd = kp <= 1
+    e0 = V[tp.of[np.array(fc["ear"]["pairs"], float)[:, 0].astype(int)]]
+    ear = m & (kp == 0) & (np.abs(p[..., 0]) > np.abs(e0[:, 0]).min() - 0.001) & (p[..., 1] > e0[:, 1].min() - 0.004) & (p[..., 1] < e0[:, 1].max() + 0.006) & (p[..., 2] > e0[:, 2].min() - 0.006) & (p[..., 2] < e0[:, 2].max() + 0.016)
+    print("귀의 화소 %d" % ear.sum(), "x %.3f y %.3f~%.3f z %.3f~%.3f" % (np.abs(e0[:, 0]).min(), *np.sort(e0[:, 1])[[0, -1]], *np.sort(e0[:, 2])[[0, -1]]))
     for v in DIR:
         Wt[v] = np.where(hd, Wt[v], 0)
     # 살과 머리카락은 그림마다 밝기 차이가 달라서 따로 섞는다. 머리카락의 가장자리는 잔머리 사이로 배경이 비쳐서 더 안쪽만 쓴다
@@ -280,6 +285,9 @@ def main():
         Hw[v] *= np.clip((f - 8) / 8, 0, 1) * (hmask > 0.02) * np.where((sat < 0.17) & (c.max(2) > 0.5), 0.02, 1)
         rosy = (c[..., 0] - c[..., 1]) / (c[..., 0] - c[..., 2] + 1e-6) > 0.40
         Wt[v] *= (hmask < 0.98) * np.where(neck & ~rosy, 0, 1)
+        # 귀의 둘레에는 그림의 머리카락(어둡고 누렇다)과 빈 배경(희다)이 묻는다. 그 자리는 귀의 살빛으로 메운다
+        lum = c.max(2); g_ = (c[..., 0] - c[..., 1]) / (c[..., 0] - c[..., 2] + 1e-6)
+        Wt[v][nd.binary_dilation(ear & ((lum < 0.44) | ((g_ < 0.44) & (lum < 0.70)) | ((sat < 0.24) & (lum > 0.6))), iterations=4) & ear] = 0
     print("살:")
     a, ca, _ = blend(m, C, Wt)
     print("머리의 머리카락:")
@@ -342,6 +350,27 @@ def main():
     ex, ey, es = A["eye"]
     iris = eye(views, lm, cfg, es, rng)
     skin[ey:ey + es, ex:ex + es] = iris
+    # 속눈썹의 선: 뜬 눈의 위 가장자리를 따라 짙은 갈색을 칠한다. 바깥쪽으로 갈수록 굵다
+    V1 = bt["v"].astype(float); mm_, p1_, n1_, _ = surface(U[paint] / S, V1, R.vnormals(V1, T), T[sel[paint]], S, S)
+    lash = np.zeros((S, S))
+    for g, sd_ in ((1, 1), (2, -1)):
+        up_, dn_, c_ = carve.rims(V1, tp, g)
+        near = m & (np.linalg.norm(p1_ - c_, axis=2) < 0.024) & (p[..., 1] < 0)
+        q_ = p1_[near]
+        for pts, w0, w1, k0, zf in ((up_, 0.0006, 0.0011, 0.90, 1), (dn_, 0.0004, 0.0006, 0.22, -1)):
+            d_, i_ = cKDTree(pts).query(q_); t_ = np.clip((pts[i_, 0] - c_[0]) * sd_ / 0.014 * 0.5 + 0.5, 0, 1); w_ = w0 + (w1 - w0) * t_
+            lash[near] = np.maximum(lash[near], k0 * np.exp(-(d_ / w_) ** 2 * 0.7) * np.interp(t_, [0, 0.12, 0.3], [0.2, 0.7, 1]))
+    lash = nd.gaussian_filter(lash, 0.6)[..., None]
+    skin = skin * (1 - lash) + np.array([0.022, 0.010, 0.007]) * lash
+    # 콧구멍과 입술 사이의 안쪽은 어둡고 붉다. 그림의 밝은 살이 안쪽까지 묻어 들어가면 흰 선으로 드러난다
+    P_ = p1_[m]; o_ = np.array([0.0, float(V1[np.unique(tp.f[tp.group == 1])].mean(0)[1]) - 0.02, 1.50])
+    k_ = np.flatnonzero((np.abs(P_[:, 0]) < 0.034) & (P_[:, 1] < o_[1] + 0.02) & (np.abs(P_[:, 2] - 1.487) < 0.036) & (kp[m] == 0))
+    near = (np.abs(V1[tp.tris] - o_).max(2).min(1) < 0.09) & (tp.tri_group == 0)
+    D_ = np.array([[np.sin(a) * np.cos(e), -np.cos(a) * np.cos(e), np.sin(e)] for a in np.radians([-60, -30, 0, 30, 60]) for e in np.radians([-35, -10, 15, 40])])
+    see = np.mean([occlude.one((d, V1, tp.tris[near], P_[k_] + n1_[m][k_] * 0.0004, o_, 0.09, 700, 0.0009)) for d in D_], 0)
+    deep = np.zeros(m.sum()); deep[k_] = 1 - np.clip((see - 0.16) / 0.26, 0, 1); q_ = np.zeros((S, S)); q_[m] = deep
+    q_ = np.clip(nd.gaussian_filter(q_, 0.8), 0, 1)[..., None] * 0.92
+    skin = skin * (1 - q_) + np.array([0.055, 0.016, 0.012]) * q_
     # 투명도에는 눈구멍의 자리를 적는다. 게임이 거기에 되비친 빛을 더해서 눈 둘레가 새까매지지 않게 한다 (skin.gdshader)
     lift = np.zeros((S, S))
     for g in (1, 2):
@@ -370,7 +399,8 @@ def main():
     # 뒷모습의 머리카락 안쪽만, 옆으로 돌아간 곳까지 펴서 읽는다. 옆모습은 팔과 어깨에 가려 쓰지 않는다
     half = np.interp(zz, F["z"][::-1], F["half"][::-1]) * np.interp(zz, [1.16, 1.24, 1.32, 1.42, 1.50], [0.66, 0.76, 0.80, 0.82, 0.90])
     P_ = p1.copy()
-    P_[..., 0] = -np.sin(np.clip(uu, -1, 1) * np.pi / 2)[None] * half
+    # 옆으로 돌아간 곳을 둥근 면 그대로 펴면, 그림의 가장자리 한 줄이 넓게 늘어나 가로 얼룩이 된다. 그래서 고르게 펴는 쪽을 섞는다
+    P_[..., 0] = -(0.30 * np.sin(np.clip(uu, -1, 1) * np.pi / 2) + 0.66 * np.clip(uu, -1, 1))[None] * half
     P_[..., 2] = zz
     c, w = views.sample(P_[m1], np.broadcast_to([0, 1.0, 0], P_[m1].shape), "back", None, tol=9.0, edge=4)
     C["back"] = np.zeros((h0, w0, 3)); Wt["back"] = np.zeros((h0, w0)); C["back"][m1] = c; Wt["back"][m1] = w
@@ -382,6 +412,8 @@ def main():
     fc_ = pushpull(fc_, cv1)
     st = strands(h0, w0, np.random.default_rng(3))
     base = nd.gaussian_filter(fc_, (3, 1, 0))
+    side_ = np.clip((np.abs(uu) - 0.35) / 0.45, 0, 1)[None, :, None] * 0.80      # 옆은 결의 방향으로 길게 고른다
+    fc_ = fc_ * (1 - side_) + nd.gaussian_filter(fc_, (34, 0.8, 0)) * side_
     fc_ = np.clip(fc_ * (1 + 0.12 * st[..., None]) * (1 - 0.26 * np.abs(uu)[None, :, None] ** 2), 0, 1)
     hair[y0:y0 + h0, x0:x0 + w0] = fc_
     # 안쪽 면: 앞에서 목 옆으로 보이는 머리. 바깥보다 어둡다
@@ -461,13 +493,13 @@ def eye(views, lm, cfg, es, rng):
     ri = r
     f = sum(np.cos(t * k + p) * a for k, p, a in zip(rng.integers(9, 60, 14), rng.uniform(0, 6.3, 14), rng.uniform(0.3, 1, 14))) / 3
     q = np.clip(d / ri, 0, 1)
-    iris = c * (1.10 + 0.26 * f * np.clip(q * 1.5 - 0.4, 0, 1))[..., None]
-    iris = iris * (1.08 - 0.62 * np.clip((q - 0.80) / 0.20, 0, 1) ** 1.5)[..., None]
-    iris = iris + (np.array([0.30, 0.22, 0.10]) - iris) * (0.35 * np.clip(1 - np.abs(q - 0.48) / 0.16, 0, 1))[..., None]
+    iris = c * (1.12 + 0.13 * f * np.clip(q * 1.5 - 0.4, 0, 1))[..., None]
+    iris = iris * (1.06 - 0.92 * np.clip((q - 0.62) / 0.30, 0, 1) ** 1.5)[..., None]                 # 그림의 눈동자는 둘레의 짙은 테가 굵다
+    iris = iris + (np.array([0.30, 0.22, 0.10]) - iris) * (0.10 * np.clip(1 - np.abs(q - 0.48) / 0.16, 0, 1))[..., None]
     scl = np.array(e["white"]) * (1 - 0.30 * np.clip((d - ri * 1.3) / (ri * 1.2), 0, 1)[..., None] * [0.8, 1.05, 1.1])
     soft = lambda a, b: np.clip((b - a) / (0.14 * ri) + 0.5, 0, 1)[..., None]
     out = scl + (iris - scl) * soft(d, ri)
-    out = out + (np.array([0.006, 0.006, 0.007]) - out) * soft(d, ri * 0.36)
+    out = out + (np.array([0.006, 0.006, 0.007]) - out) * soft(d, ri * 0.31)
     # 눈꺼풀의 그늘과 맺힌 빛은 눈동자가 움직여도 제자리에 있어야 하므로 게임의 셰이더(skin.gdshader)가 그린다. 그림에 칠해 두었더니
     # 눈이 새까만 구멍으로 보였다
     return np.clip(out, 0, 1)

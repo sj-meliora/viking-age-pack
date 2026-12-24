@@ -67,26 +67,10 @@ func _materials(who: String) -> Dictionary:
 	skin.set_shader_parameter("eye_rect", Vector4(e[0], e[1], e[2], e[3]))
 	return {"skin": skin, "hair": _shaded("hair", who + "-hair"), "cloth": _cloth(who + "-cloth")}
 
-func _cloth(tex: String) -> StandardMaterial3D:
-	var cloth := StandardMaterial3D.new()
-	cloth.albedo_texture = _tex(tex)
-	cloth.normal_enabled = true
-	cloth.normal_texture = _tex(tex + "-n")
-	var orm := _tex(tex + "-orm")
-	cloth.roughness_texture = orm
-	cloth.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
-	cloth.metallic = 1.0
-	cloth.metallic_texture = orm
-	cloth.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
-	cloth.metallic_specular = 0.16
-	cloth.cull_mode = BaseMaterial3D.CULL_DISABLED
-	cloth.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	# 볕 든 땅에서 되비친 빛 (hero.gd의 _tune_materials와 같은 방법)
-	cloth.emission_enabled = true
-	cloth.emission_texture = cloth.albedo_texture
-	cloth.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
-	cloth.emission = Color(1.0, 0.86, 0.66)
-	cloth.emission_energy_multiplier = 0.0
+func _cloth(tex: String) -> ShaderMaterial:
+	var cloth := _shaded("cloth", tex)
+	cloth.set_shader_parameter("normal_tex", _tex(tex + "-n"))
+	cloth.set_shader_parameter("orm", _tex(tex + "-orm"))
 	return cloth
 
 # 옷차림 하나: 모델, 동작, 뼈대, 재질
@@ -320,9 +304,27 @@ func step(dt: float, hero: Vector3, cam: Vector3) -> void:
 		var b: float = 0.012 if p.inside else w.bounce
 		if absf(b - p.bounce) > 0.002:
 			p.bounce = b
-			p.mats.cloth.emission_energy_multiplier = b * 0.4
-			for k in p.mats: # 살과 머리카락이 땅과 옷에서 되받는 빛. 눈구멍과 옆머리의 그늘이 새까매지지 않게 한다
+			for k in p.mats: # 살과 머리카락, 옷이 땅과 옷에서 되받는 빛. 눈구멍과 옆머리의 그늘이 새까매지지 않게 한다
 				if p.mats[k] is ShaderMaterial: p.mats[k].set_shader_parameter("fill", b * FILL)
+		if cd < LIVE: _lit(p, dt)
+
+# 얼굴에 드는 볕의 몫과, 고개를 돌린 만큼. 살과 머리카락은 그림자 지도 대신 이 둘을 쓴다 (skin.gdshader, #55)
+func _lit(p: Dictionary, dt: float) -> void:
+	var sk: Skeleton3D = p.sk
+	var now: Transform3D = sk.global_transform * sk.get_bone_global_pose(p.head)
+	p.probe = p.get("probe", 0.0) - dt
+	if p.probe <= 0.0: # 볕의 몫은 0.1초마다 셈하고 부드럽게 따라간다
+		p.probe = 0.1
+		p.sunlit = w.sun_open(now.origin + Vector3(0, 0.08, 0))
+	var want: float = 1.0 - (1.0 - float(p.sunlit)) * w.sun.shadow_opacity
+	p.shade = want if p.get("fresh_light", true) else lerpf(p.shade, want, 1.0 - exp(-dt * 6.0))
+	p.fresh_light = false
+	var turn := (now.basis * sk.get_bone_global_rest(p.head).basis.inverse()).orthonormalized().inverse()
+	for k in p.mats:
+		var m: Material = p.mats[k]
+		if not (m is ShaderMaterial): continue
+		m.set_shader_parameter("shade", p.shade)
+		m.set_shader_parameter("to_rest", turn)
 
 # 가려는 쪽을 주인공이 막고 있는가
 func _blocked(p: Dictionary, h: Vector2) -> bool:
@@ -384,6 +386,7 @@ func _look(p: Dictionary, dt: float, hero: Vector3) -> void:
 	else:
 		p.met = false
 		p.meet = minf(p.meet, 0.3)
+	if p.get("calm", false): p.met = false # 시험: 앞만 본다
 	var aim := Vector2.ZERO            # 바라볼 쪽 (rad, 왼쪽과 위가 +)
 	if p.met: aim = Vector2(clampf(a, -1.05, 1.05), clampf(atan2(d.y + 0.10, r), -0.3, 0.3))
 	# 눈동자는 가만히 있지 않고 조금씩 옮겨 다닌다

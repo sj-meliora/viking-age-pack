@@ -2519,6 +2519,7 @@ func _tree_library() -> void:
 				m.roughness = 0.9
 				tree_mats.append([m, m.albedo_color])
 			tree_meshes["%s-%s" % [sp, v]] = mesh
+			mesh.set_meta("sp", sp)
 		scn.free()
 
 # 잎의 재질: 엔진의 기본 재질에서 그림만 옮겨 받아 leaves.gdshader로 바꾼다. 세 모델이 같은 재질을 나눠 쓰므로 한 번만 만든다
@@ -2567,6 +2568,51 @@ func _trees() -> void:
 	_forest()
 
 var stems := [] # 가까운 나무: [자리 (x, z), 종, 크기]
+
+# 이 자리에 볕이 드는 몫(0~1). 사람의 얼굴은 그림자 지도를 읽지 않고 이 값 하나를 쓴다. 그림자 지도로는 나뭇잎 그림자의 흐린 가장자리가
+# 살에 반점으로 찍혀서 사용자가 "더 심해졌네"라고 했다. 가까운 나무의 갓은 볕이 새어 드는 타원체로, 집과 창고는 지붕 아래의 덩어리로 본다.
+# 얼굴 전체가 고르게 어두워지는 대신, 나무 밑에서도 얼굴에 잎 그림자가 지지 않는다 (#55, Claude가 정한 결정)
+var crowns := [] # 갓: [가운데, 반지름(가로, 세로), 빽빽함]
+func sun_open(at: Vector3) -> float:
+	if in_hall(at.x, at.z): return 0.0
+	if crowns.is_empty() and perf_groups.has("trees"):
+		for n in perf_groups.trees:
+			if not (n is MeshInstance3D) or n.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF: continue
+			var b: AABB = n.global_transform * n.get_aabb()
+			if b.size.y < 2.0 or b.size.x > 16.0: continue
+			var birch: bool = n.mesh.has_meta("sp") and n.mesh.get_meta("sp") == "birch"
+			crowns.append([b.get_center() + Vector3(0, b.size.y * 0.10, 0), Vector2(maxf(b.size.x, b.size.z) * 0.40, b.size.y * 0.40), 1.5 if birch else 2.4])
+	var d := sun.global_basis.z
+	var t := 1.0
+	for c in crowns:
+		var o: Vector3 = at - c[0]
+		if absf(o.x) > 42.0 or absf(o.z) > 42.0: continue
+		var k := Vector3(1.0 / c[1].x, 1.0 / c[1].y, 1.0 / c[1].x)
+		o *= k
+		var e := d * k
+		var a := e.dot(e)
+		var b := o.dot(e)
+		var q := b * b - a * (o.dot(o) - 1.0)
+		if q <= 0.0 or -b + sqrt(q) <= 0.0: continue
+		var far := (-b + sqrt(q)) / a
+		var near := maxf((-b - sqrt(q)) / a, 0.0)
+		t *= exp(-float(c[2]) * (far - near) * sqrt(a) * 0.5)
+	# 지붕 아래의 덩어리를 얼마나 비켜 가는지. 가장자리에서는 반그늘이 된다
+	var rooms := [[house_tf, Vector2(house_info.rect[0] * 0.5, house_info.rect[1] * 0.5), house_info.roof.zb, house_info.roof.slope, house_info.roof.hw]]
+	if yard != null:
+		for s in yard.solids:
+			rooms.append([(s.tf as Transform3D).affine_inverse() * Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3.ZERO), Vector2(s.roof.half[1], s.roof.half[0]), s.roof.eave, s.roof.slope, s.roof.half[0]])
+	for r in rooms:
+		var inv: Transform3D = (r[0] as Transform3D).affine_inverse()
+		var o := inv * at
+		var e := inv.basis * d
+		if Vector2(o.x, o.z).length() > 45.0: continue
+		var deep := -9.0
+		for i in 90:
+			var p := o + e * (0.4 * i)
+			deep = maxf(deep, minf(minf(r[1].x - absf(p.x), r[1].y - absf(p.z)), minf(r[2] + (r[4] - absf(p.z)) * r[3] - p.y, 2.0)))
+		t *= 1.0 - smoothstep(-0.25, 0.25, deep)
+	return t
 const SHRUB_TILE := 90.0
 const SHRUB_FAR := 130.0 # 이보다 먼 덤불은 그리지 않는다 (m)
 

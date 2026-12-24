@@ -22,6 +22,7 @@ from scipy import ndimage as nd
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import conf  # noqa: E402
+import occlude  # noqa: E402
 import posed  # noqa: E402
 
 C = np.array([[1, 0, 0], [0, 0, 1], [0, -1.0, 0]])            # (왼쪽, 뒤, 위) -> (왼쪽, 위, 앞)
@@ -75,11 +76,12 @@ def write(path, name, prims, names, parent, rest, clips):
             b = a.reshape(len(a), -1); x["min"], x["max"] = b.min(0).tolist(), b.max(0).tolist()
         acc.append(x); return len(acc) - 1
     P = {"": []}
-    for k, (v, n, uv, j, w, t) in prims.items():
+    for k, (v, n, uv, j, w, t, col) in prims.items():
         wq = np.floor(w * 255 + 0.5).astype(int); wq[:, 0] += 255 - wq.sum(1)
         P.setdefault("_" + k if k in APART else "", []).append({"attributes": {"POSITION": add((v @ C.T).astype("<f4"), 5126, "VEC3", 34962, True), "NORMAL": add((n @ C.T).astype("<f4"), 5126, "VEC3", 34962),
                                  "TEXCOORD_0": add(uv.astype("<f4"), 5126, "VEC2", 34962), "JOINTS_0": add(np.where(wq > 0, j, 0).astype("u1"), 5121, "VEC4", 34962),
-                                 "WEIGHTS_0": add(wq.astype("u1"), 5121, "VEC4", 34962, norm=True)},
+                                 "WEIGHTS_0": add(wq.astype("u1"), 5121, "VEC4", 34962, norm=True),
+                                 **({} if col is None else {"COLOR_0": add(col, 5121, "VEC4", 34962, norm=True)})},
                   "indices": add(t.astype("<u2").reshape(-1), 5123, "SCALAR", 34963), "material": MATS.index(k)})
     K = np.eye(4); K[:3, :3] = C; G0 = K @ rest; n = len(names); nodes = []
     for i in range(n):
@@ -155,6 +157,23 @@ def tone(cfg, out, dst, tc):
         a.convert("RGB" if nm == "limb" else a.mode).save(os.path.join(dst, tex_name(cfg, nm)), optimize=True)
 
 
+def shade(cfg, prims, v, n, uv):
+    """정점 색: 빛이 열린 쪽과 벌어진 각도 (occlude.py). 손은 팔과 함께 돌아서 쓰지 않으므로 0(방향 없음)으로 둔다."""
+    head = (v[:, 2] > 1.05) & (np.abs(v[:, 0]) < 0.24); col = np.full((len(v), 4), 128, "u1")
+    o = np.cumsum([0] + [len(q[0]) for q in prims.values()]); V, T = np.concatenate([q[0] for q in prims.values()]), np.concatenate([q[5] + i for q, i in zip(prims.values(), o)])
+    b, c, f, e = occlude.cones(V, T, v[head], n[head], np.array([0, 0.03, 1.46]))
+    col[head] = np.clip(np.round(np.concatenate([b @ C.T, c[:, None]], 1) * 127 + 128), 0, 255).astype("u1")
+    x, y, w = np.array(cfg["atlas"]["skin"]["eye"]) / cfg["atlas"]["skin"]["size"]; e_ = (uv[:, 0] > x) & (uv[:, 1] > y) & (uv[:, 0] < x + w) & (uv[:, 1] < y + w) & (v[:, 2] > 1.4)
+    if len(prims["skin"][0]) == len(v):
+        # 눈알: R은 왼눈과 오른눈, G와 B와 A는 두 눈에 하나씩 있는 원뿔(열린 쪽의 x와 위, 각도의 코사인). 정점마다 다르게 두면 흰자에 얼룩이 진다
+        i = np.flatnonzero(head); B = b @ C.T
+        for s in (1, -1):
+            q = e_ & (v[:, 0] * s > 0); k = q[i] & (f > 0.12); d = (B[k] * f[k, None]).sum(0); d /= np.linalg.norm(d); a = float(np.average(c[k], weights=f[k]))
+            col[q] = np.clip(np.round(np.array([s, d[0], d[1], a]) * 127 + 128), 0, 255).astype("u1"); print("눈의 원뿔: 방향 %s 코사인 %.2f" % (d.round(2), a))
+    print("스스로 드리운 그늘: 정점 %d, 열린 몫의 중앙 %.2f, 원뿔의 어긋남(중앙, 90%%) %.2f %.2f" % (head.sum(), np.median(f), np.median(e), np.percentile(e, 90)))
+    return col
+
+
 def tex_name(cfg, nm):
     return "%s-%s%s.png" % (cfg["name"], "" if cfg["outfit"] == "day" else cfg["outfit"] + "-", nm)
 
@@ -206,6 +225,7 @@ def main():
         if not res[q]:
             continue
         f = np.concatenate(res[q]); u, inv = np.unique(f, return_inverse=True); prims[MATS[q]] = (v[u], n[u], inset(cfg, uv[u]) if q in (2, 5) else uv[u], j[u], w[u], inv.reshape(-1, 3))
+    prims = {a: b + (shade(cfg, prims, *b[:3]) if a in ("skin", "hair") else None,) for a, b in prims.items()}
     mz = np.load(os.path.join(out, "motion.npz")); names = [str(a) for a in M.r["names"]]
     os.makedirs(dst, exist_ok=True); path = os.path.join(dst, name + ".glb")
     write(path, name, prims, names, [int(a) for a in M.r["parent"]], M.rest, {a: mz[a] for a in mz.files})

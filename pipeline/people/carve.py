@@ -46,6 +46,52 @@ def shut(tp, V, V0, lift):
     print("입술의 안쪽 가장자리 %d점 가운데 아랫입술 %d점을 %.1f mm 올림" % (len(b), len(low), 1e3 * lift)); return V + D
 
 
+def ball(v):
+    """눈알의 정점에서 가운데를 구한다. 안쪽 끝은 눈머리의 틈을 막느라 늘여 두므로(lids), 옆의 가운데는 위아래 끝의 정점으로 정한다."""
+    c = (v.min(0) + v.max(0)) / 2; k = np.abs(v[:, 2] - c[2]) > 0.6 * np.ptp(v[:, 2]) / 2; c[0] = (v[k, 0].min() + v[k, 0].max()) / 2; return c
+
+
+def rims(V, tp, g):
+    """앞에서 보아 살과 눈알이 만나는 선. 위와 아래의 점들(살의 자리)과 눈알의 가운데."""
+    e = tp.tris[tp.tri_group == g]; c = ball(V[np.unique(e)]); b = tp.tris[tp.tri_group == 0]
+    b = b[((np.abs(V[b] - c)[:, :, [0, 2]].max(2) < 0.034) & (V[b][:, :, 1] < c[1] + 0.02)).all(1)]; T = np.concatenate([b, e]); w, k = 560, 14000.0
+    Q = np.stack([w / 2 + (V[:, 0] - c[0]) * k, w / 2 - (V[:, 2] - c[2]) * k, V[:, 1]], 1)
+    tid, bc, _ = R.raster(Q, T, w, w); P = (V[T[np.maximum(tid, 0)]] * bc[..., None]).sum(2); on = tid >= len(b); skin = (tid >= 0) & ~on; up, dn = [], []
+    for x in range(0, w, 3):
+        y = np.flatnonzero(on[:, x])
+        if len(y) > 8:
+            a, b_ = np.flatnonzero(skin[:y[0], x]), np.flatnonzero(skin[y[-1]:, x])
+            if len(a) and len(b_): up.append(P[a[-1], x]); dn.append(P[y[-1] + b_[0], x])
+    return np.array(up), np.array(dn), c
+
+
+def lids(tp, V, c):
+    """뜬 눈의 가장자리를 그림에서 읽은 곡선으로 옮긴다. 원형의 눈은 눈꼬리가 뭉툭하고 윗눈꺼풀이 납작해서 흰자가 네모나게 드러났다."""
+    V = V.copy(); body = np.unique(tp.f[tp.group == 0]); R2 = 1e-3
+    for g in (1, 2):
+        up, dn, o = rims(V, tp, g); sd = np.sign(o[0]); f = lambda p: np.stack([(p[:, 0] - o[0]) * sd, p[:, 2] - o[2]], 1)
+        co = np.array(c["corners"]) * R2; A, B = [], []
+        for pts, key in ((f(up), "upper"), (f(dn), "lower")):
+            t = np.array(c[key]) * R2; t = t[np.argsort(t[:, 0])]; m = np.r_[pts, co]; m = m[np.argsort(m[:, 0])]
+            x = np.linspace(co[1, 0], co[0, 0], 33); X = np.interp(x, co[::-1, 0], [t[0, 0], t[-1, 0]])
+            A.append(np.stack([x, np.interp(x, m[:, 0], m[:, 1])], 1)); B.append(np.stack([X, np.interp(X, t[:, 0], t[:, 1])], 1))
+        A, B = np.concatenate(A), np.concatenate(B); i = np.unique(np.round(A, 6), axis=0, return_index=True)[1]
+        fn = RBFInterpolator(A[i], (B - A)[i], kernel="linear", smoothing=2e-4)
+        k = body[(np.linalg.norm((V[body] - o)[:, [0, 2]], axis=1) < 0.036) & (V[body, 1] < o[1] + 0.02)]; q = f(V[k])
+        d = cKDTree(A).query(q)[0]; w = smooth((c["far"] - d) / (c["far"] - c["near"])); mv = fn(q) * w[:, None]
+        r = np.linalg.norm(V[k] - o, axis=1); V[k, 0] += mv[:, 0] * sd; V[k, 2] += mv[:, 1]
+        # 눈꺼풀은 눈알의 겉면을 따라 미끄러진다
+        h = np.sqrt(np.maximum(r ** 2 - ((V[k] - o)[:, [0, 2]] ** 2).sum(1), 1e-8)); s = smooth((0.0235 - r) / 0.004) * (V[k, 1] < o[1])
+        V[k, 1] = V[k, 1] * (1 - s) + (o[1] - h) * s
+        # 눈알의 안쪽 끝을 코 쪽으로 늘여 눈머리의 틈을 막는다. 비스듬히 보면 그 틈으로 머리의 안쪽이 비쳤다
+        ev = np.unique(tp.f[tp.group == g]); q_ = -(V[ev, 0] - o[0]) * sd; w_ = smooth((q_ - 0.0135) / 0.0024) * (V[ev, 1] < o[1] + 0.006)
+        V[ev, 0] -= 0.0075 * w_ * sd; V[ev, 1] += 0.0010 * smooth((q_ - 0.0105) / 0.003) * (1 - w_) - 0.0050 * w_
+        up, dn, _ = rims(V, tp, g); a, b = f(up), f(dn); X = np.linspace(-0.012, 0.012, 9)
+        print("눈의 가장자리와 그림의 차이(mm) 위", ((np.interp(X, *a[np.argsort(a[:, 0])].T) - np.interp(X, *np.array(c["upper"])[::-1].T * R2)) * 1e3).round(1), "아래",
+              ((np.interp(X, *b[np.argsort(b[:, 0])].T) - np.interp(X, *np.array(c["lower"])[::-1].T * R2)) * 1e3).round(1))
+    return V
+
+
 def carve(tp, V, V0, cfg):
     c = cfg["carve"]; body = np.unique(tp.f[tp.group == 0])
     z = np.load(os.path.join(ROOT, "pipeline", "templates", "makehuman", "face478.npz")); tri, bc = tp.of[z["tri"]], z["bc"].astype(float)
@@ -95,6 +141,7 @@ def carve(tp, V, V0, cfg):
     dd, jj = cKDTree(V0[hd]).query(V0[ls], k=4); ww = 1 / (dd + 1e-4); ww /= ww.sum(1, keepdims=True); V1[ls] = V0[ls] + ((V1 - V0)[hd[jj]] * ww[..., None]).sum(1)
     V2 = V * (1 - f[:, None]) + V1 * f[:, None]
     V2 = shut(tp, V2, V0, c["lip_lift"])
+    V2 = lids(tp, V2, c["lids"])
     aim = V2.copy()                                          # 그림에 맞는 자리. 색은 이 자리에서 읽는다 (texture.py, hair.py)
     V2[hd] = spots(V2[hd], c["spots"]); g = np.concatenate([q[0] for q in e]); V2[g] = spots(V2[g], c["spots"])
     er = np.linalg.norm(at(V2, k)[:, [0, 2]] - (lm[k, :2] - [x0, 0]), axis=1)

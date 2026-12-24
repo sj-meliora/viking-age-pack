@@ -226,6 +226,7 @@ def shrink(p, h):
 
 def main():
     cfg = conf.load(sys.argv[1]); out = sys.argv[2]; rc = cfg["rig"]
+    import carve
     import raster as R
     tp = pose.Tpl(os.path.join(ROOT, "pipeline", "templates", "makehuman", "body-%s.npz" % cfg["name"]))
     bz = np.load(os.path.join(out, "body_t.npz")); hz = np.load(os.path.join(out, "hair.npz")); cz = np.load(os.path.join(out, "cloth.npz"))
@@ -234,7 +235,7 @@ def main():
     hd = cfg["head"]; V, V0 = shrink(V, hd), shrink(V0, hd)
     J = {k: shrink(v, hd) if v[2] > 1.38 and abs(v[0]) < 0.1 else v for k, v in J.items()}
     for sd, g in (("L", 1), ("R", 2)):                       # 눈알의 가운데
-        e = V0[np.unique(tp.f[tp.group == g])]; c = (e.min(0) + e.max(0)) / 2
+        c = carve.ball(V0[np.unique(tp.f[tp.group == g])])
         J["eye." + ("L" if c[0] > 0 else "R")] = c
     rc = dict(rc, height=cfg["height"])
     B = bones(J, rc); names = [q[0] for q in B]; ix = {n: i for i, n in enumerate(names)}; par = [ix[q[3]] if q[3] else -1 for q in B]

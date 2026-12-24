@@ -1,14 +1,23 @@
-// 식구의 머리카락 (#44). 양면으로 그리는 얇은 다발이라 빛을 등진 쪽이 새까만 판으로 보였다. 머리카락은 빛이 사이로 새어 들므로,
-// 볕을 넓게 번지게 하고 뒤에서 든 볕도 조금 비친다.
+// 식구의 머리카락 (#44, #55). 양면으로 그리는 얇은 다발이라 빛을 등진 쪽이 새까만 판으로 보였다. 머리카락은 빛이 사이로 새어 들므로,
+// 볕을 넓게 번지게 하고 뒤에서 든 볕도 조금 비친다. 그림자 지도를 읽지 않는 까닭과 방법은 skin.gdshader와 같다.
 shader_type spatial;
-render_mode cull_disabled, specular_schlick_ggx;
+render_mode cull_disabled, specular_schlick_ggx, shadows_disabled;
 
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform vec3 tone = vec3(0.80);
+uniform float shade = 1.0;
+uniform mat3 to_rest = mat3(1.0);
 uniform float fill = 0.0;
 uniform vec3 fill_color = vec3(1.0, 0.86, 0.68);
 uniform float wrap = 0.45;
-uniform float through = 0.16;
+uniform float through = 0.26;
+uniform float ao = 0.42;
+
+varying vec4 v_open;
+
+void vertex() {
+	v_open = (COLOR * 255.0 - 128.0) / 127.0;
+}
 
 void fragment() {
 	vec4 c = texture(tex, UV);
@@ -17,15 +26,19 @@ void fragment() {
 	ALPHA_SCISSOR_THRESHOLD = 0.45;
 	ROUGHNESS = 0.58;
 	SPECULAR = 0.18;
-	EMISSION = ALBEDO * fill_color * fill;
+	float o = clamp(1.05 - v_open.w, 0.0, 1.0);
+	EMISSION = ALBEDO * fill_color * fill * mix(1.1, 1.0, o);
+	AO = mix(1.0, o, ao);
 	AO_LIGHT_AFFECT = 0.0;
-	LIGHT_VERTEX = VERTEX + NORMAL * 0.010;           // 스스로 드리운 그림자의 얼룩을 없앤다 (skin.gdshader와 같다)
 }
 
 void light() {
 	float nl = dot(NORMAL, LIGHT);
+	vec3 l = to_rest * (INV_VIEW_MATRIX * vec4(LIGHT, 0.0)).xyz;
+	float o = dot(v_open.xyz, v_open.xyz) < 0.2 ? 1.0 : smoothstep(-0.55, 0.15, dot(normalize(v_open.xyz), l) - v_open.w);
+	float a = (LIGHT_IS_DIRECTIONAL ? shade : ATTENUATION) * mix(0.28, 1.0, o);
 	float d = max((nl + wrap) / ((1.0 + wrap) * (1.0 + wrap)), 0.0) + through * max(-nl, 0.0);
-	DIFFUSE_LIGHT += LIGHT_COLOR / PI * d * ATTENUATION;
+	DIFFUSE_LIGHT += LIGHT_COLOR / PI * d * a;
 	float nh = clamp(dot(NORMAL, normalize(VIEW + LIGHT)), 0.0, 1.0);
-	SPECULAR_LIGHT += LIGHT_COLOR * pow(nh, 22.0) * 0.05 * max(nl, 0.0) * SPECULAR_AMOUNT * ATTENUATION;
+	SPECULAR_LIGHT += LIGHT_COLOR * pow(nh, 22.0) * 0.05 * max(nl, 0.0) * SPECULAR_AMOUNT * a;
 }

@@ -14,6 +14,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
+import carve  # noqa: E402
 import conf  # noqa: E402
 import pose  # noqa: E402
 import raster as R  # noqa: E402
@@ -49,8 +50,7 @@ def load(cfg, out, keys=None, show="shod"):
     ex, ey, es = cfg["atlas"]["skin"]["eye"]; S = cfg["atlas"]["skin"]["size"]
     for g in (1, 2):
         t = tp.tris[tp.tri_group == g]; v = V0[np.unique(t)]
-        x0 = (1 if g == 1 else -1) * (v[:, 0].min() + v[:, 0].max()) / 2 * (1 if g == 1 else -1)
-        c0 = np.array([x0, (v[:, 2].min() + v[:, 2].max()) / 2])
+        c0 = carve.ball(v)[[0, 2]]
         q = np.stack([(V0[t][..., 0] - c0[0]), -(V0[t][..., 2] - c0[1])], -1) / cfg["eye"]["radius"]
         uv = (np.clip(q, -0.98, 0.98) * 0.5 + 0.5) * es / S + np.array([ex, ey]) / S
         add(V0, R.vnormals(V0, t), t, uv, 0, np.zeros((len(t), 3)))
