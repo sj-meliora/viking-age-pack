@@ -16,7 +16,7 @@ const TURN := 2.4           # 걸으면서 몸을 돌리는 빠르기 (rad/s)
 const NIGHT := 0.30         # 하늘빛이 이보다 어두우면(world.day_k) 집 안에 있는다
 const GAZE := 4.2           # 주인공이 이만큼 가까우면 바라본다 (m)
 const FILL := 1.6           # 살과 머리카락이 되받는 빛의 몫
-const LID_AXIS := Vector3.RIGHT
+const LID_AXIS := Vector3.LEFT   # 뼈의 앞(+Y)이 아래로 도는 쪽
 const LID := 0.62           # 눈을 감을 때 윗눈꺼풀이 도는 각도 (rad)
 
 # 서 있을 자리와 길. inside는 집의 좌표, 나머지는 세계의 (x, z)다. 이어진 자리(link)끼리는 곧게 걸을 수 있다 (--test=people이 확인한다)

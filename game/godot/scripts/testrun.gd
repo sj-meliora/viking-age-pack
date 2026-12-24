@@ -770,7 +770,7 @@ const FACE_SCENES := {
 	"evening": ["evening", "sun", "garden", 0.0], "cloud": ["late", "cloud", "garden", 0.0], "back": ["late", "sun", "garden", 180.0],
 	"hall": ["night", "sun", "hearth", 0.0]}
 const FACE_SHOTS := {"near": [0.0, 0.62, 0.0], "side": [38.0, 0.66, 0.02], "talk": [-22.0, 1.5, 0.05], "play": [12.0, 3.4, 0.25],
-	"photo": [0.0, 7.0, 0.0, 3.2]} # photo: 멀리서 좁은 화각으로, 입력 그림과 같은 원근 (닮음을 재는 데 쓴다)
+	"photo": [0.0, 7.0, 0.0, 3.2], "photo40": [40.0, 7.0, 0.0, 3.2], "photo84": [84.0, 7.0, 0.0, 3.2]} # photo: 멀리서 좁은 화각으로, 입력 그림과 같은 원근 (닮음을 재는 데 쓴다)
 func _face() -> void:
 	var dir: String = args.get("out", "user://face")
 	DirAccess.make_dir_recursive_absolute(dir)
@@ -794,12 +794,14 @@ func _face() -> void:
 		p.calm = not args.has("look")
 		p.fresh_light = true
 		for i in 45: ps.step(dt, main.hero.position, p.node.position)
-		for sh in str(args.get("shots", "near,side,talk,play")).split(","):
+		for sp in str(args.get("shots", "near,side,talk,play")).split(","):
+			var sh: String = sp.get_slice(":", 0)       # --shots=near:shut 처럼 뒤에 half, shut(감은 눈), glance(곁눈)를 붙인다
+			var pose: String = sp.get_slice(":", 1) if ":" in sp else ""
 			var q: Array = FACE_SHOTS[sh]
-			p.eyes = Vector2.ZERO
-			p.glance = Vector2.ZERO
+			p.glance = Vector2(0.26, 0.0) if pose == "glance" else Vector2.ZERO
+			p.eyes = p.glance
 			p.dart = 9.0
-			p.blink = 3.0
+			p.blink = {"half": 0.055, "shut": 0.01}.get(pose, 3.0)      # 세 번 움직인 뒤에 반쯤, 또는 다 감긴다
 			for i in 3: main.step(dt)
 			var hd: Vector3 = (p.sk.global_transform * p.sk.get_bone_global_pose(p.head)).origin + Vector3(0, 0.055, 0)
 			var a: float = p.yaw + deg_to_rad(q[0])
@@ -808,9 +810,10 @@ func _face() -> void:
 			main.camera.look_at_from_position(hd + Vector3(sin(a) * q[1], q[2], cos(a) * q[1]), hd - Vector3(0, 0.0 if q[1] < 1.0 or q.size() > 3 else 0.12 * q[1], 0))
 			await RenderingServer.frame_post_draw
 			await RenderingServer.frame_post_draw
-			_save("%s/%s-%s.png" % [dir, sc, sh])
+			_save("%s/%s-%s.png" % [dir, sc, sp.replace(":", "-")])
 			main.camera.fov = fov
 
+# (--pose= 대신 --shots=near:shut,photo40:half 를 쓴다)
 # 식구의 모습을 그린다: --test=film --out=<폴더> --cam=<몸에서 본 방위(도)>:<거리>:<높이>[:<보는 높이>],... --frames=36 --from=garden --to=yard
 # --warm=1.2(먼저 걷는 시간) --times=late,night --beside=0.8(주인공을 옆에 나란히 세운다)
 # --mats="skin:rim:0,cloth:roughness:0.9|..." 재질의 값을 |로 나눈 가지마다 바꿔 본다
