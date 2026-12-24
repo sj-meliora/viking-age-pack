@@ -7,7 +7,7 @@
 - 얼굴선: 이마에서 턱까지 배경과 만나는 선의 거리(mm)
 - 머리선: 머리카락까지 넣은 전체 윤곽의 거리(mm)
 - 이목구비: 영상과 렌더에서 같은 도구로 찾은 특징점의 거리(mm). landmarks.py가 렌더에서 따로 찾는다
-- 살의 색, 머리카락의 색: 2화소로 흐린 뒤의 색 차이(Lab의 ΔE)
+- 살의 색, 머리카락의 색: 2화소로 흐린 뒤의 색 차이(Lab의 ΔE). 두피에 그려진 머리카락은 머리카락으로 친다
 - 결: 명암의 결이 같은 자리에 같은 모양으로 있는 정도(1 - 상관)
 결과: <시험대 폴더>/<이름>/score.json, 그림과 영상
 """
@@ -42,6 +42,7 @@ def main():
     P, T, UV, K, e = load(cfg, work); cam = np.load(os.path.join(out, cams(out)))["P"]; gl = GL(); fd = os.path.join(out, "f")
     for n, f in (("skin", "skin.png"), ("hair", "hair.png"), ("cloth", "cloth.png")):
         a = np.asarray(Image.open(os.path.join(work, f)).convert("RGBA")).copy()
+        if n == "skin": mark = a[..., 3] > 200      # 살의 그림 가운데 머리카락인 곳
         if n != "hair": a[..., 3] = 255
         gl.texture(n, a)
     rows = []; step = int(opt.get("step", 1)); vid = None
@@ -54,7 +55,7 @@ def main():
         x, y, n = edge(tid); k = y < yb; x, y, n = x[k], y[k], n[k]; X = (P[T[tid[y, x]]] * bc[y, x][..., None]).sum(1); kd = K[tid[y, x]]; d = np.abs(g(s0, y, x)) / p[3]
         fc = (kd == 0) & (n[:, 0] < .3) & (x < p[4]) & (g(rb, y, np.clip(x + 6, 0, W - 1)) > 30) & (X[:, 2] < 1.6); y2, x2 = np.nonzero(m0 & ~nd.binary_erosion(m0)); k = y2 < yb; d2 = np.abs(g(s1, y2[k], x2[k])) / p[3]
         L0, L1 = lab(np.stack([nd.gaussian_filter(a[..., c], 2) for c in range(3)], -1)[::2, ::2]), lab(np.stack([nd.gaussian_filter(im[..., c], 2) for c in range(3)], -1)[::2, ::2]); de = np.linalg.norm(L0 - L1, axis=-1)
-        kk = np.where(tid >= 0, K[np.maximum(tid, 0)], -1)[::2, ::2]; both = (m0 & m1)[::2, ::2]; both[yb // 2:] = False; sk = both & ((kk == 0) | (kk > 2)); hr = both & (kk == 1)
+        kk = np.where(tid >= 0, K[np.maximum(tid, 0)], -1)[::2, ::2]; both = (m0 & m1)[::2, ::2]; both[yb // 2:] = False; uv = (UV[np.maximum(tid, 0)] * bc[..., None]).sum(2)[::2, ::2]; j = (np.clip(uv, 0, .9999) * mark.shape[0]).astype(int); sc = mark[j[..., 1], j[..., 0]] & (kk == 0); sk = both & ((kk == 0) | (kk > 2)) & ~sc; hr = both & ((kk == 1) | sc)
         ga, gb = a.mean(-1)[::2, ::2], im.mean(-1)[::2, ::2]; ga, gb = nd.gaussian_filter(ga, .7), nd.gaussian_filter(gb, .7); mu = lambda v: nd.uniform_filter(v, 15); ma, mb = mu(ga), mu(gb); cr = (mu(ga * gb) - ma * mb) / np.sqrt(np.maximum(mu(ga * ga) - ma * ma, 4) * np.maximum(mu(gb * gb) - mb * mb, 4))
         rows.append({"장": i, "돌림": float(np.degrees(p[0])), "얼굴선": float(np.mean(d[fc])) if fc.sum() > 20 else None, "머리선": float((d.mean() + d2.mean()) / 2), "살의 색": float(de[sk].mean()), "머리카락의 색": float(de[hr].mean()) if hr.any() else None, "결": float(1 - cr[both].mean())})
         s = np.s_[:, max(0, int(p[4]) - 370):max(0, int(p[4]) - 370) + 720]

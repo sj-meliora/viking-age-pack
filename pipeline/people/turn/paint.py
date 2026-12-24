@@ -102,6 +102,17 @@ def eye_tone(cfg, work, out, skin):
     n = skin.shape[0]; x0, y0, w = (int(round(v * n)) for v in e); s = np.s_[y0:y0 + w, x0:x0 + w]; yy, xx = np.mgrid[0:w, 0:w]; G = np.stack([nd.map_coordinates(g[c], [(yy + .5) / w * B - .5, np.abs((xx + .5) / w * 2 - 1) * B - .5], order=1, mode="nearest") for c in range(3)], -1); skin[s][..., :3] = (((skin[s][..., :3] / 255.0) ** 2.2 * G).clip(0, 1) ** (1 / 2.2) * 255).astype("u1"); return skin
 
 
+def lining(hair, a_, b_, w_, h_, o):
+    """흘러내린 머리의 안쪽 면: 겉면의 가닥 전체를 같은 굵기로 줄여 넣고, 영상의 목 옆에서 잰 그늘진 색과 명암의 폭에 맞춘다."""
+    a, b, w, h = REG["fall"]; f = np.asarray(Image.fromarray(hair[b:b + h, a:a + w, :3]).resize((w_, h_), Image.BOX), float)[:, ::-1]; L = f.mean(-1); m = nd.gaussian_filter(L, (40, 25)); d = (L - m) / (L.std() + 1e-6)
+    return ((np.array(o["color"], float) * (1 + o["spread"] * np.clip(d, -1.7, 2.4))[..., None]) * np.linspace(o["top"], 1.0, h_)[:, None, None]).clip(0, 255)
+
+
+def edge_shade(hair, o):
+    """겉면의 양옆 가장자리는 안쪽으로 접혀 들어가므로 안쪽의 밝기로 이어지게 어둡게 한다."""
+    a, b, w, h = REG["fall"]; u = (np.arange(w) + .5) / w; m = np.minimum(u, 1 - u); k = np.clip(m / o["to"], 0, 1); k = o["dark"] + (1 - o["dark"]) * k * k * (3 - 2 * k); hair[b:b + h, a:a + w, :3] = (hair[b:b + h, a:a + w, :3] * k[None, :, None]).clip(0, 255)
+
+
 def main():
     cfg = conf.load(sys.argv[1]); work, out = sys.argv[2:4]; b = np.load(os.path.join(work, "body_t.npz")); hz = np.load(os.path.join(work, "hair.npz")); tx = dict(np.load(os.path.join(work, "tex.npz")))
     import pose
@@ -144,7 +155,7 @@ def main():
         if near and seen.any():
             m_ = np.zeros((size, size), bool); m_[y[seen], x[seen]] = True; f = np.zeros((size, size, 3)); f[y[seen], x[seen]] = col[seen]; nd_ = np.zeros((size, size), bool); nd_[y[c < 1], x[c < 1]] = True; old = fold(f, m_, nd_)[y, x]
         elif flow:
-            full = np.zeros((size, size, 3)); full[y[seen], x[seen]] = col[seen]; ij = np.zeros((size, size), bool); ij[y[seen], x[seen]] = True; a, b, w_, h_ = REG["fall"]; f = strands(full, ij, flow); img[b:b + h_, a:a + w_, :3] = f; old = img[y, x, :3].astype(float); u_, v_ = (x - a) / w_, (y - b) / h_; m_ = np.minimum(u_, 1 - u_); s_ = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1)); c = c * s_((flow["u"][1] + .06 - m_) / .08) * s_((flow["v"][1] + .02 - v_) / .05) * s_((v_ - flow["v"][0] + .03) / .03)
+            full = np.zeros((size, size, 3)); full[y[seen], x[seen]] = col[seen]; ij = np.zeros((size, size), bool); ij[y[seen], x[seen]] = True; a, b, w_, h_ = REG["fall"]; f = strands(full, ij, flow); img[b:b + h_, a:a + w_, :3] = f; old = img[y, x, :3].astype(float); u_, v_ = (x - a) / w_, (y - b) / h_; m_ = np.minimum(u_, 1 - u_); s_ = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1)); c = c * s_((flow["u"][1] + .06 - m_) / .08) * s_((flow["v"][1] + .02 - v_) / .05) * s_((v_ - flow["v"][0] + .03) / .03) * s_((m_ - flow["u"][0] + .025) / .03)
         elif seen.sum() > 100 and tone:                       # 보이지 않는 곳은 전의 색의 평균과 폭을 보이는 곳에 맞춘다
             m0, s0, m1, s1 = old[seen].mean(0), old[seen].std(0), col[seen].mean(0), col[seen].std(0); old = np.clip((old - m0) / s0 * s1 + m1, 0, 255)
             A = np.zeros((4, size, size)); A[3, y[seen], x[seen]] = 1; B = np.zeros((4, size, size)); B[3] = A[3]
@@ -163,8 +174,8 @@ def main():
                 for a, b_ in ((0, 1), (1, 2), (2, 0)): np.add.at(m, t[:, a], n[t[:, b_]]); np.add.at(m, t[:, b_], n[t[:, a]])
                 n = n * 2 + m; n /= np.linalg.norm(n, axis=1)[:, None] + 1e-9
         return v[t], n[t]
-    x, n_ = tr("fall"); done |= apply(hair, hs, tx["fall.uv"][~inn], x[~inn], n_[~inn], True, flow=cfg["turn"]["flow"]); q = hair[70:300, 24:272, :3].astype(float); a_, b_, w_, h_ = REG["inner"]; q = np.concatenate([q, q[::-1]])[:h_, :w_]; hair[b_:b_ + h_, a_:a_ + w_, :3] = q * np.linspace(.62, .5, h_)[:, None, None]
-    done |= apply(hair, hs, tx["fall.uv"][inn], x[inn], n_[inn], False, use=slice(0, 1)); x, n_ = tr("braid_l"); done |= apply(hair, hs, tx["braid_l.uv"], x, n_, True, True)
+    x, n_ = tr("fall"); done |= apply(hair, hs, tx["fall.uv"][~inn], x[~inn], n_[~inn], True, flow=cfg["turn"]["flow"]); a, b, _, _ = REG["fall"]; a_, b_, w_, h_ = REG["inner"]; hair[b_:b_ + h_, a_:a_ + w_, :3] = lining(hair, a_, b_, w_, h_, cfg["turn"]["lining"]); edge_shade(hair, cfg["turn"]["lining"]["edge"])
+    g_ = GL(hs, hs, 1); done |= texels(g_, tx["fall.uv"][inn], hs)[0] >= 0; x, n_ = tr("braid_l"); done |= apply(hair, hs, tx["braid_l.uv"], x, n_, True, True)
     skin = eye_tone(cfg, work, out, skin)
     rgb = fill(hair[..., :3], done); hair[..., :3] = rgb; Image.fromarray(skin).save(os.path.join(work, "skin.png")); Image.fromarray(hair).save(os.path.join(work, "hair.png"))
 
