@@ -16,6 +16,7 @@ from common import GL, H, ROOT, W, cams, frame, matte, nd, os, proj, rot, signed
 import conf
 import raster as R
 
+CLOSE = [2.5, -576, 90]      # 정면의 큰 그림 = 첫 장 * 배율 + 옮김(x, y). 설정의 close.map이 바꾼다
 REG = {"fall": (4, 4, 760, 1016), "inner": (772, 4, 248, 100), "front": (772, 108, 248, 130), "knot": (772, 248, 248, 236), "braid": (772, 492, 248, 528)}
 
 
@@ -85,7 +86,7 @@ def ear_decal(cfg, b, V, tp, tx, skin, f, f0, Nv):
 def nostril(skin, st, su, td, bc, V, Nv, box, big, p0):
     """콧구멍은 여러 장을 섞으면 안쪽의 살이 밝게 떠 보인다. 정면의 큰 그림을 그대로 비춘다."""
     y, x = np.nonzero(td >= 0); t = st[td[y, x]]; w = bc[y, x][..., None]; X = (V[t] * w).sum(1); k = (np.abs(X[:, 0]) > box[0]) & (np.abs(X[:, 0]) < box[1]) & (X[:, 1] < box[2]) & (X[:, 2] > box[3]) & (X[:, 2] < box[4]); y, x, X, t, w = y[k], x[k], X[k], t[k], w[k]; N = (Nv[t] * w).sum(1); N /= np.linalg.norm(N, axis=1)[:, None] + 1e-9
-    q = proj(X * 1e3, p0); xy = [q[:, 1] * 2.5 + 90 + .75, q[:, 0] * 2.5 - 576 + .75]; col = np.stack([nd.map_coordinates(big[..., c], xy, order=1, mode="nearest") for c in range(3)], 1); e = lambda v, a, b_, s_: np.clip(np.minimum(v - a, b_ - v) / s_, 0, 1)
+    q = proj(X * 1e3, p0); xy = near_xy(q); col = np.stack([nd.map_coordinates(big[..., c], xy, order=1, mode="nearest") for c in range(3)], 1); e = lambda v, a, b_, s_: np.clip(np.minimum(v - a, b_ - v) / s_, 0, 1)
     i = e(np.abs(X[:, 0]), box[0], box[1], .0012) * e(X[:, 2], box[3], box[4], .0015) * np.clip((-(N @ rot(*p0[:3]).T)[:, 1] + 1.4), 0, 1); skin[y, x, :3] = (skin[y, x, :3] * (1 - i[:, None]) + col * i[:, None]).clip(0, 255).astype("u1")
 
 
@@ -93,8 +94,8 @@ def mouth(skin, st, su, td, bc, V, T, o, line, big, p0):
     """입술은 정면의 큰 그림을 그대로 비춘다. 두 입술이 만나는 선 너머로 들어가 보이지 않는 안쪽 면은 입술 사이의 그늘색으로 채운다. 비워 두면
     배경의 잿빛이 남아서, 입술 사이가 톱니처럼 끊겨 보인다."""
     y, x = np.nonzero(td >= 0); t = st[td[y, x]]; w = bc[y, x][..., None]; X = (V[t] * w).sum(1); k = (np.abs(X[:, 0]) < o["x"]) & (X[:, 1] < o["y"]) & (X[:, 2] > o["z"][0]) & (X[:, 2] < o["z"][1]); y, x, X = y[k], x[k], X[k]
-    p = np.array([*p0[:3], p0[3] * 2.5, p0[4] * 2.5 - 576 + .75, p0[5] * 2.5 + 90 + .75]); g = GL(big.shape[1], big.shape[0], 1); Q = proj(V * 1e3, p); tid, b = g.ids_of(Q, T); z = np.where(tid >= 0, (Q[T[np.maximum(tid, 0)], 2] * b).sum(-1), 1e3); q = proj(X * 1e3, p); xy = [q[:, 1], q[:, 0]]
-    L = (np.array(line, float) * 2.5) + [-576 + .75, 90 + .75]; near = np.abs(q[:, 1] - np.interp(q[:, 0], L[:, 0], L[:, 1])); back = q[:, 2] - nd.map_coordinates(nd.minimum_filter(z, 3), xy, order=1, mode="nearest"); hid = np.clip((back - .35) / .5, 0, 1) * (near < 45) * np.clip((L[-1, 0] + 4 - q[:, 0]) / 8, 0, 1) * np.clip((q[:, 0] - L[0, 0] + 4) / 8, 0, 1)
+    p = np.array([*p0[:3], p0[3] * CLOSE[0], p0[4] * CLOSE[0] + CLOSE[1] + .75, p0[5] * CLOSE[0] + CLOSE[2] + .75]); g = GL(big.shape[1], big.shape[0], 1); Q = proj(V * 1e3, p); tid, b = g.ids_of(Q, T); z = np.where(tid >= 0, (Q[T[np.maximum(tid, 0)], 2] * b).sum(-1), 1e3); q = proj(X * 1e3, p); xy = [q[:, 1], q[:, 0]]
+    L = (np.array(line, float) * CLOSE[0]) + [CLOSE[1] + .75, CLOSE[2] + .75]; near = np.abs(q[:, 1] - np.interp(q[:, 0], L[:, 0], L[:, 1])); back = q[:, 2] - nd.map_coordinates(nd.minimum_filter(z, 3), xy, order=1, mode="nearest"); hid = np.clip((back - .35) / .5, 0, 1) * (near < 45) * np.clip((L[-1, 0] + 4 - q[:, 0]) / 8, 0, 1) * np.clip((q[:, 0] - L[0, 0] + 4) / 8, 0, 1)
     col = np.stack([nd.map_coordinates(big[..., c], xy, order=1, mode="nearest") for c in range(3)], 1); col = col * (1 - hid[:, None]) + np.array(o["dark"], float) * hid[:, None]; e = lambda v, a, b_, s_: np.clip(np.minimum(v - a, b_ - v) / s_, 0, 1)
     i = e(X[:, 0], -o["x"], o["x"], .004) * e(X[:, 2], *o["z"], .003) * np.where(near < 45, 1, np.clip((1.2 - back) / .6, 0, 1)); skin[y, x, :3] = (skin[y, x, :3] * (1 - i[:, None]) + col * i[:, None]).clip(0, 255).astype("u1"); print("입술: 정면의 그림을 비춘 화소 %d, 안쪽의 그늘 %d" % ((i > .5).sum(), (hid > .5).sum()))
 
@@ -145,7 +146,7 @@ def inner_seen(uv, X, N, P, TT, cam, out, big, size, o, back):
     for i in o["frames"]:
         p = cam[i]; f = frame(os.path.join(out, "f"), i); _, _, m = matte(f); Q = proj(P * 1e3, p); ti, b = gl.ids_of(Q, TT); z = np.where(ti >= 0, (Q[TT[np.maximum(ti, 0)], 2] * b).sum(-1), 1e9); q = proj(q0 * 1e3, p); xy = [q[:, 1], q[:, 0]]
         c = np.stack([nd.map_coordinates(f[..., k].astype("f4"), xy, order=1, mode="nearest") for k in range(3)], 1)
-        if i == 0: xb = [q[:, 1] * 2.5 + 90 + .75, q[:, 0] * 2.5 - 576 + .75]; c = np.stack([nd.map_coordinates(big[..., k], xb, order=1, mode="nearest") for k in range(3)], 1)
+        if i == 0: xb = near_xy(q); c = np.stack([nd.map_coordinates(big[..., k], xb, order=1, mode="nearest") for k in range(3)], 1)
         r = [nd.map_coordinates(nd.gaussian_filter(f[..., k].astype("f4"), 2.0), xy, order=1, mode="nearest") for k in range(3)]; skinny = (r[0] - r[1]) / np.maximum(r[1] - r[2], 4)
         ok = (q[:, 2] < nd.map_coordinates(nd.maximum_filter(z, 3), xy, order=0, mode="nearest") + 1.5) & (nd.map_coordinates(signed(m), xy, order=1, mode="nearest") < -o["inset"]) & (skinny < o["skin"]) & (c[:, 0] - c[:, 2] > 8) & (q[:, 1] > 2) & (q[:, 1] < H - 3)
         M = np.zeros((size, size), bool); M[y[ok], x[ok]] = True; M = nd.binary_opening(nd.binary_closing(M, iterations=3), iterations=2); w = np.clip(nd.distance_transform_edt(M) / o["soft"], 0, 1); w = (w * w * (3 - 2 * w))[y, x]; cs = np.abs(n0 @ rot(*p[:3]).T)[:, 1]; w = w * np.clip((cs - .10) / .15, 0, 1); C.append(c); S_.append(w * np.exp(cs * o["face"])); done = np.maximum(done, w)
@@ -162,22 +163,42 @@ def edge_shade(hair, o):
     a, b, w, h = REG["fall"]; u = (np.arange(w) + .5) / w; m = np.minimum(u, 1 - u); k = np.clip(m / o["to"], 0, 1); k = o["dark"] + (1 - o["dark"]) * k * k * (3 - 2 * k); e = np.clip(((np.arange(h) + .5) / h - o["from"][0]) / (o["from"][1] - o["from"][0]), 0, 1)[:, None]; hair[b:b + h, a:a + w, :3] = (hair[b:b + h, a:a + w, :3] * (1 - (1 - k[None]) * e)[..., None]).clip(0, 255)
 
 
+def near_xy(q):
+    """첫 장의 화소에서 정면의 큰 그림의 [줄, 칸]으로."""
+    return [q[:, 1] * CLOSE[0] + CLOSE[2] + .75, q[:, 0] * CLOSE[0] + CLOSE[1] + .75]
+
+
 def mend(img, ok, o):
     """목 옆의 앞면에서 귓불이나 목의 살이 묻은 화소를 골라내고, 같은 가닥의 옆 화소로 다시 메운다. 목에 닿는 가장자리는 그늘로 어둡게 한다."""
     h, w = img.shape[:2]; c = img[..., :3].astype("f4"); l = c.sum(-1) / 3; d = l - nd.median_filter(l, (3, o["span"])); bad = nd.binary_dilation((np.abs(d) > o["off"]) | ~ok, iterations=2); bad[:int(o["root"] * h)] = True; bad[:, :int(o["top"] * w)] = True
     c = fold(c, ~bad, bad); k = np.clip((np.arange(h) + .5) / h / o["to"], 0, 1); k = o["dark"] + (1 - o["dark"]) * k * k * (3 - 2 * k); return (c * k[:, None, None]).clip(0, 255).astype("u1")
 
 
+def guard(z, tid, ear, n):
+    """영상의 귀가 모형의 귀보다 조금만 커도 그 뒤의 목과 머리카락에 귀가 한 번 더 그려진다. 귀의 둘레 n화소까지 귀에 가린 것으로 본다."""
+    m = (tid >= 0) & ear[np.maximum(tid, 0)]; near = np.where(m, z, 1e9); return np.where(m, z, np.minimum(z, nd.minimum_filter(near, 2 * n + 1)))
+
+
+def calm(N, T, hairy, V):
+    """머리띠 앞의 빗어 넘긴 머리: 겉면의 잔굴곡 때문에 화소마다 다른 장을 골라 얼룩이 졌다. 법선을 고르게 한다."""
+    N = np.where(np.isfinite(N), N, 0); k = hairy & (V[:, 2] > 1.5); M = N.copy()
+    for _ in range(8):
+        m = np.zeros_like(M)
+        for a, b in ((0, 1), (1, 2), (2, 0)): np.add.at(m, T[:, a], M[T[:, b]]); np.add.at(m, T[:, b], M[T[:, a]])
+        m = M * 2 + m; m /= np.linalg.norm(m, axis=1)[:, None] + 1e-9; M = np.where(k[:, None], m, N)
+    return M
+
+
 def main():
-    cfg = conf.load(sys.argv[1]); work, out = sys.argv[2:4]; b = np.load(os.path.join(work, "body_t.npz")); hz = np.load(os.path.join(work, "hair.npz")); tx = dict(np.load(os.path.join(work, "tex.npz")))
+    cfg = conf.load(sys.argv[1]); CLOSE[:] = cfg["close"].get("map", CLOSE); crown = "crown" in cfg["hair"]; work, out = sys.argv[2:4]; b = np.load(os.path.join(work, "body_t.npz")); hz = np.load(os.path.join(work, "hair.npz")); tx = dict(np.load(os.path.join(work, "tex.npz")))
     import pose
     tp = pose.Tpl(os.path.join(ROOT, "pipeline", "templates", "makehuman", "body-%s.npz" % cfg["name"])); V = b["v"].copy(); u = np.unique(tp.f[tp.group == 0]); V[u] = hz["cap_v"][u]
     # 머리카락 텍스처의 자리: 흘러내린 머리의 겉과 안, 매듭(뒤에서 본 평면), 땋은 머리(둘레, 길이)
     hs = 1024; at = lambda n, q: (np.array(REG[n][:2]) + np.clip(q, 0, 1) * (np.array(REG[n][2:]) - 1) + .5) / hs
     t = hz["fall.t"]; q = hz["fall.uv"][t]; inn = hz["fall.inner"][t].min(1) > .5; tx["fall.uv"] = np.where(inn[:, None, None], at("inner", warp(q)), at("fall", q))
-    c = np.array([0, .121, 1.58]); kv = hz["knot.v"]; q = np.stack([.5 - (kv[:, 0] - c[0]) / .07, .5 - (kv[:, 2] - kv[:, 2].mean()) / .07], 1); tx["knot.uv"] = at("knot", q[hz["knot.t"]])
+    kv = hz["knot.v"]; q = hz["knot.uv"] if crown else np.stack([.5 - kv[:, 0] / .07, .5 - (kv[:, 2] - kv[:, 2].mean()) / .07], 1); tx["knot.uv"] = at("knot", q[hz["knot.t"]])
     for s in ("braid_l", "braid_r"):
-        q = hz[s + ".uv"][hz[s + ".t"]].copy(); m = np.ptp(q[..., 0], axis=1) > .25; lo = q[..., 0] < q[..., 0].max(1, keepdims=True) - .25; q[..., 0] = np.where(m[:, None] & lo, q[..., 0] + 1 / len(cfg["hair"]["braids"]), q[..., 0]); tx[s + ".uv"] = at("braid", q)
+        q = hz[s + ".uv"][hz[s + ".t"]].copy(); m = np.ptp(q[..., 0], axis=1) > .25; lo = q[..., 0] < q[..., 0].max(1, keepdims=True) - .25; q[..., 0] = np.where(m[:, None] & lo, q[..., 0] + 1 / len(cfg["hair"].get("braids", [0])), q[..., 0]); tx[s + ".uv"] = at("braid", q)
     if "front.v" in hz.files: q = hz["front.uv"][hz["front.t"]]; tx["front.uv"] = at("front", q[..., ::-1])      # 가닥의 길이가 텍스처의 가로가 되게 눕힌다
     if "lash.v" in hz.files: tx["lash.uv"] = np.broadcast_to((np.array(LASH[:2]) + np.array(LASH[2:]) / 2) / hs, (len(hz["lash.t"]), 3, 2)).astype(float)
     np.savez(os.path.join(work, "tex.npz"), **tx)
@@ -187,28 +208,28 @@ def main():
         if g + ".v" not in hz.files: continue
         P.append(hz[g + ".v"]); TT.append(hz[g + ".t"] + n); n += len(P[-1])
     P, TT = np.concatenate(P), np.concatenate(TT); cam = np.load(os.path.join(out, cams(out)))["P"]; gl = GL(); F = sorted({*range(0, len(cam), 6), len(cam) - 1, cfg["turn"]["ear"]["frame"]})
-    big = np.asarray(Image.open(os.path.join(ROOT, cfg["close"]["front"])).convert("RGB"), np.float32); bigl = blur(big, big[..., 0] - big[..., 2] > 12, 15.0); fr = []
-    base = None
+    big = np.asarray(Image.open(os.path.join(ROOT, cfg["close"]["front"])).convert("RGB"), np.float32); on = big[..., 0] - big[..., 2] > 12; on = on | nd.binary_closing(big[..., 2] - big[..., 0] > 8, iterations=14) if crown else on; bigl = blur(big, on, 15.0); fr = []
+    base = None; reach = int(cfg["turn"]["ear"].get("guard", 0)); bx = cfg["fit"]["face"]["ear"]; v0 = np.load(os.path.join(work, "body_t.npz"))["v0"]; e_ = (np.abs(v0[:, 0]) > bx["inner"]) & (v0[:, 1:] > np.array(bx["lo"])).all(1) & (v0[:, 1:] < np.array(bx["hi"])).all(1); ear_t = np.r_[e_[T0].all(1), np.zeros(len(TT) - len(T0), bool)]
     for i in F:
-        p = cam[i]; a = frame(os.path.join(out, "f"), i); _, _, m = matte(a); Q = proj(P * 1e3, p); tid, bc = gl.ids_of(Q, TT); z = np.where(tid >= 0, (Q[TT[np.maximum(tid, 0)], 2] * bc).sum(-1), 1e9); b_ = [nd.gaussian_filter(a[..., q], 2.0) for q in range(3)]; low = blur(a, m, 6.0); fr.append((i, p, a, signed(m), nd.maximum_filter(z, 3), low, ((b_[0] - b_[1]) / np.maximum(b_[1] - b_[2], 4)).astype("f4")))
+        p = cam[i]; a = frame(os.path.join(out, "f"), i); _, _, m = matte(a); Q = proj(P * 1e3, p); tid, bc = gl.ids_of(Q, TT); z = np.where(tid >= 0, (Q[TT[np.maximum(tid, 0)], 2] * bc).sum(-1), 1e9); z = guard(z, tid, ear_t, reach) if reach else z; b_ = [nd.gaussian_filter(a[..., q], 2.0) for q in range(3)]; low = blur(a, m, 6.0); fr.append((i, p, a, signed(m), nd.maximum_filter(z, 3), low, ((b_[0] - b_[1]) / np.maximum(b_[1] - b_[2], 4)).astype("f4")))
     def paint(X, N, kind, use=None):
         """자리와 법선마다 [넓게 섞은 색, 가장 정면인 장의 색]과 믿음."""
-        num = np.zeros((2, len(X), 3)); den = np.full((2, len(X)), 1e-300); top = np.zeros(len(X)); see = []
+        num = np.zeros((2, len(X), 3)); den = np.full((2, len(X)), 1e-300); top = np.zeros(len(X)); sure = np.zeros(len(X)); see = []; solid = len(kind) > 0 and (kind == 3).all()      # 머리띠의 무늬는 여러 장을 섞으면 옅어진다
         for mir in (False, True) if use is None else (False,):
             f = np.array([-1, 1, 1]) if mir else 1; X_, N_ = X * f, N * f; ok0 = np.ones(len(X), bool) if not mir else X[:, 0] < .004
             for i, p, a, sd, z, low, sk in (fr if use is None else fr[use]):
-                m = rot(*p[:3]); cs = -(N_ @ m.T)[:, 1]; k = np.flatnonzero((cs > .22) & ok0); q = proj(X_[k] * 1e3, p); s = lambda v, o=1: nd.map_coordinates(v, [q[:, 1], q[:, 0]], order=o, mode="nearest")
-                g = (q[:, 2] < s(z, 0) + 2.0) & (s(sd) < -np.where(cs[k] < .6, 6.0, 2.6)) & (q[:, 1] < H - 2); k, q = k[g], q[g]; c0 = cs[k] - (.25 if mir else 0) + (.006 if i == 0 and not mir else 0)
-                if i == 0 and not mir: xy = [q[:, 1] * 2.5 + 90 + .75, q[:, 0] * 2.5 - 576 + .75]; col = np.stack([nd.map_coordinates(big[..., c] - bigl[..., c], xy, order=1, mode="nearest") for c in range(3)], 1)
+                m = rot(*p[:3]); cs = -(N_ @ m.T)[:, 1]; k = np.flatnonzero((cs > np.where(kind == 3, .06, .22)) & ok0); q = proj(X_[k] * 1e3, p); s = lambda v, o=1: nd.map_coordinates(v, [q[:, 1], q[:, 0]], order=o, mode="nearest")
+                g = (q[:, 2] < s(z, 0) + 2.0) & (s(sd) < -np.where(cs[k] < .6, 6.0, 2.6)) & (q[:, 1] < H - 2); k, q = k[g], q[g]; c0 = cs[k] - (float(cfg["turn"].get("mirror", .25)) if mir else 0) + (.006 if i == 0 and not mir else 0)
+                if i == 0 and not mir and not solid: xy = near_xy(q); col = np.stack([nd.map_coordinates(big[..., c] - bigl[..., c], xy, order=1, mode="nearest") for c in range(3)], 1)
                 else: col = np.stack([nd.map_coordinates(a[..., c] - low[..., c], [q[:, 1], q[:, 0]], order=1, mode="nearest") for c in range(3)], 1)
                 lw = np.stack([nd.map_coordinates(low[..., c], [q[:, 1], q[:, 0]], order=1, mode="nearest") for c in range(3)], 1); full = col + lw
-                t_ = nd.map_coordinates(sk, [q[:, 1], q[:, 0]], order=1, mode="nearest"); g = (full[:, 0] - full[:, 2] > 14) & ((kind[k] != 1) | (t_ < 1.5)); k, col, lw, c0 = k[g], col[g], lw[g], c0[g]; see.append((k, lw, col, c0)); top[k] = np.maximum(top[k], c0)      # 배경이 비친 화소는 버린다
+                t_ = nd.map_coordinates(sk, [q[:, 1], q[:, 0]], order=1, mode="nearest"); g = (kind[k] == 3) | (full[:, 0] - full[:, 2] > 14) & ((kind[k] != 1) | (t_ < 1.5)); k, col, lw, c0 = k[g], col[g], lw[g], c0[g]; see.append((k, lw, col, c0)); top[k] = np.maximum(top[k], c0); sure[k] = np.maximum(sure[k], c0 + (float(cfg["turn"].get("mirror", .25)) - .25 if mir else 0))      # 배경이 비친 화소는 버린다
         for k, lw, col, c0 in see:
-            for e, (v, sh) in enumerate(((lw, 9.0), (col, 400.0))): w = np.exp((c0 - top[k]) * sh) * np.clip((c0 + .05) / .3, .01, 1); num[e, k] += v * w[:, None]; den[e, k] += w
-        return num[0] / den[0][:, None], num[1] / den[1][:, None], top
-    def apply(img, size, uv, X, N, tone, near=False, mark=False, use=None, flow=None):
+            for e, (v, sh) in enumerate(((lw, 60.0 if solid else 9.0), (col, 400.0))): w = np.exp((c0 - top[k]) * sh) * np.clip((c0 + .05) / .3, .01, 1); num[e, k] += v * w[:, None]; den[e, k] += w
+        return num[0] / den[0][:, None], num[1] / den[1][:, None], sure
+    def apply(img, size, uv, X, N, tone, near=False, mark=False, use=None, flow=None, cloth=False):
         g = GL(size, size, 1); tid, bc = texels(g, uv, size); y, x = np.nonzero(tid >= 0); t, w = tid[y, x], bc[y, x][..., None]; Xt, Nt = (X[t] * w).sum(1), (N[t] * w).sum(1); Nt /= np.linalg.norm(Nt, axis=1)[:, None] + 1e-9
-        k = Xt[:, 2] > 1.33; y, x, Xt, Nt = y[k], x[k], Xt[k], Nt[k]; kd = (img[y, x, 3] > 235).astype(int) if mark else np.ones(len(y), int); lo, hi, top = paint(Xt, Nt, kd, use); c = np.clip((top - .20) / .20, 0, 1) * np.clip((Xt[:, 2] - 1.33) / (.005 if mark else .06), 0, 1); c = c * c * (3 - 2 * c)
+        k = Xt[:, 2] > 1.33; y, x, Xt, Nt = y[k], x[k], Xt[k], Nt[k]; kd = (img[y, x, 3] > 235).astype(int) if mark else np.full(len(y), 3 if cloth else 1); lo, hi, top = paint(Xt, Nt, kd, use); c = np.clip((top - (.06 if cloth else .20)) / (.06 if cloth else .20), 0, 1) * np.clip((Xt[:, 2] - 1.33) / (.005 if mark else .06), 0, 1); c = c * c * (3 - 2 * c)
         col = np.where((top > .1)[:, None], lo + hi, 0)      # 낮은 결은 여러 장을 넓게 섞고, 잔결은 가장 정면인 장에서 가져온다
         old = img[y, x, :3].astype(float); seen = c > .95
         if near and seen.any():
@@ -220,8 +241,9 @@ def main():
             A = np.zeros((4, size, size)); A[3, y[seen], x[seen]] = 1; B = np.zeros((4, size, size)); B[3] = A[3]
             for q in range(3): A[q, y[seen], x[seen]] = col[seen, q]; B[q, y[seen], x[seen]] = old[seen, q]
             f, h = (np.stack([nd.gaussian_filter(v, 40) for v in Z]) for Z in (A, B)); w = f[3][y, x]; g = np.stack([(f[q] - h[q])[y, x] / (w + 1e-3) for q in range(3)], 1); old = np.clip(old + g * np.clip(w / .05, 0, 1)[:, None], 0, 255)
+        if cloth: m_ = np.median(col[seen], 0); k_ = float(cfg["hair"]["crown"].get("contrast", 1)); col = (col - m_) * k_ + m_ + float(cfg["hair"]["crown"].get("dark", 0))      # 무늬의 흰 실이 번져 바탕이 옅어진 만큼
         img[y, x, :3] = (col * c[:, None] + old * (1 - c[:, None])).clip(0, 255); print("칠한 화소 %d, 영상에서 보인 몫 %.2f" % (len(y), seen.mean()), flush=True); return tid >= 0
-    skin = np.asarray(Image.open(os.path.join(work, "skin.png")).convert("RGBA")).copy(); st, su = tx["skin_t"], tx["skin_uv"]; Nv = R.vnormals(V, tp.tris[tp.tri_group == 0]); k = V[st][:, :, 2].min(1) > 1.33; g_ = GL(skin.shape[0], skin.shape[0], 1); td, bc_ = texels(g_, su, skin.shape[0]); bald = (td >= 0) & ~(hz["hairy"][st].any(1))[np.maximum(td, 0)] & ((V[st][:, :, 2].max(1) < 1.50) & (np.abs(V[st][:, :, 0]).max(1) < .066))[np.maximum(td, 0)]; clean(skin, cfg, bald); ok = apply(skin, skin.shape[0], su[k], V[st[k]], Nv[st[k]], True, mark=True)
+    skin = np.asarray(Image.open(os.path.join(work, "skin.png")).convert("RGBA")).copy(); st, su = tx["skin_t"], tx["skin_uv"]; Nv = R.vnormals(V, tp.tris[tp.tri_group == 0]); Nv = calm(Nv, tp.tris[tp.tri_group == 0], hz["hairy"].astype(bool), V) if crown else Nv; k = V[st][:, :, 2].min(1) > 1.33; g_ = GL(skin.shape[0], skin.shape[0], 1); td, bc_ = texels(g_, su, skin.shape[0]); bald = (td >= 0) & ~(hz["hairy"][st].any(1))[np.maximum(td, 0)] & ((V[st][:, :, 2].max(1) < 1.50) & (np.abs(V[st][:, :, 0]).max(1) < .066))[np.maximum(td, 0)]; clean(skin, cfg, bald); ok = apply(skin, skin.shape[0], su[k], V[st[k]], Nv[st[k]], True, mark=True)
     ear_decal(cfg, b, V, tp, tx, skin, next(q for q in fr if q[0] == cfg["turn"]["ear"]["frame"]), fr[0], Nv); nostril(skin, st, su, td, bc_, V, Nv, cfg["turn"]["nostril"]["box"], big, fr[0][1]); mouth(skin, st, su, td, bc_, V, tp.tris[tp.tri_group == 0], cfg["turn"]["lips"]["paint"], cfg["turn"]["lips"]["line"], big, fr[0][1])
     skin[..., :3] = np.where((td >= 0)[..., None], skin[..., :3], fill(skin[..., :3], td >= 0, 7))
     hair = np.asarray(Image.open(os.path.join(work, "hair.png")).convert("RGBA").resize((hs, hs))).copy(); ha = hair[..., 3].copy(); hair[REG["inner"][1]:, REG["inner"][0]:, 3] = 255; done = np.zeros((hs, hs), bool)
@@ -244,6 +266,7 @@ def main():
         return v[t], n[t]
     x, n_ = tr("fall"); done |= apply(hair, hs, tx["fall.uv"][~inn], x[~inn], n_[~inn], True, flow=cfg["turn"]["flow"]); a_, b_, w_, h_ = REG["inner"]; xi, ni = x[inn], n_[inn]
     g_ = GL(hs, hs, 1); done |= texels(g_, tx["fall.uv"][inn], hs)[0] >= 0; x, n_ = tr("braid_l"); done |= apply(hair, hs, tx["braid_l.uv"], x, n_, True, True)
+    if crown: x, n_ = tr("knot"); k = x[:, :, 0].mean(1) > 0; done |= apply(hair, hs, tx["knot.uv"][k], x[k], n_[k], True, True, cloth=True)      # 머리띠: 왼쪽을 칠하면 오른쪽이 거울로 함께 쓴다
     skin = eye_tone(cfg, work, out, skin)
     hair[..., :3] = fill(hair[..., :3], done); raw = hair.copy(); edge_shade(hair, cfg["turn"]["lining"]["edge"])
     # 안쪽 면은 자리가 좁아서 한 화소가 1.2 mm였다. 그림을 두 배로 키우고, 안쪽에는 겉면의 가닥을 그만큼 더 촘촘히 넣는다

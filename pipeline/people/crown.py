@@ -40,13 +40,14 @@ def meet(V, T, idx, P, off, w, r):
 
 
 def band(c, seat):
-    """머리띠: 한 무늬의 길이마다 잘라서, 조각마다 같은 그림 한 칸을 쓴다. 두께가 있어 보이게 가장자리를 안으로 접는다."""
-    f, b = curve(c, "front"), curve(c, "back"); s = np.linspace(-1, 1, 201) * c["band_end"]; m = np.array([1, 1, 1]); at = lambda q, s: q(np.abs(s)) * np.stack([np.where(s < 0, -1, 1), np.ones(len(s)), np.ones(len(s))], 1)
-    mid = (at(f, s) + at(b, s)) / 2; L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(mid, axis=0), axis=1))]; n = max(1, int(round(L[-1] / 2 / c["repeat"]))) * 2; E = np.linspace(0, L[-1], n + 1); V, T, U = [], [], []; k = 0; w = np.array([0, 0, .08, .36, .64, .92, 1, 1]); lift = np.array([-.0035, .0004, .0014, .0018, .0018, .0014, .0004, -.0035]) + c["band_lift"]; nu, nw = 9, len(w)
-    for a, e in zip(E[:-1], E[1:]):
-        t = np.interp(np.linspace(a, e, nu), L, s); F, B = at(f, t), at(b, t); fade = smooth(1 - np.abs(t) / c["band_end"], 0, .05)
-        P = np.stack([seat(F + (B - F) * q, h * fade - .002 * (1 - fade))[0] for q, h in zip(w, lift)], 0); V.append(P.reshape(-1, 3)); T.append(H.grid_tris(nu, nw)[:, ::-1] + k); k += nu * nw; U.append(np.stack(np.meshgrid(np.linspace(0, 1, nu), w), -1).reshape(-1, 2))
-    return outward(dict(v=np.concatenate(V), t=np.concatenate(T), uv=np.concatenate(U)))
+    """머리띠. 좌우가 거울이고 같은 그림을 쓴다. 반쪽을 길이로 strips 조각으로 잘라 텍스처에 층층이 놓는다. 가장자리는 안으로 접어서 두께가 있어 보이게 한다."""
+    f, b = curve(c, "front"), curve(c, "back"); m = c["strips"]; nu = 91 // m + 1; w = np.array([0, 0, .08, .36, .64, .92, 1, 1]); lift = np.array([-.0035, .0004, .0014, .0018, .0018, .0014, .0004, -.0035]) + c["band_lift"]; nw = len(w); V, T, U = [], [], []; q = np.array([.02, .05, .11, .37, .63, .89, .95, .98])
+    for i in range(m):
+        s = (i + np.linspace(0, 1, nu)) / m * c["band_end"]; F, B = f(s), b(s); fade = smooth(1 - s / c["band_end"], 0, .05); P = np.stack([seat(F + (B - F) * k, h * fade - .002 * (1 - fade))[0] for k, h in zip(w, lift)], 0)
+        if i == 0: P[:, 0, 0] = 0
+        g = outward(dict(v=P.reshape(-1, 3), t=H.grid_tris(nu, nw))); u = np.stack(np.meshgrid(np.linspace(.01, .99, nu), (i + q) / m), -1).reshape(-1, 2)
+        for x in (1, -1): T.append((g["t"] if x > 0 else g["t"][:, ::-1]) + nu * nw * len(V)); V.append(g["v"] * [x, 1, 1]); U.append(u)
+    return dict(v=np.concatenate(V), t=np.concatenate(T), uv=np.concatenate(U))
 
 
 def loose(uv):
@@ -80,11 +81,41 @@ def fall(cfg, V, T, seat):
     v = np.r_[0, np.cumsum(np.linalg.norm(np.diff(out[:, len(u) // 2], axis=0), axis=1))]; return H.sheet(out, inn, u, v / v[-1])
 
 
+def pieces(c, seat):
+    """땋은 머리의 두 반쪽과 머리띠."""
+    G = {}; f, b = curve(c, "front"), curve(c, "back"); s = np.linspace(0, 1, c["seg"]) * c["braid_end"]; b_, r_, t_ = b(s), curve(c, "rear")(s), curve(c, "top")(s); gap = c["gap"]; mid = b_ + (r_ - b_) * (.5 + gap / 2); p, n = seat(mid, -.001); p[0, 0] = 0; n = norm(nd.gaussian_filter1d(n * [1, 1, 1], 4, axis=0, mode="nearest")); n[0, 0] = 0; h = np.maximum(((t_ - p) * n).sum(1), .008); w = np.linalg.norm(r_ - b_, axis=1) * (1 - gap); g = nd.gaussian_filter1d(np.stack([w, h]), 3, axis=1, mode="nearest"); print("땋은 머리의 폭(mm)", (g[0][::c["seg"] // 6] * 1e3).round(1).tolist(), "높이", (g[1][::c["seg"] // 6] * 1e3).round(1).tolist())
+    G["braid_l"] = plait(p, n, g[0], g[1], c["lobes"], c["sides"], c["amp"], c["slant"], c["tip"]); G["braid_r"] = dict(v=G["braid_l"]["v"] * [-1, 1, 1], t=G["braid_l"]["t"][:, ::-1], uv=G["braid_l"]["uv"]); G["knot"] = band(c, seat); return G
+
+
 def build(cfg, V, T, body, hairy, depth):
     c = cfg["hair"]["crown"]; head = body[V[body, 2] > 1.5]; f, b = curve(c, "front"), curve(c, "back"); s = np.linspace(0, c["band_end"], 26); P = np.concatenate([f(s), b(s), (f(s) + b(s)) / 2]); P = np.concatenate([P, P[P[:, 0] > .004] * [-1, 1, 1]])
     V = meet(V, T, head, P, c["under"], np.where(hairy, np.clip(depth / .012, 0, 1), 0), c["spread"]); seat = seater(V, T, head[hairy[head]])
     # 위의 seat는 귓바퀴를 뺀 머리의 겉면이다. 귓바퀴까지 넣으면 귀 뒤의 머리카락이 구겨진다
     G = {"fall": fall(cfg, V, T, seat)}
     if "warp" in cfg["hair"]: G["fall"]["v"] = G["fall"]["v"] + H.warp(G["fall"]["v"], cfg["hair"]["warp"]) * loose(G["fall"]["uv"])[:, None]
-    s = np.linspace(0, 1, c["seg"]) * c["braid_end"]; b_, r_, t_ = b(s), curve(c, "rear")(s), curve(c, "top")(s); gap = c["gap"]; mid = b_ + (r_ - b_) * (.5 + gap / 2); p, n = seat(mid, -.001); p[0, 0] = 0; n = norm(nd.gaussian_filter1d(n * [1, 1, 1], 4, axis=0, mode="nearest")); n[0, 0] = 0; h = np.maximum(((t_ - p) * n).sum(1), .008); w = np.linalg.norm(r_ - b_, axis=1) * (1 - gap); g = nd.gaussian_filter1d(np.stack([w, h]), 3, axis=1, mode="nearest"); print("땋은 머리의 폭(mm)", (g[0][::c["seg"] // 6] * 1e3).round(1).tolist(), "높이", (g[1][::c["seg"] // 6] * 1e3).round(1).tolist())
-    G["braid_l"] = plait(p, n, g[0], g[1], c["lobes"], c["sides"], c["amp"], c["slant"], c["tip"]); G["braid_r"] = dict(v=G["braid_l"]["v"] * [-1, 1, 1], t=G["braid_l"]["t"][:, ::-1], uv=G["braid_l"]["uv"]); G["knot"] = band(c, seat); return V, G
+    G.update(pieces(c, seat)); return V, G
+
+
+def reseat(cfg, V, T, body, hairy, depth, knot):
+    """settle.py가 겉면을 옮기면 두피가 머리띠를 덮는다. 옮겨진 머리띠를 그대로 두고, 그 밑의 두피를 다시 머리띠 아래로 민다."""
+    c = cfg["hair"]["crown"]; m = c["strips"]; nu = 91 // m + 1; K = knot.reshape(2 * m, 8, nu, 3)[:, [2, 3, 4, 5], ::4]; P = K.reshape(-1, 3); off = np.tile(np.repeat(np.array([.0014, .0018, .0018, .0014]) + c["band_lift"], K.shape[2]), 2 * m)
+    head = body[V[body, 2] > 1.5]; idx = head[hairy[head]]; w = np.where(hairy, np.clip(depth / .012, 0, 1), 0); w = np.maximum(w, hairy * .35); V = V.copy(); near = idx[cKDTree(P).query(V[idx])[0] < .03]; N = R.vnormals(V, T); N = np.where(np.isfinite(N), N, 0); tree = cKDTree(P); hid = []
+    for it in range(12):
+        d, i = tree.query(V[near], k=6); k = np.exp(-(d / .008) ** 2) + 1e-9; k /= k.sum(1, keepdims=True); h = ((((P[i] - V[near][:, None]) * N[near][:, None]).sum(-1) - off[i]) * k).sum(1); hid.append(float(np.percentile(-h[d[:, 0] < .008], 95))); V[near] += N[near] * (np.minimum(h, 0) * np.exp(-(np.maximum(d[:, 0] - .006, 0) / .008) ** 2) * w[near])[:, None] * .7
+    print("머리띠: 두피가 덮은 높이(95%%) %.1f -> %.1f mm" % (hid[0] * 1e3, hid[-1] * 1e3)); return V
+
+
+def main():
+    import os, sys, conf, pose
+    cfg = conf.load(sys.argv[1]); work = sys.argv[2]; root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); tp = pose.Tpl(os.path.join(root, "pipeline", "templates", "makehuman", "body-%s.npz" % cfg["name"])); hp, bp = (os.path.join(work, n) for n in ("hair.npz", "body_t.npz")); hz, bz = dict(np.load(hp)), dict(np.load(bp))
+    T = tp.tris[tp.tri_group == 0]; body = np.unique(T); c = cfg["hair"]["crown"]
+    if "settled" in c:      # 카메라를 다듬은 뒤에 다시 푼 곡선으로 머리띠와 땋은 머리를 새로 만든다
+        c = dict(c, **c["settled"]); V0 = hz["cap_v"].astype(float); hairy = hz["hairy"].astype(bool); head = body[V0[body, 2] > 1.5]; f, b = curve(c, "front"), curve(c, "back"); s = np.linspace(0, c["band_end"], 26); P = np.concatenate([f(s), b(s), (f(s) + b(s)) / 2]); P = np.concatenate([P, P[P[:, 0] > .004] * [-1, 1, 1]])
+        V1 = meet(V0, T, head, P, c["under"], np.where(hairy, np.clip(hz["depth"] / .012, 0, 1), 0), c["spread"]); print("두피를 새 곡선에 맞춤: 가장 많이 옮긴 곳 %.1f mm" % (np.linalg.norm(V1 - V0, axis=1).max() * 1e3)); hz["cap_v"] = V1.astype(hz["cap_v"].dtype)
+        for g, q in pieces(c, seater(V1, T, head[hairy[head]])).items():
+            for k in ("v", "t", "uv"): assert hz[g + "." + k].shape == q[k].shape, (g, k); hz[g + "." + k] = q[k].astype(hz[g + "." + k].dtype)
+    V = reseat(cfg, hz["cap_v"].astype(float), T, body, hz["hairy"].astype(bool), hz["depth"], hz["knot.v"].astype(float)); D = V - hz["cap_v"]; print("가장 많이 민 곳 %.1f mm" % (np.linalg.norm(D, axis=1).max() * 1e3)); hz["cap_v"] = V.astype(hz["cap_v"].dtype); np.savez(hp, **hz)
+
+
+if __name__ == "__main__":
+    main()

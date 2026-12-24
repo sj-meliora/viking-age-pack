@@ -42,6 +42,17 @@ def main():
         X = V * [g, 1, 1]; d, _ = cKDTree(V[core]).query(X); w = sm(1 - d / .009) * sm((X[:, 0] - (V[core, 0].min() - .010)) / .009); w[~np.isin(np.arange(len(V)), body)] = 0; k = w > 0; q = proj(X[k] * 1e3, p)[:, :2]; e = f(q) / p[3] * w[k][:, None]; r = np.stack([e[:, 0], np.zeros(len(e)), -e[:, 1]], 1) @ m / 1e3; D[k] += r * [g, 1, 1]
     T = tp.tris[tp.tri_group == 0]; E = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]); E = np.concatenate([E, E[:, ::-1]]); ax = m[1]      # 귓바퀴의 깊이만 고르게 한다. 주름의 그늘은 색에 이미 들어 있고, 튀어나온 꼭짓점은 비스듬히 볼 때 뾰족해 보인다
     Z = V + D
+    if "flare" in c:      # 앞에서 본 귀: 앞쪽이 붙은 자리는 두고, 뒤쪽 위로 갈수록 귓바퀴를 바깥으로 벌린다
+        q = c["flare"]; y0, y1 = np.percentile(Z[core, 1], [8, 97]); z0, z1 = np.percentile(Z[core, 2], [4, 90])
+        for g in (1, -1):
+            X = Z * [g, 1, 1]; d, _ = cKDTree(Z[core]).query(X); w = sm(1 - d / .006) * sm((X[:, 0] - (Z[core, 0].min() - .006)) / .008); w[~np.isin(np.arange(len(V)), body)] = 0
+            Z[:, 0] += g * w * sm((X[:, 1] - y0) / (y1 - y0)) * np.interp(X[:, 2], [z0, z1], [q["low"], q["top"]])
+        # 귀 바로 뒤의 두피는 귓바퀴에 끌려 나와 붉은 혹처럼 보였다. 둘레에 맞춰 평평하게 눕힌다
+        u = v0 * [1, 1, 1]; ax_ = np.abs(u[:, 0]); d, _ = cKDTree(np.concatenate([v0[core], v0[core] * [-1, 1, 1]])).query(v0); both = np.zeros(len(V), bool); both[core] = True; both |= mirror(both.astype(float), v0) > 0
+        back = np.isin(np.arange(len(V)), body) & ~both & (d < .022) & (v0[:, 1] > bx["lo"][1] * 0 + .026) & (v0[:, 2] > 1.49); Z0 = hz["cap_v"] + (Z - V); base = Z0.copy()
+        for _ in range(60):
+            s_ = np.stack([np.bincount(E[:, 0], base[E[:, 1], k_] * ~both[E[:, 1]], len(V)) for k_ in range(3)], 1) / np.maximum(np.bincount(E[:, 0], (~both[E[:, 1]]).astype(float), len(V)), 1)[:, None]; base[back] = s_[back]
+        Z[back] += (base - Z0)[back]; print("귀 뒤의 두피: 정점 %d개, 가장 많이 눕힌 곳 %.1f mm" % (back.sum(), np.linalg.norm((base - Z0)[back], axis=1).max() * 1e3))
     for g in (1, -1):
         X = Z * [g, 1, 1]; h = np.zeros(len(V)); h[core] = np.clip((v0[core, 0] - bx["inner"]) / .006, 0, 1); h = h if g > 0 else mirror(h, v0)
         for _ in range(int(c.get("even", 0))):

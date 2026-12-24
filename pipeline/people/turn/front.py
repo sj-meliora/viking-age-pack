@@ -64,6 +64,7 @@ def main():
     L, e = line(out); print("목과 머리카락이 만나는 선: 높이 %d곳, 어긋남 중앙 %.1f mm, 가장 큰 곳 %.1f mm" % (len(L), np.median(e), e.max()))
     bp = os.path.join(work, "body_t.npz"); bz = dict(np.load(bp)); tp = pose.Tpl(os.path.join(ROOT, "pipeline", "templates", "makehuman", "body-%s.npz" % cfg["name"])); D = neck(hz["cap_v"], np.unique(tp.f[tp.group == 0]), L, f["neck"])
     bz["v"] = (bz["v"] + D).astype(bz["v"].dtype); hz["cap_v"] = (hz["cap_v"] + D).astype(hz["cap_v"].dtype); np.savez(bp, **bz)
+    if "top" in f: L = L[L[:, 0] < f["top"]]      # 이 위에서 잰 선은 귓불과 턱의 경계라서 쓰지 않는다
     L = np.concatenate([L, np.array(f["ends"], float)]); L = L[np.argsort(L[:, 0])]; zz = np.linspace(L[0, 0], L[-1, 0], 80); at = [nd.gaussian_filter1d(np.interp(zz, L[:, 0], L[:, i]), 2.0, mode="nearest") for i in (1, 2)]
     G = hz["fall.v"][:nv * nu].reshape(nv, nu, 3); j0, j1 = f["rows"]; t = np.linspace(0, 1, f["cols"])[None, :, None]; V, T, UV, n = [], [], [], 0
     for sg, col in ((1, 0), (-1, nu - 1)):

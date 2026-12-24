@@ -58,7 +58,7 @@ def soft(y, x, v, size, s):
 
 
 def main():
-    cfg = conf.load(sys.argv[1]); work, out = sys.argv[2:4]; o = cfg["turn"]["back"]; h = cfg["height"]; import pose
+    cfg = conf.load(sys.argv[1]); work, out = sys.argv[2:4]; o = cfg["turn"]["back"]; h = cfg["height"]; J = conf.joined(cfg); crown = "crown" in cfg["hair"]; import pose
     hz = np.load(os.path.join(work, "hair.npz")); tx = np.load(os.path.join(work, "tex.npz")); b = np.load(os.path.join(work, "body_t.npz")); tp = pose.Tpl(os.path.join(ROOT, "pipeline", "templates", "makehuman", "body-%s.npz" % cfg["name"]))
     V = b["v"].copy(); u = np.unique(tp.f[tp.group == 0]); V[u] = hz["cap_v"][u]; T0 = tp.tris[tp.tri_group == 0]; T0 = T0[(V[T0][:, :, 2].min(1) > 1.0) & (np.abs(V[T0][:, :, 0]).max(1) < .2)]
     P, TT, own, n = [V], [T0], [np.zeros(len(T0), int)], len(V)
@@ -72,7 +72,7 @@ def main():
     for s_ in (24, 9, 4): w = nd.gaussian_filter(ok.astype("f4"), s_); v = np.stack([nd.gaussian_filter(np.where(ok, a[..., q], 0), s_) for q in range(3)], -1) / (w[..., None] + 1e-5); e = np.clip(w / .2, 0, 1)[..., None]; c = v if c is None else c * (1 - e) + v * e
     w = nd.gaussian_filter((~nd.binary_dilation(ok, iterations=1)).astype("f4"), 1)[..., None]; dk = o["gap"] + (.97 - o["gap"]) * smooth(np.arange(len(a)) / len(a), .50, .64)[:, None, None]; a = a * (1 - w) + c * dk * w; im = Image.fromarray(a.clip(0, 255).astype("u1"))
     I = np.asarray(im.resize(((x1 - x0) * U, (y1 - y0) * U), Image.LANCZOS), "f4"); g_ = grain(I, o["grain"]); I = (I * (1 + o["grain"]["amount"] * np.clip(g_, -2.5, 2.5))[..., None]).clip(0, 255)
-    scr = lambda X: (lambda q: np.stack([(q[:, 0] - x0) * U, (q[:, 1] - y0) * U, q[:, 2] * 1e3], 1))(R.project(X, "back", *IM, h)); Q = scr(P); gl = GL((x1 - x0) * U, (y1 - y0) * U, 1); tid, bc = gl.ids_of(Q, TT); z = np.where(tid >= 0, (Q[TT[np.maximum(tid, 0)], 2] * bc).sum(-1), 1e9); hv = np.zeros(len(P)); hv[:len(V)] = hz["hairy"]
+    scr = lambda X: (lambda q: np.stack([(q[:, 0] - x0) * U, (q[:, 1] - y0) * U, q[:, 2] * 1e3], 1))(R.project(J(X), "back", *IM, h)); Q = scr(P); gl = GL((x1 - x0) * U, (y1 - y0) * U, 1); tid, bc = gl.ids_of(Q, TT); z = np.where(tid >= 0, (Q[TT[np.maximum(tid, 0)], 2] * bc).sum(-1), 1e9); hv = np.zeros(len(P)); hv[:len(V)] = hz["hairy"]
     hairpx = (tid >= 0) & ((own[np.maximum(tid, 0)] > 0) | ((hv[TT[np.maximum(tid, 0)]] * bc).sum(-1) > .5)); mu = np.asarray(Image.fromarray(m).resize(hairpx.shape[::-1])) > 0
     def span(M):
         r = np.flatnonzero(M.sum(1) > 12); l_ = np.array([np.flatnonzero(M[i])[0] for i in r], float); r_ = np.array([np.flatnonzero(M[i])[-1] for i in r], float); i = np.arange(M.shape[0]); return r[0], nd.gaussian_filter1d(np.interp(i, r, l_), 5 * U), nd.gaussian_filter1d(np.interp(i, r, r_), 5 * U)
@@ -117,12 +117,12 @@ def main():
     ro = scr(O.reshape(-1, 3))[:, 0].reshape(O.shape[:2]); rj = np.clip(scr(O[:, nu // 2])[:, 1], 0, I.shape[0] - 1).astype(int); xs = np.abs(ro - ((la + ra) / 2)[rj][:, None]); As = np.abs(arc[:half].reshape(O.shape[:2])); a0 = np.array([np.interp((ra - la)[k] / 2 * o["turn_at"], np.maximum.accumulate(xs[q][nu // 2:]), As[q][nu // 2:]) for q, k in enumerate(rj)]); q = np.argsort(O[:, nu // 2, 2]); a0 = np.interp(p[:, 2], O[q, nu // 2, 2], nd.gaussian_filter1d(a0, 2)[q])
     over = np.maximum(np.abs(s) - a0, 0) * pxm; d = np.mod(over, 2 * X0 * .8); d = np.where(d > X0 * .8, 2 * X0 * .8 - d, d); px = np.where(over > 0, cen + sg * (X0 - d), xc[:, 0]); c, _ = look(p, px); old = hair[y, x, :3].astype("f4"); v = smooth(np.abs(nn[:, 0]), *o["side"]) * smooth(p[:, 2], *o["side_z"]) * (1 - smooth(nn[:, 1], .35, .6)); w = ((1 - v) * soft(y, x, new_(p, nn), HS, o["soft"]))[:, None]; hair[y, x, :3] = (old * (1 - w) + c * w).clip(0, 255); done = np.zeros((HS, HS), bool); done[y, x] = True
     # 매듭과 땋은 머리의 끝
-    for g in ("knot", "braid_l"):
+    for g in ("knot", "braid_l")[crown:]:      # 정수리를 두른 땋은 머리에서는 knot이 머리띠다. 뒤에서는 보이지 않는다
         t = hz[g + ".t"]; v = hz[g + ".v"]; nk = R.vnormals(v, t); y, x, p, nn, _ = at(tx[g + ".uv"], HS, v[t], nk[t]); c, q = look(p); old = hair[y, x, :3].astype("f4")
         if g == "knot": w = np.ones((len(y), 1))
         else: w = (smooth(nn[:, 1], *o["braid"]) * smooth(p[:, 1], *o["braid_y"]) * new_(p, nn))[:, None]
         hair[y, x, :3] = (old * (1 - w) + c * w).clip(0, 255); done[y, x] = True
-    a_, b_, w_, h_ = (v * HS // 1024 for v in REG["knot"]); r = np.s_[b_:b_ + h_, a_:a_ + w_]; hair[r][..., :3] = fill(hair[r][..., :3], done[r], 40); a_, b_, w_, h_ = (v * HS // 1024 for v in REG["fall"]); r = np.s_[b_:b_ + h_, a_:a_ + w_]; hair[r][..., :3] = fill(hair[r][..., :3], done[r], 8)
+    a_, b_, w_, h_ = (v * HS // 1024 for v in REG["knot"]); r = np.s_[b_:b_ + h_, a_:a_ + w_]; hair[r][..., :3] = hair[r][..., :3] if crown else fill(hair[r][..., :3], done[r], 40); a_, b_, w_, h_ = (v * HS // 1024 for v in REG["fall"]); r = np.s_[b_:b_ + h_, a_:a_ + w_]; hair[r][..., :3] = fill(hair[r][..., :3], done[r], 8)
     Image.fromarray(skin).save(os.path.join(work, "skin.png")); Image.fromarray(hair).save(os.path.join(work, "hair.png"))
 
 

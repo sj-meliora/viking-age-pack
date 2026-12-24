@@ -26,7 +26,8 @@ def seam(gl, V, T, p, x0, x1, y0, y1, s):
 def main():
     cfg = conf.load(sys.argv[1]); work, out = sys.argv[2:4]; c = cfg["turn"]["lips"]; tp = pose.Tpl(os.path.join(ROOT, "pipeline", "templates", "makehuman", "body-%s.npz" % cfg["name"])); body = np.unique(tp.f[tp.group == 0])
     bz, hz = (dict(np.load(os.path.join(work, n))) for n in ("body_t.npz", "hair.npz")); p = np.load(os.path.join(out, cams(out)))["P"][0]; L = np.array(c["line"], float); V = bz["v"].copy(); T = tp.tris[tp.tri_group == 0]; T = T[(V[T][:, :, 1].max(1) < -.05) & (V[T][:, :, 2].min(1) > 1.44) & (V[T][:, :, 2].max(1) < 1.52)]
-    E = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1); u, n = np.unique(E, axis=0, return_counts=True); ring = np.unique(u[n == 1]); ring = ring[(np.abs(V[ring, 0]) < .030) & (np.abs(V[ring, 2] - 1.482) < .008) & (V[ring, 1] > -.112)]
+    zc = 1.510 - (L[:, 1].mean() - p[5]) / p[3] / 1e3      # 입술 선의 높이(m)
+    E = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1); u, n = np.unique(E, axis=0, return_counts=True); ring = np.unique(u[n == 1]); ring = ring[(np.abs(V[ring, 0]) < .030) & (np.abs(V[ring, 2] - zc) < .008) & (V[ring, 1] > c.get("ring_y", -.112))]; print("입술의 높이 %.4f m, 안쪽 고리의 정점 %d개" % (zc, len(ring)))
     x0, x1, y0, y1, s = L[0, 0] - 6, L[-1, 0] + 6, L[:, 1].min() - 26, L[:, 1].max() + 34, 6; gl = GL(int((x1 - x0) * s), int((y1 - y0) * s)); xs = np.arange(int((x1 - x0) * s)) / s + x0; up, lo = np.array(c["upper"], float), np.array(c["lower"], float); D = np.zeros_like(V)
     # 입꼬리를 그림의 입꼬리까지: 안쪽 고리의 끝을 넓힌다
     q = proj(V[ring] * 1e3, p); mid = (L[0, 0] + L[-1, 0]) / 2; half = (L[-1, 0] - L[0, 0]) / 2; ex = np.array([q[:, 0].min(), q[:, 0].max()]); g = np.array([L[0, 0] + 3 - ex[0], L[-1, 0] - 3 - ex[1]])

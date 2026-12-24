@@ -17,6 +17,14 @@ def merge(a, b):
     return a
 
 
+def joined(cfg):
+    """도는 영상의 크기로 만든 머리를 옷 입은 그림의 몸에 얹는 자리로 옮기는 함수. 설정에 join이 없으면 그대로 둔다."""
+    j = cfg.get("join")
+    if not j: return lambda X: X
+    import numpy as np
+    a, b = (np.array([0, *j[k]], float) for k in ("from", "to")); return lambda X: (np.asarray(X, float) - a) * j["scale"] + b
+
+
 def load(arg):
     global LENS
     path, _, wear = arg.partition("#")
