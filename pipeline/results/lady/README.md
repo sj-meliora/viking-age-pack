@@ -7,7 +7,7 @@
 | `lady-day.glb`, `lady-day.json` | 옷 입은 모델. 서 있기(`idle`)와 걷기(`walk`, 1.21 m/s) |
 | `lady-skin.png`, `lady-hair.png` | 살과 머리카락의 색 |
 | `lady-cloth.png`, `lady-cloth-orm.png`, `lady-cloth-n.png` | 옷의 색, 거칠기와 금속, 굴곡 |
-| `compare-head.jpg` | 도는 영상의 다섯 장(위)과 같은 카메라로 그린 모델(아래) |
+| `compare-head.jpg` | 도는 영상의 다섯 장(위)과, 같은 카메라와 빛으로 그린 옷 입은 모델(아래). 모델의 머리는 몸에 맞춰 0.863배로 줄여 두었으므로, 견줄 때에만 영상의 크기로 되돌렸다 |
 | `compare-clothed.jpg`, `compare-top.jpg` | 옷 입은 사진 석 장(위)과 같은 카메라로 그린 모델(아래) |
 | `game.jpg` | 시험용 사본의 게임에서 늦은 오후의 빛으로 찍은 모습 |
 | `work/` | 이어서 작업할 때 쓰는 중간 결과: 머리의 정점(`head.npz`), 머리카락, 색, 영상 240장의 카메라(`cam3.npz`), 시선, 떼어 낸 빛 |
