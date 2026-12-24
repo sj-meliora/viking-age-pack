@@ -20,12 +20,21 @@ def drape(hz, o):
     if "flare" in o:                                         # 어깨 위에서 옆으로 퍼지는 폭
         for g in G: g[..., 0] *= np.interp(g[..., 2], *np.array(o["flare"])[::-1].T)
     z = G[1][..., 2]; t, k = o["inner"]; G[1][..., 2] = np.where(z < t, t + (z - t) * k, z)
+    from scipy.spatial import cKDTree
+    N = outward(G[0]).reshape(-1, 3); A, B = G[0].reshape(-1, 3), G[1].reshape(-1, 3); w = np.clip((t + .06 - B[:, 2]) / .03, 0, 1)      # 줄인 안쪽 면이 겉면을 뚫지 않게 안으로 민다
+    for _ in range(3): d, i = cKDTree(A).query(B, k=6); q = ((B[:, None] - A[i]) * N[i]).sum(2).max(1); B = B - N[i[:, 0]] * (np.clip(q + o.get("under", .004), 0, .03) * w)[:, None]
+    G[1] = B.reshape(G[1].shape)
     hz["fall.v"] = np.concatenate([g.reshape(-1, 3) for g in G]).astype(hz["fall.v"].dtype); return G[0], uv[:n].reshape(-1, nu, 2)
+
+
+def outward(G):
+    """겉면의 격자의 바깥쪽 법선."""
+    N = np.cross(np.gradient(G, axis=1), np.gradient(G, axis=0)); N /= np.linalg.norm(N, axis=2, keepdims=True) + 1e-12; return N * (np.sign((N * (G - np.array([0, .03, 0]) * [0, 1, 0])).sum(2).mean()) or 1)
 
 
 def tufts(G, U, o, seed=5):
     """겉면의 격자를 따라 내려오는 다발. 위쪽은 겉면에 붙고 아래로 갈수록 떨어진다."""
-    rng = np.random.default_rng(seed); nr, nc = G.shape[:2]; N = np.cross(np.gradient(G, axis=1), np.gradient(G, axis=0)); N /= np.linalg.norm(N, axis=2, keepdims=True) + 1e-12; c0 = G.reshape(-1, 3).mean(0); N *= np.sign((N * (G - [0, .03, 0] * np.ones(3) * [0, 1, 0])).sum(2).mean()) or 1
+    rng = np.random.default_rng(seed); nr, nc = G.shape[:2]; N = outward(G)
     V, T, Q = [], [], []; n = 0; m = o["points"]; at = lambda A, r, c: np.stack([nd.map_coordinates(A[..., i], [r, c], order=1, mode="nearest") for i in range(A.shape[2])], 1)
     Gc = np.gradient(G, axis=1); quiet = o.get("quiet")
     side = rng.random(o["count"]) < o["edge"]; col = np.where(side, np.where(rng.random(o["count"]) < .5, rng.random(o["count"]) ** 1.5 * nc * .16, nc - 1 - rng.random(o["count"]) ** 1.5 * nc * .16), rng.random(o["count"]) * (nc - 1))

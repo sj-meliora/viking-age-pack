@@ -89,6 +89,8 @@ python3 $T/light.py $CFG $OUT $B            # 카메라에 붙은 빛을 살과 
 python3 $T/paint.py $CFG $OUT $B --only=skin & python3 $T/paint.py $CFG $OUT $B --only=hair & wait
 python3 $T/pinna.py $CFG $OUT $B            # 귀와 그 둘레를 여러 장에서 한꺼번에 다시 칠해서 이음매를 없앤다
 python3 $T/back.py $CFG $OUT $B; python3 $T/wrap.py $CFG $OUT $B    # 영상에 없는 뒤와 긴 머리의 겉을 그림에서 이어 칠한다
+python3 $T/rear.py $CFG $OUT                # 땋은 머리의 뒤쪽 면을 앞쪽 무늬로 채우고, 뒷머리의 색을 뒷모습의 그림 쪽으로 옮긴다 (한 번만)
+python3 $T/mend.py $CFG $OUT $B             # 콧방울의 옆, 턱 밑, 목의 옆처럼 비스듬히만 보인 살의 자국을 둘레의 살로 메운다
 python3 $T/score.py $CFG $OUT $B <이름> --light    # 떼어 낸 빛을 다시 입혀서 채점한다
 ```
 
