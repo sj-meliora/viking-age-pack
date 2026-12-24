@@ -9,7 +9,7 @@ render_mode specular_schlick_ggx, shadows_disabled;
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform vec3 tone = vec3(0.64, 0.605, 0.585);        // 그림의 살빛에 섞인 스튜디오의 빛을 뺀다
 uniform float satur = 1.12;
-uniform float satur_dark = 1.12;                    // 눈썹, 눈꺼풀, 입술처럼 어두운 곳. 화면의 대비가 어두운 색을 짙게 해서, 그대로 두면 주황빛이 된다
+uniform float satur_dark = 0.74;                    // 눈썹, 눈꺼풀, 입술처럼 어두운 곳. 화면의 대비가 어두운 색을 짙게 해서, 그대로 두면 주황빛이 된다
 uniform vec3 hair_tone = vec3(0.80);                // 두피의 머리카락은 hair.gdshader와 같은 빛으로 그린다
 uniform bool marked = true;                         // 그림의 투명도에 자리가 적혀 있는가: 0.5는 살, 크면 머리카락, 작으면 눈구멍
 uniform vec3 wrap = vec3(0.46, 0.28, 0.22);         // 볕이 그늘 쪽으로 번지는 만큼. 붉은빛이 가장 멀리 번진다
@@ -26,15 +26,16 @@ uniform vec2 gaze = vec2(0.0);                      // 눈동자를 옮긴 만�
 uniform vec4 lid_top = vec4(0.08, -0.36, 0.41, 0.42); // 뜬 눈의 위 가장자리: 가장 높은 곳의 x, 그 높이, 안쪽과 바깥쪽으로 내려오는 정도
 uniform vec4 lid_low = vec4(0.05, 0.50, 0.09, 0.25);
 uniform float soft = 0.24;                          // 그림에 이미 든 그늘(눈썹 밑, 코 옆)을 옅게 하는 정도. 게임의 빛과 겹쳐 두 번 어두워진다
-uniform float eye_tone = 0.66;
-uniform float eye_fill = 0.55;
+uniform float eye_tone = 1.0;
+uniform float eye_fill = 1.0;
 
 varying vec4 v_open; // 빛이 열린 쪽과 벌어진 각도의 코사인. 눈알에서는 x가 왼눈(+)과 오른눈(-), y와 z가 열린 쪽의 옆과 위
 varying float v_f0;
 varying float v_hair;
 
 void vertex() {
-	v_open = (COLOR * 255.0 - 128.0) / 127.0;
+	// 팔다리와 발에는 구워 둔 원뿔이 없다. 정점 색이 없으면 흰색으로 읽혀서, 빛이 닫힌 것으로 셈해 새까매졌다
+	v_open = marked ? (COLOR * 255.0 - 128.0) / 127.0 : vec4(0.0);
 }
 
 void fragment() {

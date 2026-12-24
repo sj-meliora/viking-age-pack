@@ -120,7 +120,9 @@ def eye_tone(cfg, work, out, skin):
 def lining(hair, a_, b_, w_, h_, o):
     """흘러내린 머리의 안쪽 면: 겉면의 가닥 전체를 같은 굵기로 줄여 넣고, 영상의 목 옆에서 잰 그늘진 색과 명암의 폭에 맞춘다."""
     a, b, w, h = REG["fall"]; f = np.asarray(Image.fromarray(hair[b:b + h, a:a + w, :3]).resize((w_, h_), Image.BOX), float)[:, ::-1]; L = f.mean(-1); m = nd.gaussian_filter(L, (40, 25)); d = (L - m) / (L.std() + 1e-6)
-    return ((np.array(o["color"], float) * (1 + o["spread"] * np.clip(d, -1.7, 2.4))[..., None]) * np.linspace(o["top"], 1.0, h_)[:, None, None]).clip(0, 255)
+    # 영상에서 목에 붙은 곳은 새까맣고, 앞 가장자리로 갈수록 겉면만큼 밝아진다. 한 가지 색으로 두면 가장자리에 줄이 생기고 납작한 판처럼 보였다
+    u = (np.arange(w_) + .5) / w_; k = np.clip((o["fade"][1] - np.minimum(u, 1 - u)) / (o["fade"][1] - o["fade"][0]), 0, 1); k = (k * k * (3 - 2 * k))[None, :, None]; base = np.array(o["color"], float) * (1 - k) + np.array(o["near"], float) * k
+    return ((base * (1 + o["spread"] * np.clip(d, -1.7, 2.4))[..., None]) * np.linspace(o["top"], 1.0, h_)[:, None, None]).clip(0, 255)
 
 
 def edge_shade(hair, o):
@@ -189,10 +191,13 @@ def main():
                 for a, b_ in ((0, 1), (1, 2), (2, 0)): np.add.at(m, t[:, a], n[t[:, b_]]); np.add.at(m, t[:, b_], n[t[:, a]])
                 n = n * 2 + m; n /= np.linalg.norm(n, axis=1)[:, None] + 1e-9
         return v[t], n[t]
-    x, n_ = tr("fall"); done |= apply(hair, hs, tx["fall.uv"][~inn], x[~inn], n_[~inn], True, flow=cfg["turn"]["flow"]); a, b, _, _ = REG["fall"]; a_, b_, w_, h_ = REG["inner"]; hair[b_:b_ + h_, a_:a_ + w_, :3] = lining(hair, a_, b_, w_, h_, cfg["turn"]["lining"]); edge_shade(hair, cfg["turn"]["lining"]["edge"])
+    x, n_ = tr("fall"); done |= apply(hair, hs, tx["fall.uv"][~inn], x[~inn], n_[~inn], True, flow=cfg["turn"]["flow"]); a_, b_, w_, h_ = REG["inner"]
     g_ = GL(hs, hs, 1); done |= texels(g_, tx["fall.uv"][inn], hs)[0] >= 0; x, n_ = tr("braid_l"); done |= apply(hair, hs, tx["braid_l.uv"], x, n_, True, True)
     skin = eye_tone(cfg, work, out, skin)
-    rgb = fill(hair[..., :3], done); hair[..., :3] = rgb; Image.fromarray(skin).save(os.path.join(work, "skin.png")); Image.fromarray(hair).save(os.path.join(work, "hair.png"))
+    hair[..., :3] = fill(hair[..., :3], done); raw = hair.copy(); edge_shade(hair, cfg["turn"]["lining"]["edge"])
+    # 안쪽 면은 자리가 좁아서 한 화소가 1.2 mm였다. 그림을 두 배로 키우고, 안쪽에는 겉면의 가닥을 그만큼 더 촘촘히 넣는다
+    big_ = np.asarray(Image.fromarray(hair).resize((hs * 2, hs * 2), Image.LANCZOS)).copy(); big_[b_ * 2:(b_ + h_) * 2, a_ * 2:(a_ + w_) * 2, :3] = lining(raw, a_, b_, w_ * 2, h_ * 2, cfg["turn"]["lining"]); hair = big_
+    Image.fromarray(skin).save(os.path.join(work, "skin.png")); Image.fromarray(hair).save(os.path.join(work, "hair.png"))
 
 
 if __name__ == "__main__":

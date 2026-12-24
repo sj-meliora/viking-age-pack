@@ -67,7 +67,7 @@ def pushpull(img, w):
 
 class Views:
     """입력 그림 세 장(오른쪽은 왼쪽을 뒤집은 것)과, 모델이 가려지는지 보는 깊이."""
-    def __init__(self, cfg, occ_v, occ_t, face):
+    def __init__(self, cfg, occ_v, occ_t, face=None):
         self.h = cfg["height"]
         self.img, self.fg, self.z = {}, {}, {}
         for v in ("front", "left", "back"):
