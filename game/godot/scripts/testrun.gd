@@ -692,16 +692,20 @@ func _people() -> void:
 	var ids := []
 	for b in ["foot.L", "toe.L", "foot.R", "toe.R"]: ids.append(p.sk.find_bone(b))
 	var dt := 1.0 / 30.0
+	p.fresh = false
 	for tm in ["late", "night", "morning"]:
 		w.set_time(tm)
 		var secs := float(args.get("secs", "180"))
-		var stats := {"day_k": snappedf(w.day_k, 0.001), "walk_s": 0.0, "path_m": 0.0, "min_room": INF, "in_s": 0.0, "stops": []}
+		var stats := {"day_k": snappedf(w.day_k, 0.001), "walk_s": 0.0, "path_m": 0.0, "min_room": INF, "in_s": 0.0, "stops": [], "dress": [], "night_out_s": 0.0}
 		var slips := []
 		var was := []
 		for i in int(secs / dt):
 			var a0: Vector2 = p.pos
 			var st: String = p.state
+			var wore: String = p.outfit
 			ps.step(dt, Vector3(200, 0, 0), p.node.position + Vector3(0, 1, 5))
+			if p.outfit != wore: stats.dress.append([p.outfit, snappedf(i * dt, 0.1), "안" if p.inside else "밖", p.state])
+			if p.outfit == "night" and not p.inside: stats.night_out_s += dt # 밤 옷으로 밖에 있던 시간은 0이어야 한다
 			stats.path_m += a0.distance_to(p.pos)
 			if p.state == "walk": stats.walk_s += dt
 			elif st == "walk": stats.stops.append([p.node_at, snappedf(p.pos.x, 0.01), snappedf(p.pos.y, 0.01), int(rad_to_deg(p.yaw)), snappedf(i * dt, 0.1), p.inside])
@@ -721,6 +725,37 @@ func _people() -> void:
 		slips.sort()
 		if slips.size() > 0: stats.slip = [snappedf(slips[slips.size() / 2], 0.001), snappedf(slips[slips.size() * 9 / 10], 0.001)]
 		out.days[tm] = stats
+	# 어느 때에 밤이 되어도 집으로 돌아가는가: 낮의 여러 순간에서 밤으로 바꾸고, 집에 닿기까지의 시간을 잰다
+	var backs := []
+	for t in 12:
+		w.set_time("late")
+		ps.dress(p, "day")
+		p.home = false
+		ps.put(p, People.STOPS[t % People.STOPS.size()])
+		p.left = 0.0
+		for i in int((2.0 + t * 1.9) / dt): ps.step(dt, Vector3(200, 0, 0), p.node.position + Vector3(0, 1, 5))
+		w.set_time("night")
+		var sec := 0.0
+		while sec < 90.0 and not (p.inside and p.state == "stand" and p.node_at == "hearth"):
+			ps.step(dt, Vector3(200, 0, 0), p.node.position + Vector3(0, 1, 5))
+			sec += dt
+		backs.append(snappedf(sec, 0.1))
+	out.backs = backs
+	print("집에 닿기까지(초) ", backs)
+	# 바라보고 있는 동안에는 옷이 바뀌지 않고, 눈을 돌리면 바뀌는가
+	var cam: Camera3D = main.get_viewport().get_camera_3d()
+	ps.put(p, "hearth")
+	p.home = true
+	w.set_time("night")
+	var from := w.from_house(1.8, 0.0)
+	var watch := []
+	for look in [true, false]:
+		cam.global_position = Vector3(from.x, p.node.position.y + 1.6, from.y)
+		cam.look_at(Vector3(p.pos.x, p.node.position.y + 1.0, p.pos.y) if look else Vector3(2.0 * from.x - p.pos.x, p.node.position.y + 1.0, 2.0 * from.y - p.pos.y))
+		for i in int(12.0 / dt): ps.step(dt, Vector3(200, 0, 0), cam.global_position)
+		watch.append([("보는 동안" if look else "돌아선 뒤"), p.outfit])
+	out.watch = watch
+	print(watch)
 	var fa := FileAccess.open(args.get("out", "user://people.json"), FileAccess.WRITE)
 	fa.store_string(JSON.stringify(out, "  "))
 	fa.close()

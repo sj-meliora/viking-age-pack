@@ -9,11 +9,11 @@
 - 땋은 머리는 세 가닥의 관을 8자로 꼬아 길을 따라 놓는다.
 좌우는 같다. 결과: hair.npz (묶음마다 정점, 삼각형, 무늬의 좌표 uv, 옷의 종류를 가르는 이름)
 """
-import json
 import os
 import sys
 
 import numpy as np
+import scipy.sparse as sp
 from scipy import ndimage as nd
 from scipy.interpolate import CubicSpline, PchipInterpolator
 from scipy.spatial import cKDTree
@@ -21,6 +21,7 @@ from scipy.spatial import cKDTree
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
+import conf  # noqa: E402
 import fit  # noqa: E402
 import pose  # noqa: E402
 import raster as R  # noqa: E402
@@ -40,7 +41,7 @@ def hair_depth(P, line, headw):
     return np.where(headw > 0.3, d, -1.0)
 
 
-def cap(F, V, cfg):
+def cap(F, V, aim, cfg):
     """머리의 겉면을 머리카락의 윤곽까지 민다."""
     hc = cfg["hair"]
     tp = F.tp
@@ -50,38 +51,30 @@ def cap(F, V, cfg):
     e = cfg["fit"]["face"]["ear"]
     v0 = F.tp_v0
     ear[(np.abs(v0[:, 0]) > e["inner"] - 0.003) & (v0[:, 1:] > np.array(e["lo"]) - 0.003).all(1) & (v0[:, 1:] < np.array(e["hi"]) + 0.002).all(1)] = True
-    d = hair_depth(V, hc["hairline_side"], np.where(V[:, 2] > 1.47, headw + neckw, 0))
+    d = hair_depth(aim, hc["hairline_side"], np.where(aim[:, 2] > 1.47, headw + neckw, 0))      # 난 선은 그림에서 읽었다
     body = np.zeros(F.n, bool)
     body[F.body] = True
     hairy = body & (d > 0) & ~ear
-    rise = np.clip(d / hc["cap"]["rise"], 0, 1)
-    rise = np.where(hairy, rise * rise * (3 - 2 * rise), 0)
-    # 목표의 윤곽: 앞에서 본 선(좌우 대칭)과 옆에서 본 선
-    F.V0, F.V = V.copy(), V.copy()
-    con = {}
-    for v, key in (("front", "top"), ("left", "side")):
-        q = np.array(hc["cap"][key], float)
-        s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]
-        cs = CubicSpline(s, q)
-        t = np.linspace(0, s[-1], 300)
-        p, dt = cs(t), cs(t, 1)
-        n = np.stack([-dt[:, 1], dt[:, 0]], 1)
-        n /= np.linalg.norm(n, axis=1)[:, None]
-        if v == "front":
-            p = np.concatenate([p, p * [-1, 1]]); n = np.concatenate([n, n * [-1, 1]])
-        con[v] = (p, n)
-    fixed = F.body[~hairy[F.body]]
-    fix = [fit.point_rows(F, fixed[:, None], np.ones((len(fixed), 1)), a, V[fixed, a], 30.0) for a in range(3)]
-    for it in range(8):
-        lam = 20 * (0.5 / 20) ** (it / 7)
-        rows, msg = list(fix), []
-        for v in ("front", "left"):
-            r, res = fit.silhouette_rows(F, v, *con[v], ~(hairy & (rise > 0.25)), maxd=0.05, face=0.45, near=0.004)
-            rows.append(r); msg.append("%s %d점 중앙 %.1f mm" % (v, len(res), np.median(res) * 1e3 if len(res) else -1))
-        D = F.solve(rows, lam)
-        F.V = F.V0 + D * np.maximum(rise, 0)[:, None] ** 0.5
-        print("머리의 겉면", it, " | ".join(msg), flush=True)
-    V = F.V.copy()
+    # 머리카락의 두께를 살의 결을 따라 얹는다. 그림의 윤곽에 바로 맞추면 머리카락이 난 선에서 벽처럼 솟아서 두상이 상자처럼 각졌다
+    # (사용자: "두상도 너무 크고 각진데다"). 두께는 앞모습과 옆모습의 윤곽에서 쟀고, 난 선에서 비스듬히 올라간다
+    N = R.vnormals(V, F.T); A = F.A.tocsr(); A = sp.diags(1 / np.maximum(np.asarray(A.sum(1)).ravel(), 1)) @ A
+    N = np.where(np.isfinite(N), N, 0)
+    for _ in range(30):
+        N = 0.4 * N + 0.6 * (A @ N)
+    N /= np.linalg.norm(N, axis=1)[:, None] + 1e-9
+    q = np.abs(N) ** 1.5; q /= q.sum(1, keepdims=True) + 1e-9
+    c = hc["cap"]; thick = q @ np.array([c["side"], 0.0, c["top"]]) + q[:, 1] * np.where(N[:, 1] > 0, c["back"], c["front"])
+    rise = np.where(hairy, 1 - np.exp(-np.clip(d, 0, None) / c["ramp"]), 0)
+    D = N * (thick * rise)[:, None]; S0 = V.copy(); V = V + D
+    w = np.where(hairy, np.clip(d / 0.03, 0, 1), 0)[:, None]                 # 귀와 얼굴의 살은 그대로 둔다
+    for _ in range(c["calm"]):
+        V = V + 0.5 * w * (A @ V - V)
+    # 다듬으며 줄어든 두께를 되돌린다
+    lost = ((S0 + D - V) * N).sum(1)
+    for _ in range(20):
+        lost = 0.5 * lost + 0.5 * (A @ lost)
+    V = V + N * (lost * w[:, 0])[:, None]
+    print("머리카락의 두께: 가장 두꺼운 곳 %.1f mm" % (1e3 * np.linalg.norm(V - S0, axis=1)[hairy].max()))
     # 가르마: 이마에서 정수리까지 가운데를 얕게 판다
     N = R.vnormals(V, F.T)
     g = np.exp(-(V[:, 0] / 0.004) ** 2) * rise * (V[:, 1] < 0.03) * (V[:, 2] > 1.6)
@@ -202,7 +195,7 @@ def frames(p, up):
     return t, n, np.cross(t, n)
 
 
-def braid(path, normals, width, turns, seg, sides=8, closed=False):
+def braid(path, normals, width, turns, seg, sides=8, closed=False, tip=0.0):
     """세 가닥을 8자로 꼰 땋은 머리. 가닥마다 관 하나. width는 (처음, 끝)."""
     P, T, UV = [], [], []
     s = np.linspace(0, 1, seg, endpoint=not closed)
@@ -212,6 +205,8 @@ def braid(path, normals, width, turns, seg, sides=8, closed=False):
         n = normals - t * (normals * t).sum(1)[:, None]; n /= np.linalg.norm(n, axis=1)[:, None]; b = np.cross(t, n)
     L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
     w = width[0] + (width[1] - width[0]) * np.clip(s * 3.0, 0, 1)
+    if tip:                                                  # 처음은 머리카락 속에서 가늘게 나온다
+        w = w * (tip + (1 - tip) * np.clip(s / 0.16, 0, 1) ** 0.8)
     off = 0
     for k in range(3):
         ph = 2 * np.pi * (turns * s + k / 3)
@@ -239,14 +234,14 @@ def mirror(g):
 
 
 def main():
-    cfg = json.load(open(sys.argv[1]))
+    cfg = conf.load(sys.argv[1])
     out = sys.argv[2]
     hc = cfg["hair"]
     tp = pose.Tpl(os.path.join(ROOT, "pipeline", "templates", "makehuman", "body-%s.npz" % cfg["name"]))
     z = np.load(os.path.join(out, "body_t.npz"))
     F = fit.Fitter(tp, z["v"], cfg["height"])
     F.tp_v0 = z["v0"]
-    V, hairy, depth = cap(F, z["v"].copy(), cfg)
+    V, hairy, depth = cap(F, z["v"].astype(float), z["aim"].astype(float), cfg)
     # 땋은 머리: 길을 매끄럽게 잇고, 머리의 겉면에 얹는다
     N = R.vnormals(V, F.T)
     head = F.body[V[F.body, 2] > 1.5]
@@ -273,7 +268,7 @@ def main():
         p = seat(p, w * 0.32 - b["sink"])
         n = seat.n
         p[1:-1] = p[1:-1] * 0.5 + (p[:-2] + p[2:]) * 0.25
-    v, t, uv = braid(p, n, b["width"], b["turns"], seg)
+    v, t, uv = braid(p, n, b["width"], b["turns"], seg, tip=b["tip"])
     G["braid_l"] = dict(v=v, t=t, uv=uv)
     G["braid_r"] = mirror(G["braid_l"])
     # 매듭: 땋은 고리와 가운데를 가로지르는 짧은 땋은 머리

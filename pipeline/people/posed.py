@@ -4,7 +4,6 @@
 실행: python3 pipeline/people/posed.py <설정.json> <출력 폴더> <그림> [방향,...] [가운데 z] [보이는 높이] [칸의 너비] [--clip=이름:프레임,...]
 --clip이 없으면 쉬는 자세(A)를 그린다.
 """
-import json
 import os
 import sys
 from multiprocessing import Pool
@@ -14,6 +13,7 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import conf  # noqa: E402
 import preview as PV  # noqa: E402
 import raster as R  # noqa: E402
 from cloth_texture import weld_normals  # noqa: E402
@@ -28,14 +28,12 @@ def lbs(v, j, w, D):
 
 class Model:
     """옷을 입은 모델의 면과 무늬 좌표. preview.load와 같은 면을 고른다."""
-    def __init__(self, cfg, out):
+    def __init__(self, cfg, out, show="shod"):
         f = os.path.join(out, "skin.npz")
         self.r = np.load(f if os.path.exists(f) else os.path.join(out, "rig.npz"))
         z = self.r
         self.names = [str(n) for n in z["names"]]; self.rest = z["rest"]
-        P, N, TT, UV, K, C = PV.load(cfg, out)
-        # preview는 부품을 차례로 이어 붙인다: 몸 둘(피부, 나머지), 눈 둘, 머리카락 넷, 옷
-        keys = ["body"] * 4 + ["fall", "braid_l", "braid_r", "knot"] + [k[:-3] for k in np.load(os.path.join(out, "cloth-tex.npz")).files]
+        keys = []; P, N, TT, UV, K, C = PV.load(cfg, out, keys, show)      # preview가 이어 붙인 부품의 차례
         self.keys, self.T, self.UV, self.K, self.C = keys, TT, UV, K, C
         self.v = np.concatenate([z[k + ".v"] for k in keys]).astype(float)
         self.j = np.concatenate([z[k + ".j"] for k in keys]).astype(int); self.w = np.concatenate([z[k + ".w"] for k in keys]).astype(float)
@@ -53,7 +51,9 @@ class Model:
 
 def textures(out):
     tex = []
-    for f in ("skin.png", "hair.png", "cloth.png"):
+    for f in ("skin.png", "hair.png", "cloth.png", "limb.png"):
+        if not os.path.exists(os.path.join(out, f)):
+            continue
         a = np.asarray(Image.open(os.path.join(out, f)).convert("RGBA"), np.float32) / 255
         tex.append(np.dstack([lin(a[..., :3]), a[..., 3]]))
     return tex
@@ -66,11 +66,11 @@ def one(a):
 def main():
     global TEX
     clip = next((a[7:] for a in sys.argv if a.startswith("--clip=")), "")
-    av = [a for a in sys.argv if not a.startswith("--")]
-    cfg = json.load(open(av[1])); out = av[2]
+    av = [a for a in sys.argv if not a.startswith("--")]; show = next((a[7:] for a in sys.argv if a.startswith("--show=")), "shod")
+    cfg = conf.load(av[1]); out = av[2]
     yaws = [float(a) for a in av[4].split(",")] if len(av) > 4 else [0, 90, 180]
     zc, hh, w = (float(a) for a in (av[5:8] if len(av) > 7 else (0.86, 1.80, 600)))
-    M = Model(cfg, out); TEX = textures(out)
+    M = Model(cfg, out, show); TEX = textures(out)
     poses = [None]
     if clip:
         nm, fr = clip.split(":")

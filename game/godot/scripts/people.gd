@@ -1,11 +1,12 @@
 class_name People
 extends Node3D
-# 농장의 식구 (#46, #51). 지금은 아내 한 사람이다. 모델과 동작은 pipeline/people이 만든 assets/people/wife-day.glb, 걸음의 빠르기는
-# data/wife.json에서 온다. 치마와 머리카락의 움직임은 동작에 이미 들어 있어서 게임에서는 따로 셈하지 않는다.
+# 농장의 식구 (#45, #46, #51). 지금은 아내 한 사람이다. 모델과 동작은 pipeline/people이 만든 assets/people/wife-day.glb(낮 옷)와
+# wife-night.glb(밤 옷), 걸음의 빠르기는 data/wife.json에서 온다. 치마와 머리카락의 움직임은 동작에 이미 들어 있어서 게임에서는 따로 셈하지 않는다.
 #
 # 낮에는 마당의 몇 자리를 오가며 걷고 서 있고, 밤에는 집 안의 화덕 앞에 있는다. 나아가는 빠르기는 디딘 발이 땅에서 미끄러지지 않도록
 # 걷는 동작에서 읽은 표(_gait)를 따른다. 주인공이 앞을 막으면 서서 기다리고, 가까이 오면 고개를 돌려 본다. 주인공의 길은 막는다.
-# (Claude가 정한 결정)
+# 밤에는 집 안에서 밤 옷으로 갈아입고, 아침에는 낮 옷으로 갈아입은 뒤에 나온다. 옷이 눈앞에서 바뀌지 않도록, 화면에 보이지 않을 때에만
+# 갈아입는다. 밤 옷에는 낮은 신을 신기고, 신에 가리는 발은 따로 된 메시라서 숨겨 둔다. (Claude가 정한 결정)
 
 const VIEW := 110.0         # 이보다 멀면 그리지 않는다 (m)
 const LIVE := 70.0          # 이보다 멀면 동작을 멈추고 자리만 옮긴다 (m)
@@ -14,6 +15,9 @@ const RADIUS := 0.27
 const TURN := 2.4           # 걸으면서 몸을 돌리는 빠르기 (rad/s)
 const NIGHT := 0.30         # 하늘빛이 이보다 어두우면(world.day_k) 집 안에 있는다
 const GAZE := 4.2           # 주인공이 이만큼 가까우면 바라본다 (m)
+const FILL := 1.6           # 살과 머리카락이 되받는 빛의 몫
+const LID_AXIS := Vector3.RIGHT
+const LID := 0.62           # 눈을 감을 때 윗눈꺼풀이 도는 각도 (rad)
 
 # 서 있을 자리와 길. inside는 집의 좌표, 나머지는 세계의 (x, z)다. 이어진 자리(link)끼리는 곧게 걸을 수 있다 (--test=people이 확인한다)
 const NODES := {
@@ -50,29 +54,25 @@ func at(n: String) -> Vector2:
 func _tex(n: String) -> Texture2D:
 	return load("res://assets/people/%s.png" % n)
 
+# 살과 머리카락은 빛이 속으로 번지는 셈을 직접 하는 셰이더로 그린다 (skin.gdshader, hair.gdshader)
+func _shaded(shader: String, tex: String) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/%s.gdshader" % shader)
+	m.set_shader_parameter("tex", _tex(tex))
+	return m
+
 func _materials(who: String) -> Dictionary:
-	var skin := StandardMaterial3D.new()
-	skin.albedo_texture = _tex(who + "-skin")
-	# 주인공과 나란히 세워서 볕 아래의 밝기를 맞췄다. 살빛이 밝아서 가장자리 빛(rim)을 더하면 얼굴이 하얗게 날아간다
-	skin.albedo_color = Color(0.88, 0.88, 0.88)
-	skin.roughness = 0.74
-	skin.metallic_specular = 0.22
-	skin.subsurf_scatter_enabled = Settings.sss
-	skin.subsurf_scatter_strength = 0.20
-	skin.subsurf_scatter_skin_mode = true
-	var hair := StandardMaterial3D.new()
-	hair.albedo_texture = _tex(who + "-hair")
-	hair.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	hair.alpha_scissor_threshold = 0.45
-	hair.cull_mode = BaseMaterial3D.CULL_DISABLED
-	hair.albedo_color = Color(0.87, 0.87, 0.87)
-	hair.roughness = 0.62
-	hair.metallic_specular = 0.16
+	var skin := _shaded("skin", who + "-skin")
+	var e: Array = info.get("eye", [0, 0, 0, 0])
+	skin.set_shader_parameter("eye_rect", Vector4(e[0], e[1], e[2], e[3]))
+	return {"skin": skin, "hair": _shaded("hair", who + "-hair"), "cloth": _cloth(who + "-cloth")}
+
+func _cloth(tex: String) -> StandardMaterial3D:
 	var cloth := StandardMaterial3D.new()
-	cloth.albedo_texture = _tex(who + "-cloth")
+	cloth.albedo_texture = _tex(tex)
 	cloth.normal_enabled = true
-	cloth.normal_texture = _tex(who + "-cloth-n")
-	var orm := _tex(who + "-cloth-orm")
+	cloth.normal_texture = _tex(tex + "-n")
+	var orm := _tex(tex + "-orm")
 	cloth.roughness_texture = orm
 	cloth.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
 	cloth.metallic = 1.0
@@ -80,38 +80,80 @@ func _materials(who: String) -> Dictionary:
 	cloth.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
 	cloth.metallic_specular = 0.16
 	cloth.cull_mode = BaseMaterial3D.CULL_DISABLED
+	cloth.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	# 볕 든 땅에서 되비친 빛 (hero.gd의 _tune_materials와 같은 방법)
 	cloth.emission_enabled = true
 	cloth.emission_texture = cloth.albedo_texture
 	cloth.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
 	cloth.emission = Color(1.0, 0.86, 0.66)
 	cloth.emission_energy_multiplier = 0.0
-	var out := {"skin": skin, "hair": hair, "cloth": cloth}
-	for k in out: out[k].texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	return out
+	return cloth
 
-func _spawn(who: String, node: String) -> void:
-	var n: Node3D = (load("res://assets/people/%s-day.glb" % who) as PackedScene).instantiate()
+# 옷차림 하나: 모델, 동작, 뼈대, 재질
+func _wear(who: String, outfit: String, mats: Dictionary) -> Dictionary:
+	var n: Node3D = (load("res://assets/people/%s-%s.glb" % [who, outfit]) as PackedScene).instantiate()
 	w._add("people", n)
 	var ap: AnimationPlayer = n.find_children("*", "AnimationPlayer", true, false)[0]
 	var sk: Skeleton3D = n.find_children("*", "Skeleton3D", true, false)[0]
 	for c in ap.get_animation_list(): ap.get_animation(c).loop_mode = Animation.LOOP_LINEAR
 	ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-	var mats := _materials(who)
 	var meshes := n.find_children("*", "MeshInstance3D", true, false)
 	for mi in meshes:
 		for i in mi.mesh.get_surface_count():
 			mi.set_surface_override_material(i, mats[mi.mesh.surface_get_material(i).resource_name])
 		mi.visibility_range_end = VIEW
 		mi.extra_cull_margin = 1.0
-	var p := {"who": who, "node": n, "ap": ap, "sk": sk, "meshes": meshes, "mats": mats, "head": sk.find_bone("head"), "neck": sk.find_bone("neck"),
+		if mi.name.ends_with("_feet"): mi.visible = false # 신을 신고 있을 때에는 발을 그리지 않는다 (눕는 동작 #47에서 신과 바꾼다)
+	n.visible = false
+	return {"node": n, "ap": ap, "sk": sk, "meshes": meshes, "mats": mats, "head": sk.find_bone("head"), "neck": sk.find_bone("neck"),
+		"lids": [sk.find_bone("lid.L"), sk.find_bone("lid.R")]}
+
+func _spawn(who: String, node: String) -> void:
+	var mats := _materials(who)
+	var wear := {"day": _wear(who, "day", mats)}
+	if ResourceLoader.exists("res://assets/people/%s-night.glb" % who): # 살과 머리카락의 재질은 두 옷차림이 함께 쓴다
+		var cloth := _cloth(who + "-night-cloth")
+		var limb := _shaded("skin", who + "-night-limb")
+		wear.night = _wear(who, "night", {"skin": mats.skin, "hair": mats.hair, "cloth": cloth, "limb": limb, "feet": limb, "shoes": cloth})
+	var p := {"who": who, "wear": wear, "outfit": "day", "unseen": 0.0, "fresh": true,
 		"pos": Vector2.ZERO, "yaw": 0.0, "y": 0.0, "state": "stand", "left": rng.randf_range(6.0, 12.0), "node_at": node, "stop": STOPS.find(node), "route": [], "goal": node,
-		"phase": 0.0, "home": false, "inside": false, "gaze": 0.0, "nod": 0.0, "wait": 0.0, "speed": 0.0, "bounce": -1.0}
+		"phase": 0.0, "home": false, "inside": false, "gaze": 0.0, "nod": 0.0, "eyes": Vector2.ZERO, "glance": Vector2.ZERO, "dart": 0.0, "meet": 0.0, "met": false, "lid": 0.0, "blink": 2.0, "wait": 0.0, "speed": 0.0, "bounce": -1.0}
+	p.merge(wear.day)
+	p.node.visible = true
 	p.block = {"seg": true, "a": Vector2.ZERO, "b": Vector2.ZERO, "r": RADIUS, "person": true}
 	p.gait = _gait(p)
 	w.obstacles.append(p.block)
 	list.append(p)
 	put(p, node)
+
+# 옷을 갈아입힌다. 자리와 상태는 그대로이고, 그리는 모델만 바뀐다
+func dress(p: Dictionary, outfit: String) -> void:
+	if p.outfit == outfit or not p.wear.has(outfit): return
+	p.node.visible = false
+	p.merge(p.wear[outfit], true)
+	p.outfit = outfit
+	p.node.visible = true
+	p.bounce = -1.0
+	(p.ap as AnimationPlayer).play("walk" if p.state == "walk" else "idle")
+	if p.state == "walk": (p.ap as AnimationPlayer).seek(p.phase * p.gait.dur, true)
+	else: (p.ap as AnimationPlayer).advance(rng.randf() * 3.0)
+	_layers(p)
+	_place(p)
+
+# 화면에 보이는가. 카메라가 집 밖에 있으면 앞벽의 열린 문으로만 보인다
+func seen(p: Dictionary) -> bool:
+	var c := get_viewport().get_camera_3d()
+	if c == null: return false
+	if p.inside and not w.in_hall(c.global_position.x, c.global_position.z):
+		var a := w.to_house(c.global_position.x, c.global_position.z)
+		var b := w.to_house(p.pos.x, p.pos.y)
+		var wall: float = w.house_half().y
+		if a.y <= wall or b.y >= wall: return false
+		if absf(lerpf(a.x, b.x, (a.y - wall) / (a.y - b.y)) - w.house_info.door[0]) > 1.1: return false
+	for h in [0.1, 0.9, 1.6]:
+		for sx in [-0.5, 0.5]:
+			if c.is_position_in_frustum(p.node.position + Vector3(0, h, 0) + c.global_basis.x * sx): return true
+	return false
 
 # 이 자리에 바로 세운다
 func put(p: Dictionary, node: String) -> void:
@@ -177,9 +219,6 @@ func _speed(p: Dictionary) -> float:
 	var i := int(f) % v.size()
 	return lerpf(v[i], v[(i + 1) % v.size()], f - floorf(f))
 
-func set_sss(on: bool) -> void:
-	for p in list: p.mats.skin.subsurf_scatter_enabled = on
-
 func _layers(p: Dictionary) -> void:
 	p.inside = w.indoors(p.pos.x, p.pos.y)
 	for mi in p.meshes: mi.layers = 1 | (World.INTERIOR_LAYER if p.inside else 0)
@@ -231,7 +270,19 @@ func step(dt: float, hero: Vector3, cam: Vector3) -> void:
 	for p in list:
 		var h := Vector2(hero.x, hero.z)
 		# 밤이 되면 집으로 들어가고, 날이 밝으면 다시 나온다. 시각을 버튼으로 바꾸면 하늘이 넘어가는 사이에 걸어서 들어간다
-		if night != p.home:
+		if p.fresh:                 # 밤에 시작하면 처음부터 밤 옷을 입고 집 안에 있다
+			p.fresh = false
+			if night and not p.home:
+				p.home = true
+				put(p, "hearth")
+				dress(p, "night")
+		# 집 안에 서 있고 화면에 보이지 않을 때에만 갈아입는다
+		var outfit := "night" if night else "day"
+		if p.outfit != outfit and p.wear.has(outfit) and p.inside and p.state != "walk" and not seen(p):
+			p.unseen += dt
+			if p.unseen > 0.6: dress(p, outfit)
+		else: p.unseen = 0.0
+		if night != p.home and (night or p.outfit == "day"): # 아침에는 낮 옷으로 갈아입은 뒤에 나온다
 			p.home = night
 			if p.route.is_empty(): go(p, "hearth" if night else STOPS[p.stop])
 			else: p.goal = ""       # 다음 자리에 닿으면 새로 고른다
@@ -254,7 +305,8 @@ func step(dt: float, hero: Vector3, cam: Vector3) -> void:
 					p.wait = 0.0
 					p.left = 0.0
 			elif p.left <= 0.0:
-				if p.home: p.left = 20.0
+				if p.home and p.node_at != "hearth": go(p, "hearth")
+				elif p.home: p.left = 20.0
 				else:
 					p.stop = (p.stop + 1 + rng.randi() % 2) % STOPS.size()
 					go(p, STOPS[p.stop])
@@ -269,6 +321,8 @@ func step(dt: float, hero: Vector3, cam: Vector3) -> void:
 		if absf(b - p.bounce) > 0.002:
 			p.bounce = b
 			p.mats.cloth.emission_energy_multiplier = b * 0.4
+			for k in p.mats: # 살과 머리카락이 땅과 옷에서 되받는 빛. 눈구멍과 옆머리의 그늘이 새까매지지 않게 한다
+				if p.mats[k] is ShaderMaterial: p.mats[k].set_shader_parameter("fill", b * FILL)
 
 # 가려는 쪽을 주인공이 막고 있는가
 func _blocked(p: Dictionary, h: Vector2) -> bool:
@@ -313,23 +367,47 @@ func _walk(p: Dictionary, dt: float, h: Vector2) -> void:
 				p.node_at = p.route[0]
 				p.route = []
 				(p.ap as AnimationPlayer).speed_scale = 1.0
-				_stand(p, rng.randf_range(9.0, 22.0))
+				_stand(p, 0.6 if p.goal == "" else rng.randf_range(9.0, 22.0)) # 걷는 사이에 밤낮이 바뀌었으면 곧 다시 간다
 				return
 
-# 주인공이 가까이 앞쪽에 있으면 고개를 돌려 본다. 목과 머리가 나눠 돌고, 머리카락은 머리의 뼈를 따라간다
+# 주인공이 가까이 앞쪽에 있으면 바라본다. 눈동자가 먼저 가고 고개는 그 일부만 뒤따른다. 몇 초 바라보다가 다른 데를 보고, 가끔 눈을
+# 깜박인다. 쉬지 않고 뚫어지게 쳐다보게 두었더니 사용자가 섬뜩하다고 했다 (#44)
 func _look(p: Dictionary, dt: float, hero: Vector3) -> void:
 	var d: Vector3 = hero - p.node.position
 	var a := angle_difference(p.yaw, atan2(d.x, d.z))
 	var r := Vector2(d.x, d.z).length()
-	var yaw := 0.0
-	var nod := 0.0
+	p.meet -= dt
 	if r < GAZE and r > 0.4 and absf(a) < 1.75:
-		yaw = clampf(a, -0.72, 0.72)
-		nod = clampf(atan2(d.y + 0.12, r), -0.25, 0.25)
-	p.gaze = lerpf(p.gaze, yaw, 1.0 - exp(-dt * 3.2))
-	p.nod = lerpf(p.nod, nod, 1.0 - exp(-dt * 3.2))
-	if absf(p.gaze) < 0.004 and absf(p.nod) < 0.004: return
+		if p.meet <= 0.0:
+			p.met = not p.met
+			p.meet = rng.randf_range(2.6, 5.0) if p.met else rng.randf_range(1.8, 4.0)
+	else:
+		p.met = false
+		p.meet = minf(p.meet, 0.3)
+	var aim := Vector2.ZERO            # 바라볼 쪽 (rad, 왼쪽과 위가 +)
+	if p.met: aim = Vector2(clampf(a, -1.05, 1.05), clampf(atan2(d.y + 0.10, r), -0.3, 0.3))
+	# 눈동자는 가만히 있지 않고 조금씩 옮겨 다닌다
+	p.dart -= dt
+	if p.dart <= 0.0:
+		p.dart = rng.randf_range(0.5, 1.6) if p.met else rng.randf_range(0.8, 2.6)
+		p.glance = Vector2(rng.randf_range(-0.03, 0.03), rng.randf_range(-0.02, 0.02)) if p.met else Vector2(rng.randf_range(-0.22, 0.22), rng.randf_range(-0.12, 0.04))
+	var head := Vector2(clampf(aim.x * 0.72, -0.72, 0.72), clampf(aim.y * 0.7, -0.25, 0.25))
+	p.gaze = lerpf(p.gaze, head.x, 1.0 - exp(-dt * 3.2))
+	p.nod = lerpf(p.nod, head.y, 1.0 - exp(-dt * 3.2))
+	var want: Vector2 = aim + p.glance - Vector2(p.gaze, p.nod)
+	want = Vector2(clampf(want.x, -0.42, 0.42), clampf(want.y, -0.26, 0.2))
+	p.eyes = p.eyes.lerp(want, 1.0 - exp(-dt * 26.0))
+	p.mats.skin.set_shader_parameter("gaze", Vector2(p.eyes.x, -p.eyes.y) * 0.95)
+	# 깜박임: 0.09초에 감고 0.16초에 뜬다. 눈을 내리깔면 눈꺼풀도 조금 따라 내려온다
+	p.blink -= dt
+	if p.blink < -0.25: p.blink = rng.randf_range(1.8, 5.2) if rng.randf() > 0.12 else 0.12
+	var shut := 0.0
+	if p.blink < 0.0: shut = smoothstep(0.0, 0.09, -p.blink) * (1.0 - smoothstep(0.09, 0.25, -p.blink))
+	var lid: float = LID * maxf(shut, clampf(-p.eyes.y, 0.0, 0.26) * 0.9)
 	var sk: Skeleton3D = p.sk
+	for i in p.lids:
+		if i >= 0: sk.set_bone_pose_rotation(i, sk.get_bone_rest(i).basis.get_rotation_quaternion() * Quaternion(LID_AXIS, lid))
+	if absf(p.gaze) < 0.004 and absf(p.nod) < 0.004: return
 	for q in [["neck", 0.4], ["head", 0.6]]:
 		var i: int = p[q[0]]
 		var g := sk.get_bone_global_pose(i)

@@ -7,11 +7,12 @@
 평균을 내서 대칭으로 만든다(사람은 좌우가 같고, 그림의 좌우 차이는 그린 도구의 흔들림이다).
 결과: mask-front.png, mask-left.png, mask-back.png (그림과 같은 크기)
 """
-import json
 import os
 import sys
 
 import numpy as np
+
+import conf  # 이 폴더의 conf.py
 from PIL import Image
 from scipy import ndimage as nd
 
@@ -44,7 +45,7 @@ def signed(m):
 
 
 def main():
-    cfg = json.load(open(sys.argv[1]))
+    cfg = conf.load(sys.argv[1])
     out = sys.argv[2]
     os.makedirs(out, exist_ok=True)
     for view, name in cfg["images"].items():

@@ -15,6 +15,8 @@ import sys
 
 import numpy as np
 
+import conf  # 이 폴더의 conf.py
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 KEEP = ["body", "helper-l-eye", "helper-r-eye", "helper-l-eyelashes-1", "helper-l-eyelashes-2",
@@ -42,7 +44,7 @@ def load_obj(path):
 
 
 def main():
-    cfg = json.load(open(sys.argv[1]))
+    cfg = conf.load(sys.argv[1])
     data = sys.argv[2]
     tc = cfg["template"]
     v, vt, f, ft, g = load_obj(os.path.join(data, "3dobjs", "base.obj"))

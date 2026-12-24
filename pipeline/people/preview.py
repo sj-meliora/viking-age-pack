@@ -4,7 +4,6 @@
 실행: python3 pipeline/people/preview.py <설정.json> <출력 폴더> <그림> [방향(도),방향,...] [가운데 z] [보이는 높이 m] [칸의 너비]
 방향 0은 앞, 90은 인물의 왼쪽, 180은 뒤.
 """
-import json
 import os
 import sys
 from multiprocessing import Pool
@@ -15,14 +14,20 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
+import conf  # noqa: E402
 import pose  # noqa: E402
 import raster as R  # noqa: E402
 from cloth_texture import weld_normals  # noqa: E402
 from texture import lin, srgb  # noqa: E402
 
 
-def load(cfg, out):
-    """그릴 면을 모은다: 정점, 법선, 삼각형, 모서리마다의 무늬 좌표, 텍스처의 번호(-1은 한 가지 색), 색."""
+PAGE = {0: 0, 1: 1, 2: 2, 3: 3, 4: 3, 5: 2}                   # 재질마다의 텍스처: 살, 머리카락, 옷, 팔다리, 신에 가리는 발, 밤의 신발
+
+
+def load(cfg, out, keys=None, show="shod"):
+    """그릴 면을 모은다: 정점, 법선, 삼각형, 모서리마다의 무늬 좌표, 재질의 번호(-1은 한 가지 색), 색.
+    show: 밤 옷에서 shod는 신을 신은 모습, bare는 맨발, all은 둘 다."""
+    keys = [] if keys is None else keys
     tp = pose.Tpl(os.path.join(ROOT, "pipeline", "templates", "makehuman", "body-%s.npz" % cfg["name"]))
     V0 = np.load(os.path.join(out, "body_t.npz"))["v"]
     hz, tx = np.load(os.path.join(out, "hair.npz")), np.load(os.path.join(out, "tex.npz"))
@@ -31,8 +36,9 @@ def load(cfg, out):
     key = {tuple(t): i for i, t in enumerate(tx["skin_t"].tolist())}
     rest = np.array([tuple(t) not in key for t in T.tolist()])
     P, N, TT, UV, K, C, n = [], [], [], [], [], [], 0
-    def add(v, nn, t, uv, k, col):
+    def add(v, nn, t, uv, k, col, name="body"):
         nonlocal n
+        keys.append(name)
         P.append(v); N.append(nn); TT.append(t + n); UV.append(uv); K.append(np.full(len(t), k)); C.append(col); n += len(v)
     nb = R.vnormals(V, T)
     add(V, nb, tx["skin_t"], tx["skin_uv"], 0, np.zeros((len(tx["skin_t"]), 3)))
@@ -50,19 +56,25 @@ def load(cfg, out):
         add(V0, R.vnormals(V0, t), t, uv, 0, np.zeros((len(t), 3)))
     for k in ("fall", "braid_l", "braid_r", "knot"):
         v, t = hz[k + ".v"], hz[k + ".t"]
-        add(v, R.vnormals(v, t), t, tx[k + ".uv"], 1, np.zeros((len(t), 3)))
+        add(v, R.vnormals(v, t), t, tx[k + ".uv"], 1, np.zeros((len(t), 3)), k)
     if os.path.exists(os.path.join(out, "cloth-tex.npz")) and "--body" not in sys.argv:
         cl, ct = np.load(os.path.join(out, "cloth.npz")), np.load(os.path.join(out, "cloth-tex.npz"))
         # 옷에 가리는 몸은 뺀다
         c = V[TT[0]].mean(1)
-        cu = cfg["cloth"]["shift"]["cuff"]
-        keep = (c[:, 2] > 1.335) & (np.abs(c[:, 0]) < 0.16) | (np.abs(c[:, 0]) > cu - 0.04)
+        cu = cfg["cloth"]["shift"]["cuff"]; night = os.path.exists(os.path.join(out, "limb.npz"))
+        keep = (c[:, 2] > cfg["cloth"].get("skin_from", 1.335)) & (np.abs(c[:, 0]) < 0.16) | (np.abs(c[:, 0]) > cu - 0.04)
         TT[0], UV[0], K[0], C[0] = TT[0][keep], UV[0][keep], K[0][keep], C[0][keep]
-        c = V[T[rest]].mean(1); keep = np.abs(c[:, 0]) > cu - 0.04
+        c = V[T[rest]].mean(1); keep = (np.abs(c[:, 0]) > cu - 0.04) & (not night)
         TT[1], UV[1], K[1], C[1] = TT[1][keep], UV[1][keep], K[1][keep], C[1][keep]
+        if night:
+            lz = np.load(os.path.join(out, "limb.npz"))
+            for k, m in ((3, ~lz["cover"]), (4, lz["cover"] & (show != "shod"))):
+                add(V, nb, lz["t"][m], lz["uv"][m], k, np.zeros((m.sum(), 3)))
         for k in ct.files:
             k = k[:-3]; v, t = cl[k + ".v"], cl[k + ".t"]
-            add(v, weld_normals(v, t), t, ct[k + ".uv"], 2, np.zeros((len(t), 3)))
+            if night and "shoe" in k and show == "bare":
+                continue
+            add(v, weld_normals(v, t), t, ct[k + ".uv"], 5 if night and "shoe" in k else 2, np.zeros((len(t), 3)), k)
     return [np.concatenate(a) for a in (P, N, TT, UV, K, C)]
 
 
@@ -82,21 +94,23 @@ def shade(args):
     al[K == 1] = True
     img = np.full((H, W, 3), 0.90); zb = np.full((H, W), np.inf)
     for sel in (np.flatnonzero(~al), np.flatnonzero(al)):
+        if not len(sel):
+            continue
         for peel in range(4):
             tid, bc, z = look(T[sel])
             m = (tid >= 0) & (z < zb)
             f = sel[np.maximum(tid, 0)]
             col = C[f].copy(); alpha = np.ones((H, W))
-            for k in (0, 1, 2):
+            for k in PAGE:
                 u = m & (K[f] == k)
                 if not u.any():
                     continue
-                q = (UV[f[u]] * bc[u][..., None]).sum(1); t = tex[k]; h, w = t.shape[:2]
+                q = (UV[f[u]] * bc[u][..., None]).sum(1); t = tex[PAGE[k]]; h, w = t.shape[:2]
                 xy = np.clip(q * [w, h] - 0.5, 0, [w - 1.001, h - 1.001]); i = xy.astype(int); r = xy - i
                 v = sum(t[i[:, 1] + b, i[:, 0] + c] * ((r[:, 0] if c else 1 - r[:, 0]) * (r[:, 1] if b else 1 - r[:, 1]))[:, None] for b in (0, 1) for c in (0, 1))
                 col[u] = v[:, :3]; alpha[u] = v[:, 3]
             nn = (n[T[f]] * bc[..., None]).sum(2); nn /= np.linalg.norm(nn, axis=2)[..., None] + 1e-9
-            nn = np.where(((K[f] >= 1) & (nn[..., 1] > 0))[..., None], -nn, nn)
+            nn = np.where((np.isin(K[f], (1, 2, 5)) & (nn[..., 1] > 0))[..., None], -nn, nn)
             L = np.array([-0.40, -0.75, 0.55]); L /= np.linalg.norm(L)
             lit = 0.62 + 0.20 * nn[..., 2] + 0.55 * np.clip(nn @ L, 0, 1)
             on = m & (alpha > 0.5)
@@ -111,13 +125,13 @@ def shade(args):
 
 
 def main():
-    cfg = json.load(open(sys.argv[1])); out = sys.argv[2]
+    cfg = conf.load(sys.argv[1]); out = sys.argv[2]
     yaws = [float(a) for a in sys.argv[4].split(",")] if len(sys.argv) > 4 else [0, 90, 180]
     zc, hh, w = (float(a) for a in (sys.argv[5:8] if len(sys.argv) > 7 else (0.86, 1.80, 700)))
     G = load(cfg, out)
     sys.argv = [a for a in sys.argv if a != "--body"]
     tex = []
-    for f in ("skin.png", "hair.png", "cloth.png"):
+    for f in ("skin.png", "hair.png", "cloth.png", "limb.png"):
         if not os.path.exists(os.path.join(out, f)):
             continue
         a = np.asarray(Image.open(os.path.join(out, f)).convert("RGBA"), np.float32) / 255

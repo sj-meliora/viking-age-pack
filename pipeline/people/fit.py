@@ -22,6 +22,8 @@ from scipy.spatial import cKDTree
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
+import carve  # noqa: E402
+import conf  # noqa: E402
 import pose  # noqa: E402
 import raster as R  # noqa: E402
 
@@ -186,81 +188,6 @@ def face_rows(F, cfg):
     return rows, (tri, bc, X, on, x0)
 
 
-LIP_LINE = [78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 95, 88, 178, 87, 14, 317, 402, 318, 324]
-
-
-def shut_lips(F, V, X):
-    """입술의 안쪽 가장자리(입 안을 뺀 자리)를 그림의 입술 선으로 모아 입을 다문다. 둘레의 정점은 부드럽게 따라온다."""
-    f = F.tp.f[F.tp.group == 0]
-    E = np.sort(np.concatenate([f[:, [a, (a + 1) % 4]] for a in range(4)]), 1)
-    u, c = np.unique(E, axis=0, return_counts=True)
-    b = np.unique(u[c == 1])
-    b = b[F.V0[b, 2] < F.V0[F.tp.group_verts(1), 2].min() - 0.02]          # 눈꺼풀의 가장자리는 뺀다
-    x = np.abs(V[b, 0])
-    mid = np.poly1d(np.polyfit(np.abs(X[LIP_LINE, 0]), X[LIP_LINE, 1], 4))
-    ym = np.poly1d(np.polyfit(x, V[b, 1], 2))
-    up = F.V0[b, 2] > np.poly1d(np.polyfit(np.abs(F.V0[b, 0]), F.V0[b, 2], 2))(np.abs(F.V0[b, 0]))
-    D = np.zeros_like(V)
-    # 위와 아래가 0.2 mm쯤 겹치게 해서 틈으로 속이 보이지 않게 한다
-    D[b, 2] = mid(np.minimum(x, np.abs(X[78, 0]))) + np.where(up, -0.0002, 0.0002) - V[b, 2]
-    D[b, 1] = ym(x) + 0.0015 - V[b, 1]
-    free = np.setdiff1d(F.body[np.linalg.norm(V[F.body] - V[b].mean(0), axis=1) < 0.035], b)
-    dist, _ = cKDTree(V[b]).query(V[free])
-    free = free[dist < 0.008]
-    d = np.maximum(np.asarray(F.A.sum(1)).ravel(), 1)
-    for _ in range(80):
-        D[free] = (F.A @ D)[free] / d[free, None]
-    print("입술의 가장자리 %d점, 옮긴 높이 최대 %.1f mm" % (len(b), np.abs(D[b, 2]).max() * 1e3))
-    return V + D
-
-
-def seat_eyes(F, V, X, tri, on):
-    """눈알을 눈꺼풀 뒤에 놓는다. 가운데의 x와 높이는 눈동자의 특징점으로, 깊이와 크기는 눈꺼풀에 맞춘다."""
-    tp = F.tp
-    V = V.copy()
-    for k, (g, iris) in enumerate(((1, 473), (2, 468))):          # 인물의 왼쪽, 오른쪽
-        e = np.unique(tp.f[tp.group == g])
-        c0 = F.V0[e].mean(0)
-        r0 = np.linalg.norm(F.V0[e] - c0, axis=1).max()
-        near = F.body[np.linalg.norm(F.V0[F.body] - c0, axis=1) < r0 * 1.12]
-        mv = (V[near] - F.V0[near]).mean(0)
-        c1 = c0 + mv
-        sx = (X[473, 0] - X[468, 0]) / 2 * (1 if k == 0 else -1)
-        c1[0], c1[2] = sx, (X[473, 1] + X[468, 1]) / 2
-        # 공 모양의 눈알은 눈꼬리에서 눈꺼풀과 벌어진다. 앞쪽의 겉면을 눈꺼풀의 가장자리가 놓인 곡면(2차 면)에 맞춘다.
-        # 가장자리의 고리 밖에서는 곡면을 잇지 않고(밖으로 휘어 나온다) 뒤로 물린다
-        q = F.T[np.isin(F.T, F.body).all(1)]
-        ed, cnt = np.unique(np.sort(np.concatenate([q[:, [0, 1]], q[:, [1, 2]], q[:, [2, 0]]]), 1), axis=0, return_counts=True)
-        rim = np.unique(ed[cnt == 1])
-        rim = rim[np.linalg.norm(F.V0[rim] - c0, axis=1) < r0 * 1.3]
-        m = np.array([(V[rim, 0].min() + V[rim, 0].max()) / 2, (V[rim, 2].min() + V[rim, 2].max()) / 2])
-        h = np.array([np.ptp(V[rim, 0]), np.ptp(V[rim, 2])]) / 2
-        uv = (V[rim][:, [0, 2]] - m) / h
-        lid = RBFInterpolator(uv, V[rim, 1], kernel="thin_plate_spline", smoothing=0.02)
-        o = np.argsort(np.arctan2(uv[:, 1], uv[:, 0]))
-        th, rad = np.arctan2(uv[o, 1], uv[o, 0]), np.linalg.norm(uv[o], axis=1)
-        r1 = r0 * 0.9
-        E = (F.V0[e] - c0) * (r1 / r0) + [c1[0], 0, c1[2]]
-        dep = (F.V0[e, 1] - c0[1]) / r0                      # -1이 가장 앞
-        uv = (E[:, [0, 2]] - m) / h
-        ell = np.linalg.norm(uv, axis=1) / np.interp(np.arctan2(uv[:, 1], uv[:, 0]), th, rad, period=2 * np.pi)
-        yf = lid(uv / np.maximum(ell, 1)[:, None]) + 0.0006 + 0.010 * np.maximum(ell - 0.95, 0)
-        front = yf[dep < -0.8].min()
-        E[:, 1] = np.where(dep < 0, np.maximum(yf, front), 0)
-        E[:, 1] = np.where(dep < 0, E[:, 1], E[dep < 0, 1].max() + r1 * dep)
-        V[e] = E
-        print("눈알 %d 가운데 (%.2f, %.2f) cm, 앞 끝 %.2f cm, 눈꺼풀 가장자리 %d점과의 차이 %.2f mm" % (
-            g, c1[0] * 100, c1[2] * 100, front * 100, len(rim), np.abs(V[rim, 1] - lid((V[rim][:, [0, 2]] - m) / h)).mean() * 1e3))
-    # 속눈썹은 가까운 눈꺼풀을 따라간다
-    ls = np.unique(tp.f[tp.group >= 3])
-    t = cKDTree(F.V0[F.body])
-    d, j = t.query(F.V0[ls], k=6)
-    w = 1 / (d + 1e-4)
-    w /= w.sum(1, keepdims=True)
-    V[ls] = F.V0[ls] + ((V - F.V0)[F.body[j]] * w[..., None]).sum(1)
-    return V
-
-
 def plain(F, V, cfg):
     """옷에 늘 가려지는 곳의 잔 굴곡을 편다. 이 몸은 옷의 바탕일 뿐이라서 그런 곳의 세부는 만들지 않는다."""
     w = np.zeros(F.n)
@@ -276,7 +203,7 @@ def plain(F, V, cfg):
 
 
 def main():
-    cfg = json.load(open(sys.argv[1]))
+    cfg = conf.load(sys.argv[1])
     out = sys.argv[2]
     tp = pose.Tpl(os.path.join(ROOT, "pipeline", "templates", "makehuman", "body-%s.npz" % cfg["name"]))
     V, J = pose.to_t(tp, cfg)
@@ -330,9 +257,9 @@ def main():
         P = (F.V[tri] * bc[..., None]).sum(1)[on]
         e = np.hypot(P[:, 0] - X[on, 0], P[:, 2] - X[on, 1])
         print("얼굴", it, "%.2g" % lam, " | ".join(msg), "| 특징점 중앙 %.2f mm 95%% %.2f mm" % (np.median(e) * 1e3, np.percentile(e, 95) * 1e3), flush=True)
-    F.V = shut_lips(F, F.V, X)
-    F.V = seat_eyes(F, F.V, X, tri, on)
-    np.savez(os.path.join(out, "body_t.npz"), v=F.V, v0=F.V0, **{"j_" + k: v for k, v in J.items()})
+    # 특징점에 하나하나 맞춘 얼굴은 이목구비가 뭉개진다. 비례만 가져와서 다시 깎는다 (carve.py)
+    v, aim = carve.carve(tp, F.V, F.V0, cfg)
+    np.savez(os.path.join(out, "body_t.npz"), v=v, aim=aim, v0=F.V0, raw=F.V, **{"j_" + k: v for k, v in J.items()})
 
 
 if __name__ == "__main__":

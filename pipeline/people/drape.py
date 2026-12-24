@@ -19,6 +19,7 @@ from scipy.spatial import cKDTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import conf  # noqa: E402
 import raster as R  # noqa: E402
 
 G = np.array([0, 0, -9.81])
@@ -184,7 +185,7 @@ def forked(fn, keys):
 
 
 def main():
-    cfg = json.load(open(sys.argv[1])); out = sys.argv[2]; dc = cfg["drape"]
+    cfg = conf.load(sys.argv[1]); out = sys.argv[2]; dc = cfg["drape"]
     z0 = np.load(os.path.join(out, "rig.npz")); bz = np.load(os.path.join(out, "bones.npz"))
     S = {k: z0[k] for k in z0.files}; names = [str(n) for n in S["names"]]; parent = [int(p) for p in S["parent"]]; ix = {n: i for i, n in enumerate(names)}
     inv = np.linalg.inv(S["rest"]); clips = {k: bz[k][:-1] @ inv for k in bz.files}   # 마지막 프레임은 처음과 같다
@@ -193,9 +194,10 @@ def main():
     nb = len(names)
 
     # ---- 치마의 그물: 드레스와 속치마의 겉면에서 읽는다
-    k = dc["skirt"]; cols = k["net"][1]; zs = np.r_[np.linspace(k["pin"][0], k["pin"][1], 3)[:-1], np.linspace(k["pin"][1], S["under.v"][:, 2].min(), k["net"][0] - 2)]
+    two = "under.v" in S; k = dc["skirt"]; cols = k["net"][1]; low = S["under.v" if two else "dress.v"][:, 2].min() + (0 if two else 0.002)
+    zs = np.r_[np.linspace(k["pin"][0], k["pin"][1], 3)[:-1], np.linspace(k["pin"][1], low, k["net"][0] - 2)]
     from scipy.interpolate import LinearNDInterpolator
-    dv, uv = S["dress.v"], S["under.v"]; ax = np.array(k["axis"]); hem = dv[:, 2].min()
+    dv, uv = S["dress.v"], S["under.v" if two else "dress.v"]; ax = np.array(k["axis"]); hem = dv[:, 2].min()
     ang = lambda v: np.arctan2(v[:, 0] - ax[0], -(v[:, 1] - ax[1]))
     rad = lambda v: np.hypot(v[:, 0] - ax[0], v[:, 1] - ax[1])
     def surf(v):
@@ -203,7 +205,9 @@ def main():
         return LinearNDInterpolator(np.c_[q, zz * 8], np.tile(rad(v), 3))
     fd, fu = surf(dv), surf(uv)
     th = np.arange(cols) * 2 * np.pi / cols; A, Z = np.meshgrid(th, zs); A2 = np.where(A > np.pi, A - 2 * np.pi, A)
-    r = np.where(Z >= hem, fd(A2, np.maximum(Z, hem + 1e-4) * 8), fu(A2, np.clip(Z, uv[:, 2].min() + 1e-4, 0.399) * 8) + 0.004)
+    r = fd(A2, np.maximum(Z, hem + 1e-4) * 8)
+    if two:
+        r = np.where(Z >= hem, r, fu(A2, np.clip(Z, uv[:, 2].min() + 1e-4, 0.399) * 8) + 0.004)
     X0 = np.stack([ax[0] + r * np.sin(A), ax[1] - r * np.cos(A), Z], -1); assert np.isfinite(X0).all()
     skirt = Net(X0, True, k)
     # ---- 머리의 그물: 머리 뭉치의 앞뒤 면의 가운데
@@ -225,7 +229,7 @@ def main():
     legs = [pick("body", g & (b[:, 2] < 1.02) & (b[:, 2] > 0.09) & (np.abs(b[:, 0]) < 0.24)), pick("shoe_l"), pick("shoe_r")]
     sv, dvz = S["shift.v"], S["dress.v"]
     back = [pick("body", g & (b[:, 2] > 1.30) & (b[:, 2] < 1.56) & (np.abs(b[:, 0]) < 0.15)), pick("shift", (sv[:, 2] > 1.02) & (np.abs(sv[:, 0]) < 0.24)),
-            pick("dress", (dvz[:, 2] > 0.98) & (dvz[:, 1] > -0.02)), pick("strap_l"), pick("strap_r")]
+            pick("dress", (dvz[:, 2] > 0.98) & (dvz[:, 1] > -0.02))] + [pick(a) for a in ("strap_l", "strap_r") if a + ".v" in S]
     cat = lambda a: [np.concatenate([q[i] for q in a]) for i in range(4)]
     legs, back = cat(legs), cat(back)
     def moving(o, D):
@@ -249,7 +253,7 @@ def main():
         o = np.argsort(-W, 1)[:, :4]; w4 = np.take_along_axis(W, o, 1); w4 /= w4.sum(1, keepdims=True)
         S[part + ".j"], S[part + ".w"] = o.astype("i2"), w4.astype("f4")
     ucol = lambda v: (ang(v) % (2 * np.pi)) / (2 * np.pi) * k["bones"]
-    for part in ("dress", "under"):
+    for part in [a for a in ("dress", "under") if a + ".v" in S]:
         bind(part, cs, ucol(S[part + ".v"]), S[part + ".v"][:, 2])
     hx = np.interp(-fv[:, 2], -zh, H0[:, -1, 0]); uh = (fv[:, 0] / hx + 1) / 2 * (h["bones"] - 1)
     bind("fall", ch, uh, fv[:, 2], "head")
@@ -304,7 +308,7 @@ def main():
 def poke(S, d, legs):
     """다리의 정점이 치마의 면보다 바깥에 있는 깊이(음수는 안쪽)와 그 자리의 치마의 결."""
     lv = lbs(*legs[:3], d); Q, N, O, K = [], [], [], []
-    for part in ("dress", "under"):
+    for part in [a for a in ("dress", "under") if a + ".v" in S]:
         v = lbs(S[part + ".v"].astype(float), S[part + ".j"].astype(int), S[part + ".w"].astype(float), d); t = S[part + ".t"]
         n = np.nan_to_num(R.vnormals(v, t)); q = lv[lv[:, 2] < 0.95]
         dist, i = cKDTree(v).query(q, 3); w = 1 / (dist + 0.003); nn = (n[i] * w[..., None]).sum(1); nn /= np.linalg.norm(nn, axis=1, keepdims=True) + 1e-9

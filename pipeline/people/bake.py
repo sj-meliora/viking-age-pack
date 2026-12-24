@@ -3,16 +3,17 @@
 
 실행: python3 pipeline/people/bake.py <설정.json> <출력 폴더>
 """
-import json
 import os
 import sys
 
 import bpy
 import numpy as np
 
+import conf  # 이 폴더의 conf.py
+
 
 def main():
-    cfg = json.load(open(sys.argv[1])); out = sys.argv[2]
+    cfg = conf.load(sys.argv[1]); out = sys.argv[2]
     bpy.ops.wm.open_mainfile(filepath=os.path.join(out, cfg["name"] + ".blend"))
     rig = bpy.data.objects["rig"]
     names = [str(n) for n in np.load(os.path.join(out, "rig.npz"))["names"]]

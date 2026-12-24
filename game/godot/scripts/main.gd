@@ -437,7 +437,6 @@ func _apply_quality() -> void:
 	btn_quality.text = "화질: " + Settings.LABEL[Settings.level]
 	# 피부의 빛 번짐(SSS)을 화질에 맞춰 켜고 끈다
 	hero.set_sss(Settings.sss)
-	world.people.set_sss(Settings.sss)
 
 func _set_scale(s: float) -> void:
 	var vp := get_viewport()

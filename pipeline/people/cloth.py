@@ -13,7 +13,6 @@
 
 결과: cloth.npz (<부위>.v, .t, .uv(모서리마다, 0~1), .w(정점마다 몸의 뼈에 대한 가중치), .n(보는 방향을 정하는 법선))
 """
-import json
 import os
 import sys
 
@@ -25,6 +24,7 @@ from scipy.spatial import ConvexHull, cKDTree
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
+import conf  # noqa: E402
 import fit as FT  # noqa: E402
 import measure as MS  # noqa: E402
 import pose  # noqa: E402
@@ -419,7 +419,7 @@ def decimate(v, t, n, W=None):
 
 
 def main():
-    cfg = json.load(open(sys.argv[1])); out = sys.argv[2]
+    cfg = conf.load(sys.argv[1]); out = sys.argv[2]
     cc = cfg["cloth"]
     tp = pose.Tpl(os.path.join(ROOT, "pipeline", "templates", "makehuman", "body-%s.npz" % cfg["name"]))
     V = np.load(os.path.join(out, "body_t.npz"))["v"]

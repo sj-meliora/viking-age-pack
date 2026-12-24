@@ -21,6 +21,7 @@ import scipy.sparse as sp
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
+import conf  # noqa: E402
 import pose  # noqa: E402
 
 FINGERS = ("thumb", "index", "middle", "ring", "pinky")
@@ -194,7 +195,7 @@ def sleeves(save, P, MA, ix, c):
     v = save["shift.v"].astype(float); cu = save["cuffs.v"].astype(float)
     for sd, sg in (("L", 1), ("R", -1)):
         sh, el, wr = (MA[ix[n + sd]][:3, 3] for n in ("upper_arm.", "forearm.", "hand."))
-        near = P["shift"][0][:, 0] * sg > c["from_x"]
+        near = P["shift"][0][:, 0] * sg > c["from_x"]; far = smooth((P["shift"][0][:, 0] * sg - c["from_x"]) / c.get("from_blend", 1e-6))
         t, l, ph, u, LT = arm_axis(v, sh, el, wr)
         m = near & (t > 0.02)
         B = lambda t, ph: np.stack([(t / LT) ** a * f for a in range(3) for f in (np.ones_like(ph), np.cos(ph), np.sin(ph), np.cos(2 * ph), np.sin(2 * ph))], 1)
@@ -204,7 +205,7 @@ def sleeves(save, P, MA, ix, c):
         size = np.interp(t, np.array(c["size"][0]) * LT, c["size"][1])             # 평균 반지름
         fit = B(t, ph) @ k; tg = np.linspace(0, LT, 40); mean = np.interp(t, tg, [(B(np.full(36, q), np.linspace(-np.pi, np.pi, 36, False)) @ k).mean() for q in tg])
         new = np.clip(fit - mean, -0.35 * size, 0.35 * size) * c["shape"] + size
-        s = smooth((t - c["blend"][0]) / (c["blend"][1] - c["blend"][0])) * near
+        s = smooth((t - c["blend"][0]) / (c["blend"][1] - c["blend"][0])) * near * far
         v += u * ((new - l) * s)[:, None]
         # 소맷부리의 안쪽은 겉면과 같은 만큼 옮긴다
         from scipy.spatial import cKDTree
@@ -215,13 +216,23 @@ def sleeves(save, P, MA, ix, c):
     save["shift.v"], save["cuffs.v"] = v.astype("f4"), cu.astype("f4")
 
 
+def shrink(p, h):
+    """목 위의 머리를 통째로 줄인다. 그림의 머리는 키의 6.8분의 1이라 커 보인다(사용자: "두상도 너무 크고"). 그림의 색은 이미 자리마다
+    옮겨져 있으므로, 살과 눈알과 머리카락과 관절을 같은 함수로 함께 옮긴다. 턱 밑에서 뒷목으로 비스듬히 올라가는 면의 위쪽만 줄인다."""
+    p = np.asarray(p, float)
+    w = smooth((p[..., 2] - h["plane"][0] - h["plane"][1] * (p[..., 1] + 0.05) + h["blend"]) / (2 * h["blend"]))[..., None]
+    return p + w * (h["scale"] - 1) * (p - np.array(h["pivot"]))
+
+
 def main():
-    cfg = json.load(open(sys.argv[1])); out = sys.argv[2]; rc = cfg["rig"]
+    cfg = conf.load(sys.argv[1]); out = sys.argv[2]; rc = cfg["rig"]
     import raster as R
     tp = pose.Tpl(os.path.join(ROOT, "pipeline", "templates", "makehuman", "body-%s.npz" % cfg["name"]))
     bz = np.load(os.path.join(out, "body_t.npz")); hz = np.load(os.path.join(out, "hair.npz")); cz = np.load(os.path.join(out, "cloth.npz"))
     J = {k[2:]: bz[k].astype(float).copy() for k in bz.files if k.startswith("j_")}
-    V0 = bz["v"]; V = V0.copy(); b = np.unique(tp.f[tp.group == 0]); V[b] = hz["cap_v"][b]
+    V0 = bz["v"].astype(float); V = V0.copy(); b = np.unique(tp.f[tp.group == 0]); V[b] = hz["cap_v"][b]
+    hd = cfg["head"]; V, V0 = shrink(V, hd), shrink(V0, hd)
+    J = {k: shrink(v, hd) if v[2] > 1.38 and abs(v[0]) < 0.1 else v for k, v in J.items()}
     for sd, g in (("L", 1), ("R", 2)):                       # 눈알의 가운데
         e = V0[np.unique(tp.f[tp.group == g])]; c = (e.min(0) + e.max(0)) / 2
         J["eye." + ("L" if c[0] > 0 else "R")] = c
@@ -233,7 +244,7 @@ def main():
     P = {"body": (V, tp.tris, tp.w)}
     head = np.zeros((1, len(tp.bones)), "f4"); head[0, tp.bones.index("head")] = 1
     for k in ("fall", "braid_l", "braid_r", "knot"):
-        P[k] = (hz[k + ".v"].astype(float), hz[k + ".t"], np.repeat(head, len(hz[k + ".v"]), 0))
+        P[k] = (shrink(hz[k + ".v"], hd), hz[k + ".t"], np.repeat(head, len(hz[k + ".v"]), 0))
     for k in sorted({f[:-2] for f in cz.files if f.endswith(".v")}):
         P[k] = (cz[k + ".v"].astype(float), cz[k + ".t"], cz[k + ".w"])
 
@@ -287,7 +298,7 @@ def main():
     c = rc["shoulder_round"]; v = save["shift.v"].astype(float); i, inv = weld(P["shift"][0]); t = inv[save["shift.t"]]; q = v[i]; A = adjacency(t, len(i)); n0 = R.vnormals(q, t)
     for sd, sg in (("L", 1), ("R", -1)):
         g = MA[ix["upper_arm." + sd]][:3, 3]
-        w = smooth(1.6 * (1 - np.linalg.norm(q - g, axis=1) / c["radius"]))[:, None] * (P["shift"][0][i][:, 0:1] * sg > 0.09)
+        w = smooth(1.6 * (1 - np.linalg.norm(q - g, axis=1) / c["radius"]))[:, None] * (smooth((P["shift"][0][i][:, 0:1] * sg - 0.09) / c["ramp"]) if "ramp" in c else P["shift"][0][i][:, 0:1] * sg > 0.09)
         a = q.copy()
         for _ in range(c["iterations"]):
             a = a + 0.5 * w * (A @ a - a)
@@ -296,7 +307,7 @@ def main():
     save["shift.v"] = q[inv].astype("f4")
     # 어깨끈을 속 드레스의 겉으로 낸다
     sv = save["shift.v"].astype(float); sn = R.vnormals(sv, save["shift.t"]); tree = cKDTree(sv)
-    for k in ("strap_l", "strap_r"):
+    for k in [a for a in ("strap_l", "strap_r") if a in P]:
         q = save[k + ".v"].astype(float); vt = P[k][0]; d0, i0 = cKDTree(P["shift"][0]).query(vt, 3); n0 = R.vnormals(P["shift"][0], save["shift.t"])
         def off(p, base, nn, d, i):
             w = 1 / (d + 0.004); w /= w.sum(1, keepdims=True)
@@ -316,6 +327,10 @@ def main():
         a = smooth(((v - ball) @ d + 0.022) / 0.05); b = smooth((v[:, 2] - an[2] - 0.004) / 0.05)
         W = np.zeros((len(v), len(B))); W[:, ix["toe." + sd]] = a * (1 - b); W[:, ix["foot." + sd]] = (1 - a) * (1 - b); W[:, ix["shin." + sd]] = b
         o, w4 = top4(W); save[k + ".j"], save[k + ".w"] = o.astype("i2"), w4.astype("f4")
+    # 밤 옷처럼 몸통이 윗부분에 이어 붙은 옷은, 두 부품이 함께 쓰는 정점의 자리와 가중치를 같게 한다
+    d, i = cKDTree(P["shift"][0]).query(P["dress"][0]); on = d < 1e-6
+    for a in (".v", ".j", ".w"):
+        save["dress" + a][on] = save["shift" + a][i[on]]
     np.savez_compressed(os.path.join(out, "rig.npz"), **save)
 
     # 발의 자리: 신발 바닥의 뒤 끝과 앞 끝
@@ -327,7 +342,7 @@ def main():
         at = lambda q: (np.array([*(d[:2] * q + e * (c @ e)), 0.0])).tolist()
         feet[sd] = {"heel": at(u.min()), "toe": at(u.max()), "ankle_y": float(J["ankle." + sd][1])}
     json.dump({"joints": {"feet": feet}}, open(os.path.join(out, "analysis.json"), "w"), indent=1)
-    blend(cfg["name"], out, B, MT, MA, save, ["body", "shift", "dress", "under", "shoe_l", "shoe_r"], P, cfg)
+    blend(cfg["name"], out, B, MT, MA, save, [k for k in ("body", "shift", "dress", "under", "shoe_l", "shoe_r") if k in P], P, cfg)
 
 
 def blend(name, out, B, MT, MA, S, parts, P, cfg):

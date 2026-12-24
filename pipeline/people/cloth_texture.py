@@ -8,7 +8,6 @@ texture.py와 같은 방법으로 앞, 왼쪽, 오른쪽(왼쪽을 뒤집은 것
 2. 천의 색이 아닌 화소(머리카락, 브로치, 끈, 배경)는 색으로 걸러 내고 둘레의 천으로 메운다.
 3. 윗단의 남색 띠와 아랫단의 바느질 선은 그림에서 읽은 색으로 다시 그려 선을 또렷하게 한다.
 """
-import json
 import os
 import sys
 
@@ -19,6 +18,7 @@ from scipy import ndimage as nd
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
+import conf  # noqa: E402
 import raster as R  # noqa: E402
 import texture as TX  # noqa: E402
 from texture import DIR, H, W, lin, pushpull, srgb  # noqa: E402
@@ -37,7 +37,8 @@ class Views(TX.Views):
         d = P @ np.array(DIR[v], float)                      # 카메라 쪽으로 나온 거리
         f = self.cam["distance"] / (self.cam["distance"] - d)
         q = P * f[:, None]
-        q[:, 2] = self.cam["height"] + (P[:, 2] - self.cam["height"]) * f
+        up = np.interp(P[:, 2], *self.cam["drop"]) if "drop" in self.cam else 0    # 바닥 가까이는 그림에서 조금 높이 보인다
+        q[:, 2] = self.cam["height"] + (P[:, 2] + up - self.cam["height"]) * f
         ax = 1 if v in ("front", "back") else 0
         q[:, ax] = P[:, ax]                                  # 깊이는 그대로 둔다
         return q
@@ -62,13 +63,19 @@ def is_grey(c):
     return (sat < 0.27) & (sat > 0.05) & (mx > 0.22) & (mx < 0.78) & (s[..., 0] >= s[..., 2] - 0.01)
 
 
+def is_linen(c):
+    s, sat, mx = hsv_like(c)
+    return (sat < 0.175) & (sat > 0.03) & (mx > 0.30) & (mx < 0.93) & (s[..., 0] >= s[..., 2] - 0.01)
+
+
 def main():
-    cfg = json.load(open(sys.argv[1])); out = sys.argv[2]
+    cfg = conf.load(sys.argv[1]); out = sys.argv[2]
     A = cfg["atlas"]["cloth"]
     tw, thh = A["size"]
     C = dict(np.load(os.path.join(out, "cloth.npz")))
     hz = np.load(os.path.join(out, "hair.npz"))
-    names = ["shift", "cuffs", "dress", "under", "strap_l", "strap_r", "brooch_l", "brooch_r", "shoe_l", "shoe_r"]
+    names = [k for k in ("shift", "cuffs", "dress", "under", "strap_l", "strap_r", "brooch_l", "brooch_r", "shoe_l", "shoe_r") if k + ".v" in C]
+    day = "under" in names; grey = is_grey if day else is_linen; T_ = cfg["cloth"]["tone"]; band = None; grain = T_.get("weave", 0.09)
     vs, ts, n = [], [], 0
     for k in names:
         vs.append(C[k + ".v"]); ts.append(C[k + ".t"] + n); n += len(vs[-1])
@@ -79,7 +86,7 @@ def main():
     UV = {}
     rng = np.random.default_rng(3)
 
-    def bake(uv, P, N, T, box, ok, use=("front", "left", "right", "back"), sigma=12, tol=0.02, ref="front", edge=4):
+    def bake(uv, P, N, T, box, ok, use=("front", "left", "right", "back"), sigma=12, tol=0.02, ref="front", edge=4, tie=None):
         x, y, w, h = box
         m, p, nn, tid = TX.surface(uv, P, N, T, w, h)
         C_, Wt = {}, {}
@@ -88,12 +95,16 @@ def main():
             a = np.zeros((h, w, 3)); b = np.zeros((h, w)); a[m] = c; b[m] = k
             good = ok(a)
             good = nd.binary_erosion(nd.binary_opening(good, iterations=1) | ~m, iterations=4)
+            if tie is not None and v == "front":             # 앞섶의 트임과 여민 끈은 그림 그대로 둔다
+                x0, z0, z1 = tie; good |= m & (np.abs(p[..., 0]) < x0) & (p[..., 2] > z0) & (p[..., 2] < z1)
             C_[v], Wt[v] = a, b * good
         o, cov, _ = TX.blend(m, C_, Wt, sigma=sigma, ref=ref, lim=2.6)
         o = pushpull(o, np.where(m, cov, 0))
         # 그림의 경계에서 들어온 밝은 점과 줄을 지운다
         l = np.log(np.maximum(o @ [0.3, 0.59, 0.11], 1e-3)); md = nd.median_filter(l, 15)
         bad = nd.binary_dilation(np.abs(l - md) > 0.38, iterations=2)
+        if tie is not None:
+            bad &= ~((np.abs(p[..., 0]) < tie[0]) & (p[..., 2] > tie[1]))
         o = pushpull(o, (~bad).astype(float))
         # 메운 곳은 매끈하므로, 잘 읽힌 곳의 천의 결을 이어 붙인다
         l = np.log(np.maximum(o @ [0.3, 0.59, 0.11], 1e-3)); hi = l - nd.gaussian_filter(l, 5)
@@ -104,6 +115,7 @@ def main():
             pt = hi[max(r_ - q, 0):r_ + q, max(c_ - q, 0):c_ + q]
             pt = np.concatenate([pt, pt[::-1]]); pt = np.concatenate([pt, pt[:, ::-1]], 1)
             tile = np.tile(pt, (h // pt.shape[0] + 1, w // pt.shape[1] + 1))[:h, :w]
+            tile = np.clip(tile, -0.15, 0.15) if not day else tile
             o = o * np.exp(tile * (1 - np.clip(nd.gaussian_filter(np.where(m, cov, 0), 3), 0, 1)))[..., None]
         return m, p, nn, o, cov
 
@@ -118,7 +130,7 @@ def main():
         UV[name + ".uv"] = (uv01 * [w - 2, h - 2] + [x + 1, y + 1]) / [tw, thh]
 
     # ---- 겉 드레스
-    for name, okf in (("dress", is_red), ("under", is_grey)):
+    for name, okf in (("dress", is_red), ("under", is_grey)) if day else (("dress", is_linen),):
         v, t, uv = C[name + ".v"], C[name + ".t"], C[name + ".uv"]
         N = weld_normals(v, t)
         box = A[name]
@@ -127,7 +139,7 @@ def main():
         h, w = m.shape
         l = o @ [0.3, 0.59, 0.11]
         o = o * (np.median(l) / np.maximum(nd.gaussian_filter(l, (90, 60), mode=("nearest", "wrap")), 1e-4))[..., None] ** 0.55   # 넓은 그늘은 게임의 빛이 넣는다
-        if name == "dress":
+        if name == "dress" and "band" in cfg["cloth"]["dress"]:
             D = cfg["cloth"]["dress"]; tz = np.array(D["top"], float)
             a = np.abs(np.degrees(np.arctan2(p[..., 0], -(p[..., 1] + 0.01))))
             d = np.interp(a, tz[:, 0], tz[:, 1]) - p[..., 2]  # 윗단에서 내려온 길이
@@ -140,11 +152,11 @@ def main():
             o = o * (1 - 0.35 * np.clip(e, 0, 1))[..., None]
             bump[box[1]:box[1] + h, box[0]:box[0] + w] += k * 0.6
             band = k > 0.4
-        o = weave(o, rng, 0.05 if name == "dress" else 0.09)
+        o = weave(o, rng, 0.05 if name == "dress" and day else grain)
         z0 = v[:, 2].min()
         st = np.exp(-((p[..., 2] - z0 - 0.021) / 0.0011) ** 2)
         o = o * (1 - 0.22 * st)[..., None] * (1 - 0.30 * np.exp(-((p[..., 2] - z0) / 0.0025) ** 2))[..., None]
-        put(box, m, o); island(name, box, uv)
+        put(box, m, o); island(name, box, uv); pos = {name: (m, p)}
     # ---- 속 드레스의 윗부분: 앞판, 뒤판, 소매
     v, t = C["shift.v"], C["shift.t"]
     N = R.vnormals(v, t)
@@ -162,7 +174,7 @@ def main():
     cy, cz = [], []
     for b in bins:
         e = np.abs(ax - b) < 0.02
-        cy.append((v[e, 1].max() + v[e, 1].min()) / 2); cz.append((v[e, 2].max() + v[e, 2].min()) / 2 if b > 0.2 else np.nan)
+        cy.append((v[e, 1].max() + v[e, 1].min()) / 2); cz.append((v[e, 2].max() + v[e, 2].min()) / 2 if b > max(0.2, sx + 0.02) else np.nan)
     cz = np.array(cz); cz[np.isnan(cz)] = cz[~np.isnan(cz)][0] + 0.01
     a = np.arctan2(v[:, 1] - np.interp(ax, bins, cy), -(v[:, 2] - np.interp(ax, bins, cz)))     # 아래 0에서 뒤로
     at = a[t]
@@ -178,24 +190,27 @@ def main():
     for k, box, use in ((0, A["yoke_front"], ("front", "left", "right")), (1, A["yoke_back"], ("back", "left", "right")), (2, A["sleeve"], ("front", "back"))):
         sel = (kind == k) & ((cen[:, 0] < 0) if k == 2 else True)
         tt = t[sel]
-        m, p, nn, o, cov = bake(np.clip(uv[sel], 0, 1), v, N, tt, box, is_grey, use=use, ref=use[0], tol=0.03 if k == 2 else 0.02)
+        m, p, nn, o, cov = bake(np.clip(uv[sel], 0, 1), v, N, tt, box, grey, use=use, ref=use[0], tol=0.03 if k == 2 else 0.02, tie=cfg["cloth"]["shift"].get("tie") if k == 0 else None)
         print("속 드레스 %d: 그림에서 읽은 비율 %.2f" % (k, (cov[m] > 0.5).mean()))
+        if k == 0 and "tie" in cfg["cloth"]["shift"]:        # 앞섶의 트임으로 보이는 살은 멀리서 넥타이처럼 보여서, 맞닿아 그늘진 천으로 바꾼다
+            c_ = srgb(o); rosy = m & (np.abs(p[..., 0]) < 0.03) & (p[..., 2] > 1.21) & ((c_[..., 0] - c_[..., 2]) > 0.16); rosy = nd.binary_dilation(rosy, iterations=2)
+            o = pushpull(o, (~rosy).astype(float)) * (1 - 0.30 * nd.gaussian_filter(rosy.astype(float), 1.0) * np.exp(-(p[..., 0] / 0.004) ** 2))[..., None]
         l = o @ [0.3, 0.59, 0.11]
         o = o * (np.median(l[m]) / np.maximum(nd.gaussian_filter(l, 60), 1e-4))[..., None] ** 0.6
-        put(box, m, weave(o, rng, 0.09))
+        put(box, m, weave(o, rng, grain)); pos[("yoke_front", "yoke_back", "sleeve")[k]] = (m, p)
         u = np.zeros((len(t), 3, 2)); s = kind == k
         x, y, w, h = box
         u[s] = (np.clip(uv[s], 0, 1) * [w - 2, h - 2] + [x + 1, y + 1]) / [tw, thh]
         UV["shift.uv"] = UV.get("shift.uv", 0) + u
     # 앞판, 뒤판, 소매, 속치마의 밝기를 맞춘다
     ref = np.median(img[slice_(A["yoke_front"])].reshape(-1, 3), 0)
-    for k in ("yoke_back", "sleeve", "under"):
+    for k in ("yoke_back", "sleeve", "under") if day else ("yoke_back", "sleeve"):
         q = img[slice_(A[k])]
         g = ref / np.median(q[int(q.shape[0] * (0.55 if k == "under" else 0)):].reshape(-1, 3), 0)
         print("밝기 맞추기", k, g.round(2)); img[slice_(A[k])] *= g ** 0.8
     # 그림의 앞모습에서 읽은 천의 색에 맞춘다
-    fr = views.img["front"]; T_ = cfg["cloth"]["tone"]
-    for k, names_ in (("red", ("dress",)), ("grey", ("yoke_front", "yoke_back", "sleeve", "under"))):
+    fr = views.img["front"]
+    for k, names_ in (("red", ("dress",)), ("grey", ("yoke_front", "yoke_back", "sleeve", "under"))) if day else (("linen", ("dress", "yoke_front", "yoke_back", "sleeve")),):
         x0, y0, x1, y1 = T_[k]["box"]
         want = np.median(fr[y0:y1, x0:x1].reshape(-1, 3), 0) * T_[k]["gain"]
         for q in names_:
@@ -203,38 +218,52 @@ def main():
             a_ = a_[int(a_.shape[0] * (0.5 if q == "under" else 0.2)):]
             g = want / np.median(a_.reshape(-1, 3), 0)
             keep = img[slice_(b)].copy(); img[slice_(b)] *= g
-            if q == "dress":                                  # 남색 띠는 정한 색 그대로
+            if q == "dress" and band is not None:             # 남색 띠는 정한 색 그대로
                 img[slice_(b)] = np.where(band[..., None], keep, img[slice_(b)])
             print("천의 색", q, g.round(2))
+    if not day:                                              # 가슴 아래에서 두 그림이 만나는 줄: 양쪽의 넓은 색을 가운데 값으로 맞추고 위아래로 옅어지게 한다
+        from scipy.spatial import cKDTree
+        zb = cfg["cloth"]["shift"]["bottom"]; low = lambda a, m: np.stack([nd.gaussian_filter(np.where(m, a[..., i], 0), 9) for i in range(3)], -1) / np.maximum(nd.gaussian_filter(m.astype(float), 9), 1e-3)[..., None]
+        L = {q: low(img[slice_(A[q])], pos[q][0]) for q in ("dress", "yoke_front", "yoke_back")}
+        near = {q: pos[q][0] & (np.abs(pos[q][1][..., 2] - zb) < 0.012) for q in L}
+        ed = {"dress": ("dress",), "yoke": ("yoke_front", "yoke_back")}; ed = {a: (np.concatenate([pos[q][1][near[q]] for q in b]), np.concatenate([L[q][near[q]] for q in b])) for a, b in ed.items()}
+        for a, b, qs in (("dress", "yoke", ("dress",)), ("yoke", "dress", ("yoke_front", "yoke_back"))):
+            ta, tb = cKDTree(ed[a][0][:, :2]), cKDTree(ed[b][0][:, :2])
+            for q in qs:
+                m, p = pos[q]; f = np.exp(-(np.abs(p[..., 2] - zb) / 0.07) ** 2); s = m & (f > 0.02); xy = p[s][:, :2]
+                g = np.log(np.maximum(ed[b][1][tb.query(xy, 24)[1]].mean(1), 1e-3) / np.maximum(ed[a][1][ta.query(xy, 24)[1]].mean(1), 1e-3))
+                k = np.zeros(m.shape + (3,)); k[s] = 0.5 * np.clip(g, -0.7, 0.7) * f[s][:, None]; k = pushpull(k, m.astype(float)) if not m.all() else k; img[slice_(A[q])] *= np.exp(k)
     # ---- 어깨끈: 드레스의 천
-    x, y, w, h = A["strap"]
-    src = img[slice_(A["dress"])]
-    patch = src[int(src.shape[0] * 0.30):int(src.shape[0] * 0.30) + h, src.shape[1] // 2 - w // 2:src.shape[1] // 2 - w // 2 + w].copy()
-    e = np.abs(np.linspace(-1, 1, w))
-    patch *= (1 - 0.35 * np.clip((e - 0.86) / 0.14, 0, 1))[None, :, None] * (1 - 0.12 * np.exp(-((e - 0.74) / 0.05) ** 2))[None, :, None]
-    img[y:y + h, x:x + w] = patch; done[y:y + h, x:x + w] = True
-    for s in "lr":
-        island("strap_" + s, A["strap"], C["strap_%s.uv" % s])
+    if day:
+        x, y, w, h = A["strap"]
+        src = img[slice_(A["dress"])]
+        patch = src[int(src.shape[0] * 0.30):int(src.shape[0] * 0.30) + h, src.shape[1] // 2 - w // 2:src.shape[1] // 2 - w // 2 + w].copy()
+        e = np.abs(np.linspace(-1, 1, w))
+        patch *= (1 - 0.35 * np.clip((e - 0.86) / 0.14, 0, 1))[None, :, None] * (1 - 0.12 * np.exp(-((e - 0.74) / 0.05) ** 2))[None, :, None]
+        img[y:y + h, x:x + w] = patch; done[y:y + h, x:x + w] = True
+        for s in "lr":
+            island("strap_" + s, A["strap"], C["strap_%s.uv" % s])
     x, y, w, h = A["dark"]
     img[y:y + h, x:x + w] = np.median(img[slice_(A["sleeve"])].reshape(-1, 3), 0) * 0.35
     UV["cuffs.uv"] = np.tile(np.array([x + w / 2, y + h / 2]) / [tw, thh], (len(C["cuffs.t"]), 3, 1))
     # ---- 브로치: 앞모습에서 그대로 읽는다
-    b = C["brooch_l.v"]; bt, buv = C["brooch_l.t"], C["brooch_l.uv"]
-    box = A["brooch"]
-    x, y, w, h = box
-    m, p, nn, tid = TX.surface(buv, b, R.vnormals(b, bt), bt, w, h)
-    q = views.persp(p[m], "front")
-    B = cfg["cloth"]["brooch"]["image"]
-    xy = np.stack([B["center"][0] + (p[m][:, 0] - p[m][:, 0].mean()) / np.ptp(p[m][:, 0]) * B["size"][0],
-                   B["center"][1] - (p[m][:, 2] - (p[m][:, 2].max() + p[m][:, 2].min()) / 2) / np.ptp(p[m][:, 2]) * B["size"][1]], 1)
-    o = np.zeros((h, w, 3)); fr = views.img["front"]
-    o[m] = np.stack([nd.map_coordinates(fr[..., i], [xy[:, 1], xy[:, 0]], order=3) for i in range(3)], 1)
-    o = pushpull(np.clip(o, 0, 1), nd.binary_erosion(m, iterations=2).astype(float))
-    l = o @ [0.3, 0.59, 0.11]
-    bump[slice_(box)] += nd.gaussian_filter(l / l.mean(), 1.0) * 2.2
-    o = o * (np.median(l[m]) / np.maximum(nd.gaussian_filter(l, 30), 1e-4))[..., None] ** 0.5 * 1.25
-    img[slice_(box)] = np.clip(o, 0, 1); metal[slice_(box)] = 0.85; rough[slice_(box)] = 0.42
-    island("brooch_l", box, buv); island("brooch_r", box, C["brooch_r.uv"])
+    if day:
+        b = C["brooch_l.v"]; bt, buv = C["brooch_l.t"], C["brooch_l.uv"]
+        box = A["brooch"]
+        x, y, w, h = box
+        m, p, nn, tid = TX.surface(buv, b, R.vnormals(b, bt), bt, w, h)
+        q = views.persp(p[m], "front")
+        B = cfg["cloth"]["brooch"]["image"]
+        xy = np.stack([B["center"][0] + (p[m][:, 0] - p[m][:, 0].mean()) / np.ptp(p[m][:, 0]) * B["size"][0],
+                       B["center"][1] - (p[m][:, 2] - (p[m][:, 2].max() + p[m][:, 2].min()) / 2) / np.ptp(p[m][:, 2]) * B["size"][1]], 1)
+        o = np.zeros((h, w, 3)); fr = views.img["front"]
+        o[m] = np.stack([nd.map_coordinates(fr[..., i], [xy[:, 1], xy[:, 0]], order=3) for i in range(3)], 1)
+        o = pushpull(np.clip(o, 0, 1), nd.binary_erosion(m, iterations=2).astype(float))
+        l = o @ [0.3, 0.59, 0.11]
+        bump[slice_(box)] += nd.gaussian_filter(l / l.mean(), 1.0) * 2.2
+        o = o * (np.median(l[m]) / np.maximum(nd.gaussian_filter(l, 30), 1e-4))[..., None] ** 0.5 * 1.25
+        img[slice_(box)] = np.clip(o, 0, 1); metal[slice_(box)] = 0.85; rough[slice_(box)] = 0.42
+        island("brooch_l", box, buv); island("brooch_r", box, C["brooch_r.uv"])
     # ---- 신발: 바깥쪽과 안쪽
     v, t = C["shoe_l.v"], C["shoe_l.t"]
     N = R.vnormals(v, t)
@@ -276,6 +305,8 @@ def main():
     x, y, w, h = A["sole"]
     img[y:y + h, x:x + w] = leather * 0.45; rough[y:y + h, x:x + w] = 0.9
     UVs[sole] = np.array([x + w / 2, y + h / 2]) / [tw, thh]
+    if "shoe_lip" in C:                                      # 낮은 신의 트인 가장자리의 안쪽
+        UVs[C["shoe_lip"]] = np.array([x + w / 2, y + h / 2]) / [tw, thh]
     UV["shoe_l.uv"] = UVs
     UV["shoe_r.uv"] = UVs[:, [0, 1, 2]].copy()
     # 오른쪽 신발은 삼각형의 감긴 방향을 뒤집었으므로 모서리의 차례도 뒤집는다
