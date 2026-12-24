@@ -118,7 +118,7 @@ def surface(uv_t, P, N, T, w, h):
     return m, p, n, tid
 
 
-def blend(m, C, Wt, sigma=12, ref="front", pw=2.5, chroma=1.0):
+def blend(m, C, Wt, sigma=12, ref="front", pw=2.5, chroma=1.0, lim=1.6):
     """그림마다의 색 C[v](화소, 3)와 무게 Wt[v]를 섞는다."""
     names = [v for v in C if (Wt[v] > 0.05).sum() > 50]
     # 밝기 맞추기: 기준 그림과 겹치는 곳의 색의 비율
@@ -136,7 +136,7 @@ def blend(m, C, Wt, sigma=12, ref="front", pw=2.5, chroma=1.0):
         _, v, u, o = best
         if o.sum() > 100:
             a = (C[u] * o[..., None]).sum((0, 1)) * gain[u]; b = (C[v] * o[..., None]).sum((0, 1))
-            g = np.clip(a / b, 0.6, 1.6)
+            g = np.clip(a / b, 1 / lim, lim)
             l = np.exp(np.log(g).mean())
             gain[v] = l * (g / l) ** chroma                      # 색조의 차이는 일부만 맞춘다. 다 맞추면 초록이나 붉은 기가 돈다
         else:
@@ -218,7 +218,7 @@ def main():
     isl_head = (tp.uv[TU][:, :, 0].min(1) > 0.635) & (tp.uv[TU][:, :, 1].min(1) > 0.14)
     isl_hand = (tp.uv[TU][:, :, 0].min(1) > 0.565) & (tp.uv[TU][:, :, 1].max(1) < 0.2) & (cen[:, 0] > 0.5)
     isl_handr = (tp.uv[TU][:, :, 0].min(1) > 0.355) & (tp.uv[TU][:, :, 0].max(1) < 0.56) & (tp.uv[TU][:, :, 1].max(1) < 0.2) & (cen[:, 0] < -0.5)
-    isl_neck = (cen[:, 2] > A["neck_from"]) & (np.abs(cen[:, 0]) < 0.15) & ~isl_head & (tp.uv[TU][:, :, 1].min(1) > 0.5)
+    isl_neck = (cen[:, 2] > A["neck_from"]) & (np.abs(cen[:, 0]) < 0.115) & ~isl_head & (tp.uv[TU][:, :, 1].min(1) > 0.5)
     uv = np.stack([tp.uv[TU][..., 0], 1 - tp.uv[TU][..., 1]], -1)
     def place(mask, box, flip=False):
         """섬의 테두리를 텍스처의 네모(box: x, y, 너비, 높이)에 비율을 지키며 넣는다."""

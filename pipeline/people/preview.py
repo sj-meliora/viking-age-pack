@@ -17,6 +17,7 @@ ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
 import pose  # noqa: E402
 import raster as R  # noqa: E402
+from cloth_texture import weld_normals  # noqa: E402
 from texture import lin, srgb  # noqa: E402
 
 
@@ -50,6 +51,18 @@ def load(cfg, out):
     for k in ("fall", "braid_l", "braid_r", "knot"):
         v, t = hz[k + ".v"], hz[k + ".t"]
         add(v, R.vnormals(v, t), t, tx[k + ".uv"], 1, np.zeros((len(t), 3)))
+    if os.path.exists(os.path.join(out, "cloth-tex.npz")) and "--body" not in sys.argv:
+        cl, ct = np.load(os.path.join(out, "cloth.npz")), np.load(os.path.join(out, "cloth-tex.npz"))
+        # 옷에 가리는 몸은 뺀다
+        c = V[TT[0]].mean(1)
+        cu = cfg["cloth"]["shift"]["cuff"]
+        keep = (c[:, 2] > 1.335) & (np.abs(c[:, 0]) < 0.16) | (np.abs(c[:, 0]) > cu - 0.04)
+        TT[0], UV[0], K[0], C[0] = TT[0][keep], UV[0][keep], K[0][keep], C[0][keep]
+        c = V[T[rest]].mean(1); keep = np.abs(c[:, 0]) > cu - 0.04
+        TT[1], UV[1], K[1], C[1] = TT[1][keep], UV[1][keep], K[1][keep], C[1][keep]
+        for k in ct.files:
+            k = k[:-3]; v, t = cl[k + ".v"], cl[k + ".t"]
+            add(v, weld_normals(v, t), t, ct[k + ".uv"], 2, np.zeros((len(t), 3)))
     return [np.concatenate(a) for a in (P, N, TT, UV, K, C)]
 
 
@@ -74,7 +87,7 @@ def shade(args):
             m = (tid >= 0) & (z < zb)
             f = sel[np.maximum(tid, 0)]
             col = C[f].copy(); alpha = np.ones((H, W))
-            for k in (0, 1):
+            for k in (0, 1, 2):
                 u = m & (K[f] == k)
                 if not u.any():
                     continue
@@ -83,7 +96,7 @@ def shade(args):
                 v = sum(t[i[:, 1] + b, i[:, 0] + c] * ((r[:, 0] if c else 1 - r[:, 0]) * (r[:, 1] if b else 1 - r[:, 1]))[:, None] for b in (0, 1) for c in (0, 1))
                 col[u] = v[:, :3]; alpha[u] = v[:, 3]
             nn = (n[T[f]] * bc[..., None]).sum(2); nn /= np.linalg.norm(nn, axis=2)[..., None] + 1e-9
-            nn = np.where(((K[f] == 1) & (nn[..., 1] > 0))[..., None], -nn, nn)
+            nn = np.where(((K[f] >= 1) & (nn[..., 1] > 0))[..., None], -nn, nn)
             L = np.array([-0.40, -0.75, 0.55]); L /= np.linalg.norm(L)
             lit = 0.62 + 0.20 * nn[..., 2] + 0.55 * np.clip(nn @ L, 0, 1)
             on = m & (alpha > 0.5)
@@ -102,8 +115,11 @@ def main():
     yaws = [float(a) for a in sys.argv[4].split(",")] if len(sys.argv) > 4 else [0, 90, 180]
     zc, hh, w = (float(a) for a in (sys.argv[5:8] if len(sys.argv) > 7 else (0.86, 1.80, 700)))
     G = load(cfg, out)
+    sys.argv = [a for a in sys.argv if a != "--body"]
     tex = []
-    for f in ("skin.png", "hair.png"):
+    for f in ("skin.png", "hair.png", "cloth.png"):
+        if not os.path.exists(os.path.join(out, f)):
+            continue
         a = np.asarray(Image.open(os.path.join(out, f)).convert("RGBA"), np.float32) / 255
         tex.append(np.dstack([lin(a[..., :3]), a[..., 3]]))
     W, H = int(w), int(w * 1.25)
