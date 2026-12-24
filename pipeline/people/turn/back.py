@@ -89,7 +89,7 @@ def main():
     skin = np.asarray(Image.open(os.path.join(work, "skin.png")).convert("RGBA")).copy(); hair = np.asarray(Image.open(os.path.join(work, "hair.png")).convert("RGBA")).copy(); S, HS = skin.shape[0], hair.shape[0]
     st, su = tx["skin_t"], tx["skin_uv"]; k = (hz["hairy"][st].min(1) > .5) & (V[st][:, :, 2].min(1) > 1.45); st, su = st[k], su[k]; Nc = R.vnormals(V, tp.tris[tp.tri_group == 0]); Nc = np.where(np.isfinite(Nc), Nc, 0); y, x, p, nn, _ = at(su, S, V[st], Nc[st])
     # 색 맞추기: 영상과 그림이 함께 보는 뒤통수의 옆
-    c, q = look(p); k = (nn[:, 1] > .25) & (nn[:, 1] < .6) & (np.abs(nn[:, 0]) > .6) & seen(q) & (p[:, 2] > 1.60); old = skin[y, x, :3].astype("f4"); gain = np.median(old[k], 0) / np.median(c[k], 0); gain = 1 + (gain - 1) * o["match"]; print("그림의 색에 곱한 값", gain.round(3).tolist(), "화소", int(k.sum())); I *= gain; I[:] = I.clip(0, 255)
+    c, q = look(p); k = (nn[:, 1] > .25) & (nn[:, 1] < .6) & (np.abs(nn[:, 0]) > .6) & seen(q) & (p[:, 2] > o.get("match_z", [1.60])[0]) & (p[:, 2] < o.get("match_z", [0, 9])[1]); old = skin[y, x, :3].astype("f4"); gain = np.median(old[k], 0) / np.median(c[k], 0) if k.sum() > 50 else np.ones(3); gain = 1 + (gain - 1) * o["match"]; print("그림의 색에 곱한 값", gain.round(3).tolist(), "화소", int(k.sum())); I *= gain; I[:] = I.clip(0, 255)
     # 뒤통수
     c, q = look(p); w = smooth(nn[:, 1], *o["cap"]) * smooth(p[:, 1], 0.0, .03); nw = soft(y, x, new_(p, nn), S, o["soft"]); w = (w * nw)[:, None]; skin[y, x, :3] = (old * (1 - w) + c * w).clip(0, 255)
     # 정수리: 위에서 본 평면에 가닥을 그린다. 앞쪽은 가르마에서 땋은 머리로, 뒤쪽은 가마에서 둘레로 흐른다
@@ -117,7 +117,7 @@ def main():
     ro = scr(O.reshape(-1, 3))[:, 0].reshape(O.shape[:2]); rj = np.clip(scr(O[:, nu // 2])[:, 1], 0, I.shape[0] - 1).astype(int); xs = np.abs(ro - ((la + ra) / 2)[rj][:, None]); As = np.abs(arc[:half].reshape(O.shape[:2])); a0 = np.array([np.interp((ra - la)[k] / 2 * o["turn_at"], np.maximum.accumulate(xs[q][nu // 2:]), As[q][nu // 2:]) for q, k in enumerate(rj)]); q = np.argsort(O[:, nu // 2, 2]); a0 = np.interp(p[:, 2], O[q, nu // 2, 2], nd.gaussian_filter1d(a0, 2)[q])
     over = np.maximum(np.abs(s) - a0, 0) * pxm; d = np.mod(over, 2 * X0 * .8); d = np.where(d > X0 * .8, 2 * X0 * .8 - d, d); px = np.where(over > 0, cen + sg * (X0 - d), xc[:, 0]); c, _ = look(p, px); old = hair[y, x, :3].astype("f4"); v = smooth(np.abs(nn[:, 0]), *o["side"]) * smooth(p[:, 2], *o["side_z"]) * (1 - smooth(nn[:, 1], .35, .6)); w = ((1 - v) * soft(y, x, new_(p, nn), HS, o["soft"]))[:, None]; hair[y, x, :3] = (old * (1 - w) + c * w).clip(0, 255); done = np.zeros((HS, HS), bool); done[y, x] = True
     # 매듭과 땋은 머리의 끝
-    for g in ("knot", "braid_l")[crown:]:      # 정수리를 두른 땋은 머리에서는 knot이 머리띠다. 뒤에서는 보이지 않는다
+    for g in (("braid_l", "braid_r") if crown else ("knot", "braid_l")):      # 정수리를 두른 땋은 머리에서는 knot이 머리띠다. 뒤에서는 보이지 않는다
         t = hz[g + ".t"]; v = hz[g + ".v"]; nk = R.vnormals(v, t); y, x, p, nn, _ = at(tx[g + ".uv"], HS, v[t], nk[t]); c, q = look(p); old = hair[y, x, :3].astype("f4")
         if g == "knot": w = np.ones((len(y), 1))
         else: w = (smooth(nn[:, 1], *o["braid"]) * smooth(p[:, 1], *o["braid_y"]) * new_(p, nn))[:, None]

@@ -16,6 +16,7 @@ import conf
 import pose
 
 ZS = np.arange(1418, 1487, 4.0)
+BY = None        # "strand"이면 색이 아니라 가닥의 잔무늬로 머리카락을 찾는다. 목의 그늘이 짙은 인물에서는 색으로 찾은 선이 그늘의 시작이었다
 
 
 def border(a, p, zs=ZS, hair=None):
@@ -23,13 +24,14 @@ def border(a, p, zs=ZS, hair=None):
     from score import lab
     if hair is None:
         L = lab(np.stack([nd.gaussian_filter(a[..., c], 1.2) for c in range(3)], -1))
+        if BY == "strand": g = L[..., 0]; sm = nd.gaussian_filter(np.abs(g - nd.gaussian_filter(g, (6, 2.5))), (5, 1.5)); fine = (sm > 1.5) | (nd.gaussian_filter(g, 1.5) < 14)
     out = np.full((len(zs), 2), np.nan)
     for j, z in enumerate(zs):
         c = proj(np.array([[30., -20., z], [45, 20, z]]), p); y = int(round(c[1][1])); x0 = int(c[0][0])
         if y > H - 5:
             continue
         if hair is None:
-            r = np.median(L[y - 2:y + 3, x0 - 12:x0 + 12].reshape(-1, 3), 0); f = np.linalg.norm(L[y] - r, axis=-1) > 17
+            r = np.median(L[y - 2:y + 3, x0 - 12:x0 + 12].reshape(-1, 3), 0); f = fine[y] if BY == "strand" else np.linalg.norm(L[y] - r, axis=-1) > 17
         else:
             f = hair[y]
         k = np.flatnonzero(nd.uniform_filter1d(f[x0:x0 + 420].astype(float), 9) > .8)
@@ -60,7 +62,8 @@ def neck(V, body, L, f):
 
 
 def main():
-    cfg = conf.load(sys.argv[1]); work, out = sys.argv[2:4]; f = cfg["turn"]["front"]; p = os.path.join(work, "hair.npz"); hz = dict(np.load(p)); nv, nu = f["grid"]
+    global BY
+    cfg = conf.load(sys.argv[1]); BY = cfg["turn"]["front"].get("by"); work, out = sys.argv[2:4]; f = cfg["turn"]["front"]; p = os.path.join(work, "hair.npz"); hz = dict(np.load(p)); nv, nu = f["grid"]
     L, e = line(out); print("목과 머리카락이 만나는 선: 높이 %d곳, 어긋남 중앙 %.1f mm, 가장 큰 곳 %.1f mm" % (len(L), np.median(e), e.max()))
     bp = os.path.join(work, "body_t.npz"); bz = dict(np.load(bp)); tp = pose.Tpl(os.path.join(ROOT, "pipeline", "templates", "makehuman", "body-%s.npz" % cfg["name"])); D = neck(hz["cap_v"], np.unique(tp.f[tp.group == 0]), L, f["neck"])
     bz["v"] = (bz["v"] + D).astype(bz["v"].dtype); hz["cap_v"] = (hz["cap_v"] + D).astype(hz["cap_v"].dtype); np.savez(bp, **bz)

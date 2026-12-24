@@ -21,7 +21,9 @@ from PIL import Image, ImageDraw, ImageFont
 
 from common import GL, H, W, cams, edge, frame, matte, nd, os, proj, signed
 import conf
+import eyes
 import front
+import light
 import preview
 
 LIMIT = {"얼굴선": 0.7, "머리선": 1.5, "목선": 2.0, "이목구비": 1.0, "살의 색": 4.0, "머리카락의 색": 6.0, "결": 0.5}
@@ -39,20 +41,31 @@ def load(cfg, work):
     return P, T, UV, K, tuple(e)
 
 
+def normals(P, T):
+    """삼각형의 꼭짓점마다의 부드러운 법선. 조각이 갈라진 곳은 같은 자리의 점끼리 묶는다."""
+    _, w = np.unique(np.round(P * 1e5).astype(int), axis=0, return_inverse=True); w = w.ravel(); f = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]); n = np.zeros((w.max() + 1, 3))
+    for c in range(3): np.add.at(n, w[T[:, c]], f)
+    n /= np.linalg.norm(n, axis=1)[:, None] + 1e-12; return n[w][T]
+
+
 def main():
     cfg = conf.load(sys.argv[1]); work, out, name = sys.argv[2:5]; opt = dict(x[2:].split("=") if "=" in x else (x[2:], "1") for x in sys.argv[5:]); dst = os.path.join(out, name); os.makedirs(os.path.join(dst, "f"), exist_ok=True)
-    P, T, UV, K, e = load(cfg, work); cam = np.load(os.path.join(out, cams(out)))["P"]; gl = GL(); fd = os.path.join(out, "f")
+    P, T, UV, K, e = load(cfg, work); cam = np.load(os.path.join(out, cams(out)))["P"]; gl = GL(); fd = os.path.join(out, "f"); Nv = normals(P, T); lt = light.Light(os.path.join(out, "light.npz" if "light" in opt else "-")); gz = eyes.gaze(out); look = lambda i: {} if gz is None else {"gaze": tuple(gz[i])}; Nv[K < 1] = light.even(cfg, work, P, T[K < 1]) if lt.on else Nv[K < 1]
+    def lit(im, tid, bc, p, i):
+        """영상의 빛을 비춘다. --light를 주지 않으면 색을 그대로 둔다."""
+        if not lt.on: return im
+        y, x = np.nonzero(tid >= 0); t = tid[y, x]; w = bc[y, x][..., None]; n = (Nv[t] * w).sum(1); n /= np.linalg.norm(n, axis=1)[:, None] + 1e-9; u = (np.clip((UV[t] * w).sum(1), 0, .9999) * mark.shape[0]).astype(int); q = np.array(im, "f4"); q[y, x] = (q[y, x] * np.where((K[t] < 2)[:, None], lt.gain(n, p, i, (K[t] == 1) | mark[u[:, 1], u[:, 0]]), 1)).clip(0, 255); return q
     for n, f in (("skin", "skin.png"), ("hair", "hair.png"), ("cloth", "cloth.png")):
         a = np.asarray(Image.open(os.path.join(work, f)).convert("RGBA")).copy()
         if n == "skin": mark = a[..., 3] > 200      # 살의 그림 가운데 머리카락인 곳
         if n != "hair": a[..., 3] = 255
         gl.texture(n, a)
-    rows = []; step = int(opt.get("step", 1)); vid = None
+    front.BY = cfg["turn"]["front"].get("by"); rows = []; step = int(opt.get("step", 1)); vid = None
     if "video" in opt:
         vid = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "1440x720", "-r", "24", "-i", "-", "-pix_fmt", "yuv420p", "-crf", "18", os.path.join(dst, "compare.mp4")], stdin=subprocess.PIPE)
     g = lambda a, y, x: nd.map_coordinates(a, [y, x], order=1, mode="nearest"); fnt = ImageFont.truetype(FONT, 24)
     for i in range(0, len(cam), step):
-        p = cam[i]; Q = proj(P * 1e3, p); a = frame(fd, i); al, rb, m0 = matte(a); im, m1 = gl.shade(Q, T, UV, K, eye=e); tid, bc = gl.ids_of(Q, T); im = im.astype("f4")
+        p = cam[i]; Q = proj(P * 1e3, p); a = frame(fd, i); al, rb, m0 = matte(a); im, m1 = gl.shade(Q, T, UV, K, eye=e, **look(i)); tid, bc = gl.ids_of(Q, T); im = lit(im, tid, bc, p, i).astype("f4")
         yb = int(p[5] - p[3] * (1436 - 1510)); s0, s1 = signed(m0), signed(m1)     # 턱보다 아래는 재지 않는다
         x, y, n = edge(tid); k = y < yb; x, y, n = x[k], y[k], n[k]; X = (P[T[tid[y, x]]] * bc[y, x][..., None]).sum(1); kd = K[tid[y, x]]; d = np.abs(g(s0, y, x)) / p[3]
         fc = (kd == 0) & (n[:, 0] < .3) & (x < p[4]) & (g(rb, y, np.clip(x + 6, 0, W - 1)) > 30) & (X[:, 2] < 1.6); y2, x2 = np.nonzero(m0 & ~nd.binary_erosion(m0)); k = y2 < yb; d2 = np.abs(g(s1, y2[k], x2[k])) / p[3]
@@ -72,7 +85,7 @@ def main():
         if len(v): print("%-8s %6.2f %6.2f %6.2f %6.2f  %d/%d" % (n, np.median(v), np.percentile(v, 90), v.max(), l, (v <= l).sum(), len(v)))
     sh = [min(q, key=lambda t: abs(cam[t, 0] - np.radians(b))) for b in (0, 20, 40, 60, 78)]; w, h = 380, 400; o = Image.new("RGB", (w * 5, h * 3 + 10), "white")
     for c, i in enumerate(sh):
-        p = cam[i]; a = frame(fd, i); im, m1 = gl.shade(proj(P * 1e3, p), T, UV, K, eye=e); b = np.s_[0:700, int(p[4]) - 340:int(p[4]) + 325]; x, y, _ = edge(np.where(m1, 1, -1)); ov = a.copy(); ov[y, x] = [0, 255, 70]
+        p = cam[i]; a = frame(fd, i); Q = proj(P * 1e3, p); im, m1 = gl.shade(Q, T, UV, K, eye=e, **look(i)); im = lit(im, *gl.ids_of(Q, T), p, i); b = np.s_[0:700, int(p[4]) - 340:int(p[4]) + 325]; x, y, _ = edge(np.where(m1, 1, -1)); ov = a.copy(); ov[y, x] = [0, 255, 70]
         for r, v in enumerate((a, im, ov)): o.paste(Image.fromarray(v[b].astype("u1")).resize((w, h), Image.LANCZOS), (c * w, r * (h + 5)))
     o.save(os.path.join(dst, "sheet.jpg"), quality=92)
 

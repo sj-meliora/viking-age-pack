@@ -1,8 +1,8 @@
 #version 330
 in vec3 vb; in vec2 vuv; flat in float vk; out vec4 o;
-uniform sampler2D t_skin; uniform sampler2D t_hair; uniform sampler2D t_cloth; uniform vec3 eye; // 눈알이 놓인 자리(가운데 uv, 크기)
+uniform sampler2D t_skin; uniform sampler2D t_hair; uniform sampler2D t_cloth; uniform vec4 gaze; uniform vec3 eye; // 눈알이 놓인 자리(가운데 uv, 크기)
 void main(){
-	vec4 c = vk < 0.5 ? texture(t_skin, vuv) : (vk < 1.5 ? texture(t_hair, vuv) : (vk < 2.5 ? texture(t_cloth, vuv) : texture(t_skin, vuv)));
+	vec4 c = vk < 0.5 ? texture(t_skin, vuv) : (vk < 1.5 ? texture(t_hair, vuv) : (vk < 2.5 ? texture(t_cloth, vuv) : texture(t_skin, vuv - (vk > 3.5 ? gaze.zw : gaze.xy) * eye.z * 0.5)));
 	if (vk > 0.5 && vk < 1.5 && c.a < 0.5) discard;
 	if (vk > 2.5) { // 눈꺼풀의 그늘과 맺힌 빛: 게임의 셰이더(skin.gdshader)와 같은 식
 		vec2 q = (vuv - eye.xy) / eye.z * 2.0 - 1.0; float x = q.x * (vk > 3.5 ? -1.0 : 1.0);
