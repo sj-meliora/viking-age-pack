@@ -171,7 +171,7 @@ func _build_ui() -> void:
 	_time_label()
 	btn_sound = _button(row2, "", _on_sound)
 	btn_photo = _button(row2, "사진", func(): take_photo(false))
-	btn_bench = _button(row2, "재기 (30초)", start_bench)
+	btn_bench = _button(row2, "재기 (45초)", start_bench)
 	input.blockers = [btn_outfit, btn_model, btn_quality, btn_mood, btn_swap, btn_season, btn_time, btn_sound, btn_photo, btn_bench]
 
 	toast = Label.new()
@@ -566,8 +566,15 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	world.env.adjustment_saturation = lerpf(world.saturation_out, SATURATION_IN, indoor_k)
 	world.env.adjustment_contrast = lerpf(world.contrast_out, CONTRAST_IN, indoor_k)
 
-func _update_auto(dt: float) -> void:
+# 한 프레임을 그리는 GPU 시간(ms): 화면과, 물에 비친 그림을 합친 것이다. 0.1.88까지는 비친 그림이 빠져 있었다
+func gpu_now() -> float:
 	var ms := RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
+	if ms > 0.0 and world.refl_vp != null and world.refl_vp.render_target_update_mode == SubViewport.UPDATE_ALWAYS:
+		ms += RenderingServer.viewport_get_measured_render_time_gpu(world.refl_vp.get_viewport_rid())
+	return ms
+
+func _update_auto(dt: float) -> void:
+	var ms := gpu_now()
 	if ms > 0.0:
 		gpu_acc += ms
 		gpu_n += 1
@@ -580,7 +587,7 @@ func _update_auto(dt: float) -> void:
 		gpu_ms = gpu_acc / gpu_n
 	gpu_acc = 0.0
 	gpu_n = 0
-	if Settings.level != "auto": return
+	if Settings.level != "auto" or (bench and bench.probing): return
 	var fps := Engine.get_frames_per_second()
 	var heavy := gpu_ms > AUTO_HIGH_MS if gpu_ms > 0.0 else fps < 27 # GPU 시간을 잴 수 없는 기기에서는 fps를 본다
 	var light := gpu_ms > 0.0 and gpu_ms < AUTO_LOW_MS and fps >= 29

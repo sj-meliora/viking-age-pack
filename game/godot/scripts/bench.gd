@@ -7,7 +7,14 @@ extends Node
 # 그래서 실제 시계(Time.get_ticks_usec)로 잰 간격도 모아, 목표(33.3 ms)에서 4.2 ms(120 Hz 화면의 반 칸) 넘게
 # 벗어난 프레임의 몫을 "고르지 않은 프레임"으로 센다. 움직이는 물결이 덜컥거리며 떨려 보이는지 가늠하는 값이다.
 
+# 네 자리를 돈 뒤에는 처음 화면에 멈춰서, 무리를 하나씩 숨기며 GPU 시간이 얼마나 줄어드는지 잰다. 무엇이 무거운지는
+# 폰에서만 알 수 있어서다. 이 환경에서는 CPU로 그리므로 GPU 시간이 뜻이 없다. 부하가 줄면 GPU가 빠르기를 스스로
+# 낮춰 시간이 줄지 않은 것처럼 보이므로, 재는 동안에는 30 fps 제한을 풀어 GPU를 끝까지 쓰게 한다. (Claude가 정한 결정)
+
 signal finished(result: Dictionary)
+
+var PROBE_SKIP := 14 # 숨긴 뒤 세지 않는 프레임
+var PROBE_N := 26 # 재는 프레임
 
 const IDLE := {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
 const RUN := {"x": 0.0, "y": -1.0, "m": 1.0, "run": true}
@@ -22,11 +29,20 @@ var seg := -1
 var t := 0.0
 var dts: Array[float] = []
 var seg_dts: Array = []
+var seg_gpu: Array = []
 var scales: Array[float] = []
 var gpus: Array[float] = []
 var raws: Array[float] = [] # 실제 시계로 잰 프레임 사이의 간격(ms)
 var last_us := 0
 var saved := {}
+var probing := false
+var probes: Array = [] # {name, off: 끄기, on: 되돌리기}
+var probe := -1
+var probe_f := 0
+var probe_ms: Array[float] = []
+var probe_out: Array = []
+var cpu_ms: Array[float] = [] # 그리기를 준비하는 CPU 시간
+var step_ms: Array[float] = [] # 게임의 계산에 쓰는 CPU 시간
 
 func start() -> void:
 	var w = main.world
@@ -43,10 +59,15 @@ func start() -> void:
 	dts.clear()
 	scales.clear()
 	gpus.clear()
+	cpu_ms.clear()
+	step_ms.clear()
 	raws.clear()
 	last_us = 0
 	seg_dts = []
-	for s in segs: seg_dts.append([])
+	seg_gpu = []
+	for s in segs:
+		seg_dts.append([])
+		seg_gpu.append([])
 	seg = -1
 	running = true
 	_next()
@@ -55,7 +76,7 @@ func _next() -> void:
 	seg += 1
 	t = 0.0
 	if seg >= segs.size():
-		_finish()
+		_probe_start()
 		return
 	var s: Dictionary = segs[seg]
 	main.hero.place(s.pos.x, s.pos.y, s.yaw)
@@ -67,6 +88,9 @@ func _next() -> void:
 
 func _process(delta: float) -> void:
 	if not running: return
+	if probing:
+		_probe_step()
+		return
 	var s: Dictionary = segs[seg]
 	t += delta
 	main.cam.yaw += s.spin * delta
@@ -77,11 +101,93 @@ func _process(delta: float) -> void:
 		dts.append(delta)
 		seg_dts[seg].append(delta)
 		scales.append(main.render_scale)
-		if main.gpu_ms > 0.0: gpus.append(main.gpu_ms)
+		if main.gpu_ms > 0.0:
+			gpus.append(main.gpu_ms)
+			if t > 2.0: seg_gpu[seg].append(main.gpu_ms) # 1초마다 고치는 값이라, 앞자리의 값이 남은 첫 2초는 뺀다
+		cpu_ms.append(RenderingServer.viewport_get_measured_render_time_cpu(main.get_viewport().get_viewport_rid()) + RenderingServer.get_frame_setup_time_cpu())
+		step_ms.append(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0)
 	if t >= seg_time: _next()
 
 func progress() -> String:
+	if probing: return "재는 중: 무엇이 무거운지 (%d/%d)" % [probe + 1, probes.size()]
 	return "재는 중: %s (%d/%d) %.0f초 남음" % [segs[seg].name, seg + 1, segs.size(), seg_time * (segs.size() - seg) - t]
+
+# 무리를 숨겼다가 되돌리는 한 쌍. 이미 숨어 있던 것은 건드리지 않는다
+func _hide(name: String, groups: Array) -> Dictionary:
+	var nodes := []
+	for g in groups:
+		if g is String: nodes += main.world.perf_groups.get(g, [])
+		else: nodes += g
+	var was := []
+	var off := func():
+		for n in nodes:
+			if is_instance_valid(n) and n.visible:
+				was.append(n)
+				n.visible = false
+	var on := func():
+		for n in was: n.visible = true
+		was.clear()
+	return {"name": name, "off": off, "on": on}
+
+func _torches(mask: int) -> void:
+	for l in main.world.dusk.torches: l.light_cull_mask = mask
+
+func _probe_start() -> void:
+	seg = 0
+	var s: Dictionary = segs[0]
+	main.hero.place(s.pos.x, s.pos.y, s.yaw)
+	main.cam.yaw = s.cam[0]
+	main.cam.pitch = s.cam[1]
+	main.cam.dist = s.cam[2]
+	main._update_camera(0.0, true)
+	main.input.override = IDLE
+	saved["fps"] = Engine.max_fps
+	saved["pace"] = main.pace_fps
+	main.pace_fps = 0
+	Engine.max_fps = 0
+	var w = main.world
+	var env: Environment = w.env
+	var nop := func(): pass
+	probes = [
+		{"name": "전체", "off": nop, "on": nop},
+		{"name": "비친 그림", "off": func(): w.refl_wanted = false, "on": func(): w.refl_wanted = true},
+		_hide("물", ["water"]),
+		_hide("풀", [w.grass_chunks, "undergrowth", "talltufts", "flowers", "roofgrass"]),
+		_hide("땅", ["terrain"]),
+		_hide("숲과 나무", ["forest", "trees", "shrubs"]),
+		_hide("농장", ["house", "yard", "fence", "crops", "garden", "beach", "training", "animals", "bridge", "rocks", "outcrops", "furniture", "interior"]),
+		_hide("주인공", [[main.hero]]),
+		{"name": "해 그림자", "off": func(): w.sun.shadow_enabled = false, "on": func(): w.sun.shadow_enabled = true},
+		{"name": "구석 그늘", "off": func(): env.ssao_enabled = false, "on": func(): env.ssao_enabled = Settings.preset().ssao},
+		{"name": "빛 번짐", "off": func(): env.glow_enabled = false, "on": func(): env.glow_enabled = Settings.preset().glow},
+		{"name": "횃불", "off": _torches.bind(0), "on": _torches.bind(1)},
+		{"name": "해상도 절반", "off": func(): main._set_scale(main.render_scale * 0.5), "on": func(): main._set_scale(main.render_scale)},
+		{"name": "전체", "off": nop, "on": nop},
+	]
+	probe_out = []
+	probe = 0
+	probe_f = 0
+	probe_ms.clear()
+	probing = true
+	probes[0].off.call()
+
+func _probe_step() -> void:
+	probe_f += 1
+	if probe_f > PROBE_SKIP: probe_ms.append(main.gpu_now())
+	if probe_f < PROBE_SKIP + PROBE_N: return
+	probe_ms.sort()
+	probe_out.append([probes[probe].name, probe_ms[probe_ms.size() / 2]]) # 가운데 값
+	probes[probe].on.call()
+	probe += 1
+	probe_f = 0
+	probe_ms.clear()
+	if probe < probes.size():
+		probes[probe].off.call()
+		return
+	probing = false
+	main.pace_fps = saved.pace
+	Engine.max_fps = saved.fps
+	_finish()
 
 func _finish() -> void:
 	running = false
@@ -96,10 +202,13 @@ func _finish() -> void:
 	r["low1"] = 1.0 / sorted[int(floor(0.99 * (sorted.size() - 1)))] if sorted.size() > 0 else 0.0
 	r["segments"] = []
 	for i in segs.size():
-		r["segments"].append({"name": segs[i].name, "fps": _fps(seg_dts[i])})
+		r["segments"].append({"name": segs[i].name, "fps": _fps(seg_dts[i]), "gpu": _mean(seg_gpu[i])})
 	r["scale"] = _mean(scales)
 	r["scale_min"] = scales.min() if scales.size() > 0 else 0.0
 	r["gpu_ms"] = _mean(gpus)
+	r["cpu_ms"] = _mean(cpu_ms)
+	r["step_ms"] = _mean(step_ms)
+	r["probe"] = probe_out.duplicate(true)
 	r["frames"] = dts.size()
 	var target := 1000.0 / Engine.max_fps if Engine.max_fps > 0 else 1000.0 / 30.0
 	var off := 0
@@ -143,8 +252,20 @@ static func text(r: Dictionary) -> String:
 			("%.1f ms" % r.gpu_ms) if r.gpu_ms > 0.0 else "잴 수 없음"],
 	]
 	var parts := []
-	for s in r.segments: parts.append("%s %.1f" % [s.name, s.fps])
-	lines.append("자리마다 fps: " + ", ".join(parts))
+	for s in r.segments: parts.append("%s %.1f (%.1f)" % [s.name, s.fps, s.get("gpu", 0.0)])
+	lines.append("자리마다 fps (GPU ms): " + ", ".join(parts))
+	var pr: Array = r.get("probe", [])
+	if pr.size() > 2 and float(pr[0][1]) > 0.0:
+		var base: float = (float(pr[0][1]) + float(pr[-1][1])) * 0.5
+		var q := []
+		for x in pr.slice(1, -1): q.append([base - float(x[1]), x[0]])
+		q.sort_custom(func(a, b): return a[0] > b[0])
+		var words := []
+		for x in q: words.append("%s %.1f" % [x[1], x[0]])
+		lines.append("무거운 차례 (전체 %.1f~%.1f ms에서 빼면 줄어드는 ms):" % [pr[0][1], pr[-1][1]])
+		lines.append("  " + ", ".join(words.slice(0, 6)))
+		lines.append("  " + ", ".join(words.slice(6)))
+	lines.append("CPU: 계산 %.1f ms, 그리기 준비 %.1f ms" % [r.get("step_ms", 0.0), r.get("cpu_ms", 0.0)])
 	lines.append("화질 %s   화면 %s   %d프레임, %.0f초" % [r.quality, r.screen, r.frames, r.seconds])
 	lines.append("기기 %s   %s" % [r.device, r.os])
 	lines.append("GPU %s" % r.gpu)

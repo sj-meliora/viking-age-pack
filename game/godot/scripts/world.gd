@@ -1466,6 +1466,7 @@ func _water_reflection() -> void:
 	refl_vp.msaa_3d = Viewport.MSAA_DISABLED
 	refl_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	refl_vp.positional_shadow_atlas_size = 0
+	RenderingServer.viewport_set_measure_render_time(refl_vp.get_viewport_rid(), true)
 	refl_vp.use_hdr_2d = true # 빛의 세기를 그대로 담아, 물의 셰이더가 내는 빛(EMISSION)으로 쓴다
 	add_child(refl_vp)
 	refl_cam = Camera3D.new()
@@ -1518,9 +1519,55 @@ func _sync_refl_env() -> void:
 	refl_env.ssao_enabled = false
 	refl_env.ssil_enabled = false
 
+var refl_wanted := true # 재기에서 비친 그림의 몫을 잴 때 끈다 (bench.gd)
+
+# 물이 화면에 들어올 수 있는가. 비친 그림은 삼각형 20만 개를 한 번 더 그리는 것이라, 물이 보이지 않을 때에는 그리지 않는다.
+# 화면을 세로줄 17개로 나눠, 줄마다 물의 높이(0 m)에서 가장 가까이 닿는 자리와 가장 멀리 닿는 자리 사이에 물이 있는지 본다.
+# 언덕과 집에 가리는 것은 따지지 않으므로, 보이지 않는데 그리는 때는 있어도 보이는데 그리지 않는 때는 없어야 한다
+# (--test=waterview가 시선을 쏘아 확인한다). (Claude가 정한 결정)
+var _coast := PackedFloat32Array() # 동서로 25 m마다, 물이 북쪽으로 어디까지 들어오는지(z). 이웃까지 보고 6 m의 여유를 둔다
+
+func _coast_z(x: float) -> float:
+	if _coast.is_empty():
+		var raw := PackedFloat32Array()
+		for i in 281:
+			var z := -130.0
+			while z < 120.0 and height(-3500.0 + i * 25.0, z) >= 0.0: z += 3.0
+			raw.append(z)
+		for i in 281:
+			_coast.append(minf(raw[i], minf(raw[maxi(i - 1, 0)], raw[mini(i + 1, 280)])) - 6.0)
+	return _coast[clampi(roundi((x + 3500.0) / 25.0), 0, 280)]
+
+func water_in_view(c: Camera3D) -> bool:
+	var t := c.global_transform
+	var o := t.origin
+	if o.y < 0.4: return true
+	var vs := get_viewport().get_visible_rect().size
+	var tv := tan(deg_to_rad(c.fov) * 0.5) * 1.08
+	var th := tv * vs.x / maxf(vs.y, 1.0)
+	for i in 17:
+		var side := -t.basis.z + t.basis.x * th * (i / 8.0 - 1.0)
+		var up := side + t.basis.y * tv
+		var dn := side - t.basis.y * tv
+		if dn.y > -0.001: continue # 줄 전체가 수평선보다 위를 본다
+		var near := o + dn * (o.y / -dn.y)
+		var far: Vector3
+		if up.y < -0.002: far = o + up * (o.y / -up.y)
+		else:
+			var h := dn.lerp(up, dn.y / (dn.y - up.y))
+			far = near + Vector3(h.x, 0.0, h.z).normalized() * 3500.0
+		var k := 0.0
+		var span := near.distance_to(far)
+		while true:
+			var p := near.lerp(far, k)
+			if p.z > _coast_z(p.x): return true
+			if k >= 1.0: break
+			k = minf(1.0, k + maxf(6.0, k * span * 0.35) / maxf(span, 1.0))
+	return false
+
 func update_reflection(c: Camera3D) -> void:
 	if refl_vp == null: return
-	var on := not _grass_inside
+	var on := not _grass_inside and refl_wanted and water_in_view(c)
 	refl_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
 	refl_soft_vp.render_target_update_mode = refl_vp.render_target_update_mode
 	if not on: return

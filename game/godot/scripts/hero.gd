@@ -74,6 +74,7 @@ func use_rig(o: String, k: String) -> void:
 	var key := o + "/" + k
 	if not rigs.has(key):
 		rigs[key] = _load_rig(MODELS[o][k])
+		if k == "full" and light_shadow: _shadow_from(rigs[key], MODELS[o]["lod"])
 	rig = rigs[key]
 	outfit = o
 	kind = k
@@ -82,6 +83,36 @@ func use_rig(o: String, k: String) -> void:
 	lock = null
 	_apply_layers()
 	_apply_pose(0.0)
+
+# 그림자는 가벼운 판의 모델로 드리운다. 그림자 지도는 두 겹이라, 원본(7만 3천 면)을 화면까지 세 번 그리게 된다.
+# 두 판의 뼈대가 같아서, 가벼운 판의 메시를 원본의 뼈대에 붙이면 같은 동작을 한다. (Claude가 정한 결정)
+var light_shadow := true
+
+func _shadow_from(r: Dictionary, path: String) -> void:
+	var sk: Skeleton3D = r.sk
+	var root: Node3D = load(path).instantiate()
+	var from: Skeleton3D = root.find_children("*", "Skeleton3D", true, false)[0]
+	var same := from.get_bone_count() == sk.get_bone_count()
+	for i in from.get_bone_count():
+		if not same: break
+		same = from.get_bone_name(i) == sk.get_bone_name(i) and from.get_bone_rest(i).is_equal_approx(sk.get_bone_rest(i))
+	if not same:
+		push_warning("그림자용 모델의 뼈대가 달라서 원본의 그림자를 쓴다: " + path)
+		root.free()
+		return
+	for m in r.root.find_children("*", "MeshInstance3D", true, false):
+		(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for m in root.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = m
+		var tf := mi.transform
+		mi.owner = null
+		mi.get_parent().remove_child(mi)
+		sk.add_child(mi)
+		mi.transform = tf
+		mi.skeleton = NodePath("..")
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		mi.extra_cull_margin = 1.5
+	root.free()
 
 func _load_rig(path: String) -> Dictionary:
 	var root: Node3D = load(path).instantiate()

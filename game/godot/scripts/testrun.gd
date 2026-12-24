@@ -71,6 +71,10 @@ func _ready() -> void:
 	# --rfor=0: 숲을 물에 비치지 않게 한다. --rscale=값: 반사 그림의 해상도 비율 (#27에서 깜박임의 원인을 가른다)
 	if args.get("rfor", "") == "0":
 		for n in main.world.perf_groups.get("forest", []): n.layers &= ~main.world.REFLECT_LAYER
+	if args.has("heavyshadow"): # 시험용: 주인공의 그림자를 원본으로 드리운다
+		main.hero.light_shadow = false
+		main.hero.rigs.clear()
+		main.hero.use_rig("outfit", "full")
 	if args.has("rscale"): main.world.refl_scale = float(args.rscale)
 	# --rwf=0: 폭포와 물보라를 물에 비치지 않게 한다 (#27에서 깜박임의 원인을 가른다)
 	if args.get("rwf", "") == "0":
@@ -105,7 +109,7 @@ func _ready() -> void:
 	if args.get("grass", "") == "0":
 		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "escape", "sound", "soles"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "escape", "sound", "soles", "waterview"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -123,6 +127,7 @@ func _ready() -> void:
 		"bench": await _bench()
 		"sound": await _sound()
 		"soles": _soles()
+		"waterview": _waterview()
 	get_tree().quit()
 
 func _stick(x: float, y: float, m: float) -> Dictionary:
@@ -1256,12 +1261,64 @@ func _review_seq(sq: Array, dir: String, every: int) -> void:
 	fa.close()
 
 # 폰의 "재기"와 "사진"을 이 환경에서 확인한다. 게임처럼 _process로 돌리고(멈추지 않는다), 결과를 out/bench.json에 적는다.
+# 물이 보이는데 비친 그림을 끄는 일이 없는지 본다 (world.water_in_view). 걸을 수 있는 자리마다 카메라를 돌려 가며,
+# 화면의 48×24 자리로 시선을 쏘아 땅보다 물에 먼저 닿는 것이 있는지 센다
+func _waterview() -> void:
+	main.paused = true
+	var w = main.world
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var n := {"all": 0, "on": 0, "seen": 0, "missed": 0}
+	var miss := []
+	while n.all < int(args.get("runs", "2500")):
+		var x := rng.randf_range(-60.0, 160.0)
+		var z := rng.randf_range(-60.0, 45.0)
+		if not w.can_stand(Vector2(x, z), 0.0): continue
+		main.hero.place(x, z, 0.0)
+		main.cam.yaw = rng.randf() * TAU
+		main.cam.pitch = rng.randf_range(-0.5, 0.7)
+		main.cam.dist = 4.6
+		main._update_camera(0.0, true)
+		var c: Camera3D = main.camera
+		var on: bool = w.water_in_view(c)
+		var t := c.global_transform
+		var tv := tan(deg_to_rad(c.fov) * 0.5)
+		var vs := get_viewport().get_visible_rect().size
+		var seen := false
+		for i in 48:
+			for j in 24:
+				if seen: break
+				var d := (-t.basis.z + t.basis.x * tv * vs.x / vs.y * (i / 23.5 - 1.0) + t.basis.y * tv * (j / 11.5 - 1.0)).normalized()
+				if d.y > -0.0005: continue
+				var far := t.origin.y / -d.y
+				if far > 3400.0: continue
+				var hit := t.origin + d * far
+				if w.height(hit.x, hit.z) > -0.15: continue
+				var s := 2.0
+				var clear := true
+				while s < far - 1.0:
+					var q := t.origin + d * s
+					if w.height(q.x, q.z) > q.y:
+						clear = false
+						break
+					s *= 1.12
+				seen = clear
+		n.all += 1
+		if on: n.on += 1
+		if seen: n.seen += 1
+		if seen and not on:
+			n.missed += 1
+			if miss.size() < 5: miss.append([x, z, main.cam.yaw, main.cam.pitch])
+	print("WATERVIEW ", JSON.stringify(n), " ", miss)
+
 func _bench() -> void:
 	var out: String = args.get("out", "user://bench")
 	DirAccess.make_dir_recursive_absolute(out)
 	main.paused = false
 	main.start_bench()
 	main.bench.seg_time = float(args.get("seg", "1.0"))
+	main.bench.PROBE_SKIP = int(args.get("pskip", "14"))
+	main.bench.PROBE_N = int(args.get("pn", "26"))
 	var r: Array = [null]
 	main.bench.finished.connect(func(x): r[0] = x)
 	while r[0] == null: await get_tree().process_frame
