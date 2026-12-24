@@ -205,12 +205,13 @@ void sky() {
 		col *= sky_misc.y;
 		if (d.y > 0.0 && sky_moon.w + sky_night.x > 0.0) { // 밤하늘 (#41)
 			float px = max(length(dFdx(EYEDIR)), length(dFdy(EYEDIR))); // 화소 하나의 각
-			vec4 mn = sky_moon.w > 0.0 ? night_moon(d, px, cloud_tex) : vec4(0.0);
+			vec4 mn = sky_moon.w > 0.0 ? night_moon(d, px) : vec4(0.0);
 			float open = 1.0 - dens;
-			if (sky_night.x > 0.0) col += night_stars(d, px, cloud_tex) * sky_night.x * open * smoothstep(0.03, 0.30, d.y) * (1.0 - mn.a);
+			if (sky_night.x > 0.0) col += night_stars(d, px) * sky_night.x * open * smoothstep(0.03, 0.30, d.y) * (1.0 - mn.a);
 			if (sky_night.z > 0.0) col += night_aurora(d, TIME, cloud_tex) * sky_night.z * (0.15 + 0.85 * open);
-			col += night_halo(d) * sky_moon.w * (1.0 + 1.2 * dens);
-			col += mn.rgb * mn.a * 0.24 * sky_moon.w * (1.0 - 0.85 * dens); // 이지러진 쪽도 달무리가 앞을 덮어서 하늘보다 어둡지 않다
+			vec3 hl = night_halo(d) * sky_moon.w * (1.0 + 1.2 * dens);
+			// 달의 원반에는 달무리를 더하지 않는다. 더하면 어두운 바다의 무늬가 하얗게 묻힌다. 이지러진 쪽은 둘레의 하늘빛으로 둔다
+			col = mix(col + hl, max(mn.rgb * 0.15 * sky_moon.w, col + hl * 0.35), mn.a * (1.0 - 0.45 * dens));
 		}
 		if (mist.a > 0.0) { // 낮은 하늘도 물안개에 잠긴다. 빛줄기는 산과 이어진다 (#40)
 			float mt = mist.a * MIST_H * exp(-max(POSITION.y, 0.0) / MIST_H) / max(d.y, 0.003);

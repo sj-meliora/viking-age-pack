@@ -157,6 +157,8 @@ func _environment() -> void:
 	var sm := ShaderMaterial.new()
 	sm.shader = load("res://shaders/sky.gdshader")
 	sm.set_shader_parameter("cloud_tex", load("res://assets/sky/clouds.png"))
+	for t in [["star_tex", "stars"], ["mw_tex", "milkyway"], ["moon_tex", "moon"]]:
+		sm.set_shader_parameter(t[0], load("res://assets/sky/%s.png" % t[1]))
 	sky_mat = sm
 	sky.sky_material = sm
 	sky.radiance_size = Sky.RADIANCE_SIZE_256
@@ -825,7 +827,7 @@ func _night_sky(m: Dictionary) -> void:
 		var d := Daylight.dir(mo.alt, mo.az)
 		moon = Vector4(d.x, d.y, d.z, smoothstep(3.0, -3.5, alt) * (1.0 if mood == "sun" else 0.25) * night_test.y)
 	RenderingServer.global_shader_parameter_set("sky_moon", moon)
-	_night = Vector4(stars, clock / 24.0 * TAU, 0.0, 0.10 * smoothstep(-1.0, -5.0, float(m.get("sun_alt", 90.0))) if mood == "sun" else 0.0)
+	_night = Vector4(stars, Daylight.sidereal(clock, season, mood_base(mood).sun_rot), 0.0, 0.10 * smoothstep(-1.0, -5.0, float(m.get("sun_alt", 90.0))) if mood == "sun" else 0.0)
 	_aurora_flow()
 
 var _night := Vector4.ZERO

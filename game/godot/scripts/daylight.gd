@@ -131,6 +131,12 @@ static func _sun(h: float, season: String, q: Dictionary) -> Dictionary:
 	elif alt < LOW: p = 0.12 * (alt - SKYLINE) / (LOW - SKYLINE)
 	return {"alt": alt, "az": az, "p": p, "am": h < 0.0}
 
+# 항성시(라디안): 별이 도는 각. 해의 적경에 해의 시간각을 더한 것이라, 계절마다 밤에 보이는 별자리가 달라진다 (#41).
+# 계절의 날짜는 늦여름 8월 20일, 가을 10월 5일, 겨울 1월 10일, 봄 5월 1일이다 (Claude가 정한 결정)
+const SUN_RA := {"summer": 149.6, "autumn": 191.0, "winter": 291.5, "spring": 38.5}
+static func sidereal(clock: float, season: String, rot: Vector3) -> float:
+	return deg_to_rad(fposmod(float(SUN_RA[season]) + _hour_angle(clock, path(rot).h_set, SHORT[season]), 360.0))
+
 # 달 (#41, Claude가 정한 결정): 해가 지면 피요르드의 동쪽 끝에서 뜨고, 밤새 남쪽 벽 위로 올라간다. 달이 실제로 지나는 길 대신,
 # 농장에서 본 산등성이(동 5도, 남 28~33도)보다 늘 높은 길을 골랐다. 밤의 시작 화면에서 동쪽 골짜기 위에 달이 보인다.
 static func moon_at(sun: Dictionary) -> Dictionary:
