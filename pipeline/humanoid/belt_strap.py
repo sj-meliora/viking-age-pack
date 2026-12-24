@@ -33,6 +33,8 @@ C = {
     "top_blend": 0.012,    # 고리의 가중치에서 첫 뼈로 넘어가는 길이
     "parent": "hips",
     "actions": ["idle", "walk", "run"],
+    "append": None,        # 다른 blend의 동작을 가져온다 (furniture_motion.py가 만든 앉기와 눕기)
+    "flat": [35.0, 65.0],  # 골반이 이만큼(도) 눕는 동안, 늘어뜨리는 대신 쉬는 자세 그대로 배와 넓적다리에 얹는다
 }
 if len(sys.argv) > 3:
     C.update(json.load(open(sys.argv[3])))
@@ -46,6 +48,16 @@ parts = np.load(src.replace(".blend", "-belt-parts.npy"))
 ad = rig.animation_data
 for tr in ad.nla_tracks:
     tr.mute = True
+if C["append"]:
+    for tr in list(ad.nla_tracks):          # 가져온 동작만 남긴다
+        ad.nla_tracks.remove(tr)
+    with bpy.data.libraries.load(C["append"]) as (have, take):
+        take.actions = [a for a in have.actions if a in C["actions"]]
+    for a in C["actions"]:
+        tr = ad.nla_tracks.new()
+        tr.name = a
+        tr.strips.new(a, 1, bpy.data.actions[a])
+        tr.mute = True
 
 gidx = {g.name: g.index for g in belt.vertex_groups}
 gname = {g.index: g.name for g in belt.vertex_groups}
@@ -270,11 +282,15 @@ for an in C["actions"]:
         mats = chain_mats(A, Q, f_dir)
         parent_pose = rig.pose.bones[C["parent"]].matrix.copy()
         parent_rest = rest_mat[C["parent"]]
+        tilt = math.degrees(math.acos(max(-1.0, min(1.0, (parent_pose @ parent_rest.inverted()).to_3x3()[2][2]))))
+        lie = max(0.0, min(1.0, (tilt - C["flat"][0]) / (C["flat"][1] - C["flat"][0])))
         for k, n in enumerate(names):
             pb = rig.pose.bones[n]
             # 자세 행렬 = 부모의 자세 @ (부모의 쉬는 행렬⁻¹ @ 쉬는 행렬) @ basis
             basis = rest_mat[n].inverted() @ parent_rest @ parent_pose.inverted() @ mats[k]
             loc, rot, _ = basis.decompose()
+            if lie > 0:
+                loc, rot = loc.lerp(Vector((0, 0, 0)), lie), rot.slerp(rot.__class__((1, 0, 0, 0)), lie)
             pb.location = loc
             pb.rotation_quaternion = rot
             pb.scale = (1.0, 1.0, 1.0)
