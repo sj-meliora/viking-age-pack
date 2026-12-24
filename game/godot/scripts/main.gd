@@ -480,7 +480,8 @@ func _reapply_pace() -> void:
 var wake := 0.0
 
 func step(dt: float) -> void:
-	hero.set_bounce(world.bounce)
+	# 집 안에는 볕 든 풀밭이 되비추는 빛이 없다. 바깥의 값을 그대로 쓰면 어두운 방에서 튜닉만 뿌옇게 떠 보였다 (독립 평가)
+	hero.set_bounce(lerpf(world.bounce, 0.012, hero_in_k))
 	var look := input.take_look()
 	hero.step(dt, input.vector(), cam.yaw)
 	world.wind_at = Vector2(hero.position.x, hero.position.z)
