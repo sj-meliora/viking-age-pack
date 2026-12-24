@@ -39,10 +39,12 @@ python3 pipeline/people/export.py $CFG#night $N $GLB
 | [`proportion.py`](proportion.py) | 그림 도구가 머리를 크게 그린 전신 그림의 비례를 고친다. 머리를 줄이고, 줄어든 만큼 치마를 늘인다. `align.py`보다 먼저 돌린다 |
 | `measure.py`, `raster.py`, `fit.py` | 앞, 옆, 뒤의 윤곽과 얼굴의 478개 점에 맞춰 메시를 휜다 |
 | `hair.py` | 머리띠처럼 두른 땋은 머리, 뒤통수의 매듭, 등의 가운데까지 흘러내리는 머리 |
+| [`crown.py`](crown.py) | 관처럼 두른 땋은 머리와 머리띠, 풀어 내린 긴 머리(영주의 아내). `hair.py`가 설정에 `hair.crown`이 있으면 부른다 |
 | `texture.py`, `cloth_texture.py` | 그림의 색을 메시에 옮기고, 가려진 곳과 손톱, 결을 그린다 |
 | `cloth.py` | 낮 옷: 속 드레스, 어깨끈 드레스, 어깨끈, 브로치, 가죽신 |
 | `night.py`, `limb.py` | 밤 옷: 헐렁한 아마 옷과 낮은 신, 드러나는 팔다리의 그림 |
 | `conf.py` | `wife.json#night`처럼 적으면 `wear.night`에 적힌 값을 바탕의 설정에 겹쳐 읽는다 |
+| [`stand.py`](stand.py), [`strands.py`](strands.py) | 도는 영상에 맞춘 머리를 옷 입은 전신의 몸에 얹고, 흘러내린 머리를 어깨에 맞게 늘어뜨린다 |
 | `rig.py` | 주인공과 같은 이름의 뼈 59개에 치마의 뼈 48개, 머리카락의 뼈 9개를 더한다 |
 | `bake.py`, `drape.py` | 치마와 머리카락을 그물로 놓고 몸에 부딪히며 움직이는 것을 셈한 뒤, 뼈의 움직임으로 옮긴다 |
 | `export.py` | 삼각형을 줄이고, 색을 게임의 빛에 맞추고, GLB를 쓴다 |
@@ -71,6 +73,28 @@ for i in 0 1 2 3; do python3 $T/aim.py $CFG $OUT $B --from=$((i*60)) --to=$((i*6
 python3 $T/score.py $CFG $OUT $B <이름> --step=1 --video   # 장마다의 점수, 비교 그림, 나란히 도는 영상
 python3 $T/landmarks.py $B <이름> <face.task>   # 영상과 렌더에서 같은 도구로 이목구비를 찾아 거리(mm)와 부위의 크기를 견준다
 ```
+
+### 깊이까지 푸는 새 순서 (영주의 아내)
+
+`shape.py`와 `settle.py`까지 끝난 모형에서 시작한다. 카메라의 거리와 머리 전체의 깊이를 영상에서 다시 풀어서, 옆으로 돌 때 머리카락과 귀가 미끄러지던 것을 줄였다.
+
+```sh
+python3 pipeline/people/crown.py $CFG $OUT; python3 $T/eyefit.py $CFG $OUT $B; python3 $T/nose.py $CFG $OUT; python3 $T/ear.py $CFG $OUT $B; python3 $T/lips.py $CFG $OUT $B
+python3 $T/front.py $CFG $OUT $B; python3 pipeline/people/lash.py $CFG $OUT; python3 $T/ends.py $CFG $OUT
+python3 $T/track.py $CFG $OUT $B            # 머리 겉면의 점 1만 5천 개를 장마다 따라가서 카메라를 다시 푼다. 풀 때 쓰지 않은 점의 오차가 줄 때에만 바꾼다
+python3 $T/fuse.py $CFG $OUT $B             # 이웃한 장의 시차와 윤곽으로 머리 전체의 깊이를 매끄러운 격자 하나로 고친다
+python3 $T/relief.py $CFG $OUT $B           # 얼굴의 잔굴곡, 옆얼굴의 윤곽, 귓바퀴와 귓불, 머리띠의 끝을 맞춘다 (--only=face|ear|band)
+python3 $T/paint.py $CFG $OUT $B --only=tex; python3 $T/eyes.py $CFG $OUT $B    # 눈동자의 그림과 장마다의 시선
+python3 $T/light.py $CFG $OUT $B            # 카메라에 붙은 빛을 살과 머리카락의 색에서 떼어 낸다
+python3 $T/paint.py $CFG $OUT $B --only=skin & python3 $T/paint.py $CFG $OUT $B --only=hair & wait
+python3 $T/pinna.py $CFG $OUT $B            # 귀와 그 둘레를 여러 장에서 한꺼번에 다시 칠해서 이음매를 없앤다
+python3 $T/back.py $CFG $OUT $B; python3 $T/wrap.py $CFG $OUT $B    # 영상에 없는 뒤와 긴 머리의 겉을 그림에서 이어 칠한다
+python3 $T/score.py $CFG $OUT $B <이름> --light    # 떼어 낸 빛을 다시 입혀서 채점한다
+```
+
+- `tail.py`는 `settle.py`가 마지막 장들의 카메라를 밀어 놓았을 때 한 번만 쓴다. `track.py`를 돌리면 필요 없다.
+- `depth.py`는 `track.py`, `fuse.py`, `relief.py`가 함께 쓰는 함수의 모음이다.
+- 카메라나 형태를 바꾸면 `light.npz`와 `gaze.npz`를 다시 풀어야 한다.
 
 - **필요한 것:** `moderngl`과 EGL(소프트웨어 렌더러로 된다), `opencv-python-headless`. 특징점은 MediaPipe로 재었고, 모델은 repo에 넣지 않는다.
 - **합격선 (Claude가 정한 결정):** 얼굴선 0.7 mm, 머리선 1.5 mm, 목선(목의 살이 머리카락으로 바뀌는 자리) 2.0 mm, 이목구비 1.0 mm, 살의 색 4.0, 머리카락의 색 6.0, 결 0.5. 지금의 점수와 남은 문제는 [`wiki/method/turntable-bench.md`](../../wiki/method/turntable-bench.md)에 있다.
