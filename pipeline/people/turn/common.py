@@ -78,7 +78,7 @@ class GL:
         in vec3 p; in vec3 b; in vec2 uv; in float k; out vec3 vb; out vec2 vuv; flat out float vk; uniform vec2 sz;
         void main(){ gl_Position=vec4(p.x/sz.x*2.0-1.0, 1.0-p.y/sz.y*2.0, clamp(p.z/400.0,-1.0,1.0), 1.0); vb=b; vuv=uv; vk=k; }"""
         self.ids = c.program(vertex_shader=vs, fragment_shader="""#version 330
-        in vec3 vb; in vec2 vuv; flat in float vk; out vec4 o; void main(){ o=vec4(float(gl_PrimitiveID)+1.0, vb.xy, vuv.x*0.0+vk*0.0+1.0); }""")
+        in vec3 vb; in vec2 vuv; flat in float vk; out vec4 o; uniform sampler2D t_hair; void main(){ if (vk > 0.5 && vk < 1.5 && texture(t_hair, vuv).a < 0.5) discard; o=vec4(float(gl_PrimitiveID)+1.0, vb.xy, 1.0); }""")
         self.col = c.program(vertex_shader=vs, fragment_shader=open(os.path.join(HERE, "flat.glsl")).read())
         self.f_id = c.framebuffer([c.texture((w, h), 4, dtype="f4")], c.depth_renderbuffer((w, h)))
         self.f_ms = c.framebuffer([c.renderbuffer((w, h), 4, samples=samples)], c.depth_renderbuffer((w, h), samples=samples))
@@ -90,9 +90,11 @@ class GL:
         b = self.c.buffer(d.tobytes()); prog["sz"].value = (self.w, self.h)
         return b, self.c.vertex_array(prog, [(b, "3f 3f 2f 1f", "p", "b", "uv", "k")])
 
-    def ids_of(self, Q, T):
-        """화소마다 (삼각형 번호, 무게중심 좌표). 없는 곳은 -1."""
-        self.f_id.use(); self.f_id.clear(0, 0, 0, 0); b, v = self._vao(self.ids, Q[T], None, None); v.render()
+    def ids_of(self, Q, T, uv=None, kind=None):
+        """화소마다 (삼각형 번호, 무게중심 좌표). 없는 곳은 -1. uv와 kind를 주면 머리카락의 투명한 자리는 뒤의 삼각형을 센다."""
+        cut = uv is not None and "hair" in self.tex
+        if cut: self.tex["hair"].use(1); self.ids["t_hair"].value = 1
+        self.f_id.use(); self.f_id.clear(0, 0, 0, 0); b, v = self._vao(self.ids, Q[T], uv if cut else None, kind if cut else None); v.render()
         a = np.frombuffer(self.f_id.read(components=4, dtype="f4"), "f4").reshape(self.h, self.w, 4)[::-1]; b.release(); v.release()
         return a[..., 0].astype(int) - 1, np.stack([a[..., 1], a[..., 2], 1 - a[..., 1] - a[..., 2]], -1)
 

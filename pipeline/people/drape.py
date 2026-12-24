@@ -262,6 +262,8 @@ def main():
         c = cfg["turn"]["front"]["cols"]; t = np.tile(np.linspace(0, 1, c), len(v) // c); s = smooth(t / 0.9)[:, None]; W = np.zeros((len(v), total)); r = np.arange(len(v))[:, None]
         np.add.at(W, (r, S["front.j"].astype(int)), S["front.w"] * s); np.add.at(W, (r, nj), nw * (1 - s)); o = np.argsort(-W, 1)[:, :4]; w4 = np.take_along_axis(W, o, 1); w4 /= w4.sum(1, keepdims=True)
         S["front.j"], S["front.w"] = o.astype("i2"), w4.astype("f4")
+    if "fringe.v" in S:                                      # 옆머리의 가장자리의 판(turn/fringe.py)은 흘러내린 머리의 가장자리와 함께 움직인다
+        v = S["fringe.v"].astype(float); bind("fringe", ch, np.clip((v[:, 0] / np.interp(-v[:, 2], -zh, H0[:, -1, 0]) + 1) / 2, 0, 1) * (h["bones"] - 1), v[:, 2], "head")
     # 그물 자신의 가중치
     nu = np.tile(np.arange(cols) * k["bones"] / cols, len(zs)); WN = cs.weights(nu, Z.ravel(), *[q for q in near(X0, "dress")])
     WN = np.pad(WN, ((0, 0), (0, total - WN.shape[1])))

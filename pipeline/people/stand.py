@@ -39,7 +39,9 @@ def recede(P, o, ease=None):
     P = P.copy(); q = P.reshape(-1, 3); x = np.abs(q[:, 0]); at = np.array(o["at"]); m = (np.abs(x - o["x"][1]) < .012) & (q[:, 1] < 0.02) & (q[:, 2] > at[0, 0] - .03); zz = at[:, 0]
     have = np.array([q[m & (np.abs(q[:, 2] - z) < .012), 1].min(initial=.0) for z in zz]); want = at[:, 1] + (o["ease"] if ease is None else ease); b = o["fixed"]; f = np.clip((b - np.maximum(want, have)) / (b - have), .15, 1); w = smooth((x - o["x"][0]) / (o["x"][1] - o["x"][0])) * (1 - smooth((x - o["x"][2]) / (o["x"][3] - o["x"][2])))
     k = 1 + (np.interp(q[:, 2], zz, f) - 1) * w * np.clip((q[:, 2] - zz[0] + .08) / .08, 0, 1); q[:, 1] = np.where(q[:, 1] < b, b + (q[:, 1] - b) * k, q[:, 1]); print("가슴의 옆쪽: 앞선 %s mm → %s mm" % ((have * 1e3).round().tolist(), ((b + (have - b) * f) * 1e3).round().tolist()))
-    if ease is None: q[:, 2] -= np.interp(x, *np.array(o["drop"]).T) * smooth((q[:, 2] - 1.33) / .06)      # 옷은 이미 내려간 몸에서 만들어진다
+    if ease is None:                                         # 옷은 이미 내려간 몸에서 만들어진다
+        z = q[:, 2].copy(); q[:, 2] -= np.interp(x, *np.array(o["drop"]).T) * smooth((z - 1.33) / .06)
+        if "lift" in o: q[:, 2] += np.interp(x, *np.array(o["lift"]).T) * smooth((q[:, 1] + .03) / .03) * smooth((z - 1.375) / .025)      # 목 옆의 살을 그림의 높이로 올린다. 가슴 쪽의 살이 깃을 뚫지 않게 어깨의 윗선에서만
     return P
 
 

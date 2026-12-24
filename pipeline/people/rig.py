@@ -244,7 +244,7 @@ def main():
     # 부품과 가중치
     P = {"body": (V, tp.tris, tp.w)}
     head = np.zeros((1, len(tp.bones)), "f4"); head[0, tp.bones.index("head")] = 1
-    for k in [a for a in ("fall", "braid_l", "braid_r", "knot", "front") if a + ".v" in hz.files]:
+    for k in [a for a in ("fall", "braid_l", "braid_r", "knot", "front", "fringe") if a + ".v" in hz.files]:
         P[k] = (shrink(hz[k + ".v"], hd), hz[k + ".t"], np.repeat(head, len(hz[k + ".v"]), 0))
     if "fall.grid" in hz.files: grid = hz["fall.grid"]          # 뒤에 붙인 가는 다발을 뺀, 원래의 머리카락의 정점 수(strands.py)
     if "lash.v" in hz.files: P["lash"] = (shrink(hz["lash.v"], hd), hz["lash.t"], tp.w[hz["lash.n"]])          # 속눈썹은 뿌리의 눈꺼풀을 따라간다

@@ -70,7 +70,7 @@ def main():
         vid = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "1440x720", "-r", "24", "-i", "-", "-pix_fmt", "yuv420p", "-crf", "18", os.path.join(dst, "compare.mp4")], stdin=subprocess.PIPE)
     g = lambda a, y, x: nd.map_coordinates(a, [y, x], order=1, mode="nearest"); fnt = ImageFont.truetype(FONT, 24)
     for i in range(0, len(cam), step):
-        p = cam[i]; Q = proj(P * 1e3, p); a = frame(fd, i); al, rb, m0 = matte(a); m0 = solid(m0); im, m1 = gl.shade(Q, T, UV, K, eye=e, **look(i)); tid, bc = gl.ids_of(Q, T); im = lit(im, tid, bc, p, i).astype("f4")
+        p = cam[i]; Q = proj(P * 1e3, p); a = frame(fd, i); al, rb, m0 = matte(a); m0 = solid(m0); im, m1 = gl.shade(Q, T, UV, K, eye=e, **look(i)); tid, bc = gl.ids_of(Q, T, UV, K); im = lit(im, tid, bc, p, i).astype("f4")
         yb = int(p[5] - p[3] * (1436 - 1510)); s0, s1 = signed(m0), signed(m1)     # 턱보다 아래는 재지 않는다
         x, y, n = edge(tid); k = y < yb; x, y, n = x[k], y[k], n[k]; X = (P[T[tid[y, x]]] * bc[y, x][..., None]).sum(1); kd = K[tid[y, x]]; d = np.abs(g(s0, y, x)) / p[3]
         fc = (kd == 0) & (n[:, 0] < .3) & (x < p[4]) & (g(rb, y, np.clip(x + 6, 0, W - 1)) > 30) & (X[:, 2] < 1.6); y2, x2 = np.nonzero(m0 & ~nd.binary_erosion(m0)); k = y2 < yb; d2 = np.abs(g(s1, y2[k], x2[k])) / p[3]
@@ -90,7 +90,7 @@ def main():
         if len(v): print("%-8s %6.2f %6.2f %6.2f %6.2f  %d/%d" % (n, np.median(v), np.percentile(v, 90), v.max(), l, (v <= l).sum(), len(v)))
     sh = [min(q, key=lambda t: abs(cam[t, 0] - np.radians(b))) for b in (0, 20, 40, 60, 78)]; w, h = 380, 400; o = Image.new("RGB", (w * 5, h * 3 + 10), "white")
     for c, i in enumerate(sh):
-        p = cam[i]; a = frame(fd, i); Q = proj(P * 1e3, p); im, m1 = gl.shade(Q, T, UV, K, eye=e, **look(i)); im = lit(im, *gl.ids_of(Q, T), p, i); b = np.s_[0:700, int(p[4]) - 340:int(p[4]) + 325]; x, y, _ = edge(np.where(m1, 1, -1)); ov = a.copy(); ov[y, x] = [0, 255, 70]
+        p = cam[i]; a = frame(fd, i); Q = proj(P * 1e3, p); im, m1 = gl.shade(Q, T, UV, K, eye=e, **look(i)); im = lit(im, *gl.ids_of(Q, T, UV, K), p, i); b = np.s_[0:700, int(p[4]) - 340:int(p[4]) + 325]; x, y, _ = edge(np.where(m1, 1, -1)); ov = a.copy(); ov[y, x] = [0, 255, 70]
         for r, v in enumerate((a, im, ov)): o.paste(Image.fromarray(v[b].astype("u1")).resize((w, h), Image.LANCZOS), (c * w, r * (h + 5)))
     o.save(os.path.join(dst, "sheet.jpg"), quality=92)
 
