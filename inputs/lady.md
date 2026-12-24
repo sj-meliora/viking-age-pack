@@ -226,7 +226,7 @@
 
 ## 2. 옷, T 자세, 앞모습
 
-첨부: 1-4번 그림(`lady-face.png`) 한 장. 저장할 이름: `lady-clothed-t.png`
+첨부: 얼굴 그림 한 장. 나온 그림: [`people/lady-clothed-t.png`](people/lady-clothed-t.png). 얼굴은 1-3번의 [`lady-face-blonde.png`](people/lady-face-blonde.png)와 같다. 팔의 처짐은 1도, 곧은 선에서 벗어난 거리는 8 mm 안쪽이라 그대로 쓸 수 있다. 키가 머리 높이의 6.4배라 머리가 큰 편이어서, 모델에서 머리를 줄인다.
 
 처음에는 자세와 화면을 맞추려고 농부의 아내 그림도 첨부했다. 자세는 정확히 맞았지만, 사용자가 "농부 부인을 첨부해서 영향을 받는거야"라고 해서 자세를 글로만 적었다(2026-12-25).
 
@@ -308,7 +308,7 @@
 
 ## 5. 얼굴이 정면에서 왼쪽 옆까지 도는 영상
 
-첨부: `lady-face-turn-start.png` (1-4번이 정해지면 Claude가 양옆을 넓혀 만든다). 저장할 이름: `lady-face-turn.mp4`
+첨부: `lady-face-turn-start.png` (1-3번 얼굴의 양옆을 Claude가 넓힌 그림). 저장할 이름: `lady-face-turn.mp4`
 
 ```
 첨부한 그림이 영상의 첫 장면이야. 이 사람이 천천히 도는 회전의자에 앉아 있고, 카메라는 삼각대에 고정돼 있어.
