@@ -48,6 +48,23 @@ python3 pipeline/people/export.py $CFG#night $N $GLB
 
 결과와 잰 값은 [`pipeline/results/wife/README.md`](../results/wife/README.md)에 있다.
 
+## 도는 영상에 장마다 맞추기 (`turn/`)
+
+정면에서 옆까지 도는 영상([`inputs/people/wife-face-turn.mp4`](../../inputs/people/wife-face-turn.mp4))의 장마다 같은 각도로 모델을 그려 견주고, 그 어긋남으로 머리의 형태와 색을 고친다. `texture.py`까지 만든 중간 결과에서 시작하고, 끝나면 `rig.py`부터 다시 돌린다.
+
+```sh
+T=pipeline/people/turn; B=<시험대 폴더>       # 영상을 장마다 B/f/001.png로 풀고, 특징점(lm.npz)과 정면의 특징점(ref.npz)을 넣어 둔다
+python3 $T/shape.py $CFG $OUT $B            # 윤곽, 특징점, 정면의 턱선으로 형태와 카메라를 푼다
+python3 pipeline/people/hair.py $CFG $OUT; python3 $T/hairfit.py $CFG $OUT $B; python3 pipeline/people/hair.py $CFG $OUT
+python3 $T/settle.py $CFG $OUT $B --rounds=6   # 이웃한 장끼리 어긋난 만큼 형태와 카메라를 함께 고친다
+python3 $T/ear.py $CFG $OUT $B              # 귀의 주름을 영상의 자리로 옮기고, 귀 뒤의 머리카락을 눕힌다
+python3 $T/paint.py $CFG $OUT $B            # 영상에서 색을 입힌다. 보이지 않는 머리카락은 영상의 색으로 가닥을 만든다
+python3 $T/score.py $CFG $OUT $B <이름> --step=1 --video   # 장마다의 점수, 비교 그림, 나란히 도는 영상
+```
+
+- **필요한 것:** `moderngl`과 EGL(소프트웨어 렌더러로 된다), `opencv-python-headless`. 특징점은 MediaPipe로 재었고, 모델은 repo에 넣지 않는다.
+- **합격선 (Claude가 정한 결정):** 얼굴선 0.7 mm, 머리선 1.5 mm, 살의 색 4.0, 머리카락의 색 6.0, 결 0.5. 지금의 점수와 남은 문제는 [`wiki/method/turntable-bench.md`](../../wiki/method/turntable-bench.md)에 있다.
+
 ## 방법
 
 - **몸:** 얼굴의 기준점은 가운데값 0.32 mm, 몸의 윤곽은 0.2~0.3 mm로 그림과 맞는다. 옷에 가려지는 곳은 굴곡 없이 매끈하게 둔다. 낮 옷의 모델에는 얼굴, 목, 두 손만, 밤 옷의 모델에는 거기에 아래팔, 종아리, 발만 들어간다. 옷에 가려지는 몸은 넣지 않는다.
