@@ -49,7 +49,7 @@ def main():
     f0, t0 = np.array([0] + J["from"]), np.array([0] + J["to"]); up = lambda P: (P - t0) / J["scale"] + f0; down = lambda P: (P - f0) * J["scale"] + t0; i = o["frame"]; p = np.load(os.path.join(out, cams(out)))["P"][i]; a = frame(os.path.join(out, "f"), i).astype(float); al, col = cutout(a)
     # 텍스처: 안쪽 면의 자리를 줄여 판의 자리를 낸다
     u0, v1 = INNER; q = tx["fall.uv"]; inner = ((q[..., 0] > u0) & (q[..., 1] < v1)).all(1); lo, hi = q[inner].reshape(-1, 2).min(0), q[inner].reshape(-1, 2).max(0); keep = 0.05; q[inner, :, 1] = lo[1] + (q[inner][..., 1] - lo[1]) * keep; x0, x1 = int(lo[0] * n) - 4, int(hi[0] * n) + 4; y0, y1 = int((lo[1] + (hi[1] - lo[1]) * keep) * n) + 6, int(hi[1] * n) + 4
-    b = img[int(lo[1] * n):int(hi[1] * n), x0:x1].copy(); img[:y0, x0:x1] = np.median(b.reshape(-1, 4), 0); img[y0:y1, x0:x1] = 0; h = (y1 - y0) // 2
+    b = img[int(lo[1] * n):int(hi[1] * n), x0:x1].copy(); img[:y0, x0:x1] = b[len(b) // 2]; img[y0:y1, x0:x1] = 0; h = (y1 - y0) // 2
     # 윤곽: 모형(흘러내린 머리와 다발)과 영상. 판은 영상의 그 자리를 그대로 읽고, 영상보다 바깥으로 나온 모형의 머리카락은 안으로 들인다
     H = up(hz["fall.v"].astype(float)); FR = up(hz["front.v"].astype(float)); nc0 = cfg["turn"]["front"]["cols"]; lt = light.Light(os.path.join(out, "light.npz")); V, T, Q = [], [], []; nr, nc = o["rows"], o["cols"]; zs = np.linspace(*o["z"], nr); zz = np.linspace(o["z"][0], o["z"][1], 160); dz = abs(zz[1] - zz[0]); wide = lambda q, m: nd.gaussian_filter1d(q, m / dz, mode="nearest"); st = lambda z, y: np.interp(-z, -zz, y); sm = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
     for s in (1, -1):

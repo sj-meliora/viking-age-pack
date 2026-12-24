@@ -10,7 +10,8 @@ blur(가려진 몫을 고르게 하는 거리, mm), wing([콧방울 쪽으로 �
 lips(입술: 건드리지 않는다), even(둘레의 살빛에서 벗어나도 되는 양: 어두운 쪽, 밝은 쪽, 색조, round는 둘레의 거리),
 spots(얼굴의 다른 자리: lo, hi, soft와 even의 값. above와 red는 둘레의 살로 보는 가장 낮은 밝기와 붉은 정도, shade는 그늘지게 낮추는 밝기),
 corner(눈머리에 흰자가 묻은 살: 자리, ball(눈알에서 이만큼 안쪽만, mm), round, pale(색조가 이만큼 옅으면 흰자), light(가장 밝은 밝기)),
-veil(목 옆의 머리 판에서 귀 밑으로 들어가는 윗단: from부터 to까지의 높이, mm에 걸쳐 dark보다 어둡게 한다. top은 그 윗단에서 살부터의 [거리, 옅어지는 거리], edge는 살에 닿는 가장자리의 [거리, 옅어지는 거리], mm)
+lining(흘러내린 머리의 안쪽 면: rows(바깥 면에서 결을 가져올 높이의 몫 [위, 아래]), light(밝기), tint, gain(결의 세기). 한 가지 색이면 귀 뒤에서 밋밋한 세모로 보인다),
+patch(목 옆의 머리 판에서 귀와 턱에 가려 영상에 보이지 않은 윗단: line(판의 [길이 쪽, 폭 쪽] 몫으로 적은 경계. 이보다 목 쪽을 다시 칠한다), from(결을 가져올 길이 쪽의 몫 [처음, 끝]), light([경계, 목 쪽 끝]의 밝기), tint, side([왼쪽, 오른쪽] 판의 밝기를 곱하는 몫), soft(경계를 섞는 화소))
 """
 import sys
 import warnings
@@ -48,6 +49,24 @@ def even(X, c, v, good, w):
     M = np.where(np.isfinite(M), M, q); M[:, 0] -= v.get("shade", 0); new = q.copy(); new[:, 0] = np.clip(q[:, 0], M[:, 0] - v["dark"], M[:, 0] + v["light"]); new[:, 1:] = M[:, 1:] + np.clip(q[:, 1:] - M[:, 1:], -v["tint"], v["tint"]); return (lab2rgb((q + (new - q) * w[:, None])[None])[0] * 255).astype("f4")
 
 
+def lining(v, work):
+    """흘러내린 머리의 안쪽 면에 바깥 면의 결을 그늘지게 넣는다."""
+    hz, tz = np.load(os.path.join(work, "hair.npz")), np.load(os.path.join(work, "tex.npz")); fh = os.path.join(work, "hair.png"); im = np.asarray(Image.open(fh).convert("RGBA")).copy(); n = im.shape[0]; inn = hz["fall.inner"][hz["fall.t"]].min(1) > .5; uv = tz["fall.uv"] * n; box = lambda k: (*np.floor(uv[k].reshape(-1, 2).min(0)).astype(int), *np.ceil(uv[k].reshape(-1, 2).max(0)).astype(int)); x0, y0, x1, y1 = box(~inn); a, b = [int(y0 + (y1 - y0) * r) for r in v["rows"]]; X0, Y0, X1, Y1 = box(inn)
+    q = np.asarray(Image.fromarray(im[a:b, x0:x1, :3]).resize((X1 - X0, Y1 - Y0), Image.LANCZOS)).astype("f4").mean(-1); g = (q + 6) / (nd.gaussian_filter(q, 10) + 6); g = np.clip(1 + (g - 1) * v["gain"], .45, 1.7); im[Y0:Y1, X0:X1, :3] = (g[..., None] * v["light"] * np.array(v["tint"])).clip(0, 255); Image.fromarray(im).save(fh); print("안쪽 면: 결의 세기 %.2f" % g.std())
+
+
+def patch(v, work, X):
+    """영상에 보이지 않은 자리를 같은 판의 아래쪽 머리카락 결로 잇는다. 결은 길이 쪽으로 뒤집어 이어서 끊기지 않게 하고, 밝기는 light를 따른다."""
+    hz, tz = np.load(os.path.join(work, "hair.npz")), np.load(os.path.join(work, "tex.npz")); fh = os.path.join(work, "hair.png"); im = np.asarray(Image.open(fh).convert("RGBA")).copy(); n = im.shape[0]; uv = tz["front.uv"] * n; ln = np.array(v["line"], float); half = len(uv) // 2; ref = None
+    for side in range(2):
+        q = uv[side * half:(side + 1) * half].reshape(-1, 2); (x0, y0), (x1, y1) = np.floor(q.min(0)).astype(int), np.ceil(q.max(0)).astype(int); W, H = x1 - x0, y1 - y0; y, x = np.mgrid[y0:y1, x0:x1]; s, c = (x + .5 - x0) / W, (y + .5 - y0) / H; cur = np.interp(s, ln[:, 0], ln[:, 1]); A = im[y0:y1, x0:x1, :3].astype("f4")
+        if ref is None: ref = A.copy()                                   # 두 판 모두 밝게 찍힌 왼쪽 판의 결을 쓴다
+        a, b = v["from"]; t = np.abs(a - s) % (2 * (b - a)); t = a + np.where(t > b - a, 2 * (b - a) - t, t); t = np.where(s > a, np.clip(s, a, b), t); lo = np.interp(t, ln[:, 0], ln[:, 1]) + .06; cc = lo + (1 - .04 - lo) * c
+        low = np.stack([nd.gaussian_filter(ref[..., k], 9) for k in range(3)], -1); hi = (ref.mean(-1) + 6) / (low.mean(-1) + 6); g = nd.map_coordinates(hi, [cc * H - .5, t * W - .5], order=1, mode="nearest"); d = np.clip(c / np.maximum(cur, 1e-3), 0, 1); m = (v["light"][1] + (v["light"][0] - v["light"][1]) * d) * g; C = m[..., None] * np.array(v["tint"]) * v["side"][side]
+        w = 1 - smooth((c - cur) * H, -v["soft"], v["soft"]); im[y0:y1, x0:x1, :3] = (A + (C - A) * w[..., None]).clip(0, 255); print("이은 결: 판 %d의 %.0f%%" % (side, 100 * w.mean()))
+    Image.fromarray(im).save(fh)
+
+
 def main():
     cfg = conf.load(sys.argv[1]); work = sys.argv[2]; o = cfg["turn"]["hollow"]; nose.move(cfg, work, o.get("lower", 0)) if o.get("lower") else None; P, T, UV, K, _ = score.load(cfg, work); f = os.path.join(work, "skin.png"); img = np.asarray(Image.open(f).convert("RGBA")).copy(); n = img.shape[0]; k = K == 0; st, su = T[k], UV[k]
     td, bc = texels(GL(n, n, 1), su, n); y, x = np.nonzero(td >= 0); t = td[y, x]; w = bc[y, x][..., None]; X = (P[st[t]] * w).sum(1) * 1e3; d = near(X, o); m = 1 - smooth(d, -o["soft"], 0); q_ = m > 0; y, x, t, w, X, m = (v[q_] for v in (y, x, t, w, X, m)); N = (score.normals(P, T)[k][t] * w).sum(1); N /= np.linalg.norm(N, axis=1)[:, None] + 1e-12
@@ -65,8 +84,8 @@ def main():
     if "corner" in o:                                        # 눈머리의 흰자가 묻은 살: 반짝임과 속눈썹 자국을 없애고 흰자의 색으로 고르게
         v = o["corner"]; ball = np.concatenate([P[T[K >= 2]].mean(1), P[T[K >= 2]].reshape(-1, 3)]); r = np.flatnonzero(near(X, v) < 0); r = r[cKDTree(ball * 1e3).query(X[r])[0] < v["ball"]]; c = img[y[r], x[r], :3].astype("f4"); q = rgb2lab(c[None] / 255)[0]; dd, ii = cKDTree(X[r]).query(X[r], k=60, distance_upper_bound=v["round"]); ok = np.isfinite(dd); C = np.where(ok[..., None], q[np.minimum(ii, len(r) - 1)], np.nan); M = np.nanmedian(C, 1); h = 1 - smooth(np.hypot(M[:, 1], M[:, 2]), *v["pale"]); M[:, 0] = np.minimum(M[:, 0], v["light"]); img[y[r], x[r], :3] = (c + ((lab2rgb(M[None])[0] * 255) - c) * h[:, None]).clip(0, 255); print("눈머리: 화소 %d, 흰자로 본 몫 %.2f" % (len(r), (h > .5).mean()))
     dist, ij = nd.distance_transform_edt(td < 0, return_indices=True); edge = (dist > 0) & (dist < 7); img[edge, :3] = img[ij[0][edge], ij[1][edge], :3]; Image.fromarray(img).save(f)
-    if "veil" in o:
-        v = o["veil"]; hz, tz = np.load(os.path.join(work, "hair.npz")), np.load(os.path.join(work, "tex.npz")); fh = os.path.join(work, "hair.png"); im = np.asarray(Image.open(fh).convert("RGBA")).copy(); n = im.shape[0]; ft = hz["front.t"]; td, bc = texels(GL(n, n, 1), tz["front.uv"], n); y, x = np.nonzero(td >= 0); Z = (hz["front.v"][ft[td[y, x]]] * bc[y, x][..., None]).sum(1) * 1e3; far = cKDTree(X[(X[:, 2] > 1300) & (X[:, 1] < 60)][::4]).query(Z)[0]; h = np.maximum(smooth(Z[:, 2], v["from"], v["to"]) * (1 - smooth(far, *v["top"])), 1 - smooth(far, *v["edge"]))[:, None]; c = im[y, x, :3].astype("f4"); q = c.mean(1, keepdims=True); d = np.minimum(q, v["dark"] * (.8 + .4 * np.clip(q / 90, 0, 1))) * np.array([1.24, .97, .79]); im[y, x, :3] = (c * (1 - h) + d * h).clip(0, 255); Image.fromarray(im).save(fh)
+    if "patch" in o: patch(o["patch"], work, X)
+    if "lining" in o: lining(o["lining"], work)
     print("고친 자리의 화소 %d, 어둡게 칠한 몫 %.1f%%, 자국 %.1f%%, 가려진 몫 %s" % (len(X), (s > .5).mean() * 100, (e > .5).mean() * 100, np.percentile(occ, [5, 25, 50, 75, 90, 97]).round(2).tolist()))
 
 
