@@ -97,7 +97,8 @@ def strip(im, box, turn=False):
     x0, y0, x1, y1 = box; p = 7; a = im[y0 - p:y1 + p, x0:x1]; g = nd.gaussian_filter1d(nd.gaussian_filter1d(a @ [0.3, 0.59, 0.11], 1, 0, order=1), 9, 1)
     ref = g[p:-p, a.shape[1] // 2 - 12:a.shape[1] // 2 + 12].mean(1); sh = np.arange(-p, p + 1)
     c = np.array([[(g[p + d:g.shape[0] - p + d, i] * ref).sum() for d in sh] for i in range(g.shape[1])]); x = np.arange(len(c)); k = np.polyfit(x, sh[c.argmax(1)], 2, w=c.max(1).clip(0) + 1e-6); d = np.polyval(k, x)
-    yy, xx = np.mgrid[0:y1 - y0, 0:x1 - x0].astype(float); return np.stack([nd.map_coordinates(a[..., i], [yy + p + d[None], xx], order=1, mode="nearest") for i in range(3)], -1)
+    yy, xx = np.mgrid[0:y1 - y0, 0:x1 - x0].astype(float); a = np.stack([nd.map_coordinates(a[..., i], [yy + p + d[None], xx], order=1, mode="nearest") for i in range(3)], -1)
+    q = a.reshape(-1, a.shape[1], 3).mean((0, 2)); q = nd.gaussian_filter1d(q, max(a.shape[1] * .08, 2), mode="reflect"); return a * (q.mean() / np.maximum(q, 1e-3))[None, :, None]      # 띠의 길이를 따라 밝고 어두운 것을 고른다
 
 
 def trim(o, b, t, s, d, one):
@@ -139,6 +140,9 @@ def main():
             C_[v], Wt[v] = a, b * good
         o, cov, _ = TX.blend(m, C_, Wt, sigma=sigma, ref=ref, lim=cfg["cloth"]["tone"].get("lim", 2.6))
         o = pushpull(o, np.where(m, cov, 0))
+        q_ = {**cfg["cloth"]["tone"].get("flat", {}), **(even or {})}
+        if q_.get("cut") and even is not False:              # 둘레와 뚜렷이 다른 얼룩은 도려내고 메운다
+            s_ = np.stack([nd.gaussian_filter(np.where(m, o[..., i], np.median(o[m][:, i])), 3) for i in range(3)], -1); r_ = np.log(np.maximum(s_, 1e-4)) - np.log(np.median(s_[m], 0)); o = pushpull(o, (~nd.binary_dilation((np.abs(r_).max(-1) > q_["cut"]), iterations=3) & m).astype(float))
         if "flat" in cfg["cloth"]["tone"] and even is not False: o = flat(o, m, {**cfg["cloth"]["tone"]["flat"], **(even or {})})
         # 그림의 경계에서 들어온 밝은 점과 줄을 지운다
         l = np.log(np.maximum(o @ [0.3, 0.59, 0.11], 1e-3)); md = nd.median_filter(l, 15)
@@ -193,14 +197,19 @@ def main():
             bump[box[1]:box[1] + h, box[0]:box[0] + w] += k * 0.6
             band = k > 0.4
         for b in TR.get(name, []):                           # 무늬를 짠 띠: 윗단과 아랫단
-            tl = strip(views.img[b.get("view", "front")], b["tile"], b.get("turn", False)); D = cfg["cloth"]["dress"]; tz = np.array(D["top"], float); az = np.arctan2(p[..., 0], -(p[..., 1] + 0.01))
+            tl = strip(views.img[b.get("view", "front")], b["tile"], b.get("turn", False))[:, slice(*b.get("crop", (None, None)))]; D = cfg["cloth"]["dress"]; tz = np.array(D["top"], float); az = np.arctan2(p[..., 0], -(p[..., 1] + 0.01))
             d = np.interp(np.abs(np.degrees(az)), tz[:, 0], tz[:, 1]) - p[..., 2] if b["edge"] == "top" else p[..., 2] - v[:, 2].min(); e = v[np.abs(v[:, 2] - (v[:, 2].min() if b["edge"] == "hem" else v[:, 2].max() - 0.05)) < 0.02]; e = e[np.argsort(np.arctan2(e[:, 0], -e[:, 1]))]
+            if b["edge"] == "top" and b.get("line"):            # 윗단의 선을 메시의 가장자리에서 그대로 읽는다. 비스듬한 곳에서도 띠의 폭이 같다
+                r0 = nd.gaussian_filter1d(p[np.argmax(m, 0) + 1, np.arange(w)], 3, axis=0, mode="wrap"); ds = np.linalg.norm(np.gradient(r0, axis=0), axis=1); sl = nd.gaussian_filter1d(np.gradient(r0[:, 2]) / np.maximum(np.hypot(*np.gradient(r0[:, :2], axis=0).T), 1e-6), 6, mode="wrap"); d = (r0[None, :, 2] - p[..., 2]) / np.sqrt(1 + sl[None] ** 2); arc = np.r_[0, np.cumsum(ds)[:-1]][None].repeat(p.shape[0], 0)
             C0 = np.linalg.norm(np.diff(np.concatenate([e, e[:1]])[:, :2], axis=0), axis=1).sum() if len(e) < 90 else 2 * np.pi * np.hypot(e[:, 0], e[:, 1]).mean(); one = C0 / (2 * max(round(C0 / 2 / (tl.shape[1] / PX / b.get("near", 1.035))), 1))
-            o, k = trim(o, b, tl, np.mod(np.arctan2(p[..., 0], -p[..., 1]) / (2 * np.pi), 1) * C0, d, one); bump[box[1]:box[1] + h, box[0]:box[0] + w] += k * 0.5; band = np.maximum(band, k) if band is not None and name == "dress" else k if name == "dress" else band
+            if "az" in b: d = np.where((np.abs(np.degrees(az)) >= b["az"][0]) & (np.abs(np.degrees(az)) < b["az"][1]), d, 1)      # 앞과 옆의 무늬가 다른 띠
+            o, k = trim(o, b, tl, (arc - arc[0, np.argmin(np.where(r0[:, 1] < 0, np.abs(r0[:, 0]), 9))] + 40 * one if b.get("line") else np.mod(np.arctan2(p[..., 0], -p[..., 1]) / (2 * np.pi), 1) * C0), d, one); bump[box[1]:box[1] + h, box[0]:box[0] + w] += k * 0.5; band = np.maximum(band, k) if band is not None and name == "dress" else k if name == "dress" else band
         if name == "dress" and band is not None and TR: band = band > 0.4 if name == "dress" else band
         if "beads.v" in C and name == "dress":               # 구슬 줄과 브로치가 천에 드리운 옅은 그늘
             from scipy.spatial import cKDTree
             q = np.concatenate([C["beads.v"], C["brooch_l.v"], C["brooch_r.v"]]); dd = np.where(p[..., 1] < 0, cKDTree(q[:, [0, 2]]).query(p[..., [0, 2]] + [0, 0.004])[0], 1); o = o * (1 - 0.35 * np.exp(-(dd / 0.005) ** 2))[..., None]
+        for q_ in cfg["cloth"][name if name == "dress" else "under"].get("seams", []):      # 세로로 이은 솔기: [앞에서 잰 각도, 위쪽 끝, 아래쪽 끝](도, m)
+            u_ = np.degrees(np.arctan2(p[..., 0], -p[..., 1])); g_ = np.minimum(np.abs(np.mod(u_ - q_[0] + 180, 360) - 180), np.abs(np.mod(u_ + q_[0] + 180, 360) - 180)) * np.pi / 180 * np.hypot(p[..., 0], p[..., 1]); o = o * (1 - 0.38 * np.exp(-(g_ / 0.0011) ** 2) * (p[..., 2] < q_[1]) * (p[..., 2] > q_[2]) + 0.10 * np.exp(-((g_ - 0.0028) / 0.0012) ** 2) * (p[..., 2] < q_[1]) * (p[..., 2] > q_[2]))[..., None]
         o = weave(o, rng, 0.05 if name == "dress" and day else grain)
         z0 = v[:, 2].min()
         st = np.exp(-((p[..., 2] - z0 - 0.021) / 0.0011) ** 2)
@@ -248,7 +257,7 @@ def main():
         o = o * (np.median(l[m]) / np.maximum(nd.gaussian_filter(l, 60), 1e-4))[..., None] ** 0.6
         for b in TR.get("neck" if k < 2 else "cuff", []):
             from scipy.spatial import cKDTree
-            tl = strip(views.img[b.get("view", "front")], b["tile"], b.get("turn", False)); import cloth as CL
+            tl = strip(views.img[b.get("view", "front")], b["tile"], b.get("turn", False))[:, slice(*b.get("crop", (None, None)))]; import cloth as CL
             if k < 2:                                        # 목둘레: 가장자리의 선까지의 거리와, 그 선을 따라간 길이
                 lp = max((l for l in CL.boundary(t) if np.abs(v[l][:, 0]).max() < 0.15), key=lambda l: v[l][:, 2].mean()); q = np.concatenate([v[lp], v[lp[:1]]]); l = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]; u_ = np.linspace(0, l[-1], 3000); q = np.stack([np.interp(u_, l, q[:, i]) for i in range(3)], 1); q = nd.gaussian_filter1d(q, 25, axis=0, mode="wrap"); d, i = cKDTree(q).query(p); s, C0 = u_[i], l[-1]
             else: d = cu - np.abs(p[..., 0]); r_ = 0.045; C0 = 2 * np.pi * r_; s = np.arctan2(p[..., 1] - np.interp(cu, bins, cy), -(p[..., 2] - np.interp(cu, bins, cz))) * r_
@@ -325,7 +334,12 @@ def main():
     if "beads.v" in C:                                       # ---- 구슬 줄: 앞모습을 그대로 비춘다
         E = cfg["cloth"]["beads"]; x0, y0, x1, y1 = E["crop"]; box = A["beads"]; x, y, w, h = box; yy, xx = np.mgrid[0:h, 0:w].astype(float); sx_, sy_ = (x1 - x0) / w, (y1 - y0) / h
         img[slice_(box)] = np.stack([nd.map_coordinates(views.img["front"][..., i], [y0 + (yy + 0.5) * sy_ - 0.5, x0 + (xx + 0.5) * sx_ - 0.5], order=3) for i in range(3)], -1).clip(0, 1) * E.get("gain", 1); rough[slice_(box)] = 0.38; metal[slice_(box)] = 0.0
-        v, t = C["beads.v"], C["beads.t"]; q = R.project(views.persp(v, "front"), "front", W, H, cfg["height"])[t][..., :2]; UV["beads.uv"] = np.stack([(q[..., 0] - x0) / (x1 - x0) * w + x, (q[..., 1] - y0) / (y1 - y0) * h + y], -1) / [tw, thh]
+        v, t = C["beads.v"], C["beads.t"]; q = R.project(views.persp(v, "front"), "front", W, H, cfg["height"])
+        if "shrink" in E:                                    # 구슬의 옆면이 그림의 바탕을 읽지 않게, 구슬마다 가운데로 조금 모은다
+            from scipy.sparse import coo_matrix
+            from scipy.sparse.csgraph import connected_components
+            _, lb = connected_components(coo_matrix((np.ones(t.size), (t.ravel(), t[:, [1, 2, 0]].ravel())), (len(v), len(v))), False); n_ = np.bincount(lb); mid_ = np.stack([np.bincount(lb, q[:, i]) / n_ for i in range(q.shape[1])], 1); q = mid_[lb] + (q - mid_[lb]) * E["shrink"]
+        q = q[t][..., :2]; UV["beads.uv"] = np.stack([(q[..., 0] - x0) / (x1 - x0) * w + x, (q[..., 1] - y0) / (y1 - y0) * h + y], -1) / [tw, thh]
     # ---- 신발: 바깥쪽과 안쪽
     v, t = C["shoe_l.v"], C["shoe_l.t"]
     N = R.vnormals(v, t)
@@ -364,7 +378,12 @@ def main():
         bump[slice_(box)] -= np.clip(welt + seam + 0.35 * crease, 0, 1.4) * m * 2.0
         P_ = cfg["cloth"]["shoe"].get("paint")
         if P_:                                               # 그림의 가죽을 그대로 비춘다. 안쪽과 치마 밑은 앞에서 만든 가죽으로 잇는다
-            m2, p2, _, o2, cov = bake(u01[sel], v, N, t[sel], box, is_leather, use=P_["use"][0 if k else 1], ref=P_["use"][0 if k else 1][0], tol=0.03, even=False); c_ = nd.gaussian_filter(np.where(m2, np.clip(cov, 0, 1), 0), 1.5)[..., None]; near = cov > 0.6
+            C_, W2 = {}, {}; m2 = m
+            for i_, vw in enumerate(P_["use"][0 if k else 1]):
+                im_ = srgb(views.img[vw]); r_ = im_[..., 0] / (im_[..., 1] + 1e-6); mx_ = im_.max(-1); lm = nd.binary_erosion(nd.binary_closing((mx_ < 0.6) & (r_ < 2.5) & ((mx_ - im_.min(-1)) / (mx_ + 1e-6) > 0.18), iterations=3), iterations=2).astype(float)      # 가죽이 있는 자리: 바닥의 그늘(잿빛)과 치마(붉은빛)를 뺀다
+                keep_ = views.img[vw]; c1, k1 = views.read(p[m], nn[m], vw, warp=None, tol=0.03, edge=2); views.img[vw] = np.repeat(lm[..., None], 3, -1); c2, _ = views.read(p[m], nn[m], vw, warp=None, tol=0.03, edge=2); views.img[vw] = keep_
+                a1 = np.zeros((h, w, 3)); b1 = np.zeros((h, w)); a1[m] = c1; b1[m] = k1 ** 2 * (c2[:, 0] > 0.9) * (1.0 if i_ == 0 else 0.7); C_[vw], W2[vw] = a1, b1
+            tot = sum(W2.values()); o2 = sum(C_[q_] * W2[q_][..., None] for q_ in C_) / np.maximum(tot, 1e-5)[..., None]; cov = np.clip(tot / 0.08, 0, 1); near = cov > 0.6; o2 = pushpull(o2, np.where(m, cov, 0)); c_ = nd.gaussian_filter(np.where(m, cov, 0), 2.0)[..., None]
             print("%s: 그림에서 읽은 비율 %.2f" % (name, near[m2].mean()))
             if near.any(): o = o * np.median(o2[near], 0) / np.median(o[m], 0); o = (o * (1 - c_) + o2 * c_) * P_.get("gain", 1)
         put(box, m, o); rough[slice_(box)] = 0.72

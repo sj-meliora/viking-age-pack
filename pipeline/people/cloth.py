@@ -82,6 +82,12 @@ def chest(P, mask, h, o):
     k = np.interp(P[:, 2], zz, d, left=0, right=0) * np.clip((P[:, 2] - zz[0]) / .015, 0, 1) * w * np.clip(-P[:, 1] / .03, 0, 1); print("가슴의 앞선: 옮긴 값 %s mm" % (d[::3] * 1e3).round(1).tolist()); return P + k[:, None] * [0, 1, 0]
 
 
+def crest(P, o):
+    """목 옆에서 어깨까지의 윗선을 앞모습의 그림의 높이로 내린다. 천을 매끈하게 펴면서 목과 어깨 사이의 오목한 곳이 떠오른 것을 되돌린다."""
+    at = np.array(o["at"]); P = P.copy(); x = np.abs(P[:, 0]); g = np.linspace(at[0, 0], at[-1, 0], 24); low = P[:, 2] < o["top"]; top = nd.gaussian_filter1d(np.array([P[(np.abs(x - a) < .009) & low, 2].max() for a in g]), 1.5, mode="nearest"); k = np.clip((np.interp(g, *at.T) - o["base"]) / (top - o["base"]), .3, 1)
+    w = np.clip((x - at[0, 0] + .012) / .012, 0, 1) * np.clip((at[-1, 0] + .015 - x) / .015, 0, 1); f = 1 + (np.interp(x, g, k) - 1) * w; P[:, 2] = np.where((P[:, 2] > o["base"]) & low, o["base"] + (P[:, 2] - o["base"]) * f, P[:, 2]); print("어깨의 윗선: %s -> %s mm" % ((top[::5] * 1e3).round().tolist(), (np.interp(g, *at.T)[::5] * 1e3).round().tolist())); return P
+
+
 def boundary(T):
     """가장자리의 고리들 (정점 번호의 차례)."""
     e = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]])
@@ -253,6 +259,7 @@ def upper(tp, V, cfg, cc, masks):
     if "front" in c: P0 = P = chest(P, masks["left"], cfg["height"], c["front"])
     rd = cfg.get("join", {}).get("body", {}).get("round")
     if rd: P0 = P = recede(P, rd, 0.004)
+    if "crest" in c: P0 = P = crest(P, c["crest"])
     nk = np.array(c["neck"], float)                          # [방위각(앞 0, 옆 90, 뒤 180), 높이]
     az = np.degrees(np.arctan2(np.abs(P[:, 0]), -(P[:, 1] - c["neck_y"])))
     line = lambda V: np.where(V[:, 1] < c["neck_y"], np.interp(np.abs(V[:, 0]), *np.array(c["neck_x"]["front"]).T), np.interp(np.abs(V[:, 0]), *np.array(c["neck_x"]["back"]).T)) if "neck_x" in c else np.interp(np.degrees(np.arctan2(np.abs(V[:, 0]), -(V[:, 1] - c["neck_y"]))), nk[:, 0], nk[:, 1])      # 깃의 높이: 방위각이나, 앞과 뒤의 가로 자리로 적는다
@@ -520,13 +527,13 @@ def main():
         near = allv[(np.hypot(allv[:, 0] - c[0], allv[:, 2] - c[2]) < 0.045) & (allv[:, 1] < 0)]
         A = np.c_[near[:, 0] - c[0], near[:, 2] - c[2], np.ones(len(near))]
         k = np.linalg.lstsq(A, near[:, 1], rcond=None)[0]     # 그 자리의 겉면에 맞춘 평면 y = ax + bz + c
-        k[0] *= 0.6
+        k[0] *= B.get("turn", 0.6)
         lift = (A @ k - near[:, 1]).max()
         n = np.array([k[0], -1, k[1]]); n /= np.linalg.norm(n)
         ex = np.array([1, k[0], 0]); ex /= np.linalg.norm(ex); ez = np.cross(ex, n) * 1.0
         if ez[2] < 0:
             ez = -ez
-        c[1] = k[2] - lift * 0.55
+        c[1] = k[2] - lift * B.get("out", 0.55)
         nr, ns_ = 5, 18
         r = np.array([0, 0.42, 0.72, 0.92, 1.0]); hgt = np.array([1.0, 0.86, 0.55, 0.24, -0.12]) * B["height"]
         ph = np.arange(ns_) / ns_ * 2 * np.pi

@@ -28,7 +28,10 @@ def hands(cfg, V, out):
     from paint import texels
     o = cfg["join"]["skin"]; f = os.path.join(out, "skin.png"); a = np.asarray(Image.open(f).convert("RGBA")).copy(); n = a.shape[0]; tx = np.load(os.path.join(out, "tex.npz")); t, w = texels(GL(n, n, 1), tx["skin_uv"], n); y, x = np.nonzero(t >= 0); X = (V[tx["skin_t"][t[y, x]]] * w[y, x][..., None]).sum(1)
     S = np.abs(X[:, 0]); c = np.array(o["cheek"]); face = (np.abs(S - c[0]) < .012) & (np.abs(X[:, 2] - c[2]) < .012) & (X[:, 1] < c[1]); hand = S > o["from"]; want = np.median(a[y[face], x[face], :3], 0) * o["ratio"]; g = want / np.median(a[y[hand], x[hand], :3], 0); k = np.clip((S - o["from"] + .03) / .03, 0, 1)[:, None]
-    a[y, x, :3] = (a[y, x, :3] * (1 + (g - 1) * k)).clip(0, 255); Image.fromarray(a).save(f); print("손의 색에 곱한 값", g.round(2).tolist(), "볼", np.median(a[y[face], x[face], :3], 0).tolist())
+    a[y, x, :3] = (a[y, x, :3] * (1 + (g - 1) * k)).clip(0, 255)
+    on = np.zeros((n, n), bool); on[y, x] = True; hm = np.zeros((n, n), bool); hm[y[S > o["from"] - .02], x[S > o["from"] - .02]] = True      # 이음매에 바탕색이 번지지 않게, 손의 섬 둘레를 가까운 살빛으로 채운다
+    from scipy import ndimage as nd
+    d, ix = nd.distance_transform_edt(~nd.binary_erosion(on, iterations=2), return_indices=True); q = nd.binary_dilation(hm, iterations=12) & (d > 0) & (d < 16); a[q, :3] = a[ix[0][q], ix[1][q], :3]; Image.fromarray(a).save(f); print("손의 색에 곱한 값", g.round(2).tolist(), "볼", np.median(a[y[face], x[face], :3], 0).tolist())
 
 
 def recede(P, o, ease=None):
@@ -92,8 +95,12 @@ def main():
     np.savez(os.path.join(out, "body_t.npz"), **R)
     w = share(A["v"]); hz["cap_v"] = V + (to(hz["cap_v"]) - to(A["v"])) * w
     for k in [k for k in hz if k.endswith(".v")]: hz[k] = to(hz[k]).astype(hz[k].dtype)
-    np.savez(os.path.join(out, "hair.npz"), **hz)
     for f in ("skin.png", "hair.png", "tex.npz"): shutil.copy(os.path.join(head, f), out)
+    if "hair" in j:                                          # 머리카락을 이 몸의 어깨에 맞게 늘어뜨리고, 윤곽을 다발로 푼다
+        import strands
+        tx = dict(np.load(os.path.join(out, "tex.npz"))); t0 = hz["fall.t"].copy(); o0 = hz["fall.inner"][t0].min(1) < .5; q0 = hz["fall.uv"][t0][o0].reshape(-1, 2); M = np.linalg.lstsq(np.c_[q0, np.ones(len(q0))], tx["fall.uv"][o0].reshape(-1, 2), rcond=None)[0]
+        t1, q1 = strands.loosen(hz, j["hair"]); n0 = len(hz["fall.v"]) - len(q1); c = q1[t1 - n0]; tx["fall.uv"] = np.concatenate([tx["fall.uv"], (np.c_[c.reshape(-1, 2), np.ones(c.size // 2)] @ M).reshape(-1, 3, 2)]); np.savez(os.path.join(out, "tex.npz"), **tx)
+    np.savez(os.path.join(out, "hair.npz"), **hz)
     if "skin" in j: hands(cfg, V, out)
     f = R["fall.v"] if "fall.v" in R else hz["fall.v"]
     print("키 %.3f m, 팔끝 %.3f m, 어깨 관절의 높이 %.3f m, 머리끝의 높이 %.3f m" % (hz["cap_v"][:, 2].max(), np.abs(V[:, 0]).max(), R["j_shoulder.L"][2], f[:, 2].min()))
