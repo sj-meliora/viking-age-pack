@@ -35,6 +35,8 @@ pointing/emulate_mouse_from_touch=false
 
 [rendering]
 
+environment/ssao/quality=1
+environment/ssao/blur_passes=1
 renderer/rendering_method="forward_plus"
 renderer/rendering_method.mobile="forward_plus"
 rendering_device/fallback_to_opengl3=true

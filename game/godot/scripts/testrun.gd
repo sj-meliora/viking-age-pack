@@ -34,6 +34,10 @@ func _ready() -> void:
 	# --ssao=0, --glow=0, --fxaa=0: 화면 효과를 하나씩 끄고 무엇이 깜박이는지 본다
 	if args.get("ui", "") == "0" or args.get("test", "") == "review": _hide_ui()
 	if args.get("ssao", "") == "0": main.world.env.ssao_enabled = false
+	# --ssaoq=품질,흐림: 구석 그늘을 셈하는 촘촘함(0~4, 처음 값 2)과 흐리는 횟수(처음 값 2)를 바꿔 견준다 (#26)
+	if args.has("ssaoq"):
+		var sq: PackedStringArray = str(args["ssaoq"]).split(",")
+		RenderingServer.environment_set_ssao_quality(int(sq[0]) as RenderingServer.EnvironmentSSAOQuality, true, 0.5, int(sq[1]), 50.0, 300.0)
 	if args.get("glow", "") == "0": main.world.env.glow_enabled = false
 	if args.get("fxaa", "") == "0": get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	if args.has("near"): main.camera.near = float(args.near)
@@ -125,6 +129,7 @@ func _ready() -> void:
 		"camera": _camera_sway()
 		"touch": await _touch()
 		"perf": await _perf()
+		"cost": await _cost()
 		"shore-run": await _shore_run()
 		"review": await _review()
 		"bench": await _bench()
@@ -1047,6 +1052,43 @@ func _mouse_ev(p: Vector2, pressed: bool) -> void:
 
 # 그리는 양을 잰다. 이 환경의 GPU(lavapipe)로는 시간을 믿을 수 없으므로, 물체와 draw call, 삼각형의 수를 센다.
 # 장면마다 한 가지씩 숨겨서, 그 몫이 얼마인지 본다.
+# 이 환경에서 한 장을 그리는 시간(CPU로 그린다)을 무리를 하나씩 빼며 잰다 (#26). 폰의 GPU 시간과 단위는 다르지만, 셰이더를
+# 고치기 전과 뒤의 비, 무리마다의 몫을 견줄 수 있다. --hides=all,no-terrain,no-ssao,no-reflect처럼 고르고, --frames로 장수를 정한다.
+func _cost() -> void:
+	var st: Dictionary = main.world.terrain.start
+	var S := Vector3(st.pos[0], 0, st.pos[1])
+	var views := [["play", S, st.hero_yaw, [st.cam_yaw, 0.14, 4.2]], ["shore", Vector3(-3, 0, 24), 0.0, [PI, 0.12, 5.0]],
+		["forest", Vector3(6, 0, -26), PI, [0.0, 0.2, 5.0]]]
+	var n := int(args.get("frames", "5"))
+	var rep := {}
+	for v in views:
+		if args.has("views") and not v[0] in str(args["views"]).split(","): continue
+		main.hero.place(v[1].x, v[1].z, v[2])
+		_set_cam(v[3][0], v[3][1], v[3][2])
+		for h in str(args.get("hides", "all,no-terrain,no-ssao,no-reflect")).split(","):
+			var g: String = h.substr(3)
+			var env: Environment = main.world.env
+			var was := env.ssao_enabled
+			if g == "ssao": env.ssao_enabled = false
+			elif g == "reflect": main.world.refl_wanted = false
+			elif h != "all":
+				for q in main.world.perf_groups.get(g, []): q.visible = false
+			for i in 3: await _draw_frame(0.0001, IDLE)
+			var ms := []
+			for i in n:
+				var t := Time.get_ticks_usec()
+				await _draw_frame(0.0001, IDLE)
+				ms.append((Time.get_ticks_usec() - t) / 1000.0)
+			ms.sort()
+			rep["%s/%s" % [v[0], h]] = ms[ms.size() / 2]
+			print("cost ", v[0], " ", h, " ", "%.0f ms" % ms[ms.size() / 2], "  ", ms.map(func(x): return int(x)))
+			env.ssao_enabled = was
+			main.world.refl_wanted = true
+			if h != "all" and not g in ["ssao", "reflect"]:
+				for q in main.world.perf_groups.get(g, []): q.visible = true
+	var f := FileAccess.open(args.get("out", "user://cost.json"), FileAccess.WRITE)
+	f.store_string(JSON.stringify(rep, " "))
+
 func _perf() -> void:
 	var out: String = args.get("out", "user://perf.json")
 	var st: Dictionary = main.world.terrain.start

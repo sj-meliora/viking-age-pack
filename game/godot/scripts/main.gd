@@ -451,12 +451,15 @@ func _set_scale(s: float) -> void:
 func _process(dt: float) -> void:
 	_track_pace()
 	if paused: return
+	var t0 := Time.get_ticks_usec()
 	step(minf(dt, 0.05))
+	step_ms = (Time.get_ticks_usec() - t0) / 1000.0
 
 # 화면에 나가는 프레임의 실제 간격: Godot이 넘기는 dt는 고르게 다듬어져서, 간격이 33/25/42 ms로 흔들려도 30 fps로
 # 보인다. 실제 시계로 잰 간격이 목표(33.3 ms)에서 4.2 ms(120 Hz 화면의 반 칸) 넘게 벗어난 프레임의 몫을 최근 2초로 세어
 # 화면 위에 띄운다. 흔들림이 보일 때 이 값이 오르면 프레임 간격 탓이다. (Claude가 정한 결정)
 const PACE_N := 60
+var step_ms := 0.0 # 게임의 계산(걸음, 식구, 바람, 하늘)에 든 시간. 재기가 모은다 (#26)
 var pace_last_us := 0
 var pace_ints: Array[float] = []
 func _track_pace() -> void:

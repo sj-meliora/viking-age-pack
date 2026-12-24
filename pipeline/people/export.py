@@ -180,6 +180,9 @@ def shade(cfg, prims, v, n, uv):
     head = (v[:, 2] > 1.05) & (np.abs(v[:, 0]) < 0.24); col = np.full((len(v), 4), 128, "u1")
     o = np.cumsum([0] + [len(q[0]) for q in prims.values()]); V, T = np.concatenate([q[0] for q in prims.values()]), np.concatenate([q[5] + i for q, i in zip(prims.values(), o)])
     b, c, f, e = occlude.cones(V, T, v[head], n[head], np.array([0, 0.03, 1.46]))
+    if "hair" in prims and len(prims["hair"][0]) == len(v):
+        # 흘러내린 머리의 안쪽 면: 그늘이 이미 그림에 칠해져 있다(turn/paint.py의 lining). 원뿔로 또 가리면 목 옆이 새까만 판이 된다 (#55)
+        i = uv[head]; q = (i[:, 0] > 0.754) & (i[:, 1] < 0.235); c = np.where(q, np.minimum(c, 0.2), c); print("안쪽 면의 정점 %d" % q.sum())
     b, c = calm(v, prims["skin"][5] if len(prims["skin"][0]) == len(v) else np.zeros((0, 3), int), head, b, c)
     col[head] = np.clip(np.round(np.concatenate([b @ C.T, c[:, None]], 1) * 127 + 128), 0, 255).astype("u1")
     x, y, w = np.array(cfg["atlas"]["skin"]["eye"]) / cfg["atlas"]["skin"]["size"]; e_ = (uv[:, 0] > x) & (uv[:, 1] > y) & (uv[:, 0] < x + w) & (uv[:, 1] < y + w) & (v[:, 2] > 1.4)

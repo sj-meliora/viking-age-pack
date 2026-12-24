@@ -117,12 +117,42 @@ def eye_tone(cfg, work, out, skin):
     return skin
 
 
+WARP = (np.array([0, .3, .7, 1]), np.array([0, .45, .55, 1]), np.array([0, .5, 1]), np.array([0, .8, 1]))
+
+
+def warp(q, back=False):
+    """안쪽 면에서 앞에서 보이는 곳(양쪽 가장자리의 위쪽 절반)에 텍스처의 자리를 더 준다. 고르게 나누면 목 옆의 가닥이 점으로 뭉개졌다."""
+    a, b, c, d = WARP; return np.stack([np.interp(q[..., 0], *((b, a) if back else (a, b))), np.interp(q[..., 1], *((d, c) if back else (c, d)))], -1)
+
+
 def lining(hair, a_, b_, w_, h_, o):
     """흘러내린 머리의 안쪽 면: 겉면의 가닥 전체를 같은 굵기로 줄여 넣고, 영상의 목 옆에서 잰 그늘진 색과 명암의 폭에 맞춘다."""
-    a, b, w, h = REG["fall"]; f = np.asarray(Image.fromarray(hair[b:b + h, a:a + w, :3]).resize((w_, h_), Image.BOX), float)[:, ::-1]; L = f.mean(-1); m = nd.gaussian_filter(L, (40, 25)); d = (L - m) / (L.std() + 1e-6)
+    a, b, w, h = REG["fall"]; f = np.asarray(Image.fromarray(hair[b + int(h * .30):b + int(h * .78), a:a + w, :3]).resize((w_, h_), Image.BOX), float)[:, ::-1]; L = f.mean(-1); m = nd.gaussian_filter(L, (40, 25)); d = (L - m) / (L.std() + 1e-6)
     # 영상에서 목에 붙은 곳은 새까맣고, 앞 가장자리로 갈수록 겉면만큼 밝아진다. 한 가지 색으로 두면 가장자리에 줄이 생기고 납작한 판처럼 보였다
     u = (np.arange(w_) + .5) / w_; k = np.clip((o["fade"][1] - np.minimum(u, 1 - u)) / (o["fade"][1] - o["fade"][0]), 0, 1); k = (k * k * (3 - 2 * k))[None, :, None]; base = np.array(o["color"], float) * (1 - k) + np.array(o["near"], float) * k
-    return ((base * (1 + o["spread"] * np.clip(d, -1.7, 2.4))[..., None]) * np.linspace(o["top"], 1.0, h_)[:, None, None]).clip(0, 255)
+    r = (base * (1 + o["spread"] * np.clip(d, -1.7, 1.9))[..., None]) * np.linspace(o["top"], 1.0, h_)[:, None, None]
+    g = warp(np.stack(np.meshgrid((np.arange(w_) + .5) / w_, (np.arange(h_) + .5) / h_), -1), True); return np.stack([nd.map_coordinates(r[..., k], [g[..., 1] * h_ - .5, g[..., 0] * w_ - .5], order=1, mode="nearest") for k in range(3)], -1).clip(0, 255)
+
+
+def inner_seen(uv, X, N, P, TT, cam, out, big, size, o, back):
+    """앞에서 보이는 안쪽 면은 그림의 머리카락을 그대로 비춘다. 지어낸 가닥으로 칠하면 목 옆이 사진과 다른 판처럼 보인다. 정면은 큰 그림에서, 옆으로
+    돈 장은 영상에서 읽고, 오른쪽은 왼쪽을 뒤집어 쓴다. 어느 장에서도 보이지 않는 안쪽은 back(지어낸 가닥)으로 남긴다.
+    uv, X, N: 안쪽 면의 삼각형마다 텍스처의 자리와 자리(m), 법선. P, TT: 가리는 것까지 모두 넣은 모형. 돌려주는 것: size 크기의 그림에 칠한 색과 칠한 곳."""
+    g = GL(size, size, 1); tid, bc = texels(g, uv, size); y, x = np.nonzero(tid >= 0); t = tid[y, x]; q0 = (X[t] * bc[y, x][..., None]).sum(1); n0 = (N[t] * bc[y, x][..., None]).sum(1); n0 /= np.linalg.norm(n0, axis=1)[:, None] + 1e-9; n0[:, 0] *= np.sign(q0[:, 0] + 1e-9); q0[:, 0] = np.abs(q0[:, 0])
+    C, S_, done = [], [], np.zeros(len(y)); gl = GL()
+    for i in o["frames"]:
+        p = cam[i]; f = frame(os.path.join(out, "f"), i); _, _, m = matte(f); Q = proj(P * 1e3, p); ti, b = gl.ids_of(Q, TT); z = np.where(ti >= 0, (Q[TT[np.maximum(ti, 0)], 2] * b).sum(-1), 1e9); q = proj(q0 * 1e3, p); xy = [q[:, 1], q[:, 0]]
+        c = np.stack([nd.map_coordinates(f[..., k].astype("f4"), xy, order=1, mode="nearest") for k in range(3)], 1)
+        if i == 0: xb = [q[:, 1] * 2.5 + 90 + .75, q[:, 0] * 2.5 - 576 + .75]; c = np.stack([nd.map_coordinates(big[..., k], xb, order=1, mode="nearest") for k in range(3)], 1)
+        r = [nd.map_coordinates(nd.gaussian_filter(f[..., k].astype("f4"), 2.0), xy, order=1, mode="nearest") for k in range(3)]; skinny = (r[0] - r[1]) / np.maximum(r[1] - r[2], 4)
+        ok = (q[:, 2] < nd.map_coordinates(nd.maximum_filter(z, 3), xy, order=0, mode="nearest") + 1.5) & (nd.map_coordinates(signed(m), xy, order=1, mode="nearest") < -o["inset"]) & (skinny < o["skin"]) & (c[:, 0] - c[:, 2] > 8) & (q[:, 1] > 2) & (q[:, 1] < H - 3)
+        M = np.zeros((size, size), bool); M[y[ok], x[ok]] = True; M = nd.binary_opening(nd.binary_closing(M, iterations=3), iterations=2); w = np.clip(nd.distance_transform_edt(M) / o["soft"], 0, 1); w = (w * w * (3 - 2 * w))[y, x]; cs = np.abs(n0 @ rot(*p[:3]).T)[:, 1]; w = w * np.clip((cs - .10) / .15, 0, 1); C.append(c); S_.append(w * np.exp(cs * o["face"])); done = np.maximum(done, w)
+    S_ = np.stack(S_); col = (np.stack(C) * S_[..., None]).sum(0) / (S_.sum(0)[:, None] + 1e-9)
+    # 보이지 않는 안쪽과 영상의 아래 끝 너머는, 옮긴 색을 멀리 번지게 해서 바탕으로 삼고 지어낸 가닥의 명암만 얹는다
+    A = np.zeros((4, size, size), "f4"); A[3, y, x] = done; A[:3, y, x] = (col * done[:, None]).T; bk = back.astype("f4"); I = np.zeros((size, size), "f4"); I[y, x] = 1; base = None
+    for s_ in (110, 45, 18): z = np.stack([nd.gaussian_filter(v, s_) for v in A]); k = np.clip(z[3] / .12, 0, 1)[..., None]; v = np.moveaxis(z[:3], 0, -1) / (z[3][..., None] + 1e-6); base = v if base is None else base * (1 - k) + v * k
+    L = bk.mean(-1); d = L / (nd.gaussian_filter(L * I, 22) / (nd.gaussian_filter(I, 22) + 1e-3) + 1e-3); u = np.minimum((x - x.min()) / np.ptp(x), 1 - (x - x.min()) / np.ptp(x)); deep = 1 - o["deep"] * np.clip((u - .22) / .2, 0, 1); own = base[y, x] * (1 + o["strand"] * (np.clip(d[y, x], .4, 1.7) - 1))[:, None] * deep[:, None]
+    r = bk.copy(); r[y, x] = col * done[:, None] + own * (1 - done[:, None]); print("안쪽 머리: 그림에서 옮긴 몫 %.2f" % (done > .5).mean()); return r.clip(0, 255)
 
 
 def edge_shade(hair, o):
@@ -136,7 +166,7 @@ def main():
     tp = pose.Tpl(os.path.join(ROOT, "pipeline", "templates", "makehuman", "body-%s.npz" % cfg["name"])); V = b["v"].copy(); u = np.unique(tp.f[tp.group == 0]); V[u] = hz["cap_v"][u]
     # 머리카락 텍스처의 자리: 흘러내린 머리의 겉과 안, 매듭(뒤에서 본 평면), 땋은 머리(둘레, 길이)
     hs = 1024; at = lambda n, q: (np.array(REG[n][:2]) + np.clip(q, 0, 1) * (np.array(REG[n][2:]) - 1) + .5) / hs
-    t = hz["fall.t"]; q = hz["fall.uv"][t]; inn = hz["fall.inner"][t].min(1) > .5; tx["fall.uv"] = np.where(inn[:, None, None], at("inner", q), at("fall", q))
+    t = hz["fall.t"]; q = hz["fall.uv"][t]; inn = hz["fall.inner"][t].min(1) > .5; tx["fall.uv"] = np.where(inn[:, None, None], at("inner", warp(q)), at("fall", q))
     c = np.array([0, .121, 1.58]); kv = hz["knot.v"]; q = np.stack([.5 - (kv[:, 0] - c[0]) / .07, .5 - (kv[:, 2] - kv[:, 2].mean()) / .07], 1); tx["knot.uv"] = at("knot", q[hz["knot.t"]])
     for s in ("braid_l", "braid_r"):
         q = hz[s + ".uv"][hz[s + ".t"]].copy(); m = np.ptp(q[..., 0], axis=1) > .25; lo = q[..., 0] < q[..., 0].max(1, keepdims=True) - .25; q[..., 0] = np.where(m[:, None] & lo, q[..., 0] + 1 / len(cfg["hair"]["braids"]), q[..., 0]); tx[s + ".uv"] = at("braid", q)
@@ -191,12 +221,13 @@ def main():
                 for a, b_ in ((0, 1), (1, 2), (2, 0)): np.add.at(m, t[:, a], n[t[:, b_]]); np.add.at(m, t[:, b_], n[t[:, a]])
                 n = n * 2 + m; n /= np.linalg.norm(n, axis=1)[:, None] + 1e-9
         return v[t], n[t]
-    x, n_ = tr("fall"); done |= apply(hair, hs, tx["fall.uv"][~inn], x[~inn], n_[~inn], True, flow=cfg["turn"]["flow"]); a_, b_, w_, h_ = REG["inner"]
+    x, n_ = tr("fall"); done |= apply(hair, hs, tx["fall.uv"][~inn], x[~inn], n_[~inn], True, flow=cfg["turn"]["flow"]); a_, b_, w_, h_ = REG["inner"]; xi, ni = x[inn], n_[inn]
     g_ = GL(hs, hs, 1); done |= texels(g_, tx["fall.uv"][inn], hs)[0] >= 0; x, n_ = tr("braid_l"); done |= apply(hair, hs, tx["braid_l.uv"], x, n_, True, True)
     skin = eye_tone(cfg, work, out, skin)
     hair[..., :3] = fill(hair[..., :3], done); raw = hair.copy(); edge_shade(hair, cfg["turn"]["lining"]["edge"])
     # 안쪽 면은 자리가 좁아서 한 화소가 1.2 mm였다. 그림을 두 배로 키우고, 안쪽에는 겉면의 가닥을 그만큼 더 촘촘히 넣는다
     big_ = np.asarray(Image.fromarray(hair).resize((hs * 2, hs * 2), Image.LANCZOS)).copy(); big_[b_ * 2:(b_ + h_) * 2, a_ * 2:(a_ + w_) * 2, :3] = lining(raw, a_, b_, w_ * 2, h_ * 2, cfg["turn"]["lining"]); hair = big_
+    q = inner_seen(tx["fall.uv"][inn], xi, ni, P, TT, cam, out, big, hs * 2, cfg["turn"]["lining"]["seen"], hair[..., :3]); hair[b_ * 2:(b_ + h_) * 2, a_ * 2:(a_ + w_) * 2, :3] = q[b_ * 2:(b_ + h_) * 2, a_ * 2:(a_ + w_) * 2]
     Image.fromarray(skin).save(os.path.join(work, "skin.png")); Image.fromarray(hair).save(os.path.join(work, "hair.png"))
 
 

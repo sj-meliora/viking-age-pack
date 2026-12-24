@@ -105,7 +105,7 @@ func _process(delta: float) -> void:
 			gpus.append(main.gpu_ms)
 			if t > 2.0: seg_gpu[seg].append(main.gpu_ms) # 1초마다 고치는 값이라, 앞자리의 값이 남은 첫 2초는 뺀다
 		cpu_ms.append(RenderingServer.viewport_get_measured_render_time_cpu(main.get_viewport().get_viewport_rid()) + RenderingServer.get_frame_setup_time_cpu())
-		step_ms.append(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0)
+		step_ms.append(main.step_ms) # TIME_PROCESS는 1초마다 가장 느린 프레임의 값이고 기다린 시간도 섞여서, 0.1.95에서 43.7 ms로 나왔다
 	if t >= seg_time: _next()
 
 func progress() -> String:
@@ -208,6 +208,9 @@ func _finish() -> void:
 	r["gpu_ms"] = _mean(gpus)
 	r["cpu_ms"] = _mean(cpu_ms)
 	r["step_ms"] = _mean(step_ms)
+	var ss := step_ms.duplicate()
+	ss.sort()
+	r["step_p99"] = ss[int(floor(0.99 * (ss.size() - 1)))] if ss.size() > 0 else 0.0
 	r["probe"] = probe_out.duplicate(true)
 	r["frames"] = dts.size()
 	var target := 1000.0 / Engine.max_fps if Engine.max_fps > 0 else 1000.0 / 30.0
@@ -265,7 +268,7 @@ static func text(r: Dictionary) -> String:
 		lines.append("무거운 차례 (전체 %.1f~%.1f ms에서 빼면 줄어드는 ms):" % [pr[0][1], pr[-1][1]])
 		lines.append("  " + ", ".join(words.slice(0, 6)))
 		lines.append("  " + ", ".join(words.slice(6)))
-	lines.append("CPU: 계산 %.1f ms, 그리기 준비 %.1f ms" % [r.get("step_ms", 0.0), r.get("cpu_ms", 0.0)])
+	lines.append("CPU: 계산 %.1f ms (느린 1%% %.1f ms), 그리기 준비 %.1f ms" % [r.get("step_ms", 0.0), r.get("step_p99", 0.0), r.get("cpu_ms", 0.0)])
 	lines.append("화질 %s   화면 %s   %d프레임, %.0f초" % [r.quality, r.screen, r.frames, r.seconds])
 	lines.append("기기 %s   %s" % [r.device, r.os])
 	lines.append("GPU %s" % r.gpu)
