@@ -46,6 +46,9 @@
 | [`people/wife-night-t-back.png`](people/wife-night-t-back.png) | 밤 옷을 입은 아내의 T 자세, 뒷모습. 9번 프롬프트로 만들었다(2304 × 1728). 잰 값은 [`wife.md`](wife.md)의 "9번을 써 본 결과"에 있다. 출처와 사용 조건은 위와 같다. |
 | [`people/wife-face.png`](people/wife-face.png) | 아내의 얼굴만 크게 그린 앞모습. 10번 프롬프트로 만들었다(2048 × 2048). `wife-clothed-t.png`의 얼굴과 0.2 mm 안팎으로 겹친다. 얼굴의 색과 살결을 여기에서 가져온다. 잰 값은 [`wife.md`](wife.md)에 있다. 출처와 사용 조건은 위와 같다. |
 | [`people/wife-face-left.png`](people/wife-face-left.png) | 아내의 얼굴만 크게 그린 왼쪽 옆모습. 11번 프롬프트로 만들었다(2048 × 2048). `wife-body-t-left.png`의 얼굴과 1화소 안에서 겹친다. 볼의 옆과 귀, 옆머리의 색과 결을 여기에서 가져온다. 출처와 사용 조건은 위와 같다. |
+| [`people/wife-face-left45.png`](people/wife-face-left45.png) | 아내의 얼굴만 크게, 왼쪽 앞 40도에서 본 모습. 12번 프롬프트로 만들었다(2048 × 2048). 정면과 함께 얼굴의 깊이를 푸는 데 쓴다. 출처와 사용 조건은 위와 같다. |
+| [`people/wife-turn.mp4`](people/wife-turn.mp4) | 아내가 정면에서 왼쪽 옆을 지나 뒤까지 돌았다가 되돌아오는 영상(1280 × 720, 10초). 사용자가 만들었다. 머리카락의 부피와 감은 눈의 모양에 쓴다. 출처와 사용 조건은 위와 같다. |
+| [`people/wife-face-turn-start.png`](people/wife-face-turn-start.png) | 13번 영상의 첫 장면. `wife-face.png`에서 머리만 남기고 양옆의 배경을 넓힌 그림이다(1920 × 1080). 출처와 사용 조건은 위와 같다. |
 | [`people/mother.png`](people/mother.png) | 어머니 |
 | [`people/son.png`](people/son.png) | 큰아들 |
 | [`people/daughter.png`](people/daughter.png) | 딸 |

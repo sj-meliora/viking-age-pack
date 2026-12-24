@@ -92,6 +92,63 @@ def lids(tp, V, c):
     return V
 
 
+def solve_depth(P, sd, F, L, c):
+    """정면(F)과 비스듬한 그림(L)의 특징점(화소)에서 깊이 y를 푼다. P: 지금 모형의 특징점(좌우의 짝을 찾는 데만 쓴다), sd: 옆모습에서
+    읽은 가운데 점의 [번호, y, z](cm). 도는 각도는 좌우 짝의 폭이 줄어든 몫에서, 기울임은 가운데 점들에서 나온다."""
+    k = c["px"]; n = 468; x = (F[:, 0] - F[[468, 473], 0].mean()) / k; z = -F[:, 1] / k
+    d, j = cKDTree(P[:n]).query(P[:n] * [-1, 1, 1])
+    i = np.array([a for a in range(n) if 0.008 < P[a, 0] < 0.042 and d[a] < 0.0025 and P[a, 1] < -0.06])
+    w = x[i] - x[j[i]]; cs = (w @ (L[i, 0] - L[j[i], 0]) / k) / (w @ w); sn = np.sqrt(1 - cs * cs)
+    m = np.array([(int(a), b / 100) for a, b, _ in sd if abs(P[int(a), 0]) < 0.004 and P[int(a), 1] < -0.08]); q = m[:, 0].astype(int)
+    A = np.stack([np.ones(len(q)), z[q]], 1); t = np.linalg.lstsq(A, L[q, 0] / k - m[:, 1] * sn, rcond=None)[0]
+    y = (L[:, 0] / k - t[0] - t[1] * z - x * cs) / sn + c["lean"] * np.abs(x)
+    print("비스듬한 그림: %.1f도 돌고 %.1f도 기울음, 가운데 점의 깊이가 옆모습과 중앙 %.1f mm 차이" % (np.degrees(np.arccos(cs)), np.degrees(np.arctan(t[1])), np.median(np.abs(y[q] - m[:, 1])) * 1e3))
+    return y[:n]
+
+
+def relief(tp, V, tri, bc, face, side, c):
+    """얼굴의 깊이를 그림에서 푼 깊이로 옮긴다. 옆모습의 윤곽만 맞춘 얼굴은 콧등과 이마만 앞으로 나오고 눈과 볼이 8~10 mm 뒤에
+    남아서, 눈구멍이 깊고 볼이 마른 얼굴이 됐다. 이목구비의 결은 그대로 두고 부드러운 옮김만 준다. 눈알과 눈꺼풀은 함께 옮긴다."""
+    ok = (tri[:468] >= 0).all(1); P = np.full((468, 3), np.nan); P[ok] = (V[tri[:468][ok]] * bc[:468][ok][..., None]).sum(1)
+    P_ = np.where(np.isfinite(P), P, 9.0)
+    y = solve_depth(P_, side, np.array(face["close_front"]["points"], float), np.array(face["close_left45"]["points"], float), c)
+    eye = []
+    for g in (1, 2):
+        ev = np.unique(tp.f[tp.group == g]); eye.append((ev, ball(V[ev])))
+    # 그림에서 왼쪽 얼굴이 잘 보이므로 왼쪽(+x)의 점만 쓰고 거울로 옮긴다
+    k = np.flatnonzero(ok & (P_[:, 0] > -0.002) & (P_[:, 0] < 0.066) & (P_[:, 1] < -0.02))
+    far = np.min([np.linalg.norm((P_[k] - o)[:, [0, 2]], axis=1) for _, o in eye], 0); k = k[far > 0.017]
+    a = P[k]; dy = np.clip(y[k] - a[:, 1], -0.014, 0.006)
+    body = np.unique(tp.f[tp.group == 0]); b = V[body]
+    still = b[((b[:, 1] > -0.012) | (b[:, 2] > 1.625) | (b[:, 2] < 1.425)) & (b[:, 2] > 1.38) & (b[:, 1] < 0.03)]
+    still = still[np.random.default_rng(2).permutation(len(still))[:220]]
+    A = np.r_[a, a * [-1, 1, 1], still]; D = np.r_[dy, dy, np.zeros(len(still))]
+    i = np.unique(np.round(A, 5), axis=0, return_index=True)[1]
+    f = RBFInterpolator(A[i], D[i], kernel="thin_plate_spline", smoothing=c["smooth"] * 1e-4)
+    hd = np.flatnonzero(V[:, 2] > 1.40); hd = np.setdiff1d(hd, np.concatenate([e for e, _ in eye]))
+    fade = smooth((0.004 - V[hd, 1]) / 0.03) * smooth((1.645 - V[hd, 2]) / 0.03) * smooth((V[hd, 2] - 1.405) / 0.03)
+    M = np.zeros(len(V)); M[hd] = f(V[hd]) * fade
+    e = c["eye"]; mm = 1e-3
+    for ev, o in eye:
+        sd = np.sign(o[0]); up, dn, _ = rims(V, tp, 1 if ev is eye[0][0] else 2); r = np.r_[up, dn]; q = (r[:, 0] - o[0]) * sd
+        go = e["front"] * mm - V[ev, 1].min(); xo, xi = q.max(), q.min()
+        out_ = e["outer"] * mm - (r[q.argmax(), 1] + go); in_ = e["inner"] * mm - (r[q.argmin(), 1] + go)
+        wrap = lambda p: (lambda t: out_ * np.clip((t - 0.001) / (xo - 0.001), 0, 1.35) ** 2 + in_ * np.clip((-t - 0.001) / (-xi - 0.001), 0, 1.35) ** 2)((p[:, 0] - o[0]) * sd)
+        M[ev] = go + wrap(V[ev])
+        near = hd[np.linalg.norm((V[hd] - o) * [1, 0.7, 1], axis=1) < 0.05]
+        d = np.linalg.norm((V[near] - o)[:, [0, 2]] * [0.85, 1.15], axis=1); w = smooth((0.029 - d) / 0.0145) * smooth((o[1] + 0.012 - V[near, 1]) / 0.012)
+        M[near] = M[near] * (1 - w) + (go + wrap(V[near])) * w
+        print("눈을 앞으로 %.1f mm, 눈꼬리 쪽 %+.1f mm, 눈머리 쪽 %+.1f mm" % (-go * 1e3, out_ * 1e3, in_ * 1e3))
+    # 귀: 통째로 옮기고 둘레는 부드럽게 잇는다
+    q = np.abs(V[hd] * [1, 0, 0]) + V[hd] * [0, 1, 1]
+    w = smooth((q[:, 0] - 0.060) / 0.012) * smooth((0.052 - np.linalg.norm((q - [0.08, 0.014, 1.529])[:, 1:] * [1, 0.8], axis=1)) / 0.024)
+    M[hd] = M[hd] * (1 - w) + c["ear"] * w
+    W = V.copy(); W[:, 1] += M; g = {"이마": 299, "눈썹": 334, "눈밑": 450, "광대": 280, "볼": 425, "볼 아래": 434, "콧볼": 358, "입꼬리": 291, "턱선": 365}
+    at = lambda X, i: (X[tri[i]] * bc[i][..., None]).sum(-2)[1]
+    print("옮긴 깊이(mm):", {n: round((at(W, i) - at(V, i)) * 1e3, 1) for n, i in g.items()}, "그림과 남은 차이:", {n: round((y[i] - at(W, i)) * 1e3, 1) for n, i in g.items()})
+    return W
+
+
 def carve(tp, V, V0, cfg):
     c = cfg["carve"]; body = np.unique(tp.f[tp.group == 0])
     z = np.load(os.path.join(ROOT, "pipeline", "templates", "makehuman", "face478.npz")); tri, bc = tp.of[z["tri"]], z["bc"].astype(float)
@@ -142,6 +199,10 @@ def carve(tp, V, V0, cfg):
     V2 = V * (1 - f[:, None]) + V1 * f[:, None]
     V2 = shut(tp, V2, V0, c["lip_lift"])
     V2 = lids(tp, V2, c["lids"])
+    if "relief" in c:
+        ls = np.unique(tp.f[tp.group >= 3]); V3 = relief(tp, V2, tri, bc, json.load(open(os.path.join(ROOT, cfg["fit"]["face"]["landmarks"]))), cfg["fit"]["face"]["side"], c["relief"])
+        hd_ = np.setdiff1d(hd, ls); dd, jj = cKDTree(V2[hd_]).query(V2[ls], k=4); ww = 1 / (dd + 1e-4); ww /= ww.sum(1, keepdims=True)
+        V3[ls] = V2[ls] + ((V3 - V2)[hd_[jj]] * ww[..., None]).sum(1); V2 = V3      # 속눈썹 따위는 살을 따라간다
     aim = V2.copy()                                          # 그림에 맞는 자리. 색은 이 자리에서 읽는다 (texture.py, hair.py)
     V2[hd] = spots(V2[hd], c["spots"]); g = np.concatenate([q[0] for q in e]); V2[g] = spots(V2[g], c["spots"])
     er = np.linalg.norm(at(V2, k)[:, [0, 2]] - (lm[k, :2] - [x0, 0]), axis=1)

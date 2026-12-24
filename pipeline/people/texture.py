@@ -33,6 +33,9 @@ import pose  # noqa: E402
 import raster as R  # noqa: E402
 
 W, H = 2304, 1728
+# 뜬 눈의 테두리를 도는 특징점의 번호: 인물의 오른눈, 왼눈
+EYES = ([33, 246, 161, 160, 159, 158, 157, 173, 133, 155, 154, 153, 145, 144, 163, 7],
+        [362, 398, 384, 385, 386, 387, 388, 466, 263, 249, 390, 373, 374, 380, 381, 382])
 DIR = {"front": (0, -1, 0), "left": (1, 0, 0), "right": (-1, 0, 0), "back": (0, 1, 0)}
 
 
@@ -78,7 +81,30 @@ class Views:
         self.close = {}
         for v, f in cfg.get("close", {}).items():
             a = lin(np.asarray(Image.open(os.path.join(ROOT, f)).convert("RGB"), np.float32) / 255)
+            for x0, y0, x1, y1 in cfg.get("close_heal", {}).get(v, []):      # 살 위에 늘어진 가는 머리카락: 둘레보다 어두운 가는 줄만 메운다
+                b = a[y0:y1, x0:x1]; g = b @ [0.2126, 0.7152, 0.0722]
+                lo = nd.gaussian_filter(nd.grey_closing(g, (1, 25)), 3)
+                w = np.clip((lo - g) / lo / 0.05, 0, 1); w = nd.gaussian_filter(nd.maximum_filter(w, 3), 1.5)
+                far = np.minimum.reduce(np.meshgrid(*[np.minimum(np.arange(n), n - 1 - np.arange(n)) for n in b.shape[:2]], indexing="ij"))
+                w = (w * np.clip(far / 25, 0, 1))[..., None]; ok = 1 - w + 1e-3
+                fill = nd.gaussian_filter(b * ok, (9, 9, 0)) / nd.gaussian_filter(ok, (9, 9, 0))
+                a[y0:y1, x0:x1] = b * (1 - w) + fill * w
+            self.sharp = getattr(self, "sharp", {}); self.sharp[v] = a
+            a = nd.gaussian_filter(a, (0.8, 0.8, 0))             # 텍스처의 화소가 그림의 화소보다 두 배쯤 크다. 고르지 않고 읽으면 눈썹이 점으로 흩어진다
             self.close[v] = (a, np.array(face["close_" + v]["to"], float), None)
+        if "left" in self.close:                                 # 오른쪽은 뒤집은 왼쪽
+            a, M, _ = self.close["left"]
+            self.close["right"] = (a[:, ::-1], np.array([[M[0, 0], -M[0, 1], a.shape[1] - 1 - M[0, 0] * (W - 1) - M[0, 2]], [-M[1, 0], M[1, 1], M[1, 2] + M[1, 0] * (W - 1)]]), None)
+        self.holes = None
+        if "front" in self.close:
+            from matplotlib.path import Path
+            L = np.array(face["close_front"]["points"], float)[:, :2]
+            h, w = self.close["front"][0].shape[:2]; self.holes = np.zeros((h, w), bool)
+            for ids in EYES:
+                q = L[ids]; x0, y0 = (q.min(0) - 6).astype(int); x1, y1 = (q.max(0) + 6).astype(int)
+                y, x = np.mgrid[y0:y1, x0:x1]
+                k = Path(q).contains_points(np.stack([x.ravel(), y.ravel()], 1)).reshape(x.shape)
+                self.holes[y0:y1, x0:x1] |= nd.binary_dilation(k, iterations=2)
         self.img["right"], self.fg["right"] = self.img["left"][:, ::-1], self.fg["left"][:, ::-1]
         for v in DIR:
             self.z[v] = R.raster(R.project(occ_v, v, W, H, self.h), occ_t, W, H)[2]
@@ -98,14 +124,16 @@ class Views:
         if v in self.close:                                      # 큰 그림에 담긴 곳은 거기에서 읽는다
             a, M, cw = self.close[v]
             x, y = q[:, 0], q[:, 1]
-            if cw is not None:
-                dx, dy = cw(P)
+            if cw is not None or warp is not None:               # 옆모습은 전신 그림과 겹치므로 같은 휨을 쓴다
+                dx, dy = (cw or warp)(P)
                 x, y = x + dx, y + dy
             u = np.stack([x, y, np.ones(len(x))], 1) @ M.T
             w, h = a.shape[1], a.shape[0]
-            k = np.clip(np.minimum.reduce([u[:, 0], u[:, 1], w - 1 - u[:, 0], h * 0.93 - u[:, 1]]) / 60, 0, 1)[:, None]
+            k = np.clip(np.minimum.reduce([u[:, 0], u[:, 1], w - 1 - u[:, 0], h * 0.92 - u[:, 1]]) / 60, 0, 1)[:, None]
             c2 = np.stack([nd.map_coordinates(a[..., i], [u[:, 1], u[:, 0]], order=1, mode="nearest") for i in range(3)], 1)
             c = c * (1 - k) + c2 * k
+            if v == "front" and self.holes is not None:          # 눈꺼풀의 가장자리에 눈동자와 흰자의 색이 묻지 않게 한다
+                f = np.where(nd.map_coordinates(self.holes, [u[:, 1], u[:, 0]], order=0, mode="constant"), 0, f)
         face = np.clip(N @ np.array(DIR[v], float), 0, 1)
         return c, face * vis * np.clip((f - edge) / 4, 0, 1)
 
@@ -115,13 +143,15 @@ def warp_from(model, target, s, sigma):
     d = target - model
     rbf = RBFInterpolator(model, d, kernel="thin_plate_spline", smoothing=1e-4, neighbors=60)
     tree = cKDTree(model)
+    # 1 mm 격자에서 한 번만 풀고 나머지는 사이를 잇는다. 화소마다 풀면 메모리를 수 GB 쓴다
+    lo = model.min(0) - 4 * sigma; n = np.ceil((model.max(0) + 4 * sigma - lo) / 1e-3).astype(int) + 1
+    g = np.stack(np.meshgrid(*[lo[i] + 1e-3 * np.arange(n[i]) for i in (0, 1)], indexing="ij"), -1).reshape(-1, 2)
+    k = np.exp(-(np.maximum(tree.query(g)[0] - sigma, 0) / sigma) ** 2)
+    G = np.zeros((len(g), 2)); m = k > 1e-3; G[m] = rbf(g[m]) * k[m][:, None]; G = G.reshape(*n, 2)
+
     def f(uv):
-        k = np.exp(-(np.maximum(tree.query(uv)[0] - sigma, 0) / sigma) ** 2)
-        m = k > 1e-3
-        out = np.zeros_like(uv)
-        if m.any():
-            out[m] = rbf(uv[m]) * k[m][:, None]
-        return out[:, 0] * s, -out[:, 1] * s
+        q = ((uv - lo) / 1e-3).T
+        return tuple(nd.map_coordinates(G[..., i], q, order=1, mode="constant") * a for i, a in ((0, s), (1, -s)))
     return f
 
 
@@ -225,11 +255,14 @@ def main():
         cw = warp_from(pm[okc][:, [0, 2]], lc[okc], s, 0.02)
         views.close["front"] = (a, M, lambda P: cw(P[:, [0, 2]]))
         print("큰 앞모습: 특징점 %d점, 휘는 양 중앙 %.2f mm" % (okc.sum(), np.median(np.linalg.norm(pm[okc][:, [0, 2]] - lc[okc], axis=1)) * 1e3))
+    # 옆모습은 완전한 옆이 아니라 조금 앞에서 본 것이다. 얼굴의 가운데에서 먼 점일수록 뒤로 밀려 보인다
+    sn = np.sin(np.radians(cfg["carve"].get("relief", {}).get("side_turn", 0.0)))
+    hy = lambda P: P[:, 1] + np.abs(P[:, 0]) * sn * (P[:, 1] < 0.045)
     sd = np.array(fc["side"], float)
     k = sd[:, 0].astype(int)
-    a = [pm[k][:, [1, 2]]]; t = [sd[:, 1:] / 100]
+    a = [np.c_[hy(pm[k]), pm[k][:, 2]]]; t = [sd[:, 1:] / 100]
     q = np.array(fc["ear"]["pairs"], float)
-    a.append(V0[tp.of[q[:, 0].astype(int)]][:, 1:]); t.append(q[:, 1:])
+    e = V0[tp.of[q[:, 0].astype(int)]]; a.append(np.c_[hy(e), e[:, 2]]); t.append(q[:, 1:])
     a, t = np.concatenate(a), np.concatenate(t)
     e = np.linalg.norm(a - t, axis=1)
     print("옆모습의 특징점마다의 차이(mm):", {(int(k[i]) if i < len(k) else "귀 %d" % (i - len(k))): round(float(x) * 1e3, 1) for i, x in enumerate(e)})
@@ -238,8 +271,11 @@ def main():
         ok.sum(), np.median(np.linalg.norm(pm[ok][:, [0, 2]] - lm[ok, :2], axis=1)) * 1e3, len(a),
         np.median(np.linalg.norm(a - t, axis=1)) * 1e3, np.linalg.norm(a - t, axis=1).max() * 1e3))
     sw = warp_from(a, t, s, 0.02)
-    warps = {"front": lambda P: fw(P[:, [0, 2]]), "left": lambda P: sw(P[:, [1, 2]]),
-             "right": lambda P: (lambda d: (-d[0], d[1]))(sw(P[:, [1, 2]])), "back": None}
+
+    def side_warp(P):
+        h = hy(P); d = sw(np.c_[h, P[:, 2]])
+        return d[0] + (h - P[:, 1]) * s, d[1]
+    warps = {"front": lambda P: fw(P[:, [0, 2]]), "left": side_warp, "right": lambda P: (lambda d: (-d[0], d[1]))(side_warp(P)), "back": None}
 
     # ---- 살 ----
     A = cfg["atlas"]["skin"]
@@ -397,7 +433,9 @@ def main():
     near = (np.abs(V1[tp.tris] - o_).max(2).min(1) < 0.09) & (tp.tri_group == 0)
     D_ = np.array([[np.sin(a) * np.cos(e), -np.cos(a) * np.cos(e), np.sin(e)] for a in np.radians([-60, -30, 0, 30, 60]) for e in np.radians([-35, -10, 15, 40])])
     see = np.mean([occlude.one((d, V1, tp.tris[near], P_[k_] + n1_[m][k_] * 0.0004, o_, 0.09, 700, 0.0009)) for d in D_], 0)
-    deep = np.zeros(m.sum()); deep[k_] = 1 - np.clip((see - 0.16) / 0.26, 0, 1); q_ = np.zeros((S, S)); q_[m] = deep
+    deep = np.zeros(m.sum()); deep[k_] = 1 - np.clip((see - 0.16) / 0.26, 0, 1); q_ = np.zeros((S, S))
+    deep[(np.abs(P_[:, 0]) < 0.034) & (P_[:, 1] >= o_[1] + 0.02) & (P_[:, 1] < o_[1] + 0.075) & (np.abs(P_[:, 2] - 1.487) < 0.036) & (kp[m] == 0)] = 1   # 입안의 깊은 곳
+    q_[m] = deep
     q_ = np.clip(nd.gaussian_filter(q_, 0.8 * z_), 0, 1)[..., None] * 0.92
     skin = skin * (1 - q_) + np.array([0.055, 0.016, 0.012]) * q_
     # 투명도에는 눈구멍의 자리를 적는다. 게임이 거기에 되비친 빛을 더해서 눈 둘레가 새까매지지 않게 한다 (skin.gdshader)
@@ -550,9 +588,10 @@ def eye(views, lm, cfg, es, rng, face):
     iris = iris * (1.06 - 0.92 * np.clip((q - 0.62) / 0.30, 0, 1) ** 1.5)[..., None]                 # 그림의 눈동자는 둘레의 짙은 테가 굵다
     iris = iris + (np.array([0.30, 0.22, 0.10]) - iris) * (0.10 * np.clip(1 - np.abs(q - 0.48) / 0.16, 0, 1))[..., None]
     if "front" in views.close:                                   # 큰 그림의 눈동자 무늬를 편다
-        q, rel = iris_from(views.close["front"][0], np.array(face["close_front"]["points"], float))
-        iris = nd.map_coordinates(np.pad(q, ((0, 0), (8, 8), (0, 0)), mode="wrap")[..., 0], [np.clip(d / ri, 0, 1.02) / 1.02 * (q.shape[0] - 1), (t % (2 * np.pi)) / (2 * np.pi) * q.shape[1] + 8], order=1)[..., None] * [1, 0, 0] \
-            + sum(nd.map_coordinates(np.pad(q, ((0, 0), (8, 8), (0, 0)), mode="wrap")[..., i], [np.clip(d / ri, 0, 1.02) / 1.02 * (q.shape[0] - 1), (t % (2 * np.pi)) / (2 * np.pi) * q.shape[1] + 8], order=1)[..., None] * np.eye(3)[i] for i in (1, 2))
+        q, rel = iris_from(views.sharp["front"], np.array(face["close_front"]["points"], float))
+        q = np.clip(q * e.get("iris_gain", 1.0), 0, 1); u_ = [np.clip(d / ri / 0.98, 0, 1) * (q.shape[0] - 1), (t % (2 * np.pi)) / (2 * np.pi) * q.shape[1] + 8]
+        q_ = np.pad(q, ((0, 0), (8, 8), (0, 0)), mode="wrap")
+        iris = np.stack([nd.map_coordinates(q_[..., i], u_, order=1, mode="nearest") for i in range(3)], -1)
         print("눈동자의 무늬: 그림에서 보이는 몫 %.2f, 색(sRGB) %s" % (rel, (srgb(np.median(q[int(q.shape[0] * 0.5):int(q.shape[0] * 0.8)].reshape(-1, 3), 0)) * 255).round()))
     scl = np.array(e["white"]) * (1 - 0.30 * np.clip((d - ri * 1.3) / (ri * 1.2), 0, 1)[..., None] * [0.8, 1.05, 1.1])
     soft = lambda a, b: np.clip((b - a) / (0.14 * ri) + 0.5, 0, 1)[..., None]
@@ -564,30 +603,35 @@ def eye(views, lm, cfg, es, rng, face):
 
 
 def iris_from(a, L, n=96, m=720):
-    """큰 앞모습에서 인물의 왼눈(그림의 오른쪽)의 눈동자를 (반지름, 방위)로 편다. 눈꺼풀에 가린 방위는 아래쪽의 무늬를 뒤집어 메우고,
-    맺힌 빛과 윗눈꺼풀의 그늘은 지운다. 왼눈은 초록빛, 오른눈은 푸른빛으로 나와서 왼눈의 색을 두 눈에 쓴다."""
+    """큰 앞모습에서 인물의 왼눈(그림의 오른쪽)의 눈동자를 (반지름, 방위)로 편다. 왼눈은 초록빛, 오른눈은 푸른빛으로 나와서 왼눈의
+    것을 두 눈에 쓴다. 눈꺼풀에 가린 방위와 맺힌 빛은, 위아래나 좌우로 뒤집은 방위의 무늬로 부드럽게 이어 메운다."""
+    from matplotlib.path import Path
     c = L[473, :2]; r0 = np.mean([np.linalg.norm(L[k, :2] - c) for k in (474, 475, 476, 477)])
-    r = np.linspace(0, 1.02, n)[:, None]; t = (np.arange(m) / m * 2 * np.pi)[None]
+    r = np.linspace(0, 0.98, n)[:, None]; t = (np.arange(m) / m * 2 * np.pi)[None]
     x, y = c[0] + r0 * r * np.cos(t), c[1] + r0 * r * np.sin(t)
     q = np.stack([nd.map_coordinates(a[..., i], [y, x], order=1) for i in range(3)], -1)
-    from matplotlib.path import Path
-    lid = L[[362, 398, 384, 385, 386, 387, 388, 466, 263, 249, 390, 373, 374, 380, 381, 382], :2]
-    inside = Path(lid).contains_points(np.stack([x.ravel(), y.ravel()], 1), radius=0).reshape(x.shape)
-    ok = nd.binary_erosion(np.pad(inside, ((0, 0), (20, 20)), mode="wrap"), np.ones((5, 21)))[:, 20:-20] & (y > c[1] - r0 * 0.30)
+    wrap = ("nearest", "wrap")
+    ok = Path(L[EYES[1], :2]).contains_points(np.stack([x.ravel(), y.ravel()], 1)).reshape(x.shape) & (y > c[1] - r0 * 0.42)
+    ok = nd.minimum_filter(ok, (7, 25), mode=wrap)
     lum = q @ [0.2126, 0.7152, 0.0722]
-    ref = np.array([np.median(lum[i][ok[i]]) if ok[i].sum() > 20 else np.nan for i in range(n)]); ref = np.where(np.isnan(ref), np.nanmedian(ref), ref)
-    ok &= lum < ref[:, None] * 1.9                               # 맺힌 빛
-    prof = np.stack([np.array([np.median(q[i][ok[i]][:, k]) if ok[i].sum() > 20 else np.nan for i in range(n)]) for k in range(3)], 1)
-    for k in range(3):
-        g = ~np.isnan(prof[:, k]); prof[:, k] = np.interp(np.arange(n), np.flatnonzero(g), prof[g, k])
-    det = np.where(ok[..., None], q / np.maximum(prof[:, None], 1e-4), 0)
-    flip = (-np.arange(m)) % m                                   # 위아래로 뒤집은 방위
-    det = np.where(ok[..., None], det, np.where(ok[:, flip][..., None], det[:, flip], 0)); have = ok | ok[:, flip]
-    k = nd.gaussian_filter(have.astype(float), (2, 8), mode=("nearest", "wrap"))[..., None]
-    low = np.stack([nd.gaussian_filter(det[..., i], (2, 8), mode=("nearest", "wrap")) for i in range(3)], -1) / np.maximum(k, 1e-3)
-    slow = np.stack([nd.gaussian_filter(np.where(have, det[..., i], 1), (6, 45), mode=("nearest", "wrap")) for i in range(3)], -1)
-    det = np.where(have[..., None], det, np.where(k > 0.02, low, 1)) / np.maximum(slow, 0.2)   # 넓은 그늘은 지우고 결만 남긴다
-    return np.clip(prof[:, None] * np.clip(det, 0.4, 2.2), 0, 1), ok.mean()
+    def prof(v):
+        p = np.array([np.median(v[i][ok[i]], 0) if ok[i].sum() > 20 else np.full(v.shape[2:], np.nan) for i in range(n)]).reshape(n, -1)
+        for k in range(p.shape[1]):
+            g = ~np.isnan(p[:, k]); p[:, k] = np.interp(np.arange(n), np.flatnonzero(g), p[g, k])
+        return p
+    ok &= nd.maximum_filter(lum, (5, 9), mode=wrap) < prof(lum)[:, 0][:, None] * 2.1        # 맺힌 빛
+    p = nd.gaussian_filter1d(prof(q), 1.5, axis=0)
+    w = nd.gaussian_filter(ok.astype(float), (3, 14), mode=wrap) * ok
+    slow = np.stack([nd.gaussian_filter(q[..., i] / p[:, None, i] * ok, (8, 40), mode=wrap) for i in range(3)], -1) / np.maximum(nd.gaussian_filter(ok.astype(float), (8, 40), mode=wrap), 1e-3)[..., None]
+    det = q / p[:, None] / np.maximum(slow, 0.2)                 # 넓은 그늘은 지우고 결만 남긴다
+    i = np.arange(m); num = np.zeros_like(q); den = np.zeros((n, m))
+    for idx, k in ((i, 1.0), ((-i) % m, 0.10), ((m // 2 - i) % m, 0.02), ((i + m // 2) % m, 0.004)):
+        num += det[:, idx] * (w[:, idx] * k)[..., None]; den += w[:, idx] * k
+    det = np.where(den[..., None] > 1e-5, num / np.maximum(den, 1e-5)[..., None], 1)
+    c = np.clip(p[:, None] * np.clip(det, 0.35, 2.4), 0, 1)
+    edge = 0.40; k = np.clip((r - edge) / 0.05, 0, 1); k = (k * k * (3 - 2 * k))[..., None]      # 동공의 가장자리
+    c = np.where((r < edge + 0.05)[..., None], c[int(n * (edge + 0.08))][None], c)
+    return c * k + np.array([0.008, 0.008, 0.009]) * (1 - k), ok.mean()
 
 
 def tips(h, w, r, start=0.80):
