@@ -2,7 +2,7 @@
 """색을 입힌 모델을 여러 방향에서 그려 입력 그림과 견준다. 옷에 가리는 몸통은 짙은 회색 운동복으로 칠한다.
 
 실행: python3 pipeline/people/preview.py <설정.json> <출력 폴더> <그림> [방향(도),방향,...] [가운데 z] [보이는 높이 m] [칸의 너비]
-방향 0은 앞, -90은 인물의 왼쪽, 180은 뒤.
+방향 0은 앞, 90은 인물의 왼쪽, 180은 뒤.
 """
 import json
 import os
@@ -47,7 +47,7 @@ def load(cfg, out):
         q = np.stack([(V0[t][..., 0] - c0[0]), -(V0[t][..., 2] - c0[1])], -1) / cfg["eye"]["radius"]
         uv = (np.clip(q, -0.98, 0.98) * 0.5 + 0.5) * es / S + np.array([ex, ey]) / S
         add(V0, R.vnormals(V0, t), t, uv, 0, np.zeros((len(t), 3)))
-    for k in ("fall", "braid_l", "braid_r", "knot", "cards"):
+    for k in ("fall", "braid_l", "braid_r", "knot"):
         v, t = hz[k + ".v"], hz[k + ".t"]
         add(v, R.vnormals(v, t), t, tx[k + ".uv"], 1, np.zeros((len(t), 3)))
     return [np.concatenate(a) for a in (P, N, TT, UV, K, C)]
@@ -99,7 +99,7 @@ def shade(args):
 
 def main():
     cfg = json.load(open(sys.argv[1])); out = sys.argv[2]
-    yaws = [float(a) for a in sys.argv[4].split(",")] if len(sys.argv) > 4 else [0, -90, 180]
+    yaws = [float(a) for a in sys.argv[4].split(",")] if len(sys.argv) > 4 else [0, 90, 180]
     zc, hh, w = (float(a) for a in (sys.argv[5:8] if len(sys.argv) > 7 else (0.86, 1.80, 700)))
     G = load(cfg, out)
     tex = []

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""머리카락의 모양을 만든다: 머리를 덮는 겉면, 흘러내리는 머리, 양옆의 땋은 머리, 뒤의 매듭, 끝의 머리카락 가닥.
+"""머리카락의 모양을 만든다: 머리를 덮는 겉면, 흘러내리는 머리, 양옆의 땋은 머리, 뒤의 매듭.
 
 실행: python3 pipeline/people/hair.py <설정.json> <출력 폴더>
 
@@ -193,58 +193,6 @@ def fall(cfg, body_v, body_t, seat, nu=NU, nv=NV):
     return dict(v=P, t=np.concatenate(T), uv=np.concatenate([uv, uv]), inner=np.r_[np.zeros(n), np.ones(n)])
 
 
-def cards(g, cfg, nu, nv, seed=5):
-    """머리끝의 가닥. 흘러내린 머리의 아래쪽에서 자라 나와 끝이 갈라지는 띠다. uv의 u는 띠의 번호까지 담는다(0..1에 여덟 개)."""
-    c = cfg["hair"]["cards"]
-    n = cfg["atlas"]["hair"]["cards"]
-    rng = np.random.default_rng(seed)
-    o = g["v"][:nu * nv].reshape(nv, nu, 3)
-    P, T, UV = [], [], []
-    k = 0
-    for layer, (count, start, off) in enumerate(c["layers"]):
-        for i in range(count):
-            u = -0.93 + 1.86 * (i + 0.5 + rng.uniform(-0.3, 0.3)) / count
-            i0 = (u + 1) / 2 * (nu - 1)
-            z0 = start + rng.uniform(-0.015, 0.015) + 0.03 * (abs(u) > 0.6)
-            L = rng.uniform(*c["length"]); w = rng.uniform(*c["width"])
-            sg = 7
-            j0 = np.interp(-z0, -o[:, nu // 2, 2], np.arange(nv))
-            q = []
-            for t in np.linspace(0, 1, sg):
-                j = j0 + t * L / abs(o[1, nu // 2, 2] - o[2, nu // 2, 2])
-                jj = min(j, nv - 2.001)
-                b = int(i0)
-                p = np.array([nd.map_coordinates(o[..., m], [[jj], [i0]], order=1)[0] for m in range(3)])
-                if j > jj:                                       # 판이 끝난 아래로는 곧게 이어 내린다
-                    d = o[nv - 2, b] - o[nv - 6, b]
-                    p = p + d / 4 * (j - jj) * [0.5, 0.6, 1]
-                q.append(p)
-            q = np.array(q)
-            side = np.array([o[min(int(j0) + 6, nv - 2), min(int(i0) + 2, nu - 1)] - o[min(int(j0) + 6, nv - 2), max(int(i0) - 2, 0)]])[0]
-            side /= np.linalg.norm(side)
-            out = np.cross(side, [0, 0, 1.0]); out *= np.sign(out[1] + 1e-9) if abs(out[1]) > 0.2 else np.sign(out[0] * q[0, 0])
-            tw = rng.uniform(-0.35, 0.35)
-            s2 = side * np.cos(tw) + out * np.sin(tw)
-            t = np.linspace(0, 1, sg)
-            q = q + out * (off + 0.004 * np.sin(t * 3 + rng.uniform(0, 6)) * t)[:, None] + side * (rng.normal(0, 0.010) * t ** 2)[:, None]
-            ww = w * (1 - 0.35 * t)
-            lo, hi = q - s2 * ww[:, None] / 2, q + s2 * ww[:, None] / 2
-            mid = q + out * 0.0025
-            P.append(np.stack([lo, mid, hi], 1).reshape(-1, 3))
-            a = np.arange(sg - 1)[:, None] * 3 + np.array([[0, 1]]) + k
-            T.append(np.stack([np.stack([a, a + 3, a + 4], -1), np.stack([a, a + 4, a + 1], -1)], 2).reshape(-1, 3))
-            r = rng.integers(n); fl = rng.integers(2)
-            uu = np.array([0.02, 0.5, 0.98]); uu = uu[::-1] if fl else uu
-            UV.append(np.stack([np.tile((r + uu) / n, sg), np.repeat(t, 3)], 1))
-            k += sg * 3
-    P, T, UV = np.concatenate(P), np.concatenate(T), np.concatenate(UV)
-    # 겉쪽을 보게 감는다
-    nrm = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]])
-    flip = (nrm * (P[T].mean(1) - [0, 0.06, 1.15])).sum(1) < 0
-    T[flip] = T[flip][:, ::-1]
-    return dict(v=P, t=T, uv=UV[T])
-
-
 def frames(p, up):
     """길의 점마다 방향과, up에 가까운 겉쪽 방향, 옆 방향."""
     t = np.gradient(p, axis=0)
@@ -315,7 +263,6 @@ def main():
         return q
 
     G = {"fall": fall(cfg, V, F.T, seat)}
-    G["cards"] = cards(G["fall"], cfg, NU, NV)
     b = hc["braid"]
     q = np.array(b["path"], float)
     s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]
