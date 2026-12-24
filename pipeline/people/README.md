@@ -92,6 +92,9 @@ python3 $T/back.py $CFG $OUT $B; python3 $T/wrap.py $CFG $OUT $B    # 영상에 
 python3 $T/rear.py $CFG $OUT                # 땋은 머리의 뒤쪽 면을 앞쪽 무늬로 채우고, 뒷머리의 색을 뒷모습의 그림 쪽으로 옮긴다 (한 번만)
 python3 $T/mend.py $CFG $OUT $B             # 콧방울의 옆, 턱 밑, 목의 옆처럼 비스듬히만 보인 살의 자국을 둘레의 살로 메운다
 python3 $T/grain.py $CFG $OUT $B            # 흘러내린 머리의 물결과 가닥을, 자리마다 가장 똑바로 본 한 장에서 되살린다 (한 번만)
+python3 $T/level.py $CFG $OUT $B            # 넓은 자리의 색을 영상에 되먹인다
+python3 $T/mirror.py $CFG $OUT              # 영상에 찍히지 않은 오른쪽 옆면을 왼쪽을 뒤집어 채운다 (한 번만)
+python3 $T/level.py $CFG $OUT $B --only=hair; python3 $T/front.py $CFG $OUT $B --tuck      # 머리카락의 색만 다시 맞추고, 귀 뒤로 삐져나온 가장자리를 넣는다 (맨 마지막에 한 번만)
 python3 $T/score.py $CFG $OUT $B <이름> --light    # 떼어 낸 빛을 다시 입혀서 채점한다
 ```
 

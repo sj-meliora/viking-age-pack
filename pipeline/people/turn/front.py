@@ -61,9 +61,24 @@ def neck(V, body, L, f):
     D[body, 0] = m * np.sign(q[:, 0]); print("목의 옆: 선까지 모자란 폭 중앙 %.1f mm, 가장 많이 옮긴 정점 %.1f mm" % (1e3 * np.median(d[ok]), 1e3 * m.max())); return D
 
 
+def tuck(hz, f, work):
+    """귀 뒤에서 수평으로 잘린 윗단을 안쪽 뒤로 넣고 그늘지게 한다. 넣지 않으면 귀 뒤로 납작한 조각이 삐져나와 보인다."""
+    from common import GL
+    from paint import texels
+    from PIL import Image
+    v = hz["front.v"].astype(float); m = len(v) // 2; p = os.path.join(work, "hair.png"); img = np.asarray(Image.open(p).convert("RGBA")).astype("f4"); n = img.shape[0]; tx = np.load(os.path.join(work, "tex.npz")); gl = GL(n, n, 1); td, bc = texels(gl, tx["front.uv"], n); y, x = np.nonzero(td >= 0)
+    z = (v[hz["front.t"][td[y, x]]][..., 2] * bc[y, x]).sum(1); s = np.clip((z - f["shade"][0]) / (f["shade"][1] - f["shade"][0]), 0, 1); img[y, x, :3] *= (1 - (1 - f["dark"]) * s * s * (3 - 2 * s))[:, None]
+    nv, nu = f["grid"]; w, t, uv = hz["fall.v"], hz["fall.t"], tx["fall.uv"]; k = ((t >= nv * nu) & (t < 2 * nv * nu)).all(1); td, _ = texels(gl, uv[k], n); y, x = np.nonzero(td >= 0); l = img[y, x, :3].mean(1).clip(*f["under"]); img[y, x, :3] = l[:, None] * np.array(f["tint"])      # 안쪽 면에 묻은 귀의 살색을 어두운 머리카락의 색으로
+    Image.fromarray(img.round().astype("u1")).save(p)
+    for q in (v[:m], v[m:]): s = np.clip((q[:, 2] - (q[:, 2].max() - f["over"])) / f["over"], 0, 1) ** 1.5; q[:, 1] += f["back"] * s; q[:, 0] -= np.sign(q[:, 0]) * f["in"] * s
+    hz["front.v"] = v.astype(hz["front.v"].dtype); k = np.arange(nv) * nu
+    for c in (0, nu - 1): w[nv * nu + k + c] = w[k + c]      # 흘러내린 머리의 앞 가장자리에서 두께를 0으로 모은다. 두께면은 겉의 색을 늘려 써서 납작한 갈색 조각으로 보였다
+
+
 def main():
     global BY
-    cfg = conf.load(sys.argv[1]); BY = cfg["turn"]["front"].get("by"); work, out = sys.argv[2:4]; f = cfg["turn"]["front"]; p = os.path.join(work, "hair.npz"); hz = dict(np.load(p)); nv, nu = f["grid"]
+    cfg = conf.load(sys.argv[1]); BY = cfg["turn"]["front"].get("by"); work, out = sys.argv[2:4]; f = cfg["turn"]["front"]; p = os.path.join(work, "hair.npz"); hz = dict(np.load(p, allow_pickle=True)); nv, nu = f["grid"]
+    if "--tuck" in sys.argv: tuck(hz, dict(f["tuck"], grid=f["grid"]), work); np.savez(p, **hz); return      # 다 칠한 모형에서 윗단만 넣는다
     L, e = line(out); print("목과 머리카락이 만나는 선: 높이 %d곳, 어긋남 중앙 %.1f mm, 가장 큰 곳 %.1f mm" % (len(L), np.median(e), e.max()))
     bp = os.path.join(work, "body_t.npz"); bz = dict(np.load(bp)); tp = pose.Tpl(os.path.join(ROOT, "pipeline", "templates", "makehuman", "body-%s.npz" % cfg["name"])); D = neck(hz["cap_v"], np.unique(tp.f[tp.group == 0]), L, f["neck"])
     bz["v"] = (bz["v"] + D).astype(bz["v"].dtype); hz["cap_v"] = (hz["cap_v"] + D).astype(hz["cap_v"].dtype); np.savez(bp, **bz)

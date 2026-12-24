@@ -41,6 +41,11 @@ def load(cfg, work):
     return P, T, UV, K, tuple(e)
 
 
+def solid(m):
+    """배경과 색이 비슷한 것(남색 머리띠의 흰 무늬)이 윤곽 안쪽에 낸 구멍을 메운다. 바깥 윤곽은 그대로다. 메우지 않으면 머리띠의 무늬를 머리선으로 센다."""
+    q = np.pad(m, 16, mode="edge"); q = nd.binary_fill_holes(nd.binary_closing(q, iterations=12)); return m | nd.binary_erosion(q, iterations=14, border_value=1)[16:-16, 16:-16]
+
+
 def normals(P, T):
     """삼각형의 꼭짓점마다의 부드러운 법선. 조각이 갈라진 곳은 같은 자리의 점끼리 묶는다."""
     _, w = np.unique(np.round(P * 1e5).astype(int), axis=0, return_inverse=True); w = w.ravel(); f = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]); n = np.zeros((w.max() + 1, 3))
@@ -65,7 +70,7 @@ def main():
         vid = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "1440x720", "-r", "24", "-i", "-", "-pix_fmt", "yuv420p", "-crf", "18", os.path.join(dst, "compare.mp4")], stdin=subprocess.PIPE)
     g = lambda a, y, x: nd.map_coordinates(a, [y, x], order=1, mode="nearest"); fnt = ImageFont.truetype(FONT, 24)
     for i in range(0, len(cam), step):
-        p = cam[i]; Q = proj(P * 1e3, p); a = frame(fd, i); al, rb, m0 = matte(a); im, m1 = gl.shade(Q, T, UV, K, eye=e, **look(i)); tid, bc = gl.ids_of(Q, T); im = lit(im, tid, bc, p, i).astype("f4")
+        p = cam[i]; Q = proj(P * 1e3, p); a = frame(fd, i); al, rb, m0 = matte(a); m0 = solid(m0); im, m1 = gl.shade(Q, T, UV, K, eye=e, **look(i)); tid, bc = gl.ids_of(Q, T); im = lit(im, tid, bc, p, i).astype("f4")
         yb = int(p[5] - p[3] * (1436 - 1510)); s0, s1 = signed(m0), signed(m1)     # 턱보다 아래는 재지 않는다
         x, y, n = edge(tid); k = y < yb; x, y, n = x[k], y[k], n[k]; X = (P[T[tid[y, x]]] * bc[y, x][..., None]).sum(1); kd = K[tid[y, x]]; d = np.abs(g(s0, y, x)) / p[3]
         fc = (kd == 0) & (n[:, 0] < .3) & (x < p[4]) & (g(rb, y, np.clip(x + 6, 0, W - 1)) > 30) & (X[:, 2] < 1.6); y2, x2 = np.nonzero(m0 & ~nd.binary_erosion(m0)); k = y2 < yb; d2 = np.abs(g(s1, y2[k], x2[k])) / p[3]
