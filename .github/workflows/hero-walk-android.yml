@@ -236,5 +236,7 @@ jobs:
           조작과 화질 설정은 저장소의 game/README.md에 있어요.
 
           소리: 물결은 Luftrum(freesound 48412, CC BY 4.0), 장작불은 Dynamicell(freesound 17548, CC BY 3.0), 산들바람과 횃불은 Wildfire Games(0 A.D., www.wildfiregames.com, CC BY-SA 3.0)와 dobroide(freesound 4211, CC BY 3.0), 발소리는 Mito551(minetest-game, CC BY-SA 3.0), swuing(freesound 38873, 38874, 38876, CC BY 3.0), Erdie(freesound 41579, CC BY 3.0), EminYILDIRIM(freesound 608663, CC BY 4.0), 양은 Unknown Horizons Team(CC BY-SA 3.0), 돼지는 MegaGlest의 Titus Tscharntke(CC BY-SA 3.0)의 녹음을 다듬었어요. 나머지 소리의 출처는 pipeline/sound/README.md에 있어요.
+
+          밤하늘: 별은 d3-celestial(BSD 3-Clause), 은하수는 Kevinmloch(CC BY-SA 4.0), 달은 NASA의 Scientific Visualization Studio(SVS 4720)의 자료를 다듬었어요. 자세한 출처는 game/godot/assets/sky/README.md에 있어요.
           NOTES
           gh release create "$tag" "$APK" $kind --target "$GITHUB_SHA" --title "주인공 걷기 ${VERSION}" --notes-file notes.md
