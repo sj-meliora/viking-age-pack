@@ -229,6 +229,30 @@ def braid(path, normals, width, turns, seg, sides=8, closed=False, tip=0.0):
     return np.concatenate(P), np.concatenate(T), np.concatenate(UV)
 
 
+def rope(path, normals, width, height, lobes, seg, sides=12, amp=0.16, ends=(0.35, 0.6)):
+    """머리 위에 얹힌 납작한 땋은 머리. 마디마다 좌우로 번갈아 불룩하다. uv는 (둘레, 길이)라서 영상의 결을 그대로 입힐 수 있다."""
+    s = np.linspace(0, 1, seg); t, n, b = frames(path, normals)
+    w = np.interp(s, np.linspace(0, 1, len(width)), width); k = np.interp(s, [0, 0.14, 0.86, 1], [ends[0], 1, 1, ends[1]]); w = w * k; h = height * k
+    a = np.arange(sides) / sides * 2 * np.pi; ph = 2 * np.pi * lobes * s[:, None]
+    side = 1 + amp * (np.sin(ph) * np.cos(a)[None]); top = 1 + amp * 0.8 * np.cos(2 * ph)
+    P = path[:, None] + b[:, None] * (np.cos(a)[None, :, None] * (w / 2)[:, None, None] * side[..., None]) + n[:, None] * (np.sin(a)[None, :, None] * h[:, None, None] * top[..., None])
+    j = np.arange(seg - 1)[:, None]; i = np.arange(sides)[None]; A, B, C, D = j * sides + i, j * sides + (i + 1) % sides, (j + 1) * sides + (i + 1) % sides, (j + 1) * sides + i
+    T = np.concatenate([np.stack([A, C, D], -1).reshape(-1, 3), np.stack([A, B, C], -1).reshape(-1, 3)]); P = P.reshape(-1, 3)
+    c = np.repeat(path, sides, 0); q = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]])
+    if ((P[T].mean(1) - c[T].mean(1)) * q).sum() < 0: T = T[:, ::-1]
+    cap0 = np.stack([np.zeros(sides - 2, int), np.arange(1, sides - 1), np.arange(2, sides)], 1); T = np.concatenate([T, cap0, cap0[:, ::-1] + (seg - 1) * sides])
+    return P, T, np.stack([np.tile(a / 2 / np.pi, seg), np.repeat(s, sides)], 1)
+
+
+def warp(X, w):
+    """영상의 윤곽에 맞춘 매끄러운 옮김(turn/hairfit.py가 푼다). 왼쪽 반의 값을 거울로 두 쪽에 쓴다."""
+    w = dict(np.load(os.path.join(ROOT, "pipeline", "characters", w))) if isinstance(w, str) else w; c, d, s = np.array(w["at"], float), np.array(w["move"], float), float(w["radius"]); a = np.abs(X * [1, 0, 0]) + X * [0, 1, 1]
+    D = np.zeros_like(X)
+    for i in range(0, len(X), 4000):
+        D[i:i + 4000] = np.exp(-((a[i:i + 4000, None] - c[None]) ** 2).sum(-1) / (2 * s * s)) @ d
+    return D * np.stack([np.clip(X[:, 0] / 0.010, -1, 1), np.ones(len(X)), np.ones(len(X))], 1)
+
+
 def mirror(g):
     return dict(v=g["v"] * [-1, 1, 1], t=g["t"][:, ::-1], uv=g["uv"] + [0, 0.5])
 
@@ -258,19 +282,17 @@ def main():
         return q
 
     G = {"fall": fall(cfg, V, F.T, seat)}
-    b = hc["braid"]
-    q = np.array(b["path"], float)
-    s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]
-    seg = 60
-    p = CubicSpline(s, q)(np.linspace(0, s[-1], seg))
-    w = b["width"][0] + (b["width"][1] - b["width"][0]) * np.clip(np.linspace(0, 1, seg) * 3, 0, 1)
-    for _ in range(3):
-        p = seat(p, w * 0.32 - b["sink"])
-        n = seat.n
-        p[1:-1] = p[1:-1] * 0.5 + (p[:-2] + p[2:]) * 0.25
-    v, t, uv = braid(p, n, b["width"], b["turns"], seg, tip=b["tip"])
-    G["braid_l"] = dict(v=v, t=t, uv=uv)
-    G["braid_r"] = mirror(G["braid_l"])
+    PP, TT, UU, off = [], [], [], 0
+    for m, b in enumerate(hc["braids"]):
+        q = np.array(b["path"], float); l = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]; seg = b["seg"]
+        p = CubicSpline(l, q)(np.linspace(0, l[-1], seg))
+        for _ in range(3):
+            p = seat(p, b["lift"]); n = seat.n; p[1:-1] = p[1:-1] * 0.5 + (p[:-2] + p[2:]) * 0.25
+        n = nd.gaussian_filter1d(n, 2, axis=0, mode="nearest"); n /= np.linalg.norm(n, axis=1)[:, None]
+        v, t, uv = rope(p, n, b["width"], b["height"], b["lobes"], seg)
+        PP.append(v); TT.append(t + off); UU.append(uv * [1.0 / len(hc["braids"]), 1] + [m / len(hc["braids"]), 0]); off += len(v)
+    G["braid_l"] = dict(v=np.concatenate(PP), t=np.concatenate(TT), uv=np.concatenate(UU))
+    G["braid_r"] = dict(v=G["braid_l"]["v"] * [-1, 1, 1], t=G["braid_l"]["t"][:, ::-1], uv=G["braid_l"]["uv"])
     # 매듭: 땋은 고리와 가운데를 가로지르는 짧은 땋은 머리
     k = hc["knot"]
     c = np.array(k["center"], float)
@@ -283,6 +305,9 @@ def main():
     mid = c + np.stack([a * k["radius"] * 0.9, 0.004 + 0.004 * (1 - a * a), a * k["radius"] * 0.35], 1)
     v2, t2, uv2 = braid(mid, np.tile([0, 1.0, 0], (24, 1)), (k["width"] * 0.9, k["width"] * 0.9), 1.6, 24)
     G["knot"] = dict(v=np.concatenate([v, v2]), t=np.concatenate([t, t2 + len(v)]), uv=np.concatenate([uv, uv2]))
+    if "warp" in hc:
+        k = np.where(hairy, np.clip(depth / 0.02, 0, 1), 0)[:, None]; V = V + warp(V, hc["warp"]) * k
+        for g in G.values(): g["v"] = g["v"] + warp(g["v"], hc["warp"])
     save = {"cap_v": V, "hairy": hairy, "depth": depth}
     for n_, g in G.items():
         for kk, vv in g.items():
