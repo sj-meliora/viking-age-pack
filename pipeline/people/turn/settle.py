@@ -5,7 +5,8 @@
 
 한 장의 색을 모형에 비추고, 그 모형을 다른 장의 카메라로 본 그림을 만들어 실제 장과 견준다. 모형의 깊이와 카메라가 맞으면 두 그림이
 겹친다. 어긋난 만큼(광학 흐름)을 겉면의 법선 방향의 옮김과 카메라의 고침으로 나눠, 모든 짝과 윤곽을 한꺼번에 푼다. 살과 머리카락이
-같은 옮김을 쓴다. 눈은 통째로 옮긴다. 결과: 모형 폴더의 body_t.npz와 hair.npz, 시험대의 shape.npz(카메라)를 고쳐 쓴다
+같은 옮김을 쓴다. 눈은 통째로 옮긴다. 결과: 모형 폴더의 body_t.npz와 hair.npz를 고쳐 쓰고, 카메라는 시험대의 settled.npz에 쓴다.
+aim.py로 장마다 카메라를 푼 뒤에 --again으로 한 번 더 돌리면, 앞의 카메라에서 이어서 다듬는다
 """
 import sys
 import time
@@ -24,8 +25,8 @@ HAIR = ("braid_l", "braid_r", "knot", "fall")
 
 
 def main():
-    cfg = conf.load(sys.argv[1]); work, out = sys.argv[2:4]; opt = dict(x[2:].split("=") for x in sys.argv[4:]); t0 = time.time(); fd = os.path.join(out, "f")
-    tp = pose.Tpl(os.path.join(ROOT, "pipeline", "templates", "makehuman", "body-%s.npz" % cfg["name"])); bz = dict(np.load(os.path.join(work, "body_t.npz"))); hz = dict(np.load(os.path.join(work, "hair.npz"))); cz = dict(np.load(os.path.join(out, "shape.npz"))); cam = cz["P"].copy()
+    cfg = conf.load(sys.argv[1]); work, out = sys.argv[2:4]; opt = dict(x[2:].split("=") if "=" in x else (x[2:], "1") for x in sys.argv[4:]); t0 = time.time(); fd = os.path.join(out, "f")
+    tp = pose.Tpl(os.path.join(ROOT, "pipeline", "templates", "makehuman", "body-%s.npz" % cfg["name"])); bz = dict(np.load(os.path.join(work, "body_t.npz"))); hz = dict(np.load(os.path.join(work, "hair.npz"))); cz = dict(np.load(os.path.join(out, "settled.npz" if "again" in opt else "shape.npz"))); cam = cz["P"].copy()
     body = np.unique(tp.f[tp.group == 0]); V = bz["v"].copy(); V[body] = hz["cap_v"][body]; T0 = tp.tris[tp.tri_group == 0]; T0 = T0[(V[T0][:, :, 2].min(1) > 1.33) & (np.abs(V[T0][:, :, 0]).max(1) < .2)]; Te = tp.tris[np.isin(tp.tri_group, (1, 2))]
     P, T, G, n = [V], [T0, Te], [np.zeros(len(T0), int), np.ones(len(Te), int)], len(V); at = {}
     for g in HAIR: at[g] = slice(n, n + len(hz[g + ".v"])); P.append(hz[g + ".v"]); T.append(hz[g + ".t"] + n); G.append(np.full(len(hz[g + ".t"]), 2)); n += len(P[-1])

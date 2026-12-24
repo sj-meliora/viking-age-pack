@@ -58,7 +58,10 @@ python3 $T/shape.py $CFG $OUT $B            # 윤곽, 특징점, 정면의 턱�
 python3 pipeline/people/hair.py $CFG $OUT; python3 $T/hairfit.py $CFG $OUT $B; python3 pipeline/people/hair.py $CFG $OUT
 python3 $T/settle.py $CFG $OUT $B --rounds=6   # 이웃한 장끼리 어긋난 만큼 형태와 카메라를 함께 고친다
 python3 $T/ear.py $CFG $OUT $B              # 귀의 주름을 영상의 자리로 옮기고, 귀 뒤의 머리카락을 눕힌다
+python3 $T/lips.py $CFG $OUT $B             # 두 입술이 만나는 선과 입꼬리를 그림에 맞춘다
 python3 $T/paint.py $CFG $OUT $B            # 영상에서 색을 입힌다. 보이지 않는 머리카락은 영상의 색으로 가닥을 만든다
+for i in 0 1 2 3; do python3 $T/aim.py $CFG $OUT $B --from=$((i*60)) --to=$((i*60+60)) --part=$i & done; wait; python3 $T/aim.py $CFG $OUT $B --join   # 입힌 색으로 장마다의 카메라를 다시 푼다
+#   그다음 hairfit까지 마친 형태(ear.py를 돌리기 전에 떠 둔 것)로 돌아가 settle.py --again --rounds=3, ear.py, lips.py, paint.py를 다시 돌린다
 python3 $T/score.py $CFG $OUT $B <이름> --step=1 --video   # 장마다의 점수, 비교 그림, 나란히 도는 영상
 ```
 

@@ -98,6 +98,9 @@ vec4 night_moon(vec3 d, float px) {
 	vec3 nrm = vec3(q, sqrt(max(1.0 - l * l, 0.0)));
 	float lit = smoothstep(-0.05, 0.20, dot(nrm, normalize(vec3(0.50, -0.08, 0.86))));
 	vec3 col = textureLod(moon_tex, vec2(0.5 + 0.5 * q.x, 0.5 - 0.5 * q.y), max(log2(px * 128.0 / moon_r), 0.0)).rgb;
+	// 바다(어두운 무늬)가 하늘빛과 섞여 푸르게 보이면 달이 아니라 지구처럼 보인다. 바다도 하늘보다 뚜렷이 밝은 잿빛이 되게 무늬의 대비를 누른다
+	float g = dot(col, vec3(0.3333));
+	col = mix(vec3(g), col, 0.5) / max(g, 1e-3) * (0.40 * pow(g, 0.45) + 0.60 * g) * vec3(1.03, 1.0, 0.94);
 	return vec4(col * mix(0.02, 1.0, lit) * (0.88 + 0.12 * nrm.z), edge);
 }
 

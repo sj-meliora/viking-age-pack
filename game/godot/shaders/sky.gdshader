@@ -211,7 +211,7 @@ void sky() {
 			if (sky_night.z > 0.0) col += night_aurora(d, TIME, cloud_tex) * sky_night.z * (0.15 + 0.85 * open);
 			vec3 hl = night_halo(d) * sky_moon.w * (1.0 + 1.2 * dens);
 			// 달의 원반에는 달무리를 더하지 않는다. 더하면 어두운 바다의 무늬가 하얗게 묻힌다. 이지러진 쪽은 둘레의 하늘빛으로 둔다
-			col = mix(col + hl, max(mn.rgb * 0.15 * sky_moon.w, col + hl * 0.35), mn.a * (1.0 - 0.45 * dens));
+			col = mix(col + hl, mn.rgb * 0.17 * sky_moon.w + col * 0.30, mn.a * (1.0 - 0.45 * dens));
 		}
 		if (mist.a > 0.0) { // 낮은 하늘도 물안개에 잠긴다. 빛줄기는 산과 이어진다 (#40)
 			float mt = mist.a * MIST_H * exp(-max(POSITION.y, 0.0) / MIST_H) / max(d.y, 0.003);

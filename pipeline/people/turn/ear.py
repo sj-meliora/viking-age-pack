@@ -35,6 +35,7 @@ def tuck(hz, c):
 def main():
     cfg = conf.load(sys.argv[1]); work, out = sys.argv[2:4]; c = cfg["turn"]["ear"]; tp = pose.Tpl(os.path.join(ROOT, "pipeline", "templates", "makehuman", "body-%s.npz" % cfg["name"])); body = np.unique(tp.f[tp.group == 0])
     bz, hz = (dict(np.load(os.path.join(work, n))) for n in ("body_t.npz", "hair.npz")); p = np.load(os.path.join(out, cams(out)))["P"][c["frame"]]; m = rot(*p[:3]); a = np.array(c["pairs"], float); keep = np.array(c["keep"], float)
+    a = np.concatenate([proj(np.einsum("nk,nkc->nc", a[:, 3:6], bz["v"][a[:, :3].astype(int)]) * 1e3, p)[:, :2], a[:, 6:]], 1)      # 표면의 자리를 이 장의 화소로
     src, dst = np.concatenate([a[:, :2], keep]), np.concatenate([a[:, 2:], keep]); f = RBFInterpolator(src, dst - src, kernel="thin_plate_spline", smoothing=float(c.get("smooth", 2)))
     V = bz["v"]; bx = cfg["fit"]["face"]["ear"]; v0 = bz["v0"]; core = body[(v0[body, 0] > bx["inner"]) & (v0[body, 1:] > np.array(bx["lo"])).all(1) & (v0[body, 1:] < np.array(bx["hi"])).all(1)]; D = np.zeros_like(V)
     for g in (1, -1):
