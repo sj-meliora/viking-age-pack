@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """속눈썹을 심는다 (#54). MakeHuman의 속눈썹 띠(얇은 판)를 길잡이로 써서, 눈꺼풀의 가장자리에서 띠의 끝까지 가는 가닥을 한 올씩 만든다.
 
-실행: python3 pipeline/people/lash.py <설정.json> <작업 폴더>
+실행: python3 pipeline/people/lash.py <설정.json> <작업 폴더>      (칠하기 앞에 한다. 색까지 칠한 모형에 다시 하면 가닥과 색을 함께 바꾼다)
 결과: hair.npz의 lash.v, lash.t, lash.n(가닥의 뿌리에서 가장 가까운 살의 정점. 눈꺼풀과 함께 움직일 가중치를 여기서 가져온다)
 
 - 한 가닥은 뿌리 두 점, 가운데 두 점, 끝 한 점의 삼각형 셋이다. 투명한 그림을 쓰지 않으므로 멀리서 깜박이지 않는다.
@@ -49,12 +49,20 @@ def curve(p, s):
     d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]; d /= d[-1]; return np.stack([np.interp(s, d, p[:, k]) for k in range(3)], 1)
 
 
+def tint(c, work, low):
+    """이미 칠한 모형에 속눈썹의 색을 넣는다. 머리카락 그림의 속눈썹 칸을 둘로 나눠서, 왼쪽은 위 속눈썹, 오른쪽은 아래 속눈썹의 색으로 칠한다."""
+    from PIL import Image
+    sys.path.insert(0, os.path.join(HERE, "turn")); from paint import LASH
+    p = os.path.join(work, "tex.npz"); tx = dict(np.load(p)); f = os.path.join(work, "hair.png"); im = np.asarray(Image.open(f).convert("RGBA")).copy(); q = im.shape[0] // 1024; x, y, w, h = (q * v for v in LASH); im[y:y + h, x:x + w // 2] = (*c["upper"].get("color", c["color"]), 255); im[y:y + h, x + w // 2:x + w] = (*c["lower"].get("color", c["color"]), 255); Image.fromarray(im).save(f)
+    u = np.where(low, LASH[0] + LASH[2] * .75, LASH[0] + LASH[2] * .25) / 1024; tx["lash.uv"] = np.broadcast_to(np.stack([u, np.full(len(u), (LASH[1] + LASH[3] / 2) / 1024)], 1)[:, None], (len(u), 3, 2)).astype(float); np.savez(p, **tx)
+
+
 def main():
     cfg = conf.load(sys.argv[1]); work = sys.argv[2]; c = cfg["lash"]; hp = os.path.join(work, "hair.npz"); hz = dict(np.load(hp)); tp = pose.Tpl(os.path.join(ROOT, "pipeline", "templates", "makehuman", "body-%s.npz" % cfg["name"]))
     V = np.load(os.path.join(work, "body_t.npz"))["v"].astype(float); b = np.unique(tp.f[tp.group == 0]); body = V.copy(); body[b] = hz["cap_v"][b]
     # 눈꺼풀의 가장자리: 살의 터진 테두리 가운데 눈 둘레의 것
     f = tp.f[tp.group == 0]; e = np.sort(np.concatenate([f[:, [k, (k + 1) % 4]] for k in range(4)]), 1); e, n = np.unique(e, axis=0, return_counts=True); rim = np.unique(e[n == 1])
-    P, T, N, m = [], [], [], 0
+    P, T, N, W, m = [], [], [], [], 0
     for g in range(3, 7):
         G = grid(tp.f[tp.group == g]); X = body[G]; up = X[..., 2].mean() > np.mean([body[np.unique(tp.f[tp.group == q]), 2].mean() for q in range(3, 7)]); o = c["upper" if up else "lower"]; rng = np.random.default_rng(845 + int(up))      # 왼눈과 오른눈의 가닥을 같게
         eye = V[np.unique(tp.f[tp.group == (1 if X[..., 0].mean() * V[np.unique(tp.f[tp.group == 1]), 0].mean() > 0 else 2)])].mean(0); far = np.linalg.norm(X - eye, axis=2).mean(0); root = X[:, far.argmin()]; tip = X[:, far.argmax()]; mid = X[:, (far.argmin() + far.argmax()) // 2]
@@ -64,9 +72,10 @@ def main():
         M_ = R + (curve(mid, np.clip(s + lean * .4, 0, 1)) - R) * grow[:, None]; E = R + (curve(tip, np.clip(s + lean, 0, 1)) - R) * grow[:, None]
         t = curve(root, np.clip(s + .02, 0, 1)) - curve(root, np.clip(s - .02, 0, 1)); t /= np.linalg.norm(t, axis=1)[:, None]; w = o["width"] / 2e3
         p = np.stack([R - t * w, R + t * w, M_ - t * w * .7, M_ + t * w * .7, E], 1); i = np.arange(k)[:, None, None] * 5 + m; T.append((np.array([[0, 1, 3], [0, 3, 2], [2, 3, 4]])[None] + i).reshape(-1, 3)); P.append(p.reshape(-1, 3)); m += 5 * k
-        near = np.linalg.norm(R[:, None] - body[b][None], axis=2).argmin(1); N.append(np.repeat(b[near], 5))
+        near = np.linalg.norm(R[:, None] - body[b][None], axis=2).argmin(1); N.append(np.repeat(b[near], 5)); W.append(np.full(3 * k, not up))
         print("%s %s: 띠 %s, 가닥 %d, 길이의 중앙 %.1f mm, 뿌리에서 눈꺼풀까지 %.1f mm" % ("왼눈" if X[..., 0].mean() > 0 else "오른눈", "위" if up else "아래", G.shape, k, 1e3 * np.median(np.linalg.norm(E - R, axis=1)), 1e3 * np.median(d)))
     hz["lash.v"], hz["lash.t"], hz["lash.n"] = np.concatenate(P).astype("f4"), np.concatenate(T).astype("i4"), np.concatenate(N).astype("i4"); np.savez(hp, **hz)
+    if os.path.exists(os.path.join(work, "tex.npz")): tint(c, work, np.concatenate(W))
 
 
 if __name__ == "__main__":
