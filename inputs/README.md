@@ -53,7 +53,7 @@
 | [`people/wife-face-turn.mp4`](people/wife-face-turn.mp4) | 아내의 얼굴이 정면에서 왼쪽 옆까지 천천히 도는 영상. 13번 프롬프트로 만들었다(1280 × 720, 10초, 240장). 머리의 형태와 색을 장마다 맞추는 기준이다. 출처와 사용 조건은 위와 같다. |
 | [`people/lady-face-blonde.png`](people/lady-face-blonde.png) | 금발의 여자의 얼굴, 앞모습 (참고 자료). 영주의 아내로 만들어 본 그림이다. 사용자가 2026-12-25에 제미나이에서 만들었다(2048 × 2048). 쓴 프롬프트는 [`lady.md`](lady.md)의 1-3번이다. 출처와 사용 조건은 위와 같다. |
 | [`people/lady-clothed-t.png`](people/lady-clothed-t.png) | 옷 입은 영주의 아내의 T 자세, 앞모습. 아래의 원본에서 머리를 줄이고 치마를 늘여 비례를 고친 그림이다(2026-12-25). 고친 방법은 [`lady.md`](lady.md)의 2번에 있다 |
-| [`people/lady-clothed-t-raw.png`](people/lady-clothed-t-raw.png) | 위 그림의 원본. 사용자가 2026-12-25에 [`lady.md`](lady.md)의 2번 프롬프트로 제미나이에서 만들었다 |
+| [`people/lady-clothed-t-raw.png`](people/lady-clothed-t-raw.png) | 위 그림의 원본. 사용자가 2026-12-25에 [`lady.md`](lady.md)의 2번 프롬프트로 제미나이에서 만들었다(2304 × 1728). 출처와 사용 조건은 위와 같다. |
 | [`people/lady-face-turn.mp4`](people/lady-face-turn.mp4) | 영주의 아내의 얼굴이 정면에서 왼쪽 옆까지 도는 영상(1280 × 720, 10초, 240장). 사용자가 2026-12-25에 [`lady.md`](lady.md)의 5번 프롬프트로 제미나이에서 만들었다. 머리의 형태와 색을 장마다 맞추는 기준이다. 출처와 사용 조건은 위와 같다. |
 | [`people/lady-face-left.png`](people/lady-face-left.png) | 위 영상의 마지막 장에서 얼굴 둘레를 잘라 두 배로 키운 그림. 옆모습을 만들 때 첨부한다. |
 | [`people/lady-face-turn-start.png`](people/lady-face-turn-start.png) | 영주의 아내의 얼굴이 도는 영상의 첫 장면. `lady-face-blonde.png`의 아래를 자르고 양옆의 배경을 넓힌 그림이다(1920 × 1080). 출처와 사용 조건은 위와 같다. |
