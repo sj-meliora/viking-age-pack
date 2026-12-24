@@ -1923,7 +1923,16 @@ func camera_clear(target: Vector3, p: Vector3) -> float:
 	for i in range(1, n + 1):
 		var t := float(i) / n
 		var q := target.lerp(p, t)
-		if _house_solid(q) or yard.solid(q): return maxf(float(i - 1) / n - 0.02, 0.0)
+		if _house_solid(q) or yard.solid(q):
+			# 막힌 자리를 반씩 좁혀 찾는다. 36칸으로만 끊으면 카메라가 움직일 때 한 칸(9 cm)씩 튀었다
+			var lo := float(i - 1) / n
+			var hi := t
+			for j in 5:
+				var m := (lo + hi) * 0.5
+				var qm := target.lerp(p, m)
+				if _house_solid(qm) or yard.solid(qm): hi = m
+				else: lo = m
+			return maxf(lo - 0.02, 0.0)
 	return 1.0
 
 # 카메라가 들어가면 안 되는 곳: 벽(문의 구멍은 뺀다)과 지붕. 면에서 CAM_MARGIN만큼 떨어뜨린다.

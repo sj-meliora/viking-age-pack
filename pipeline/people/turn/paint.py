@@ -16,12 +16,14 @@ from common import GL, H, ROOT, W, cams, frame, matte, nd, os, proj, rot, signed
 import conf
 import raster as R
 
-REG = {"fall": (4, 4, 760, 1016), "inner": (772, 4, 248, 236), "knot": (772, 248, 248, 236), "braid": (772, 492, 248, 528)}
+REG = {"fall": (4, 4, 760, 1016), "inner": (772, 4, 248, 100), "front": (772, 108, 248, 130), "knot": (772, 248, 248, 236), "braid": (772, 492, 248, 528)}
 
 
 def texels(gl, uv, size):
     """텍스처의 화소마다 (삼각형, 무게중심). uv: (삼각형, 3, 2)."""
     q = np.concatenate([uv.reshape(-1, 2) * size, np.zeros((uv.size // 2, 1))], 1); return gl.ids_of(q, np.arange(len(q)).reshape(-1, 3))
+
+LASH = (780, 241, 230, 5)                                    # 속눈썹의 한 가지 색
 
 
 def fill(a, ok, n=6):
@@ -156,8 +158,14 @@ def inner_seen(uv, X, N, P, TT, cam, out, big, size, o, back):
 
 
 def edge_shade(hair, o):
-    """겉면의 양옆 가장자리는 안쪽으로 접혀 들어가므로 안쪽의 밝기로 이어지게 어둡게 한다."""
-    a, b, w, h = REG["fall"]; u = (np.arange(w) + .5) / w; m = np.minimum(u, 1 - u); k = np.clip(m / o["to"], 0, 1); k = o["dark"] + (1 - o["dark"]) * k * k * (3 - 2 * k); hair[b:b + h, a:a + w, :3] = (hair[b:b + h, a:a + w, :3] * k[None, :, None]).clip(0, 255)
+    """겉면의 양옆 가장자리는 안쪽으로 접혀 들어가므로 안쪽의 밝기로 이어지게 어둡게 한다. 목 옆의 앞면이 이어지는 높이(from 위)는 그대로 둔다."""
+    a, b, w, h = REG["fall"]; u = (np.arange(w) + .5) / w; m = np.minimum(u, 1 - u); k = np.clip(m / o["to"], 0, 1); k = o["dark"] + (1 - o["dark"]) * k * k * (3 - 2 * k); e = np.clip(((np.arange(h) + .5) / h - o["from"][0]) / (o["from"][1] - o["from"][0]), 0, 1)[:, None]; hair[b:b + h, a:a + w, :3] = (hair[b:b + h, a:a + w, :3] * (1 - (1 - k[None]) * e)[..., None]).clip(0, 255)
+
+
+def mend(img, ok, o):
+    """목 옆의 앞면에서 귓불이나 목의 살이 묻은 화소를 골라내고, 같은 가닥의 옆 화소로 다시 메운다. 목에 닿는 가장자리는 그늘로 어둡게 한다."""
+    h, w = img.shape[:2]; c = img[..., :3].astype("f4"); l = c.sum(-1) / 3; d = l - nd.median_filter(l, (3, o["span"])); bad = nd.binary_dilation((np.abs(d) > o["off"]) | ~ok, iterations=2); bad[:int(o["root"] * h)] = True; bad[:, :int(o["top"] * w)] = True
+    c = fold(c, ~bad, bad); k = np.clip((np.arange(h) + .5) / h / o["to"], 0, 1); k = o["dark"] + (1 - o["dark"]) * k * k * (3 - 2 * k); return (c * k[:, None, None]).clip(0, 255).astype("u1")
 
 
 def main():
@@ -170,10 +178,14 @@ def main():
     c = np.array([0, .121, 1.58]); kv = hz["knot.v"]; q = np.stack([.5 - (kv[:, 0] - c[0]) / .07, .5 - (kv[:, 2] - kv[:, 2].mean()) / .07], 1); tx["knot.uv"] = at("knot", q[hz["knot.t"]])
     for s in ("braid_l", "braid_r"):
         q = hz[s + ".uv"][hz[s + ".t"]].copy(); m = np.ptp(q[..., 0], axis=1) > .25; lo = q[..., 0] < q[..., 0].max(1, keepdims=True) - .25; q[..., 0] = np.where(m[:, None] & lo, q[..., 0] + 1 / len(cfg["hair"]["braids"]), q[..., 0]); tx[s + ".uv"] = at("braid", q)
+    if "front.v" in hz.files: q = hz["front.uv"][hz["front.t"]]; tx["front.uv"] = at("front", q[..., ::-1])      # 가닥의 길이가 텍스처의 가로가 되게 눕힌다
+    if "lash.v" in hz.files: tx["lash.uv"] = np.broadcast_to((np.array(LASH[:2]) + np.array(LASH[2:]) / 2) / hs, (len(hz["lash.t"]), 3, 2)).astype(float)
     np.savez(os.path.join(work, "tex.npz"), **tx)
     # 가리는 것까지 모두 넣은 모형
     eyes = tp.tris[np.isin(tp.tri_group, (1, 2))]; T0 = tp.tris[tp.tri_group == 0]; T0 = T0[(V[T0][:, :, 2].min(1) > 1.30) & (np.abs(V[T0][:, :, 0]).max(1) < .2)]; P, TT, n = [V], [T0, eyes], len(V)
-    for g in ("braid_l", "braid_r", "knot", "fall"): P.append(hz[g + ".v"]); TT.append(hz[g + ".t"] + n); n += len(P[-1])
+    for g in ("braid_l", "braid_r", "knot", "fall", "front"):
+        if g + ".v" not in hz.files: continue
+        P.append(hz[g + ".v"]); TT.append(hz[g + ".t"] + n); n += len(P[-1])
     P, TT = np.concatenate(P), np.concatenate(TT); cam = np.load(os.path.join(out, cams(out)))["P"]; gl = GL(); F = sorted({*range(0, len(cam), 6), len(cam) - 1, cfg["turn"]["ear"]["frame"]})
     big = np.asarray(Image.open(os.path.join(ROOT, cfg["close"]["front"])).convert("RGB"), np.float32); bigl = blur(big, big[..., 0] - big[..., 2] > 12, 15.0); fr = []
     base = None
@@ -213,13 +225,22 @@ def main():
     ear_decal(cfg, b, V, tp, tx, skin, next(q for q in fr if q[0] == cfg["turn"]["ear"]["frame"]), fr[0], Nv); nostril(skin, st, su, td, bc_, V, Nv, cfg["turn"]["nostril"]["box"], big, fr[0][1]); mouth(skin, st, su, td, bc_, V, tp.tris[tp.tri_group == 0], cfg["turn"]["lips"]["paint"], cfg["turn"]["lips"]["line"], big, fr[0][1])
     skin[..., :3] = np.where((td >= 0)[..., None], skin[..., :3], fill(skin[..., :3], td >= 0, 7))
     hair = np.asarray(Image.open(os.path.join(work, "hair.png")).convert("RGBA").resize((hs, hs))).copy(); ha = hair[..., 3].copy(); hair[REG["inner"][1]:, REG["inner"][0]:, 3] = 255; done = np.zeros((hs, hs), bool)
+    def soft(n, t):
+        for _ in range(24):
+            m = np.zeros_like(n)
+            for a, b_ in ((0, 1), (1, 2), (2, 0)): np.add.at(m, t[:, a], n[t[:, b_]]); np.add.at(m, t[:, b_], n[t[:, a]])
+            n = n * 2 + m; n /= np.linalg.norm(n, axis=1)[:, None] + 1e-9
+        return n
     def tr(g):
         v, t = hz[g + ".v"], hz[g + ".t"]; n = R.vnormals(v, t)
-        if g == "fall":
-            for _ in range(24):
-                m = np.zeros_like(n)
-                for a, b_ in ((0, 1), (1, 2), (2, 0)): np.add.at(m, t[:, a], n[t[:, b_]]); np.add.at(m, t[:, b_], n[t[:, a]])
-                n = n * 2 + m; n /= np.linalg.norm(n, axis=1)[:, None] + 1e-9
+        if "front.v" in hz.files and g in ("fall", "front"):     # 흘러내린 머리의 겉과 목 옆의 앞면은 한 겉면이므로, 만나는 가장자리의 법선도 함께 셈한다
+            a, c_ = hz["fall.v"], hz["front.v"]; va = np.concatenate([a, c_]); ta = np.concatenate([hz["fall.t"][~inn], hz["front.t"] + len(a)]); _, w = np.unique(np.round(va * 1e5).astype(int), axis=0, return_inverse=True); w = w.ravel(); vw = np.zeros((w.max() + 1, 3)); vw[w] = va; tw = w[ta]; nw = R.vnormals(vw, tw)
+            for _ in range(6):
+                m = np.zeros_like(nw)
+                for i, j in ((0, 1), (1, 2), (2, 0)): np.add.at(m, tw[:, i], nw[tw[:, j]]); np.add.at(m, tw[:, j], nw[tw[:, i]])
+                nw = nw * 2 + m; nw /= np.linalg.norm(nw, axis=1)[:, None] + 1e-9
+            N = nw[w]; N = N[len(a):] if g == "front" else N[:len(a)]; return v[t], (N[t] if g == "front" else np.where(inn[:, None, None], soft(n, t)[t], N[t]))
+        if g == "fall": n = soft(n, t)
         return v[t], n[t]
     x, n_ = tr("fall"); done |= apply(hair, hs, tx["fall.uv"][~inn], x[~inn], n_[~inn], True, flow=cfg["turn"]["flow"]); a_, b_, w_, h_ = REG["inner"]; xi, ni = x[inn], n_[inn]
     g_ = GL(hs, hs, 1); done |= texels(g_, tx["fall.uv"][inn], hs)[0] >= 0; x, n_ = tr("braid_l"); done |= apply(hair, hs, tx["braid_l.uv"], x, n_, True, True)
@@ -228,6 +249,9 @@ def main():
     # 안쪽 면은 자리가 좁아서 한 화소가 1.2 mm였다. 그림을 두 배로 키우고, 안쪽에는 겉면의 가닥을 그만큼 더 촘촘히 넣는다
     big_ = np.asarray(Image.fromarray(hair).resize((hs * 2, hs * 2), Image.LANCZOS)).copy(); big_[b_ * 2:(b_ + h_) * 2, a_ * 2:(a_ + w_) * 2, :3] = lining(raw, a_, b_, w_ * 2, h_ * 2, cfg["turn"]["lining"]); hair = big_
     q = inner_seen(tx["fall.uv"][inn], xi, ni, P, TT, cam, out, big, hs * 2, cfg["turn"]["lining"]["seen"], hair[..., :3]); hair[b_ * 2:(b_ + h_) * 2, a_ * 2:(a_ + w_) * 2, :3] = q[b_ * 2:(b_ + h_) * 2, a_ * 2:(a_ + w_) * 2]
+    if "front.v" in hz.files:                                    # 목 옆의 앞면: 왼쪽을 칠하면 오른쪽이 거울로 함께 쓴다
+        x, n_ = tr("front"); k = x[:, :, 0].mean(1) > 0; on = apply(hair, hs * 2, tx["front.uv"][k], x[k], n_[k], True, True); a_, b_, w_, h_ = (2 * v for v in REG["front"]); r = np.s_[b_:b_ + h_, a_:a_ + w_]; hair[r][..., :3] = fill(mend(hair[r][..., :3], on[r], cfg["turn"]["front"]["mend"]), on[r], 8); hair[r][..., 3] = 255
+    x, y, w_, h_ = (2 * v for v in LASH); hair[y:y + h_, x:x + w_] = (*cfg["lash"]["color"], 255)
     Image.fromarray(skin).save(os.path.join(work, "skin.png")); Image.fromarray(hair).save(os.path.join(work, "hair.png"))
 
 

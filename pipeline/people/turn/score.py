@@ -6,6 +6,7 @@
 장마다 재는 것(작을수록 같다)
 - 얼굴선: 이마에서 턱까지 배경과 만나는 선의 거리(mm)
 - 머리선: 머리카락까지 넣은 전체 윤곽의 거리(mm)
+- 목선: 목의 살이 옆머리로 바뀌는 자리의 거리(mm). 바깥 윤곽만 재면 목과 머리카락 사이의 빈틈을 놓친다
 - 이목구비: 영상과 렌더에서 같은 도구로 찾은 특징점의 거리(mm). landmarks.py가 렌더에서 따로 찾는다
 - 살의 색, 머리카락의 색: 2화소로 흐린 뒤의 색 차이(Lab의 ΔE). 두피에 그려진 머리카락은 머리카락으로 친다
 - 결: 명암의 결이 같은 자리에 같은 모양으로 있는 정도(1 - 상관)
@@ -20,9 +21,10 @@ from PIL import Image, ImageDraw, ImageFont
 
 from common import GL, H, W, cams, edge, frame, matte, nd, os, proj, signed
 import conf
+import front
 import preview
 
-LIMIT = {"얼굴선": 0.7, "머리선": 1.5, "이목구비": 1.0, "살의 색": 4.0, "머리카락의 색": 6.0, "결": 0.5}
+LIMIT = {"얼굴선": 0.7, "머리선": 1.5, "목선": 2.0, "이목구비": 1.0, "살의 색": 4.0, "머리카락의 색": 6.0, "결": 0.5}
 FONT = "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"
 
 
@@ -57,7 +59,8 @@ def main():
         L0, L1 = lab(np.stack([nd.gaussian_filter(a[..., c], 2) for c in range(3)], -1)[::2, ::2]), lab(np.stack([nd.gaussian_filter(im[..., c], 2) for c in range(3)], -1)[::2, ::2]); de = np.linalg.norm(L0 - L1, axis=-1)
         kk = np.where(tid >= 0, K[np.maximum(tid, 0)], -1)[::2, ::2]; both = (m0 & m1)[::2, ::2]; both[yb // 2:] = False; uv = (UV[np.maximum(tid, 0)] * bc[..., None]).sum(2)[::2, ::2]; j = (np.clip(uv, 0, .9999) * mark.shape[0]).astype(int); sc = mark[j[..., 1], j[..., 0]] & (kk == 0); sk = both & ((kk == 0) | (kk > 2)) & ~sc; hr = both & ((kk == 1) | sc)
         ga, gb = a.mean(-1)[::2, ::2], im.mean(-1)[::2, ::2]; ga, gb = nd.gaussian_filter(ga, .7), nd.gaussian_filter(gb, .7); mu = lambda v: nd.uniform_filter(v, 15); ma, mb = mu(ga), mu(gb); cr = (mu(ga * gb) - ma * mb) / np.sqrt(np.maximum(mu(ga * ga) - ma * ma, 4) * np.maximum(mu(gb * gb) - mb * mb, 4))
-        rows.append({"장": i, "돌림": float(np.degrees(p[0])), "얼굴선": float(np.mean(d[fc])) if fc.sum() > 20 else None, "머리선": float((d.mean() + d2.mean()) / 2), "살의 색": float(de[sk].mean()), "머리카락의 색": float(de[hr].mean()) if hr.any() else None, "결": float(1 - cr[both].mean())})
+        nk = np.abs(front.border(a, p)[:, 0] - front.border(None, p, hair=(tid >= 0) & (K[np.maximum(tid, 0)] == 1))[:, 0]) / p[3]
+        rows.append({"장": i, "돌림": float(np.degrees(p[0])), "목선": float(np.nanmean(np.where(np.isnan(nk), np.where(np.isfinite(front.border(a, p)[:, 0]), 40, np.nan), nk))), "얼굴선": float(np.mean(d[fc])) if fc.sum() > 20 else None, "머리선": float((d.mean() + d2.mean()) / 2), "살의 색": float(de[sk].mean()), "머리카락의 색": float(de[hr].mean()) if hr.any() else None, "결": float(1 - cr[both].mean())})
         s = np.s_[:, max(0, int(p[4]) - 370):max(0, int(p[4]) - 370) + 720]
         if vid: vid.stdin.write(np.concatenate([a[s], im[s]], 1).astype("u1").tobytes())
         if i % 5 == 0: Image.fromarray(im.astype("u1")).save(os.path.join(dst, "f", "%03d.png" % (i + 1)))

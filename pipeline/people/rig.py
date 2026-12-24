@@ -244,8 +244,9 @@ def main():
     # 부품과 가중치
     P = {"body": (V, tp.tris, tp.w)}
     head = np.zeros((1, len(tp.bones)), "f4"); head[0, tp.bones.index("head")] = 1
-    for k in ("fall", "braid_l", "braid_r", "knot"):
+    for k in [a for a in ("fall", "braid_l", "braid_r", "knot", "front") if a + ".v" in hz.files]:
         P[k] = (shrink(hz[k + ".v"], hd), hz[k + ".t"], np.repeat(head, len(hz[k + ".v"]), 0))
+    if "lash.v" in hz.files: P["lash"] = (shrink(hz["lash.v"], hd), hz["lash.t"], tp.w[hz["lash.n"]])          # 속눈썹은 뿌리의 눈꺼풀을 따라간다
     for k in sorted({f[:-2] for f in cz.files if f.endswith(".v")}):
         P[k] = (cz[k + ".v"].astype(float), cz[k + ".t"], cz[k + ".w"])
 
@@ -274,10 +275,10 @@ def main():
     gh = [J["shoulder.L"], J["shoulder.R"]]
     for k, (v, t, w) in P.items():
         Q = weights(w.astype(float), v, tp.bones, B)
-        if k == "body":                                      # 윗눈꺼풀의 몫
+        if k in ("body", "lash"):                            # 윗눈꺼풀의 몫
             for sd in "LR":
                 for nm, s in (("orbicularis03." + sd, 1.0),):
-                    m = tp.w[:, tp.bones.index(nm)] * s; Q[:, ix["lid." + sd]] += m; Q[:, ix["head"]] -= m
+                    m = w[:, tp.bones.index(nm)] * s; Q[:, ix["lid." + sd]] += m; Q[:, ix["head"]] -= m
             Q = np.clip(Q, 0, None)
         if k == "shift" or k == "body":
             # 어깨 둘레의 가중치를 고르게 편다. 천은 살보다 넓게 섞여야 겨드랑이가 덜 접힌다.

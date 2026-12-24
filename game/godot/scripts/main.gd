@@ -35,6 +35,8 @@ const SATURATION_IN := 1.05
 const CONTRAST_IN := 1.04
 var hero_in_k := 0.0 # 주인공이 집 안에 있는 정도(0~1)
 const INDOOR_DIST := 3.2 # 집 안에서 카메라의 거리의 상한(m)
+var use_focus := {} # 가구를 쓰는 동안 카메라가 보는 자리 (FurnitureUse.spots의 하나)
+const LIE_PITCH := 0.62 # 누웠을 때 카메라가 내려다보는 가장 작은 각(rad)
 const INDOOR_PITCH := 0.14 # 집 안에서 더하는 카메라의 내려다보는 각(rad)
 # 올려다보기 (Claude가 정한 결정): 손가락을 아래로 끌면 카메라가 땅 가까이 내려가며 하늘과 산꼭대기를 올려다본다.
 # 카메라의 자리는 PITCH_ORBIT_MIN까지만 내려가고, 그보다 더 올려다보면 자리는 두고 고개만 든다.
@@ -63,6 +65,11 @@ var result_panel: PanelContainer
 var result_label: Label
 var result_buttons: HBoxContainer
 var bench: Bench
+var use: FurnitureUse # 가구 쓰기: 앉기, 눕기, 전리품 보기 (#47)
+var use_box: HBoxContainer
+var btn_use: Button
+var btn_sleep: Button
+var dark_rect: ColorRect
 
 # 자동 화질
 var render_scale := 1.0
@@ -90,6 +97,8 @@ func _ready() -> void:
 	var st: Dictionary = world.terrain.start
 	hero.place(st.pos[0], st.pos[1], st.hero_yaw)
 	cam.yaw = st.cam_yaw
+	use = FurnitureUse.new()
+	use.setup(self)
 	camera = Camera3D.new()
 	camera.fov = 48
 	camera.near = 0.1
@@ -125,6 +134,13 @@ func _build_ui() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = _theme()
 	layer.add_child(root)
+	# 잠들 때 화면을 덮는 검정. 버튼의 아래에 둔다
+	dark_rect = ColorRect.new()
+	dark_rect.color = Color(0, 0, 0, 0)
+	dark_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dark_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dark_rect.visible = false
+	root.add_child(dark_rect)
 	input = PlayerInput.new()
 	root.add_child(input)
 
@@ -173,6 +189,19 @@ func _build_ui() -> void:
 	btn_photo = _button(row2, "사진", func(): take_photo(false))
 	btn_bench = _button(row2, "재기 (45초)", start_bench)
 	input.blockers = [btn_outfit, btn_model, btn_quality, btn_mood, btn_swap, btn_season, btn_time, btn_sound, btn_photo, btn_bench]
+
+	# 가구 가까이에서만 뜨는 버튼. 화면을 돌리는 엄지손가락 가까이에 둔다
+	use_box = HBoxContainer.new()
+	use_box.add_theme_constant_override("separation", 14)
+	use_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(use_box)
+	btn_sleep = _button(use_box, "", func(): use.press_sleep())
+	btn_use = _button(use_box, "", func(): use.press())
+	for b in [btn_sleep, btn_use]:
+		b.add_theme_font_size_override("font_size", 32)
+		b.custom_minimum_size = Vector2(150, 76)
+		b.visible = false
+	input.blockers.append_array([btn_sleep, btn_use])
 
 	toast = Label.new()
 	toast.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -486,7 +515,9 @@ func step(dt: float) -> void:
 	# 집 안에는 볕 든 풀밭이 되비추는 빛이 없다. 바깥의 값을 그대로 쓰면 어두운 방에서 튜닉만 뿌옇게 떠 보였다 (독립 평가)
 	hero.set_bounce(lerpf(world.bounce, 0.012, hero_in_k))
 	var look := input.take_look()
-	hero.step(dt, input.vector(), cam.yaw)
+	var stick := input.vector()
+	if not use.step(dt, stick): hero.step(dt, stick, cam.yaw)
+	_use_ui()
 	world.wind_at = Vector2(hero.position.x, hero.position.z)
 	world.tick(dt)
 	_update_camera(dt, false, look)
@@ -497,6 +528,20 @@ func step(dt: float) -> void:
 	_update_auto(dt)
 	_update_hud(dt)
 	if input.used: _hide_hint()
+
+func _use_ui() -> void:
+	var l: Array = use.labels()
+	if bench and bench.running: l = ["", ""]
+	for i in 2:
+		var b: Button = [btn_use, btn_sleep][i]
+		b.visible = l[i] != ""
+		if b.visible and b.text != l[i]: b.text = l[i]
+	if btn_use.visible:
+		use_box.reset_size()
+		var s := ui_root.size
+		use_box.position = Vector2(56.0 if input.swapped else s.x - use_box.size.x - 56.0, s.y * 0.66 - use_box.size.y / 2.0)
+	dark_rect.visible = use.dark > 0.0
+	dark_rect.color.a = use.dark
 
 # 카메라가 따라가는 자리 (#27 넷째 판, Claude가 정한 결정): 디딘 발을 땅에 고정하느라 몸은 발을 디디는 순간마다 한 프레임에
 # 옆으로 1.4 cm, 앞뒤로 2.5 cm씩 튄다. 카메라가 이것을 따라가면 가까운 물과 땅이 걸음마다 좌우로 떨려 보인다.
@@ -534,12 +579,22 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	cam.dist = clampf(cam.dist * look.zoom, 2.0, 9.0)
 	var at := _follow(dt, snap)
 	var want := Vector3(at.x, hero.position.y + 1.1, at.y)
+	if use.cam_k > 0.001 and use.spot != null: use_focus = use.spot
+	if use.cam_k > 0.001: want = want.lerp(use_focus.focus, use.cam_k) # 앉거나 누우면 몸을 본다
+	else: use_focus = {}
 	cam.target = want if snap else cam.target.lerp(want, 1.0 - exp(-dt * 9.0))
 	# 집 안에서는 카메라를 조금 당기고 조금 높여서, 좁은 칸에서도 주인공의 어깨 너머로 방을 내려다보게 한다
 	var in_k := 1.0 if hero.inside else 0.0
 	hero_in_k = in_k if snap else lerpf(hero_in_k, in_k, 1.0 - exp(-dt * 2.0))
 	var dist: float = lerpf(cam.dist, minf(cam.dist, INDOOR_DIST), hero_in_k)
 	var pitch: float = cam.pitch + INDOOR_PITCH * hero_in_k
+	if use.cam_k > 0.001:
+		if use_focus.kind == "lie": pitch = lerpf(pitch, maxf(pitch, LIE_PITCH), use.cam_k) # 머리맡과 발치의 널에 가리지 않게 위에서 본다
+		if use_focus.has("dist"): dist = lerpf(dist, use_focus.dist, use.cam_k)
+		if use_focus.has("cam_yaw") and use.cam_turn > 0.0:
+			var tk := 1.0 - exp(-dt * 4.0)
+			cam.yaw += wrapf(use_focus.cam_yaw - cam.yaw, -PI, PI) * tk
+			cam.pitch = lerpf(cam.pitch, float(use_focus.pitch) - INDOOR_PITCH, tk)
 	var orbit := maxf(pitch, PITCH_ORBIT_MIN)
 	var tilt := orbit - pitch # 자리를 더 내리지 않고 고개만 드는 각
 	var c := cos(orbit)
@@ -652,4 +707,4 @@ func _update_hud(dt: float) -> void:
 		return
 	var win := DisplayServer.window_get_size()
 	status_label.text = "%s %.1f m/s   %d fps   고르지 않은 간격 %d%%   GPU %.0f ms   %d×%d의 %d%%" % [
-		LABEL[hero.state], hero.speed, Engine.get_frames_per_second(), int(round(pace_uneven())), gpu_ms, win.x, win.y, int(round(render_scale * 100))]
+		use.state_text() if use.state_text() != "" else LABEL[hero.state], hero.speed, Engine.get_frames_per_second(), int(round(pace_uneven())), gpu_ms, win.x, win.y, int(round(render_scale * 100))]

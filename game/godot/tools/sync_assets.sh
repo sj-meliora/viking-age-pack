@@ -12,6 +12,8 @@ mkdir -p "$here/assets/hero" "$here/data"
 cp "$src/hero.glb" "$src/hero-8k.glb" "$here/assets/hero/"
 rm -f "$here/assets/hero"/hero-tunic*   # 옛 이름(튜닉과 허리띠만 입은 판)의 모델과, 그 모델에서 불러들인 텍스처
 cp "$src/outfit/hero-outfit.glb" "$src/outfit/hero-outfit-lod.glb" "$here/assets/hero/"
+cp "$src/use/hero-use.glb" "$here/assets/hero/"   # 앉기, 눕기의 동작과 맨발 (#47)
+cp "$src/use/furniture-motion.json" "$here/data/"
 python3 - "$src/scores.json" "$here/data/hero.json" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1]))["motion"]

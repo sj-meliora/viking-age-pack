@@ -113,7 +113,7 @@ func _ready() -> void:
 	if args.get("grass", "") == "0":
 		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "escape", "sound", "soles", "waterview"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "escape", "sound", "soles", "waterview"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -124,6 +124,8 @@ func _ready() -> void:
 		"escape": _escape()
 		"animals": _animals()
 		"people": _people()
+		"use": _use()
+		"usefilm": await _usefilm()
 		"film": await _film()
 		"face": await _face()
 		"camera": _camera_sway()
@@ -671,6 +673,138 @@ func _animals() -> void:
 	fa.close()
 	for q in out.animals: print(JSON.stringify(q))
 
+# 가구 쓰기 (#47): 자리마다 둘레의 여러 곳에서 버튼을 눌러 앉고, 눕고, 일어난다. 설 자리에 정확히 서는지, 디딘 발이 미끄러지지
+# 않는지, 카메라가 막히지 않는지, 일어난 뒤 다시 걸을 수 있는지를 잰다. 침대에서는 아침까지 잔다
+func _use() -> void:
+	var w: World = main.world
+	var u: FurnitureUse = main.use
+	var h: Hero = main.hero
+	var dt := 1.0 / 30.0
+	var out := {"spots": [], "fail": []}
+	var rest := {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
+	for i in u.spots.size():
+		var s: Dictionary = u.spots[i]
+		var r := {"kind": s.kind, "slot": s.slot, "stand": [snappedf(s.stand.x, 0.01), snappedf(s.stand.y, 0.01)], "tries": 0, "reach_s": 0.0, "miss_mm": 0.0,
+			"slide_mm": 0.0, "speed": 0.0, "hips_y": 0.0, "clear": 1.0, "jump_mm": 0.0, "cam_step_mm": 0.0}
+		for k in 8:
+			var a := TAU * k / 8.0
+			var p: Vector2 = s.stand + Vector2(cos(a), sin(a)) * 1.2
+			if not w.can_be(p) or not w.indoors(p.x, p.y) or not u._open(p, s.stand): continue
+			w.set_time("night" if s.kind == "lie" else "late")
+			h.place(p.x, p.y, a)
+			main._update_camera(0.0, true)
+			main.input.override = rest
+			for j in 6: main.step(dt)
+			if u.near == null:
+				out.fail.append([i, k, "버튼이 뜨지 않음", snappedf(h.position.x - p.x, 0.01), snappedf(h.position.z - p.y, 0.01)])
+				continue
+			r.tries += 1
+			u.start(s)
+			var n := 0
+			var prev := h.position
+			var feet := {}
+			var hip := h.bone_world("hips")
+			var cam: Vector3 = main.camera.position
+			while u.phase != "stay" and n < 400:
+				main.step(dt)
+				n += 1
+				if u.phase == "align": r.speed = maxf(r.speed, snappedf(h.position.distance_to(prev) / dt, 0.01))
+				prev = h.position
+				var hp := h.bone_world("hips")
+				if u.phase != "go": r.jump_mm = maxf(r.jump_mm, snappedf(hip.distance_to(hp) * 1000.0, 0.1))
+				if args.has("trace") and hip.distance_to(hp) > 0.045: print("튐 ", s.kind, " ", k, " ", u.phase, " t=%.2f %.0f mm" % [u.t, hip.distance_to(hp) * 1000.0], " w=", h.w, " yaw=%.2f" % h.yaw)
+				hip = hp
+				if u.phase != "go": r.cam_step_mm = maxf(r.cam_step_mm, snappedf(cam.distance_to(main.camera.position) * 1000.0, 0.1))
+				if args.has("trace") and cam.distance_to(main.camera.position) > 0.05: print("카메라 ", s.kind, " ", k, " ", u.phase, " t=%.2f %.0f mm clear %.2f k %.2f" % [u.t, cam.distance_to(main.camera.position) * 1000.0, main.cam_clear, u.cam_k])
+				cam = main.camera.position
+				var planted: bool = u.phase == "in" and u.t > 0.25 and (s.kind == "sit" or u.t < float(u.info.bed.sit_s))
+				if planted:
+					for f in ["foot.L", "foot.R"]:
+						if not feet.has(f): feet[f] = h.bone_world(f)
+						r.slide_mm = maxf(r.slide_mm, snappedf((feet[f] as Vector3).distance_to(h.bone_world(f)) * 1000.0, 0.1))
+			if u.phase != "stay":
+				out.fail.append([i, k, "자리에 닿지 못함: " + u.phase, snappedf(h.position.x, 0.01), snappedf(h.position.z, 0.01)])
+				u.cancel()
+				continue
+			r.reach_s = maxf(r.reach_s, snappedf(n * dt, 0.1))
+			r.miss_mm = maxf(r.miss_mm, snappedf(Vector2(h.position.x, h.position.z).distance_to(s.stand) * 1000.0, 0.1))
+			for j in 60: main.step(dt)
+			r.hips_y = snappedf(h.bone_world("hips").y - w.house_pos.y, 0.001)
+			r.clear = minf(r.clear, snappedf(main.cam_clear, 0.01))
+			if s.kind == "lie" and k % 2 == 0:
+				u.press_sleep()
+				n = 0
+				while u.sleeping() and n < 600:
+					main.step(dt)
+					n += 1
+				r["sleep_s"] = snappedf(n * dt, 0.1)
+				r["time"] = w.time_name
+				r["dark"] = u.dark
+			else: u.press()
+			n = 0
+			while u.busy() and n < 400:
+				main.step(dt)
+				n += 1
+				var hp2 := h.bone_world("hips")
+				r.jump_mm = maxf(r.jump_mm, snappedf(hip.distance_to(hp2) * 1000.0, 0.1) if n > 1 else 0.0)
+				hip = hp2
+			r["up_s"] = snappedf(n * dt, 0.1)
+			if u.busy() or h.barefoot: out.fail.append([i, k, "일어나지 못함"])
+			# 다시 걷는다
+			var p0 := h.position
+			main.input.override = {"x": 0.0, "y": -1.0, "m": 0.5, "run": false}
+			for j in 45: main.step(dt)
+			main.input.override = {"x": 0.0, "y": 1.0, "m": 0.5, "run": false}
+			for j in 45: main.step(dt)
+			if h.use_on: out.fail.append([i, k, "동작이 남아 있음"])
+			r["walk_m"] = snappedf(maxf(float(r.get("walk_m", 0.0)), p0.distance_to(h.position)), 0.01)
+		out.spots.append(r)
+		print(JSON.stringify(r))
+	print("fail ", JSON.stringify(out.fail))
+	var fa := FileAccess.open(args.get("out", "user://use.json"), FileAccess.WRITE)
+	fa.store_string(JSON.stringify(out, "  "))
+
+# 가구를 쓰는 모습을 굽는다: --spot=lie|sit|look, --every=몇 프레임마다, --cam=game(게임의 카메라, --yaw로 방향) 또는
+# 방위:거리:높이(가구를 옆에서 본 고정 카메라), --sleep=1이면 아침까지 잔다, --time=시각, --stay=머무는 초, --ui=1이면 버튼도 보인다
+func _usefilm() -> void:
+	var out: String = args.get("out", "user://use")
+	DirAccess.make_dir_recursive_absolute(out)
+	var u: FurnitureUse = main.use
+	var h: Hero = main.hero
+	var s = null
+	for q in u.spots:
+		if q.kind == args.get("spot", "sit") and (s == null or args.get("nth", "") == ""): s = q
+	main.world.set_time(args.get("time", "late"))
+	main.paused = true
+	if args.get("ui", "") != "1": main.ui_layer.visible = false
+	var a := deg_to_rad(float(args.get("from", "60")))
+	var p: Vector2 = s.stand + Vector2(sin(a), cos(a)) * float(args.get("away", "1.2"))
+	h.place(p.x, p.y, a + PI)
+	main.cam.yaw = float(args.get("yaw", "0.6"))
+	main.cam.pitch = float(args.get("pitch", "0.14"))
+	main._update_camera(0.0, true)
+	for i in 40: await _draw_frame(1.0 / 30.0, IDLE)
+	var every := int(args.get("every", "6"))
+	var warm := int(args.get("warm", "0"))
+	var n := 0
+	var cam: PackedStringArray = str(args.get("cam", "game")).split(":")
+	var stay := float(args.get("stay", "1.5"))
+	u.start(s)
+	while (u.busy() or n == 0) and n < int(args.get("max", "900")):
+		_step(1.0 / 30.0, IDLE)
+		if u.phase == "stay" and not u.sleeping() and u.t > stay:
+			if args.get("sleep", "") == "1" and not u.sleep_done: u.press_sleep()
+			else: u.press()
+		if cam.size() >= 3:
+			var b := deg_to_rad(float(cam[0]))
+			var f: Vector3 = s.focus
+			f.y -= 0.25
+			main.camera.look_at_from_position(f + Vector3(sin(b) * float(cam[1]), float(cam[2]), cos(b) * float(cam[1])), f)
+		if n % every == 0 and n >= warm:
+			await RenderingServer.frame_post_draw
+			_save(out + "/%s-%04d.png" % [u.phase if u.phase != "" else "end", n])
+		n += 1
+
 # 식구가 다니는 길과 걸음 (#46): 이어진 자리 사이에 막는 것이 없는지, 디딘 발이 땅에서 얼마나 미끄러지는지, 밤에 집 안에 있는지
 func _people() -> void:
 	var w: World = main.world
@@ -699,6 +833,9 @@ func _people() -> void:
 	for b in ["foot.L", "toe.L", "foot.R", "toe.R"]: ids.append(p.sk.find_bone(b))
 	var dt := 1.0 / 30.0
 	p.fresh = false
+	var steps := []
+	var clock := [0.0]
+	ps.stepped.connect(func(q: Dictionary, part: String, at: Vector3): steps.append([snappedf(clock[0], 0.001), part, snappedf(at.x, 0.01), snappedf(at.z, 0.01), w.ground_kind(at), snappedf(q.speed, 0.01)]))
 	for tm in ["late", "night", "morning"]:
 		w.set_time(tm)
 		var secs := float(args.get("secs", "180"))
@@ -710,6 +847,7 @@ func _people() -> void:
 			var st: String = p.state
 			var wore: String = p.outfit
 			ps.step(dt, Vector3(200, 0, 0), p.node.position + Vector3(0, 1, 5))
+			clock[0] += dt
 			if p.outfit != wore: stats.dress.append([p.outfit, snappedf(i * dt, 0.1), "안" if p.inside else "밖", p.state])
 			if p.outfit == "night" and not p.inside: stats.night_out_s += dt # 밤 옷으로 밖에 있던 시간은 0이어야 한다
 			stats.path_m += a0.distance_to(p.pos)
@@ -731,6 +869,7 @@ func _people() -> void:
 		slips.sort()
 		if slips.size() > 0: stats.slip = [snappedf(slips[slips.size() / 2], 0.001), snappedf(slips[slips.size() * 9 / 10], 0.001)]
 		out.days[tm] = stats
+	out.steps = steps
 	# 어느 때에 밤이 되어도 집으로 돌아가는가: 낮의 여러 순간에서 밤으로 바꾸고, 집에 닿기까지의 시간을 잰다
 	var backs := []
 	for t in 12:
@@ -748,6 +887,31 @@ func _people() -> void:
 		backs.append(snappedf(sec, 0.1))
 	out.backs = backs
 	print("집에 닿기까지(초) ", backs)
+	# 시선 (#56): 주인공이 앞과 옆에 서 있을 때, 한 번에 얼마나 오래 마주 보고, 곁눈(눈이 고개보다 12도 넘게 돌아감)이 얼마나 이어지고, 눈을 몇 번 깜박이는가
+	out.gaze = []
+	for deg in [0, 35, 70]:
+		w.set_time("late")
+		ps.put(p, "hearth")
+		var g := {"옆": deg, "마주 봄": 0.0, "가장 긴 마주 봄": 0.0, "가장 긴 곁눈": 0.0, "분당 깜박임": 0}
+		var secs2 := 120.0
+		var run := 0.0
+		var side := 0.0
+		var shut0 := false
+		for i in int(secs2 / dt):
+			p.left = 99.0 # 걸어 나가지 않게 한다
+			var b: float = p.yaw + deg_to_rad(deg)
+			ps.step(dt, p.node.position + Vector3(sin(b), 0, cos(b)) * 1.5, p.node.position + Vector3(0, 1, 5))
+			run = run + dt if p.met else 0.0
+			side = side + dt if absf(p.eyes.x) > deg_to_rad(12.0) else 0.0
+			g["마주 봄"] += dt / secs2 if p.met else 0.0
+			g["가장 긴 마주 봄"] = maxf(g["가장 긴 마주 봄"], run)
+			g["가장 긴 곁눈"] = maxf(g["가장 긴 곁눈"], side)
+			var sh: bool = p.blink < 0.0
+			if sh and not shut0: g["분당 깜박임"] += 60.0 / secs2
+			shut0 = sh
+		for k in g: g[k] = snappedf(g[k], 0.01)
+		out.gaze.append(g)
+	print("시선 ", JSON.stringify(out.gaze))
 	# 바라보고 있는 동안에는 옷이 바뀌지 않고, 눈을 돌리면 바뀌는가
 	var cam: Camera3D = main.get_viewport().get_camera_3d()
 	ps.put(p, "hearth")

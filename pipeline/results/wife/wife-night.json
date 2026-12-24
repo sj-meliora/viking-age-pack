@@ -4,11 +4,12 @@
  },
  "triangles": {
   "skin": 8010,
-  "hair": 6099,
+  "hair": 6747,
   "cloth": 4534,
   "limb": 1300,
   "feet": 1500,
-  "shoes": 1038
+  "shoes": 1038,
+  "lash": 468
  },
  "bones": 116,
  "height": 1.68,

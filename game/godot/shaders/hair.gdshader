@@ -13,6 +13,7 @@ uniform vec3 fill_color = vec3(1.0, 0.86, 0.68);
 uniform float wrap = 0.45;
 uniform float through = 0.26;
 uniform float ao = 0.42;
+uniform float sheen = 2.6;                          // 머리카락에 비친 볕은 머리카락의 색을 띤다. 흰빛으로 두면 어두운 가닥에 허연 얼룩이 떴다 (#53)
 
 varying vec4 v_open;
 
@@ -42,5 +43,5 @@ void light() {
 	float d = max((nl + wrap) / ((1.0 + wrap) * (1.0 + wrap)), 0.0) + through * max(-nl, 0.0);
 	DIFFUSE_LIGHT += LIGHT_COLOR / PI * d * a;
 	float nh = clamp(dot(NORMAL, normalize(VIEW + LIGHT)), 0.0, 1.0);
-	SPECULAR_LIGHT += LIGHT_COLOR * pow(nh, 22.0) * 0.05 * max(nl, 0.0) * SPECULAR_AMOUNT * a;
+	SPECULAR_LIGHT += LIGHT_COLOR * pow(nh, 22.0) * 0.05 * max(nl, 0.0) * SPECULAR_AMOUNT * a * min(ALBEDO * sheen, vec3(1.0));
 }

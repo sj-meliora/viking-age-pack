@@ -35,7 +35,12 @@ const NODES := {
 }
 const STOPS := ["garden", "well", "wood", "yard"] # 낮에 돌아가며 머무는 자리
 
+signal stepped(p: Dictionary, part: String, at: Vector3) # 발꿈치나 발끝이 땅에 닿을 때 (life_sounds.gd가 소리를 낸다)
+
 var w: World
+var lead := 0.0 # 소리가 늦게 들리는 만큼 앞서 알린다 (초)
+const LASH_VIEW := 3.5                              # 속눈썹은 한 올이 0.4 mm라서 이보다 멀면 화소보다 가늘다. 멀리서는 눈꺼풀에 칠한 선이 대신한다 (#54)
+
 var list := []
 var info := {}
 var rng := RandomNumberGenerator.new()
@@ -88,7 +93,12 @@ func _materials(who: String) -> Dictionary:
 	var skin := _shaded("skin", who + "-skin")
 	var e: Array = info.eye
 	skin.set_shader_parameter("eye_rect", Vector4(e[0], e[1], e[2], e[3]))
-	return {"skin": skin, "hair": _shaded("hair", who + "-hair"), "cloth": cloth}
+	var lash := StandardMaterial3D.new()
+	lash.albedo_color = Color(0.13, 0.085, 0.065)
+	lash.roughness = 1.0
+	lash.metallic_specular = 0.0
+	lash.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return {"skin": skin, "hair": _shaded("hair", who + "-hair"), "cloth": cloth, "lash": lash}
 
 func _cloth(tex: String) -> ShaderMaterial:
 	var cloth := _shaded("cloth", tex)
@@ -108,7 +118,7 @@ func _wear(who: String, outfit: String, mats: Dictionary) -> Dictionary:
 	for mi in meshes:
 		for i in mi.mesh.get_surface_count():
 			mi.set_surface_override_material(i, mats[mi.mesh.surface_get_material(i).resource_name])
-		mi.visibility_range_end = VIEW
+		mi.visibility_range_end = LASH_VIEW if mi.name.ends_with("_lash") else VIEW
 		mi.extra_cull_margin = 1.0
 		if mi.name.ends_with("_feet"): mi.visible = false # 신을 신고 있을 때에는 발을 그리지 않는다 (눕는 동작 #47에서 신과 바꾼다)
 	n.visible = false
@@ -122,7 +132,7 @@ func _spawn(who: String, node: String) -> void:
 		var cloth := _cloth(who + "-night-cloth")
 		var limb: Material = _shaded("skin", who + "-night-limb") if carved else _plain(who + "-night-limb", false)
 		if carved: limb.set_shader_parameter("marked", false)
-		wear.night = _wear(who, "night", {"skin": mats.skin, "hair": mats.hair, "cloth": cloth, "limb": limb, "feet": limb, "shoes": cloth})
+		wear.night = _wear(who, "night", {"skin": mats.skin, "hair": mats.hair, "cloth": cloth, "limb": limb, "feet": limb, "shoes": cloth, "lash": mats.get("lash")})
 	var p := {"who": who, "wear": wear, "outfit": "day", "unseen": 0.0, "fresh": true,
 		"pos": Vector2.ZERO, "yaw": 0.0, "y": 0.0, "state": "stand", "left": rng.randf_range(6.0, 12.0), "node_at": node, "stop": STOPS.find(node), "route": [], "goal": node,
 		"phase": 0.0, "home": false, "inside": false, "gaze": 0.0, "nod": 0.0, "eyes": Vector2.ZERO, "glance": Vector2.ZERO, "dart": 0.0, "meet": 0.0, "met": false, "lid": 0.0, "blink": 2.0, "wait": 0.0, "speed": 0.0, "bounce": -1.0}
@@ -219,7 +229,19 @@ func _gait(p: Dictionary) -> Dictionary:
 		var d0: float = z[i][0] - z[i][2]
 		var d1: float = z[(i + 1) % n][0] - z[(i + 1) % n][2]
 		if d0 * d1 <= 0.0 and d0 != d1: passes.append(fposmod((i + d0 / (d0 - d1)) / n, 1.0))
-	return {"v": smooth, "pass": passes, "dur": dur}
+	# 발꿈치는 발이 가장 앞으로 나간 뒤에 발목이 내려오기를 멈추는 때에, 발끝은 그 뒤에 발끝의 뼈가 내려오기를 멈추는 때에 닿는다
+	var touch := []
+	for k in [0, 2]:
+		var j := 0
+		for i in n:
+			if z[i][k] > z[j][k]: j = i
+		while y[(j + 1) % n][k] < y[j][k]: j = (j + 1) % n
+		touch.append([float(j) / n, "heel", k])
+		for i in n / 4: # 발끝이 내려오기 시작할 때까지 기다렸다가, 낮은 곳에서 멈추는 때를 찾는다
+			j = (j + 1) % n
+			if y[j][k + 1] - low[k + 1] < 0.030 and y[(j + 1) % n][k + 1] >= y[j][k + 1]: break
+		touch.append([float(j) / n, "toe", k + 1])
+	return {"v": smooth, "pass": passes, "dur": dur, "touch": touch, "ids": ids}
 
 func _speed(p: Dictionary) -> float:
 	var v: Array = p.gait.v
@@ -387,6 +409,11 @@ func _walk(p: Dictionary, dt: float, h: Vector2) -> void:
 	p.y = lerpf(p.y, w.floor_y(p.pos.x, p.pos.y), 1.0 - exp(-dt * 14.0))
 	if w.indoors(p.pos.x, p.pos.y) != p.inside: _layers(p)
 	_place(p)
+	if ahead > 0.3: # 제자리에서 도는 잔걸음은 소리를 내지 않는다
+		for t in p.gait.touch:
+			if fposmod(float(t[0]) - was - lead / p.gait.dur, 1.0) <= adv:
+				var f: Vector3 = p.sk.global_transform * (p.sk as Skeleton3D).get_bone_global_pose(p.gait.ids[t[2]]).origin
+				stepped.emit(p, t[1], Vector3(f.x, p.y, f.z))
 	if last and (d.length() < 0.30 or (d.length() < 0.8 and Vector2(sin(p.yaw), cos(p.yaw)).dot(d) < 0.0)):
 		for q in p.gait.pass:
 			if fposmod(q - was, 1.0) <= adv:
@@ -418,7 +445,10 @@ func _look(p: Dictionary, dt: float, hero: Vector3) -> void:
 	if p.dart <= 0.0:
 		p.dart = rng.randf_range(0.5, 1.6) if p.met else rng.randf_range(0.8, 2.6)
 		p.glance = Vector2(rng.randf_range(-0.03, 0.03), rng.randf_range(-0.02, 0.02)) if p.met else Vector2(rng.randf_range(-0.22, 0.22), rng.randf_range(-0.12, 0.04))
-	var head := Vector2(clampf(aim.x * 0.72, -0.72, 0.72), clampf(aim.y * 0.7, -0.25, 0.25))
+	# 고개는 처음에 바라볼 쪽의 3분의 2만 돌고, 눈이 먼저 가 있는 동안 천천히 마저 따라간다. 고개를 덜 돌린 채로 두면 몇 초씩 곁눈으로 보게 된다 (#56)
+	p.follow = move_toward(float(p.get("follow", 0.0)), 1.0 if p.met else 0.0, dt / 0.9)
+	var part := lerpf(0.66, 0.93, smoothstep(0.0, 1.0, p.follow))
+	var head := Vector2(clampf(aim.x * part, -0.92, 0.92), clampf(aim.y * part, -0.25, 0.25))
 	p.gaze = lerpf(p.gaze, head.x, 1.0 - exp(-dt * 3.2))
 	p.nod = lerpf(p.nod, head.y, 1.0 - exp(-dt * 3.2))
 	var want: Vector2 = aim + p.glance - Vector2(p.gaze, p.nod)

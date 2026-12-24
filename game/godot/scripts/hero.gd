@@ -81,6 +81,8 @@ func use_rig(o: String, k: String) -> void:
 	rig.root.visible = true
 	rig.idle_time = prev_idle # 서 있기를 이어서 바꾼다
 	lock = null
+	if use_on: _use_ready(rig)
+	set_barefoot(barefoot, true)
 	_apply_layers()
 	_apply_pose(0.0)
 
@@ -164,7 +166,21 @@ func _load_rig(path: String) -> Dictionary:
 	bt.connect_node("iw", 1, "walk_seek")
 	bt.connect_node("all", 0, "iw")
 	bt.connect_node("all", 1, "run_seek")
-	bt.connect_node("output", 0, "all")
+	# 가구를 쓰는 동작 (#47): 두 자리(ua, ub)를 번갈아 써서 앉기에서 앉아 있기로 이어 섞고, 그 결과를 걸음 위에 덮는다
+	for a in ["ua", "ub"]:
+		var an := AnimationNodeAnimation.new()
+		an.animation = "idle"
+		bt.add_node(a, an)
+		var seek := AnimationNodeTimeSeek.new()
+		bt.add_node(a + "_seek", seek)
+		bt.connect_node(a + "_seek", 0, a)
+	bt.add_node("uab", AnimationNodeBlend2.new())
+	bt.add_node("use", AnimationNodeBlend2.new())
+	bt.connect_node("uab", 0, "ua_seek")
+	bt.connect_node("uab", 1, "ub_seek")
+	bt.connect_node("use", 0, "all")
+	bt.connect_node("use", 1, "uab")
+	bt.connect_node("output", 0, "use")
 	tree.tree_root = bt
 	tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	root.add_child(tree)
@@ -172,6 +188,7 @@ func _load_rig(path: String) -> Dictionary:
 	tree.root_node = tree.get_path_to(root)
 	tree.active = true
 	r.tree = tree
+	r.bt = bt
 	return r
 
 # 재질을 손본다. 가져온 재질은 면마다(surface) 하나씩이고, 이름은 Blender의 재질 이름이다.
@@ -346,12 +363,28 @@ func _apply_pose(dt: float) -> void:
 	var iw: float = w.idle + w.walk
 	tree.set("parameters/iw/blend_amount", w.walk / iw if iw > 1e-6 else 0.0)
 	tree.set("parameters/all/blend_amount", w.run)
+	tree.set("parameters/use/blend_amount", use_w)
+	if use_on and rig.has("use"):
+		for i in 2:
+			var c: Dictionary = use_slot[i]
+			if c.name == "": continue
+			var node: AnimationNodeAnimation = rig.bt.get_node(["ua", "ub"][i])
+			if node.animation != StringName(c.name): node.animation = c.name
+			var len: float = rig.use[c.name]
+			tree.set("parameters/%s_seek/seek_request" % ["ua", "ub"][i], fmod(c.t, len) if c.name in USE_LOOPS else minf(c.t, len))
+		tree.set("parameters/uab/blend_amount", use_mix)
 	tree.advance(0.0)
+	if use_on: _lap()
 
 # 한 프레임을 넘긴다. stick: {x, y, m, run} (화면 기준: x는 오른쪽, y는 아래), cam_yaw: 카메라의 방향
 func step(dt: float, stick: Dictionary, cam_yaw: float) -> void:
 	var want := "idle"
-	if stick.m > PlayerInput.DEAD:
+	if drive != null: # 쓸 가구의 앞까지 스스로 걸어간다 (furniture_use.gd)
+		var d = world.steer(Vector2(position.x, position.z), drive, BODY_RADIUS)
+		if d != null:
+			want = "walk"
+			target_yaw = atan2(d.x, d.y)
+	elif stick.m > PlayerInput.DEAD:
 		want = "run" if stick.run and wade < WADE_WALK else "walk"
 		# 조이스틱의 위는 카메라가 보는 쪽이다
 		var fwd := Vector2(-sin(cam_yaw), -cos(cam_yaw))
@@ -424,6 +457,170 @@ func step(dt: float, stick: Dictionary, cam_yaw: float) -> void:
 	speed += (moved - speed) * (1.0 - exp(-dt / 0.25))
 	_tell_steps(dt, adv)
 
+# ---------------------------------------------------------------- 가구를 쓰는 동작 (#47, scripts/furniture_use.gd)
+# 동작과 맨발은 따로 된 GLB(hero-use.glb)에 있다. 주인공과 뼈대가 같아서, 동작을 주인공의 AnimationPlayer에 넣어 쓴다.
+# 맨몸 모델에는 허리띠의 뼈가 없으므로 그 뼈의 트랙은 뺀다.
+
+const USE_LOOPS := ["sit", "lie"]
+const LAP := [35.0, 85.0] # 넓적다리를 이만큼(도) 들면 튜닉의 뒷자락이 의자 위에 깔린다 (pipeline/humanoid/lap.py)
+var drive = null # Vector2: 이 방향으로 스스로 걷는다
+var use_src: Node3D
+var use_on := false
+var use_w := 0.0 # 걸음 위에 덮는 정도(0~1)
+var use_want := 0.0
+var use_rate := 8.0
+var use_slot: Array = [{"name": "", "t": 0.0}, {"name": "", "t": 0.0}]
+var use_mix := 0.0 # 두 자리를 섞는 정도. 0이면 첫 자리, 1이면 둘째 자리
+var use_cur := 0
+var use_fade := 0.0
+var barefoot := false
+var left_shoes: Skeleton3D # 침대 옆에 벗어 둔 신
+
+func load_use(path: String) -> bool:
+	if not ResourceLoader.exists(path): return false
+	use_src = load(path).instantiate()
+	return true
+
+# 이 모델에 동작과 맨발을 붙인다. 처음 쓸 때 한 번만 한다
+func _use_ready(r: Dictionary) -> void:
+	if r.has("use") or use_src == null: return
+	var from: AnimationPlayer = use_src.find_children("*", "AnimationPlayer", true, false)[0]
+	var sk: Skeleton3D = r.sk
+	var lib: AnimationLibrary = r.ap.get_animation_library("")
+	var base := str(r.ap.get_animation("idle").track_get_path(0)).get_slice(":", 0)
+	r.use = {}
+	for a in from.get_animation_list():
+		var an: Animation = from.get_animation(a).duplicate(true)
+		for i in range(an.get_track_count() - 1, -1, -1):
+			var bone := str(an.track_get_path(i)).get_slice(":", 1)
+			if sk.find_bone(bone) < 0: an.remove_track(i)
+			else: an.track_set_path(i, NodePath(base + ":" + bone))
+		an.loop_mode = Animation.LOOP_LINEAR if a in USE_LOOPS else Animation.LOOP_NONE
+		if lib.has_animation(a): lib.remove_animation(a)
+		lib.add_animation(a, an)
+		r.use[a] = an.length
+	r.lap = []
+	r.shoes = []
+	for m in sk.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = m
+		if mi.find_blend_shape_by_name("lap.L") >= 0: r.lap.append(mi)
+		if String(mi.name).begins_with("shoes"): r.shoes.append(mi)
+	if not r.shoes.is_empty():
+		var f: MeshInstance3D = use_src.find_children("feet*", "MeshInstance3D", true, false)[0].duplicate()
+		sk.add_child(f)
+		f.skeleton = NodePath("..")
+		f.extra_cull_margin = 1.5
+		f.layers = (r.shoes[0] as MeshInstance3D).layers
+		f.visible = false
+		_tune_materials(f)
+		r.feet = f
+	r.flex = {"hips": sk.find_bone("hips"), "L": sk.find_bone("thigh.L"), "R": sk.find_bone("thigh.R")}
+
+func play_use(clip: String, fade: float) -> void:
+	_use_ready(rig)
+	if not use_on:
+		use_on = true
+		use_w = 0.0
+		use_slot[0].name = ""
+		use_slot[1].name = ""
+		use_cur = 1
+		use_mix = 0.0
+		use_rate = 1.0 / maxf(fade, 0.02)
+		fade = 0.0
+	use_want = 1.0
+	use_cur = 1 - use_cur
+	use_slot[use_cur] = {"name": clip, "t": 0.0}
+	use_fade = fade
+	if fade <= 0.0: use_mix = float(use_cur)
+
+# 가구를 쓰는 동안의 한 프레임: 몸의 자리는 그대로 두고 동작만 넘긴다
+func hold_use(dt: float) -> void:
+	for c in use_slot:
+		if c.name != "": c.t += dt
+	use_mix = move_toward(use_mix, float(use_cur), dt / use_fade) if use_fade > 0.0 else float(use_cur)
+	use_w = move_toward(use_w, use_want, dt * use_rate)
+	speed += (0.0 - speed) * (1.0 - exp(-dt / 0.25))
+	pace = 0.0
+	_apply_pose(dt)
+
+# 일어선 뒤 걸음의 동작으로 돌아간다. 일어선 자세가 서 있기의 첫 프레임이므로 짧게 섞는다
+func stop_use(now: bool) -> void:
+	use_want = 0.0
+	use_rate = 5.0
+	rig.idle_time = 0.0
+	if now: _use_off()
+
+func blend_use(dt: float) -> void:
+	if not use_on: return
+	use_w = move_toward(use_w, 0.0, dt * use_rate)
+	if use_w <= 0.0: _use_off()
+
+func _use_off() -> void:
+	use_on = false
+	use_w = 0.0
+	set_barefoot(false)
+	for k in rigs:
+		if rigs[k].has("lap"):
+			for mi in rigs[k].lap:
+				for n in ["lap.L", "lap.R"]: mi.set_blend_shape_value(mi.find_blend_shape_by_name(n), 0.0)
+
+# 넓적다리를 든 만큼 튜닉의 뒷자락을 의자 위에 깔린 모양으로 바꾼다
+func _lap() -> void:
+	if not rig.has("lap") or rig.lap.is_empty(): return
+	var sk: Skeleton3D = rig.sk
+	var down := func(i: int) -> Vector3: return ((sk.get_bone_global_pose(i).basis * sk.get_bone_global_rest(i).basis.inverse()) * Vector3.DOWN).normalized()
+	var h: Vector3 = down.call(rig.flex.hips)
+	for s in ["L", "R"]:
+		var a: float = rad_to_deg(h.angle_to(down.call(rig.flex[s])))
+		var v := smoothstep(LAP[0], LAP[1], a) * use_w
+		for mi in rig.lap: mi.set_blend_shape_value(mi.find_blend_shape_by_name("lap." + s), v)
+
+# 신을 벗어 그 자리에 두거나, 다시 신는다
+func set_barefoot(on: bool, force := false) -> void:
+	if on == barefoot and not force: return
+	barefoot = on
+	if not on and left_shoes != null:
+		left_shoes.queue_free()
+		left_shoes = null
+	if rig.is_empty() or not rig.has("shoes") or rig.shoes.is_empty(): return
+	if on and left_shoes == null:
+		# 뼈대를 지금 자세로 멈춘 채 하나 더 만들고, 신을 그 뼈대에 붙인다
+		var sk: Skeleton3D = rig.sk
+		left_shoes = Skeleton3D.new()
+		for i in sk.get_bone_count(): left_shoes.add_bone(sk.get_bone_name(i))
+		for i in sk.get_bone_count():
+			left_shoes.set_bone_parent(i, sk.get_bone_parent(i))
+			left_shoes.set_bone_rest(i, sk.get_bone_rest(i))
+			left_shoes.set_bone_pose(i, sk.get_bone_pose(i))
+		get_parent().add_child(left_shoes)
+		left_shoes.global_transform = sk.global_transform
+		for mi in rig.shoes:
+			var c: MeshInstance3D = mi.duplicate()
+			c.visible = true
+			left_shoes.add_child(c)
+			c.skeleton = NodePath("..")
+	for mi in rig.shoes: mi.visible = not on
+	rig.feet.visible = on
+
+# 돌아서며 제자리를 맞춘다: 몸을 정해 준 자리와 방향에 두고, steps만큼 걷는 동작을 섞는다
+func glide(at: Vector3, y: float, steps: float, dt: float) -> void:
+	yaw = wrapf(y, -PI, PI)
+	target_yaw = yaw
+	rotation.y = yaw
+	position.x = at.x
+	position.z = at.z
+	moving = ""
+	state = "idle"
+	lock = null
+	var k := 1.0 - exp(-dt / 0.12)
+	for n in ["idle", "walk", "run"]:
+		w[n] += ((steps if n == "walk" else (1.0 - steps if n == "idle" else 0.0)) - w[n]) * k
+	phase = fmod(phase + dt * RATE.walk / rig.dur.walk, 1.0)
+	speed += (0.0 - speed) * (1.0 - exp(-dt / 0.25))
+	pace = 0.0
+	_apply_pose(dt)
+	_update_indoors()
+
 # 땅을 디딘 점: 발목(발꿈치 쪽)이나 발가락 뼈가 걷기와 뛰기에서의 가장 낮은 높이 가까이에 있으면 디딘 것으로 본다.
 # 지난 프레임에 고정한 점이 아직 디뎌 있으면 그 점을 계속 쓴다.
 func _planted_point(only: String):
@@ -447,6 +644,7 @@ func _planted_point(only: String):
 	return cands[0]
 
 func place(x: float, z: float, y: float) -> void:
+	if use_on: stop_use(true)
 	position = Vector3(x, 0, z)
 	yaw = y
 	target_yaw = y

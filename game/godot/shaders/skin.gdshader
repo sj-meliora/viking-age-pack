@@ -20,6 +20,7 @@ uniform float fill = 0.0;                           // 땅과 옷에서 되비�
 uniform float under = 1.0;                          // 코 밑, 윗입술, 턱 밑처럼 아래를 보는 살은 땅과 가슴에서 되비친 빛을 더 받는다
 uniform vec3 fill_color = vec3(1.0, 0.86, 0.72);
 uniform float lift = 1.6;                           // 눈구멍에 더하는 되비친 빛
+uniform float calm = 0.45;                          // 눈두덩의 붉은 번짐을 줄이는 정도. 눈썹 밑의 그늘에 붉은빛만 들어 적갈색 얼룩이 졌다 (#55)
 uniform float ao = 0.45;                            // 스스로 가린 몫이 하늘빛을 줄이는 정도
 uniform vec4 eye_rect = vec4(0.0);                  // 그림에서 눈알의 자리 (왼쪽 위, 크기). 0이면 눈이 없다
 uniform vec2 gaze = vec2(0.0);                      // 눈동자를 옮긴 만큼 (눈알의 반지름에 대한 비)
@@ -32,6 +33,7 @@ uniform float eye_fill = 1.0;
 varying vec4 v_open; // 빛이 열린 쪽과 벌어진 각도의 코사인. 눈알에서는 x가 왼눈(+)과 오른눈(-), y와 z가 열린 쪽의 옆과 위
 varying float v_f0;
 varying float v_hair;
+varying float v_dip;
 
 void vertex() {
 	// 팔다리와 발에는 구워 둔 원뿔이 없다. 정점 색이 없으면 흰색으로 읽혀서, 빛이 닫힌 것으로 셈해 새까매졌다
@@ -41,11 +43,13 @@ void vertex() {
 void fragment() {
 	vec2 q = eye_rect.z > 0.0 ? (UV - eye_rect.xy) / eye_rect.zw * 2.0 - 1.0 : vec2(9.0);
 	bool eye = max(abs(q.x), abs(q.y)) < 1.0;
+	v_dip = 0.0;
 	// 눈동자는 그림을 밀어서 움직인다. 눈꺼풀의 그늘과 맺힌 빛은 눈동자를 따라가지 않으므로 여기서 그린다
 	vec2 uv = eye ? eye_rect.xy + (clamp(q - gaze, -0.97, 0.97) * 0.5 + 0.5) * eye_rect.zw : UV;
 	vec4 t = textureLod(tex, uv, eye ? 0.0 : textureQueryLod(tex, UV).y);
 	vec3 c = t.rgb;
 	float hair = marked && !eye ? clamp((t.a - 0.5) * 2.0, 0.0, 1.0) : 0.0;
+	float dip = marked ? clamp((0.5 - t.a) / 0.4, 0.0, 1.0) : 0.0;
 	if (eye) {
 		float x = q.x * sign(v_open.x);               // 바깥쪽이 +
 		vec2 a = vec2(x - lid_top.x, x - lid_low.x);
@@ -67,18 +71,18 @@ void fragment() {
 		v_f0 = 0.0;
 	} else {
 		float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-		vec3 flesh = mix(vec3(l), c, mix(satur_dark, satur, smoothstep(0.12, 0.42, l))) * tone * pow(clamp(l / 0.40, 0.10, 1.0), -soft);
+		v_dip = calm * clamp(dip * 2.6, 0.0, 1.0);
+		vec3 flesh = mix(vec3(l), c, mix(satur_dark, satur, smoothstep(0.12, 0.42, l)) * (1.0 - 0.34 * v_dip)) * tone * pow(clamp(l / 0.40, 0.10, 1.0), -soft);
 		c = mix(flesh, c * hair_tone, hair);
 		ROUGHNESS = 0.62;
 		SPECULAR = mix(0.30, 0.18, hair);
 		v_f0 = mix(0.024, 0.008, hair);
 	}
-	float dip = marked ? clamp((0.5 - t.a) / 0.4, 0.0, 1.0) : 0.0;
 	v_hair = hair;
 	bool baked = !eye && dot(v_open.xyz, v_open.xyz) > 0.2;
 	ALBEDO = c;
 	float down = clamp(-(INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y, 0.0, 1.0);
-	EMISSION = c * fill_color * fill * (eye ? eye_fill : 1.0 + lift * dip + under * down);
+	EMISSION = c * mix(fill_color, vec3(0.93, 0.90, 0.89), v_dip) * fill * (eye ? eye_fill : 1.0 + lift * dip + under * down);
 	AO = baked || eye ? mix(1.0, clamp(1.05 - v_open.w, 0.0, 1.0), ao) : 1.0;
 	AO_LIGHT_AFFECT = 0.0;
 }
@@ -91,14 +95,14 @@ float open_to(vec4 o, vec3 dir) {
 
 void light() {
 	float nl = dot(NORMAL, LIGHT);
-	vec3 wr = mix(wrap, vec3(0.45), v_hair);
+	vec3 wr = mix(mix(wrap, vec3(0.34), v_dip * 0.8), vec3(0.45), v_hair);
 	vec3 w = max((nl + wr) / ((1.0 + wr) * (1.0 + wr)), vec3(0.0));
 	vec4 cone = v_f0 == 0.0 ? vec4(v_open.yz, sqrt(max(1.0 - dot(v_open.yz, v_open.yz), 0.0)), v_open.w) : v_open;
 	float o = open_to(cone, to_rest * (INV_VIEW_MATRIX * vec4(LIGHT, 0.0)).xyz);
 	float a = LIGHT_IS_DIRECTIONAL ? shade : ATTENUATION;
 	o = mix(o, mix(0.28, 1.0, o), v_hair);
 	// 그늘의 가장자리도 붉은빛이 먼저 든다
-	DIFFUSE_LIGHT += LIGHT_COLOR / PI * w * pow(vec3(o), mix(vec3(0.72, 1.0, 1.12), vec3(1.0), v_hair)) * a * (LIGHT_IS_DIRECTIONAL ? mix(sun, vec3(1.0), v_hair) : vec3(1.0));
+	DIFFUSE_LIGHT += LIGHT_COLOR / PI * w * pow(vec3(o), mix(mix(vec3(0.72, 1.0, 1.12), vec3(0.88), v_dip), vec3(1.0), v_hair)) * a * (LIGHT_IS_DIRECTIONAL ? mix(sun, vec3(1.0), v_hair) : vec3(1.0));
 	vec3 H = normalize(VIEW + LIGHT);
 	float n = max(nl, 0.0), nv = max(dot(NORMAL, VIEW), 1e-4), nh = clamp(dot(NORMAL, H), 0.0, 1.0), lh = clamp(dot(LIGHT, H), 0.0, 1.0);
 	float ag = ROUGHNESS * ROUGHNESS;

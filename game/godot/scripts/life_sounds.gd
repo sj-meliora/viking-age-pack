@@ -19,6 +19,7 @@ var clips := {}
 var last := {}
 var feet: Array[AudioStreamPlayer] = [] # 자리가 있는 소리는 다음 물리 단계까지 기다렸다가 시작해서 한 프레임 늦는다. 발은 늘 화면의 가운데에 있어 자리가 필요 없다
 var voices: Array[AudioStreamPlayer3D] = []
+var near_feet: Array[AudioStreamPlayer3D] = []
 var rng := RandomNumberGenerator.new()
 var perches := PackedVector3Array()
 var singer := {}       # {pos, song, left, next, pitch}
@@ -51,6 +52,12 @@ func setup(s: Soundscape) -> void:
 	for i in 6: voices.append(sound._p3("", 6.0, 110.0))
 	for t in world.terrain.get("trees", []): perches.append(Vector3(t[0], world.height(t[0], t[1]) + rng.randf_range(5.0, 8.0), t[1]))
 	sound.main.hero.stepped.connect(_on_step)
+	for i in 3: # 식구의 발소리는 그 자리에서 난다 (#46)
+		var p := sound._p3("", 3.6, 32.0)
+		p.name = "PersonStep%d" % i
+		near_feet.append(p)
+	if world.people:
+		world.people.stepped.connect(_on_person)
 
 func pick(n: String) -> AudioStream:
 	var a: Array = clips[n]
@@ -86,6 +93,21 @@ func _on_step(part: String, at: Vector3, run: float) -> void:
 	p.pitch_scale = (1.0 if first else 1.16) * lerpf(1.0, 0.95, run) * rng.randf_range(0.94, 1.06)
 	p.play()
 
+# 식구의 발소리. 주인공보다 가볍고 부드럽다. 멀어지면 작아지고, 벽을 사이에 두면 먹먹해진다 (#46)
+func _on_person(p: Dictionary, part: String, at: Vector3) -> void:
+	if keep_log: log_steps.append([Time.get_ticks_usec(), p.who + "-" + part, world.ground_kind(at), 0.0, part == "heel", 0.0, 0.0])
+	if sound.level <= 0.0 or at.distance_to(sound.ear) > 30.0: return
+	var v: AudioStreamPlayer3D = _free(near_feet)
+	if v == null: v = near_feet[0]
+	var kind := world.ground_kind(at)
+	var near: bool = world.indoors(sound.ear.x, sound.ear.z) == bool(p.inside)
+	v.bus = "World" if near else ("Hearth" if p.inside else "Outside")
+	v.stream = pick("step_" + kind)
+	v.position = at
+	v.volume_db = float(STEP_DB[kind]) - 4.0 + (0.0 if part == "heel" else -12.0) + rng.randf_range(-1.6, 1.0)
+	v.pitch_scale = (1.10 if part == "heel" else 1.24) * rng.randf_range(0.95, 1.05)
+	v.play()
+
 # ---------------------------------------------------------------- 새, 양, 돼지
 func _gap(mean: float) -> float: # 고르지 않은 간격: 짧을 때도, 아주 길 때도 있다
 	return mean * clampf(-log(maxf(rng.randf(), 1e-4)), 0.25, 3.0)
@@ -104,6 +126,7 @@ func _process(dt: float) -> void:
 	if _slow <= 0.0:
 		_slow = 1.0
 		sound.main.hero.lead = clampf(out_delay() + 0.5 * CHUNK, 0.0, 0.09) # 블루투스처럼 아주 늦으면 맞출 수 없으므로 90 ms까지만 앞선다
+		if world.people: world.people.lead = sound.main.hero.lead
 		sun = Daylight.sun_at(world.clock, world.season, world.mood_base(world.mood).sun_rot)
 	if quiet_animals: return
 	_birds(dt)
@@ -193,6 +216,6 @@ func _call(kind: String, a: Dictionary) -> void:
 
 func stop() -> void:
 	for p in feet: p.stop()
-	for p in voices: p.stop()
+	for p in voices + near_feet: p.stop()
 	singers.clear()
 	reply = {}

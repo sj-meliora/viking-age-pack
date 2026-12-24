@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""목 옆으로 내려오는 머리의 앞면을 만든다. 귀 뒤와 목에 붙은 자리에서 흘러내린 머리의 바깥 가장자리까지 잇는 면이다.
+
+실행: python3 pipeline/people/turn/front.py <설정.json> <모형 폴더> <시험대 폴더>   (ear.py와 lips.py 뒤, paint.py 앞)
+
+흘러내린 머리(hair.py의 fall)는 바깥 윤곽에만 맞춘 판이라, 앞 가장자리가 목에서 5 cm 바깥에 떠 있었다. 비스듬히 보면 목과 머리카락
+사이로 어두운 속이 들여다보였다. 영상에서는 머리카락이 목 옆에 붙어서 내려온다. 장마다 목의 살이 머리카락으로 바뀌는 자리를 찾아, 높이마다
+3차원의 자리 하나를 푼다(40장이 1 mm 안팎으로 같은 자리를 가리킨다). 결과: hair.npz의 front.v, front.t, front.uv. 목의 옆도 그 선에 맞춰 조금 부풀린다(body_t.npz의 v와 hair.npz의 cap_v)
+"""
+import sys
+
+import numpy as np
+
+from common import C0, H, ROOT, cams, frame, nd, os, proj, rot
+import conf
+import pose
+
+ZS = np.arange(1418, 1487, 4.0)
+
+
+def border(a, p, zs=ZS, hair=None):
+    """목의 살에서 뒤로 가다가 처음으로 머리카락이 되는 자리의 x(화소). hair: 렌더에서 머리카락인 화소. 없으면 색으로 찾는다."""
+    from score import lab
+    if hair is None:
+        L = lab(np.stack([nd.gaussian_filter(a[..., c], 1.2) for c in range(3)], -1))
+    out = np.full((len(zs), 2), np.nan)
+    for j, z in enumerate(zs):
+        c = proj(np.array([[30., -20., z], [45, 20, z]]), p); y = int(round(c[1][1])); x0 = int(c[0][0])
+        if y > H - 5:
+            continue
+        if hair is None:
+            r = np.median(L[y - 2:y + 3, x0 - 12:x0 + 12].reshape(-1, 3), 0); f = np.linalg.norm(L[y] - r, axis=-1) > 17
+        else:
+            f = hair[y]
+        k = np.flatnonzero(nd.uniform_filter1d(f[x0:x0 + 420].astype(float), 9) > .8)
+        if len(k):
+            out[j] = x0 + k[0] - 4, y
+    return out
+
+
+def line(out, step=6):
+    """높이(mm)마다 목과 머리카락이 만나는 자리 (z, x, y)와 장마다의 어긋남의 중앙."""
+    P = np.load(os.path.join(out, cams(out)))["P"]; F = range(0, len(P), step); B = np.stack([border(frame(os.path.join(out, "f"), i), P[i]) for i in F]); R = np.stack([rot(*P[i][:3])[0] for i in F]); rows, err = [], []
+    for j, z in enumerate(ZS):
+        k = np.isfinite(B[:, j, 0]); b = np.array([(B[n, j, 0] - P[i][4]) / P[i][3] - R[n] @ (np.array([0, 0, z]) - C0) for n, i in enumerate(F)])[k]; A = R[k][:, :2]; w = np.ones(k.sum())
+        if k.sum() < 12:
+            continue
+        for _ in range(12):
+            q = np.linalg.lstsq(A * w[:, None], b * w, rcond=None)[0]; e = np.abs(A @ q - b); w = 1 / np.maximum(1, e / 3)
+        rows.append([z, *q]); err.append(np.median(e))
+    return np.array(rows), np.array(err)
+
+
+def neck(V, body, L, f):
+    """목의 옆을 그 선까지 조금 부풀린다. 모델의 목이 영상보다 3 mm쯤 가늘어서, 그만큼 머리카락이 목 앞으로 나와 보였다."""
+    from scipy.interpolate import LinearNDInterpolator
+    D = np.zeros_like(V); sm = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1)); q = V[body]; k = (q[:, 0] > .025) & (q[:, 2] > 1.39) & (q[:, 2] < 1.52) & (q[:, 0] < .075); g = LinearNDInterpolator(np.c_[q[k, 1], q[k, 2]], q[k, 0])
+    d = L[:, 1] / 1e3 - g(L[:, 2] / 1e3, L[:, 0] / 1e3); ok = np.isfinite(d); z = q[:, 2]; m = np.clip(np.interp(z, L[ok, 0] / 1e3, d[ok]), 0, f["most"]) * np.exp(-((q[:, 1] - np.interp(z, L[:, 0] / 1e3, L[:, 2] / 1e3)) / f["wide"]) ** 2) * sm((z - f["z"][0]) / f["fade"]) * sm((f["z"][1] - z) / f["fade"]) * sm(np.abs(q[:, 0]) / .03)
+    D[body, 0] = m * np.sign(q[:, 0]); print("목의 옆: 선까지 모자란 폭 중앙 %.1f mm, 가장 많이 옮긴 정점 %.1f mm" % (1e3 * np.median(d[ok]), 1e3 * m.max())); return D
+
+
+def main():
+    cfg = conf.load(sys.argv[1]); work, out = sys.argv[2:4]; f = cfg["turn"]["front"]; p = os.path.join(work, "hair.npz"); hz = dict(np.load(p)); nv, nu = f["grid"]
+    L, e = line(out); print("목과 머리카락이 만나는 선: 높이 %d곳, 어긋남 중앙 %.1f mm, 가장 큰 곳 %.1f mm" % (len(L), np.median(e), e.max()))
+    bp = os.path.join(work, "body_t.npz"); bz = dict(np.load(bp)); tp = pose.Tpl(os.path.join(ROOT, "pipeline", "templates", "makehuman", "body-%s.npz" % cfg["name"])); D = neck(hz["cap_v"], np.unique(tp.f[tp.group == 0]), L, f["neck"])
+    bz["v"] = (bz["v"] + D).astype(bz["v"].dtype); hz["cap_v"] = (hz["cap_v"] + D).astype(hz["cap_v"].dtype); np.savez(bp, **bz)
+    L = np.concatenate([L, np.array(f["ends"], float)]); L = L[np.argsort(L[:, 0])]; zz = np.linspace(L[0, 0], L[-1, 0], 80); at = [nd.gaussian_filter1d(np.interp(zz, L[:, 0], L[:, i]), 2.0, mode="nearest") for i in (1, 2)]
+    G = hz["fall.v"][:nv * nu].reshape(nv, nu, 3); j0, j1 = f["rows"]; t = np.linspace(0, 1, f["cols"])[None, :, None]; V, T, UV, n = [], [], [], 0
+    for sg, col in ((1, 0), (-1, nu - 1)):
+        E = G[j0:j1 + 1, col].astype(float); z = E[:, 2] * 1e3; C = np.stack([np.interp(z, zz, at[0]) * sg, np.interp(z, zz, at[1]), z], 1) / 1e3; d = E - C; C = C - d / np.linalg.norm(d, axis=1)[:, None] * f["root"]; d = E - C; N = np.stack([d[:, 1] * sg, -d[:, 0] * sg, np.zeros(len(d))], 1); N /= np.linalg.norm(N, axis=1)[:, None] + 1e-9
+        X = C[:, None] + d[:, None] * t + N[:, None] * (np.sin(np.pi * t) * f["bulge"]); X[:, -1] = G[j0:j1 + 1, col]; m, c = X.shape[:2]
+        i = np.arange(m * c).reshape(m, c) + n; a, b, q, r = (i[s].ravel() for s in (np.s_[:-1, :-1], np.s_[:-1, 1:], np.s_[1:, 1:], np.s_[1:, :-1])); tr = np.concatenate([np.stack([a, r, q], 1), np.stack([a, q, b], 1)])
+        V.append(X.reshape(-1, 3)); T.append(tr if sg > 0 else tr[:, ::-1]); UV.append(np.stack(np.meshgrid(t.ravel(), np.linspace(0, 1, m)), -1).reshape(-1, 2)); n += m * c
+    hz["front.v"], hz["front.t"], hz["front.uv"] = np.concatenate(V).astype(hz["fall.v"].dtype), np.concatenate(T), np.concatenate(UV); np.savez(p, **hz)
+    print("목 옆의 머리: 정점 %d, 삼각형 %d, 높이 %.3f~%.3f m, 폭의 중앙 %.0f mm" % (n, len(hz["front.t"]), V[0][:, 2].min(), V[0][:, 2].max(), 1e3 * np.median(np.linalg.norm(d, axis=1))))
+
+
+if __name__ == "__main__":
+    main()

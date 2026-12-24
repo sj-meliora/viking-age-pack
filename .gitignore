@@ -5,6 +5,7 @@ game/build/
 game/godot/.godot/
 game/godot/assets/hero/
 game/godot/data/hero.json
+game/godot/data/furniture-motion.json
 game/godot/assets/longhouse/
 game/godot/data/longhouse.json
 game/godot/assets/furniture/

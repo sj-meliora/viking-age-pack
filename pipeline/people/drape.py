@@ -257,6 +257,11 @@ def main():
         bind(part, cs, ucol(S[part + ".v"]), S[part + ".v"][:, 2])
     hx = np.interp(-fv[:, 2], -zh, H0[:, -1, 0]); uh = (fv[:, 0] / hx + 1) / 2 * (h["bones"] - 1)
     bind("fall", ch, uh, fv[:, 2], "head")
+    if "front.v" in S:                                       # 목 옆의 앞면: 바깥 가장자리는 흘러내린 머리와 함께 움직이고, 안쪽은 목에 붙어 있다
+        v = S["front.v"].astype(float); bind("front", ch, (v[:, 0] / np.interp(-v[:, 2], -zh, H0[:, -1, 0]) + 1) / 2 * (h["bones"] - 1), v[:, 2], "head"); nj, nw = near(v, "body")
+        c = cfg["turn"]["front"]["cols"]; t = np.tile(np.linspace(0, 1, c), len(v) // c); s = smooth(t / 0.9)[:, None]; W = np.zeros((len(v), total)); r = np.arange(len(v))[:, None]
+        np.add.at(W, (r, S["front.j"].astype(int)), S["front.w"] * s); np.add.at(W, (r, nj), nw * (1 - s)); o = np.argsort(-W, 1)[:, :4]; w4 = np.take_along_axis(W, o, 1); w4 /= w4.sum(1, keepdims=True)
+        S["front.j"], S["front.w"] = o.astype("i2"), w4.astype("f4")
     # 그물 자신의 가중치
     nu = np.tile(np.arange(cols) * k["bones"] / cols, len(zs)); WN = cs.weights(nu, Z.ravel(), *[q for q in near(X0, "dress")])
     WN = np.pad(WN, ((0, 0), (0, total - WN.shape[1])))

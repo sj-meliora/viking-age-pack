@@ -54,7 +54,9 @@ def load(cfg, out, keys=None, show="shod"):
         q = np.stack([(V0[t][..., 0] - c0[0]), -(V0[t][..., 2] - c0[1])], -1) / cfg["eye"]["radius"]
         uv = (np.clip(q, -0.98, 0.98) * 0.5 + 0.5) * es / S + np.array([ex, ey]) / S
         add(V0, R.vnormals(V0, t), t, uv, 0, np.zeros((len(t), 3)))
-    for k in ("fall", "braid_l", "braid_r", "knot"):
+    for k in ("fall", "braid_l", "braid_r", "knot", "front", "lash"):
+        if k + ".v" not in hz.files or k + ".uv" not in tx.files:   # 목 옆의 앞면(turn/front.py)과 속눈썹(lash.py)은 만든 모형에만 있다
+            continue
         v, t = hz[k + ".v"], hz[k + ".t"]
         add(v, R.vnormals(v, t), t, tx[k + ".uv"], 1, np.zeros((len(t), 3)), k)
     if os.path.exists(os.path.join(out, "cloth-tex.npz")) and "--body" not in sys.argv:

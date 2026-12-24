@@ -5,7 +5,7 @@
 
 - 면 줄이기는 meshoptimizer(pip install meshoptimizer)로 한다. 새 정점을 만들지 않고 있던 정점만 골라 쓰므로 가중치와
   무늬 좌표가 그대로 남고, 무늬의 이음매도 지켜진다. 부품마다의 목표는 설정의 export.faces에 있다.
-- 재질은 셋이다: 0 살(얼굴, 목, 손, 눈), 1 머리카락(투명한 끝), 2 옷. 밤 옷에는 셋이 더 있다: 3 팔다리, 4 신에 가리는 발, 5 신.
+- 재질은 셋이다: 0 살(얼굴, 목, 손, 눈), 1 머리카락(투명한 끝), 2 옷. 밤 옷에는 셋이 더 있다: 3 팔다리, 4 신에 가리는 발, 5 신. 6은 속눈썹이다.
   발과 신은 따로 된 메시(`<이름>_feet`, `<이름>_shoes`)라서, 게임이 신을 신길 때와 벗길 때 하나만 보이게 한다.
 - 밤 옷은 살과 머리카락의 텍스처를 낮 옷과 함께 쓰므로, 옷과 팔다리의 텍스처만 새로 적는다.
 - 좌표는 glTF의 규칙(Y가 위, 앞이 +Z)으로 바꾼다.
@@ -26,8 +26,8 @@ import occlude  # noqa: E402
 import posed  # noqa: E402
 
 C = np.array([[1, 0, 0], [0, 0, 1], [0, -1.0, 0]])            # (왼쪽, 뒤, 위) -> (왼쪽, 위, 앞)
-MATS = ("skin", "hair", "cloth", "limb", "feet", "shoes")
-APART = ("feet", "shoes")
+MATS = ("skin", "hair", "cloth", "limb", "feet", "shoes", "lash")
+APART = ("feet", "shoes", "lash")
 
 
 def split(M):
@@ -82,7 +82,7 @@ def write(path, name, prims, names, parent, rest, clips):
                                  "TEXCOORD_0": add(uv.astype("<f4"), 5126, "VEC2", 34962), "JOINTS_0": add(np.where(wq > 0, j, 0).astype("u1"), 5121, "VEC4", 34962),
                                  "WEIGHTS_0": add(wq.astype("u1"), 5121, "VEC4", 34962, norm=True),
                                  **({} if col is None else {"COLOR_0": add(col, 5121, "VEC4", 34962, norm=True)})},
-                  "indices": add(t.astype("<u2").reshape(-1), 5123, "SCALAR", 34963), "material": MATS.index(k)})
+                  "indices": add(t.astype("<u2").reshape(-1), 5123, "SCALAR", 34963), "material": list(prims).index(k)})
     K = np.eye(4); K[:3, :3] = C; G0 = K @ rest; n = len(names); nodes = []
     for i in range(n):
         p, q = trs(G0[i], G0[parent[i]] if parent[i] >= 0 else None)
@@ -104,7 +104,7 @@ def write(path, name, prims, names, parent, rest, clips):
     ibm = np.linalg.inv(G0).transpose(0, 2, 1).astype("<f4").reshape(-1, 16)
     js = {"asset": {"version": "2.0", "generator": "viking-age-pack people/export.py"}, "scene": 0, "scenes": [{"nodes": [len(nodes) - 1]}], "nodes": nodes,
           "meshes": [{"name": name + a, "primitives": b} for a, b in P.items()],
-          "materials": [{"name": m, "pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": 0.8}, "doubleSided": m in ("hair", "cloth", "shoes")} for m in (MATS if len(prims) > 3 else MATS[:3])],
+          "materials": [{"name": m, "pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": 0.8}, "doubleSided": m in ("hair", "cloth", "shoes", "lash")} for m in prims],
           "skins": [{"joints": list(range(n)), "inverseBindMatrices": add(ibm, 5126, "MAT4")}], "animations": an, "accessors": acc, "bufferViews": views}
     while len(buf) % 4:
         buf.append(0)
@@ -182,7 +182,7 @@ def shade(cfg, prims, v, n, uv):
     b, c, f, e = occlude.cones(V, T, v[head], n[head], np.array([0, 0.03, 1.46]))
     if "hair" in prims and len(prims["hair"][0]) == len(v):
         # 흘러내린 머리의 안쪽 면: 그늘이 이미 그림에 칠해져 있다(turn/paint.py의 lining). 원뿔로 또 가리면 목 옆이 새까만 판이 된다 (#55)
-        i = uv[head]; q = (i[:, 0] > 0.754) & (i[:, 1] < 0.235); c = np.where(q, np.minimum(c, 0.2), c); print("안쪽 면의 정점 %d" % q.sum())
+        i = uv[head]; q = (i[:, 0] > 0.754) & (i[:, 1] < 0.103); c = np.where(q, np.minimum(c, 0.2), c); q2 = (i[:, 0] > 0.754) & (i[:, 1] > 0.103) & (i[:, 1] < 0.235); c = np.where(q2, np.minimum(c, 0.5), c); print("안쪽 면의 정점 %d" % q.sum())
     b, c = calm(v, prims["skin"][5] if len(prims["skin"][0]) == len(v) else np.zeros((0, 3), int), head, b, c)
     col[head] = np.clip(np.round(np.concatenate([b @ C.T, c[:, None]], 1) * 127 + 128), 0, 255).astype("u1")
     x, y, w = np.array(cfg["atlas"]["skin"]["eye"]) / cfg["atlas"]["skin"]["size"]; e_ = (uv[:, 0] > x) & (uv[:, 1] > y) & (uv[:, 0] < x + w) & (uv[:, 1] < y + w) & (v[:, 2] > 1.4)
@@ -216,6 +216,10 @@ def main():
     if k.max() > 2:
         at = np.unique(np.round(v * 1e5).astype(np.int64), axis=0, return_inverse=True)[1].ravel(); g = part * 8 + k; ps = np.unique(np.stack([at[t].ravel(), np.repeat(g, 3)], 1), axis=0)
         seam = (np.bincount(ps[:, 0], minlength=at.max() + 1) > 1)[at]
+    if "front" in keys:                                      # 목 옆의 머리와 흘러내린 머리가 만나는 가장자리에 틈이 벌어지지 않게
+        q = np.round(v * 1e5).astype(np.int64); a = {tuple(i) for i in q[np.unique(t[part == keys.index("front")])]}; f = np.unique(t[part == keys.index("fall")]); seam[f[[tuple(i) in a for i in q[f]]]] = True
+        a = {tuple(i) for i in q[f]}; f = np.unique(t[part == keys.index("front")]); seam[f[[tuple(i) in a for i in q[f]]]] = True
+    if "lash" in keys: k[part == keys.index("lash")] = 6      # 속눈썹은 따로 된 메시라서 게임이 먼 거리에서 그리지 않는다
     # 드레스에 가리는 속 드레스의 몸통은 뺀다
     c = v[t].mean(1); hide = np.array([keys[p] == "shift" for p in part]) & (c[:, 2] < ec["shift_from"]) & (np.abs(c[:, 0]) < ec["shift_inside"])
     for p in range(len(keys)):
@@ -247,7 +251,7 @@ def main():
         if not res[q]:
             continue
         f = np.concatenate(res[q]); u, inv = np.unique(f, return_inverse=True); prims[MATS[q]] = (v[u], n[u], inset(cfg, uv[u]) if q in (2, 5) else uv[u], j[u], w[u], inv.reshape(-1, 3))
-    prims = {a: b + (shade(cfg, prims, *b[:3]) if a in ("skin", "hair") else None,) for a, b in prims.items()}
+    solid = {a: b for a, b in prims.items() if a != "lash"}; prims = {a: b + (shade(cfg, solid, *b[:3]) if a in ("skin", "hair") else None,) for a, b in prims.items()}
     mz = np.load(os.path.join(out, "motion.npz")); names = [str(a) for a in M.r["names"]]
     os.makedirs(dst, exist_ok=True); path = os.path.join(dst, name + ".glb")
     write(path, name, prims, names, [int(a) for a in M.r["parent"]], M.rest, {a: mz[a] for a in mz.files})
