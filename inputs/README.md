@@ -6,7 +6,7 @@
 - 프롬프트는 공통 조건 뒤에 대상별 묘사를 붙여서 쓴다.
 - 입력 그림은 생성에 그대로 쓰는 원본이므로 PNG로 둔다.
 - 시험 결과에 따라 프롬프트를 고치면 이 문서도 함께 고친다. 프롬프트는 Claude가 제안한 것이다.
-- 주인공의 아내를 만드는 프롬프트는 [`wife.md`](wife.md)에 따로 있다. 그림 열 장(몸 석 장, 낮 옷 넉 장, 밤 옷 석 장)이고 모두 나왔다. 얼굴만 크게 그리는 석 장(10~12번)의 프롬프트를 더 적었고, 앞모습(10번)이 나왔다.
+- 주인공의 아내를 만드는 프롬프트는 [`wife.md`](wife.md)에 따로 있다. 그림 열 장(몸 석 장, 낮 옷 넉 장, 밤 옷 석 장)이고 모두 나왔다. 얼굴만 크게 그리는 석 장(10~12번)의 프롬프트를 더 적었고, 앞모습(10번)과 옆모습(11번)이 나왔다.
 
 ## 만든 입력 그림
 
@@ -44,7 +44,8 @@
 | [`people/wife-night-t.png`](people/wife-night-t.png) | 밤 옷(아마 속옷)을 입은 아내의 T 자세, 앞모습. 7번 프롬프트로 만들었다(2304 × 1728). 얼굴과 머리, 손, 발이 `wife-body-t.png`와 겹친다. 잰 값은 [`wife.md`](wife.md)의 "7번을 써 본 결과"에 있다. 출처와 사용 조건은 위와 같다. |
 | [`people/wife-night-t-left.png`](people/wife-night-t-left.png) | 밤 옷을 입은 아내의 T 자세, 왼쪽 옆모습. 8번 프롬프트로 만들었다(2304 × 1728). 잰 값은 [`wife.md`](wife.md)의 "8번을 써 본 결과"에 있다. 출처와 사용 조건은 위와 같다. |
 | [`people/wife-night-t-back.png`](people/wife-night-t-back.png) | 밤 옷을 입은 아내의 T 자세, 뒷모습. 9번 프롬프트로 만들었다(2304 × 1728). 잰 값은 [`wife.md`](wife.md)의 "9번을 써 본 결과"에 있다. 출처와 사용 조건은 위와 같다. |
-| [`people/wife-face.png`](people/wife-face.png) | 아내의 얼굴만 크게 그린 앞모습. 10번 프롬프트로 만들었다(2048 × 2048). `wife-clothed-t.png`의 얼굴과 0.2 mm 안팎으로 겹친다. 얼굴의 색과 살결을 여기에서 가져온다. 잰 값은 [`wife.md`](wife.md)에 있다. |
+| [`people/wife-face.png`](people/wife-face.png) | 아내의 얼굴만 크게 그린 앞모습. 10번 프롬프트로 만들었다(2048 × 2048). `wife-clothed-t.png`의 얼굴과 0.2 mm 안팎으로 겹친다. 얼굴의 색과 살결을 여기에서 가져온다. 잰 값은 [`wife.md`](wife.md)에 있다. 출처와 사용 조건은 위와 같다. |
+| [`people/wife-face-left.png`](people/wife-face-left.png) | 아내의 얼굴만 크게 그린 왼쪽 옆모습. 11번 프롬프트로 만들었다(2048 × 2048). `wife-body-t-left.png`의 얼굴과 1화소 안에서 겹친다. 볼의 옆과 귀, 옆머리의 색과 결을 여기에서 가져온다. 출처와 사용 조건은 위와 같다. |
 | [`people/mother.png`](people/mother.png) | 어머니 |
 | [`people/son.png`](people/son.png) | 큰아들 |
 | [`people/daughter.png`](people/daughter.png) | 딸 |
