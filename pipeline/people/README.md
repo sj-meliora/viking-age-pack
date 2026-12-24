@@ -61,9 +61,11 @@ python3 $T/ear.py $CFG $OUT $B              # 귀의 주름을 영상의 자리�
 python3 $T/lips.py $CFG $OUT $B             # 두 입술이 만나는 선과 입꼬리를 그림에 맞춘다
 python3 $T/front.py $CFG $OUT $B            # 목과 흘러내린 머리 사이의 빈틈을, 영상에서 잰 경계선부터 덮는 면으로 잇는다
 python3 pipeline/people/lash.py $CFG $OUT   # 속눈썹을 한 올씩 심는다
+python3 $T/ends.py $CFG $OUT                # 머리끝의 높이를 뒷모습의 그림에 맞추고, 안쪽 면은 그보다 위에서 끝낸다
 python3 $T/paint.py $CFG $OUT $B            # 영상에서 색을 입힌다. 목 옆처럼 머리카락의 안쪽이 보이는 곳도 그림과 영상에서 옮기고, 어디에서도 보이지 않는 곳만 가닥을 지어낸다
+python3 $T/back.py $CFG $OUT $B             # 영상에 없는 뒤와 정수리를 칠한다. 뒤는 옷 입은 뒷모습의 그림에서, 정수리는 새로 그린 가닥으로. 영상이 보는 곳은 건드리지 않는다
 for i in 0 1 2 3; do python3 $T/aim.py $CFG $OUT $B --from=$((i*60)) --to=$((i*60+60)) --part=$i & done; wait; python3 $T/aim.py $CFG $OUT $B --join   # 입힌 색으로 장마다의 카메라를 다시 푼다
-#   그다음 hairfit까지 마친 형태(ear.py를 돌리기 전에 떠 둔 것)로 돌아가 settle.py --again --rounds=3, ear.py, lips.py, front.py, lash.py, paint.py를 다시 돌린다
+#   그다음 hairfit까지 마친 형태(ear.py를 돌리기 전에 떠 둔 것)로 돌아가 settle.py --again --rounds=3, ear.py, lips.py, front.py, lash.py, ends.py, paint.py, back.py를 다시 돌린다
 python3 $T/score.py $CFG $OUT $B <이름> --step=1 --video   # 장마다의 점수, 비교 그림, 나란히 도는 영상
 python3 $T/landmarks.py $B <이름> <face.task>   # 영상과 렌더에서 같은 도구로 이목구비를 찾아 거리(mm)와 부위의 크기를 견준다
 ```

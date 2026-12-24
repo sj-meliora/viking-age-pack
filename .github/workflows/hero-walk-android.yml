@@ -168,6 +168,8 @@ jobs:
           set -eu
           ~/godot/godot --headless --path . -- --test=motion --out="$PWD/../motion.json" > ../motion.log 2>&1 || true
           python3 tools/check_motion.py ../motion.json
+          ~/godot/godot --headless --path . -- --test=use --out="$PWD/../use.json" > ../use.log 2>&1 || true
+          python3 tools/check_use.py ../use.json
 
       - name: APK 내보내기
         id: export

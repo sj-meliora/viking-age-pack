@@ -943,7 +943,8 @@ const FACE_SCENES := {
 	"evening": ["evening", "sun", "garden", 0.0], "cloud": ["late", "cloud", "garden", 0.0], "back": ["late", "sun", "garden", 180.0],
 	"hall": ["night", "sun", "hearth", 0.0]}
 const FACE_SHOTS := {"near": [0.0, 0.62, 0.0], "side": [38.0, 0.66, 0.02], "talk": [-22.0, 1.5, 0.05], "play": [12.0, 3.4, 0.25],
-	"photo": [0.0, 7.0, 0.0, 3.2], "photo40": [40.0, 7.0, 0.0, 3.2], "photo84": [84.0, 7.0, 0.0, 3.2]} # photo: 멀리서 좁은 화각으로, 입력 그림과 같은 원근 (닮음을 재는 데 쓴다)
+	"photo": [0.0, 7.0, 0.0, 3.2], "photo40": [40.0, 7.0, 0.0, 3.2], "photo84": [84.0, 7.0, 0.0, 3.2],
+	"behind": [180.0, 0.95, 0.12], "over": [150.0, 0.95, 0.5], "follow": [180.0, 3.4, 1.1], "waist": [180.0, 1.5, -0.25]} # photo: 멀리서 좁은 화각으로, 입력 그림과 같은 원근 (닮음을 재는 데 쓴다)
 func _face() -> void:
 	var dir: String = args.get("out", "user://face")
 	DirAccess.make_dir_recursive_absolute(dir)
@@ -981,6 +982,7 @@ func _face() -> void:
 			var fov: float = main.camera.fov
 			if q.size() > 3: main.camera.fov = q[3]
 			main.camera.look_at_from_position(hd + Vector3(sin(a) * q[1], q[2], cos(a) * q[1]), hd - Vector3(0, 0.0 if q[1] < 1.0 or q.size() > 3 else 0.12 * q[1], 0))
+			main.world.update_reflection(main.camera)       # 카메라를 직접 옮겼으니 물에 비친 그림도 이 자리에서 다시 그린다
 			await RenderingServer.frame_post_draw
 			await RenderingServer.frame_post_draw
 			_save("%s/%s-%s.png" % [dir, sc, sp.replace(":", "-")])
