@@ -17,7 +17,7 @@
 | 1-4 | 스물세 살의 새 인물 만들기 (아직 받지 않음) | 없음 | `lady-face.png` |
 | 2 | 옷, T 자세, 앞모습 (만듦, 비례를 고침) | 1-3번 | `lady-clothed-t.png` |
 | 3 | 옷, T 자세, 왼쪽 옆모습 (만듦) | 2번, 영상의 마지막 장면 `lady-face-left.png` | `lady-clothed-t-left.png` |
-| 4 | 옷, T 자세, 뒷모습 | 2번, 3번 | `lady-clothed-t-back.png` |
+| 4 | 옷, T 자세, 뒷모습 (만듦) | 2번, 3번 | `lady-clothed-t-back.png` |
 | 5 | 얼굴이 정면에서 왼쪽 옆까지 도는 영상 (만듦) | 1-3번으로 Claude가 만든 첫 장면 `lady-face-turn-start.png` | `lady-face-turn.mp4` |
 
 **1번이 가장 중요하다.** 얼굴이 마음에 들 때까지 1번만 여러 장 만들고, 하나를 고른 뒤에 2번으로 넘어간다. 농부의 아내 그림은 첨부하지 않는다. 얼굴과 체형이 닮아 간다.
@@ -301,7 +301,9 @@ python3 pipeline/people/align.py /tmp/p.png inputs/people/lady-clothed-t.png --v
 
 ## 4. 옷, T 자세, 뒷모습
 
-첨부: 2번 그림, 3번 그림 (이 순서로). 저장할 이름: `lady-clothed-t-back.png`
+첨부: 2번 그림, 3번 그림 (이 순서로). 나온 그림: [`lady-clothed-t-back.png`](people/lady-clothed-t-back.png)
+
+드레스의 윤곽이 앞모습의 좌우를 뒤집은 것과 4 mm 안에서 겹치고, 머리끝의 높이는 옆모습과 1 mm 다르다(키를 172 cm로 놓고 쟀다). 등판의 윗단은 옆모습의 등 쪽과 같은 높이다. 땋은 머리는 정수리에서 두 귀 뒤까지만 보이고, 뒤통수에는 매듭이 없다.
 
 ```
 첫 번째 그림의 인물을 정확히 뒤에서 본 모습으로 그려줘. 두 번째 그림은 같은 사람을 왼쪽 옆에서 본 모습이야.
