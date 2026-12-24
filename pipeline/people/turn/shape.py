@@ -70,7 +70,7 @@ def ear(V, v0, M, box, c, P):
 def main():
     cfg = conf.load(sys.argv[1]); work, out = sys.argv[2:4]; t0 = time.time(); c = cfg["turn"]
     V0 = np.load(os.path.join(work, "body_t.npz"))["aim"].astype(float); M = Model(cfg, V0); gl = GL(); nf = len(os.listdir(os.path.join(out, "f")))
-    K = np.arange(0, nf, 5); sd, rb, br = reference(os.path.join(out, "f"), K, out); L = np.load(os.path.join(out, "lm.npz"))["L"][K][:, :468]; PX = c["px"]
+    K = np.arange(0, nf, 5); sd, rb, br = reference(os.path.join(out, "f"), K, out); L = np.load(os.path.join(out, "lm.npz"))["L"][K][:, :468]; PX = c["px"]; hp = c.get("px_hold", 12)       # px_hold: 장마다의 배율을 px에 붙잡는 힘
     X0 = M.marks(V0); body = M.body; tp = M.tp
     w0 = np.full(468, 0.25); f = np.zeros(468, bool)
     for q, r in (((.032, -.09, 1.545), .03), ((0, -.11, 1.52), .035), ((0, -.1, 1.474), .036), ((.036, -.09, 1.57), .03)):
@@ -82,7 +82,7 @@ def main():
     for l in L:
         for _ in range(3):
             w = np.clip((-(N0 @ rot(*p[:3]).T)[:, 1] - .2) / .3, 0, 1) * w0
-            p = least_squares(lambda q: np.r_[((proj(X0 * 1e3, q)[:, :2] - l) * w[:, None] / PX).ravel(), (q[3] - PX) * 12], p, loss="soft_l1", x_scale=[.05, .05, .05, .1, 10, 10]).x
+            p = least_squares(lambda q: np.r_[((proj(X0 * 1e3, q)[:, :2] - l) * w[:, None] / PX).ravel(), (q[3] - PX) * hp], p, loss="soft_l1", x_scale=[.05, .05, .05, .1, 10, 10]).x
         P.append(p)
     P = np.array(P); print("카메라의 첫 값: 돌림 %.0f~%.0f도, %.0f초" % (np.degrees(P[0, 0]), np.degrees(P[-1, 0]), time.time() - t0), flush=True)
     sel = body[(V0[body, 2] > 1.415) & (V0[body, 2] < 1.645) & (V0[body, 1] < 0) & (V0[body, 0] > -.002)]
@@ -130,7 +130,7 @@ def main():
             for u in range(1 if it else 0):
                 s = contour(V, j, P[j]); w = vis(P[j]); ha = s is not None and s[5] is not None
                 if ha: xy, n, _, _, res, Xs = s; e0 = xy + n * (res * P[j, 3])[:, None]; kw = np.sqrt(40 / max(len(Xs), 40)) * 1.2
-                fn = lambda q: np.r_[((proj(X, q)[:, :2] - L[j]) * w[:, None] / PX).ravel(), ((proj(Xs, q)[:, :2] - e0) * n).sum(1) / PX * kw if ha else [], (q[3] - PX) * 12, (q[1] - P[j, 1]) * 20]
+                fn = lambda q: np.r_[((proj(X, q)[:, :2] - L[j]) * w[:, None] / PX).ravel(), ((proj(Xs, q)[:, :2] - e0) * n).sum(1) / PX * kw if ha else [], (q[3] - PX) * hp, (q[1] - P[j, 1]) * 20]
                 P[j] = least_squares(fn, P[j], loss="soft_l1", f_scale=.8, x_scale=[.05, .05, .05, .1, 10, 10], max_nfev=8).x
             s = contour(V, j, P[j]); m = rot(*P[j, :3]); w = vis(P[j]); r = (L[j] - proj(X, P[j])[:, :2]) / P[j, 3]; rl.append(np.median(np.linalg.norm(r[w > .3], axis=1)))
             ek = [i for i in RING if w[i] > .3]

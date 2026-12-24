@@ -15,6 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PEOPLE = os.path.dirname(HERE)
 ROOT = os.path.normpath(os.path.join(PEOPLE, "..", ".."))
 sys.path.insert(0, PEOPLE)
+import conf  # noqa: E402
 W, H = 1280, 720
 C0 = np.array([0, -60.0, 1510.0])
 
@@ -26,8 +27,8 @@ def rot(y, x, r):
 
 def proj(X, p):
     """모형의 자리(mm)를 (화소 x, 화소 y, 깊이 mm)로. 깊이는 작을수록 앞."""
-    q = (X - C0) @ rot(*p[:3]).T
-    return np.stack([p[4] + p[3] * q[..., 0], p[5] - p[3] * q[..., 2], q[..., 1]], -1)
+    q = (X - C0) @ rot(*p[:3]).T; k = p[3] if conf.LENS is None else p[3] * conf.LENS / (conf.LENS + q[..., 1])     # p[3]은 C0의 깊이에서의 화소/mm
+    return np.stack([p[4] + k * q[..., 0], p[5] - k * q[..., 2], q[..., 1]], -1)
 
 
 def extract(video, out):

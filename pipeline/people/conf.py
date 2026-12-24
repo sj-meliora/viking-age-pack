@@ -3,6 +3,9 @@ import copy
 import json
 
 
+LENS = None        # 도는 영상을 찍은 카메라까지의 거리(mm). turn/common.py의 proj가 읽는다. 없으면 원근감이 없는 카메라다
+
+
 def merge(a, b):
     for k, v in b.items():
         if v is None:
@@ -15,7 +18,8 @@ def merge(a, b):
 
 
 def load(arg):
+    global LENS
     path, _, wear = arg.partition("#")
     c = json.load(open(path)); w = c.pop("wear", {})
-    c["outfit"] = wear or "day"
+    c["outfit"] = wear or "day"; LENS = c.get("turn", {}).get("distance")
     return merge(c, w[wear]) if wear else c
