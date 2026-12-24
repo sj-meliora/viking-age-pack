@@ -534,9 +534,9 @@ def main():
 
 def golden(img, cfg):
     """앞모습에서 목 양옆으로 내려온 머리카락의 색: 밝기 -> (빨강, 초록, 파랑)의 비. 선형의 색으로 셈한다."""
-    H, W = img.shape[:2]; k = 910.7
-    z, x = np.mgrid[1.40:1.50:0.001, 0.060:0.105:0.001]
-    c = np.concatenate([img[(115.1 + (1.68 - z) * k).astype(int), (W / 2 + s * x * k).astype(int)].reshape(-1, 3) for s in (-1, 1)])
+    H, W = img.shape[:2]; tall = cfg["height"]; k = R.SPAN * H / tall; r = tall / 1.68       # 재는 자리는 키 1.68 m인 아내에서 정했다
+    z, x = np.mgrid[1.40:1.50:0.001, 0.060:0.105:0.001] * r
+    c = np.concatenate([img[(R.TOP * H + (tall - z) * k).astype(int), (W / 2 + s * x * k).astype(int)].reshape(-1, 3) for s in (-1, 1)])
     l = c @ [0.2126, 0.7152, 0.0722]; v = srgb(c); hue = (v[:, 0] - v[:, 2]) / (v[:, 0] + 1e-6)
     c, l = c[(hue > 0.30) & (l > 0.012)], l[(hue > 0.30) & (l > 0.012)]          # 흰 배경과 살을 뺀다
     q = np.quantile(l, np.linspace(0.04, 0.96, 8)); r = np.array([np.median((c / l[:, None])[(l >= a) & (l <= b)], 0) for a, b in zip(q[:-1], q[1:])])

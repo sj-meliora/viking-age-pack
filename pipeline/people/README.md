@@ -35,6 +35,7 @@ python3 pipeline/people/export.py $CFG#night $N $GLB
 | 파일 | 하는 일 |
 |---|---|
 | `template.py`, `pose.py` | 기본 사람에 나이, 성별, 체형을 더하고, T 자세로 세운다 |
+| `align.py` | 새 전신 그림의 크기와 자리를 기준 화면에 맞추고, T 자세에서 벗어난 만큼(팔의 처짐, 굽은 팔꿈치, 잘린 손끝)을 잰다. 새 인물의 그림이 오면 가장 먼저 돌린다 |
 | `measure.py`, `raster.py`, `fit.py` | 앞, 옆, 뒤의 윤곽과 얼굴의 478개 점에 맞춰 메시를 휜다 |
 | `hair.py` | 머리띠처럼 두른 땋은 머리, 뒤통수의 매듭, 등의 가운데까지 흘러내리는 머리 |
 | `texture.py`, `cloth_texture.py` | 그림의 색을 메시에 옮기고, 가려진 곳과 손톱, 결을 그린다 |
