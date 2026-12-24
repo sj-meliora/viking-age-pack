@@ -53,6 +53,11 @@ def main():
         for _ in range(60):
             s_ = np.stack([np.bincount(E[:, 0], base[E[:, 1], k_] * ~both[E[:, 1]], len(V)) for k_ in range(3)], 1) / np.maximum(np.bincount(E[:, 0], (~both[E[:, 1]]).astype(float), len(V)), 1)[:, None]; base[back] = s_[back]
         Z[back] += (base - Z0)[back]; print("귀 뒤의 두피: 정점 %d개, 가장 많이 눕힌 곳 %.1f mm" % (back.sum(), np.linalg.norm((base - Z0)[back], axis=1).max() * 1e3))
+    if "again" in c:      # 벌린 뒤에 옆모습의 짝을 한 번 더 맞춘다. 벌린 만큼 옆에서 본 자리도 뒤로 밀리기 때문이다
+        a = np.array(c["pairs"], float); a = np.concatenate([proj(np.einsum("nk,nkc->nc", a[:, 3:6], Z[a[:, :3].astype(int)]) * 1e3, p)[:, :2], a[:, 6:]], 1); src, dst = np.concatenate([a[:, :2], keep]), np.concatenate([a[:, 2:], keep]); f = RBFInterpolator(src, dst - src, kernel="thin_plate_spline", smoothing=float(c["again"])); D2 = np.zeros_like(Z)
+        for g in (1, -1):
+            X = Z * [g, 1, 1]; d, _ = cKDTree(Z[core]).query(X); w = sm(1 - d / .009) * sm((X[:, 0] - (Z[core, 0].min() - .010)) / .009); w[~np.isin(np.arange(len(V)), body)] = 0; k = w > 0; q = proj(X[k] * 1e3, p)[:, :2]; e = f(q) / p[3] * w[k][:, None]; D2[k] += np.stack([e[:, 0], np.zeros(len(e)), -e[:, 1]], 1) @ m / 1e3 * [g, 1, 1]
+        print("벌린 뒤의 짝: 어긋남 중앙 %.1f 화소" % np.median(np.linalg.norm(a[:, 2:] - a[:, :2], axis=1))); Z = Z + D2
     for g in (1, -1):
         X = Z * [g, 1, 1]; h = np.zeros(len(V)); h[core] = np.clip((v0[core, 0] - bx["inner"]) / .006, 0, 1); h = h if g > 0 else mirror(h, v0)
         for _ in range(int(c.get("even", 0))):

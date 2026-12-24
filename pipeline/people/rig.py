@@ -246,6 +246,7 @@ def main():
     head = np.zeros((1, len(tp.bones)), "f4"); head[0, tp.bones.index("head")] = 1
     for k in [a for a in ("fall", "braid_l", "braid_r", "knot", "front") if a + ".v" in hz.files]:
         P[k] = (shrink(hz[k + ".v"], hd), hz[k + ".t"], np.repeat(head, len(hz[k + ".v"]), 0))
+    if "fall.grid" in hz.files: grid = hz["fall.grid"]          # 뒤에 붙인 가는 다발을 뺀, 원래의 머리카락의 정점 수(strands.py)
     if "lash.v" in hz.files: P["lash"] = (shrink(hz["lash.v"], hd), hz["lash.t"], tp.w[hz["lash.n"]])          # 속눈썹은 뿌리의 눈꺼풀을 따라간다
     for k in sorted({f[:-2] for f in cz.files if f.endswith(".v")}):
         P[k] = (cz[k + ".v"].astype(float), cz[k + ".t"], cz[k + ".w"])
@@ -272,6 +273,7 @@ def main():
                 T_[:3, :3] = Rotation.from_rotvec(up * g).as_matrix(); T_[:3, 3] = h - T_[:3, :3] @ h
                 D[i] = T_ @ D[i]; MA[i] = T_ @ MA[i]
     save = dict(names=names, parent=par, rest_t=MT, rest=MA, length=LEN)
+    if "fall.grid" in hz.files: save["fall.grid"] = grid
     gh = [J["shoulder.L"], J["shoulder.R"]]
     for k, (v, t, w) in P.items():
         Q = weights(w.astype(float), v, tp.bones, B)
@@ -317,6 +319,12 @@ def main():
         want, _ = off(vt, P["shift"][0], n0, d0, i0)
         for _ in range(3):
             got, nn = off(q, sv, sn, *tree.query(q, 3)); q += nn * np.maximum(np.maximum(want, rc["strap_gap"]) - got, 0)[:, None]
+        if "strap_most" in rc:                               # 팔을 내리면 어깨 위에서 끈이 뜬다. 천에서 이 거리보다 멀어지지 않게 붙인다
+            A2 = adjacency(save[k + ".t"], len(q))
+            for _ in range(8):
+                got, nn = off(q, sv, sn, *tree.query(q, 6)); q += nn * (np.clip(want, rc["strap_gap"], rc["strap_most"]) - got)[:, None]
+                q += 0.35 * nn * (((A2 @ q) - q) * nn).sum(1, keepdims=True)
+            got, nn = off(q, sv, sn, *tree.query(q, 3)); q += nn * np.maximum(rc["strap_gap"] - got, 0)[:, None]
         save[k + ".v"] = q.astype("f4")
         d, i = tree.query(q, 4); w = 1 / (d + 0.004); w /= w.sum(1, keepdims=True); W = np.zeros((len(q), len(B)))   # 천을 그대로 따라가게 한다
         for a in range(4):

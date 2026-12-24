@@ -30,6 +30,8 @@ def cut(G, top, end):
 def main():
     cfg = conf.load(sys.argv[1]); p = os.path.join(sys.argv[2], "hair.npz"); hz = dict(np.load(p)); o = cfg["turn"]["ends"]
     if "fall.cut" in hz: print("머리끝은 이미 맞췄다"); return
+    if "behind" in o:                                        # 귀 옆에서는 머리카락의 앞 가장자리를 귀의 뒤로 보낸다. 옆으로 나온 자리는 그대로여서 앞에서 본 윤곽은 바뀌지 않는다
+        zz, yy = np.array(o["behind"]["at"], float)[::-1].T; v = hz["fall.v"].astype(float); m = len(v) // 2; k = np.interp(v[:, 2], zz, yy) + np.where(np.arange(len(v)) < m, 0, .003); s = o["behind"]["soft"]; w = np.clip((zz[-1] - v[:, 2]) / .015, 0, 1) * np.clip((v[:, 2] - zz[0]) / .03, 0, 1); d = s * np.logaddexp(0, (k - v[:, 1]) / s) * w; v[:, 1] += d; hz["fall.v"] = v.astype(hz["fall.v"].dtype); print("귀 뒤로 보낸 머리카락: 가장 많이 옮긴 곳 %.1f mm" % (d.max() * 1e3))
     v, t = hz["fall.v"], hz["fall.t"]; n = len(v) // 2; nu = len(np.unique(hz["fall.uv"][:n, 0])); A, B = v[:n].reshape(-1, nu, 3), v[n:].reshape(-1, nu, 3); a, b = cut(A, o["from"], o["z"]), cut(B, o["from"], o["z"] + o["inner"])
     last = lambda i: (i >= n - nu) & (i < n) | (i >= 2 * n - nu); drop = last(t).all(1) & (t < n).any(1) & (t >= n).any(1); hz["fall.t"] = t[~drop]; hz["fall.v"] = np.concatenate([a.reshape(-1, 3), b.reshape(-1, 3)]).astype(v.dtype); hz["fall.cut"] = np.array(o["z"])
     np.savez(p, **hz); print("머리끝의 높이 %.3f -> %.3f m, 뺀 띠의 삼각형 %d개" % (A[..., 2].min(), a[..., 2].min(), drop.sum()))

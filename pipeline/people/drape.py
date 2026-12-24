@@ -211,7 +211,7 @@ def main():
     X0 = np.stack([ax[0] + r * np.sin(A), ax[1] - r * np.cos(A), Z], -1); assert np.isfinite(X0).all()
     skirt = Net(X0, True, k)
     # ---- 머리의 그물: 머리 뭉치의 앞뒤 면의 가운데
-    h = dc["hair"]; fv = S["fall.v"].astype(float); zh = np.linspace(h["pin"][0], fv[:, 2].min() + 0.03, h["net"][0]); H0 = np.zeros((h["net"][0], h["net"][1], 3))
+    h = dc["hair"]; fv = S["fall.v"].astype(float); fa = fv; fv = fv[:int(S["fall.grid"])] if "fall.grid" in S else fv; zh = np.linspace(h["pin"][0], fv[:, 2].min() + 0.03, h["net"][0]); H0 = np.zeros((h["net"][0], h["net"][1], 3))
     for a, zz in enumerate(zh):
         m = fv[np.abs(fv[:, 2] - zz) < 0.015]; half = np.abs(m[:, 0]).max() * 0.94
         for b, x in enumerate(np.linspace(-half, half, h["net"][1])):
@@ -255,7 +255,7 @@ def main():
     ucol = lambda v: (ang(v) % (2 * np.pi)) / (2 * np.pi) * k["bones"]
     for part in [a for a in ("dress", "under") if a + ".v" in S]:
         bind(part, cs, ucol(S[part + ".v"]), S[part + ".v"][:, 2])
-    hx = np.interp(-fv[:, 2], -zh, H0[:, -1, 0]); uh = (fv[:, 0] / hx + 1) / 2 * (h["bones"] - 1)
+    fv = fa; hx = np.interp(-fv[:, 2], -zh, H0[:, -1, 0]); uh = (fv[:, 0] / hx + 1) / 2 * (h["bones"] - 1)
     bind("fall", ch, uh, fv[:, 2], "head")
     if "front.v" in S:                                       # 목 옆의 앞면: 바깥 가장자리는 흘러내린 머리와 함께 움직이고, 안쪽은 목에 붙어 있다
         v = S["front.v"].astype(float); bind("front", ch, (v[:, 0] / np.interp(-v[:, 2], -zh, H0[:, -1, 0]) + 1) / 2 * (h["bones"] - 1), v[:, 2], "head"); nj, nw = near(v, "body")

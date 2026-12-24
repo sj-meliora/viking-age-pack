@@ -87,16 +87,22 @@ def strands(img, seen, f):
     lo = np.quantile(l, .5 + (np.linspace(0, 1, 256) - .5) * .8); L = np.interp(r, np.linspace(0, 1, 256), lo); e = np.quantile(l, np.linspace(0, 1, 25)); m = np.array([c[(l >= e[i]) & (l <= e[i + 1])].mean(0) for i in range(24)]); x = (e[1:] + e[:-1]) / 2; return np.stack([np.interp(L, x, m[:, i]) for i in range(3)], -1)
 
 
+SURE = None      # 귀의 색을 한 장에서 그대로 가져온 몫. finish가 그 자리를 다시 흐리지 않는다
+
+
 def ear_decal(cfg, b, V, tp, tx, skin, f, f0, Nv, NL=None):
     """귀는 굴곡이 깊어서 여러 장을 섞으면 겹쳐 보인다. 옆에서 본 한 장을 그대로 비추고, 뒤쪽과 머리카락이 비친 곳은 살빛으로 잇는다."""
-    bx = cfg["fit"]["face"]["ear"]; v0 = b["v0"]; body = np.unique(tp.f[tp.group == 0]); core = np.zeros(len(V), bool); i, p, a, sd, z, low, sk = f; n = skin.shape[0]; g = GL(n, n, 1); st, su = tx["skin_t"], tx["skin_uv"]
+    global SURE; bx = cfg["fit"]["face"]["ear"]; v0 = b["v0"]; body = np.unique(tp.f[tp.group == 0]); core = np.zeros(len(V), bool); i, p, a, sd, z, low, sk = f; n = skin.shape[0]; g = GL(n, n, 1); st, su = tx["skin_t"], tx["skin_uv"]; SURE = np.zeros((n, n), "f4")
     for sg in (1, -1):
         X0 = v0 * [sg, 1, 1]; core[:] = False; core[body] = (X0[body, 0] > bx["inner"] - .004) & (X0[body, 1:] > np.array(bx["lo"]) - .003).all(1) & (X0[body, 1:] < np.array(bx["hi"]) + .004).all(1); k = core[st].all(1); tid, bc = texels(g, su[k], n); y, x = np.nonzero(tid >= 0); t = st[k][tid[y, x]]; w = bc[y, x][..., None]; X = (V[t] * w).sum(1) * [sg, 1, 1]; N = (Nv[t] * w).sum(1) * [sg, 1, 1]; Ng = N if NL is None else (NL[k][tid[y, x]] * w).sum(1) * [sg, 1, 1]; m = rot(*p[:3]); q = proj(X * 1e3, p); cs = -(N @ m.T)[:, 1] / (np.linalg.norm(N, axis=1) + 1e-9)
         s = lambda v, o=1: nd.map_coordinates(v, [q[:, 1], q[:, 0]], order=o, mode="nearest"); inp = inside(cfg["turn"]["ear"]["outline"], a.shape[:2]); far, at = nd.distance_transform_edt(~inp, return_indices=True); r_ = s(far.astype("f4")); up = X[:, 2] > V[core, 2].max() - .020; face = (q[:, 0] < 690) & (sum(s(a[..., c]) for c in range(3)) > 230) & (s(sk) > 1.35)
         pull = (r_ > 0) & ~face & (r_ < np.where(up & (cs > .45), 4, 14)); ix = np.clip(q[:, :2].round().astype(int), 0, [a.shape[1] - 1, a.shape[0] - 1]); q[pull, 0], q[pull, 1] = at[1][ix[pull, 1], ix[pull, 0]], at[0][ix[pull, 1], ix[pull, 0]]      # 귀의 가장자리는 영상의 귀 안쪽에서 색을 가져와, 배경의 머리카락이 묻지 않게 한다
         col = np.stack([s(a[..., c]) for c in range(3)], 1) / LIT.gain(Ng / (np.linalg.norm(Ng, axis=1)[:, None] + 1e-9), p, i, np.zeros(len(N), bool)); top_ = up & (r_ > 0) & ~pull & ~face; good = (cs > .05) & ((r_ <= 0) | pull | face | top_); gs = good & ~top_; M = np.zeros((n, n)); M[y[gs], x[gs]] = 1; w_ = nd.gaussian_filter(M, 10); f_ = np.stack([nd.gaussian_filter(np.where(M > 0, 1, 0) * np.bincount(y[gs] * n + x[gs], col[gs, c], n * n).reshape(n, n), 10) for c in range(3)], -1) / (w_[..., None] + 1e-4); base = np.median(col[gs], 0) * .93; h = np.clip(w_ / .02, 0, 1)[..., None]; f_ = f_ * h + base * (1 - h)
         p0, a0, sd0, z0, sk0 = f0[1], f0[2], f0[3], f0[4], f0[6]; q0 = proj(X * 1e3, p0); s0 = lambda v, o=1: nd.map_coordinates(v, [q0[:, 1], q0[:, 0]], order=o, mode="nearest"); c1 = -(N @ rot(*p0[:3]).T)[:, 1] / (np.linalg.norm(N, axis=1) + 1e-9); g0 = (sum(s0(a0[..., c]) for c in range(3)) > 230) & (q0[:, 2] < s0(z0, 0) + 1.5) & (s0(sk0) > 1.35) & (s0(sd0) < -2.5); w0 = np.clip((c1 - cs - .25) / .3, 0, 1) * g0 * cfg["turn"]["ear"].get("frontal", 1); col = col * (1 - w0[:, None]) + np.stack([s0(a0[..., c]) for c in range(3)], 1) / LIT.gain(Ng / (np.linalg.norm(Ng, axis=1)[:, None] + 1e-9), p0, 0, np.zeros(len(N), bool)) * w0[:, None]; good = good | (w0 > .5)
+        if "wide" in cfg["turn"]["ear"]:                      # 귓불과 귀의 앞쪽은 가로 자리가 안쪽이라 빠진다. 그 장에서 귀로 보이는 곳은 모두 그 장의 색으로 칠한다
+            o = cfg["turn"]["ear"]["wide"]; XX = (V[st] * [sg, 1, 1]); near = (X0[st][:, :, 0].min(1) > o["x"]) & (X0[st][:, :, 1:].min(1) > np.array(o["lo"])).all(1) & (X0[st][:, :, 1:].max(1) < np.array(o["hi"])).all(1); ti, b_ = texels(g, su[near], n); yy, xx = np.nonzero(ti >= 0); t_ = st[near][ti[yy, xx]]; w_2 = b_[yy, xx][..., None]; X2 = (V[t_] * w_2).sum(1) * [sg, 1, 1]; N2 = (Nv[t_] * w_2).sum(1) * [sg, 1, 1]; N2 /= np.linalg.norm(N2, axis=1)[:, None] + 1e-9; G2 = N2 if NL is None else (NL[near][ti[yy, xx]] * w_2).sum(1) * [sg, 1, 1]; q2 = proj(X2 * 1e3, p); s2 = lambda v, o_=1: nd.map_coordinates(v, [q2[:, 1], q2[:, 0]], order=o_, mode="nearest"); c2 = -(N2 @ m.T)[:, 1]; r2 = s2(far.astype("f4")); wide = np.clip(1 - r2 / o["edge"], 0, 1) * np.clip((c2 - o["face"][0]) / (o["face"][1] - o["face"][0]), 0, 1) * (q2[:, 2] < s2(z, 0) + 1.5) * (s2(sk) > 1.2); col2 = np.stack([s2(a[..., c]) for c in range(3)], 1) / LIT.gain(G2 / (np.linalg.norm(G2, axis=1)[:, None] + 1e-9), p, i, np.zeros(len(N2), bool))
         u = np.maximum(np.clip((cs - .05) / .2, 0, 1) * good, w0); d = np.min([(X[:, 0] - (bx["inner"] - .004)) / .004, np.full(len(X), 1.0)], 0).clip(0, 1) * (skin[y, x, 3] < 200) * np.maximum(u, (X[:, 0] > bx["inner"] + .003) * 1.0); r = col * u[:, None] + f_[y, x] * (1 - u[:, None]); skin[y, x, :3] = (r * d[:, None] + skin[y, x, :3] * (1 - d[:, None])).clip(0, 255)
+        if "wide" in cfg["turn"]["ear"]: skin[yy, xx, :3] = (skin[yy, xx, :3] * (1 - wide[:, None]) + col2 * wide[:, None]).clip(0, 255); SURE[yy, xx] = np.maximum(SURE[yy, xx], wide) if SURE is not None else 0
 
 
 def behind_ear(cfg, V, v0, skin, st, su, td, bc, f):
@@ -117,7 +123,7 @@ def finish(cfg, V, v0, skin, st, td, bc):
         i = np.clip((o["radius"] - d * 1e3) / o["soft"] + .5, 0, 1)[:, None]; skin[y[k], x[k], :3] = (skin[y[k], x[k], :3] * (1 - i) + np.array(o["color"], float) * i).clip(0, 255)
     o = cfg["turn"]["ear"].get("strip")
     if o:
-        S_ = np.abs(X0[:, 0]); e = lambda v, a, b, s: np.clip(np.minimum(v - a, b - v) / s, 0, 1); i = e(S_, *o["x"], .003) * e(X0[:, 1], *o["y"], .003) * e(X0[:, 2], *o["z"], .004)
+        S_ = np.abs(X0[:, 0]); e = lambda v, a, b, s: np.clip(np.minimum(v - a, b - v) / s, 0, 1); i = e(S_, *o["x"], .003) * e(X0[:, 1], *o["y"], .003) * e(X0[:, 2], *o["z"], .004) * (1 - (SURE[y, x] if SURE is not None else 0))
         for g in (1, -1):
             k = (i > 0) & (X0[:, 0] * g > 0); M = np.zeros((n, n), "f4"); M[y[k], x[k]] = 1; A = np.where(M[..., None] > 0, skin[..., :3], 0).astype("f4"); s = o["blur"]; h = nd.gaussian_filter(M, s) + 1e-4; c = np.stack([nd.gaussian_filter(A[..., q], s) / h for q in range(3)], -1)[y[k], x[k]]; j = i[k][:, None]; skin[y[k], x[k], :3] = (skin[y[k], x[k], :3] * (1 - j) + c * j).clip(0, 255)
 
