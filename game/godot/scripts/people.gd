@@ -98,6 +98,7 @@ func _spawn(who: String, node: String) -> void:
 	if ResourceLoader.exists("res://assets/people/%s-night.glb" % who): # 살과 머리카락의 재질은 두 옷차림이 함께 쓴다
 		var cloth := _cloth(who + "-night-cloth")
 		var limb := _shaded("skin", who + "-night-limb")
+		limb.set_shader_parameter("marked", false)
 		wear.night = _wear(who, "night", {"skin": mats.skin, "hair": mats.hair, "cloth": cloth, "limb": limb, "feet": limb, "shoes": cloth})
 	var p := {"who": who, "wear": wear, "outfit": "day", "unseen": 0.0, "fresh": true,
 		"pos": Vector2.ZERO, "yaw": 0.0, "y": 0.0, "state": "stand", "left": rng.randf_range(6.0, 12.0), "node_at": node, "stop": STOPS.find(node), "route": [], "goal": node,

@@ -272,7 +272,7 @@ def main():
     Wt["left"] *= 1 - base; Wt["right"] *= 1 - base
     hd = kp <= 1
     e0 = V[tp.of[np.array(fc["ear"]["pairs"], float)[:, 0].astype(int)]]
-    ear = m & (kp == 0) & (np.abs(p[..., 0]) > np.abs(e0[:, 0]).min() - 0.001) & (p[..., 1] > e0[:, 1].min() - 0.004) & (p[..., 1] < e0[:, 1].max() + 0.006) & (p[..., 2] > e0[:, 2].min() - 0.006) & (p[..., 2] < e0[:, 2].max() + 0.016)
+    ear = m & (kp == 0) & (hmask < 0.6) & (np.abs(p[..., 0]) > np.abs(e0[:, 0]).min() - 0.012) & (p[..., 1] > e0[:, 1].min() - 0.004) & (p[..., 1] < e0[:, 1].max() + 0.018) & (p[..., 2] > e0[:, 2].min() - 0.020) & (p[..., 2] < e0[:, 2].max() + 0.016)
     print("귀의 화소 %d" % ear.sum(), "x %.3f y %.3f~%.3f z %.3f~%.3f" % (np.abs(e0[:, 0]).min(), *np.sort(e0[:, 1])[[0, -1]], *np.sort(e0[:, 2])[[0, -1]]))
     for v in DIR:
         Wt[v] = np.where(hd, Wt[v], 0)
@@ -296,6 +296,8 @@ def main():
     # 정수리는 어느 그림에서도 보이지 않는다. 가르마에서 옆으로 흐르는 머리카락의 결을 그려 넣는다
     seen = nd.gaussian_filter(np.where(hd, np.clip(sum(Hw.values()) / 0.12, 0, 1), 0), 6)
     h_ = h_ * (1 + 0.20 * (1 - seen) * strands(S, S, np.random.default_rng(11), 0.8))[..., None].clip(0.5, 1.6)
+    gold = golden(views.img["front"], cfg)
+    h_ = tint(h_, gold, 0.6)                                      # 땋은 머리, 흘러내린 머리와 빛깔을 맞춘다
     k = nd.gaussian_filter(np.where(m, hmask, 0), 1.5)[..., None]
     skin = a * (1 - k) + h_ * k
     # 손: 그림에서 읽은 살의 색 위에 붉은 기와 손톱, 굴곡의 그늘을 그린다
@@ -377,7 +379,10 @@ def main():
         o = V0[np.unique(tp.f[tp.group == g])].mean(0)
         lift = np.maximum(lift, np.exp(-((p[..., 0] - o[0]) / 0.021) ** 2 - ((p[..., 2] - o[2] - 0.007) / 0.0135) ** 2) * (p[..., 1] < -0.03) * m)
     lift = nd.gaussian_filter(lift, 2); lift[ey:ey + es, ex:ex + es] = 0
-    Image.fromarray((np.dstack([srgb(skin), 1 - 0.45 * lift]) * 255 + 0.5).astype("u1")).save(os.path.join(out, "skin.png"))
+    # 투명도에는 셰이더가 읽는 자리를 적는다: 0.5는 살, 0.5보다 크면 머리카락, 작으면 되비친 빛을 더할 눈구멍 (skin.gdshader).
+    # 살의 셈(붉게 번지는 빛, 짙은 채도)이 두피의 머리카락에도 쓰여서 관자놀이가 붉고 어두웠다
+    mark = 0.5 + 0.5 * nd.gaussian_filter(np.where(m, hmask, 0), 1.0) - 0.4 * lift
+    Image.fromarray((np.dstack([srgb(skin), mark]) * 255 + 0.5).astype("u1")).save(os.path.join(out, "skin.png"))
     np.save(os.path.join(out, "skin_mask.npy"), np.stack([m, hmask, kp == 2], -1).astype("f4"))
 
     # ---- 머리카락 ----
@@ -415,6 +420,8 @@ def main():
     side_ = np.clip((np.abs(uu) - 0.35) / 0.45, 0, 1)[None, :, None] * 0.80      # 옆은 결의 방향으로 길게 고른다
     fc_ = fc_ * (1 - side_) + nd.gaussian_filter(fc_, (34, 0.8, 0)) * side_
     fc_ = np.clip(fc_ * (1 + 0.12 * st[..., None]) * (1 - 0.26 * np.abs(uu)[None, :, None] ** 2), 0, 1)
+    # 뒷모습의 가장자리와 끝에는 살과 옷의 붉은빛, 회색빛이 섞여 있다. 앞에서 보이는 옆쪽일수록 앞모습의 황금빛을 따르게 한다
+    fc_ = tint(fc_, gold, np.clip(0.45 + 0.55 * side_ / 0.80, 0, 1))
     hair[y0:y0 + h0, x0:x0 + w0] = fc_
     # 안쪽 면: 앞에서 목 옆으로 보이는 머리. 바깥보다 어둡다
     x1, y1, w1, h1 = B["inner"]
@@ -426,7 +433,7 @@ def main():
     sw_[m2] = ok2
     sw_ = nd.binary_erosion(sw_ > 0, iterations=2).astype(float)
     rest = np.stack([nd.zoom(base[..., i], (h1 / h0, w1 / w0), order=1) for i in range(3)], -1)
-    rest = nd.gaussian_filter(rest, (10, 2.5, 0)) * (0.58 + 0.13 * strands(h1, w1, np.random.default_rng(4)))[..., None]
+    rest = tint(nd.gaussian_filter(rest, (10, 2.5, 0)), gold, 1.0) * (0.74 + 0.16 * strands(h1, w1, np.random.default_rng(4)))[..., None]
     k = np.clip(nd.gaussian_filter(sw_, 3), 0, 1)[..., None]
     small = pushpull(small, sw_) * k * 0.9 + rest * (1 - k)
     print("안쪽 면: 앞모습에서 읽은 화소 %d" % sw_.sum())
@@ -458,6 +465,25 @@ def main():
     rgba = np.dstack([srgb(hair), alpha])
     Image.fromarray((np.clip(rgba, 0, 1) * 255 + 0.5).astype("u1")).save(os.path.join(out, "hair.png"))
     np.savez(os.path.join(out, "tex.npz"), skin_t=T[sel], skin_uv=U / S, skin_kind=kind, **save)
+
+
+def golden(img, cfg):
+    """앞모습에서 목 양옆으로 내려온 머리카락의 색: 밝기 -> (빨강, 초록, 파랑)의 비. 선형의 색으로 셈한다."""
+    H, W = img.shape[:2]; k = 910.7
+    z, x = np.mgrid[1.40:1.50:0.001, 0.060:0.105:0.001]
+    c = np.concatenate([img[(115.1 + (1.68 - z) * k).astype(int), (W / 2 + s * x * k).astype(int)].reshape(-1, 3) for s in (-1, 1)])
+    l = c @ [0.2126, 0.7152, 0.0722]; v = srgb(c); hue = (v[:, 0] - v[:, 2]) / (v[:, 0] + 1e-6)
+    c, l = c[(hue > 0.30) & (l > 0.012)], l[(hue > 0.30) & (l > 0.012)]          # 흰 배경과 살을 뺀다
+    q = np.quantile(l, np.linspace(0.04, 0.96, 8)); r = np.array([np.median((c / l[:, None])[(l >= a) & (l <= b)], 0) for a, b in zip(q[:-1], q[1:])])
+    print("앞머리의 빛깔: 밝기 %s, 빨강/파랑 %s" % (((q[1:] + q[:-1]) / 2).round(3), (r[:, 0] / r[:, 2]).round(2)))
+    return (q[1:] + q[:-1]) / 2, r
+
+
+def tint(c, gold, k):
+    """밝기는 두고 빛깔만 k만큼 옮긴다."""
+    l = (c * [0.2126, 0.7152, 0.0722]).sum(-1)
+    g = np.stack([np.interp(l, gold[0], gold[1][:, i]) for i in range(3)], -1) * l[..., None]
+    return np.clip(c + (g - c) * k, 0, 1)
 
 
 def cavity(V, T, N):

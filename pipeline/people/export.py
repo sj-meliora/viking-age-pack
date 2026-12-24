@@ -157,11 +157,30 @@ def tone(cfg, out, dst, tc):
         a.convert("RGB" if nm == "limb" else a.mode).save(os.path.join(dst, tex_name(cfg, nm)), optimize=True)
 
 
+def calm(v, t, head, b, c, times=4):
+    """살의 원뿔을 이웃끼리 고르게 한다. 턱선처럼 원뿔이 갑자기 바뀌는 곳에서 삼각형의 모서리가 비스듬한 금으로 보였다."""
+    if not len(t):
+        return b, c
+    _, at = np.unique(np.round(v, 5), axis=0, return_inverse=True); at = at.ravel(); k = at.max() + 1          # 이음매에서 갈라진 정점은 한 점으로 센다
+    x = np.zeros((k, 5)); full = np.concatenate([b, c[:, None], np.ones((len(c), 1))], 1)
+    np.add.at(x, at[head], full); x /= np.maximum(x[:, 4:], 1)
+    e = np.concatenate([at[t[:, [0, 1]]], at[t[:, [1, 2]]], at[t[:, [2, 0]]]]); e = np.unique(np.sort(e, 1), axis=0); e = e[(x[e, 4] > 0).all(1) & (e[:, 0] != e[:, 1])]
+    for _ in range(times):
+        y = np.zeros((k, 4)); m = np.zeros(k)
+        for i, j in ((0, 1), (1, 0)):
+            np.add.at(y, e[:, i], x[e[:, j], :4]); np.add.at(m, e[:, i], 1)
+        on = m > 0; x[on, :4] = 0.5 * x[on, :4] + 0.5 * y[on] / m[on, None]
+    q = x[at[head]]; skin = np.isin(np.flatnonzero(head), np.unique(t))
+    d = q[:, :3] / (np.linalg.norm(q[:, :3], axis=1, keepdims=True) + 1e-9)
+    return np.where(skin[:, None], d, b), np.where(skin, q[:, 3], c)
+
+
 def shade(cfg, prims, v, n, uv):
     """정점 색: 빛이 열린 쪽과 벌어진 각도 (occlude.py). 손은 팔과 함께 돌아서 쓰지 않으므로 0(방향 없음)으로 둔다."""
     head = (v[:, 2] > 1.05) & (np.abs(v[:, 0]) < 0.24); col = np.full((len(v), 4), 128, "u1")
     o = np.cumsum([0] + [len(q[0]) for q in prims.values()]); V, T = np.concatenate([q[0] for q in prims.values()]), np.concatenate([q[5] + i for q, i in zip(prims.values(), o)])
     b, c, f, e = occlude.cones(V, T, v[head], n[head], np.array([0, 0.03, 1.46]))
+    b, c = calm(v, prims["skin"][5] if len(prims["skin"][0]) == len(v) else np.zeros((0, 3), int), head, b, c)
     col[head] = np.clip(np.round(np.concatenate([b @ C.T, c[:, None]], 1) * 127 + 128), 0, 255).astype("u1")
     x, y, w = np.array(cfg["atlas"]["skin"]["eye"]) / cfg["atlas"]["skin"]["size"]; e_ = (uv[:, 0] > x) & (uv[:, 1] > y) & (uv[:, 0] < x + w) & (uv[:, 1] < y + w) & (v[:, 2] > 1.4)
     if len(prims["skin"][0]) == len(v):

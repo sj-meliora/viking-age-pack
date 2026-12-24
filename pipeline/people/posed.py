@@ -55,7 +55,7 @@ def textures(out):
         if not os.path.exists(os.path.join(out, f)):
             continue
         a = np.asarray(Image.open(os.path.join(out, f)).convert("RGBA"), np.float32) / 255
-        tex.append(np.dstack([lin(a[..., :3]), a[..., 3]]))
+        tex.append(np.dstack([lin(a[..., :3]), a[..., 3] if f == "hair.png" else np.ones(a.shape[:2])]))
     return tex
 
 
