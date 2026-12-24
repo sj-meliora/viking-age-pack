@@ -187,13 +187,14 @@ def upper(tp, V, cfg, cc, masks):
     con = {}
     p, n = FT.contour(masks["front"], masks["front"].shape[0], cfg["height"])
     ax = np.abs(p[:, 0])
-    k = (ax > 0.125) & (ax < 0.615) & (p[:, 1] > 1.18) & ~((ax < 0.18) & (p[:, 1] < 1.22))
+    q = c.get("outline", {"x": [0.125, 0.615], "z": 1.18, "side": [0.18, 1.22], "chest": [1.27, 1.352], "skip": 0.12})      # 윤곽을 맞추는 범위(m)
+    k = (ax > q["x"][0]) & (ax < q["x"][1]) & (p[:, 1] > q["z"]) & ~((ax < q["side"][0]) & (p[:, 1] < q["side"][1]))
     con["front"] = (p[k], n[k])
     p, n = FT.contour(masks["left"], masks["left"].shape[0], cfg["height"])
-    k = (p[:, 0] < 0) & (p[:, 1] > 1.27) & (p[:, 1] < 1.352)
+    k = (p[:, 0] < 0) & (p[:, 1] > q["chest"][0]) & (p[:, 1] < q["chest"][1])
     con["left"] = (p[k], n[k])
     arm = np.asarray(sum(tp.w[:, i] for i, b in enumerate(tp.bones) if b.startswith(("wrist", "meta", "finger")))) > 0.4
-    skip = {"front": arm | (np.abs(P[:, 0]) < 0.12), "left": (np.abs(P[:, 0]) > 0.02)}
+    skip = {"front": arm | (np.abs(P[:, 0]) < q["skip"]), "left": (np.abs(P[:, 0]) > 0.02)}
     for it in range(c["iterations"]):
         lam = c["smooth"][0] * (c["smooth"][1] / c["smooth"][0]) ** (it / (c["iterations"] - 1))
         rows, msg = [], []
@@ -226,6 +227,7 @@ def upper(tp, V, cfg, cc, masks):
     P = F.symm(P - V) + V
     # 자르기: 목둘레, 소맷부리, 아래
     P0, T, W = P, F.T, tp.w.astype(float)
+    if "back" in c: P0 = P = P + np.clip((P[:, 1:2] - 0.02) / 0.05, 0, 1) * np.clip((0.2 - np.abs(P[:, :1])) / 0.05, 0, 1) * [0, c["back"], 0]
     nk = np.array(c["neck"], float)                          # [방위각(앞 0, 옆 90, 뒤 180), 높이]
     az = np.degrees(np.arctan2(np.abs(P[:, 0]), -(P[:, 1] - c["neck_y"])))
     P, T, W = clip(P0, T, W, np.where(np.abs(P0[:, 0]) < 0.16, np.interp(az, nk[:, 0], nk[:, 1]) - P0[:, 2], 1))
@@ -471,6 +473,8 @@ def main():
         G = ribbon(P, TT, s * K["x"], K["half"], K["front"], K["back"], K["lift"], K["rows"])
         if s < 0:
             G = G[:, ::-1]
+        if "back_wide" in K:                                  # 등 쪽의 끈은 더 넓다
+            k = np.clip((G[:, :1, 1] - K["back_wide"][0]) / 0.06, 0, 1); G[..., 0] = s * K["x"] + (G[..., 0] - s * K["x"]) * (1 + (K["back_wide"][1] - 1) * k)
         v, t, uv = grid(G, close=False)
         nn = R.vnormals(v, t)
         if (nn[:, 2] * (v[:, 2] - 1.3)).sum() < 0:
@@ -511,6 +515,24 @@ def main():
             t = t[:, ::-1]
         w = np.repeat(body_weights(tp, V, c[None], ARM[1:]), len(v), 0)
         put("brooch_" + sd, v, t, uv[t], w)
+    # ---- 브로치 사이의 구슬 줄과 은화
+    if "beads" in cc:
+        E = cc["beads"]; px = R.SPAN * 1728 / cfg["height"]; cam = cc["camera"]; tr = cKDTree(dv[dv[:, 1] < 0][:, [0, 2]]); dd = dv[dv[:, 1] < 0]; v, t, n = [], [], 0
+        for kind, row in [("bead", q) for r in E["rows"] for q in r] + [("coin", q) for q in E["coins"]]:
+            x, z, r = (row[0] - 1152) / px, cfg["height"] - (row[1] - R.TOP * 1728) / px, row[2] / px; y = -0.14
+            for _ in range(3):                                # 그림의 원근을 풀어 천의 겉면 위에 놓는다
+                f = cam["distance"] / (cam["distance"] + y); X, Z = x, cam["height"] + (z - cam["height"]) / f
+                d, i = tr.query([X, Z], 4); k = 1 / (d + 0.004); y = (dd[i, 1] * k).sum() / k.sum() - (r * 0.8 if kind == "bead" else 0.0035 + E.get("coin_lift", 0.0))
+            c = np.array([X, y, Z]); m = 6 if kind == "bead" else 12; a = np.arange(m) / m * 2 * np.pi
+            if kind == "bead":
+                g = [c + [0, -r, 0]] + [c + [r * np.sin(p) * np.cos(b), -r * np.cos(p), r * np.sin(p) * np.sin(b)] for p in (0.9, 1.75) for b in a] + [c + [0, r * 0.8, 0]]
+                q = [(0, 1 + i, 1 + (i + 1) % m) for i in range(m)] + [w for i in range(m) for w in ((1 + i, 1 + m + i, 1 + (i + 1) % m), (1 + (i + 1) % m, 1 + m + i, 1 + m + (i + 1) % m))] + [(1 + 2 * m, 1 + m + (i + 1) % m, 1 + m + i) for i in range(m)]
+            else:
+                g = [c + [0, -0.0012, 0]] + [c + [r * np.cos(b), -0.0008, r * np.sin(b)] for b in a] + [c + [r * np.cos(b), 0.0014, r * np.sin(b)] for b in a]
+                q = [(0, 1 + i, 1 + (i + 1) % m) for i in range(m)] + [w for i in range(m) for w in ((1 + i, 1 + m + i, 1 + (i + 1) % m), (1 + (i + 1) % m, 1 + m + i, 1 + m + (i + 1) % m))]
+            v += g; t += [tuple(w + n for w in b) for b in q]; n += len(g)
+        v, t = np.array(v), np.array(t); c = v[t[0]].mean(0); t = t[:, ::-1] if R.vnormals(v, t)[0][1] > 0 else t
+        d, i = cKDTree(S["dress.v"]).query(v, 3); k = 1 / (d + 0.004); k /= k.sum(1, keepdims=True); put("beads", v, t, None_uv(t), (S["dress.w"][i] * k[..., None]).sum(1))
     # ---- 신발
     v, t = shoe(tp, V, cc)
     v, t = decimate(v, t, cc["shoe"]["triangles"])
