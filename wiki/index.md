@@ -24,6 +24,7 @@
 - [모션 캡처로 만든 동작](hero/motion-mocap.md): 주인공의 서 있기, 걷기, 뛰기는 CMU의 모션 캡처(실제 사람의 기록)를 `pipeline/humanoid/motion.py`가 뼈대에 옮겨서 만든다.
 - [T 자세로 만들고 A 자세로 쉰다](hero/pose-a-vs-t.md): 주인공의 형태와 텍스처는 T 자세의 그림으로 만들고, 뼈대로 팔을 45도 내린 A 자세를 쉬는 자세로 삼는다(Claude가 정한 결정, PR #9).
 - [어깨와 목](hero/shoulder-neck.md): 어깨는 사용자의 판정을 받아 세 번 고쳤다.
+- [앉기와 눕기, 앉은 튜닉](hero/sit-lie.md): 주인공이 긴 의자에 앉고 부부 침대에 눕는다.
 - [뼈대와 가중치](hero/skeleton-rig.md): `pipeline/humanoid/rig.py`가 `build.py`의 뼈 17개를 뼈 60개로 바꾸고, 열 확산(bone heat)으로 가중치를 구한 뒤 부위마다 손본다.
 - [텍스처](hero/textures.md): 맨몸의 살과 머리카락은 입력 그림을 모델에 투영해서 만들고, 옷의 천과 가죽, 놋쇠는 그림을 투영하지 않고 3차원 노이즈로 만든다.
 - [사용자의 판정과 거기서 배운 것](hero/user-judgments.md): 주인공은 사용자가 그림이나 폰의 게임을 보고 느낌을 말하면 Claude가 원인을 찾아 고치는 순서로 만들어졌다.

@@ -17,7 +17,7 @@ const DARK := 1.2       # 어두운 채로 있는 시간. 이동안 시각을 �
 const WAKE := 1.6       # 밝아진 뒤 일어나기까지의 시간
 
 const TEXT := {"sit": "앉기", "lie": "눕기", "look": "보기"}
-const STATE_TEXT := {"sit": "앉아 있기", "lie": "누워 있기", "look": "전리품 보기"}
+const STATE_TEXT := {"sit": "앉아 있기", "lie": "누워 있기", "look": "보기"}
 
 var main
 var world: World

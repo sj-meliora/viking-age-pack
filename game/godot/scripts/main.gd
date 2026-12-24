@@ -612,6 +612,7 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	cam_ground = k if snap else (k if k < cam_ground else lerpf(cam_ground, k, 1.0 - exp(-dt * 3.0)))
 	p = cam.target.lerp(p, cam_ground)
 	p.y = maxf(p.y, _cam_floor(p))
+	if p.distance_squared_to(cam.target) < 1e-4: p = cam.target + Vector3(sin(cam.yaw), 0.0, cos(cam.yaw)) * 0.05 # 벽에 막혀 물러날 곳이 없을 때
 	camera.look_at_from_position(p, cam.target)
 	if tilt > 0.0: camera.rotate_object_local(Vector3.RIGHT, tilt)
 	world.update_reflection(camera)

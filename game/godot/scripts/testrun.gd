@@ -779,6 +779,10 @@ func _usefilm() -> void:
 	if args.get("ui", "") != "1": main.ui_layer.visible = false
 	var a := deg_to_rad(float(args.get("from", "60")))
 	var p: Vector2 = s.stand + Vector2(sin(a), cos(a)) * float(args.get("away", "1.2"))
+	for i in 24: # 벽 속이면 설 수 있는 쪽으로 돌려 세운다
+		if main.world.can_be(p) and main.world.indoors(p.x, p.y) and u._open(p, s.stand): break
+		a += TAU / 24.0
+		p = s.stand + Vector2(sin(a), cos(a)) * float(args.get("away", "1.2"))
 	h.place(p.x, p.y, a + PI)
 	main.cam.yaw = float(args.get("yaw", "0.6"))
 	main.cam.pitch = float(args.get("pitch", "0.14"))

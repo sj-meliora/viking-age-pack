@@ -34,6 +34,8 @@ C = {
     "parent": "hips",
     "actions": ["idle", "walk", "run"],
     "append": None,        # 다른 blend의 동작을 가져온다 (furniture_motion.py가 만든 앉기와 눕기)
+    "lap": None,           # lap.py가 만든 앉은 튜닉의 모양. 넓적다리를 든 만큼 켠 천 위에 늘어진 끝을 얹는다
+    "lap_deg": [35.0, 85.0],  # 게임(hero.gd의 LAP)과 같은 값
     "flat": [35.0, 65.0],  # 골반이 이만큼(도) 눕는 동안, 늘어뜨리는 대신 쉬는 자세 그대로 배와 넓적다리에 얹는다
 }
 if len(sys.argv) > 3:
@@ -168,6 +170,23 @@ def tunic_bvh():
     return BVHTree.FromPolygons(V, TF)
 
 
+def lap_on():
+    """넓적다리를 든 각도만큼 앉은 튜닉의 모양을 켠다 (게임의 hero.gd와 같은 식)"""
+    down = lambda n: ((rig.pose.bones[n].matrix @ rest_mat[n].inverted()).to_3x3() @ Vector((0, 0, -1))).normalized()
+    h = down("hips")
+    for s in "LR":
+        x = max(0.0, min(1.0, (math.degrees(h.angle(down("thigh." + s))) - C["lap_deg"][0]) / (C["lap_deg"][1] - C["lap_deg"][0])))
+        tun.data.shape_keys.key_blocks["lap." + s].value = x * x * (3 - 2 * x)
+
+
+if C["lap"]:
+    z = np.load(C["lap"]); tun.shape_key_add(name="Basis"); co = np.empty(len(tun.data.vertices) * 3); tun.data.vertices.foreach_get("co", co)
+    assert len(z["rest"]) == len(tun.data.vertices), "lap.py를 돌린 튜닉과 꼭짓점 수가 다르다"
+    Mi = np.linalg.inv(np.array(tun.matrix_world)[:3, :3])
+    for s in "LR":
+        kb = tun.shape_key_add(name="lap." + s); kb.data.foreach_set("co", (co.reshape(-1, 3) + z["d" + s] @ Mi.T).ravel()); kb.value = 0.0
+
+
 def lbs(p, w):
     acc = Vector((0.0, 0.0, 0.0))
     for gi, wt in w.items():
@@ -275,6 +294,9 @@ for an in C["actions"]:
     f0, f1 = (int(x) for x in act.frame_range)
     for f in range(f0, f1 + 1):
         sc.frame_set(f)
+        if C["lap"]:
+            lap_on()
+            bpy.context.view_layer.update()
         bvh = tunic_bvh()
         A = lbs(P[0], w_loop)
         pts, f_dir = drape(bvh, A)
