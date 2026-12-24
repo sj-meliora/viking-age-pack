@@ -19,12 +19,21 @@ uniform float gain = 0.82;
 varying float v_h;
 varying float v_k;
 varying float v_d;
+varying flat float v_r; // 포기마다의 무작위 값. 섞이지 않게 flat으로 넘긴다
+
+// 정수 둘로 0~1의 값을 뽑는다. 정수만 받으므로 장마다 값이 달라지지 않는다
+float pick(vec2 n) {
+	vec3 q = fract(n.xyx * 0.1031);
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
 
 void vertex() {
 	vec3 root = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	float h = 1.0 - UV.y;
 	v_h = h;
 	float rnd = INSTANCE_CUSTOM.r;
+	v_r = rnd;
 	UV.x = clamp(UV.x, 0.01, 0.99) * 0.25 + floor(INSTANCE_CUSTOM.g * 4.0) * 0.25;
 	float d = distance(root.xz, CAMERA_POSITION_WORLD.xz);
 	v_d = d;
@@ -58,8 +67,10 @@ void fragment() {
 	// 겨울: 거둔 밭의 그루터기. 낫으로 벤 높이(12~18 cm) 위는 그리지 않는다 (#33)
 	// 줄기마다 벤 높이를 달리한다. 포기마다 하나의 높이로 자르면 빗살처럼 가지런했다
 	if (snow_amount + autumn_amount > 0.5) {
-		float stalk = fract(sin(floor(UV.x * 88.0) * 12.9898 + v_k * 311.7) * 43758.5453);
-		if (v_h > 0.075 + 0.05 * fract(v_k * 37.0) + 0.075 * stalk || stalk < 0.18 || fract(v_k * 91.7) < 0.35 * snow_amount) discard; // 셋 가운데 하나는 눈에 다 묻힌다
+		// 전에는 바람에 따라 바뀌는 밝기(v_k)를 큰 수에 곱해 뽑아서, 바람이 불면 밑동의 높이와 자리가 장마다 새로 뽑혔다.
+		// 사용자가 "밑동밖에 안남은 풀들이 움직이는게 뭔가 부자연스러웠어"라고 한 것이 이것이다 (#33)
+		float stalk = pick(vec2(floor(UV.x * 88.0), floor(v_r * 1021.0)));
+		if (v_h > 0.075 + 0.05 * fract(v_r * 37.0) + 0.075 * stalk || stalk < 0.18 || fract(v_r * 91.7) < 0.35 * snow_amount) discard; // 셋 가운데 하나는 눈에 다 묻힌다
 	}
 	vec4 c = texture(tex, UV, fsr_bias);
 	// 멀리서는 줄기가 화소보다 가늘어서 밉맵의 알파가 옅어진다. 자르는 값을 낮춰 성기지 않게 한다

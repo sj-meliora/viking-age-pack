@@ -61,11 +61,34 @@ func _shaded(shader: String, tex: String) -> ShaderMaterial:
 	m.set_shader_parameter("tex", _tex(tex))
 	return m
 
+# 얼굴을 다시 깎은 모델인가. 그 모델만 눈의 자리(eye)와 빛의 원뿔을 품고 있어서 skin.gdshader와 hair.gdshader로 그릴 수 있다.
+# 사용자가 새 얼굴을 판정할 때까지는 0.1.91의 모델과 그때의 재질로 그린다. 새 얼굴이 정해지면 _plain과 함께 지운다 (#53)
+var carved := false
+func _plain(tex: String, hair: bool) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = _tex(tex)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.albedo_color = Color(0.87, 0.87, 0.87) if hair else Color(0.88, 0.88, 0.88)
+	m.roughness = 0.62 if hair else 0.74
+	m.metallic_specular = 0.16 if hair else 0.22
+	if hair:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		m.alpha_scissor_threshold = 0.45
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	else:
+		m.subsurf_scatter_enabled = Settings.sss
+		m.subsurf_scatter_strength = 0.20
+		m.subsurf_scatter_skin_mode = true
+	return m
+
 func _materials(who: String) -> Dictionary:
+	carved = info.has("eye")
+	var cloth := _cloth(who + "-cloth")
+	if not carved: return {"skin": _plain(who + "-skin", false), "hair": _plain(who + "-hair", true), "cloth": cloth}
 	var skin := _shaded("skin", who + "-skin")
-	var e: Array = info.get("eye", [0, 0, 0, 0])
+	var e: Array = info.eye
 	skin.set_shader_parameter("eye_rect", Vector4(e[0], e[1], e[2], e[3]))
-	return {"skin": skin, "hair": _shaded("hair", who + "-hair"), "cloth": _cloth(who + "-cloth")}
+	return {"skin": skin, "hair": _shaded("hair", who + "-hair"), "cloth": cloth}
 
 func _cloth(tex: String) -> ShaderMaterial:
 	var cloth := _shaded("cloth", tex)
@@ -97,8 +120,8 @@ func _spawn(who: String, node: String) -> void:
 	var wear := {"day": _wear(who, "day", mats)}
 	if ResourceLoader.exists("res://assets/people/%s-night.glb" % who): # 살과 머리카락의 재질은 두 옷차림이 함께 쓴다
 		var cloth := _cloth(who + "-night-cloth")
-		var limb := _shaded("skin", who + "-night-limb")
-		limb.set_shader_parameter("marked", false)
+		var limb: Material = _shaded("skin", who + "-night-limb") if carved else _plain(who + "-night-limb", false)
+		if carved: limb.set_shader_parameter("marked", false)
 		wear.night = _wear(who, "night", {"skin": mats.skin, "hair": mats.hair, "cloth": cloth, "limb": limb, "feet": limb, "shoes": cloth})
 	var p := {"who": who, "wear": wear, "outfit": "day", "unseen": 0.0, "fresh": true,
 		"pos": Vector2.ZERO, "yaw": 0.0, "y": 0.0, "state": "stand", "left": rng.randf_range(6.0, 12.0), "node_at": node, "stop": STOPS.find(node), "route": [], "goal": node,
@@ -401,7 +424,7 @@ func _look(p: Dictionary, dt: float, hero: Vector3) -> void:
 	var want: Vector2 = aim + p.glance - Vector2(p.gaze, p.nod)
 	want = Vector2(clampf(want.x, -0.42, 0.42), clampf(want.y, -0.26, 0.2))
 	p.eyes = p.eyes.lerp(want, 1.0 - exp(-dt * 26.0))
-	p.mats.skin.set_shader_parameter("gaze", Vector2(p.eyes.x, -p.eyes.y) * 0.95)
+	if carved: p.mats.skin.set_shader_parameter("gaze", Vector2(p.eyes.x, -p.eyes.y) * 0.95)
 	# 깜박임: 0.09초에 감고 0.16초에 뜬다. 눈을 내리깔면 눈꺼풀도 조금 따라 내려온다
 	p.blink -= dt
 	if p.blink < -0.25: p.blink = rng.randf_range(1.8, 5.2) if rng.randf() > 0.12 else 0.12
@@ -410,7 +433,7 @@ func _look(p: Dictionary, dt: float, hero: Vector3) -> void:
 	var lid: float = LID * maxf(shut, clampf(-p.eyes.y, 0.0, 0.26) * 0.9)
 	var sk: Skeleton3D = p.sk
 	for i in p.lids:
-		if i >= 0: sk.set_bone_pose_rotation(i, sk.get_bone_rest(i).basis.get_rotation_quaternion() * Quaternion(LID_AXIS, lid))
+		if i >= 0 and carved: sk.set_bone_pose_rotation(i, sk.get_bone_rest(i).basis.get_rotation_quaternion() * Quaternion(LID_AXIS, lid))
 	if absf(p.gaze) < 0.004 and absf(p.nod) < 0.004: return
 	for q in [["neck", 0.4], ["head", 0.6]]:
 		var i: int = p[q[0]]

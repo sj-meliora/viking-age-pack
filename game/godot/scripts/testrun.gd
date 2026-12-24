@@ -121,6 +121,7 @@ func _ready() -> void:
 		"animals": _animals()
 		"people": _people()
 		"film": await _film()
+		"face": await _face()
 		"camera": _camera_sway()
 		"touch": await _touch()
 		"perf": await _perf()
@@ -761,6 +762,54 @@ func _people() -> void:
 	fa.close()
 	for e in out.edges: print(e)
 	for d in out.days: print(d, " ", out.days[d])
+
+# 얼굴의 시험대 (#52): 정한 자리와 빛에서 가까이, 말할 만한 거리, 조작 카메라의 거리로 굽는다. 고칠 때마다 같은 그림을 견준다
+# --scenes=late,noon,…  --shots=near,side,talk,play  --look=1이면 카메라 쪽을 본다
+const FACE_SCENES := {
+	"late": ["late", "sun", "garden", 0.0], "noon": ["noon", "sun", "garden", 0.0], "morning": ["morning", "sun", "garden", 0.0],
+	"evening": ["evening", "sun", "garden", 0.0], "cloud": ["late", "cloud", "garden", 0.0], "back": ["late", "sun", "garden", 180.0],
+	"hall": ["night", "sun", "hearth", 0.0]}
+const FACE_SHOTS := {"near": [0.0, 0.62, 0.0], "side": [38.0, 0.66, 0.02], "talk": [-22.0, 1.5, 0.05], "play": [12.0, 3.4, 0.25],
+	"photo": [0.0, 7.0, 0.0, 3.2]} # photo: 멀리서 좁은 화각으로, 입력 그림과 같은 원근 (닮음을 재는 데 쓴다)
+func _face() -> void:
+	var dir: String = args.get("out", "user://face")
+	DirAccess.make_dir_recursive_absolute(dir)
+	var w: World = main.world
+	var ps: People = w.people
+	var p: Dictionary = ps.list[0]
+	var dt := 1.0 / 30.0
+	for c in main.get_children():
+		if c is CanvasLayer: c.visible = false
+	for sc in str(args.get("scenes", "late,noon,morning,evening,cloud,back,hall")).split(","):
+		var e: Array = FACE_SCENES[sc]
+		if w.mood != e[1]: w.apply_mood(e[1])
+		if w.time_name != e[0]: w.set_time(e[0])
+		p.home = sc == "hall"
+		p.fresh = false
+		ps.dress(p, "night" if sc == "hall" else "day")
+		main.hero.place(-30.0, 0.0, 0.0)
+		ps.put(p, e[2])
+		p.yaw += deg_to_rad(e[3])
+		p.left = 1e6
+		p.calm = not args.has("look")
+		p.fresh_light = true
+		for i in 45: ps.step(dt, main.hero.position, p.node.position)
+		for sh in str(args.get("shots", "near,side,talk,play")).split(","):
+			var q: Array = FACE_SHOTS[sh]
+			p.eyes = Vector2.ZERO
+			p.glance = Vector2.ZERO
+			p.dart = 9.0
+			p.blink = 3.0
+			for i in 3: main.step(dt)
+			var hd: Vector3 = (p.sk.global_transform * p.sk.get_bone_global_pose(p.head)).origin + Vector3(0, 0.055, 0)
+			var a: float = p.yaw + deg_to_rad(q[0])
+			var fov: float = main.camera.fov
+			if q.size() > 3: main.camera.fov = q[3]
+			main.camera.look_at_from_position(hd + Vector3(sin(a) * q[1], q[2], cos(a) * q[1]), hd - Vector3(0, 0.0 if q[1] < 1.0 or q.size() > 3 else 0.12 * q[1], 0))
+			await RenderingServer.frame_post_draw
+			await RenderingServer.frame_post_draw
+			_save("%s/%s-%s.png" % [dir, sc, sh])
+			main.camera.fov = fov
 
 # 식구의 모습을 그린다: --test=film --out=<폴더> --cam=<몸에서 본 방위(도)>:<거리>:<높이>[:<보는 높이>],... --frames=36 --from=garden --to=yard
 # --warm=1.2(먼저 걷는 시간) --times=late,night --beside=0.8(주인공을 옆에 나란히 세운다)
