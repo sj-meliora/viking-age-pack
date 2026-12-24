@@ -255,13 +255,16 @@ def main():
         x, y, w, h = box
         m, p, nn, tid = TX.surface(u01[sel], v, N, t[sel], w, h)
         g = lambda s1, s2=None: (lambda a: a / a.std())(nd.gaussian_filter(rng.standard_normal((h, w)), (s1, s2 or s1)))
-        mot = 1 + 0.10 * g(14) + 0.07 * g(4) + 0.05 * g(0.8)
+        mot = 1 + 0.08 * g(16) + 0.04 * g(4) + 0.05 * g(0.8)
         # 발등이 접히는 곳의 잔주름과, 발끝과 뒤꿈치가 닳아 밝은 곳, 바닥 가까이의 흙때
         fy = (p[..., 1] - yy[0]) / (yy[-1] - yy[0])
         crease = np.clip(g(1.2, 9) - 0.6, 0, 2) * np.exp(-((fy - 0.36) / 0.07) ** 2) * np.clip((p[..., 2] - 0.02) / 0.02, 0, 1)
-        o = leather * mot[..., None] * (1 - 0.30 * crease)[..., None] * (0.72 + 0.4 * np.clip(p[..., 2] / 0.06, 0, 1) * np.clip(1.15 - 0.5 * np.clip((p[..., 2] - 0.08) / 0.06, 0, 1), 0, 1))[..., None]
+        o = leather * mot[..., None] * (1 - 0.12 * crease)[..., None] * (0.72 + 0.4 * np.clip(p[..., 2] / 0.06, 0, 1) * np.clip(1.15 - 0.5 * np.clip((p[..., 2] - 0.08) / 0.06, 0, 1), 0, 1))[..., None]
         wear = np.exp(-((fy - 0.10) / 0.10) ** 2) * 0.35 + np.exp(-((fy - 0.97) / 0.05) ** 2) * 0.2
         o = o * (1 + wear * np.clip(0.7 + 0.4 * g(5), 0, 1.6))[..., None]
+        # 밑창과 갑피를 잇는 솔기: 바닥에서 11 mm 위의 골과, 그 아래의 도톰하고 어두운 밑창의 옆면
+        seam = np.exp(-((p[..., 2] - 0.011) / 0.0013) ** 2) * (0.7 + 0.3 * np.sign(np.sin(p[..., 1] / 0.0021)))
+        o = o * (1 - 0.62 * seam - 0.34 * np.clip((0.0105 - p[..., 2]) / 0.001, 0, 1))[..., None]
         dirt = np.exp(-np.maximum(p[..., 2] - 0.008, 0) / 0.012) * np.clip(0.6 + 0.35 * g(7), 0, 1)
         o = o * (1 - 0.5 * dirt[..., None]) + lin(np.array([112, 96, 78]) / 255.) * 0.5 * dirt[..., None]
         welt = np.exp(-((p[..., 2] - 0.0085) / 0.0014) ** 2)

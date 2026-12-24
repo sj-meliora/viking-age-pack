@@ -156,7 +156,7 @@ func _probe_start() -> void:
 		_hide("땅", ["terrain"]),
 		_hide("숲과 나무", ["forest", "trees", "shrubs"]),
 		_hide("농장", ["house", "yard", "fence", "crops", "garden", "beach", "training", "animals", "bridge", "rocks", "outcrops", "furniture", "interior"]),
-		_hide("주인공", [[main.hero]]),
+		_hide("사람", [[main.hero], "people"]),
 		{"name": "해 그림자", "off": func(): w.sun.shadow_enabled = false, "on": func(): w.sun.shadow_enabled = true},
 		{"name": "구석 그늘", "off": func(): env.ssao_enabled = false, "on": func(): env.ssao_enabled = Settings.preset().ssao},
 		{"name": "빛 번짐", "off": func(): env.glow_enabled = false, "on": func(): env.glow_enabled = Settings.preset().glow},

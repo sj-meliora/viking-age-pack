@@ -109,7 +109,7 @@ func _ready() -> void:
 	if args.get("grass", "") == "0":
 		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "escape", "sound", "soles", "waterview"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "people", "escape", "sound", "soles", "waterview"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -119,6 +119,8 @@ func _ready() -> void:
 		"motion": _motion()
 		"escape": _escape()
 		"animals": _animals()
+		"people": _people()
+		"film": await _film()
 		"camera": _camera_sway()
 		"touch": await _touch()
 		"perf": await _perf()
@@ -663,6 +665,111 @@ func _animals() -> void:
 	fa.close()
 	for q in out.animals: print(JSON.stringify(q))
 
+# 식구가 다니는 길과 걸음 (#46): 이어진 자리 사이에 막는 것이 없는지, 디딘 발이 땅에서 얼마나 미끄러지는지, 밤에 집 안에 있는지
+func _people() -> void:
+	var w: World = main.world
+	var ps: People = w.people
+	var out := {"edges": [], "days": {}}
+	for a in People.NODES:
+		for b in People.NODES[a].link:
+			if a > b: continue
+			var pa := ps.at(a)
+			var pb := ps.at(b)
+			var n := int(pa.distance_to(pb) / 0.05) + 1
+			var room := INF
+			var where := Vector2.ZERO
+			for i in n + 1:
+				var q := pa.lerp(pb, float(i) / n)
+				for o in w.obstacles + w.near_walk(q):
+					if o.has("person") or o.has("animal"): continue
+					var nr := w._nearest(o, q)
+					var g: float = -1.0 if nr[2] else (nr[0] as Vector2).distance_to(q) - nr[1]
+					if g < room:
+						room = g
+						where = q
+			out.edges.append([a, b, snappedf(pa.distance_to(pb), 0.01), snappedf(room, 0.01), [snappedf(where.x, 0.01), snappedf(where.y, 0.01)]])
+	var p: Dictionary = ps.list[0]
+	var ids := []
+	for b in ["foot.L", "toe.L", "foot.R", "toe.R"]: ids.append(p.sk.find_bone(b))
+	var dt := 1.0 / 30.0
+	for tm in ["late", "night", "morning"]:
+		w.set_time(tm)
+		var secs := float(args.get("secs", "180"))
+		var stats := {"day_k": snappedf(w.day_k, 0.001), "walk_s": 0.0, "path_m": 0.0, "min_room": INF, "in_s": 0.0, "stops": []}
+		var slips := []
+		var was := []
+		for i in int(secs / dt):
+			var a0: Vector2 = p.pos
+			var st: String = p.state
+			ps.step(dt, Vector3(200, 0, 0), p.node.position + Vector3(0, 1, 5))
+			stats.path_m += a0.distance_to(p.pos)
+			if p.state == "walk": stats.walk_s += dt
+			elif st == "walk": stats.stops.append([p.node_at, snappedf(p.pos.x, 0.01), snappedf(p.pos.y, 0.01), int(rad_to_deg(p.yaw)), snappedf(i * dt, 0.1), p.inside])
+			if p.inside: stats.in_s += dt
+			for o in w.obstacles + w.near_walk(p.pos):
+				if o.has("person") or o.has("animal"): continue
+				var nr := w._nearest(o, p.pos)
+				stats.min_room = minf(stats.min_room, -1.0 if nr[2] else (nr[0] as Vector2).distance_to(p.pos) - nr[1])
+			var now := []
+			for k in ids: now.append((p.sk.global_transform * p.sk.get_bone_global_pose(k)).origin)
+			if p.state == "walk" and st == "walk" and was.size() == 4:
+				var best := 0
+				for k in 4: # 두 프레임 모두에서 가장 낮은 점이 디딘 점이다
+					if (now[k].y + was[k].y) - (0.0 if k % 2 == 1 else 0.055) < (now[best].y + was[best].y) - (0.0 if best % 2 == 1 else 0.055): best = k
+				slips.append(Vector2(now[best].x - was[best].x, now[best].z - was[best].z).length() / dt)
+			was = now
+		slips.sort()
+		if slips.size() > 0: stats.slip = [snappedf(slips[slips.size() / 2], 0.001), snappedf(slips[slips.size() * 9 / 10], 0.001)]
+		out.days[tm] = stats
+	var fa := FileAccess.open(args.get("out", "user://people.json"), FileAccess.WRITE)
+	fa.store_string(JSON.stringify(out, "  "))
+	fa.close()
+	for e in out.edges: print(e)
+	for d in out.days: print(d, " ", out.days[d])
+
+# 식구의 모습을 그린다: --test=film --out=<폴더> --cam=<몸에서 본 방위(도)>:<거리>:<높이>[:<보는 높이>],... --frames=36 --from=garden --to=yard
+# --warm=1.2(먼저 걷는 시간) --times=late,night --beside=0.8(주인공을 옆에 나란히 세운다)
+# --mats="skin:rim:0,cloth:roughness:0.9|..." 재질의 값을 |로 나눈 가지마다 바꿔 본다
+func _film() -> void:
+	var dir: String = args.get("out", "user://film")
+	DirAccess.make_dir_recursive_absolute(dir)
+	var w: World = main.world
+	var ps: People = w.people
+	var p: Dictionary = ps.list[0]
+	var dt := 1.0 / 30.0
+	for c in main.get_children():
+		if c is CanvasLayer: c.visible = false
+	for tm in str(args.get("times", w.time_name)).split(","):
+		if tm != w.time_name: w.set_time(tm)
+		p.home = w.day_k < People.NIGHT
+		var vi := 0
+		for v in str(args.get("mats", "")).split("|"):
+			for q in v.split(",", false):
+				var e := q.split(":")
+				if e[1] == "albedo": p.mats[e[0]].albedo_color = Color(float(e[2]), float(e[2]), float(e[2]))
+				else: p.mats[e[0]].set(e[1], float(e[2]))
+			var k := 0
+			for c in str(args.get("cam", "35:3.2:1.3")).split(","):
+				var q := c.split(":")
+				main.hero.place(-30.0, 0.0, 0.0)
+				ps.put(p, args.get("from", "garden"))
+				p.left = 1e6
+				if args.get("to", "") != "": ps.go(p, args["to"])
+				for i in int(float(args.get("warm", "1.0")) / dt): ps.step(dt, main.hero.position, p.node.position)
+				if args.has("beside"):
+					var s: Vector2 = p.pos + Vector2(cos(p.yaw), -sin(p.yaw)) * float(args["beside"])
+					main.hero.place(s.x, s.y, p.yaw)
+				for i in int(args.get("frames", "1")):
+					main.step(dt)
+					var a: float = p.yaw + deg_to_rad(float(q[0]))
+					var t: Vector3 = p.node.position + Vector3(0, float(q[3]) if q.size() > 3 else 0.92, 0)
+					if args.has("beside"): t += Vector3(cos(p.yaw), 0, -sin(p.yaw)) * float(args["beside"]) * 0.5
+					main.camera.look_at_from_position(p.node.position + (t - p.node.position) * Vector3(1, 0, 1) + Vector3(sin(a) * float(q[1]), float(q[2]), cos(a) * float(q[1])), t)
+					await RenderingServer.frame_post_draw
+					_save("%s/%s-v%d-c%d-%03d.png" % [dir, tm, vi, k, i])
+				k += 1
+			vi += 1
+
 func _herd_run(secs: float) -> Dictionary:
 	var w: World = main.world
 	var dt := 1.0 / 30.0
@@ -1039,7 +1146,7 @@ func _mask_begin() -> void:
 			_mask_nodes.append(n)
 	_mask_over = []
 	_mask_cover(main.hero, Color(1, 0, 0))
-	for g in ["house", "furniture", "animals"]: # 울타리는 셰이더가 스스로 칠한다(잘라낸 자리를 지킨다)
+	for g in ["house", "furniture", "animals", "people"]: # 울타리는 셰이더가 스스로 칠한다(잘라낸 자리를 지킨다)
 		for n in main.world.perf_groups.get(g, []): _mask_cover(n, Color(1, 0, 1))
 	RenderingServer.global_shader_parameter_set("review_mask", 1.0)
 

@@ -215,7 +215,7 @@ def main():
     A = cfg["atlas"]["skin"]
     S = A["size"]
     cen = V[T].mean(1)
-    isl_head = (tp.uv[TU][:, :, 0].min(1) > 0.635) & (tp.uv[TU][:, :, 1].min(1) > 0.14)
+    isl_head = (tp.uv[TU][:, :, 0].min(1) > 0.635) & (tp.uv[TU][:, :, 1].min(1) > 0.14) & (np.abs(cen[:, 0]) < 0.3)
     isl_hand = (tp.uv[TU][:, :, 0].min(1) > 0.565) & (tp.uv[TU][:, :, 1].max(1) < 0.2) & (cen[:, 0] > 0.5)
     isl_handr = (tp.uv[TU][:, :, 0].min(1) > 0.355) & (tp.uv[TU][:, :, 0].max(1) < 0.56) & (tp.uv[TU][:, :, 1].max(1) < 0.2) & (cen[:, 0] < -0.5)
     isl_neck = (cen[:, 2] > A["neck_from"]) & (np.abs(cen[:, 0]) < 0.115) & ~isl_head & (tp.uv[TU][:, :, 1].min(1) > 0.5)
@@ -296,12 +296,37 @@ def main():
     cav = cavity(V, T, N)
     cv = np.zeros((S, S)); cv[m] = cav[T[sel[paint]][tid[m]]].mean(1)
     cv = nd.gaussian_filter(np.where(hn, cv, 0), 2)
-    tip = np.zeros((S, S)); xm = V[hv, 0].max()
-    tip[hn] = np.clip((p[hn][:, 0] - (xm - 0.05)) / 0.05, 0, 1)
     rng = np.random.default_rng(7)
-    noise = nd.gaussian_filter(rng.standard_normal((S, S)), 3); noise /= noise.std()
-    hand = tone * (1 + 0.03 * noise[..., None]) * (1 - np.clip(-cv, 0, 1)[..., None] * [0.28, 0.40, 0.42]) * (1 + np.clip(cv, 0, 1)[..., None] * [0.05, 0.0, -0.02])
-    hand = hand * (1 - tip[..., None] * [0.0, 0.07, 0.06])
+    noise = nd.gaussian_filter(rng.standard_normal((S, S)), 9); noise /= noise.std()
+    fine = nd.gaussian_filter(rng.standard_normal((S, S)), 1.0); fine /= fine.std()
+    hand = tone * (1 + 0.018 * noise + 0.012 * fine)[..., None] * (1 - np.clip(-cv, 0, 1)[..., None] * [0.28, 0.40, 0.42]) * (1 + np.clip(cv, 0, 1)[..., None] * [0.05, 0.0, -0.02])
+    # 손가락 끝과 손등의 마디는 붉고, 마디에는 가로 주름이, 끝에는 손톱이 있다
+    ph, nh = p[hn], nn[hn]; red = np.zeros(len(ph)); line = np.zeros(len(ph)); nail = np.zeros(len(ph)); rim = np.zeros(len(ph))
+    bz = np.load(os.path.join(out, "body_t.npz"))
+    J = {q[2:]: bz[q].astype(float) for q in bz.files if q.startswith("j_finger")}
+    wr = bz["j_wrist.L"].astype(float)
+    up = np.cross(J["finger2-1.L"] - wr, J["finger5-1.L"] - wr); up /= np.linalg.norm(up); up = up if up[2] > 0 else -up   # 손등의 쪽
+    for i in range(1, 6):
+        a0, a1 = J["finger%d-3.L" % i], J["finger%d-3-tail.L" % i]; ax = (a1 - a0) / np.linalg.norm(a1 - a0)
+        d = (ph - a0) @ ax; r = np.linalg.norm(ph - a0 - d[:, None] * ax, axis=1); on = r < 0.014
+        end = d[on & (d < 0.05)].max(); red = np.maximum(red, np.clip((d - end + 0.022) / 0.018, 0, 1) * on * 0.9)
+        # 손톱의 쪽: 엄지는 손등과 다른 쪽을 보므로, 끝마디에서 손등에 가까운 결의 평균을 쓴다
+        u = up - ax * (up @ ax)
+        if i == 1:
+            u = np.cross(ax, np.cross(up + np.array([0, -1.4, 0]), ax))
+        u /= np.linalg.norm(u); w_ = np.cross(ax, u); rad = r[on & (np.abs(d - end + 0.008) < 0.004)].max()
+        half, long_ = 0.80 * rad, (0.0115 if i in (1, 3) else 0.0100 if i != 5 else 0.0082)
+        x_ = ((ph - a0) @ w_) / half; y_ = (d - (end - 0.0012 - long_ / 2)) / (long_ / 2); front = (nh @ u > 0.35) & on
+        e_ = (np.abs(x_) ** 2.6 + np.abs(y_) ** 2.6) ** (1 / 2.6)
+        nail = np.maximum(nail, front * np.clip((1.0 - e_) / 0.10, 0, 1)); rim = np.maximum(rim, front * np.exp(-((e_ - 1.04) / 0.09) ** 2) * np.clip(0.8 - y_, 0.25, 1))
+        for k_, s_ in ((1, 0.010), (2, 0.0065), (3, 0.0055)):
+            c_ = J["finger%d-%d.L" % (i, k_)]; q_ = ph - c_; f_ = q_ @ ax; g_ = np.linalg.norm(q_ - f_[:, None] * ax, axis=1) < 0.017
+            back = g_ * np.clip((nh @ up) / 0.5, 0, 1); red = np.maximum(red, 0.55 * back * np.exp(-(f_ / s_) ** 2))
+            if k_ > 1:
+                line = np.maximum(line, g_ * np.maximum.reduce([np.exp(-((f_ - o_) / 0.00055) ** 2) for o_ in (-0.0022, 0.0, 0.0021)]) * np.where(nh @ up > 0, 0.8, 0.6))
+    hc_ = hand[hn] * (1 - red[:, None] * [0.02, 0.17, 0.15]) * (1 - 0.22 * line[:, None] * [0.7, 1, 1])
+    hc_ = hc_ * (1 - nail[:, None]) + nail[:, None] * tone * [1.05, 0.98, 1.0]
+    hand[hn] = hc_ * (1 - 0.30 * rim[:, None] * [0.6, 1, 1])
     skin = np.where(hn[..., None], hand, skin)
     fill = pushpull(skin, m.astype(float))
     skin = np.where(m[..., None], skin, fill)
@@ -457,7 +482,12 @@ def tips(h, w, r, start=0.80):
         al[lock(c, 0.046, end, d, b)] = 1
         for _ in range(9):
             al[lock(c + r.normal(0, 0.030), r.uniform(0.003, 0.009), min(end * r.uniform(0.85, 1.12), 0.995), d + r.normal(0, 0.016), b + r.normal(0, 0.006))] = 1
-    return nd.gaussian_filter(al, 0.6)
+    a = nd.gaussian_filter(al, 0.6)
+    # 아주 가는 가닥과 위에 이어지지 않고 떠 있는 조각은 지운다. 멀리서는 끊겨서 등에 붙은 밝은 점으로 보였다
+    a = np.minimum(a, nd.gaussian_filter(nd.binary_opening(a > 0.4, np.ones((1, 4))).astype(float), 0.6))
+    lab, _ = nd.label(a > 0.35)
+    keep = np.unique(lab[int(0.3 * h)])
+    return np.where(np.isin(lab, keep[keep > 0]), a, 0)
 
 
 if __name__ == "__main__":

@@ -1311,5 +1311,365 @@
     "gain": 0.74
    }
   }
+ },
+ "rig": {
+  "arm_drop": 43,
+  "clavicle_share": 0.08,
+  "hips_y": 0.012,
+  "spread": [
+   0,
+   14
+  ],
+  "spread_radius": 0.1,
+  "relax_radius": 0.2,
+  "relax": 14,
+  "sleeve": {
+   "from_x": 0.17,
+   "blend": [
+    0.015,
+    0.075
+   ],
+   "size": [
+    [
+     0.0,
+     0.25,
+     0.52,
+     0.8,
+     1.0
+    ],
+    [
+     0.058,
+     0.053,
+     0.047,
+     0.042,
+     0.038
+    ]
+   ],
+   "shape": 0.7
+  },
+  "strap_gap": 0.003,
+  "shoulder_round": {
+   "radius": 0.13,
+   "iterations": 10
+  },
+  "fingers": {
+   "close": 0.72,
+   "thumb": 0.3
+  }
+ },
+ "motion": {
+  "plant": {
+   "pivot_hysteresis": 0.004,
+   "tip": "mesh",
+   "pin_no_float": true,
+   "toe_off": {
+    "height": 0.0,
+    "speed": 1.5,
+    "frames": 3,
+    "relative": true
+   },
+   "toe_level": {
+    "window": 12,
+    "max": 15,
+    "foot": 8
+   },
+   "reach_toe_off": true,
+   "exact_pin": true,
+   "swing_clearance": 0.008,
+   "landing_frames": 2,
+   "heel_rise": {
+    "reach": 0.993,
+    "max": 35,
+    "smooth": 1.0
+   }
+  },
+  "fps": 30,
+  "upper_arm_twist": {
+   "keep": 0.3
+  },
+  "clavicle": {
+   "rhythm": 0.1,
+   "keep": 1.0
+  },
+  "arm_clear": {
+   "margin": 0.004,
+   "press": 0.035,
+   "hand_back": 0.6,
+   "iterations": 4,
+   "smooth": 1.5,
+   "smooth2": 2.0,
+   "obstacle_z": [
+    0.33,
+    0.86
+   ],
+   "hand_pass": true,
+   "vertex_step": 2,
+   "reach": 0.05
+  },
+  "clips": [
+   {
+    "name": "idle",
+    "foot_toe_out": 8,
+    "bvh": "pipeline/mocap/cmu/82_08.bvh",
+    "kind": "idle",
+    "seconds": 3.5,
+    "head_range": 2.0,
+    "head_center": 1.0,
+    "blink": [
+     1.6
+    ],
+    "breath": {
+     "cycles": 1,
+     "inhale": 0.4,
+     "chest": 0.25,
+     "upper_chest": 0.35,
+     "shoulder": 0.9
+    },
+    "stance": {
+     "knee": 4.0,
+     "keep": 0.5
+    },
+    "neck": {
+     "lean": 1.0
+    },
+    "gaze": {
+     "pitch": 1.5,
+     "neck_share": 0.0
+    },
+    "plant": {
+     "reach": 0.9995,
+     "ik_reach": 0.9995,
+     "heel_rise": false
+    },
+    "smooth": {
+     "sigma": 2.0
+    },
+    "search": [
+     1,
+     1000
+    ],
+    "hand": "relaxed"
+   },
+   {
+    "name": "walk",
+    "foot_toe_out": 4,
+    "time_scale": 0.98,
+    "bvh": "pipeline/mocap/cmu/43_01.bvh",
+    "step_width": {
+     "width": 0.09
+    },
+    "kind": "cycle",
+    "symmetry": {
+     "bones": "all",
+     "share": 0.5
+    },
+    "hand": "relaxed",
+    "arm_swing": {
+     "factor": 1.25,
+     "shift": 0.0
+    },
+    "forearm_swing": {
+     "min": 16,
+     "max": 34,
+     "lag": 2
+    },
+    "neck": {
+     "lean": 2.0
+    },
+    "arm_clear": {
+     "press": 0.03,
+     "hand_back": 0.8,
+     "obstacle_arm_max": 0.02
+    },
+    "period": [
+     0.8,
+     1.5
+    ],
+    "ground_percentile": 50,
+    "stride": {
+     "scale": 0.92,
+     "lift": 1.0
+    }
+   }
+  ],
+  "hands": {
+   "relaxed": {
+    "thumb": [
+     8,
+     14,
+     14
+    ],
+    "index": [
+     20,
+     26,
+     12
+    ],
+    "middle": [
+     26,
+     30,
+     14
+    ],
+    "ring": [
+     31,
+     33,
+     15
+    ],
+    "pinky": [
+     35,
+     33,
+     16
+    ]
+   }
+  }
+ },
+ "drape": {
+  "skirt": {
+   "net": [
+    26,
+    48
+   ],
+   "axis": [
+    0,
+    0.002
+   ],
+   "pin": [
+    0.98,
+    0.93
+   ],
+   "pinned": 3,
+   "top": 0.93,
+   "levels": [
+    0.77,
+    0.58,
+    0.39,
+    0.19
+   ],
+   "bones": 12,
+   "squeeze": 0.75,
+   "open": 1.12,
+   "damp": 0.9,
+   "air": 0.6,
+   "friction": 0.25,
+   "margin": 0.016,
+   "tilt": 0.5,
+   "stiff": [
+    [
+     0.93,
+     0.8,
+     0.55,
+     0.15
+    ],
+    [
+     400,
+     90,
+     18,
+     7
+    ]
+   ],
+   "clear": 4
+  },
+  "hair": {
+   "net": [
+    14,
+    7
+   ],
+   "pin": [
+    1.56,
+    1.5
+   ],
+   "pinned": 2,
+   "top": 1.49,
+   "levels": [
+    1.36,
+    1.23,
+    1.1
+   ],
+   "bones": 3,
+   "squeeze": 0.9,
+   "open": 1.05,
+   "damp": 0.9,
+   "air": 0.6,
+   "friction": 0.2,
+   "margin": 0.02,
+   "stiff": [
+    [
+     1.56,
+     1.4,
+     1.06
+    ],
+    [
+     300,
+     60,
+     18
+    ]
+   ]
+  }
+ },
+ "export": {
+  "faces": {
+   "face": 2600,
+   "scalp": 900,
+   "neck": 500,
+   "hand": 1000,
+   "fall": 3600,
+   "braid_l": 800,
+   "braid_r": 800,
+   "knot": 900,
+   "shift": 2300,
+   "dress": 2300,
+   "shoe_l": 520,
+   "shoe_r": 520
+  },
+  "neck_top": 1.46,
+  "face_front": -0.005,
+  "shift_from": 1.16,
+  "shift_inside": 0.15,
+  "error": 0.05,
+  "tone": {
+   "skin": [
+    0.74,
+    0.9
+   ],
+   "hair": [
+    0.9,
+    0.7
+   ],
+   "other": [
+    0.85,
+    0.95
+   ],
+   "cloth": {
+    "dress": [
+     0.92,
+     0.62
+    ],
+    "strap": [
+     0.92,
+     0.62
+    ],
+    "under": [
+     0.68,
+     0.92,
+     0.6
+    ],
+    "sleeve": [
+     0.68,
+     0.92,
+     0.9,
+     4
+    ],
+    "yoke_front": [
+     0.68,
+     0.92,
+     0.6
+    ],
+    "yoke_back": [
+     0.68,
+     0.92,
+     0.6
+    ]
+   }
+  },
+  "sleeve_calm": 0.75
  }
 }

@@ -437,6 +437,7 @@ func _apply_quality() -> void:
 	btn_quality.text = "화질: " + Settings.LABEL[Settings.level]
 	# 피부의 빛 번짐(SSS)을 화질에 맞춰 켜고 끈다
 	hero.set_sss(Settings.sss)
+	world.people.set_sss(Settings.sss)
 
 func _set_scale(s: float) -> void:
 	var vp := get_viewport()
@@ -561,6 +562,7 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	world.farm.update(p)
 	world.crops.update(p, world.grass_level)
 	world.animals.step(dt, hero.position, p)
+	world.people.step(dt, hero.position, p)
 	var want_in := 1.0 if world.camera_inside(p) or world.yard.room_of(p) != null else 0.0
 	indoor_k = want_in if snap else lerpf(indoor_k, want_in, 1.0 - exp(-dt * 2.5))
 	world.env.tonemap_exposure = lerpf(world.exposure_out, EXPOSURE_IN / world.hall_k * lerpf(EXPOSURE_NIGHT_IN, 1.0, smoothstep(0.12, 0.75, world.day_k)), indoor_k)

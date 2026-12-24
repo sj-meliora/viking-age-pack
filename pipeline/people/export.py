@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""skin.npz와 motion.npz를 게임에 넣는 GLB 하나로 내보낸다. 텍스처는 GLB에 넣지 않고 옆에 PNG로 둔다.
+
+실행: python3 pipeline/people/export.py <설정.json> <출력 폴더> <GLB를 둘 폴더> [이름]
+
+- 면 줄이기는 meshoptimizer(pip install meshoptimizer)로 한다. 새 정점을 만들지 않고 있던 정점만 골라 쓰므로 가중치와
+  무늬 좌표가 그대로 남고, 무늬의 이음매도 지켜진다. 부품마다의 목표는 설정의 export.faces에 있다.
+- 재질은 셋이다: 0 살(얼굴, 목, 손, 눈), 1 머리카락(투명한 끝), 2 옷.
+- 좌표는 glTF의 규칙(Y가 위, 앞이 +Z)으로 바꾼다.
+"""
+import json
+import os
+import shutil
+import struct
+import sys
+
+import numpy as np
+from scipy import ndimage as nd
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import posed  # noqa: E402
+
+C = np.array([[1, 0, 0], [0, 0, 1], [0, -1.0, 0]])            # (왼쪽, 뒤, 위) -> (왼쪽, 위, 앞)
+MATS = ("skin", "hair", "cloth")
+
+
+def split(M):
+    """무늬 좌표의 이음매에서 정점을 나눈다: (정점, 결, 무늬 좌표, 뼈, 몫, 삼각형, 재질, 부품)."""
+    off = np.cumsum([0] + [len(M.r[k + ".v"]) for k in M.keys]); f = M.T.reshape(-1); uv = M.UV.reshape(-1, 2)
+    q = np.round(uv * 16384).astype(np.int64); key = f.astype(np.int64) << 34 | (q[:, 0] + 8192) << 17 | (q[:, 1] + 8192)
+    _, i, inv = np.unique(key, return_index=True, return_inverse=True)
+    part = np.searchsorted(off, f[::3], "right") - 1
+    return M.v[f[i]], M.n0[f[i]], uv[i], M.j[f[i]], M.w[f[i]], inv.reshape(-1, 3), M.K.astype(int), part
+
+
+def reduce(v, n, uv, t, target, lock=None, err=0.02):
+    import ctypes as ct
+    from meshoptimizer._loader import lib
+    fn = lib.meshopt_simplifyWithAttributes; F, U, Z = ct.POINTER(ct.c_float), ct.POINTER(ct.c_uint), ct.c_size_t
+    fn.argtypes = [U, U, Z, F, Z, Z, F, Z, F, Z, ct.c_void_p, Z, ct.c_float, ct.c_uint, F]; fn.restype = Z   # 파이썬 묶음은 인자의 형을 정해 두지 않았다
+    use = np.unique(t); mp = np.zeros(len(v), np.uint32); mp[use] = np.arange(len(use))
+    p = v[use].astype("f4"); at = np.concatenate([n[use], uv[use]], 1).astype("f4"); idx = mp[t].astype(np.uint32).ravel(); dst = np.zeros_like(idx)
+    L = np.zeros(len(use), np.uint8) if lock is None else lock[use].astype(np.uint8); r = ct.c_float(0); aw = np.array([0.02, 0.02, 0.02, 0.15, 0.15], "f4")
+    fp = lambda a: a.ctypes.data_as(F)
+    k = fn(dst.ctypes.data_as(U), idx.ctypes.data_as(U), len(idx), fp(p), len(p), 12, fp(at), 20, fp(aw), 5, L.ctypes.data, int(target) * 3, err, 0, ct.byref(r))
+    return use[dst[:k].reshape(-1, 3)], float(r.value)
+
+
+def trs(G, par):
+    """뼈마다의 자리(뼈대 좌표)에서 부모에 대한 이동과 회전."""
+    from scipy.spatial.transform import Rotation as Ro
+    L = G if par is None else np.linalg.inv(par) @ G
+    U, _, Vt = np.linalg.svd(L[..., :3, :3]); q = Ro.from_matrix((U @ Vt).reshape(-1, 3, 3)).as_quat().reshape(*L.shape[:-2], 4)
+    if q.ndim == 2:
+        for i in range(1, len(q)):
+            if q[i] @ q[i - 1] < 0:
+                q[i] *= -1
+    return L[..., :3, 3], q
+
+
+def write(path, name, prims, names, parent, rest, clips):
+    buf, views, acc = bytearray(), [], []
+
+    def add(a, ct, typ, target=None, mm=False, norm=False):
+        while len(buf) % 4:
+            buf.append(0)
+        views.append({"buffer": 0, "byteOffset": len(buf), "byteLength": a.nbytes, **({"target": target} if target else {})}); buf.extend(a.tobytes())
+        x = {"bufferView": len(views) - 1, "componentType": ct, "count": len(a), "type": typ, **({"normalized": True} if norm else {})}
+        if mm:
+            b = a.reshape(len(a), -1); x["min"], x["max"] = b.min(0).tolist(), b.max(0).tolist()
+        acc.append(x); return len(acc) - 1
+    P = []
+    for k, (v, n, uv, j, w, t) in prims.items():
+        wq = np.floor(w * 255 + 0.5).astype(int); wq[:, 0] += 255 - wq.sum(1)
+        P.append({"attributes": {"POSITION": add((v @ C.T).astype("<f4"), 5126, "VEC3", 34962, True), "NORMAL": add((n @ C.T).astype("<f4"), 5126, "VEC3", 34962),
+                                 "TEXCOORD_0": add(uv.astype("<f4"), 5126, "VEC2", 34962), "JOINTS_0": add(np.where(wq > 0, j, 0).astype("u1"), 5121, "VEC4", 34962),
+                                 "WEIGHTS_0": add(wq.astype("u1"), 5121, "VEC4", 34962, norm=True)},
+                  "indices": add(t.astype("<u2").reshape(-1), 5123, "SCALAR", 34963), "material": MATS.index(k)})
+    K = np.eye(4); K[:3, :3] = C; G0 = K @ rest; n = len(names); nodes = []
+    for i in range(n):
+        p, q = trs(G0[i], G0[parent[i]] if parent[i] >= 0 else None)
+        nd = {"name": names[i], "translation": p.tolist(), "rotation": q.tolist()}; ch = [c for c in range(n) if parent[c] == i]
+        if ch:
+            nd["children"] = ch
+        nodes.append(nd)
+    nodes += [{"name": name, "mesh": 0, "skin": 0}, {"name": name + "_rig", "children": [i for i in range(n) if parent[i] < 0] + [n]}]
+    an = []
+    for nm, D in clips.items():
+        D = np.concatenate([D, D[:1]]); G = K @ D @ rest; ti = add((np.arange(len(D)) / 30).astype("<f4"), 5126, "SCALAR", None, True); sm, ch = [], []
+        for i in range(n):
+            p, q = trs(G[:, i], G[:, parent[i]] if parent[i] >= 0 else None); p0, q0 = trs(G0[i], G0[parent[i]] if parent[i] >= 0 else None)
+            for path_, a, b, tol, typ in (("rotation", q, q0, 2e-4, "VEC4"), ("translation", p, p0, 2e-4, "VEC3")):
+                if min(np.abs(a - b).max(), np.abs(a + b).max() if typ == "VEC4" else 9) < tol:
+                    continue
+                sm.append({"input": ti, "output": add(a.astype("<f4"), 5126, typ), "interpolation": "LINEAR"}); ch.append({"sampler": len(sm) - 1, "target": {"node": i, "path": path_}})
+        an.append({"name": nm, "samplers": sm, "channels": ch})
+    ibm = np.linalg.inv(G0).transpose(0, 2, 1).astype("<f4").reshape(-1, 16)
+    js = {"asset": {"version": "2.0", "generator": "viking-age-pack people/export.py"}, "scene": 0, "scenes": [{"nodes": [n + 1]}], "nodes": nodes,
+          "meshes": [{"name": name, "primitives": P}],
+          "materials": [{"name": m, "pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": 0.8}, "doubleSided": m != "skin"} for m in MATS],
+          "skins": [{"joints": list(range(n)), "inverseBindMatrices": add(ibm, 5126, "MAT4")}], "animations": an, "accessors": acc, "bufferViews": views}
+    while len(buf) % 4:
+        buf.append(0)
+    js["buffers"] = [{"byteLength": len(buf)}]; j = json.dumps(js, separators=(",", ":")).encode(); j += b" " * (-len(j) % 4)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<III", 0x46546C67, 2, 28 + len(j) + len(buf)) + struct.pack("<II", len(j), 0x4E4F534A) + j + struct.pack("<II", len(buf), 0x004E4942) + bytes(buf))
+
+
+def bleed(cfg, path):
+    """조각 사이의 빈 곳을 가장 가까운 조각의 색으로 채운다. 비워 두면 줄어든 그림(밉맵)에서 옷의 이음매에 흰 줄이 생긴다."""
+    from PIL import Image
+    a = np.asarray(Image.open(path) if isinstance(path, str) else path); m = np.zeros(a.shape[:2], bool)
+    for q in cfg["atlas"]["cloth"].values():
+        if isinstance(q, list) and len(q) == 4: x, y, w, h = q; m[y:y + h, x:x + w] = True
+    i = nd.distance_transform_edt(~m, return_distances=False, return_indices=True); return Image.fromarray(a[i[0], i[1]])
+
+
+def inset(cfg, uv, px=5):
+    """천의 무늬 좌표를 조각의 가장자리에서 조금 안으로 들인다. 이음매에서 옆 조각의 색이 섞이지 않게 한다."""
+    W, H = cfg["atlas"]["cloth"]["size"]; p = uv * [W, H]; o = p.copy()
+    for q in cfg["atlas"]["cloth"].values():
+        if isinstance(q, list) and len(q) == 4 and min(q[2:]) > 100:
+            x, y, w, h = q; b = (p[:, 0] >= x - 1) & (p[:, 0] <= x + w + 1) & (p[:, 1] >= y - 1) & (p[:, 1] <= y + h + 1)
+            o[b] = [x + px, y + 2] + (p[b] - [x, y]) * [(w - 2 * px) / w, (h - 4) / h]
+    return o / [W, H]
+
+
+def tone(cfg, out, dst, tc):
+    """그림에서 읽은 색에는 스튜디오의 빛이 섞여 있어서 게임의 해 아래에서는 하얗게 날아간다. 주인공의 살과 천에 맞춰 빛의 몫을 뺀다.
+    값은 [밝기의 배율, 채도의 배율]이고, 선형의 색에 곱한다."""
+    from PIL import Image
+    lin = lambda a: np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
+    srgb = lambda a: np.where(a <= 0.0031308, a * 12.92, 1.055 * np.clip(a, 1e-9, 1) ** (1 / 2.4) - 0.055)
+    def f(c, k):
+        l = (c @ [0.2126, 0.7152, 0.0722])[..., None]; return np.clip((l + (c - l) * k[1]) * k[0], 0, 1)
+    for nm in ("skin", "hair", "cloth"):
+        a = np.asarray(Image.open(os.path.join(out, nm + ".png"))).astype(float) / 255; c = lin(a[..., :3])
+        if nm == "cloth":
+            A = cfg["atlas"]["cloth"]; o = f(c, tc["other"])
+            for q, k in tc["cloth"].items():
+                x, y, w, h = A[q]; b = f(c[y:y + h, x:x + w], k)
+                if len(k) > 2: # 그림의 주름 그늘이 무늬처럼 보여서 넓은 얼룩만 옅게 한다
+                    l = b.mean(2); b = np.clip(b * ((l.mean() / np.clip(nd.gaussian_filter(l, k[3] if len(k) > 3 else 9, mode="nearest"), 1e-3, 1)) ** k[2])[..., None], 0, 1)
+                o[y:y + h, x:x + w] = b
+            c = o
+        else:
+            c = f(c, tc[nm])
+        a = Image.fromarray((np.dstack([srgb(c), a[..., 3:]]) * 255 + 0.5).astype("u1"))
+        if nm == "cloth": a = bleed(cfg, a)
+        a.save(os.path.join(dst, "%s-%s.png" % (cfg["name"], nm)), optimize=True)
+
+
+def main():
+    from PIL import Image
+    from scipy.spatial import cKDTree
+    cfg = json.load(open(sys.argv[1])); out, dst = sys.argv[2:4]; name = sys.argv[4] if len(sys.argv) > 4 else cfg["name"] + "-day"; ec = cfg["export"]
+    M = posed.Model(cfg, out)
+    # 소매 속의 손목처럼 무늬 좌표가 없는 살은 가장 가까운 살의 색을 쓴다
+    bare, skin = np.flatnonzero(M.K < 0), np.flatnonzero(M.K == 0); a = cKDTree(M.v[M.T[skin]].mean(1)).query(M.v[M.T[bare]].mean(1))[1]
+    M.UV[bare] = M.UV[skin[a]].mean(1, keepdims=True); M.K[bare] = 0
+    v, n, uv, j, w, t, k, part = split(M)
+    keys, res, rep = M.keys, {m: [] for m in range(3)}, []
+    # 드레스에 가리는 속 드레스의 몸통은 뺀다
+    c = v[t].mean(1); hide = np.array([keys[p] == "shift" for p in part]) & (c[:, 2] < ec["shift_from"]) & (np.abs(c[:, 0]) < ec["shift_inside"])
+    for p in range(len(keys)):
+        m = (part == p) & ~hide
+        if not m.any():
+            continue
+        for q in np.unique(k[m]):
+            f = t[m & (k == q)]; kind = keys[p]
+            groups = [(kind, np.ones(len(f), bool))]
+            if kind == "body":                               # 머리, 목, 손은 따로 줄인다
+                cc = v[f].mean(1); hand = np.abs(cc[:, 0]) > 0.3; neck = ~hand & (cc[:, 2] < ec["neck_top"]); face = ~hand & ~neck & (cc[:, 1] < ec["face_front"])
+                groups = [(a, b) for a, b in (("hand", hand), ("neck", neck), ("face", face), ("scalp", ~hand & ~neck & ~face)) if b.any()]
+                if p > 1:
+                    groups = [("eye", np.ones(len(f), bool))]
+            for g, b in groups:
+                goal = ec["faces"].get(g, 1.0); target = goal if goal > 1 else goal * b.sum()
+                if g == "hand":
+                    target *= 2
+                # 다른 조각과 맞닿는 가장자리는 묶어 둔다
+                lock = np.zeros(len(v), bool)
+                if len(groups) > 1:
+                    lock[np.intersect1d(np.unique(f[b]), np.unique(f[~b]))] = True
+                r, e = reduce(v, n, uv, f[b], target, lock, ec.get("error", 0.03)) if target < b.sum() * 0.98 else (f[b], 0.0)
+                res[q].append(r); rep.append("%s %d->%d" % (g, b.sum(), len(r)))
+    prims = {}
+    for q in range(3):
+        f = np.concatenate(res[q]); u, inv = np.unique(f, return_inverse=True); prims[MATS[q]] = (v[u], n[u], inset(cfg, uv[u]) if q == "cloth" else uv[u], j[u], w[u], inv.reshape(-1, 3))
+    mz = np.load(os.path.join(out, "motion.npz")); names = [str(a) for a in M.r["names"]]
+    os.makedirs(dst, exist_ok=True); path = os.path.join(dst, name + ".glb")
+    write(path, name, prims, names, [int(a) for a in M.r["parent"]], M.rest, {a: mz[a] for a in mz.files})
+    for f in ("cloth-orm.png", "cloth-n.png"):
+        a = np.asarray(Image.open(os.path.join(out, f))).copy()
+        if f == "cloth-n.png": # 소매는 좌우로 뒤집어 이은 그림이라 마름모무늬가 보인다. 결만 남기고 굴곡을 눕힌다
+            x, y, w, h = cfg["atlas"]["cloth"]["sleeve"]; b = a[y:y + h, x:x + w].astype(float)
+            a[y:y + h, x:x + w] = np.clip(b - ec["sleeve_calm"] * (nd.gaussian_filter(b, (4, 4, 0)) - [128, 128, 255][:b.shape[2]]), 0, 255)
+        bleed(cfg, Image.fromarray(a)).save(os.path.join(dst, "%s-%s" % (cfg["name"], f)), optimize=True)
+    tone(cfg, out, dst, ec["tone"])
+    tri = {a: len(b[5]) for a, b in prims.items()}
+    sp = json.load(open(os.path.join(out, "speed.json")))["speed"]
+    json.dump({"speeds": {a: b for a, b in sp.items() if b > 0}, "triangles": tri, "bones": len(names), "height": cfg["height"]}, open(os.path.join(dst, name + ".json"), "w"), indent=1)
+    print(", ".join(rep)); print("삼각형 %d (%s), 정점 %d, 뼈 %d, %.1f MB" % (sum(tri.values()), tri, sum(len(b[0]) for b in prims.values()), len(names), os.path.getsize(path) / 1e6))
+
+
+if __name__ == "__main__":
+    main()

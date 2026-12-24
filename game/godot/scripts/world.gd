@@ -56,6 +56,7 @@ var yard: Yard # 우물, 장작더미, 창고, 돼지우리 (scripts/yard.gd, #2
 var stream_mat: ShaderMaterial
 var decks := [] # 땅 대신 디디는 널(다리와 선착장): 한쪽 끝 a, 방향 d, 길이 len, 반폭 half, 바닥의 높이 prof [[a에서 잰 거리, 높이], …]
 var animals: Animals # 우리의 돼지와 방목지의 양 (#23)
+var people: People # 농장의 식구: 아내 (#46)
 var perf_groups := {} # 시험(--test=perf)에서 하나씩 숨겨 보는 묶음: 이름 → 노드 목록
 
 func build() -> void:
@@ -100,6 +101,9 @@ func build() -> void:
 	animals = Animals.new()
 	add_child(animals)
 	animals.build(self)
+	people = People.new()
+	add_child(people)
+	people.build(self)
 	_apply_far_light()
 	_apply_hall_light(mood_values(mood).get("sky_light", 1.0))
 	_grass()

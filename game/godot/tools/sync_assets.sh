@@ -67,6 +67,28 @@ mipmaps/generate=true
 detect_3d/compress_to=0
 IMP
 done
+# 식구 (#44~#46, pipeline/people): 아내의 모델과 동작(glb), 살과 머리카락과 옷의 그림
+wife="$here/../../pipeline/results/wife"
+mkdir -p "$here/assets/people"
+cp "$wife"/*.glb "$wife"/wife-*.png "$here/assets/people/"
+cp "$wife/wife-day.json" "$here/data/wife.json"
+for f in "$here/assets/people"/*.png; do
+case "$f" in *-n.png) nm=1;; *) nm=0;; esac
+[ -f "$f.import" ] || cat > "$f.import" <<IMP
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+
+[params]
+
+compress/mode=2
+compress/high_quality=true
+compress/normal_map=$nm
+mipmaps/generate=true
+detect_3d/compress_to=0
+IMP
+done
 for t in farm_ground farm_crops crops crops_barley crops_oats veg hay_col hay_nrm hay_card fish larder; do
 [ -f "$here/assets/farm/$t.png.import" ] || cat > "$here/assets/farm/$t.png.import" <<'IMP'
 [remap]
