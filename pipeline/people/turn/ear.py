@@ -26,7 +26,10 @@ def mirror(h, v0):
 def tuck(hz, c):
     """흘러내린 머리카락이 시작하는 앞 모서리를 귀의 뒤로 밀어 넣는다. 그대로 두면 귀의 위쪽 뒤에 상자의 모서리처럼 튀어나온다."""
     if not c: return
-    v = hz["fall.v"]; n = len(v) // 2; nv, nu = c["grid"]; g = v.reshape(2, nv, nu, 3); r = np.arange(nv)[:, None]; k = np.arange(nu)[None]; k = np.minimum(k, nu - 1 - k); w = sm(1 - r / c["rows"]) * sm(1 - k / c["cols"]); g[..., 0] -= np.sign(g[..., 0]) * w * c["in"]; g[..., 1] += w * c["back"]; g[..., 2] += w * c["up"]; print("귀 뒤의 머리카락: 가장 많이 옮긴 곳 %.1f mm" % (np.linalg.norm([c["in"], c["back"], c["up"]]) * 1e3)); hz["fall.v"] = g.reshape(-1, 3)
+    v = hz["fall.v"]; n = len(v) // 2; nv, nu = c["grid"]; g = v.reshape(2, nv, nu, 3); r = np.arange(nv)[:, None]; k = np.arange(nu)[None]; k = np.minimum(k, nu - 1 - k); w = sm(1 - r / c["rows"]) * sm(1 - k / c["cols"]); g[..., 0] -= np.sign(g[..., 0]) * w * c["in"]; g[..., 1] += w * c["back"]; g[..., 2] += w * c["up"]; 
+    for j in range(c["slope_rows"][1], c["slope_rows"][0] - 1, -1):      # 앞 가장자리가 어깨 위에서 갑자기 뒤로 꺾이지 않게, 목 옆에서부터 비스듬히 넘긴다
+        lim = g[:, j + 1, :, 1] - c["slope"] * (g[:, j, :, 2] - g[:, j + 1, :, 2]); e = lim - g[:, j, :, 1]; g[:, j, :, 1] += .5 * (e + np.sqrt(e * e + .006 ** 2)) * sm((np.abs(g[:, j, :, 0]) - .05) / .03)
+    print("귀 뒤의 머리카락: 가장 많이 옮긴 곳 %.1f mm" % (np.linalg.norm([c["in"], c["back"], c["up"]]) * 1e3)); hz["fall.v"] = g.reshape(-1, 3)
 
 
 def main():

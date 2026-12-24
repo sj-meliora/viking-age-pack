@@ -4,7 +4,8 @@ shader_type spatial;
 render_mode cull_disabled, specular_schlick_ggx, shadows_disabled;
 
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
-uniform vec3 tone = vec3(0.80);
+uniform vec3 tone = vec3(0.70);
+uniform float satur = 1.16;
 uniform float shade = 1.0;
 uniform mat3 to_rest = mat3(1.0);
 uniform float fill = 0.0;
@@ -21,7 +22,7 @@ void vertex() {
 
 void fragment() {
 	vec4 c = texture(tex, UV);
-	ALBEDO = c.rgb * tone;
+	ALBEDO = max(mix(vec3(dot(c.rgb, vec3(0.3, 0.6, 0.1))), c.rgb, satur), 0.0) * tone;
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.45;
 	ROUGHNESS = 0.58;
@@ -33,9 +34,10 @@ void fragment() {
 }
 
 void light() {
-	float nl = dot(NORMAL, LIGHT);
 	vec3 l = to_rest * (INV_VIEW_MATRIX * vec4(LIGHT, 0.0)).xyz;
-	float o = dot(v_open.xyz, v_open.xyz) < 0.2 ? 1.0 : smoothstep(-0.55, 0.15, dot(normalize(v_open.xyz), l) - v_open.w);
+	bool known = dot(v_open.xyz, v_open.xyz) >= 0.2;
+	float nl = mix(dot(NORMAL, LIGHT), known ? dot(normalize(v_open.xyz), l) : dot(NORMAL, LIGHT), 0.55);      // 다발의 굴곡마다 밝고 어두운 얼룩이 지지 않게, 둘레가 트인 쪽을 함께 본다
+	float o = !known ? 1.0 : smoothstep(-0.55, 0.15, dot(normalize(v_open.xyz), l) - v_open.w);
 	float a = (LIGHT_IS_DIRECTIONAL ? shade : ATTENUATION) * mix(0.28, 1.0, o);
 	float d = max((nl + wrap) / ((1.0 + wrap) * (1.0 + wrap)), 0.0) + through * max(-nl, 0.0);
 	DIFFUSE_LIGHT += LIGHT_COLOR / PI * d * a;

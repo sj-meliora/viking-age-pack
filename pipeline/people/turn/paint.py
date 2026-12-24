@@ -60,6 +60,14 @@ def inside(line, shape, inset=2):
     m = Image.new("L", (shape[1], shape[0])); ImageDraw.Draw(m).polygon([tuple(q) for q in line], fill=255); return nd.binary_erosion(np.asarray(m) > 0, iterations=inset)
 
 
+def strands(img, seen, f):
+    """영상에 보이지 않는 머리카락(뒤쪽과 어깨 아래)의 결을 만든다. 영상에 보인 네모에서 밝기의 분포와 밝기마다의 색을 재고, 완만하게 물결치는 긴 가닥의 무늬에 그 색을 입힌다."""
+    a, b, w, h = REG["fall"]; g = np.random.default_rng(8); u0, u1 = f["u"]; v0, v1 = f["v"]; box = np.s_[b + int(v0 * h):b + int(v1 * h), a + int(u0 * w):a + int(u1 * w)]; c = img[box][seen[box]]; l = c @ [.3, .59, .11]; pad = 80; H_, W_ = h, w + 2 * pad; n = np.zeros((H_, W_))
+    for su, sv, k in ((.7, 60, .8), (1.8, 90, .9), (6, 130, .7), (22, 170, .4)): q = nd.gaussian_filter(g.standard_normal((H_, W_)), (sv, su), mode="reflect"); n += k * q / q.std()
+    v, u = np.mgrid[0:h, 0:w].astype(float); ph = nd.gaussian_filter1d(np.cumsum(g.standard_normal(w)) * .22, 26); d = f["wave"] * np.sin(v / h * 2 * np.pi * f["turns"] + ph[None]) * np.clip(v / h * 3, .3, 1); n = nd.map_coordinates(n, [v, u + pad + d], order=1); r = n.argsort(axis=None).argsort().reshape(n.shape) / n.size
+    lo = np.quantile(l, .5 + (np.linspace(0, 1, 256) - .5) * .8); L = np.interp(r, np.linspace(0, 1, 256), lo); e = np.quantile(l, np.linspace(0, 1, 25)); m = np.array([c[(l >= e[i]) & (l <= e[i + 1])].mean(0) for i in range(24)]); x = (e[1:] + e[:-1]) / 2; return np.stack([np.interp(L, x, m[:, i]) for i in range(3)], -1)
+
+
 def ear_decal(cfg, b, V, tp, tx, skin, f, f0, Nv):
     """귀는 굴곡이 깊어서 여러 장을 섞으면 겹쳐 보인다. 옆에서 본 한 장을 그대로 비추고, 뒤쪽과 머리카락이 비친 곳은 살빛으로 잇는다."""
     bx = cfg["fit"]["face"]["ear"]; v0 = b["v0"]; body = np.unique(tp.f[tp.group == 0]); core = np.zeros(len(V), bool); i, p, a, sd, z, low, sk = f; n = skin.shape[0]; g = GL(n, n, 1); st, su = tx["skin_t"], tx["skin_uv"]
@@ -128,15 +136,15 @@ def main():
         for k, lw, col, c0 in see:
             for e, (v, sh) in enumerate(((lw, 9.0), (col, 400.0))): w = np.exp((c0 - top[k]) * sh) * np.clip((c0 + .05) / .3, .01, 1); num[e, k] += v * w[:, None]; den[e, k] += w
         return num[0] / den[0][:, None], num[1] / den[1][:, None], top
-    def apply(img, size, uv, X, N, tone, near=False, mark=False, use=None):
+    def apply(img, size, uv, X, N, tone, near=False, mark=False, use=None, flow=None):
         g = GL(size, size, 1); tid, bc = texels(g, uv, size); y, x = np.nonzero(tid >= 0); t, w = tid[y, x], bc[y, x][..., None]; Xt, Nt = (X[t] * w).sum(1), (N[t] * w).sum(1); Nt /= np.linalg.norm(Nt, axis=1)[:, None] + 1e-9
         k = Xt[:, 2] > 1.33; y, x, Xt, Nt = y[k], x[k], Xt[k], Nt[k]; kd = (img[y, x, 3] > 235).astype(int) if mark else np.ones(len(y), int); lo, hi, top = paint(Xt, Nt, kd, use); c = np.clip((top - .20) / .20, 0, 1) * np.clip((Xt[:, 2] - 1.33) / (.005 if mark else .06), 0, 1); c = c * c * (3 - 2 * c)
         col = np.where((top > .1)[:, None], lo + hi, 0)      # 낮은 결은 여러 장을 넓게 섞고, 잔결은 가장 정면인 장에서 가져온다
         old = img[y, x, :3].astype(float); seen = c > .95
-        if not mark and tone and not near:
-            pk = (old[:, 0] - old[:, 1]) > 1.35 * np.maximum(old[:, 1] - old[:, 2], 4); pk |= nd.binary_dilation(np.bincount(y[pk] * size + x[pk], minlength=size * size).reshape(size, size) > 0, iterations=4)[y, x]; g_ = seen & ~pk; ij = np.zeros((size, size), bool); ij[y[g_], x[g_]] = True; full = np.zeros((size, size, 3)); full[y[g_], x[g_]] = col[g_]; old[pk] = fold(full, ij, np.bincount(y[pk] * size + x[pk], minlength=size * size).reshape(size, size) > 0)[y[pk], x[pk]]
         if near and seen.any():
             m_ = np.zeros((size, size), bool); m_[y[seen], x[seen]] = True; f = np.zeros((size, size, 3)); f[y[seen], x[seen]] = col[seen]; nd_ = np.zeros((size, size), bool); nd_[y[c < 1], x[c < 1]] = True; old = fold(f, m_, nd_)[y, x]
+        elif flow:
+            full = np.zeros((size, size, 3)); full[y[seen], x[seen]] = col[seen]; ij = np.zeros((size, size), bool); ij[y[seen], x[seen]] = True; a, b, w_, h_ = REG["fall"]; f = strands(full, ij, flow); img[b:b + h_, a:a + w_, :3] = f; old = img[y, x, :3].astype(float); u_, v_ = (x - a) / w_, (y - b) / h_; m_ = np.minimum(u_, 1 - u_); s_ = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1)); c = c * s_((flow["u"][1] + .06 - m_) / .08) * s_((flow["v"][1] + .02 - v_) / .05) * s_((v_ - flow["v"][0] + .03) / .03)
         elif seen.sum() > 100 and tone:                       # 보이지 않는 곳은 전의 색의 평균과 폭을 보이는 곳에 맞춘다
             m0, s0, m1, s1 = old[seen].mean(0), old[seen].std(0), col[seen].mean(0), col[seen].std(0); old = np.clip((old - m0) / s0 * s1 + m1, 0, 255)
             A = np.zeros((4, size, size)); A[3, y[seen], x[seen]] = 1; B = np.zeros((4, size, size)); B[3] = A[3]
@@ -155,7 +163,7 @@ def main():
                 for a, b_ in ((0, 1), (1, 2), (2, 0)): np.add.at(m, t[:, a], n[t[:, b_]]); np.add.at(m, t[:, b_], n[t[:, a]])
                 n = n * 2 + m; n /= np.linalg.norm(n, axis=1)[:, None] + 1e-9
         return v[t], n[t]
-    x, n_ = tr("fall"); done |= apply(hair, hs, tx["fall.uv"][~inn], x[~inn], n_[~inn], True); q = hair[70:300, 24:272, :3].astype(float); a_, b_, w_, h_ = REG["inner"]; q = np.concatenate([q, q[::-1]])[:h_, :w_]; hair[b_:b_ + h_, a_:a_ + w_, :3] = q * np.linspace(.62, .5, h_)[:, None, None]
+    x, n_ = tr("fall"); done |= apply(hair, hs, tx["fall.uv"][~inn], x[~inn], n_[~inn], True, flow=cfg["turn"]["flow"]); q = hair[70:300, 24:272, :3].astype(float); a_, b_, w_, h_ = REG["inner"]; q = np.concatenate([q, q[::-1]])[:h_, :w_]; hair[b_:b_ + h_, a_:a_ + w_, :3] = q * np.linspace(.62, .5, h_)[:, None, None]
     done |= apply(hair, hs, tx["fall.uv"][inn], x[inn], n_[inn], False, use=slice(0, 1)); x, n_ = tr("braid_l"); done |= apply(hair, hs, tx["braid_l.uv"], x, n_, True, True)
     skin = eye_tone(cfg, work, out, skin)
     rgb = fill(hair[..., :3], done); hair[..., :3] = rgb; Image.fromarray(skin).save(os.path.join(work, "skin.png")); Image.fromarray(hair).save(os.path.join(work, "hair.png"))
