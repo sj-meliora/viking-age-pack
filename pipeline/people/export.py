@@ -277,6 +277,16 @@ def tone(cfg, out, dst, tc):
         if "twin" in tc and nm in ("skin", "hair") and os.path.exists(os.path.join(HERE, "..", "..", tc["twin"])):      # 영상에 찍히지 않은 오른쪽은 다 맞춘 왼쪽을 뒤집어 옮긴다(turn/twin.py)
             sys.path.append(os.path.join(HERE, "turn")); import twin
             a = twin.apply(a, np.load(os.path.join(HERE, "..", "..", tc["twin"])), nm)
+        if nm == "skin" and "flush" in tc:                   # 정면에서 사진보다 밝고 창백한 자리(이마, 콧등, 턱)의 색을 옮긴다: [x, y, 가로와 세로의 반지름], 더하는 밝기와 색조(L*, a*, b*). 눈썹과 머리카락처럼 어두운 곳은 덜 바꾼다
+            from skimage.color import lab2rgb, rgb2lab
+            for cx, cy, rx, ry, *add in tc["flush"]:
+                b = np.s_[max(0, int(cy - 2.4 * ry)):int(cy + 2.4 * ry), max(0, int(cx - 2.4 * rx)):int(cx + 2.4 * rx)]; yy, xx = np.mgrid[b]; q = rgb2lab(np.clip(a[b][..., :3], 0, 1)); r = np.hypot((xx - cx) / rx, (yy - cy) / ry)
+                e = np.exp(-r ** 4 * .7) * np.clip((q[..., 0] - 35) / 20, 0, 1); a[b][..., :3] = np.clip(lab2rgb(q + e[..., None] * np.array(add)), 0, 1)
+        if nm == "skin" and "tear" in tc:                    # 눈머리: 사진에서는 분홍빛인 살이 검은 점으로 찍혔다. 어두운 곳만 끌어올리고 색조를 맞춘다: [x, y, 가로와 세로의 반지름], 밝기의 아래 한도, 색조(a*, b*)
+            from skimage.color import lab2rgb, rgb2lab
+            for cx, cy, rx, ry in tc["tear"]["at"]:
+                lo, hue = tc["tear"]["low"], tc["tear"]["hue"]; b = np.s_[int(cy - 2 * ry):int(cy + 2 * ry), int(cx - 2 * rx):int(cx + 2 * rx)]; yy, xx = np.mgrid[b]; q = rgb2lab(np.clip(a[b][..., :3], 0, 1)); e = np.exp(-np.hypot((xx - cx) / rx, (yy - cy) / ry) ** 4 * .7)
+                up = 3 * np.log1p(np.exp((lo - q[..., 0]) / 3)); k = e * np.clip(up / 5, 0, 1); q[..., 0] += up * e; q[..., 1:] += (np.array(hue) - q[..., 1:]) * k[..., None]; a[b][..., :3] = np.clip(lab2rgb(q), 0, 1)
         if nm == "skin" and "nostril" in tc:                 # 콧구멍: 안쪽에 밝은 점이 흩어지고 분홍 테가 둘러 있어서, 옆에서 주황빛 틈으로 보였다. 안은 고른 짙은 색으로, 둘레는 살색으로 칠한다: [x, y, 가로와 세로의 반지름], 안의 색(L*, a*, b*), 둘레의 색조(a*, b*), 테를 고치는 폭(반지름의 배수)
             from skimage.color import lab2rgb, rgb2lab
             o = tc["nostril"]

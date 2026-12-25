@@ -160,7 +160,7 @@ python3 $T/twin.py $CFG $OUT pipeline/results/lady/work/twin.npz                
 - `export.tone.under`는 안쪽 머리카락의 아래 끝을 채운다. 사진에서는 어깨에 가려진 자리라 살색이 찍혔고, 게임에서는 어깨 위의 주황빛 조각으로 보였다. 머리카락이 찍힌 자리를 뒤집어 잇는다.
 - `export.tone.shade`는 귀 뒤와 땋은 머리 밑에서 시작하는 머리카락에 그늘을 드리운다. 이 자리는 원본에서 그늘인데, 게임에서는 해를 바로 받아 하얀 쐐기로 보였다.
 - `export.tone.band`는 가슴의 은빛 띠를, `export.tone.coin`은 은화를 따로 맞춘다. 드레스의 밝은 색을 누르는 단계(`soft`)를 띠까지 거치게 하면 무늬가 바래고, 은화는 매끈해서 해를 받으면 하얗게 뜬다.
-- `export.tone.corner`는 입꼬리의 점들을 둘레의 색으로 고르게 하고, `export.tone.nostril`은 콧구멍의 안을 고른 짙은 색으로, 그 둘레를 살색으로 칠하고, `turn.twin.nose`는 콧방울과 코의 옆면을 면의 방향에 따라 왼쪽에서 옮긴다.
+- `export.tone.corner`는 입꼬리의 점들을 둘레의 색으로 고르게 하고, `export.tone.flush`는 정면에서 사진과 색이 다른 자리(창백한 이마와 콧등, 누런 눈꺼풀)의 밝기와 색조를 옮기고, `export.tone.tear`는 검게 찍힌 눈머리를 살빛으로 끌어올리고, `export.tone.nostril`은 콧구멍의 안을 고른 짙은 색으로, 그 둘레를 살색으로 칠하고, `turn.twin.nose`는 콧방울과 코의 옆면을 면의 방향에 따라 왼쪽에서 옮긴다.
 - `export.tone.bib`는 깃 위의 살에서 넓은 색 얼룩을 지우고, 턱 밑과 가슴의 밝기를 사진에 맞춘다. 결과 굴곡의 그늘은 그대로 둔다.
 - `beads.py <설정> <뼈대 폴더>`는 육각형 구슬을 아홉 각으로 늘린다. `rig.py` 다음, `export.py` 앞에 부른다.
 - `rootshade.py`는 삼각형을 떼므로, 돌린 뒤에는 `export.py`로 GLB를 다시 내야 한다. `plate.py`는 색만 바꾼다.
