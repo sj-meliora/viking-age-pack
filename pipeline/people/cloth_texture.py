@@ -310,8 +310,8 @@ def main():
         img[y:y + h, x:x + w] = patch; done[y:y + h, x:x + w] = True
         for s in "lr":
             island("strap_" + s, A["strap"], C["strap_%s.uv" % s])
-    x, y, w, h = A["dark"]
-    img[y:y + h, x:x + w] = np.median(img[slice_(A["sleeve"])].reshape(-1, 3), 0) * 0.35
+    x, y, w, h = A["dark"]; cu_dark = cfg["cloth"]["shift"].get("dark", 0.35)      # 소매 안쪽의 어두운 정도
+    img[y:y + h, x:x + w] = np.median(img[slice_(A["sleeve"])].reshape(-1, 3), 0) * cu_dark
     UV["cuffs.uv"] = np.tile(np.array([x + w / 2, y + h / 2]) / [tw, thh], (len(C["cuffs.t"]), 3, 1))
     # ---- 브로치: 앞모습에서 그대로 읽는다
     if day:
@@ -325,6 +325,8 @@ def main():
                        B["center"][1] - (p[m][:, 2] - (p[m][:, 2].max() + p[m][:, 2].min()) / 2) / np.ptp(p[m][:, 2]) * B["size"][1]], 1)
         o = np.zeros((h, w, 3)); fr = views.img["front"]
         o[m] = np.stack([nd.map_coordinates(fr[..., i], [xy[:, 1], xy[:, 0]], order=3) for i in range(3)], 1)
+        if "side" in cfg["cloth"]["brooch"]:                 # 옆을 보는 면은 옆모습에서 읽는다. 앞모습만 비추면 옆에서 무늬가 길게 늘어난다
+            E = cfg["cloth"]["brooch"]["side"]; x0, y0, x1, y1 = E["box"]; q = p[m]; f = lambda a: (a - a.min()) / np.ptp(a); u = x0 + f(q[:, 1]) * (x1 - x0); v_ = y1 - f(q[:, 2]) * (y1 - y0); c = np.stack([nd.map_coordinates(views.img["left"][..., i], [v_, u], order=3) for i in range(3)], 1).clip(0, 1); a = np.clip((np.abs(nn[m][:, 0]) - E["from"][0]) / (E["from"][1] - E["from"][0]), 0, 1)[:, None]; a = a * a * (3 - 2 * a); o[m] = o[m] * (1 - a) + c * (np.median(o[m], 0) / np.median(c, 0)) ** E["match"] * a
         o = pushpull(np.clip(o, 0, 1), nd.binary_erosion(m, iterations=2).astype(float))
         l = o @ [0.3, 0.59, 0.11]
         bump[slice_(box)] += nd.gaussian_filter(l / l.mean(), 1.0) * 2.2

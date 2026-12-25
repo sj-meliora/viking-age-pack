@@ -7,7 +7,7 @@
 - 머리끝은 가는 다발이 물결치며 겹친 모양이라, 톱니처럼 자른 판으로는 성기고 뾰족해 보인다. 사진에서 머리카락은 옷과 띠보다 뚜렷이 노래서(b*) 깨끗이 오려진다.
 - 등을 보는 면은 뒤의 사진을, 옆을 보는 면은 왼쪽 사진을 읽는다. 오른쪽 옆은 사진이 없어서 왼쪽을 뒤집어 읽는다 (Claude가 정한 결정).
 - 사진과 모형의 빛이 다르므로, 위쪽의 겹치는 띠에서 두 색의 비를 재서 맞춘다.
-설정 turn.tips: from(사진으로 바꾸기 시작하는 [시작, 끝] 높이, m), key(머리카락으로 보는 b*의 [시작, 끝]), back(등 쪽으로 보는 법선의 [시작, 끝]), side(옆 사진의 모양을 쓰기 시작하는 [시작, 끝] 몫), near([번짐, 시작, 끝]: 뒤의 사진에서 머리카락 가까이로 보는 몫), over(이 높이부터 위는 뒤의 사진과 상관없이 옆 사진을 따른다 [시작, 끝], m), press([높이, 등 쪽으로 들이는 거리] 목록, m. 옆모습의 뒤쪽 선을 맞춘다), inner(안쪽 면을 이 높이까지만 남긴다), match(색을 맞추는 띠의 [아래, 위] 높이), low(판의 아랫단을 이 높이까지 늘인다), cards(옆모습의 두께를 내는 세로판: x(놓는 자리들), z(위, 아래), y(앞, 뒤), n(나누는 수), gap(등 쪽 판과의 틈), shade(밝기), rows(그림 자리로 비우는 판의 아랫줄 수)), tufts(이 높이보다 아래로 내려온 다발은 뺀다)
+설정 turn.tips: from(사진으로 바꾸기 시작하는 [시작, 끝] 높이, m), key(머리카락으로 보는 b*의 [시작, 끝]), back(등 쪽으로 보는 법선의 [시작, 끝]), side(옆 사진의 모양을 쓰기 시작하는 [시작, 끝] 몫), near([번짐, 시작, 끝]: 뒤의 사진에서 머리카락 가까이로 보는 몫), over(이 높이부터 위는 뒤의 사진과 상관없이 옆 사진을 따른다 [시작, 끝], m), slim([좁히는 몫, 높이의 시작과 끝, 앞뒤의 시작과 끝]), press([높이, 등 쪽으로 들이는 거리] 목록, m. 옆모습의 뒤쪽 선을 맞춘다), inner(안쪽 면을 이 높이까지만 남긴다), match(색을 맞추는 띠의 [아래, 위] 높이), low(판의 아랫단을 이 높이까지 늘인다), cards(옆모습의 두께를 내는 세로판: x(놓는 자리들), z(위, 아래), y(앞, 뒤), n(나누는 수), gap(등 쪽 판과의 틈), shade(밝기), rows(그림 자리로 비우는 판의 아랫줄 수)), tufts(이 높이보다 아래로 내려온 다발은 뺀다)
 """
 import os
 import sys
@@ -41,8 +41,10 @@ def cards(cfg, o, hz, tx, img, V, T, half, src, gain, A):
     yi, xi = np.mgrid[int(y0):int(y1) + 1, int(x0):int(x1) + 1]; z = c["z"][0] + (xi + .5 - x0 - 3) / (x1 - x0 - 6) * (c["z"][1] - c["z"][0]); y = c["y"][0] + (yi + .5 - y0 - 3) / (y1 - y0 - 6) * (c["y"][1] - c["y"][0]); X = np.stack([np.zeros(z.size), y.ravel(), z.ravel()], 1); p = R.project(CT.Views.persp(A, X, "left"), "left", W, H, cfg["height"]); look = lambda im: nd.map_coordinates(im, [p[:, 1], p[:, 0]], order=1, mode="nearest").reshape(z.shape)
     a = look(al) * smooth(-z, -c["z"][0], -c["z"][0] + .03); img[yi, xi, :3] = np.stack([look(col[..., k]) for k in range(3)], -1) * gain * c["shade"]; img[yi, xi, 3] = a * 255; print("세로판의 그림 %d×%d, 머리카락 %.0f%%" % (xi.shape[1], xi.shape[0], 100 * a.mean()))
     m = len(hz["fringe.v"]); PV, PT, PU = [hz["fringe.v"]], [hz["fringe.t"]], [tx["fringe.uv"]]; nz, ny = c["n"]; I = np.arange(nz * ny).reshape(nz, ny); t = np.concatenate([np.stack([I[:-1, :-1], I[1:, :-1], I[1:, 1:]], -1).reshape(-1, 3), np.stack([I[:-1, :-1], I[1:, 1:], I[:-1, 1:]], -1).reshape(-1, 3)])
-    for x in c["x"]:
-        S = np.array([np.interp(x, O[r][np.argsort(O[r][:, 0]), 0], O[r][np.argsort(O[r][:, 0]), 1]) for r in range(nr)]); Z = O[:, nu // 2, 2]; lim = np.interp(-zz, -Z, S) - c["gap"]; Y = np.minimum(yy[None], lim[:, None]); P = np.stack([np.full(Y.shape, x), Y, np.repeat(zz[:, None], ny, 1)], -1).reshape(-1, 3)      # 등 쪽 판보다 뒤로 나오는 부분은 판의 안쪽에 접어 붙인다
+    wing = c.get("wing", {}); m0 = c["z"]      # wing: 등 쪽 판의 바깥에 세워서 옆에서 어깨끈을 덮는 판. x, z, 등 쪽 판의 깊이를 읽는 자리(at)
+    for x in c["x"] + [k * wing["x"] for k in ((1, -1) if wing else ())]:
+        far = bool(wing) and abs(x) == wing["x"]; zz = np.linspace(*(wing["z"] if far else m0), nz)
+        S = np.array([np.interp(np.sign(x) * wing["at"] if far else x, O[r][np.argsort(O[r][:, 0]), 0], O[r][np.argsort(O[r][:, 0]), 1]) for r in range(nr)]); Z = O[:, nu // 2, 2]; lim = np.interp(-zz, -Z, S) - c["gap"]; Y = np.minimum(yy[None], lim[:, None]); P = np.stack([np.full(Y.shape, x), Y, np.repeat(zz[:, None], ny, 1)], -1).reshape(-1, 3)      # 등 쪽 판보다 뒤로 나오는 부분은 판의 안쪽에 접어 붙인다
         u = np.stack([(x0 + 3 + (zz[:, None] - c["z"][0]) / (c["z"][1] - c["z"][0]) * (x1 - x0 - 6)) * np.ones(ny), y0 + 3 + (Y - c["y"][0]) / (c["y"][1] - c["y"][0]) * (y1 - y0 - 6)], -1).reshape(-1, 2) / n; PV.append(P.astype("f4")); PT.append(t + m); PU.append(u[t]); m += len(P)
     hz["fringe.v"], hz["fringe.t"], tx["fringe.uv"] = np.concatenate(PV), np.concatenate(PT).astype(hz["fringe.t"].dtype), np.concatenate(PU).astype(tx["fringe.uv"].dtype)
 
@@ -55,7 +57,9 @@ def main():
         from scipy.sparse import coo_matrix; from scipy.sparse.csgraph import connected_components
         E = np.concatenate([T[tuft][:, [0, 1]], T[tuft][:, [1, 2]]]); lb = connected_components(coo_matrix((np.ones(len(E)), (E[:, 0], E[:, 1])), shape=(len(V), len(V))), directed=False)[1]; low = np.full(lb.max() + 1, np.inf); np.minimum.at(low, lb, V[:, 2]); drop = tuft & (low[lb[T[:, 0]]] < o["tufts"]); print("뺀 다발 %d / %d" % (len(np.unique(lb[T[drop][:, 0]])), len(np.unique(lb[T[tuft][:, 0]])))); T = T[~drop]; tx["fall.uv"] = tx["fall.uv"][~drop]; inn, tuft = inn[~drop], tuft[~drop]; hz["fall.t"] = T
     low = (hz["fall.inner"][T].max(1) > .5) & (T.min(1) < grid) & (V[T][..., 2].max(1) < o["inner"]); T = T[~low]; tx["fall.uv"] = tx["fall.uv"][~low]; inn, tuft = inn[~low], tuft[~low]; hz["fall.t"] = T      # 오린 틈으로 비치는 안쪽 면의 아랫부분을 뺀다
-    z0 = V[:half, 2].min(); top = o["from"][1]; k = (V[:, 2] < top) & (np.arange(len(V)) < grid); V[k, 2] = top - (top - V[k, 2]) * (top - o["low"]) / (top - z0); V[k, 1] -= np.interp(-V[k, 2], -np.array(o["press"])[:, 0], np.array(o["press"])[:, 1]) * smooth(V[k, 1], .125, .15); hz["fall.v"] = V.astype("f4")
+    z0 = V[:half, 2].min(); top = o["from"][1]; k = (V[:, 2] < top) & (np.arange(len(V)) < grid); V[k, 2] = top - (top - V[k, 2]) * (top - o["low"]) / (top - z0); V[k, 1] -= np.interp(-V[k, 2], -np.array(o["press"])[:, 0], np.array(o["press"])[:, 1]) * smooth(V[k, 1], .125, .15); 
+    if "slim" in o: a, z0, z1, y0, y1 = o["slim"]; V[:, 0] *= 1 - a * smooth(V[:, 2], z0, z1) * smooth(V[:, 1], y0, y1)      # 땋은 관이 뒤에서도 양옆으로 드러나게, 관 뒤의 머리카락을 좁힌다
+    hz["fall.v"] = V.astype("f4")
     nu = 1 + int(np.argmax(np.abs(np.diff(hz["fall.uv"][:half, 1])) > 1e-6)); nr = half // nu; foot = (T.min(1) < half) & (T.max(1) >= (nr - o["cards"]["rows"]) * nu) & (T.max(1) < half); keep = ~foot; T, inn, tuft = T[keep], inn[keep], tuft[keep]; tx["fall.uv"] = tx["fall.uv"][keep]; hz["fall.t"] = T      # 판의 맨 아래 몇 줄은 비워서 세로판의 그림 자리로 쓴다
     out = ~inn & ~tuft; t = T[out]; N = R.vnormals(V, t); N = np.where(np.isfinite(N), N, 0); td, bc = texels(GL(n, n, 1), tx["fall.uv"][out], n); y, x = np.nonzero(td >= 0); q = t[td[y, x]]; w = bc[y, x][..., None]; X = (V[q] * w).sum(1); M = (N[q] * w).sum(1); ok = X[:, 2] < max(o["from"][0], o["match"][1]) + .01; y, x, X, M = y[ok], x[ok], X[ok], M[ok]; M /= np.linalg.norm(M, axis=1)[:, None] + 1e-9
     class A: cam = cfg["cloth"]["camera"]

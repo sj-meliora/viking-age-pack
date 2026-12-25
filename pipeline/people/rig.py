@@ -275,8 +275,9 @@ def main():
     save = dict(names=names, parent=par, rest_t=MT, rest=MA, length=LEN)
     if "fall.grid" in hz.files: save["fall.grid"] = grid
     gh = [J["shoulder.L"], J["shoulder.R"]]
-    for k, (v, t, w) in P.items():
-        Q = weights(w.astype(float), v, tp.bones, B)
+    QS = None
+    for k in (["shift"] if "collar" in rc and "shift" in P else []) + [a for a in P if a != "shift" or "collar" not in rc]:
+        v, t, w = P[k]; Q = weights(w.astype(float), v, tp.bones, B)
         if k in ("body", "lash"):                            # 윗눈꺼풀의 몫
             for sd in "LR":
                 for nm, s in (("orbicularis03." + sd, 1.0),):
@@ -289,6 +290,10 @@ def main():
             for _ in range(rc["spread"][0 if k == "body" else 1]):
                 q = q * (1 - 0.5 * near) + (A @ q) * 0.5 * near
             Q = q[inv]
+        QS = Q if k == "shift" else QS
+        if k == "body" and "collar" in rc and "shift" in P:  # 깃 둘레의 살은 깃과 같은 뼈를 같은 몫으로 따른다. 다르게 움직이면 걸을 때 살이 깃을 뚫는다
+            from scipy.spatial import cKDTree
+            sv = P["shift"][0]; r0, r1, z0 = rc["collar"]; m = np.flatnonzero((np.abs(v[:, 0]) < 0.16) & (v[:, 2] > z0)); d, i = cKDTree(sv).query(v[m]); f = (1 - smooth((d - r0) / (r1 - r0)))[:, None]; Q[m] = Q[m] * (1 - f) + QS[i] * f
         o, w4 = top4(Q)
         va = dqs(v, o, w4, D)
         if k in ("shift", "body", "strap_l", "strap_r"):

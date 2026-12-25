@@ -65,6 +65,10 @@ def load(cfg, out, keys=None, show="shod"):
         c = V[TT[0]].mean(1)
         cu = cfg["cloth"]["shift"]["cuff"]; night = os.path.exists(os.path.join(out, "limb.npz"))
         keep = (c[:, 2] > cfg["cloth"].get("skin_from", 1.335)) & (np.abs(c[:, 0]) < 0.16) | (np.abs(c[:, 0]) > cu - 0.04)
+        if "skin_tuck" in cfg["cloth"] and not night:       # 깃의 가장자리보다 이만큼 더 안쪽의 살은 뺀다. 걸을 때 어깨의 살이 깃을 뚫고 나온다
+            from scipy.spatial import cKDTree
+            sv, st = np.asarray(cl["shift.v"], float), cl["shift.t"]; e = np.sort(np.concatenate([st[:, [0, 1]], st[:, [1, 2]], st[:, [2, 0]]]), 1); at = np.unique(np.round(sv, 5), axis=0, return_inverse=True)[1].ravel(); u, n_ = np.unique(np.sort(at[e], 1), axis=0, return_counts=True); rim = np.isin(at, u[n_ == 1]) & (sv[:, 2] > cfg["cloth"].get("skin_from", 1.335)) & (np.abs(sv[:, 0]) < 0.16)
+            up = c[:, 2] > cfg["cloth"].get("skin_from", 1.335); d, i = cKDTree(sv[rim]).query(c); mid = np.array([0, sv[rim][:, 1].mean()]); out_ = np.linalg.norm(c[:, :2] - mid, axis=1) > np.linalg.norm(sv[rim][i][:, :2] - mid, axis=1); keep &= ~(up & out_ & (c[:, 2] < sv[rim][i][:, 2] + 0.004) & (d > cfg["cloth"]["skin_tuck"]) & (np.abs(c[:, 0]) < 0.16))
         TT[0], UV[0], K[0], C[0] = TT[0][keep], UV[0][keep], K[0][keep], C[0][keep]
         c = V[T[rest]].mean(1); keep = (np.abs(c[:, 0]) > cu - 0.04) & (not night)
         TT[1], UV[1], K[1], C[1] = TT[1][keep], UV[1][keep], K[1][keep], C[1][keep]

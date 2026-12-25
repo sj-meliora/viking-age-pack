@@ -95,6 +95,13 @@ python3 $T/grain.py $CFG $OUT $B            # 흘러내린 머리의 물결과 �
 python3 $T/level.py $CFG $OUT $B            # 넓은 자리의 색을 영상에 되먹인다
 python3 $T/mirror.py $CFG $OUT              # 영상에 찍히지 않은 오른쪽 옆면을 왼쪽을 뒤집어 채운다 (한 번만)
 python3 $T/level.py $CFG $OUT $B --only=hair; python3 $T/front.py $CFG $OUT $B --tuck      # 머리카락의 색만 다시 맞추고, 귀 뒤로 삐져나온 가장자리를 넣는다 (맨 마지막에 한 번만)
+python3 $T/throat.py $CFG $OUT $B              # 목과 어깨의 살을 살인 화소만으로 다시 칠하고, 목 옆의 머리카락 판을 잘라 낸다 (한 번만)
+python3 $T/lobe.py $CFG $OUT                   # 뒤집힌 귓불의 면을 편다 (한 번만)
+python3 $T/hollow.py $CFG $OUT                 # 콧구멍, 눈머리, 귀 옆의 머리카락처럼 영상이 못 본 오목한 곳을 칠한다 (한 번만)
+python3 pipeline/people/lash.py $CFG $OUT      # 색까지 만든 뒤에 다시 돌리면 위아래 속눈썹의 색을 따로 칠한다
+# 옷 입은 몸에 얹은 뒤(stand.py), 옷을 만들기 전에
+python3 $T/fringe.py $CFG $OUT $B              # 앞에서 본 옆머리의 바깥선을, 영상에서 오려 낸 가닥의 판으로 만든다
+python3 $T/tips.py $CFG $OUT                   # 머리끝의 색과 모양을 뒤와 옆의 사진에서 가져오고, 안쪽에 세로판을 세워 옆에서 본 두께를 낸다
 python3 $T/score.py $CFG $OUT $B <이름> --light    # 떼어 낸 빛을 다시 입혀서 채점한다
 ```
 

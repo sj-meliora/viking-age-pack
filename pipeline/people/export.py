@@ -140,6 +140,8 @@ def tone(cfg, out, dst, tc):
     srgb = lambda a: np.where(a <= 0.0031308, a * 12.92, 1.055 * np.clip(a, 1e-9, 1) ** (1 / 2.4) - 0.055)
     def f(c, k):
         l = (c @ [0.2126, 0.7152, 0.0722])[..., None]; return np.clip((l + (c - l) * k[1]) * k[0], 0, 1)
+    def soft(c, k):                                          # 밝은 무늬가 해 아래에서 하얗게 날아가지 않게, k[0]보다 밝은 몫을 k[1]배로 누른다
+        l = np.maximum(c @ [0.2126, 0.7152, 0.0722], 1e-5); return c * (np.where(l > k[0], k[0] + (l - k[0]) * k[1], l) / l)[..., None]
     for nm in ("skin", "hair", "cloth") if cfg["outfit"] == "day" else ("cloth", "limb"):
         a = np.asarray(Image.open(os.path.join(out, nm + ".png"))).astype(float) / 255; c = lin(a[..., :3])
         if nm == "cloth":
@@ -148,10 +150,11 @@ def tone(cfg, out, dst, tc):
                 x, y, w, h = A[q]; b = f(c[y:y + h, x:x + w], k)
                 if len(k) > 2: # 그림의 주름 그늘이 무늬처럼 보여서 넓은 얼룩만 옅게 한다
                     l = b.mean(2); b = np.clip(b * ((l.mean() / np.clip(nd.gaussian_filter(l, k[3] if len(k) > 3 else 9, mode="nearest"), 1e-3, 1)) ** k[2])[..., None], 0, 1)
-                o[y:y + h, x:x + w] = b
+                o[y:y + h, x:x + w] = soft(b, tc["soft"][q]) if q in tc.get("soft", {}) else b
             c = o
         else:
             c = f(c, tc["skin" if nm == "limb" else nm])
+            for x0, y0, x1, y1, m, st, k0, k1 in tc.get("parts", {}).get(nm, []): b = np.s_[y0:y1, x0:x1]; c[b] = soft(f(c[b], [m, st]), [k0, k1])      # 조각마다 따로: 자리(px), 밝기, 채도, 누르기 시작하는 밝기, 남기는 몫
         a = Image.fromarray((np.dstack([srgb(c), a[..., 3:]]) * 255 + 0.5).astype("u1"))
         if nm == "cloth": a = bleed(cfg, a)
         a.convert("RGB" if nm == "limb" else a.mode).save(os.path.join(dst, tex_name(cfg, nm)), optimize=True)
@@ -181,8 +184,8 @@ def shade(cfg, prims, v, n, uv):
     o = np.cumsum([0] + [len(q[0]) for q in prims.values()]); V, T = np.concatenate([q[0] for q in prims.values()]), np.concatenate([q[5] + i for q, i in zip(prims.values(), o)])
     b, c, f, e = occlude.cones(V, T, v[head], n[head], np.array([0, 0.03, 1.46]))
     if "hair" in prims and len(prims["hair"][0]) == len(v):
-        # 흘러내린 머리의 안쪽 면: 그늘이 이미 그림에 칠해져 있다(turn/paint.py의 lining). 원뿔로 또 가리면 목 옆이 새까만 판이 된다 (#55)
-        i = uv[head]; q = (i[:, 0] > 0.754) & (i[:, 1] < 0.103); c = np.where(q, np.minimum(c, 0.2), c); q2 = (i[:, 0] > 0.754) & (i[:, 1] > 0.103) & (i[:, 1] < 0.235); c = np.where(q2, np.minimum(c, 0.5), c); print("안쪽 면의 정점 %d" % q.sum())
+        # 흘러내린 머리의 안쪽 면: 그늘이 이미 그림에 칠해져 있다(turn/paint.py의 lining, turn/tips.py의 세로판). 원뿔로 또 가리면 목 옆이 새까만 판이 된다 (#55)
+        i = uv[head]; q = (i[:, 0] > 0.754) & (i[:, 1] < 0.103); c = np.where(q, np.minimum(c, 0.2), c); q2 = (i[:, 0] > 0.754) & (i[:, 1] > 0.103) & (i[:, 1] < 0.235); c = np.where(q2, np.minimum(c, 0.5), c); q3 = (i[:, 0] < 0.545) & (i[:, 1] > 0.94) & ("tips" in cfg.get("turn", {})); c = np.where(q3, np.minimum(c, 0.35), c); print("안쪽 면의 정점 %d" % q.sum())
     b, c = calm(v, prims["skin"][5] if len(prims["skin"][0]) == len(v) else np.zeros((0, 3), int), head, b, c)
     col[head] = np.clip(np.round(np.concatenate([b @ C.T, c[:, None]], 1) * 127 + 128), 0, 255).astype("u1")
     x, y, w = np.array(cfg["atlas"]["skin"]["eye"]) / cfg["atlas"]["skin"]["size"]; e_ = (uv[:, 0] > x) & (uv[:, 1] > y) & (uv[:, 0] < x + w) & (uv[:, 1] < y + w) & (v[:, 2] > 1.4)
