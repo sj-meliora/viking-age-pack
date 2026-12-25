@@ -83,6 +83,11 @@ def view(gl, Q, T, uv, kind, sel, tx, image, scale=1.0):
     C = np.zeros(t.shape + (3,), "f4"); W_ = np.zeros(t.shape, "f4"); C[y, x] = c; W_[y, x] = seen * np.clip((face - .3) / .4, 0, 1); return C, W_
 
 
+def apart(o):
+    """머리카락 그림에서 따로 다루는 네모 [x0, y0, x1, y1, 벗어나는 한계]의 목록. 네모 하나만 적어도 된다."""
+    a = o.get("apart", []); a = [a] if a and not isinstance(a[0], list) else a; return [[int(v) for v in b[:4]] + [b[4] if len(b) > 4 else .2] for b in a]
+
+
 def even(o, nm, t, on, pos=None):
     """쌓인 배율을 매끈하게 잇는다. 정면에서 잰 값과 옆에서 잰 값은 빛이 달라서 서로 다르고, 만나는 곳에 선이 섰다. 그래서 넓게 번지게 하고, 가운뎃값에서 벗어나는 폭을 막는다.
     even {살, 머리카락: [밝기가 번지는 폭, 어둡게, 밝게 벗어나는 한계, 색조가 번지는 폭, 색조의 한계]}
@@ -94,7 +99,7 @@ def even(o, nm, t, on, pos=None):
         for f in o["focus"]:
             s, lo, hi, st, lt = f["even"]; e = t.mean(-1); W1 = lambda z: np.maximum(nd.gaussian_filter(on.astype(float), z), 1e-4); b1 = lambda a, z: nd.gaussian_filter(np.where(on, a, 0), z) / W1(z); e1 = b1(e, s) - m; e1 = np.where(e1 > 0, hi * np.tanh(e1 / hi), lo * np.tanh(e1 / lo)); c1 = np.stack([b1(c0_, st) for c0_ in np.moveaxis(t - t.mean(-1, keepdims=True), -1, 0)], -1)
             r1 = (m + e1)[..., None] + mc + np.clip(c1 - mc, -lt, lt); d_ = np.hypot((pos[..., 0] - f["at"][0]) / f["size"][0], (pos[..., 2] - f["at"][1]) / f["size"][1]); k = np.clip((1 - d_) / f["fade"], 0, 1); k = (k * k * (3 - 2 * k) * (pos[..., 1] < f.get("front", -60)))[..., None]; r = r * (1 - k) + r1 * k
-    if nm == "hair" and "apart" in o: x0, y0, x1, y1 = [int(q) for q in o["apart"]]; q = t[y0:y1, x0:x1]; r[y0:y1, x0:x1] = np.median(q, (0, 1)) + np.clip(nd.gaussian_filter(q, (6, 6, 0), mode="nearest") - np.median(q, (0, 1)), -.2, .2)      # 머리띠는 머리카락과 색이 달라서 따로 잇는다
+    for x0, y0, x1, y1, lim in apart(o) if nm == "hair" else []: q = t[y0:y1, x0:x1]; r[y0:y1, x0:x1] = np.median(q, (0, 1)) + np.clip(nd.gaussian_filter(q, (6, 6, 0), mode="nearest") - np.median(q, (0, 1)), -lim, lim)      # 머리띠와 땋은 머리는 흘러내린 머리와 색이 달라서 따로 잇는다
     return r
 
 
@@ -120,7 +125,7 @@ def main():
     pool = {"skin": [], "hair": []}; rawl = {}               # 밝기의 단계마다 견주기
     for nm in pool:
         g = lin(np.asarray(Image.open(os.path.join(head, nm + ".png")).convert("RGB")).astype("f4") / 255) @ np.array([.2126, .7152, .0722]); s = g.shape[0] // n; rawl[nm] = np.log2(g.reshape(n, s, n, s).mean((1, 3)) + 1e-3)
-        if nm == "hair" and "apart" in o: x0, y0, x1, y1 = [int(q) for q in o["apart"]]; rawl[nm][y0:y1, x0:x1] = np.nan
+        for x0, y0, x1, y1, _ in apart(o) if nm == "hair" else []: rawl[nm][y0:y1, x0:x1] = np.nan
     gls = None; soft = dict(zip(("skin", "hair"), o["soft"]))
     for sc in o["scenes"]:
         for sh in o["shots"]:

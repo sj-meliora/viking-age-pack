@@ -207,9 +207,9 @@ def tone(cfg, out, dst, tc):
                 g = os.path.join(HERE, "..", "..", tc["gain"])
                 if os.path.exists(g):
                     z = {q: v.astype("f4") / 60 for q, v in np.load(g).items() if "." not in q}; n = c.shape[0]; k = nd.zoom(z[nm], (n / z[nm].shape[0], n / z[nm].shape[1], 1), order=1); c = np.clip(c * 2 ** k, 0, 1)
-                    if nm + ".knot" in np.load(g).files:     # 밝기의 단계마다 곱할 값. 머리띠와 눈알에는 쓰지 않는다
-                        w = np.load(g); u = np.stack([np.interp(np.log2(raw_l + 1e-3), w[nm + ".knot"], w[nm + ".curve"][:, i]) for i in range(3)], -1); keep = cfg["turn"]["ingame"].get("apart") if nm == "hair" else [q / 2 for q in (cfg["atlas"]["skin"]["eye"][0], cfg["atlas"]["skin"]["eye"][1], cfg["atlas"]["skin"]["size"], cfg["atlas"]["skin"]["size"])]
-                        if keep: x0, y0, x1, y1 = [int(q * n / 1024) for q in keep]; u[y0:y1, x0:x1] = 0
+                    if nm + ".knot" in np.load(g).files:     # 밝기의 단계마다 곱할 값. 따로 다루는 네모(머리띠, 땋은 머리)와 눈알에는 쓰지 않는다
+                        w = np.load(g); u = np.stack([np.interp(np.log2(raw_l + 1e-3), w[nm + ".knot"], w[nm + ".curve"][:, i]) for i in range(3)], -1); keep = cfg["turn"]["ingame"].get("apart", []) if nm == "hair" else [[q / 2 for q in (cfg["atlas"]["skin"]["eye"][0], cfg["atlas"]["skin"]["eye"][1], cfg["atlas"]["skin"]["size"], cfg["atlas"]["skin"]["size"])]]
+                        for kb in ([keep] if keep and not isinstance(keep[0], list) else keep): x0, y0, x1, y1 = [int(q * n / 1024) for q in kb[:4]]; u[y0:y1, x0:x1] = 0
                         c = np.clip(c * 2 ** u, 0, 1)
                     if nm == "skin":
                         e = cfg["atlas"]["skin"]["eye"]; y, x = np.mgrid[:e[2], :e[2]]; d = np.hypot(x + .5 - e[2] / 2, y + .5 - e[2] / 2) / e[2]; m = np.linspace(0, .5, 26); m = (m[1:] + m[:-1]) / 2; b = np.s_[e[1]:e[1] + e[2], e[0]:e[0] + e[2]]
