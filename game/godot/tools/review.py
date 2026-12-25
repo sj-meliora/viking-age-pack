@@ -17,6 +17,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import random
 import shutil
 import subprocess
@@ -111,7 +112,8 @@ def check_specular(root=None):
     하늘빛을 얹고 허옇게 뜬다. 여섯 셰이더에서 빠져 있었다 (wiki/insights/settings-that-never-arrive.md)"""
     bad = []
     for f in sorted((Path(root or GODOT_DIR) / "shaders").glob("*.gdshader")):
-        s = "\n".join(l.split("//")[0] for l in f.read_text().splitlines()).rsplit("if (review_mask", 1)[0]  # 마지막은 이름표를 칠하는 곳
+        text = re.sub(r'#include "res://([^"]+)"', lambda m: (Path(root or GODOT_DIR) / m[1]).read_text(), f.read_text())  # 여러 셰이더가 함께 쓰는 파일에 적은 값도 본다
+        s = "\n".join(l.split("//")[0] for l in text.splitlines()).rsplit("if (review_mask", 1)[0]  # 마지막은 이름표를 칠하는 곳
         if "shader_type spatial" in s and "unshaded" not in s and "SPECULAR =" not in s:
             bad.append(f.name)
     return bad
