@@ -99,11 +99,36 @@ python3 $T/throat.py $CFG $OUT $B              # 목과 어깨의 살을 살인 
 python3 $T/lobe.py $CFG $OUT                   # 뒤집힌 귓불의 면을 편다 (한 번만)
 python3 $T/hollow.py $CFG $OUT                 # 콧구멍, 눈머리, 귀 옆의 머리카락처럼 영상이 못 본 오목한 곳을 칠한다 (한 번만)
 python3 pipeline/people/lash.py $CFG $OUT      # 색까지 만든 뒤에 다시 돌리면 위아래 속눈썹의 색을 따로 칠한다
+python3 $T/axis.py $CFG $OUT                   # 코를 얼굴의 가운데선으로 옮긴다 (한 번만)
+python3 $T/lids.py $CFG $OUT $B                # 눈꺼풀의 가장자리를 정면의 큰 그림에서 읽은 윤곽에 붙인다 (한 번만)
+python3 $T/hollow.py $CFG $OUT --only=pit; python3 pipeline/people/lash.py $CFG $OUT; python3 $T/eyes.py $CFG $OUT $B; python3 $T/level.py $CFG $OUT $B --near
+python3 $T/front.py $CFG $OUT $B --inner       # 목 옆 머리의 안쪽 면을 만든다
+python3 $T/hold.py $CFG $OUT $B                # 귀와 흘러내린 머리 사이의 구멍을 막는다 (한 번만)
+python3 pipeline/people/ribbon.py $CFG $OUT    # 머리띠의 무늬를 가까이서 찍은 사진에서 다시 입힌다
+python3 $T/jaw.py $CFG $OUT $B                 # 귀 앞의 볼과 턱의 윤곽을 정면 사진에서 읽은 선에 맞춘다
+python3 $T/bib.py $CFG $OUT $B                 # 목의 앞쪽과 턱 밑을 가까이서 찍은 사진에서 칠한다
+python3 $T/pore.py $CFG $OUT $B                # 눈썹의 털, 살결, 입술의 주름을 가까이서 찍은 사진에서 옮기고, 턱선 둘레의 튀는 밝기를 고른다
 # 옷 입은 몸에 얹은 뒤(stand.py), 옷을 만들기 전에
 python3 $T/fringe.py $CFG $OUT $B              # 앞에서 본 옆머리의 바깥선을, 영상에서 오려 낸 가닥의 판으로 만든다
 python3 $T/tips.py $CFG $OUT                   # 머리끝의 색과 모양을 뒤와 옆의 사진에서 가져오고, 안쪽에 세로판을 세워 옆에서 본 두께를 낸다
 python3 $T/score.py $CFG $OUT $B <이름> --light    # 떼어 낸 빛을 다시 입혀서 채점한다
 ```
+
+#### 게임 화면에서 맞추기
+
+시험대에서 맞은 색도 게임의 해와 톤 매핑을 지나면 달라진다. 그래서 게임이 찍은 그림을 영상과 점마다 견주고, 다른 만큼을 내보낼 때 텍스처에 곱한다.
+
+```sh
+# game/godot에서: 사진과 같은 자리에서 찍는다. --dump=1이 카메라와 뼈의 자리를 함께 적는다
+sh tools/godot.sh --resolution 2340x1080 --fixed-fps 30 -- --test=face --scale=1.0 --out=<그림 폴더> --scenes=noon,cloud,late --shots=photo,photo40,photo78 --dump=1
+python3 $T/ingame.py $CFG $OUT <영상을 푼 폴더> $GLB <그림 폴더> pipeline/results/lady/work/gain.npz     # 재고, 배율을 쌓는다 (--measure는 재기만)
+python3 pipeline/people/export.py $CFG $RIG $GLB                                                      # 쌓인 배율을 곱해 다시 내보낸다. 두세 번 되풀이한다
+```
+
+- 배율은 셋이다. 자리마다의 배율(넓게 번지게 해서 정면과 옆이 만나는 곳에 선이 서지 않게 한다), 밝기의 단계마다의 곡선(`turn.ingame.curve`), 홍채와 흰자의 두 값(`turn.ingame.eye`).
+- [`weave.py`](weave.py): 가까이서 찍은 사진의 모직 올을 이음매 없는 무늬로 만들어, 둘째 무늬 좌표로 옷에 겹친다(`weave`).
+- `export.slide`: 삼각형을 줄이면 무늬가 그물을 따라 밀려서 머리카락의 결이 잘게 꺾인다. 줄이기 전의 그물에서 같은 자리의 색을 찾아 그림을 옮겨 그린다.
+- 게임 쪽의 값은 설정의 `look`에 적는다: `portrait`(앞빛의 세기), `wide`, `soft`, `ao`, `lift`, `under_tint`, `deep`(가장 어두운 머리카락의 바탕색), `lash`(속눈썹의 색과 짙은 정도). 적지 않은 인물은 옛 모습 그대로다.
 
 - `tail.py`는 `settle.py`가 마지막 장들의 카메라를 밀어 놓았을 때 한 번만 쓴다. `track.py`를 돌리면 필요 없다.
 - `depth.py`는 `track.py`, `fuse.py`, `relief.py`가 함께 쓰는 함수의 모음이다.

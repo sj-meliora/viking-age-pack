@@ -143,7 +143,10 @@ def tone(cfg, out, dst, tc):
     def soft(c, k):                                          # 밝은 무늬가 해 아래에서 하얗게 날아가지 않게, k[0]보다 밝은 몫을 k[1]배로 누른다
         l = np.maximum(c @ [0.2126, 0.7152, 0.0722], 1e-5); return c * (np.where(l > k[0], k[0] + (l - k[0]) * k[1], l) / l)[..., None]
     for nm in ("skin", "hair", "cloth") if cfg["outfit"] == "day" else ("cloth", "limb"):
-        a = np.asarray(Image.open(os.path.join(out, nm + ".png"))).astype(float) / 255; c = lin(a[..., :3])
+        a = np.asarray(Image.open(os.path.join(out, nm + ".png"))).astype(float) / 255
+        if nm == "hair" and os.path.exists(os.path.join(out, "slide.npz")):        # 줄인 그물에 맞춰 옮겨 그린다
+            D = np.load(os.path.join(out, "slide.npz"))["D"].astype("f4"); n = a.shape[0]; D = nd.zoom(D, (n / D.shape[0], n / D.shape[1], 1), order=1) * n; y, x = np.mgrid[:n, :n]; on = np.abs(D).max(-1) > .02; to = [y[on] + D[on][:, 1], x[on] + D[on][:, 0]]; b = a.copy(); b[on] = np.stack([nd.map_coordinates(a[..., i], to, order=1, mode="nearest") for i in range(a.shape[2])], 1); a = b
+        c = lin(a[..., :3]); raw_l = c @ [0.2126, 0.7152, 0.0722]
         if nm == "cloth":
             A = cfg["atlas"]["cloth"]; o = f(c, tc["other"])
             for q, k in tc["cloth"].items():
@@ -189,7 +192,11 @@ def tone(cfg, out, dst, tc):
             if "gain" in tc and nm in ("skin", "hair"):          # 게임 화면을 영상과 견주어 쌓은 배율(turn/ingame.py)
                 g = os.path.join(HERE, "..", "..", tc["gain"])
                 if os.path.exists(g):
-                    z = {q: v.astype("f4") / 60 for q, v in np.load(g).items()}; n = c.shape[0]; k = nd.zoom(z[nm], (n / z[nm].shape[0], n / z[nm].shape[1], 1), order=1); c = np.clip(c * 2 ** k, 0, 1)
+                    z = {q: v.astype("f4") / 60 for q, v in np.load(g).items() if "." not in q}; n = c.shape[0]; k = nd.zoom(z[nm], (n / z[nm].shape[0], n / z[nm].shape[1], 1), order=1); c = np.clip(c * 2 ** k, 0, 1)
+                    if nm + ".knot" in np.load(g).files:     # 밝기의 단계마다 곱할 값. 머리띠와 눈알에는 쓰지 않는다
+                        w = np.load(g); u = np.stack([np.interp(np.log2(raw_l + 1e-3), w[nm + ".knot"], w[nm + ".curve"][:, i]) for i in range(3)], -1); keep = cfg["turn"]["ingame"].get("apart") if nm == "hair" else [q / 2 for q in (cfg["atlas"]["skin"]["eye"][0], cfg["atlas"]["skin"]["eye"][1], cfg["atlas"]["skin"]["size"], cfg["atlas"]["skin"]["size"])]
+                        if keep: x0, y0, x1, y1 = [int(q * n / 1024) for q in keep]; u[y0:y1, x0:x1] = 0
+                        c = np.clip(c * 2 ** u, 0, 1)
                     if nm == "skin":
                         e = cfg["atlas"]["skin"]["eye"]; y, x = np.mgrid[:e[2], :e[2]]; d = np.hypot(x + .5 - e[2] / 2, y + .5 - e[2] / 2) / e[2]; m = np.linspace(0, .5, 26); m = (m[1:] + m[:-1]) / 2; b = np.s_[e[1]:e[1] + e[2], e[0]:e[0] + e[2]]
                         c[b] = np.clip(c[b] / 2 ** k[b] * 2 ** np.stack([z["eye"][np.digitize(d, np.linspace(0, .5, 26)[1:-1]), i] if "eye" in cfg["turn"].get("ingame", {}) else np.interp(d, m, z["eye"][:, i]) for i in range(3)], -1), 0, 1)
@@ -238,6 +245,25 @@ def shade(cfg, prims, v, n, uv):
             col[q] = np.clip(np.round(np.array([s, d[0], d[1], a]) * 127 + 128), 0, 255).astype("u1"); print("눈의 원뿔: 방향 %s 코사인 %.2f" % (d.round(2), a))
     print("스스로 드리운 그늘: 정점 %d, 열린 몫의 중앙 %.2f, 원뿔의 어긋남(중앙, 90%%) %.2f %.2f" % (head.sum(), np.median(f), np.median(e), np.percentile(e, 90)))
     return col
+
+
+def slide(cfg, v, uv, full, less, nm, rect):
+    """면을 줄이면 무늬가 그물을 따라 밀려서 머리카락의 결이 잘게 꺾인다. 줄인 그물의 화소마다 원래 그물에서 같은 자리의 무늬 좌표를 찾아, 그만큼 그림을 옮겨 그릴 지도를 만든다.
+    full, less: 줄이기 전과 뒤의 삼각형, rect: 그림에서의 조각(크기 1024일 때의 화소). 결과: 화소가 읽을 자리의 어긋남 (n, n, 2)"""
+    from scipy.spatial import cKDTree
+    n = 1024; x0, y0, w, h = rect
+
+    def bake(t):
+        q = uv[t] * n; c = q.mean(1); q = q[(c[:, 0] > x0) & (c[:, 0] < x0 + w) & (c[:, 1] > y0) & (c[:, 1] < y0 + h)]; t = t[(c[:, 0] > x0) & (c[:, 0] < x0 + w) & (c[:, 1] > y0) & (c[:, 1] < y0 + h)]; X = np.full((n, n, 3), np.nan)
+        for a, f in zip(q, t):
+            lo, hi = np.floor(a.min(0) - 1).astype(int).clip(0, n - 1), np.ceil(a.max(0) + 1).astype(int).clip(0, n - 1); gx, gy = np.meshgrid(np.arange(lo[0], hi[0] + 1), np.arange(lo[1], hi[1] + 1)); d = (a[1, 0] - a[0, 0]) * (a[2, 1] - a[0, 1]) - (a[2, 0] - a[0, 0]) * (a[1, 1] - a[0, 1])
+            if abs(d) < 1e-9: continue
+            px, py = gx + .5 - a[0, 0], gy + .5 - a[0, 1]; b1 = (px * (a[2, 1] - a[0, 1]) - py * (a[2, 0] - a[0, 0])) / d; b2 = (py * (a[1, 0] - a[0, 0]) - px * (a[1, 1] - a[0, 1])) / d; i = (b1 > -.02) & (b2 > -.02) & (b1 + b2 < 1.02)
+            X[gy[i], gx[i]] = v[f[0]] + b1[i][:, None] * (v[f[1]] - v[f[0]]) + b2[i][:, None] * (v[f[2]] - v[f[0]])
+        return X
+    A, B = bake(full), bake(less); on, to = ~np.isnan(A[..., 0]), ~np.isnan(B[..., 0]); ya, xa = np.nonzero(on); yb, xb = np.nonzero(to); d, i = cKDTree(A[on]).query(B[to], k=6, workers=-1); k = 1 / (d ** 2 + 1e-9); k /= k.sum(1, keepdims=True); D = np.zeros((n, n, 2), "f4")
+    s = np.stack([(xa[i] * k).sum(1) - xb, (ya[i] * k).sum(1) - yb], 1); far = (np.abs(np.stack([xa[i] - xb[:, None], ya[i] - yb[:, None]], -1)).max((1, 2)) > 40) | (d[:, 0] > .012); s[far] = 0; D[yb, xb] = s; m = nd.gaussian_filter(to.astype("f4"), 1.0); D = np.where((m > .05)[..., None], nd.gaussian_filter(D, (1, 1, 0)) / np.maximum(m, .05)[..., None], 0)
+    print("%s: 줄인 그물에 맞춰 그림을 옮긴 거리(화소) 중앙 %.2f, 99%% %.2f, 못 찾은 몫 %.3f" % (nm, *np.percentile(np.linalg.norm(s, axis=1), [50, 99]), far.mean())); return D / n
 
 
 def tex_name(cfg, nm):
@@ -290,6 +316,7 @@ def main():
                 if len(groups) > 1:
                     lock[np.intersect1d(np.unique(f[b]), np.unique(f[~b]))] = True
                 r, e = reduce(v, n, uv, f[b], target, lock, ec.get("error", 0.03)) if target < b.sum() * 0.98 else (f[b], 0.0)
+                if g in ec.get("slide", {}): np.savez_compressed(os.path.join(out, "slide.npz"), D=slide(cfg, v, uv, f[b], r, g, cfg["atlas"]["hair"][ec["slide"][g]]).astype("f2"))
                 res[q].append(r); rep.append("%s %d->%d" % (g, b.sum(), len(r)))
     prims = {}
     for q in range(len(MATS)):

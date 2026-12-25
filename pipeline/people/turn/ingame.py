@@ -108,10 +108,14 @@ def main():
     ex = lambda V, F: V[F].mean(1)[:, 0]; g0 = np.concatenate([pr[k]["v"] for k in order])
     for s, nm in ((1, "eye.L"), (-1, "eye.R")): jobs.append((nm, (K == 0) & tile(UV) & (ex(P, T) * s > 0), (K0m == 0) & tile(U0) & (ex(g0, F0) * s > 0)))
     texB = [texels(tools, UV[q[1]], n) for q in jobs]; texG = [texels(tools, U0[q[2]], n) for q in jobs]
-    old = {k: v.astype("f4") / STEP for k, v in np.load(gpath).items()} if os.path.exists(gpath) else {}; S = {q[0]: [np.zeros((n, n, 3)), np.zeros((n, n))] for q in jobs}; rep = {}
+    stored = dict(np.load(gpath)) if os.path.exists(gpath) else {}; old = {k: v.astype("f4") / STEP for k, v in stored.items() if "." not in k}; S = {q[0]: [np.zeros((n, n, 3)), np.zeros((n, n))] for q in jobs}; rep = {}
     glb = common.GL(); hair = lambda f: np.asarray(Image.open(f).convert("RGBA")); glb.texture("hair", hair(os.path.join(head, "hair.png"))); ref = {}
     for sh, f in o["shots"].items():
         im = lin(common.frame(vid, f) / 255); Q = common.proj(P, cams[f]); ref[sh] = [view(glb, Q, T, UV, K, np.nonzero(q[1])[0], t, im, 1 / cams[f][3]) for q, t in zip(jobs, texB)]
+    pool = {"skin": [], "hair": []}; rawl = {}               # 밝기의 단계마다 견주기
+    for nm in pool:
+        g = lin(np.asarray(Image.open(os.path.join(head, nm + ".png")).convert("RGB")).astype("f4") / 255) @ np.array([.2126, .7152, .0722]); s = g.shape[0] // n; rawl[nm] = np.log2(g.reshape(n, s, n, s).mean((1, 3)) + 1e-3)
+        if nm == "hair" and "apart" in o: x0, y0, x1, y1 = [int(q) for q in o["apart"]]; rawl[nm][y0:y1, x0:x1] = np.nan
     gls = None; soft = dict(zip(("skin", "hair"), o["soft"]))
     for sc in o["scenes"]:
         for sh in o["shots"]:
@@ -122,10 +126,17 @@ def main():
             else: gls = common.GL(z.w, z.h); gls.texture("hair", hair(os.path.join(gdir, "%s-hair.png" % name)))
             Q = z.project(np.concatenate([z.pose(names, inv, pr[k]) for k in order])); mm = np.median(Q[:, 2]) / (z.h / 2 / np.tan(np.radians(z.d["fov"]) / 2))
             for q, t, (rc, rw) in zip(jobs, texG, ref[sh]):
-                gc, gw = view(gls, Q, F0, U0, K0, np.nonzero(q[2])[0], t, z.im, mm); w = rw * gw; s = soft.get(q[0], 1.5); B = lambda x: nd.gaussian_filter(x, (s, s) + (0,) * (x.ndim - 2)); b = B(w)
+                gc, gw = view(gls, Q, F0, U0, K0, np.nonzero(q[2])[0], t, z.im, mm); w = rw * gw; s = soft.get(q[0], 1.5)
+                if q[0] in pool: f = (w > .3) & np.isfinite(rawl[q[0]]); pool[q[0]].append((rc[f], gc[f], rawl[q[0]][f], o.get("share", {}).get(sh, 1.0)))
+                B = lambda x: nd.gaussian_filter(x, (s, s) + (0,) * (x.ndim - 2)); b = B(w)
                 r, g = B(rc * w[..., None]) / np.maximum(b, 1e-4)[..., None], B(gc * w[..., None]) / np.maximum(b, 1e-4)[..., None]; on = (b > .15) & (w > 0); L = np.log2(np.maximum(r, 2e-3) / np.maximum(g, 2e-3)) * on[..., None]
                 k = o.get("share", {}).get(sh, 1.0) * (not q[0].startswith("eye") or sh == list(o["shots"])[0])      # 눈은 정면에서만: 영상의 눈동자는 카메라를 따라 돈다
                 S[q[0]][0] += k * L * (b * on)[..., None] ** 2; S[q[0]][1] += k * (b * on) ** 2
+                if "--parts" in sys.argv and q[0] in ("skin", "hair"):     # 부위마다의 평균 색
+                    al = np.asarray(Image.open(os.path.join(gdir, "%s-skin.png" % name)).convert("RGBA").resize((n, n)))[..., 3]; box = lambda x0, y0, x1, y1: np.pad(np.ones((y1 - y0, x1 - x0), bool), ((y0, n - y1), (x0, n - x1)))
+                    for nm, m_ in ({"이마의 머리뿌리": al > 200} if q[0] == "skin" else {"흘러내린 머리의 위": box(4, 4, 764, 250), "흘러내린 머리의 가운데": box(4, 250, 764, 600), "흘러내린 머리의 아래": box(4, 600, 764, 1020), "앞 옆머리 왼": box(772, 108, 1020, 172), "앞 옆머리 오른": box(772, 174, 1020, 238), "머리띠": box(770, 248, 1022, 485), "땋은 머리": box(772, 492, 1020, 1020)}).items():
+                        f = (w > .3) & m_
+                        if f.sum() > 60: print("%-6s %-8s %-14s 영상 %s 게임 %s" % (sc, sh, nm, lab(rc[f].mean(0)[None])[0].round(0).astype(int).tolist(), lab(gc[f].mean(0)[None])[0].round(0).astype(int).tolist()))
                 if on.any() and "--spread" in sys.argv:
                     f = w > .3; a_, b_ = lab(rc[f]), lab(gc[f]); u = (5, 25, 50, 75, 95); print("%-6s %-6s %-8s 밝기의 분포(5 25 50 75 95%%) 영상 %s 게임 %s, 색조 a b 영상 %s 게임 %s" % (q[0], sc, sh, np.percentile(a_[:, 0], u).round(0).astype(int).tolist(), np.percentile(b_[:, 0], u).round(0).astype(int).tolist(), np.median(a_[:, 1:], 0).round(1).tolist(), np.median(b_[:, 1:], 0).round(1).tolist()))
                 if on.any(): d = lab(r[on]) - lab(g[on]); e = np.linalg.norm(d, axis=1); rep.setdefault(q[0], []).append((sc, sh, float(np.median(e)), float(np.percentile(e, 90)), *np.median(d, 0).round(1).tolist(), int(on.sum())))
@@ -133,7 +144,15 @@ def main():
         print("%s: 색 차이(ΔE) 중앙 %.1f, 90%% %.1f" % (k, np.median([q[2] for q in v]), np.median([q[3] for q in v])))
         for q in v: print("   %-6s %-8s ΔE %.1f / %.1f, 영상 − 게임 L %+.1f a %+.1f b %+.1f (%d점)" % q)
     if "--measure" in sys.argv: return
-    out = {}
+    out = {}; curve = {}
+    for nm, bins in o.get("curve", {}).items():              # 영상과 게임에서 밝기의 순위가 같은 화소끼리 견준다. 자리가 조금 어긋나도 대비가 줄지 않는다
+        q = np.linspace(0, 1, bins + 1); G, W_, Kn = np.zeros((bins, 3)), 0, np.zeros(bins)
+        for rc, gc, rl, sh in pool[nm]:
+            i, j = np.argsort(rc @ [.2126, .7152, .0722]), np.argsort(gc @ [.2126, .7152, .0722]); m = len(i); e = [np.s_[int(q[b] * m):max(int(q[b + 1] * m), 1)] for b in range(bins)]; G += sh * np.array([np.log2((rc[i[e_]].mean(0) + 2e-3) / (gc[j[e_]].mean(0) + 2e-3)) for e_ in e]); Kn += sh * np.quantile(rl, (q[1:] + q[:-1]) / 2); W_ += sh
+        G /= W_; Kn /= W_; G = nd.gaussian_filter1d(G, .7, axis=0, mode="nearest"); G -= np.median(G.mean(1)) if nm in o.get("even", {}) else 0      # 전체의 밝기는 자리마다의 배율이 맡는다
+        if nm + ".knot" in stored: k0, c0 = stored[nm + ".knot"], stored[nm + ".curve"]; G = G * o["step"] + np.stack([np.interp(Kn, k0, c0[:, i]) for i in range(3)], 1)
+        else: G = G * o["step"]
+        G = np.clip(G, -.6, .6); curve[nm + ".knot"], curve[nm + ".curve"] = Kn.astype("f4"), G.astype("f4"); print(nm, "밝기의 단계마다 곱할 값", (2 ** G).round(2).tolist())
     for nm, sel, _ in jobs[:2]:
         s, w = S[nm]; g = s / np.maximum(w, 1e-6)[..., None]; t, bc = texB[0 if nm == "skin" else 1]; y, x = np.nonzero(t >= 0); X = (P[T[sel][t[y, x]]] * bc[y, x][..., None]).sum(1); own = w[y, x]; mid = float(o.get("mid", 4.4))
         see = own > .02; tr = cKDTree(X[see]); d, i = tr.query(X * [-1, 1, 1] + [2 * mid, 0, 0]); mw = own[see][i] * np.exp(-(d / 4) ** 2); mg = g[y[see], x[see]][i]      # 반대쪽 얼굴에서 잰 값
@@ -156,7 +175,7 @@ def main():
     z = o.get("eye", {}); edge, lim, tint = z.get("edge", .252), z.get("limit", .5), z.get("tint", .08); was = old.get("eye", np.zeros((25, 3))); new = np.zeros((25, 3))      # 거리마다 따로 맞추면 눈동자 둘레에 푸른 고리가 생겨 눈동자가 커 보인다. 홍채와 흰자의 두 값만 쓴다
     for on in ((mids > .09) & (mids < edge - .02), (mids > edge + .03) & (mids < edge + .17)):
         q = np.average(prof[on], axis=0, weights=w[on] + 1e-6) * o["step"] + np.median(was[on], 0); e = q.mean(); new[(mids < edge) == (mids[on][0] < edge)] = np.clip(e, -lim, lim) + np.clip(q - e, -tint, tint)
-    new[mids < .084] = np.minimum(new[mids < .084], 0); out["eye"] = new; print("눈동자와 흰자에 쌓인 배율", (2 ** new[[5, -1]]).round(2).tolist()); os.makedirs(os.path.dirname(os.path.abspath(gpath)), exist_ok=True); np.savez_compressed(gpath, **{k: np.round(v * STEP).astype("i1") for k, v in out.items()}); print("저장", gpath, os.path.getsize(gpath) // 1024, "KB")
+    new[mids < .084] = np.minimum(new[mids < .084], 0); out["eye"] = new; print("눈동자와 흰자에 쌓인 배율", (2 ** new[[5, -1]]).round(2).tolist()); os.makedirs(os.path.dirname(os.path.abspath(gpath)), exist_ok=True); np.savez_compressed(gpath, **{k: np.round(v * STEP).astype("i1") for k, v in out.items()}, **curve); print("저장", gpath, os.path.getsize(gpath) // 1024, "KB")
 
 
 if __name__ == "__main__":
