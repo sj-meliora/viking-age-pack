@@ -88,8 +88,8 @@ def git(*a, cwd=REPO):
     return subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True, check=True).stdout.strip()
 
 
-# 밉맵이 없어도 되는 그림: 3D에 쓰지 않는 것과, 셰이더가 texelFetch로 한 칸씩 읽는 별의 표
-NO_MIPMAP_OK = {"icon.svg", "stars.png"}
+# 밉맵이 없어도 되는 그림: 3D에 쓰지 않는 것, 셰이더가 texelFetch로 한 칸씩 읽는 별의 표, 게임이 화소를 읽어 층으로 쌓는 각도의 명암
+NO_MIPMAP_OK = {"icon.svg", "stars.png", "lady-turn-skin.png", "lady-turn-hair.png"}
 
 
 def check_mipmaps(root=None):
