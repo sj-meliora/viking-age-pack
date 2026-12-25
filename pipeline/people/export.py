@@ -219,6 +219,8 @@ def tone(cfg, out, dst, tc):
             if os.path.exists(g):
                 g = np.load(g)
                 for i, (x0, y0, x1, y1) in enumerate(cfg["turn"]["fine"]["box"]): q, k = c[y0:y1, x0:x1], g["k%d" % i]; dark = np.clip((q.mean(-1, keepdims=True) - 0.02) / 0.03, 0, 1); c[y0:y1, x0:x1] = np.clip(q * 2 ** np.where(k > 0, k * dark, k), 0, 1)      # 입 안의 어두운 틈은 밝히지 않는다
+        if nm == "skin" and "edge" in tc.get("temple", {}):      # 이마의 머리카락 자리의 경계를 서서히 옅게: [넓히는 폭, 번지는 굵기(화소), 행의 처음, 끝, 열의 처음, 끝]. 경계가 끊기면 셰이더가 바깥의 잔머리를 살로 보고 밝혀서 덩어리로 보인다
+            q = tc["temple"]["edge"]; h = np.clip((a[..., 3] - .5) * 2, 0, 1); r, k = np.mgrid[:h.shape[0], :h.shape[1]]; box = np.clip(np.minimum(np.minimum(r - q[2], q[3] - r), np.minimum(k - q[4], q[5] - k)) / 30, 0, 1); far = nd.distance_transform_edt(h < .5); g = nd.gaussian_filter(np.clip(1 - far / (2 * q[0]), 0, 1), q[1]); a[..., 3] = np.where(a[..., 3] > .45, np.maximum(a[..., 3], .5 + .5 * g * box), a[..., 3])
         if nm == "skin" and "seam" in tc.get("lips", {}):         # 두 입술이 맞닿는 안쪽의 띠: [입안에서 이 화소까지 다, 그 밖으로 사라지는 폭, 가장 밝은 정도, 색조, 아랫입술 쪽에서 좁히는 비]. 배율이 푸르게 밝혀 놓으면 고개를 돌릴 때 잿빛 틈으로 보인다
             b, w = seam; q = c[b]; l = (q @ [0.2126, 0.7152, 0.0722])[..., None]; tint = np.array(tc["lips"]["seam"][3]); c[b] = q * (1 - w[..., None]) + np.minimum(l, tc["lips"]["seam"][2]) * tint / (tint @ [0.2126, 0.7152, 0.0722]) * w[..., None]
         a = Image.fromarray((np.dstack([srgb(c), a[..., 3:]]) * 255 + 0.5).astype("u1"))
@@ -291,6 +293,49 @@ def tex_name(cfg, nm):
     return "%s-%s%s.png" % (cfg["name"], "" if cfg["outfit"] == "day" else cfg["outfit"] + "-", nm)
 
 
+def blend_w(j, w, a, b):
+    """두 정점의 뼈와 무게를 반씩 섞어 큰 것 넷만 남긴다."""
+    J = np.concatenate([j[a], j[b]], 1).astype(int); W = np.concatenate([w[a], w[b]], 1).astype(float) * .5; same = J[:, :, None] == J[:, None, :]; first = same.argmax(2) == np.arange(8); W = (same * W[:, None, :]).sum(2) * first; o = np.argsort(-W, 1)[:, :4]; r = np.arange(len(J))[:, None]; W = W[r, o]; return J[r, o].astype(j.dtype), (W / W.sum(1, keepdims=True)).astype(w.dtype)
+
+
+def refine(cfg, p):
+    """긴 모서리의 가운데에 점을 더하고 둘레의 법선을 따라 둥글린다. 가까이에서 턱선이 각진 도막으로 보이지 않는다. 이어진 면은 같은 모서리를 똑같이 나누므로 틈이 생기지 않는다."""
+    v, n, uv, j, w, t = p; o = cfg["export"]["refine"]; bx, by, z0, z1 = o["box"]
+    for _ in range(o["times"]):
+        at = np.unique(np.round(v * 1e5).astype(np.int64), axis=0, return_inverse=True)[1].ravel(); e = np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), 1); u, inv = np.unique(e, axis=0, return_inverse=True); inv = inv.ravel().reshape(3, -1).T
+        a, b = u.T; m = (v[a] + v[b]) / 2; cut = (np.linalg.norm(v[a] - v[b], axis=1) > o["edge"]) & (np.abs(m[:, 0]) < bx) & (m[:, 1] < by) & (m[:, 2] > z0) & (m[:, 2] < z1)
+        if not cut.any(): break
+        N = np.zeros((at.max() + 1, 3)); np.add.at(N, at, n); N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-9; na, nb = N[at[a]], N[at[b]]; q = m - .5 * na * ((m - v[a]) * na).sum(1, keepdims=True) - .5 * nb * ((m - v[b]) * nb).sum(1, keepdims=True); sharp = np.clip((na * nb).sum(1, keepdims=True) * 2 - .4, 0, 1); q = m + (q - m) * o["round"] * sharp
+        k = np.flatnonzero(cut); new = np.full(len(u), -1); new[k] = len(v) + np.arange(len(k)); nn = n[a[k]] + n[b[k]]; J, W = blend_w(j, w, a[k], b[k]); v = np.concatenate([v, q[k].astype(v.dtype)]); n = np.concatenate([n, (nn / (np.linalg.norm(nn, axis=1, keepdims=True) + 1e-9)).astype(n.dtype)]); uv = np.concatenate([uv, ((uv[a[k]] + uv[b[k]]) / 2).astype(uv.dtype)]); j = np.concatenate([j, J]); w = np.concatenate([w, W])
+        out = []
+        for (x, y, z), (xy, yz, zx) in zip(t.tolist(), new[inv].tolist()):
+            c = (xy >= 0) + 2 * (yz >= 0) + 4 * (zx >= 0)
+            if c == 0: out.append((x, y, z))
+            elif c == 7: out += [(x, xy, zx), (xy, y, yz), (zx, yz, z), (xy, yz, zx)]
+            elif c == 1: out += [(x, xy, z), (xy, y, z)]
+            elif c == 2: out += [(x, y, yz), (x, yz, z)]
+            elif c == 4: out += [(x, y, zx), (zx, y, z)]
+            elif c == 3: out += [(xy, y, yz), (x, xy, yz), (x, yz, z)]
+            elif c == 6: out += [(zx, yz, z), (x, y, yz), (x, yz, zx)]
+            else: out += [(x, xy, zx), (xy, y, z), (xy, z, zx)]
+        t = np.array(out)
+    return v, n, uv, j, w, t
+
+
+def plug(cfg, p):
+    """입술 사이로 머리의 뒤가 비치지 않게, 입의 구멍을 안쪽으로 물린 어두운 면으로 막는다. plug = [물리는 깊이, 구멍을 찾는 가운데에서의 거리](m)"""
+    v, n, uv, j, w, t = p; at = np.unique(np.round(v * 1e5).astype(np.int64), axis=0, return_inverse=True)[1].ravel(); e = at[np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])]; s = np.sort(e, 1); u, inv, c = np.unique(s, axis=0, return_inverse=True, return_counts=True); rim = e[c[inv.ravel()] == 1]; nxt = dict(rim.tolist()); back = {int(a): i for i, a in enumerate(at)}; best = None
+    while nxt:
+        a, b = nxt.popitem(); l = [a]
+        while b != a and b in nxt: l.append(b); b = nxt.pop(b)
+        q = v[[back[i] for i in l]]; m = q.mean(0)
+        if len(l) > 7 and abs(m[0] - .004) < cfg["export"]["plug"][1] + .004 and .025 < np.ptp(q[:, 0]) < .075 and m[2] > 1.44 and (best is None or m[1] < best[0]): best = m[1], [back[i] for i in l], m
+    if best is None: print("입의 구멍을 찾지 못했다"); return p
+    l = np.array(best[1]); deep = v[l].copy(); deep[:, 1] += cfg["export"]["plug"][0]; mid = deep.mean(0); deep = np.concatenate([deep, mid[None]]).astype(v.dtype); k, z = len(l), len(v); hole = uv[l].mean(0); q = z + np.arange(k); r = np.roll(np.arange(k), -1); f = np.concatenate([np.stack([l, q, l[r]], 1), np.stack([l[r], q, q[r]], 1), np.stack([q, np.full(k, z + k), q[r]], 1)])
+    print("입의 구멍을 막았다: 점 %d, 폭 %.1f mm, 높이 %.4f" % (k, 1e3 * np.ptp(v[l][:, 0]), best[2][2])); near = np.r_[l, l[0]]
+    return np.concatenate([v, deep]), np.concatenate([n, np.tile(np.array([0, -1, 0], n.dtype), (k + 1, 1))]), np.concatenate([uv, np.tile(hole.astype(uv.dtype), (k + 1, 1))]), np.concatenate([j, j[near]]), np.concatenate([w, w[near]]), np.concatenate([t, f])
+
+
 def main():
     from PIL import Image
     from scipy.spatial import cKDTree
@@ -344,6 +389,8 @@ def main():
         if not res[q]:
             continue
         f = np.concatenate(res[q]); u, inv = np.unique(f, return_inverse=True); prims[MATS[q]] = (v[u], n[u], inset(cfg, uv[u]) if q in (2, 5) else uv[u], j[u], w[u], inv.reshape(-1, 3))
+    if "refine" in ec: prims["skin"] = refine(cfg, prims["skin"])
+    if "plug" in ec: prims["skin"] = plug(cfg, prims["skin"])
     if "ribbon" in cfg and "shift" in keys:                  # 깃의 금띠: 옷의 겉면 위에 두른 얇은 띠 (ribbon.py)
         import cloth
         import ribbon

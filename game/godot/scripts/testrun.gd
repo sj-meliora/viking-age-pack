@@ -943,7 +943,7 @@ const FACE_SCENES := {
 	"evening": ["evening", "sun", "garden", 0.0], "cloud": ["late", "cloud", "garden", 0.0], "back": ["late", "sun", "garden", 180.0],
 	"hall": ["night", "sun", "hearth", 0.0]}
 const FACE_SHOTS := {"near": [0.0, 0.62, 0.0], "side": [38.0, 0.66, 0.02], "talk": [-22.0, 1.5, 0.05], "play": [12.0, 3.4, 0.25],
-	"photo": [0.0, 1.405, 0.0, 18.5], "photo40": [40.0, 1.405, 0.0, 15.9], "photo78": [78.0, 1.405, 0.0, 15.9], "photo84": [84.0, 1.405, 0.0, 15.9], "bust": [0.0, 7.0, 0.0, 7.0],
+	"photo": [-1.7, 1.405, 0.0, 18.5], "photo40": [40.0, 1.405, 0.0, 15.9], "photo78": [78.0, 1.405, 0.0, 15.9], "photo84": [84.0, 1.405, 0.0, 15.9], "bust": [0.0, 7.0, 0.0, 7.0],
 	"behind": [180.0, 0.95, 0.12], "over": [150.0, 0.95, 0.5], "follow": [180.0, 3.4, 1.1], "waist": [180.0, 1.5, -0.25]} # photo: 멀리서 좁은 화각으로, 입력 그림과 같은 원근 (닮음을 재는 데 쓴다)
 # 카메라와 뼈의 자리를 적는다: 그림의 화소가 모형의 어느 점인지 바깥에서 셈하는 데 쓴다 (pipeline/people/turn/ingame.py)
 func _dump_pose(p: Dictionary, to: String) -> void:

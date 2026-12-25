@@ -30,6 +30,7 @@ uniform vec3 key = vec3(0.22, 0.42, 0.88);          // 앞빛의 방향: 얼굴�
 uniform float key_view = 0.0;                       // 앞빛을 고개가 아니라 보는 쪽에 고정하는 정도. 1이면 어느 각도에서 보아도 사진을 찍을 때처럼 빛이 카메라의 곁에서 든다
 uniform float side_dim = 0.0;                       // 옆과 뒤에서 볼 때 해의 빛을 줄이는 정도. 사진과 영상에서도 고개를 옆으로 돌리면 얼굴이 어두워진다
 uniform float white_out = 0.0;                      // 흰자의 눈꼬리 쪽에 지는 그늘. 없으면 흰자가 고르게 하얘서 부릅뜬 눈빛이 된다
+uniform float dull = 0.0;                             // 입안처럼 어두운 살이 하늘을 비추지 않게 한다. 위를 보는 입술 안쪽이 잿빛 띠로 떠 보였다
 uniform float eye_dim = 0.0;                        // 옆에서 볼 때 눈알을 어둡게 하는 정도. 눈꺼풀과 속눈썹이 흰자를 가려 그늘지는 몫이다
 uniform float wide = 0.0;                             // 앞빛이 옆과 아래까지 감싸는 정도. 0이면 턱의 아래 가장자리가 빛을 못 받아 적갈색 띠로 남는다
 uniform float soft_key = 0.7;                       // 앞빛에서 스스로 가린 그늘을 옅게 하는 정도
@@ -102,6 +103,9 @@ void fragment() {
 		ROUGHNESS = 0.62;
 		SPECULAR = mix(0.30, 0.18, hair);
 		v_f0 = mix(0.024, 0.008, hair);
+		float shine = mix(1.0, max(smoothstep(0.03, 0.12, l), hair), dull);
+		SPECULAR *= shine;
+		v_f0 *= max(shine, 0.01);                      // 0은 눈알이라는 표시라서 피한다
 	}
 	v_hair = hair;
 	bool baked = !eye && dot(v_open.xyz, v_open.xyz) > 0.2;
