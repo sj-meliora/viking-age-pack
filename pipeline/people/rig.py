@@ -224,6 +224,28 @@ def shrink(p, h):
     return p + w * (h["scale"] - 1) * (p - np.array(h["pivot"]))
 
 
+def even_rim(v, t, top, wide, sigma, reach):
+    """깃처럼 터진 가장자리의 선을 고르게 편다. 뼈마다 다르게 움직인 정점들이 선을 꺾어 놓기 때문이다.
+    top(m)보다 높고 가운데에서 wide(m) 안에 있는 고리만, 선을 따라 sigma(m)의 폭으로 번지게 하고, 옮긴 만큼을 reach(m) 안의 천에 나눠 준다."""
+    from scipy import ndimage as nd
+    from scipy.spatial import cKDTree
+    i, inv = weld(v); q = v[i].copy(); f = inv[t]; e = np.sort(np.concatenate([f[:, [k, (k + 1) % 3]] for k in range(3)]), 1); e = e[e[:, 0] != e[:, 1]]; e, n = np.unique(e, axis=0, return_counts=True); nb = {}
+    for a, b in e[n == 1]: nb.setdefault(a, []).append(b); nb.setdefault(b, []).append(a)
+    todo = set(nb); best = []
+    while todo:
+        a = todo.pop(); loop = [a]; last = None
+        while True:
+            x = [b for b in nb[loop[-1]] if b in todo]
+            if not x: break
+            loop.append(x[0]); todo.discard(x[0])
+        p = q[loop]
+        if (p[:, 2] > top).mean() > 0.9 and np.abs(p[:, 0]).max() < wide and len(loop) > len(best): best = loop
+    p = q[best]; g = np.linalg.norm(np.diff(np.r_[p, p[:1]], axis=0), axis=1); s = np.r_[0, np.cumsum(g)]; m = int(round(s[-1] / 0.001)); u = np.arange(m) * s[-1] / m
+    c = np.stack([np.interp(u, s, np.r_[p[:, k], p[:1, k]]) for k in range(3)], 1); c = nd.gaussian_filter1d(c, sigma / 0.001, axis=0, mode="wrap"); c += (np.stack([np.interp(u, s, np.r_[p[:, k], p[:1, k]]) for k in range(3)], 1) - c).mean(0)
+    to = np.stack([np.interp(s[:-1], np.r_[u, s[-1]], np.r_[c[:, k], c[:1, k]]) for k in range(3)], 1) - p; d, j = cKDTree(p).query(q, 6); w = 1 / (d + 1e-4) ** 2; w /= w.sum(1, keepdims=True); q += (to[j] * w[..., None]).sum(1) * smooth(1 - d[:, :1] / reach); q[best] = p + to
+    print("깃의 선을 고름: 고리의 정점 %d개, 가장 많이 옮긴 거리 %.1f mm" % (len(best), 1e3 * np.linalg.norm(to, axis=1).max())); return q[inv]
+
+
 def main():
     cfg = conf.load(sys.argv[1]); out = sys.argv[2]; rc = cfg["rig"]
     import carve
@@ -314,6 +336,7 @@ def main():
         d = ((q - a) * n0).sum(1, keepdims=True) * w; m = (d * w).sum() / max(w.sum(), 1e-9); q = a + n0 * w * m * 0.8
         print("어깨 %s를 다듬음: 되돌린 두께 %.1f mm, 가장 많이 옮긴 거리 %.1f mm" % (sd, 1000 * m, 1000 * np.linalg.norm(a - v[i], axis=1).max()))
     save["shift.v"] = q[inv].astype("f4")
+    if "rim" in rc: save["shift.v"] = even_rim(save["shift.v"].astype(float), save["shift.t"], *rc["rim"]).astype("f4")
     # 어깨끈을 속 드레스의 겉으로 낸다
     sv = save["shift.v"].astype(float); sn = R.vnormals(sv, save["shift.t"]); tree = cKDTree(sv)
     for k in [a for a in ("strap_l", "strap_r") if a in P]:

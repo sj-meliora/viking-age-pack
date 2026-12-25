@@ -77,8 +77,13 @@ def main():
         M_ = R + (curve(mid, np.clip(s + lean * .4, 0, 1)) - R0) * grow[:, None]; E = R + (curve(tip, np.clip(s + lean, 0, 1)) - R0) * grow[:, None]
         t = curve(hem, np.clip(s + .02, 0, 1)) - curve(hem, np.clip(s - .02, 0, 1)); t /= np.linalg.norm(t, axis=1)[:, None]; w = o["width"] / 2e3
         p = np.stack([R - t * w, R + t * w, M_ - t * w * .7, M_ + t * w * .7, E], 1); i = np.arange(k)[:, None, None] * 5 + m; T.append((np.array([[0, 1, 3], [0, 3, 2], [2, 3, 4]])[None] + i).reshape(-1, 3)); P.append(p.reshape(-1, 3)); m += 5 * k
+        if o.get("liner"):                                   # 눈꺼풀의 가장자리를 따라 이어지는 짙은 선. 가닥만 있으면 게임의 해상도에서 점으로 끊긴다
+            l = np.array(o["liner"], float); u = np.linspace(l[0, 0], l[-1, 0], 22); A = curve(hem, u); up_ = curve(tip, np.clip(u + o["lean"] * (u - .35), 0, 1)) - curve(root, u); up_ -= np.array([0, 1, 0]) * up_[:, 1:2]; up_ /= np.linalg.norm(up_, axis=1)[:, None]; h_ = np.interp(u, l[:, 0], l[:, 1])[:, None] / 1e3
+            r_ = np.linalg.norm(A - eye, axis=1)[:, None]; B = A + up_ * h_; B = eye + (B - eye) / np.linalg.norm(B - eye, axis=1)[:, None] * r_; j = m; n_ = len(u); line = np.stack([A + [0, -1e-4, 0], B + [0, -3.5e-4, 0]], 1).reshape(-1, 3); q_ = np.arange(n_ - 1)[:, None] * 2 + j
         near = np.linalg.norm(R[:, None] - body[b][None], axis=2).argmin(1); N.append(np.repeat(b[near], 5)); W.append(np.full(3 * k, not up))
-        print("%s %s: 띠 %s, 가닥 %d, 길이의 중앙 %.1f mm, 뿌리에서 눈꺼풀까지 %.1f mm" % ("왼눈" if X[..., 0].mean() > 0 else "오른눈", "위" if up else "아래", G.shape, k, 1e3 * np.median(np.linalg.norm(E - R, axis=1)), 1e3 * np.median(d)))
+        if o.get("liner"):
+            P.append(line); T.append(np.concatenate([q_ + [0, 1, 3], q_ + [0, 3, 2]])); N.append(np.repeat(b[np.linalg.norm(A[:, None] - body[b][None], axis=2).argmin(1)], 2)); W.append(np.zeros(2 * (n_ - 1), bool)); m += 2 * n_
+        if k: print("%s %s: 띠 %s, 가닥 %d, 길이의 중앙 %.1f mm, 뿌리에서 눈꺼풀까지 %.1f mm" % ("왼눈" if X[..., 0].mean() > 0 else "오른눈", "위" if up else "아래", G.shape, k, 1e3 * np.median(np.linalg.norm(E - R, axis=1)), 1e3 * np.median(d)))
     hz["lash.v"], hz["lash.t"], hz["lash.n"] = np.concatenate(P).astype("f4"), np.concatenate(T).astype("i4"), np.concatenate(N).astype("i4"); np.savez(hp, **hz)
     if os.path.exists(os.path.join(work, "tex.npz")): tint(c, work, np.concatenate(W))
 

@@ -262,7 +262,11 @@ def upper(tp, V, cfg, cc, masks):
     if "crest" in c: P0 = P = crest(P, c["crest"])
     nk = np.array(c["neck"], float)                          # [방위각(앞 0, 옆 90, 뒤 180), 높이]
     az = np.degrees(np.arctan2(np.abs(P[:, 0]), -(P[:, 1] - c["neck_y"])))
-    line = lambda V: np.where(V[:, 1] < c["neck_y"], np.interp(np.abs(V[:, 0]), *np.array(c["neck_x"]["front"]).T), np.interp(np.abs(V[:, 0]), *np.array(c["neck_x"]["back"]).T)) if "neck_x" in c else np.interp(np.degrees(np.arctan2(np.abs(V[:, 0]), -(V[:, 1] - c["neck_y"]))), nk[:, 0], nk[:, 1])      # 깃의 높이: 방위각이나, 앞과 뒤의 가로 자리로 적는다
+    if "neck_x" in c and c["neck_x"].get("curve"):           # 점과 점 사이를 곧은 선이 아니라 매끈한 곡선으로 잇는다
+        from scipy.interpolate import PchipInterpolator
+        at = {k: PchipInterpolator(*np.array(c["neck_x"][k], float).T, extrapolate=False) for k in ("front", "back")}; bent = lambda k, x: at[k](np.clip(x, *at[k].x[[0, -1]]))
+    else: bent = lambda k, x: np.interp(x, *np.array(c["neck_x"][k]).T)
+    line = lambda V: np.where(V[:, 1] < c["neck_y"], bent("front", np.abs(V[:, 0])), bent("back", np.abs(V[:, 0]))) if "neck_x" in c else np.interp(np.degrees(np.arctan2(np.abs(V[:, 0]), -(V[:, 1] - c["neck_y"]))), nk[:, 0], nk[:, 1])      # 깃의 높이: 방위각이나, 앞과 뒤의 가로 자리로 적는다
     if c.get("fine"):                                         # 깃의 선이 큰 삼각형에서 꺾이지 않게, 선에 가까운 곳을 잘게 나눈다
         edge_ = lambda V: (np.abs(V[:, 0]) < 0.13) & (np.abs(line(V) - V[:, 2]) < 0.03)
         P0, T, W = refine(P0, T, W, edge_, c["fine"])

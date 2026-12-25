@@ -150,18 +150,24 @@ def tone(cfg, out, dst, tc):
                 x, y, w, h = A[q]; b = f(c[y:y + h, x:x + w], k)
                 if len(k) > 2: # 그림의 주름 그늘이 무늬처럼 보여서 넓은 얼룩만 옅게 한다
                     l = b.mean(2); b = np.clip(b * ((l.mean() / np.clip(nd.gaussian_filter(l, k[3] if len(k) > 3 else 9, mode="nearest"), 1e-3, 1)) ** k[2])[..., None], 0, 1)
-                o[y:y + h, x:x + w] = soft(b, tc["soft"][q]) if q in tc.get("soft", {}) else b
+                b = soft(b, tc["soft"][q]) if q in tc.get("soft", {}) else b
+                if "gold" in tc and q in tc["gold"][0]:      # 드레스의 채도를 낮출 때 금빛 띠까지 바래지 않게, 노란 자리는 따로 맞춘다
+                    z = c[y:y + h, x:x + w]; g = nd.gaussian_filter(((z[..., 1] > .28 * z[..., 0]) & (z[..., 2] < .62 * z[..., 0]) & (z[..., 0] > .12)).astype(float), .7)[..., None]; b = b * (1 - g) + f(z, tc["gold"][1]) * g
+                o[y:y + h, x:x + w] = b
             c = o
         else:
             raw = c; c = f(c, tc["skin" if nm == "limb" else nm])
             if nm == "skin" and "rosy" in tc:                    # 붉은 자리(볼, 입술)일수록 채도와 밝기를 따로: 붉은 정도(빨강 − 초록, 밝기에 대한 몫)의 눈금, 채도, 밝기
                 l = raw @ [0.2126, 0.7152, 0.0722]; r = nd.gaussian_filter((raw[..., 0] - raw[..., 1]) / np.maximum(l, 0.02), 2); q = tc["rosy"]
                 c = np.clip((l[..., None] + (raw - l[..., None]) * np.interp(r, q[0], q[1])[..., None]) * (tc["skin"][0] * np.interp(r, q[0], q[2]))[..., None], 0, 1)
+            if nm == "skin" and "tint" in tc: c = np.clip(c * tc["tint"], 0, 1)      # 해가 노란 만큼 살의 색조를 되돌린다
             if nm == "skin" and "temple" in tc:                  # 살에 그린 이마 둘레의 머리카락. 게임이 밝은 색을 눌러서 살과 잘 나뉘지 않으므로 짙게 한다
                 q = tc["temple"]; l = nd.gaussian_filter(raw @ [0.2126, 0.7152, 0.0722], 1); d = nd.distance_transform_edt(a[..., 3] < 0.78); y = np.abs(np.arange(l.shape[0]) - q["mid"])[:, None]
                 reach = np.interp(y, q["row"], q["reach"]); near = np.clip((reach - d) / (0.3 * reach), 0, 1) * (d > 0) * (a[..., 3] > 0.45)
                 skin = nd.gaussian_filter(nd.percentile_filter(l[::8, ::8], 85, 21), 6).repeat(8, 0).repeat(8, 1)[:l.shape[0], :l.shape[1]]
-                h = np.clip(((skin - l) / np.maximum(skin, 0.02) - q["diff"][0]) / (q["diff"][1] - q["diff"][0]), 0, 1); c = c * (1 - q["dark"] * (h * near)[..., None])
+                h = np.clip(((skin - l) / np.maximum(skin, 0.02) - q["diff"][0]) / (q["diff"][1] - q["diff"][0]), 0, 1); h = h * near; c = c * (1 - q.get("dark", 0) * h[..., None])
+                if "hair" in q:                                  # 살에 그린 머리카락은 머리카락의 색조와 빛으로 그린다. 투명도에 머리카락의 몫을 적어서 셰이더가 잇는다
+                    h = nd.gaussian_filter(np.maximum(h, np.clip((a[..., 3] - .5) * 2, 0, 1)), .8); c = c * (1 - h[..., None]) + np.clip(f(raw, q["hair"]), 0, 1) * h[..., None]; a[..., 3] = np.where(a[..., 3] > .45, np.maximum(.502, .5 + .5 * h), a[..., 3])
             if nm == "skin" and "iris" in tc:                    # 게임은 눈꺼풀의 그늘을 한 번 더 곱하고 해가 노랗다. 눈동자의 고리만 밝히고 푸른 쪽으로 옮긴다: 안쪽과 바깥쪽 반지름(눈 그림의 폭에 대한 몫), 밝기, 채도, 색조
                 r0, r1, m, st, tint = tc["iris"]; e = cfg["atlas"]["skin"]["eye"]; y, x = np.mgrid[:c.shape[0], :c.shape[1]]
                 d = np.hypot(x + .5 - e[0] - e[2] / 2, y + .5 - e[1] - e[2] / 2) / e[2]; w = (np.clip((d - r0) / .03, 0, 1) * np.clip((r1 - d) / .012, 0, 1))[..., None]; c = c * (1 - w) + np.clip(f(c, [m, st]) * tint, 0, 1) * w
