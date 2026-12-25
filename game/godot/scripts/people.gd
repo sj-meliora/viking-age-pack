@@ -156,6 +156,8 @@ func _cloth(tex: String, inf: Dictionary) -> ShaderMaterial:
 	cloth.set_shader_parameter("orm", _tex(tex + "-orm"))
 	var gain: Variant = inf.get("look", {}).get("cloth_bounce") # 해를 등진 옷이 되받는 빛 [천의 색을 띠는 몫, 잔털이 흩는 몫]
 	if gain is Array: cloth.set_shader_parameter("bounce", Vector2(gain[0], gain[1]))
+	var away: Variant = inf.get("look", {}).get("cloth_away") # 해를 등진 면에서 위의 두 몫에 곱하는 값
+	if away is Array: cloth.set_shader_parameter("away", Vector2(away[0], away[1]))
 	if inf.has("weave") and not tex.contains("night"): # 가까이서 보이는 옷감의 올
 		cloth.set_shader_parameter("weave", _tex(tex.replace("-cloth", "-weave")))
 		cloth.set_shader_parameter("weave_amount", float(inf.weave))
@@ -442,6 +444,7 @@ func _lit(p: Dictionary, dt: float) -> void:
 		if not (m is ShaderMaterial): continue
 		m.set_shader_parameter("shade", p.shade)
 		m.set_shader_parameter("to_rest", turn)
+		if k == "cloth": m.set_shader_parameter("sunward", w.sun.global_basis.z)
 
 # 가려는 쪽을 주인공이나 먼저 온 사람이 막고 있는가
 func _blocked(p: Dictionary, h: Vector2) -> bool:

@@ -238,6 +238,8 @@ def tone(cfg, out, dst, tc):
         if nm == "skin" and "seam" in tc.get("lips", {}):         # 두 입술이 맞닿는 안쪽의 띠: [입안에서 이 화소까지 다, 그 밖으로 사라지는 폭, 가장 밝은 정도, 색조, 아랫입술 쪽에서 좁히는 비]. 배율이 푸르게 밝혀 놓으면 고개를 돌릴 때 잿빛 틈으로 보인다
             b, w = seam; q = c[b]; l = (q @ [0.2126, 0.7152, 0.0722])[..., None]; tint = np.array(tc["lips"]["seam"][3]); c[b] = q * (1 - w[..., None]) + np.minimum(l, tc["lips"]["seam"][2]) * tint / (tint @ [0.2126, 0.7152, 0.0722]) * w[..., None]
         a = np.dstack([srgb(c), a[..., 3:]])
+        if nm == "skin" and "hand" in tc:                    # 손은 영상에 없어서 되먹임을 받지 못한다. 화면에서 잰 손과 얼굴의 색의 비가 사진과 같아지게 세 색에 곱한다: [칸 x0, y0, x1, y1], [빨강, 초록, 파랑], 결의 배율
+            (x0, y0, x1, y1), q, k = tc["hand"]; b = np.s_[y0:y1, x0:x1]; h = lin(a[b][..., :3]); m = np.stack([nd.gaussian_filter(h[..., e], 24, mode="nearest") for e in range(3)], -1); a[b][..., :3] = srgb(np.clip(m * (np.maximum(h, 1e-4) / np.maximum(m, 1e-4)) ** k * q, 0, 1))
         if "twin" in tc and nm in ("skin", "hair") and os.path.exists(os.path.join(HERE, "..", "..", tc["twin"])):      # 영상에 찍히지 않은 오른쪽은 다 맞춘 왼쪽을 뒤집어 옮긴다(turn/twin.py)
             sys.path.append(os.path.join(HERE, "turn")); import twin
             a = twin.apply(a, np.load(os.path.join(HERE, "..", "..", tc["twin"])), nm)
