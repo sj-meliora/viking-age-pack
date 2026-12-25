@@ -240,16 +240,24 @@ def tone(cfg, out, dst, tc):
         a = np.dstack([srgb(c), a[..., 3:]])
         if nm == "skin" and "hand" in tc:                    # 손은 영상에 없어서 되먹임을 받지 못한다. 화면에서 잰 손과 얼굴의 색의 비가 사진과 같아지게 세 색에 곱한다: [칸 x0, y0, x1, y1], [빨강, 초록, 파랑], 결의 배율
             (x0, y0, x1, y1), q, k = tc["hand"]; b = np.s_[y0:y1, x0:x1]; h = lin(a[b][..., :3]); m = np.stack([nd.gaussian_filter(h[..., e], 24, mode="nearest") for e in range(3)], -1); a[b][..., :3] = srgb(np.clip(m * (np.maximum(h, 1e-4) / np.maximum(m, 1e-4)) ** k * q, 0, 1))
-        if nm == "skin" and "lid" in tc:                     # 눈꺼풀의 테두리와 접힌 선은 되먹임이 색을 밀어 올려 주황빛 실선이 되었다. 원본의 눈가에서 잰 채도의 위 끝을 넘는 몫만 줄인다: [칸 x0, y0, x1, y1], [밝기 0에서의 한도, 밝기 1마다 더하는 값], 넘는 몫을 남기는 비율
-            (x0, y0, x1, y1), q, k = tc["lid"]; b = np.s_[y0:y1, x0:x1]; h = lin(a[b][..., :3]) @ np.array([[.4124, .3576, .1805], [.2126, .7152, .0722], [.0193, .1192, .9505]]).T / np.array([.9505, 1, 1.089]); t = np.where(h > .008856, np.cbrt(h), 7.787 * h + 16 / 116); l_, a_, b_ = 116 * t[..., 1] - 16, 500 * (t[..., 0] - t[..., 1]), 200 * (t[..., 1] - t[..., 2])
-            r = np.hypot(a_, b_); g = np.minimum(1, (np.minimum(r, q[0] + q[1] * l_) + k * np.maximum(r - q[0] - q[1] * l_, 0)) / np.maximum(r, 1e-6)); yy, xx = np.mgrid[0:y1 - y0, 0:x1 - x0]; e = np.clip(np.minimum(np.minimum(yy, y1 - y0 - 1 - yy), np.minimum(xx, x1 - x0 - 1 - xx)) / 24, 0, 1); g = 1 + (g - 1) * e
-            t = np.stack([t[..., 1] + a_ * g / 500, t[..., 1], t[..., 1] - b_ * g / 200], -1); h = np.where(t > .2069, t ** 3, (t - 16 / 116) / 7.787) * np.array([.9505, 1, 1.089]); a[b][..., :3] = srgb(np.clip(h @ np.linalg.inv(np.array([[.4124, .3576, .1805], [.2126, .7152, .0722], [.0193, .1192, .9505]])).T, 0, 1))
+        if nm == "skin" and "lid" in tc:                     # 눈꺼풀의 테두리와 접힌 선은 되먹임이 색을 밀어 올려 주황빛 실선이 되었다. 원본의 눈가에서 잰 채도의 위 끝을 넘는 몫만 줄인다. 눈꺼풀 안쪽 면은 거꾸로 눈알의 푸른빛을 받아서, 살의 색조(a, b)에 아래 한도를 둔다. 칸마다 [칸 x0, y0, x1, y1], [밝기 0에서의 한도, 밝기 1마다 더하는 값], 넘는 몫을 남기는 비율, [a의 아래 한도, b의 아래 한도]
+            for (x0, y0, x1, y1), q, k, w in tc["lid"]:
+                b = np.s_[y0:y1, x0:x1]; h = lin(a[b][..., :3]) @ np.array([[.4124, .3576, .1805], [.2126, .7152, .0722], [.0193, .1192, .9505]]).T / np.array([.9505, 1, 1.089]); t = np.where(h > .008856, np.cbrt(h), 7.787 * h + 16 / 116); l_, a_, b_ = 116 * t[..., 1] - 16, 500 * (t[..., 0] - t[..., 1]), 200 * (t[..., 1] - t[..., 2])
+                r = np.hypot(a_, b_); g = np.minimum(1, (np.minimum(r, q[0] + q[1] * l_) + k * np.maximum(r - q[0] - q[1] * l_, 0)) / np.maximum(r, 1e-6)); yy, xx = np.mgrid[0:y1 - y0, 0:x1 - x0]; e = np.clip(np.minimum(np.minimum(yy, y1 - y0 - 1 - yy), np.minimum(xx, x1 - x0 - 1 - xx)) / 24, 0, 1); g = 1 + (g - 1) * e
+                d = np.minimum(1, l_ / 45) * e; a_, b_ = a_ * g, b_ * g; a_, b_ = a_ + np.maximum(w[0] - a_, 0) * d, b_ + np.maximum(w[1] - b_, 0) * d; t = np.stack([t[..., 1] + a_ / 500, t[..., 1], t[..., 1] - b_ / 200], -1); h = np.where(t > .2069, t ** 3, (t - 16 / 116) / 7.787) * np.array([.9505, 1, 1.089]); a[b][..., :3] = srgb(np.clip(h @ np.linalg.inv(np.array([[.4124, .3576, .1805], [.2126, .7152, .0722], [.0193, .1192, .9505]])).T, 0, 1))
         if "twin" in tc and nm in ("skin", "hair") and os.path.exists(os.path.join(HERE, "..", "..", tc["twin"])):      # 영상에 찍히지 않은 오른쪽은 다 맞춘 왼쪽을 뒤집어 옮긴다(turn/twin.py)
             sys.path.append(os.path.join(HERE, "turn")); import twin
             a = twin.apply(a, np.load(os.path.join(HERE, "..", "..", tc["twin"])), nm)
         if "plate" in tc and nm == "hair" and os.path.exists(os.path.join(HERE, "..", "..", tc["plate"])):                      # 옆머리의 윤곽을 맡은 반투명한 판의 색(turn/plate.py)
             o = cfg["turn"]["plate"]; g = np.load(os.path.join(HERE, "..", "..", tc["plate"]))["gain"]; n = a.shape[0]; v0, v1, v2 = (int(round(q * n)) for q in o["rows"]); u = np.clip(((np.arange(n) + .5) / n - o["cols"][0]) / (o["cols"][1] - o["cols"][0]) * o["bins"] - .5, 0, o["bins"] - 1); x0 = int((o["cols"][0] - .003) * n)
             for i, (r0, r1) in enumerate(((v0, v1), (v1, v2))): a[r0:r1, x0:, :3] = srgb(np.clip(lin(a[r0:r1, x0:, :3]) * 2 ** np.stack([np.interp(u[x0:], np.arange(o["bins"]), g[i, :, e]) for e in range(3)], 1), 0, 1))
+        if nm == "hair" and "under" in tc:                       # 안쪽 머리카락의 아래 끝은 사진에서 어깨에 가려 살색이 찍혔다. 머리카락이 찍힌 자리를 뒤집어 잇는다: 이 열부터 옆으로, 목 쪽의 선 위는 아래에서
+            q = tc["under"]; x0 = q["from"]; xs = np.arange(q["line"][0][0], x0); top = np.round(np.interp(xs, *zip(*q["line"]))).astype(int); n = np.arange(x0, a.shape[1])
+            for r0, r1 in q["rows"]:
+                for x, k in zip(xs, top): r = np.arange(k); w = min((x - xs[0]) / 12, 1); a[r0 + r, x, :3] = a[r0 + r, x, :3] * (1 - w) + a[np.minimum(r0 + 2 * k - r, r1 - 1), x, :3] * w
+                a[r0:r1, x0:, :3] = a[r0:r1, np.round(x0 - 1 - (n - x0) * q["pace"]).astype(int), :3] * np.interp(n, [x0, a.shape[1] - 1], [1, q["dim"]])[:, None]
+        for (x0, y0, x1, y1), (u0, u1), (v0, v1), k in tc.get("shade", {}).get(nm, []):      # 귀 뒤와 땋은 머리 밑에서 시작하는 머리카락의 그늘: [칸], 가로로 u0에서는 다 드리우고 u1에서 사라진다, 세로로 v0과 v1도 같다, 남기는 빛의 몫
+            b = np.s_[y0:y1, x0:x1]; yy, xx = np.mgrid[y0:y1, x0:x1]; st = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1)); m = st((u1 - xx) / (u1 - u0)) * st((v1 - yy) / (v1 - v0)); a[b][..., :3] = srgb(lin(a[b][..., :3]) * (1 - (1 - k) * m)[..., None])
         a = Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype("u1"))
         if nm == "cloth": a = bleed(cfg, a)
         if nm == "cloth" and "ribbon" in cfg:

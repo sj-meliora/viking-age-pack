@@ -179,7 +179,7 @@ func _wear(who: String, outfit: String, mats: Dictionary) -> Dictionary:
 		mi.extra_cull_margin = 1.0
 		if mi.name.ends_with("_feet"): mi.visible = false # 신을 신고 있을 때에는 발을 그리지 않는다 (눕는 동작 #47에서 신과 바꾼다)
 	n.visible = false
-	return {"node": n, "ap": ap, "sk": sk, "meshes": meshes, "mats": mats, "head": sk.find_bone("head"), "neck": sk.find_bone("neck"),
+	return {"node": n, "ap": ap, "sk": sk, "meshes": meshes, "mats": mats, "hall_hair": float(info[who].get("look", {}).get("hall_hair", 0.012)), "head": sk.find_bone("head"), "neck": sk.find_bone("neck"),
 		"lids": [sk.find_bone("lid.L"), sk.find_bone("lid.R")]}
 
 func _spawn(who: String) -> void:
@@ -424,7 +424,7 @@ func step(dt: float, hero: Vector3, cam: Vector3) -> void:
 		if absf(b - p.bounce) > 0.002:
 			p.bounce = b
 			for k in p.mats: # 살과 머리카락, 옷이 땅과 옷에서 되받는 빛. 눈구멍과 옆머리의 그늘이 새까매지지 않게 한다
-				if p.mats[k] is ShaderMaterial: p.mats[k].set_shader_parameter("fill", b * FILL)
+				if p.mats[k] is ShaderMaterial: p.mats[k].set_shader_parameter("fill", (p.hall_hair if p.inside and k in ["hair", "strand"] else b) * FILL) # 집 안에서 불을 등진 금발이 잿빛이 되지 않게 한다
 		if cd < LIVE: _lit(p, dt)
 
 # 얼굴에 드는 볕의 몫과, 고개를 돌린 만큼. 살과 머리카락은 그림자 지도 대신 이 둘을 쓴다 (skin.gdshader, #55)

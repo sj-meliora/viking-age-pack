@@ -342,7 +342,9 @@ S24+에서 0.1.95를 잰 결과, 땅이 GPU 시간 26.2 ms 가운데 17.0 ms를 
   - **하는 일:** 주인공의 처음 자리에서 4 m 앞에 서 있다가, 둘레의 풀밭 세 자리를 오간다. 밤에는 집 안의 화덕 옆에 있는다. 밤 옷이 없어서 낮 옷을 그대로 입는다.
   - **아내와의 사이:** 아내의 길과 떨어진 자리만 쓴다. 집의 문은 아내가 지나간 뒤에 쓰고, 길이 막히면 5초까지 기다렸다가 지나간다.
   - **사람을 더하려면:** 모델을 `assets/people/<이름>-day.glb`에, 설정을 `data/<이름>.json`에 두고 `FOLK`에 한 줄을, `NODES`에 자리를 넣는다.
-  - **시험:** `--test=people`, `--test=face`, `--test=film`에 `--who=lady`를 붙인다.
+  - **시험:** `--test=people`, `--test=face`, `--test=film`에 `--who=lady`를 붙인다. 얼굴은 `--test=face --who=lady --scale=0.5 --out=<폴더> --scenes=late,noon,morning,evening,cloud,back,hall --shots=near,photo,photo40,photo78,rphoto40,behind,bust`처럼 때와 자리를 골라 찍는다. 목록에 없는 각도는 `a-15`(오른쪽 15도)처럼 적는다. 주인공의 얼굴은 `--face_hero=1.15`를 더하면 같이 찍힌다.
+  - **빛이 비추는 쪽:** 얼굴을 보는 쪽이 왼쪽이든 오른쪽이든 밝은 볼이 보이도록, 카메라가 앞을 지나는 동안 빛의 방향을 서서히 바꾼다(`turn.gdshaderinc`의 `swing`). 물리에는 맞지 않지만, 영상에 찍힌 왼쪽 얼굴과 같은 명암을 오른쪽에서도 얻는다. (Claude가 정한 결정)
+  - **해를 등진 옷:** 뒤에서 본 옷이 한낮에도 거의 검게 보여서, 해를 등진 면에만 되비친 빛을 더한다(`cloth.gdshader`의 `away`, 값은 `lady.json`의 `look.cloth_away`).
 - **가구를 쓰기 (`furniture_use.gd`, #47, Claude가 정한 결정):** 통로 쪽 긴 의자에 앉고, 부부 침대에 눕고, 전리품을 가까이 본다. 동작은 [`pipeline/humanoid/furniture_motion.py`](../pipeline/humanoid/furniture_motion.py)가 만든다.
   - **하는 법:** 가구에서 1.7 m 안에 들어가면 버튼(앉기, 눕기, 보기)이 뜬다. 누르면 주인공이 그 자리로 걸어가 돌아서서 앉거나 눕는다. "일어나기"를 누르거나 조이스틱을 밀면 일어난다.
   - **신:** 침대에 오르기 전에 신을 벗어 침대 옆에 두고, 일어날 때 그 신을 신는다(누울 때만 맨발인 것은 사용자의 결정).

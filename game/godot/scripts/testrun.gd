@@ -1004,7 +1004,7 @@ func _face() -> void:
 		for sp in str(args.get("shots", "near,side,talk,play")).split(","):
 			var sh: String = sp.get_slice(":", 0)       # --shots=near:shut 처럼 뒤에 half, shut(감은 눈), glance(곁눈)를 붙인다
 			var pose: String = sp.get_slice(":", 1) if ":" in sp else ""
-			var q: Array = FACE_SHOTS[sh]
+			var q: Array = FACE_SHOTS.get(sh, [float(sh.substr(1)), 1.405, 0.0, 15.9])      # 목록에 없는 이름은 각도다: a-15는 오른쪽으로 15도
 			p.glance = Vector2(0.26, 0.0) if pose == "glance" else Vector2.ZERO
 			if args.has("video_gaze"): p.glance = VIDEO_GAZE.get(sh, p.glance)
 			p.eyes = p.glance

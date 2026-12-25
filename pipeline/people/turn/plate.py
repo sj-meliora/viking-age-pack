@@ -4,7 +4,8 @@
 실행: CAM=<카메라.npz> python3 pipeline/people/turn/plate.py <설정.json> <머리 폴더> <영상을 푼 폴더> <glb 폴더> <게임의 정면 그림.png> <plate.npz> [--measure]
 
 이 판은 시험대의 모형에 없어서 ingame.py의 되먹임을 받지 못했다. 흘러내린 머리보다 어두워서, 판이 끊긴 자리마다 뒤의 밝은 머리카락이 살색 조각으로 비쳤다.
-얼굴의 자리로 사진과 게임의 그림을 겹치고, 판이 보이는 화소의 색을 높이의 칸마다 견준다. 사진의 배경은 뺀다. 값은 쌓인다. export.py가 색의 마지막에 곱한다.
+얼굴의 자리로 사진과 게임의 그림을 겹치고, 판이 보이는 화소의 밝기를 높이의 칸마다 견준다. 색조는 건드리지 않는다.
+색조까지 맞추자, 머리카락의 가장자리에 섞인 사진의 회색 배경을 따라가서 판이 보랏빛이 되었다. 값은 쌓인다. export.py가 색의 마지막에 곱한다.
 설정: turn.plate = bins 높이의 칸 수, limit [어둡게, 밝게] 곱하는 값의 한계, step 한 번에 옮기는 몫, photo 정면 사진, rows [v0, v1, v2] 판이 쓰는 줄(왼쪽 판과 오른쪽 판의 경계 v1), cols [u0, u1]
 """
 import os
@@ -19,6 +20,9 @@ import ingame
 import preview
 from common import nd
 from paint import texels
+
+
+LUM = np.array([.2126, .7152, .0722])
 
 
 def place(cfg, head, pr, names, inv, z):
@@ -38,11 +42,11 @@ def main():
     F, own, Q = np.concatenate(F), np.array(own), np.concatenate(Q); Q[:, 2] -= np.median(Q[:, 2]); U = np.concatenate([pr[k]["uv"][pr[k]["t"]] if pr[k]["uv"] is not None else np.zeros((len(pr[k]["t"]), 3, 2)) for k in order]); gl = common.GL(w, h, 1)
     Q[np.unique(F[own]), 2] -= 5; tid, bc = gl.ids_of(Q, F, U, np.zeros(len(F), int)); on = (tid >= 0) & own[np.maximum(tid, 0)]; y, x = np.nonzero(on); uv = (U[tid[y, x]] * bc[y, x][..., None]).sum(1)      # 게임도 판을 앞으로 당겨 그린다
     al = np.asarray(Image.open(os.path.join(a[3], "%s-hair.png" % cfg["name"])).convert("RGBA"))[..., 3]; n = al.shape[0]; k = al[np.clip((uv[:, 1] * n).astype(int), 0, n - 1), np.clip((uv[:, 0] * n).astype(int), 0, n - 1)] > 128; k &= (uv[:, 1] > o["rows"][0]) & (uv[:, 1] < o["rows"][2]) & (uv[:, 0] > o["cols"][0] - .003); y, x, uv = y[k], x[k], uv[k]
-    lb = ingame.lab(photo[y, x]); q = p[y, x]; hair = (lb[:, 2] > 7) & (lb[:, 0] > 8) & (q > 4).all(1) & (q[:, 0] < src.shape[1] - 4) & (q[:, 1] < src.shape[0] - 4); u0, u1 = o["cols"]; b = np.clip(((uv[:, 0] - u0) / (u1 - u0) * o["bins"]).astype(int), 0, o["bins"] - 1); side = (uv[:, 1] > o["rows"][1]).astype(int); G = np.zeros((2, o["bins"], 3)); W = np.zeros((2, o["bins"]))
+    lb = ingame.lab(photo[y, x]); q = p[y, x]; hair = (lb[:, 2] > 14) & (lb[:, 0] > 10) & (q > 4).all(1) & (q[:, 0] < src.shape[1] - 4) & (q[:, 1] < src.shape[0] - 4); u0, u1 = o["cols"]; b = np.clip(((uv[:, 0] - u0) / (u1 - u0) * o["bins"]).astype(int), 0, o["bins"] - 1); side = (uv[:, 1] > o["rows"][1]).astype(int); G = np.zeros((2, o["bins"], 3)); W = np.zeros((2, o["bins"]))
     for i in (0, 1):
         for j in range(o["bins"]):
             m = (side == i) & (b == j); r = m & hair
-            if r.sum() > 12: G[i, j] = np.log2(np.maximum(photo[y[r], x[r]].mean(0), 2e-3) / np.maximum(z.im[y[m], x[m]].mean(0), 2e-3)); W[i, j] = r.sum()
+            if r.sum() > 12: G[i, j] = np.log2(max(photo[y[r], x[r]].mean(0) @ LUM, 2e-3) / max(z.im[y[m], x[m]].mean(0) @ LUM, 2e-3)); W[i, j] = r.sum()
         c = nd.gaussian_filter1d(G[i] * W[i][:, None], 1.0, axis=0, mode="nearest") / np.maximum(nd.gaussian_filter1d(W[i], 1.0, mode="nearest"), 1e-6)[:, None]; seen = W[i] > 0
         print(("왼쪽", "오른쪽")[i], "판의 화소 %d, 사진/게임(초록)" % W[i].sum(), [round(float(2 ** G[i, j, 1]), 2) if seen[j] else None for j in range(o["bins"])]); G[i] = np.stack([np.interp(np.arange(o["bins"]), np.flatnonzero(seen), c[seen, e]) for e in range(3)], 1) if seen.any() else 0
     if "--measure" in sys.argv: return
