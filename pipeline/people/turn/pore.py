@@ -8,7 +8,7 @@
 자리가 조금 어긋나면 눈썹이 겹쳐 보이므로, 두 그림의 어긋남을 먼저 매끄러운 흐름으로 재서 맞춘다.
 설정: turn.pore = band 바꿔 넣는 무늬의 폭(mm), face [섞기 시작하는 정면의 정도, 다 쓰는 정도], shift 어긋남의 한계(mm), amount 세기, limit 밝기 비의 한계(2의 거듭제곱), eye 눈에서 비워 두는 거리(mm),
 root 옆이마를 덮은 머리카락 {line 머리카락이 살을 다 덮기 시작하는 선(사진의 화소), in 그 안쪽으로 번지는 폭(mm), skin 사진의 그늘을 재는 살의 띠 [선에서 안쪽으로 시작, 끝](mm), wide 그늘을 번지게 하는 폭(mm), lay 머리카락의 자리라고 적는 [선에서 다 찰 때까지의 폭(mm), 몫], face 정면의 정도 [시작, 끝], ear 비워 둘 귀의 타원들 [x, y, 가로, 세로]},
-rim 턱선의 둘레에서 튀는 밝기를 고르는 [폭, 둘레의 평균을 내는 폭](mm)
+rim 턱선의 둘레에서 튀는 밝기를 고르는 [폭(mm), 둘레의 평균을 내는 폭(mm), 이 높이(사진의 화소) 아래에서만]
 """
 import os
 import sys
@@ -72,8 +72,10 @@ def main():
         lay = np.clip(out_ / r_["lay"][0], 0, 1) * np.clip((ear - 1) / .25, 0, 1) * np.clip((B_[:, 1].max() + 3 * mm - q[:, 1]) / (4 * mm), 0, 1) * seen * (kind[iy, ix] == 0); img[ty, tx, 3] = np.maximum(img[ty, tx, 3], 128 + 127 * r_["lay"][1] * lay) if "lay" in r_ else img[ty, tx, 3]; print("머리뿌리: 바꾼 화소 %d, 밝기 비의 가운데 %.2f, 사진의 그늘 왼 %.2f 오른 %.2f" % ((w_ > .5).sum(), np.median(v_[w_ > .5].mean(1)), sh_[850, 660].mean(), sh_[850, 1400].mean()))
     if "rim" in o:                                           # 턱선의 둘레: 사진보다 밝거나 어둡게 튀는 자리만, 둘레의 평균으로 맞춘다. 턱 밑에 밝은 줄이 서 있었다
         J = np.array(cfg["turn"]["jaw"]["line"], float); s_ = np.linspace(0, len(J) - 1, 400); J = np.stack([np.interp(s_, np.arange(len(J)), J[:, i]) for i in (0, 1)], 1); mk = nd.binary_erosion(face & nd.binary_erosion(nd.gaussian_filter(photo @ [.3, .59, .11], .6 * mm) > 62, iterations=int(.6 * mm)), iterations=3).astype("f4"); nb = lambda a, z: np.stack([nd.gaussian_filter(a[..., i] * mk, z) for i in range(3)], -1) / np.maximum(nd.gaussian_filter(mk, z), 1e-3)[..., None]
-        rho = nb(np.log2(mine + 6) - np.log2(photo + 6), 1.2 * mm); dv = -np.clip(rho - nb(rho, o["rim"][1] * mm), -.7, .7); near_j = np.exp(-(cKDTree(J).query(q[:, :2])[0] / mm / o["rim"][0]) ** 2); g_ = near_j * np.clip((to - .05) / .25, 0, 1) * seen * nd.gaussian_filter(mk, .8 * mm)[iy, ix]; e = e + np.stack([nd.map_coordinates(dv[..., i], [q[:, 1] - .5, q[:, 0] - .5], order=1) for i in range(3)], 1) * g_[:, None]
+        rho = nb(np.log2(mine + 6) - np.log2(photo + 6), 1.2 * mm); dv = -np.clip(rho - nb(rho, o["rim"][1] * mm), -.7, .7); near_j = np.exp(-(cKDTree(J).query(q[:, :2])[0] / mm / o["rim"][0]) ** 2); g_ = near_j * np.clip((to - .05) / .25, 0, 1) * seen * nd.gaussian_filter(mk, .8 * mm)[iy, ix] * np.clip((q[:, 1] - o["rim"][2]) / (8 * mm), 0, 1); e = e + np.stack([nd.map_coordinates(dv[..., i], [q[:, 1] - .5, q[:, 0] - .5], order=1) for i in range(3)], 1) * g_[:, None]
     img[ty, tx, :3] = (img[ty, tx, :3] + 6) * 2 ** e - 6
+    if "mouth" in o:                                         # 입술 사이의 어두운 안쪽에 칠하지 못하고 남은 살색 조각을 메운다. 게임에서 윗입술 밑에 밝은 줄로 보였다. at: 그림에서 입의 자리[왼, 위, 오른, 아래], dark: 안쪽으로 보는 밝기
+        x0, y0, x1, y1 = o["mouth"]["at"]; b_ = img[y0:y1, x0:x1, :3]; d_ = b_ @ [.3, .59, .11] < o["mouth"]["dark"]; lab, m_ = nd.label(nd.binary_closing(d_, iterations=1)); d_ = lab == 1 + np.argmax(nd.sum(d_, lab, range(1, m_ + 1))); h_ = nd.binary_fill_holes(d_); w_ = nd.gaussian_filter(h_.astype("f4"), .7)[..., None] * h_[..., None]; c_ = np.median(b_[d_], 0); fill = h_ & (b_ @ [.3, .59, .11] >= o["mouth"]["dark"]); b_[nd.binary_dilation(fill, iterations=2) & h_] = c_; print("입 안: 메운 화소 %d" % fill.sum())
     Image.fromarray(img.round().clip(0, 255).astype("u1")).save(f); print("바꾼 화소 %d, 결의 세기(가운데) %.3f" % ((k > .5).sum(), np.abs(e[k > .5]).mean()))
 
 
