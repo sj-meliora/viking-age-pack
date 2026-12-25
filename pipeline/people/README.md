@@ -110,6 +110,9 @@ python3 $T/bib.py $CFG $OUT $B                 # 목의 앞쪽과 턱 밑을 가
 python3 $T/pore.py $CFG $OUT $B                # 눈썹의 털, 살결, 입술의 주름을 가까이서 찍은 사진에서 옮기고, 턱선 둘레의 튀는 밝기를 고른다
 python3 $T/plait.py $CFG $OUT $B               # 땋은 머리의 앞쪽과 얼굴 옆의 머리카락을 가까이서 찍은 사진에서 다시 그린다
 python3 $T/throat.py $CFG $OUT $B              # 턱 밑에서 목으로 꺾이는 모서리를 영상의 옆윤곽에 맞추고, 머리와 목의 텍스처가 만나는 띠의 얼룩을 잇는다
+python3 $T/edge.py $CFG $OUT $B                # 턱 끝에서 귀 밑까지의 선을 영상 여섯 장과 정면 사진에 한꺼번에 맞춘다
+python3 $T/under.py $CFG $OUT $B               # 턱선 둘레의 살을 영상에서 다시 칠한다 (한 번만)
+python3 $T/seat.py $CFG $OUT                   # 머리띠 앞의 검은 줄을 앞머리의 결로 다시 칠하고, 머리카락을 띠에 닿게 올린다 (한 번만)
 # 옷 입은 몸에 얹은 뒤(stand.py), 옷을 만들기 전에
 python3 $T/fringe.py $CFG $OUT $B              # 앞에서 본 옆머리의 바깥선을, 영상에서 오려 낸 가닥의 판으로 만든다
 python3 $T/tips.py $CFG $OUT                   # 머리끝의 색과 모양을 뒤와 옆의 사진에서 가져오고, 안쪽에 세로판을 세워 옆에서 본 두께를 낸다

@@ -196,7 +196,9 @@ def tone(cfg, out, dst, tc):
                     to = np.stack([Y[on] * k[on] + e[1] + e[2] / 2 - .5, X[on] * k[on] + e[0] + e[2] / 2 - .5]); c[on] = np.stack([nd.map_coordinates(c[..., i], to, order=1) for i in range(3)], 1); c = c * (1 - rim * np.exp(-((d - r1 + .010) / .016) ** 2) * (d < .4))[..., None]
                 d = np.hypot(x + .5 - e[0] - e[2] / 2, y + .5 - e[1] - e[2] / 2) / e[2]; w = (np.clip((d - r0) / .03, 0, 1) * np.clip((r1 - d) / .012, 0, 1))[..., None]; c = c * (1 - w) + np.clip(f(c, [m, st]) * tint, 0, 1) * w
             if nm == "hair" and "hair_tint" in tc:               # 하늘의 푸른빛에 머리카락의 붉은 기가 씻겨 나간 만큼 되돌린다. 머리띠의 자리(px)는 뺀다
-                k, (x0, y0, x1, y1) = tc["hair_tint"]; band = c[y0:y1, x0:x1].copy(); c = np.clip(c * k, 0, 1); c[y0:y1, x0:x1] = band
+                k, (x0, y0, x1, y1) = tc["hair_tint"]; band = c[y0:y1, x0:x1].copy(); c = np.clip(c * k, 0, 1)
+                if "band_satur" in tc: lb = (band[..., :3] @ np.array([.2126, .7152, .0722], band.dtype))[..., None]; band[..., :3] = lb + (band[..., :3] - lb) * tc["band_satur"]      # 게임의 빛에서 남색이 영상보다 두 배 짙은 파랑으로 나왔다
+                c[y0:y1, x0:x1] = band
             for x0, y0, x1, y1, m, st, k0, k1, *g in tc.get("parts", {}).get(nm, []):      # 조각마다 따로: 자리(px), 밝기, 채도, 누르기 시작하는 밝기, 남기는 몫, (무늬의 대비)
                 b = np.s_[y0:y1, x0:x1]; q = f(c[b], [m, st])
                 if g: l = np.maximum(q @ [0.2126, 0.7152, 0.0722], 1e-4); l0 = np.exp(np.log(l).mean()); q = np.clip(q * ((l / l0) ** (g[0] - 1))[..., None], 0, 1)

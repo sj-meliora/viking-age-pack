@@ -328,6 +328,13 @@ def main():
         save.update({k + ".v": va.astype("f4"), k + ".vt": v.astype("f4"), k + ".t": t.astype("i4"), k + ".j": o.astype("i2"), k + ".w": w4.astype("f4")})
         print("%-9s 정점 %5d, 면 %5d, 가장 많이 옮긴 거리 %.1f cm" % (k, len(v), len(t), 100 * np.linalg.norm(va - v, axis=1).max()))
     sleeves(save, P, MA, ix, rc["sleeve"])
+    if "trap" in rc:                                         # 같은 자리는 모두 같은 만큼 옮기므로 살, 깃, 끈, 머리카락이 서로 뚫지 않는다
+        q = rc["trap"]; ss = lambda a, b, u: smooth(np.clip((u - a) / (b - a), 0, 1))
+        for k in P:
+            u = save[k + ".v"].astype(float); ax = np.abs(u[:, 0]); x0, x1, x2, x3 = q["x"]; z0, z1, z2, z3 = q["z"]; n, a0, a1, h0, h1, h2, h3 = q["neck"]
+            dz = q["down"] * ss(x0, x1, ax) * (1 - ss(x2, x3, ax)) * ss(z0, z1, u[:, 2]) * (1 - ss(z2, z3, u[:, 2])); dx = n * u[:, 0] * ss(a0, a1, ax) * (1 - ss(x1, x2, ax)) * ss(h0, h1, u[:, 2]) * (1 - ss(h2, h3, u[:, 2]))
+            u[:, 2] -= dz; u[:, 0] -= dx; save[k + ".v"] = u.astype("f4")
+        print("목 옆의 어깨선을 %.0f mm 내리고 목을 %.1f%% 좁혔다" % (1000 * q["down"], 100 * q["neck"][0]))
     # 어깨 뒤의 모난 곳을 다듬는다: 이웃의 평균으로 고르고, 줄어든 만큼 겉으로 되돌린다
     from scipy.spatial import cKDTree
     c = rc["shoulder_round"]; v = save["shift.v"].astype(float); i, inv = weld(P["shift"][0]); t = inv[save["shift.t"]]; q = v[i]; A = adjacency(t, len(i)); n0 = R.vnormals(q, t)

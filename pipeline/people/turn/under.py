@@ -5,7 +5,7 @@
 
 edge.py가 턱선을 영상의 자리로 옮기면, 앞서 칠한 그늘과 점은 살과 함께 옮겨져서 턱선과 어긋난다. 턱선에서 볼 쪽으로 up, 목 쪽으로 down(mm)까지를 새 형태에 다시 비춘다.
 넓은 색은 여러 장을 면이 마주 보는 만큼 섞고, 점과 결은 가장 잘 보이는 한 장에서만 가져와서 겹쳐 보이지 않게 한다. 돌아서 보이지 않은 쪽은 반대쪽의 색을 뒤집어 쓴다.
-설정: turn.under = frames 쓰는 장, up/down 다시 칠하는 폭(mm), fade 둘레와 섞는 폭(mm), skin 살로 보는 색 [[L, a, b 아래], [위]], blur 넓은 색으로 보는 굵기(화소)
+설정: turn.under = even 턱선 밑의 색을 잇기 [굵기(mm), 시작하는 자리, 다 잇는 자리(턱선에서 아래로 mm), 턱선에서 가장 먼 곳, 남기는 결의 세기]. --even을 붙이면 잇기만 한다, frames 쓰는 장, up/down 다시 칠하는 폭(mm), fade 둘레와 섞는 폭(mm), skin 살로 보는 색 [[L, a, b 아래], [위]], blur 넓은 색으로 보는 굵기(화소)
 """
 import os
 import sys
@@ -43,5 +43,16 @@ def main():
     hole = td < 0; far, idx = nd.distance_transform_edt(hole, return_indices=True); z = hole & (far < 7); touch = np.zeros((n, n), bool); touch[y, x] = True; z &= touch[idx[0], idx[1]]; img[z] = img[idx[0], idx[1]][z]; Image.fromarray(img.round().clip(0, 255).astype("u1")).save(f)
 
 
+
+def even():
+    """턱선 밑의 넓은 색을 살의 겉면을 따라 고르게 잇는다. 장마다 보이는 범위가 달라서 그 경계가 톱니 모양의 조각으로 남는다. 가는 결은 남긴다."""
+    cfg = conf.load(sys.argv[1]); work = sys.argv[2]; o = cfg["turn"]["under"]; sg, h0, h1, far, keep = o["even"]; P, T, UV, K, _ = score.load(cfg, work); P = P * 1e3; sk = np.flatnonzero(K == 0); f = os.path.join(work, "skin.png"); img = np.asarray(Image.open(f).convert("RGBA")).astype("f4"); n = img.shape[0]
+    td, bc = texels(GL(n, n, 1), UV[sk], n); A = cfg["atlas"]["skin"]; hx, hy, hw, hh = A["hand"]; on = td >= 0; on[hy:hy + hh, hx:] = False; y, x = np.nonzero(on); X = (P[T[sk[td[y, x]]]] * bc[y, x][..., None]).sum(1); e = np.load(os.path.join(work, "edge.npz")); d, j = cKDTree(e["x"]).query(X); h = ((X - e["x"][j]) * e["down"][j]).sum(1); k = (d < far + 14) & (h > h0 - 10); y, x, X, h, d = y[k], x[k], X[k], h[k], d[k]
+    st = lambda u: (lambda q: q * q * (3 - 2 * q))(np.clip(u, 0, 1)); amt = st((h - h0) / (h1 - h0)) * st((far - d) / 10); c = img[y, x, :3]; q, i = np.unique((X / 1.5).round().astype(int), axis=0, return_inverse=True); i = i.ravel(); m = np.bincount(i).astype(float); V = np.stack([np.bincount(i, X[:, a]) / m for a in range(3)], 1); C = np.stack([np.bincount(i, c[:, a]) / m for a in range(3)], 1)
+    tr = cKDTree(V); r = np.flatnonzero(amt > 0); D, I = tr.query(X[r], 220); w = np.exp(-.5 * (D / sg) ** 2); B = (C[I] * w[..., None]).sum(1) / w.sum(1)[:, None]; w = np.exp(-.5 * (D[:, :40] / 1.2) ** 2); F = (C[I[:, :40]] * w[..., None]).sum(1) / w.sum(1)[:, None]; fine = np.clip(c[r] - F, -keep, keep); g = amt[r][:, None]
+    img[y[r], x[r], :3] = np.clip(c[r] * (1 - g) + (B + fine) * g, 0, 255); Image.fromarray(img.round().astype("u1")).save(f); print("턱 밑의 색을 이은 화소 %d, 바뀐 정도의 가운데 %.1f, 90%% %.1f" % (len(r), *np.percentile(np.abs(B + fine - c[r]).max(1) * g[:, 0], [50, 90])))
+
+
 if __name__ == "__main__":
-    main()
+    if "--even" not in sys.argv: main()
+    even()
