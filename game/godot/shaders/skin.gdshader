@@ -17,6 +17,7 @@ uniform bool marked = true;                         // 그림의 투명도에 �
 uniform vec3 wrap = vec3(0.46, 0.28, 0.22);         // 볕이 그늘 쪽으로 번지는 만큼. 붉은빛이 가장 멀리 번진다
 uniform vec3 sun = vec3(0.74, 0.675, 0.65);         // 볕을 받은 살이 하얗게 날아가지 않게 누르는 몫
 uniform float shade = 1.0;                          // 이 자리에 볕이 드는 몫 (people.gd가 때마다 넣는다)
+#include "res://shaders/turn.gdshaderinc"
 uniform mat3 to_rest = mat3(1.0);                   // 세계의 방향을 고개를 돌리기 전의 방향으로 (people.gd)
 uniform float fill = 0.0;                           // 땅과 옷에서 되비친 빛 (people.gd가 때마다 넣는다)
 uniform float under = 1.0;                          // 코 밑, 윗입술, 턱 밑처럼 아래를 보는 살은 땅과 가슴에서 되비친 빛을 더 받는다
@@ -32,8 +33,14 @@ uniform float side_dim = 0.0;                       // 옆과 뒤에서 볼 때 
 uniform vec2 fall = vec2(0.0);                       // 카메라에서 볼 때 빛의 반대쪽(화면의 왼쪽)을 보는 면이 어두워지는 정도 [2의 거듭제곱으로 어두워지는 양, 시작하는 면의 가로 방향]. 영상에서는 고개를 돌리면 얼굴의 앞면이 그늘로 들어가는데, 이 그늘이 없으면 얼굴이 납작하고 넓어 보인다
 uniform vec3 fall_tint = vec3(1.0);                  // 그렇게 어두워지는 양의 빛깔마다의 몫. 고르게 어둡히면 화면의 대비 때문에 볼과 입술이 붉어진다
 uniform vec2 fall_neck = vec2(2.0, 1.0);             // 목에서는 덜 어두워지게 한다 [그림에서 목이 시작하는 가로 자리, 목에서의 몫]
+uniform vec4 ear = vec4(0.0);                        // 그림에서 왼쪽 귀의 자리 [가운데 u, v, 반지름 u, v]. 0이면 없다. 귀에는 영상에서 온 그늘이 이미 그려져 있고 굴곡이 많아서, 면의 방향으로 셈하는 그늘이 주황과 파랑의 얼룩으로, 구운 그늘이 앞 가장자리의 검은 줄로 나타났다. 귀에서는 둘 다 뺀다
+uniform float ear_other = 0.0;                       // 오른쪽 귀의 가운데 u가 왼쪽과 다른 만큼. v는 그림의 가운데에 대칭이다
 uniform float white_out = 0.0;                      // 흰자의 눈꼬리 쪽에 지는 그늘. 없으면 흰자가 고르게 하얘서 부릅뜬 눈빛이 된다
 uniform float glint_side = 0.0;                       // 비스듬히 볼수록 눈에 맺힌 빛을 줄이는 정도
+uniform vec2 glint_turn = vec2(0.0);                  // 맺힌 빛은 정면에서만 보인다: 카메라가 얼굴의 앞에 있는 정도(1이 정면)가 앞의 값이면 없고, 뒤의 값이면 다 보인다. 0이면 쓰지 않는다
+uniform vec4 veil = vec4(0.0);                        // 비스듬히 보면 각막이 둘레를 비춰 눈동자가 잿빛으로 덮인다: 색과 짙은 정도. glint_turn의 범위를 함께 쓴다
+uniform float eye_roll = 0.0;                         // 1이면 눈동자를 그림을 미는 대신 공을 돌리듯 옮긴다. 밀기만 하면 옆에서 볼 때 눈동자가 옆으로 늘어난다
+uniform float glint_soft = 0.35;                      // 맺힌 빛의 가장자리가 흐려지기 시작하는 자리. 작을수록 부드럽다
 uniform float dull = 0.0;                             // 입안처럼 어두운 살이 하늘을 비추지 않게 한다. 위를 보는 입술 안쪽이 잿빛 띠로 떠 보였다
 uniform float eye_dim = 0.0;                        // 옆에서 볼 때 눈알을 어둡게 하는 정도. 눈꺼풀과 속눈썹이 흰자를 가려 그늘지는 몫이다
 uniform float wide = 0.0;                             // 앞빛이 옆과 아래까지 감싸는 정도. 0이면 턱의 아래 가장자리가 빛을 못 받아 적갈색 띠로 남는다
@@ -56,10 +63,24 @@ varying vec4 v_open; // 빛이 열린 쪽과 벌어진 각도의 코사인. 눈�
 varying float v_f0;
 varying float v_hair;
 varying float v_dip;
+varying float v_ear;
 
 // 카메라가 얼굴의 앞에 있으면 0, 옆과 뒤로 가면 1
 float aside(mat4 inv_view) {
 	return 1.0 - smoothstep(0.12, 0.78, (to_rest * inv_view[2].xyz).z);
+}
+
+// 눈알의 자리 q(반지름에 대한 비)에 보이는 그림의 자리. 눈이 gaze만큼 돌아간 것을 되돌린다
+vec2 rolled(vec2 q) {
+	vec3 n = vec3(q, sqrt(max(1.0 - dot(q, q), 0.0)));
+	vec2 a = -asin(clamp(gaze, -0.9, 0.9));
+	n = vec3(n.x * cos(a.x) + n.z * sin(a.x), n.y, n.z * cos(a.x) - n.x * sin(a.x));
+	return vec2(n.x, n.y * cos(a.y) + n.z * sin(a.y));
+}
+
+// 카메라가 얼굴의 앞에 있는 정도. 정면이 1, 옆이 0
+float ahead(mat4 inv_view) {
+	return (to_rest * inv_view[2].xyz).z;
 }
 
 void vertex() {
@@ -71,8 +92,14 @@ void fragment() {
 	vec2 q = eye_rect.z > 0.0 ? (UV - eye_rect.xy) / eye_rect.zw * 2.0 - 1.0 : vec2(9.0);
 	bool eye = max(abs(q.x), abs(q.y)) < 1.0;
 	v_dip = 0.0;
+	v_ear = 0.0;
+	if (!eye && ear.z > 0.0) {
+		vec2 e = vec2(UV.x - ear.x - (UV.y > 0.5 ? ear_other : 0.0), min(UV.y, 1.0 - UV.y) - ear.y) / ear.zw;
+		v_ear = 1.0 - smoothstep(0.8, 1.2, length(e));
+	}
 	// 눈동자는 그림을 밀어서 움직인다. 눈꺼풀의 그늘과 맺힌 빛은 눈동자를 따라가지 않으므로 여기서 그린다
-	vec2 uv = eye ? eye_rect.xy + (clamp(q - gaze, -0.97, 0.97) * 0.5 + 0.5) * eye_rect.zw : UV;
+	vec2 at = eye ? clamp(eye_roll > 0.5 ? rolled(q) : q - gaze, -0.97, 0.97) : vec2(0.0);
+	vec2 uv = eye ? eye_rect.xy + (at * 0.5 + 0.5) * eye_rect.zw : UV;
 	float lod = textureQueryLod(tex, UV).y;
 	vec4 t = textureLod(tex, uv, eye ? clamp(lod, 0.0, eye_lod) : lod);
 	vec3 c = t.rgb;
@@ -83,7 +110,7 @@ void fragment() {
 		vec2 a = vec2(x - lid_top.x, x - lid_low.x);
 		float top = lid_top.y + a.x * a.x * (a.x < 0.0 ? lid_top.z : lid_top.w);
 		float low = lid_low.y - a.y * a.y * (a.y < 0.0 ? lid_low.z : lid_low.w);
-		c *= 1.0 - white_out * smoothstep(0.0, 0.6, x) * smoothstep(0.43, 0.52, length(clamp(q - gaze, -0.97, 0.97)));
+		c *= 1.0 - white_out * smoothstep(0.0, 0.6, x) * smoothstep(0.43, 0.52, length(at));
 		// 위 눈꺼풀과 속눈썹의 선, 그 밑에 지는 그늘. 이 그늘이 없으면 놀라서 부릅뜬 눈으로 보인다
 		float up = max(q.y - top, 0.0);
 		c *= 1.0 - lid_dark.x * exp(-up * up / 0.0022);
@@ -92,10 +119,13 @@ void fragment() {
 		// 눈머리는 붉고 눈꼬리는 속눈썹에 가려 어둡다
 		c *= mix(vec3(1.0), vec3(0.62, 0.36, 0.32), corner.x * smoothstep(0.52, 1.0, -x));
 		c *= mix(vec3(1.0), vec3(0.34, 0.25, 0.22), corner.y * smoothstep(0.58, 1.08, x));
+		float away = glint_turn.y > 0.0 ? 1.0 - smoothstep(glint_turn.x, glint_turn.y, ahead(INV_VIEW_MATRIX)) : 0.0;
+		float disc = length(at);
+		c = mix(c, veil.rgb, veil.a * away * smoothstep(0.13, 0.22, disc) * (1.0 - smoothstep(0.32, 0.41, disc)));
 		c *= eye_tone;
 		vec2 g = (q - vec2(-0.08, top + 0.17)) / vec2(0.07, 0.05);
 		vec2 h = abs(q - gaze - glint.xy) / max(glint.z, 1e-3);
-		c += glint.w > 0.0 ? glint.w * (1.0 - glint_side * aside(INV_VIEW_MATRIX)) * vec3(0.90, 0.97, 1.0) * (1.0 - smoothstep(0.35, 1.0, pow(h.x * h.x * h.x + h.y * h.y * h.y, 0.3333))) * smoothstep(0.02, 0.08, up) : vec3(0.26 * exp(-dot(g, g)));
+		c += glint.w > 0.0 ? glint.w * (1.0 - glint_side * aside(INV_VIEW_MATRIX)) * (1.0 - away) * vec3(0.90, 0.97, 1.0) * (1.0 - smoothstep(glint_soft, 1.0, pow(h.x * h.x * h.x + h.y * h.y * h.y, 0.3333))) * smoothstep(0.02, 0.08, up) : vec3(0.26 * exp(-dot(g, g)));
 		ROUGHNESS = 0.5;
 		SPECULAR = 0.05;                              // 하늘을 비추게 두면 흰자가 뿌옇게 뜬다
 		v_f0 = 0.0;
@@ -116,10 +146,12 @@ void fragment() {
 	float down = clamp(-(INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y, 0.0, 1.0);
 	if (!eye) c *= mix(vec3(1.0), under_tint, down * (1.0 - hair) * smoothstep(under_from, under_from + 0.02, UV.x));
 	if (eye) c *= 1.0 - eye_dim * aside(INV_VIEW_MATRIX);
-	if (!eye && fall.x > 0.0) c *= exp2(-fall.x * fall_tint * max(fall.y - NORMAL.x, 0.0) * (1.0 - 0.5 * hair) * mix(1.0, fall_neck.y, smoothstep(fall_neck.x, fall_neck.x + 0.05, UV.x)));
+	if (!eye && fall.x > 0.0) c *= exp2(-fall.x * fall_tint * max(fall.y - NORMAL.x, 0.0) * (1.0 - 0.5 * hair) * mix(1.0, fall_neck.y, smoothstep(fall_neck.x, fall_neck.x + 0.05, UV.x)) * (1.0 - v_ear));
+	if (!eye) c *= turned(UV, to_rest * INV_VIEW_MATRIX[2].xyz);
 	ALBEDO = c;
 	EMISSION = c * mix(fill_color, vec3(0.93, 0.90, 0.89), v_dip) * fill * (eye ? eye_fill : 1.0 + lift * dip + under * down);
 	AO = baked || eye ? mix(1.0, clamp(1.05 - v_open.w, 0.0, 1.0), ao) : 1.0;
+	AO = mix(AO, 1.0, v_ear);
 	AO_LIGHT_AFFECT = 0.0;
 }
 
@@ -145,6 +177,7 @@ void light() {
 	float o = open_to(cone, to_rest * (INV_VIEW_MATRIX * vec4(sunward, 0.0)).xyz);
 	float a = LIGHT_IS_DIRECTIONAL ? shade * (1.0 - side_dim * aside(INV_VIEW_MATRIX)) : ATTENUATION;
 	if (LIGHT_IS_DIRECTIONAL) o = mix(o, 1.0, portrait * soft_key);      // 앞빛은 넓은 빛이라 턱 밑과 목이 까맣게 가리지 않는다
+	o = mix(o, 1.0, v_ear);
 	o = mix(o, mix(0.28, 1.0, o), v_hair);
 	// 그늘의 가장자리도 붉은빛이 먼저 든다
 	DIFFUSE_LIGHT += LIGHT_COLOR / PI * w * pow(vec3(o), mix(mix(vec3(0.72, 1.0, 1.12), vec3(0.88), v_dip), vec3(1.0), v_hair)) * a * (LIGHT_IS_DIRECTIONAL ? mix(sun, vec3(1.0), v_hair) : vec3(1.0));

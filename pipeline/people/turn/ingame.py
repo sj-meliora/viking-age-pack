@@ -91,14 +91,15 @@ def apart(o):
 def even(o, nm, t, on, pos=None):
     """쌓인 배율을 매끈하게 잇는다. 정면에서 잰 값과 옆에서 잰 값은 빛이 달라서 서로 다르고, 만나는 곳에 선이 섰다. 그래서 넓게 번지게 하고, 가운뎃값에서 벗어나는 폭을 막는다.
     even {살, 머리카락: [밝기가 번지는 폭, 어둡게, 밝게 벗어나는 한계, 색조가 번지는 폭, 색조의 한계]}
-    focus {at [앞에서 본 자리 x, z](mm), size [가로, 세로 반지름], fade 가장자리의 몫, even 위와 같은 다섯 값}: 정면에서 똑똑히 보이는 코와 입은 좁게 번지게 해서, 코 밑과 윗입술에 지는 게임의 그늘까지 고친다"""
+    focus {at [앞에서 본 자리 x, z](mm), size [가로, 세로 반지름], fade 가장자리의 몫, even 위와 같은 다섯 값}: 정면에서 똑똑히 보이는 코와 입은 좁게 번지게 해서, 코 밑과 윗입술에 지는 게임의 그늘까지 고친다.
+    out(얼굴의 가운데에서 옆으로 이만큼 나간 살만, mm)을 적으면 at은 옆에서 본 자리 [y, z]다. 귀에 쓴다"""
     if nm not in o.get("even", {}): return t
     s, lo, hi, st, lt = o["even"][nm]; e = t.mean(-1); m = np.median(e[on]); w = nd.gaussian_filter(on.astype(float), s) + 1e-4; e = nd.gaussian_filter(np.where(on, e, m), s, mode="nearest"); c = t - t.mean(-1, keepdims=True); mc = np.median(c[on], 0); c = nd.gaussian_filter(np.where(on[..., None], c, mc), (st, st, 0), mode="nearest")
     d = e - m; d = np.where(d > 0, hi * np.tanh(d / hi), lo * np.tanh(d / lo)); r = (m + d)[..., None] + mc + np.clip(c - mc, -lt, lt)
     if nm == "skin" and "focus" in o and pos is not None:
         for f in o["focus"]:
             s, lo, hi, st, lt = f["even"]; e = t.mean(-1); W1 = lambda z: np.maximum(nd.gaussian_filter(on.astype(float), z), 1e-4); b1 = lambda a, z: nd.gaussian_filter(np.where(on, a, 0), z) / W1(z); e1 = b1(e, s) - m; e1 = np.where(e1 > 0, hi * np.tanh(e1 / hi), lo * np.tanh(e1 / lo)); c1 = np.stack([b1(c0_, st) for c0_ in np.moveaxis(t - t.mean(-1, keepdims=True), -1, 0)], -1)
-            r1 = (m + e1)[..., None] + mc + np.clip(c1 - mc, -lt, lt); d_ = np.hypot((pos[..., 0] - f["at"][0]) / f["size"][0], (pos[..., 2] - f["at"][1]) / f["size"][1]); k = np.clip((1 - d_) / f["fade"], 0, 1); k = (k * k * (3 - 2 * k) * (pos[..., 1] < f.get("front", -60)))[..., None]; r = r * (1 - k) + r1 * k
+            r1 = (m + e1)[..., None] + mc + np.clip(c1 - mc, -lt, lt); side = "out" in f; d_ = np.hypot((pos[..., 1 if side else 0] - f["at"][0]) / f["size"][0], (pos[..., 2] - f["at"][1]) / f["size"][1]); k = np.clip((1 - d_) / f["fade"], 0, 1); k = (k * k * (3 - 2 * k) * ((np.abs(pos[..., 0] - o.get("mid", 4.4)) > f["out"]) & (np.abs(pos[..., 0]) < 1e5) if side else pos[..., 1] < f.get("front", -60)))[..., None]; r = r * (1 - k) + r1 * k
     for x0, y0, x1, y1, lim in apart(o) if nm == "hair" else []: q = t[y0:y1, x0:x1]; r[y0:y1, x0:x1] = np.median(q, (0, 1)) + np.clip(nd.gaussian_filter(q, (6, 6, 0), mode="nearest") - np.median(q, (0, 1)), -lim, lim)      # 머리띠와 땋은 머리는 흘러내린 머리와 색이 달라서 따로 잇는다
     return r
 

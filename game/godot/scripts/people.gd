@@ -59,6 +59,19 @@ func at(n: String) -> Vector2:
 func _tex(n: String) -> Texture2D:
 	return load("res://assets/people/%s.png" % n)
 
+# 정사각형 다섯 장을 세로로 이은 그림을 층이 다섯인 그림으로 읽는다
+func _layers(n: String) -> ImageTexture3D:
+	var im := _tex(n).get_image()
+	if im.is_compressed(): im.decompress()
+	im.clear_mipmaps()
+	im.convert(Image.FORMAT_RGBA8)
+	var s := im.get_width()
+	var a: Array[Image] = []
+	for i in im.get_height() / s: a.append(im.get_region(Rect2i(0, i * s, s, s)))
+	var t := ImageTexture3D.new()
+	t.create(Image.FORMAT_RGBA8, s, s, a.size(), false, a)
+	return t
+
 # 살과 머리카락은 빛이 속으로 번지는 셈을 직접 하는 셰이더로 그린다 (skin.gdshader, hair.gdshader)
 func _shaded(shader: String, tex: String) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
@@ -114,6 +127,13 @@ func _materials(who: String) -> Dictionary:
 		for m in [hair, strand]: m.set_shader_parameter("side_dim", look.hair_dim)
 	if look.has("hair_sun"): # 머리카락이 받는 해의 빛의 몫. 해가 난 한낮에만 머리카락이 영상보다 밝았다
 		for m in [hair, strand]: m.set_shader_parameter("sun", look.hair_sun)
+	if look.has("turn_at"): # 고개를 돌릴 때의 명암 (turn.gdshaderinc)
+		var dark := _layers(who + "-turn-skin")
+		var gold := _layers(who + "-turn-hair")
+		skin.set_shader_parameter("turn_map", dark)
+		for m in [hair, strand]:
+			m.set_shader_parameter("turn_map", gold)
+			m.set_shader_parameter("turn_at", Vector3(look.turn_at[0], look.turn_at[1], look.turn_at[2]))
 	return {"skin": skin, "hair": hair, "cloth": cloth, "lash": lash, "strand": strand}
 
 func _cloth(tex: String) -> ShaderMaterial:

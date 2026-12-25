@@ -18,7 +18,11 @@ def drape(hz, o):
     for i, g in enumerate(G):
         b = np.interp(g[..., 2], zz, yy) + (0 if i == 0 else 0.004); b = np.where(g[..., 2] > zz[-1], -1, b); d = (b - g[..., 1]) / s; g[..., 1] += np.where(b > -.9, s * np.logaddexp(0, d), 0) * np.clip((zz[-1] - g[..., 2]) / .03, 0, 1)
     if "flare" in o:                                         # 어깨 위에서 옆으로 퍼지는 폭
-        for g in G: g[..., 0] *= np.interp(g[..., 2], *np.array(o["flare"])[::-1].T)
+        for g in G:
+            k = np.interp(g[..., 2], *np.array(o["flare"])[::-1].T)
+            if "flare_from" in o:                            # 땋은 머리에 붙은 윗단은 그대로 두고 아래로 가면서 바꾼다. 윗단까지 좁히면 땋은 머리와의 사이가 벌어져 배경이 비친다
+                d = np.cumsum(np.r_[np.zeros((1, g.shape[1])), np.linalg.norm(np.diff(g, axis=0), axis=2)], 0); w = np.clip((d - o["flare_from"][0]) / o["flare_from"][1], 0, 1); k = 1 + (k - 1) * w * w * (3 - 2 * w)
+            g[..., 0] *= k
     z = G[1][..., 2]; t, k = o["inner"]; G[1][..., 2] = np.where(z < t, t + (z - t) * k, z)
     from scipy.spatial import cKDTree
     N = outward(G[0]).reshape(-1, 3); A, B = G[0].reshape(-1, 3), G[1].reshape(-1, 3); w = np.clip((t + .06 - B[:, 2]) / .03, 0, 1)      # 줄인 안쪽 면이 겉면을 뚫지 않게 안으로 민다

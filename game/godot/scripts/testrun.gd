@@ -953,6 +953,9 @@ func _dump_pose(p: Dictionary, to: String) -> void:
 	var f := FileAccess.open(to, FileAccess.WRITE)
 	f.store_string(JSON.stringify({"camera": t.call(main.camera.global_transform), "fov": main.camera.fov, "bones": bones}))
 
+# 영상 속의 인물은 고개를 돌려도 눈이 카메라 쪽을 조금 따라온다. --video_gaze를 붙이면 견주는 장의 시선에 맞춘다 (rad, 왼쪽이 +)
+const VIDEO_GAZE := {"photo40": Vector2(0.2, 0.0), "photo78": Vector2(0.34, 0.0)}
+
 func _face() -> void:
 	var dir: String = args.get("out", "user://face")
 	DirAccess.make_dir_recursive_absolute(dir)
@@ -981,6 +984,7 @@ func _face() -> void:
 			var pose: String = sp.get_slice(":", 1) if ":" in sp else ""
 			var q: Array = FACE_SHOTS[sh]
 			p.glance = Vector2(0.26, 0.0) if pose == "glance" else Vector2.ZERO
+			if args.has("video_gaze"): p.glance = VIDEO_GAZE.get(sh, p.glance)
 			p.eyes = p.glance
 			p.dart = 9.0
 			p.blink = {"half": 0.055, "shut": 0.01}.get(pose, 3.0)      # 세 번 움직인 뒤에 반쯤, 또는 다 감긴다
