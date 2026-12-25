@@ -86,6 +86,7 @@
 | `rankcurve.py` | 귀, 땋은 머리, 머리띠의 색을 밝기의 단계마다 맞춘다. | `turn.ingame`, `turn.rankcurve` |
 | `plate.py` | 정면의 옆머리 윤곽을 맡은 반투명한 판(fringe.py)의 색을 게임에서 재서 사진에 맞춘다. | `turn.plate` |
 | `angle.py` | 고개를 돌릴 때 얼굴과 머리카락의 명암이 영상처럼 바뀌게 하는 작은 지도를 만든다. | `turn.angle`, `turn.ingame` |
+| [`symm.py`](symm.py) | 영상으로 다 맞춘 왼쪽의 형태를, 정면 사진의 윤곽을 지키면서 오른쪽에 옮긴다 (`lash.py` 뒤, `stand.py` 앞) |
 | `twin.py` | 영상에 찍히지 않은 오른쪽의 완성된 색을, 다 맞춘 왼쪽에서 뒤집어 옮기는 지도를 만든다. | `turn.front`, `turn.twin` |
 | `mane.py` | 뒤를 향한 머리카락의 자리를 텍스처 위에 적는다. | `turn.front`, `turn.mane`, `turn.twin` |
 

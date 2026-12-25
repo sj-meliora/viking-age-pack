@@ -179,7 +179,7 @@ func _wear(who: String, outfit: String, mats: Dictionary) -> Dictionary:
 		mi.extra_cull_margin = 1.0
 		if mi.name.ends_with("_feet"): mi.visible = false # 신을 신고 있을 때에는 발을 그리지 않는다 (눕는 동작 #47에서 신과 바꾼다)
 	n.visible = false
-	return {"node": n, "ap": ap, "sk": sk, "meshes": meshes, "mats": mats, "hall_hair": float(info[who].get("look", {}).get("hall_hair", 0.012)), "hall_tint": info[who].get("look", {}).get("hall_tint", []), "head": sk.find_bone("head"), "neck": sk.find_bone("neck"),
+	return {"node": n, "ap": ap, "sk": sk, "meshes": meshes, "mats": mats, "lid_rest": float(info[who].get("look", {}).get("lid_rest", 0.0)), "hall_hair": float(info[who].get("look", {}).get("hall_hair", 0.012)), "hall_tint": info[who].get("look", {}).get("hall_tint", []), "head": sk.find_bone("head"), "neck": sk.find_bone("neck"),
 		"lids": [sk.find_bone("lid.L"), sk.find_bone("lid.R")]}
 
 func _spawn(who: String) -> void:
@@ -544,7 +544,7 @@ func _look(p: Dictionary, dt: float, hero: Vector3) -> void:
 	if p.blink < -0.25: p.blink = rng.randf_range(1.8, 5.2) if rng.randf() > 0.12 else 0.12
 	var shut := 0.0
 	if p.blink < 0.0: shut = smoothstep(0.0, 0.09, -p.blink) * (1.0 - smoothstep(0.09, 0.25, -p.blink))
-	var lid: float = LID * maxf(shut, clampf(-p.eyes.y, 0.0, 0.26) * 0.9)
+	var lid: float = maxf(p.lid_rest, LID * maxf(shut, clampf(-p.eyes.y, 0.0, 0.26) * 0.9)) # lid_rest: 평소에 윗눈꺼풀이 내려와 있는 각도 (rad)
 	var sk: Skeleton3D = p.sk
 	for i in p.lids:
 		if i >= 0 and p.carved: sk.set_bone_pose_rotation(i, sk.get_bone_rest(i).basis.get_rotation_quaternion() * Quaternion(LID_AXIS, lid))
