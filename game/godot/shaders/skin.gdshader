@@ -27,6 +27,10 @@ uniform float lift = 1.6;                           // 눈구멍에 더하는 �
 uniform float calm = 0.45;                          // 눈두덩의 붉은 번짐을 줄이는 정도. 눈썹 밑의 그늘에 붉은빛만 들어 적갈색 얼룩이 졌다 (#55)
 uniform float portrait = 0.0;                       // 해의 방향을 얼굴의 앞쪽으로 당기는 정도. 머리 위의 해가 눈구멍과 볼 밑에 짙은 그늘을 지워서 사진과 다른 사람으로 보였다
 uniform vec3 key = vec3(0.22, 0.42, 0.88);          // 앞빛의 방향: 얼굴의 왼쪽, 위, 앞 (고개를 돌리기 전의 방향)
+uniform float key_view = 0.0;                       // 앞빛을 고개가 아니라 보는 쪽에 고정하는 정도. 1이면 어느 각도에서 보아도 사진을 찍을 때처럼 빛이 카메라의 곁에서 든다
+uniform float side_dim = 0.0;                       // 옆과 뒤에서 볼 때 해의 빛을 줄이는 정도. 사진과 영상에서도 고개를 옆으로 돌리면 얼굴이 어두워진다
+uniform float white_out = 0.0;                      // 흰자의 눈꼬리 쪽에 지는 그늘. 없으면 흰자가 고르게 하얘서 부릅뜬 눈빛이 된다
+uniform float eye_dim = 0.0;                        // 옆에서 볼 때 눈알을 어둡게 하는 정도. 눈꺼풀과 속눈썹이 흰자를 가려 그늘지는 몫이다
 uniform float wide = 0.0;                             // 앞빛이 옆과 아래까지 감싸는 정도. 0이면 턱의 아래 가장자리가 빛을 못 받아 적갈색 띠로 남는다
 uniform float soft_key = 0.7;                       // 앞빛에서 스스로 가린 그늘을 옅게 하는 정도
 uniform float ao = 0.45;                            // 스스로 가린 몫이 하늘빛을 줄이는 정도
@@ -47,6 +51,11 @@ varying vec4 v_open; // 빛이 열린 쪽과 벌어진 각도의 코사인. 눈�
 varying float v_f0;
 varying float v_hair;
 varying float v_dip;
+
+// 카메라가 얼굴의 앞에 있으면 0, 옆과 뒤로 가면 1
+float aside(mat4 inv_view) {
+	return 1.0 - smoothstep(0.12, 0.78, (to_rest * inv_view[2].xyz).z);
+}
 
 void vertex() {
 	// 팔다리와 발에는 구워 둔 원뿔이 없다. 정점 색이 없으면 흰색으로 읽혀서, 빛이 닫힌 것으로 셈해 새까매졌다
@@ -69,6 +78,7 @@ void fragment() {
 		vec2 a = vec2(x - lid_top.x, x - lid_low.x);
 		float top = lid_top.y + a.x * a.x * (a.x < 0.0 ? lid_top.z : lid_top.w);
 		float low = lid_low.y - a.y * a.y * (a.y < 0.0 ? lid_low.z : lid_low.w);
+		c *= 1.0 - white_out * smoothstep(0.0, 0.6, x) * smoothstep(0.43, 0.52, length(clamp(q - gaze, -0.97, 0.97)));
 		// 위 눈꺼풀과 속눈썹의 선, 그 밑에 지는 그늘. 이 그늘이 없으면 놀라서 부릅뜬 눈으로 보인다
 		float up = max(q.y - top, 0.0);
 		c *= 1.0 - lid_dark.x * exp(-up * up / 0.0022);
@@ -97,6 +107,7 @@ void fragment() {
 	bool baked = !eye && dot(v_open.xyz, v_open.xyz) > 0.2;
 	float down = clamp(-(INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y, 0.0, 1.0);
 	if (!eye) c *= mix(vec3(1.0), under_tint, down * (1.0 - hair) * smoothstep(under_from, under_from + 0.02, UV.x));
+	if (eye) c *= 1.0 - eye_dim * aside(INV_VIEW_MATRIX);
 	ALBEDO = c;
 	EMISSION = c * mix(fill_color, vec3(0.93, 0.90, 0.89), v_dip) * fill * (eye ? eye_fill : 1.0 + lift * dip + under * down);
 	AO = baked || eye ? mix(1.0, clamp(1.05 - v_open.w, 0.0, 1.0), ao) : 1.0;
@@ -114,7 +125,7 @@ void light() {
 	float nl = dot(NORMAL, sunward);
 	if (portrait > 0.0 && LIGHT_IS_DIRECTIONAL) {
 		// 해가 어느 쪽에 있든 얼굴에는 앞에서 드는 부드러운 빛이 남는다. 해의 색과 세기는 그대로 쓴다
-		vec3 to_key = (VIEW_MATRIX * vec4(transpose(to_rest) * normalize(key), 0.0)).xyz;
+		vec3 to_key = normalize(mix((VIEW_MATRIX * vec4(transpose(to_rest) * normalize(key), 0.0)).xyz, normalize(key), key_view));
 		sunward = normalize(mix(LIGHT, to_key, portrait));
 		nl = dot(NORMAL, sunward);
 	}
@@ -123,7 +134,7 @@ void light() {
 	if (LIGHT_IS_DIRECTIONAL) w = mix(w, vec3(0.5 + 0.5 * nl) / (1.0 + wr.g), portrait * wide);
 	vec4 cone = v_f0 == 0.0 ? vec4(v_open.yz, sqrt(max(1.0 - dot(v_open.yz, v_open.yz), 0.0)), v_open.w) : v_open;
 	float o = open_to(cone, to_rest * (INV_VIEW_MATRIX * vec4(sunward, 0.0)).xyz);
-	float a = LIGHT_IS_DIRECTIONAL ? shade : ATTENUATION;
+	float a = LIGHT_IS_DIRECTIONAL ? shade * (1.0 - side_dim * aside(INV_VIEW_MATRIX)) : ATTENUATION;
 	if (LIGHT_IS_DIRECTIONAL) o = mix(o, 1.0, portrait * soft_key);      // 앞빛은 넓은 빛이라 턱 밑과 목이 까맣게 가리지 않는다
 	o = mix(o, mix(0.28, 1.0, o), v_hair);
 	// 그늘의 가장자리도 붉은빛이 먼저 든다

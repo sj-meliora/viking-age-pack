@@ -180,7 +180,7 @@ def main():
     z = o.get("eye", {}); edge, lim, tint = z.get("edge", .252), z.get("limit", .5), z.get("tint", .08); was = old.get("eye", np.zeros((25, 3))); new = np.zeros((25, 3))      # 거리마다 따로 맞추면 눈동자 둘레에 푸른 고리가 생겨 눈동자가 커 보인다. 홍채와 흰자의 두 값만 쓴다
     for on in ((mids > .09) & (mids < edge - .02), (mids > edge + .03) & (mids < edge + .17)):
         q = np.average(prof[on], axis=0, weights=w[on] + 1e-6) * o["step"] + np.median(was[on], 0); e = q.mean(); new[(mids < edge) == (mids[on][0] < edge)] = np.clip(e, -lim, lim) + np.clip(q - e, -tint, tint)
-    new[mids < .084] = np.minimum(new[mids < .084], 0); out["eye"] = new; print("눈동자와 흰자에 쌓인 배율", (2 ** new[[5, -1]]).round(2).tolist()); os.makedirs(os.path.dirname(os.path.abspath(gpath)), exist_ok=True); np.savez_compressed(gpath, **{k: np.round(v * STEP).astype("i1") for k, v in out.items()}, **curve); print("저장", gpath, os.path.getsize(gpath) // 1024, "KB")
+    new[mids < .084] = np.minimum(new[mids < .084], 0); new = was if z.get("hold") else new; out["eye"] = new; print("눈동자와 흰자에 쌓인 배율", (2 ** new[[5, -1]]).round(2).tolist()); os.makedirs(os.path.dirname(os.path.abspath(gpath)), exist_ok=True); np.savez_compressed(gpath, **{k: np.round(v * STEP).astype("i1") for k, v in out.items()}, **curve); print("저장", gpath, os.path.getsize(gpath) // 1024, "KB")
 
 
 if __name__ == "__main__":

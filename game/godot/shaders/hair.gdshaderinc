@@ -14,6 +14,8 @@ uniform float sheen = 2.6;                          // 머리카락에 비친 �
 
 uniform float portrait = 0.0;                       // 해의 방향을 얼굴의 앞쪽으로 당기는 정도. skin.gdshader와 같은 값과 방향을 쓴다
 uniform vec3 key = vec3(0.22, 0.42, 0.88);
+uniform float key_view = 0.0;                       // skin.gdshader와 같다
+uniform float side_dim = 0.0;                       // skin.gdshader와 같다
 uniform float wide = 0.0;                           // skin.gdshader와 같다
 
 varying vec4 v_open;
@@ -42,13 +44,13 @@ void light() {
 	vec3 l = to_rest * (INV_VIEW_MATRIX * vec4(LIGHT, 0.0)).xyz;
 	vec3 sunward = LIGHT;
 	if (portrait > 0.0 && LIGHT_IS_DIRECTIONAL) {
-		l = normalize(mix(l, normalize(key), portrait));
+		l = normalize(mix(l, normalize(mix(normalize(key), to_rest * (INV_VIEW_MATRIX * vec4(normalize(key), 0.0)).xyz, key_view)), portrait));
 		sunward = (VIEW_MATRIX * vec4(transpose(to_rest) * l, 0.0)).xyz;
 	}
 	bool known = dot(v_open.xyz, v_open.xyz) >= 0.2;
 	float nl = mix(dot(NORMAL, sunward), known ? dot(normalize(v_open.xyz), l) : dot(NORMAL, sunward), 0.55);      // 다발의 굴곡마다 밝고 어두운 얼룩이 지지 않게, 둘레가 트인 쪽을 함께 본다
 	float o = !known ? 1.0 : smoothstep(-0.55, 0.15, dot(normalize(v_open.xyz), l) - v_open.w);
-	float a = (LIGHT_IS_DIRECTIONAL ? shade : ATTENUATION) * mix(LIGHT_IS_DIRECTIONAL ? mix(0.28, 0.55, portrait) : 0.28, 1.0, o);
+	float a = (LIGHT_IS_DIRECTIONAL ? shade * (1.0 - side_dim * (1.0 - smoothstep(0.12, 0.78, (to_rest * INV_VIEW_MATRIX[2].xyz).z))) : ATTENUATION) * mix(LIGHT_IS_DIRECTIONAL ? mix(0.28, 0.55, portrait) : 0.28, 1.0, o);
 	float d = max((nl + wrap) / ((1.0 + wrap) * (1.0 + wrap)), 0.0) + through * max(-nl, 0.0);
 	if (LIGHT_IS_DIRECTIONAL) d = mix(d, (0.5 + 0.5 * nl) / (1.0 + wrap), portrait * wide);
 	DIFFUSE_LIGHT += LIGHT_COLOR / PI * d * a;

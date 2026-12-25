@@ -175,6 +175,17 @@ def tone(cfg, out, dst, tc):
                 h = np.clip(((skin - l) / np.maximum(skin, 0.02) - q["diff"][0]) / (q["diff"][1] - q["diff"][0]), 0, 1); h = h * near; c = c * (1 - q.get("dark", 0) * h[..., None])
                 if "hair" in q:                                  # 살에 그린 머리카락은 머리카락의 색조와 빛으로 그린다. 투명도에 머리카락의 몫을 적어서 셰이더가 잇는다
                     h = nd.gaussian_filter(np.maximum(h, np.clip((a[..., 3] - .5) * 2, 0, 1)), .8); c = c * (1 - h[..., None]) + np.clip(f(raw, q["hair"]), 0, 1) * h[..., None]; a[..., 3] = np.where(a[..., 3] > .45, np.maximum(.502, .5 + .5 * h), a[..., 3])
+            if nm == "skin" and "wisp" in tc:                    # 살로 표시된 가는 잔머리(이마의 가장자리, 귀 앞). 화면이 어두운 살을 주황빛으로 짙게 해서 주황색 선이 된다. 둘레보다 어두운 가닥만 채도와 색조를 머리카락 쪽으로 옮긴다
+                q = tc["wisp"]; l = raw @ [0.2126, 0.7152, 0.0722]; m = np.zeros(l.shape, "f4")
+                for x0, y0, x1, y1 in q["at"]: m[y0:y1, x0:x1] = 1
+                m = nd.gaussian_filter(m, 6) * np.clip(1 - np.abs(a[..., 3] - .5) * 2, 0, 1) * (a[..., 3] > .45); base = nd.gaussian_filter(nd.percentile_filter(l[::4, ::4], 75, 15), 4).repeat(4, 0).repeat(4, 1)[:l.shape[0], :l.shape[1]]
+                h = np.clip((1 - nd.gaussian_filter(l, .7) / np.maximum(base, .02) - q["diff"][0]) / (q["diff"][1] - q["diff"][0]), 0, 1) * m; c = c * (1 - h[..., None]) + np.clip(f(c, [1, q["satur"]]) * q["tint"], 0, 1) * h[..., None]
+            if nm == "skin" and "lips" in tc:                    # 입술이 맞닿는 선. 그물의 입꼬리가 사진보다 조금 안쪽이라 그 자리에 밝은 살이 찍혀 흰 줄이 된다. 입안에서 reach px 안의 밝은 살을 짙은 입술색으로 바꾸고, 입술의 색조를 맞춘다
+                q = tc["lips"]; x0, y0, x1, y1 = q["box"]; b = np.s_[y0:y1, x0:x1]; z = raw[b]; l = z @ [0.2126, 0.7152, 0.0722]; r = nd.gaussian_filter((z[..., 0] - z[..., 1]) / np.maximum(l, .02), 1.5); hole = nd.binary_opening(l < q["hole"], iterations=2); full = nd.binary_closing(np.pad(hole, 9), iterations=q.get("close", 1))[9:-9, 9:-9]; c[b][full & ~hole] = np.median(c[b][hole], 0); hole = full; d = nd.distance_transform_edt(~hole)
+                lip = np.clip((r - q["red"][0]) / (q["red"][1] - q["red"][0]), 0, 1) * (l > q["hole"]); to = np.median(c[b][(lip > .9) & (d < 30)], 0); near = np.clip(1 - d / q["reach"], 0, 1) ** .6 * ~hole; t = c[b] * (1 - lip[..., None] * (1 - np.array(q["tint"])))
+                k = near * np.clip((t @ [0.2126, 0.7152, 0.0722]) / max(to @ [0.2126, 0.7152, 0.0722] * q["dark"], 1e-3) - 1, 0, 1); k = nd.gaussian_filter(k, .8) * ~hole; Y, X = np.mgrid[y0:y1, x0:x1]
+                for cx, cy, rx, ry in q.get("corner", []): k = np.maximum(k, np.exp(-((X - cx) / rx) ** 2 - ((Y - cy) / ry) ** 2) * np.clip((t @ [0.2126, 0.7152, 0.0722]) / (to @ [0.2126, 0.7152, 0.0722] * q["dark"]) - 1, 0, 1) * ~hole)      # 입꼬리
+                c[b] = t * (1 - k[..., None]) + to * q["dark"] * k[..., None]
             if nm == "skin" and "iris_scale" in tc:              # 눈동자의 크기: [홍채의 반지름(눈 그림의 폭에 대한 몫), 줄이는 비]. 흰자는 바깥으로 갈수록 덜 옮긴다
                 r1, s_ = tc["iris_scale"]; e = cfg["atlas"]["skin"]["eye"]; b = np.s_[e[1]:e[1] + e[2], e[0]:e[0] + e[2]]; y, x = np.mgrid[:e[2], :e[2]]; X, Y = x + .5 - e[2] / 2, y + .5 - e[2] / 2; d = np.hypot(X, Y) / e[2]; k = np.interp(d, [0, r1 * s_, r1 * 1.6, 1], [0, r1, r1 * 1.6, 1]) / np.maximum(d, 1e-6); to = np.stack([Y * k + e[2] / 2 - .5, X * k + e[2] / 2 - .5]); q = c[b].copy(); c[b] = np.stack([nd.map_coordinates(q[..., i], to, order=1, mode="nearest") for i in range(3)], -1)
             if nm == "skin" and "iris" in tc:                    # 게임은 눈꺼풀의 그늘을 한 번 더 곱하고 해가 노랗다. 눈동자의 고리만 밝히고 푸른 쪽으로 옮긴다: 안쪽과 바깥쪽 반지름(눈 그림의 폭에 대한 몫), 밝기, 채도, 색조
@@ -200,6 +211,13 @@ def tone(cfg, out, dst, tc):
                     if nm == "skin":
                         e = cfg["atlas"]["skin"]["eye"]; y, x = np.mgrid[:e[2], :e[2]]; d = np.hypot(x + .5 - e[2] / 2, y + .5 - e[2] / 2) / e[2]; m = np.linspace(0, .5, 26); m = (m[1:] + m[:-1]) / 2; b = np.s_[e[1]:e[1] + e[2], e[0]:e[0] + e[2]]
                         c[b] = np.clip(c[b] / 2 ** k[b] * 2 ** np.stack([z["eye"][np.digitize(d, np.linspace(0, .5, 26)[1:-1]), i] if "eye" in cfg["turn"].get("ingame", {}) else np.interp(d, m, z["eye"][:, i]) for i in range(3)], -1), 0, 1)
+        if nm == "skin" and "sclera" in tc:                      # 흰자만의 밝기: [이 반지름(눈 그림의 폭에 대한 몫)에서 시작해 이 반지름부터 다, 곱하는 색]
+            r0, r1, k = tc["sclera"]; e = cfg["atlas"]["skin"]["eye"]; y, x = np.mgrid[:e[2], :e[2]]; w = np.clip((np.hypot(x + .5 - e[2] / 2, y + .5 - e[2] / 2) / e[2] - r0) / (r1 - r0), 0, 1)[..., None]; c[e[1]:e[1] + e[2], e[0]:e[0] + e[2]] *= 1 - w * (1 - np.array(k))
+        if nm == "skin" and "fine" in tc:                        # 입처럼 좁은 자리를 화소마다 맞춘 배율(turn/fine.py)
+            g = os.path.join(HERE, "..", "..", tc["fine"])
+            if os.path.exists(g):
+                g = np.load(g)
+                for i, (x0, y0, x1, y1) in enumerate(cfg["turn"]["fine"]["box"]): c[y0:y1, x0:x1] = np.clip(c[y0:y1, x0:x1] * 2 ** g["k%d" % i], 0, 1) if "k%d" % i in g else c[y0:y1, x0:x1]
         a = Image.fromarray((np.dstack([srgb(c), a[..., 3:]]) * 255 + 0.5).astype("u1"))
         if nm == "cloth": a = bleed(cfg, a)
         if nm == "cloth" and "ribbon" in cfg:
