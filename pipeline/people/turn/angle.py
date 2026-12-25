@@ -8,7 +8,7 @@
 그래서 정면, 44도, 80도에서 남은 차이를 넓게 번지게 해서 텍스처의 자리마다 적고, 셰이더(turn.gdshaderinc)가 카메라가 있는 각도로 그 사이를 이어서 곱한다. 인물의 오른쪽에서 볼 때에는 좌우를 뒤집은 값을 쓴다.
 넓은 명암만 담으므로 점이나 잔결은 옮겨지지 않는다. 텍스처(gain.npz, fine.npz)를 먼저 맞춘 뒤에 쌓는다. 지도를 넣고 찍은 그림으로 한두 번 되풀이한다.
 
-설정: turn.angle = {shots [정면부터 차례로], scenes [장면들], size 지도의 한 변, soft [살, 머리카락] 번지는 폭(1024 텍스처의 화소), step, limit [밝기, 색조] 한계(2의 거듭제곱, 1 이하), strength 게임에서 쓰는 세기}
+설정: turn.angle = {shots [정면부터 차례로], scenes [장면들], size 지도의 한 변, soft [살, 머리카락] 번지는 폭(1024 텍스처의 화소), pattern 머리띠와 땋은 머리에서 번지는 폭, step, limit [밝기, 색조] 한계(2의 거듭제곱, 1 이하), strength 게임에서 쓰는 세기}
 """
 import json
 import os
@@ -34,6 +34,22 @@ def yaw(z, names, inv):
     i = names.index("head"); full = np.vstack([np.array(z.d["bones"]["head"]).reshape(3, 4), [0, 0, 0, 1]]) @ inv[i]; R = full[:3, :3] / np.linalg.norm(full[:3, :3], axis=0); v = R.T @ np.array(z.d["camera"]).reshape(3, 4)[:, 2]; return float(np.degrees(np.arctan2(v[0], v[2])))
 
 
+def space(X, v, w, sizes, step=1.5):
+    """점마다의 값을 공간에서 번지게 한다. 텍스처에서는 얼굴과 목이 떨어져 있어서, 그림 위에서 번지게 하면 두 조각이 만나는 턱선에 경계가 선다.
+    X: 점의 자리(mm), v: 값, w: 몫, sizes: 번지는 폭(mm). 좁은 폭부터 쓰고, 잰 값이 가까이에 없는 점은 넓은 폭의 값으로 잇는다."""
+    lo = X.min(0) - 3 * step; n = np.ceil((X.max(0) - lo) / step).astype(int) + 4; q = (X - lo) / step; i = np.floor(q).astype(int); f = q - i; G = np.zeros((4, *n)); val = np.c_[v * w[:, None], w]
+    for c in np.ndindex(2, 2, 2):
+        k = np.prod(np.where(np.array(c) == 1, f, 1 - f), 1); at = tuple((i + c).T)
+        for j in range(4): np.add.at(G[j], at, val[:, j] * k)
+    out, left = np.zeros_like(v), np.ones(len(X))
+    for s in sizes:
+        B = np.stack([nd.map_coordinates(nd.gaussian_filter(g, s / step), q.T, order=1) for g in G], 1); dense = B[:, 3] * (s / step) ** 2; a = left * np.clip(dense / o_near, 0, 1); out += a[:, None] * B[:, :3] / np.maximum(B[:, 3:], 1e-6); left = left - a
+    return out
+
+
+o_near = 0.6                                                 # 가까이에 잰 점이 이만큼 있으면 그 폭의 값을 다 믿는다
+
+
 def write(cfg, src, gdir):
     d = np.load(src); o = cfg["turn"]["angle"]
     for nm in ("skin", "hair"):
@@ -57,7 +73,12 @@ def main():
             if not os.path.exists(png): continue
             z = ingame.Shot(png); gls = common.GL(z.w, z.h); gls.texture("hair", pic(os.path.join(gdir, "%s-hair.png" % name))); Q = z.project(np.concatenate([z.pose(names, inv, pr[k]) for k in order])); mm = np.median(Q[:, 2]) / (z.h / 2 / np.tan(np.radians(z.d["fov"]) / 2)); angles.append(yaw(z, names, inv))
             for q, t, (rc, rw), s in zip(jobs, texG, ref, o["soft"]):
-                gc, gw = ingame.view(gls, Q, F0, U0, K0, np.nonzero(q[2])[0], t, z.im, mm); w = rw * gw; b = nd.gaussian_filter(w, s); B = lambda x: nd.gaussian_filter(x * w[..., None], (s, s, 0)) / np.maximum(b, 1e-4)[..., None]; r, g = B(rc), B(gc); L = np.log2((r + 3e-3) / (g + 3e-3)); on = np.clip(b * 4, 0, 1) * (t[0] >= 0); S[q[0]][0] = S[q[0]][0] + L * on[..., None]; S[q[0]][1] = S[q[0]][1] + on
+                gc, gw = ingame.view(gls, Q, F0, U0, K0, np.nonzero(q[2])[0], t, z.im, mm); w = rw * gw; b = nd.gaussian_filter(w, s); B = lambda x: nd.gaussian_filter(x * w[..., None], (s, s, 0)) / np.maximum(b, 1e-4)[..., None]; r, g = B(rc), B(gc)
+                if q[0] == "hair":                          # 머리띠와 땋은 머리는 무늬가 자리에서 조금만 어긋나도 지도에 찍힌다. 네모마다 따로, 무늬보다 넓게 번지게 한다
+                    for x0, y0, x1, y1, _ in ingame.apart(cfg["turn"]["ingame"]):
+                        k = np.s_[y0:y1, x0:x1]; wide = o.get("pattern", 30); u = nd.gaussian_filter(w[k], wide); b[k] = np.where(w[k] > 0, np.maximum(u, .25 * (u > .02)), 0)
+                        for a_, c_ in ((r, rc), (g, gc)): a_[k] = nd.gaussian_filter(c_[k] * w[k][..., None], (wide, wide, 0)) / np.maximum(u, 1e-4)[..., None]
+                L = np.log2((r + 3e-3) / (g + 3e-3)); on = np.clip(b * 4, 0, 1) * (t[0] >= 0); S[q[0]][0] = S[q[0]][0] + L * on[..., None]; S[q[0]][1] = S[q[0]][1] + on
                 f_ = w > .3; e = np.linalg.norm(ingame.lab(r[f_]) - ingame.lab(g[f_]), axis=1); print("%-5s %-6s %-8s 넓은 색의 차이(ΔE) 중앙 %.1f, 90%% %.1f" % (q[0], sc, sh, np.median(e), np.percentile(e, 90)))
         at.append(float(np.mean(angles)))
         for q in jobs: s, c = S[q[0]]; res[q[0]].append(s / np.maximum(c, 1e-6)[..., None]); seen[q[0]].append(np.clip(c / max(len(angles), 1), 0, 1))
@@ -73,6 +94,7 @@ def main():
         fill = np.array(fill); tid, bc = t; y, x = np.nonzero(tid >= 0); X = (P[T[sel][tid[y, x]]] * bc[y, x][..., None]).sum(1); j = cKDTree(X).query(X * [-1, 1, 1] + [2 * float(cfg["turn"]["ingame"].get("mid", 4.4)), 0, 0])[1]; five = []
         for i, flip in ((2, 1), (1, 1), (0, 0), (1, 0), (2, 0)):
             v = fill[i]
+            if nm == "skin": u = np.zeros_like(v); u[y, x] = space(X, L[i][y, x], W[i][y, x], o.get("near", [3.5, 8, 18])); v = u
             if flip: u = np.zeros_like(v); u[y, x] = v[y[j], x[j]]; v = u
             on = np.zeros((N, N)); on[y, x] = 1; v = nd.gaussian_filter(v * on[..., None], (3, 3, 0)) / np.maximum(nd.gaussian_filter(on, 3), 1e-3)[..., None]; five.append(v)
         k = (old[nm].repeat(N // old[nm].shape[1], 1).repeat(N // old[nm].shape[2], 2) if nm in old else 0) + o["step"] * np.array(five); m = k.mean(-1, keepdims=True); k = np.clip(m, -o["limit"][0], o["limit"][0]) + np.clip(k - m, -o["limit"][1], o["limit"][1]); s, f = o["size"], N // o["size"]; on = (tid >= 0).astype(float); n_ = nd.uniform_filter(on, f)[f // 2::f, f // 2::f]

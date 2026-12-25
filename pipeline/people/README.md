@@ -122,6 +122,8 @@ python3 $T/pinna.py $CFG $OUT $B --skin       # 옮긴 귀의 살만 다시 칠�
 python3 $T/bandfit.py $CFG $OUT $B            # 머리띠의 앞 가장자리를 영상의 여러 장에 맞춘다 (한 번만, --measure는 재기만 한다)
 python3 $T/lock.py $CFG $OUT $B               # 귀 밑의 머리 다발을 영상의 자리로 내고, 다발과 땋은 머리의 뒤쪽, 머리띠 옆의 두피를 다시 칠한다 (한 번만, --paint는 칠하기만 한다)
 python3 $T/tuck.py $CFG $OUT                  # 옆에서 본 뒷머리의 윤곽을 영상에 맞춘다 (한 번만)
+python3 $T/lidpaint.py $CFG $OUT $B          # 윗눈꺼풀의 줄무늬와 눈꼬리의 얼룩을 고르고, 눈꺼풀의 자리를 lidmask.npz에 남긴다 (한 번만)
+python3 pipeline/people/lash.py $CFG $OUT     # 속눈썹을 새 눈꺼풀에 다시 심는다
 # 옷 입은 몸에 얹은 뒤(stand.py), 옷을 만들기 전에
 python3 $T/fringe.py $CFG $OUT $B              # 앞에서 본 옆머리의 바깥선을, 영상에서 오려 낸 가닥의 판으로 만든다
 python3 $T/tips.py $CFG $OUT                   # 머리끝의 색과 모양을 뒤와 옆의 사진에서 가져오고, 안쪽에 세로판을 세워 옆에서 본 두께를 낸다
@@ -139,12 +141,19 @@ python3 $T/ingame.py $CFG $OUT <영상을 푼 폴더> $GLB <그림 폴더> pipel
 python3 $T/gainjaw.py $CFG $OUT pipeline/results/lady/work/gain.npz     # 턱선 둘레의 배율을 고르게 해서, 목의 그늘이 볼에 얼룩으로 남지 않게 한다
 python3 $T/fine.py $CFG $OUT $GLB <그림 폴더> pipeline/results/lady/work/fine.npz     # 얼굴 가운데(눈, 코, 입, 앞볼)를 텍스처의 화소마다 정면 사진에 맞춘다. ingame.py는 자리를 묶어 고쳐서 가는 줄이 남는다
 python3 pipeline/people/export.py $CFG $RIG $GLB                                                      # 쌓인 배율을 곱해 다시 내보낸다. 두세 번 되풀이한다
+# 위의 되풀이가 끝난 뒤에: 고개를 돌릴 때의 명암을 각도마다 맞춘다
+python3 $T/angle.py $CFG $OUT <영상을 푼 폴더> $GLB <그림 폴더> pipeline/results/lady/work/angle.npz    # 정면, 44도, 80도에서 남은 차이를 지도로 쌓는다
+python3 $T/angle.py $CFG --write pipeline/results/lady/work/angle.npz $GLB                                # 지도를 그림 두 장(<이름>-turn-skin.png, -hair.png)으로 낸다
 ```
 
 - 배율은 셋이다. 자리마다의 배율(넓게 번지게 해서 정면과 옆이 만나는 곳에 선이 서지 않게 한다), 밝기의 단계마다의 곡선(`turn.ingame.curve`), 홍채와 흰자의 두 값(`turn.ingame.eye`).
 - [`weave.py`](weave.py): 가까이서 찍은 사진의 모직 올을 이음매 없는 무늬로 만들어, 둘째 무늬 좌표로 옷에 겹친다(`weave`).
 - `export.slide`: 삼각형을 줄이면 무늬가 그물을 따라 밀려서 머리카락의 결이 잘게 꺾인다. 줄이기 전의 그물에서 같은 자리의 색을 찾아 그림을 옮겨 그린다.
 - 게임 쪽의 값은 설정의 `look`에 적는다: `portrait`(앞빛의 세기), `wide`, `soft`, `ao`, `lift`, `under_tint`, `deep`(가장 어두운 머리카락의 바탕색), `lash`(속눈썹의 색과 짙은 정도). 적지 않은 인물은 옛 모습 그대로다.
+  - 눈: `glint`(맺힌 빛의 자리, 크기, 세기)와 `glint_soft`(가장자리의 부드러움), `glint_turn`(비스듬히 볼 때 맺힌 빛이 사라지는 범위), `veil`(비스듬히 볼 때 눈동자에 끼는 옅은 잿빛), `iris_turn`(비스듬히 볼 때 눈동자를 줄이는 몫), `eye_ball`(그림의 가로와 세로 반지름, 공의 반지름, 깊이의 눈금, mm). `eye_ball`을 적으면 `export.py`가 눈알의 깊이를 정점 색에 적고, 셰이더가 눈동자를 반듯한 공 위에 그린다.
+  - 귀: `ear`(그림에서의 자리와 크기), `ear_other`(오른쪽 귀의 어긋남). 이 자리에는 비스듬한 면의 그늘을 걸지 않는다.
+  - 비스듬한 면의 그늘: `fall`, `fall_tint`, `fall_neck`. 머리카락: `hair_sun`, `hair_dim`, `hair_inner`(흘러내린 머리의 안쪽 면을 어둡게 하는 몫).
+  - `turn_at`은 `angle.py --write`가 적는다.
 
 - `tail.py`는 `settle.py`가 마지막 장들의 카메라를 밀어 놓았을 때 한 번만 쓴다. `track.py`를 돌리면 필요 없다.
 - `depth.py`는 `track.py`, `fuse.py`, `relief.py`가 함께 쓰는 함수의 모음이다.
