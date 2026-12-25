@@ -88,10 +88,10 @@ def main():
     pr, names, inv = read_glb(os.path.join(gdir, "%s-day.glb" % name)); cams = np.load(os.environ["CAM"])["P"] if "CAM" in os.environ else np.load(os.path.join(vid, common.cams(vid)))["P"]
     P, _, T, UV, K, _ = preview.load(cfg, head); P = P * 1e3; eyes = [q for q in range(len(K)) if K[q] == 0]
     n = o.get("size", 1024); tools = common.GL(n, n, 1); m = {}
-    order = ("skin", "hair", "cloth", "lash"); base, V0, F0, U0, K0 = 0, [], [], [], []
+    order = ("skin", "hair", "cloth", "lash", "strand"); base, V0, F0, U0, K0 = 0, [], [], [], []
     for i, k in enumerate(order):
-        q = pr[k]; F0.append(q["t"] + base); U0.append(q["uv"][q["t"]] if q["uv"] is not None else np.zeros((len(q["t"]), 3, 2))); K0.append(np.full(len(q["t"]), {"hair": 1}.get(k, 0))); base += len(q["v"])
-    F0, U0, K0m = np.concatenate(F0), np.concatenate(U0), np.repeat(np.arange(4), [len(pr[k]["t"]) for k in order]); K0 = np.concatenate(K0)
+        q = pr[k]; F0.append(q["t"] + base); U0.append(q["uv"][q["t"]] if q["uv"] is not None else np.zeros((len(q["t"]), 3, 2))); K0.append(np.full(len(q["t"]), {"hair": 1, "strand": 1}.get(k, 0))); base += len(q["v"])
+    F0, U0, K0m = np.concatenate(F0), np.concatenate(U0), np.repeat([0, 1, 2, 3, 1], [len(pr[k]["t"]) for k in order]); K0 = np.concatenate(K0)
     tile = lambda uv: (lambda c: (c[:, 0] * A["skin"]["size"] > A["skin"]["eye"][0]) & (c[:, 1] * A["skin"]["size"] > A["skin"]["eye"][1]))(uv.mean(1))
     neck = P[T].mean(1)[:, 2] > o.get("from", 1480.0); jobs = []      # (이름, 텍스처, 시험대의 삼각형, glb의 삼각형)
     for nm, k in (("skin", 0), ("hair", 1)): jobs.append((nm, (K == k) & neck & ~(tile(UV) & (k == 0)), (K0m == k) & ~(tile(U0) & (k == 0))))

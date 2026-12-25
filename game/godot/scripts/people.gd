@@ -103,8 +103,11 @@ func _materials(who: String) -> Dictionary:
 	lash.metallic_specular = 0.0
 	lash.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var hair := _shaded("hair", who + "-hair")
-	if look.has("portrait"): hair.set_shader_parameter("portrait", look.portrait) # 얼굴과 머리카락은 같은 앞빛을 받는다
-	return {"skin": skin, "hair": hair, "cloth": cloth, "lash": lash}
+	var strand := _shaded("strand", who + "-hair") # 흘러내린 머리의 바깥 가장자리. 뒤의 그림과 섞어 그린다
+	for k in ["portrait", "wide"]:
+		for m in [hair, strand]:
+			if look.has(k): m.set_shader_parameter(k, look[k]) # 얼굴과 머리카락은 같은 앞빛을 받는다
+	return {"skin": skin, "hair": hair, "cloth": cloth, "lash": lash, "strand": strand}
 
 func _cloth(tex: String) -> ShaderMaterial:
 	var cloth := _shaded("cloth", tex)
@@ -138,7 +141,7 @@ func _spawn(who: String, node: String) -> void:
 		var cloth := _cloth(who + "-night-cloth")
 		var limb: Material = _shaded("skin", who + "-night-limb") if carved else _plain(who + "-night-limb", false)
 		if carved: limb.set_shader_parameter("marked", false)
-		wear.night = _wear(who, "night", {"skin": mats.skin, "hair": mats.hair, "cloth": cloth, "limb": limb, "feet": limb, "shoes": cloth, "lash": mats.get("lash")})
+		wear.night = _wear(who, "night", {"skin": mats.skin, "hair": mats.hair, "cloth": cloth, "limb": limb, "feet": limb, "shoes": cloth, "lash": mats.get("lash"), "strand": mats.get("strand")})
 	var p := {"who": who, "wear": wear, "outfit": "day", "unseen": 0.0, "fresh": true,
 		"pos": Vector2.ZERO, "yaw": 0.0, "y": 0.0, "state": "stand", "left": rng.randf_range(6.0, 12.0), "node_at": node, "stop": STOPS.find(node), "route": [], "goal": node,
 		"phase": 0.0, "home": false, "inside": false, "gaze": 0.0, "nod": 0.0, "eyes": Vector2.ZERO, "glance": Vector2.ZERO, "dart": 0.0, "meet": 0.0, "met": false, "lid": 0.0, "blink": 2.0, "wait": 0.0, "speed": 0.0, "bounce": -1.0}

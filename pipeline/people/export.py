@@ -26,7 +26,7 @@ import occlude  # noqa: E402
 import posed  # noqa: E402
 
 C = np.array([[1, 0, 0], [0, 0, 1], [0, -1.0, 0]])            # (왼쪽, 뒤, 위) -> (왼쪽, 위, 앞)
-MATS = ("skin", "hair", "cloth", "limb", "feet", "shoes", "lash")
+MATS = ("skin", "hair", "cloth", "limb", "feet", "shoes", "lash", "strand")
 APART = ("feet", "shoes", "lash")
 
 
@@ -104,7 +104,7 @@ def write(path, name, prims, names, parent, rest, clips):
     ibm = np.linalg.inv(G0).transpose(0, 2, 1).astype("<f4").reshape(-1, 16)
     js = {"asset": {"version": "2.0", "generator": "viking-age-pack people/export.py"}, "scene": 0, "scenes": [{"nodes": [len(nodes) - 1]}], "nodes": nodes,
           "meshes": [{"name": name + a, "primitives": b} for a, b in P.items()],
-          "materials": [{"name": m, "pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": 0.8}, "doubleSided": m in ("hair", "cloth", "shoes", "lash")} for m in prims],
+          "materials": [{"name": m, "pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": 0.8}, "doubleSided": m in ("hair", "cloth", "shoes", "lash", "strand")} for m in prims],
           "skins": [{"joints": list(range(n)), "inverseBindMatrices": add(ibm, 5126, "MAT4")}], "animations": an, "accessors": acc, "bufferViews": views}
     while len(buf) % 4:
         buf.append(0)
@@ -191,6 +191,9 @@ def tone(cfg, out, dst, tc):
                         c[b] = np.clip(c[b] / 2 ** k[b] * 2 ** np.stack([np.interp(d, m, z["eye"][:, i]) for i in range(3)], -1), 0, 1)
         a = Image.fromarray((np.dstack([srgb(c), a[..., 3:]]) * 255 + 0.5).astype("u1"))
         if nm == "cloth": a = bleed(cfg, a)
+        if nm == "cloth" and "ribbon" in cfg:
+            import ribbon
+            a = Image.fromarray(ribbon.stamp(cfg, np.asarray(a), nm))
         a.convert("RGB" if nm == "limb" else a.mode).save(os.path.join(dst, tex_name(cfg, nm)), optimize=True)
 
 
@@ -217,7 +220,7 @@ def shade(cfg, prims, v, n, uv):
     head = (v[:, 2] > 1.05) & (np.abs(v[:, 0]) < 0.24); col = np.full((len(v), 4), 128, "u1")
     o = np.cumsum([0] + [len(q[0]) for q in prims.values()]); V, T = np.concatenate([q[0] for q in prims.values()]), np.concatenate([q[5] + i for q, i in zip(prims.values(), o)])
     b, c, f, e = occlude.cones(V, T, v[head], n[head], np.array([0, 0.03, 1.46]))
-    if "hair" in prims and len(prims["hair"][0]) == len(v):
+    if any(m in prims and len(prims[m][0]) == len(v) for m in ("hair", "strand")):
         # 흘러내린 머리의 안쪽 면: 그늘이 이미 그림에 칠해져 있다(turn/paint.py의 lining, turn/tips.py의 세로판). 원뿔로 또 가리면 목 옆이 새까만 판이 된다 (#55)
         i = uv[head]; q = (i[:, 0] > 0.754) & (i[:, 1] < 0.103); c = np.where(q, np.minimum(c, 0.2), c); q2 = (i[:, 0] > 0.754) & (i[:, 1] > 0.103) & (i[:, 1] < 0.235); c = np.where(q2, np.minimum(c, 0.5), c); q3 = (i[:, 0] < 0.545) & (i[:, 1] > 0.94) & ("tips" in cfg.get("turn", {})); c = np.where(q3, np.minimum(c, 0.35), c); print("안쪽 면의 정점 %d" % q.sum())
     b, c = calm(v, prims["skin"][5] if len(prims["skin"][0]) == len(v) else np.zeros((0, 3), int), head, b, c)
@@ -256,6 +259,7 @@ def main():
     if "front" in keys:                                      # 목 옆의 머리와 흘러내린 머리가 만나는 가장자리에 틈이 벌어지지 않게
         q = np.round(v * 1e5).astype(np.int64); a = {tuple(i) for i in q[np.unique(t[part == keys.index("front")])]}; f = np.unique(t[part == keys.index("fall")]); seam[f[[tuple(i) in a for i in q[f]]]] = True
         a = {tuple(i) for i in q[f]}; f = np.unique(t[part == keys.index("front")]); seam[f[[tuple(i) in a for i in q[f]]]] = True
+    if "fringe" in keys and ec.get("strand"): k[part == keys.index("fringe")] = 7      # 머리카락의 바깥 가장자리는 반투명하게 섞어 그린다. 뚫고 막는 두 값으로만 그리면 잔머리가 각진 조각이 된다
     if "lash" in keys: k[part == keys.index("lash")] = 6      # 속눈썹은 따로 된 메시라서 게임이 먼 거리에서 그리지 않는다
     # 드레스에 가리는 속 드레스의 몸통은 뺀다
     c = v[t].mean(1); hide = np.array([keys[p] == "shift" for p in part]) & (c[:, 2] < ec["shift_from"]) & (np.abs(c[:, 0]) < ec["shift_inside"])
@@ -288,7 +292,12 @@ def main():
         if not res[q]:
             continue
         f = np.concatenate(res[q]); u, inv = np.unique(f, return_inverse=True); prims[MATS[q]] = (v[u], n[u], inset(cfg, uv[u]) if q in (2, 5) else uv[u], j[u], w[u], inv.reshape(-1, 3))
-    solid = {a: b for a, b in prims.items() if a != "lash"}; prims = {a: b + (shade(cfg, solid, *b[:3]) if a in ("skin", "hair") else None,) for a, b in prims.items()}
+    if "ribbon" in cfg and "shift" in keys:                  # 깃의 금띠: 옷의 겉면 위에 두른 얇은 띠 (ribbon.py)
+        import cloth
+        import ribbon
+        e = keys.index("shift"); o = int(sum(len(M.r[a + ".v"]) for a in keys[:e])); q = M.v[o:o + len(M.r["shift.v"])]; lp = max((l for l in cloth.boundary(M.r["shift.t"]) if np.abs(q[l][:, 0]).max() < .15), key=lambda l: q[l][:, 2].mean())
+        b = prims["cloth"]; z = ribbon.around(cfg, b[0], b[5], b[1], b[3], b[4], q[lp]); prims["cloth"] = tuple(np.concatenate([x, y.astype(x.dtype)]) for x, y in zip(b[:5], z[:5])) + (np.concatenate([b[5], z[5] + len(b[0])]),)
+    solid = {a: b for a, b in prims.items() if a != "lash"}; prims = {a: b + (shade(cfg, solid, *b[:3]) if a in ("skin", "hair", "strand") else None,) for a, b in prims.items()}
     mz = np.load(os.path.join(out, "motion.npz")); names = [str(a) for a in M.r["names"]]
     os.makedirs(dst, exist_ok=True); path = os.path.join(dst, name + ".glb")
     write(path, name, prims, names, [int(a) for a in M.r["parent"]], M.rest, {a: mz[a] for a in mz.files})
@@ -297,7 +306,11 @@ def main():
         if f == "cloth-n.png": # 소매는 좌우로 뒤집어 이은 그림이라 마름모무늬가 보인다. 결만 남기고 굴곡을 눕힌다
             x, y, w, h = cfg["atlas"]["cloth"]["sleeve"]; b = a[y:y + h, x:x + w].astype(float)
             a[y:y + h, x:x + w] = np.clip(b - ec["sleeve_calm"] * (nd.gaussian_filter(b, (4, 4, 0)) - [128, 128, 255][:b.shape[2]]), 0, 255)
-        bleed(cfg, Image.fromarray(a)).save(os.path.join(dst, tex_name(cfg, f[:-4])), optimize=True)
+        a = bleed(cfg, Image.fromarray(a))
+        if "ribbon" in cfg:
+            import ribbon
+            a = Image.fromarray(ribbon.stamp(cfg, np.asarray(a), f[:-4]))
+        a.save(os.path.join(dst, tex_name(cfg, f[:-4])), optimize=True)
     tone(cfg, out, dst, ec["tone"])
     tri = {a: len(b[5]) for a, b in prims.items()}
     sp = json.load(open(os.path.join(out, "speed.json")))["speed"]

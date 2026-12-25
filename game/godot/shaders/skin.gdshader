@@ -18,11 +18,14 @@ uniform float shade = 1.0;                          // 이 자리에 볕이 드�
 uniform mat3 to_rest = mat3(1.0);                   // 세계의 방향을 고개를 돌리기 전의 방향으로 (people.gd)
 uniform float fill = 0.0;                           // 땅과 옷에서 되비친 빛 (people.gd가 때마다 넣는다)
 uniform float under = 1.0;                          // 코 밑, 윗입술, 턱 밑처럼 아래를 보는 살은 땅과 가슴에서 되비친 빛을 더 받는다
+uniform float under_from = 2.0;                       // 그림에서 턱선이 시작하는 가로 자리(머리의 그림은 아래쪽이 오른쪽이다). 눈두덩과 코 밑에는 닿지 않게 한다
+uniform vec3 under_tint = vec3(1.0);                 // 아래를 보는 살에는 땅의 누런 되비침만 닿아 적갈색이 된다. 그만큼 되돌리는 색조
 uniform vec3 fill_color = vec3(1.0, 0.86, 0.72);
 uniform float lift = 1.6;                           // 눈구멍에 더하는 되비친 빛
 uniform float calm = 0.45;                          // 눈두덩의 붉은 번짐을 줄이는 정도. 눈썹 밑의 그늘에 붉은빛만 들어 적갈색 얼룩이 졌다 (#55)
 uniform float portrait = 0.0;                       // 해의 방향을 얼굴의 앞쪽으로 당기는 정도. 머리 위의 해가 눈구멍과 볼 밑에 짙은 그늘을 지워서 사진과 다른 사람으로 보였다
 uniform vec3 key = vec3(0.22, 0.42, 0.88);          // 앞빛의 방향: 얼굴의 왼쪽, 위, 앞 (고개를 돌리기 전의 방향)
+uniform float wide = 0.0;                             // 앞빛이 옆과 아래까지 감싸는 정도. 0이면 턱의 아래 가장자리가 빛을 못 받아 적갈색 띠로 남는다
 uniform float soft_key = 0.7;                       // 앞빛에서 스스로 가린 그늘을 옅게 하는 정도
 uniform float ao = 0.45;                            // 스스로 가린 몫이 하늘빛을 줄이는 정도
 uniform vec4 eye_rect = vec4(0.0);                  // 그림에서 눈알의 자리 (왼쪽 위, 크기). 0이면 눈이 없다
@@ -90,8 +93,9 @@ void fragment() {
 	}
 	v_hair = hair;
 	bool baked = !eye && dot(v_open.xyz, v_open.xyz) > 0.2;
-	ALBEDO = c;
 	float down = clamp(-(INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y, 0.0, 1.0);
+	if (!eye) c *= mix(vec3(1.0), under_tint, down * (1.0 - hair) * smoothstep(under_from, under_from + 0.02, UV.x));
+	ALBEDO = c;
 	EMISSION = c * mix(fill_color, vec3(0.93, 0.90, 0.89), v_dip) * fill * (eye ? eye_fill : 1.0 + lift * dip + under * down);
 	AO = baked || eye ? mix(1.0, clamp(1.05 - v_open.w, 0.0, 1.0), ao) : 1.0;
 	AO_LIGHT_AFFECT = 0.0;
@@ -114,6 +118,7 @@ void light() {
 	}
 	vec3 wr = mix(mix(wrap, vec3(0.34), v_dip * 0.8), vec3(0.45), v_hair);
 	vec3 w = max((nl + wr) / ((1.0 + wr) * (1.0 + wr)), vec3(0.0));
+	if (LIGHT_IS_DIRECTIONAL) w = mix(w, vec3(0.5 + 0.5 * nl) / (1.0 + wr.g), portrait * wide);
 	vec4 cone = v_f0 == 0.0 ? vec4(v_open.yz, sqrt(max(1.0 - dot(v_open.yz, v_open.yz), 0.0)), v_open.w) : v_open;
 	float o = open_to(cone, to_rest * (INV_VIEW_MATRIX * vec4(sunward, 0.0)).xyz);
 	float a = LIGHT_IS_DIRECTIONAL ? shade : ATTENUATION;
