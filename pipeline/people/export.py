@@ -132,6 +132,18 @@ def inset(cfg, uv, px=5):
     return o / [W, H]
 
 
+def silver(raw, o, box, q):
+    """가슴의 은빛 띠. 밝은 색을 누르는 단계(soft)를 거치면 무늬가 바래므로, 띠의 자리만 원래의 대비로 되돌린다. 뒤와 옆의 그림에서 온 도막은
+    바탕의 줄이 검고 테두리가 주황빛이라, 앞과 같은 남색과 은빛으로 맞춘다. q = [띠의 평균 밝기, 대비, 테두리의 채도, 이 행까지 찾는다, 옆과 뒤의 밝기를 앞에 맞추는 몫]"""
+    x, y, w, h = box; n = int(q[3]); c = raw[y:y + n, x:x + w].copy(); l = c @ [0.2126, 0.7152, 0.0722]; on = nd.binary_opening((l > .13) & (c[..., 0] > .8 * c[..., 2]), np.ones((1, 3))); has = on.any(0)
+    top, low = np.argmax(on, 0).astype(float), n - 1 - np.argmax(on[::-1], 0).astype(float); k = np.arange(w)
+    top, low = (nd.gaussian_filter1d(nd.median_filter(np.interp(k, k[has], v[has]), 15, mode="wrap"), 1.5, mode="wrap") for v in (top, low)); r = np.arange(n)[:, None]; m = (np.clip(r - top + 1, 0, 1) * np.clip(low - r + 1, 0, 1))[..., None]
+    warm = np.clip((c[..., 0] / np.maximum(c[..., 2], 1e-3) - 1.5) / .6, 0, 1)[..., None]; l_ = l[..., None]; c = c * (1 - warm) + (l_ + (c - l_) * q[2]) * warm
+    dark = np.clip((.12 - l) / .08, 0, 1)[..., None]; c = c * (1 - dark) + l_ * np.array([.47, .94, 3.14]) * dark
+    one = nd.gaussian_filter1d((l * m[..., 0]).sum(0) / np.maximum(m.sum(0)[:, 0], 1), 14, mode="wrap"); even = (one[w // 2 - 40:w // 2 + 40].mean() / one) ** q[4]; l_ = l_ * even[:, None]; c = c * even[:, None]      # 옆과 뒤의 그림은 앞보다 어둡다
+    mid = np.median(l_[m > .5]); c = c * (np.maximum(l_, .004) / mid) ** (q[1] - 1); c = np.clip(c * q[0] / (c @ [0.2126, 0.7152, 0.0722])[m[..., 0] > .5].mean(), 0, 1); o = o.copy(); b = o[y:y + n, x:x + w]; b[:] = b * (1 - m) + c * m; return o
+
+
 def tone(cfg, out, dst, tc):
     """그림에서 읽은 색에는 스튜디오의 빛이 섞여 있어서 게임의 해 아래에서는 하얗게 날아간다. 주인공의 살과 천에 맞춰 빛의 몫을 뺀다.
     값은 [밝기의 배율, 채도의 배율]이고, 선형의 색에 곱한다."""
@@ -159,6 +171,12 @@ def tone(cfg, out, dst, tc):
                 if "gold" in tc and q in tc["gold"][0]:      # 드레스의 채도를 낮출 때 금빛 띠까지 바래지 않게, 노란 자리는 따로 맞춘다
                     z = c[y:y + h, x:x + w]; g = nd.gaussian_filter(((z[..., 1] > .28 * z[..., 0]) & (z[..., 2] < .62 * z[..., 0]) & (z[..., 0] > .12)).astype(float), .7)[..., None]; b = b * (1 - g) + f(z, tc["gold"][1]) * g
                 o[y:y + h, x:x + w] = b
+            if "band" in tc: o = silver(c, o, A["dress"], tc["band"])
+            if "coin" in tc:                                 # 은화는 매끈해서 해를 받으면 하얗게 뜬다. 원의 안쪽만 어둡게 하고 새긴 무늬의 대비를 올린다: [밝기의 배율, 대비]
+                E = cfg["cloth"]["beads"]; x0, y0, x1, y1 = E["crop"]; x, y, w, h = A["beads"]; Y, X = np.mgrid[y:y + h, x:x + w]; z = o[y:y + h, x:x + w]
+                for cx, cy, r in E["coins"]:
+                    d = np.hypot((X + .5 - x) / w * (x1 - x0) + x0 - cx, (Y + .5 - y) / h * (y1 - y0) + y0 - cy) / r; m = np.clip((1.12 - d) / .06, 0, 1)[..., None]; l = z @ [0.2126, 0.7152, 0.0722]; g = np.clip((l / np.median(l[d < .9])) ** (tc["coin"][1] - 1), .4, 1.8)[..., None]
+                    z[:] = z * (1 - m) + np.clip(z * tc["coin"][0] * g, 0, 1) * m
             c = o
         else:
             raw = c; c = f(c, tc["skin" if nm == "limb" else nm])
@@ -245,6 +263,11 @@ def tone(cfg, out, dst, tc):
                 b = np.s_[y0:y1, x0:x1]; h = lin(a[b][..., :3]) @ np.array([[.4124, .3576, .1805], [.2126, .7152, .0722], [.0193, .1192, .9505]]).T / np.array([.9505, 1, 1.089]); t = np.where(h > .008856, np.cbrt(h), 7.787 * h + 16 / 116); l_, a_, b_ = 116 * t[..., 1] - 16, 500 * (t[..., 0] - t[..., 1]), 200 * (t[..., 1] - t[..., 2])
                 r = np.hypot(a_, b_); g = np.minimum(1, (np.minimum(r, q[0] + q[1] * l_) + k * np.maximum(r - q[0] - q[1] * l_, 0)) / np.maximum(r, 1e-6)); yy, xx = np.mgrid[0:y1 - y0, 0:x1 - x0]; e = np.clip(np.minimum(np.minimum(yy, y1 - y0 - 1 - yy), np.minimum(xx, x1 - x0 - 1 - xx)) / 24, 0, 1); g = 1 + (g - 1) * e
                 d = np.minimum(1, l_ / 45) * e; a_, b_ = a_ * g, b_ * g; a_, b_ = a_ + np.maximum(w[0] - a_, 0) * d, b_ + np.maximum(w[1] - b_, 0) * d; t = np.stack([t[..., 1] + a_ / 500, t[..., 1], t[..., 1] - b_ / 200], -1); h = np.where(t > .2069, t ** 3, (t - 16 / 116) / 7.787) * np.array([.9505, 1, 1.089]); a[b][..., :3] = srgb(np.clip(h @ np.linalg.inv(np.array([[.4124, .3576, .1805], [.2126, .7152, .0722], [.0193, .1192, .9505]])).T, 0, 1))
+        if nm == "skin" and "bib" in tc:                     # 깃 위의 살: 넓은 색 얼룩(연보라, 주황)을 한 가지 살의 색조로 고르고, 턱 밑과 가슴의 밝기를 사진에 맞춘다: [칸], 색조(a*, b*), 바꾸는 몫, 번짐(px), 높이마다의 밝기
+            (x0, y0, x1, y1), hue, k, r, rows = tc["bib"]; b = np.s_[y0:y1, x0:x1]; from skimage.color import lab2rgb, rgb2lab
+            q = rgb2lab(np.clip(a[b][..., :3], 0, 1)); yy, xx = np.mgrid[y0:y1, x0:x1]; e = nd.gaussian_filter((a[b][..., 3] < .75).astype(float), 3) * np.clip(np.minimum(np.minimum(xx - x0, x1 - 1 - xx), np.minimum(yy - y0, y1 - 1 - yy)) / 16, 0, 1)
+            for i in (1, 2): low = nd.gaussian_filter(q[..., i], r); q[..., i] += (hue[i - 1] * q[..., 0] / 60 - low) * k * e
+            a[b][..., :3] = srgb(np.clip(lin(np.clip(lab2rgb(q), 0, 1)) * (1 + (np.interp(yy, *zip(*rows)) - 1) * e)[..., None], 0, 1))
         if "twin" in tc and nm in ("skin", "hair") and os.path.exists(os.path.join(HERE, "..", "..", tc["twin"])):      # 영상에 찍히지 않은 오른쪽은 다 맞춘 왼쪽을 뒤집어 옮긴다(turn/twin.py)
             sys.path.append(os.path.join(HERE, "turn")); import twin
             a = twin.apply(a, np.load(os.path.join(HERE, "..", "..", tc["twin"])), nm)
