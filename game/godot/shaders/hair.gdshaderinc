@@ -20,6 +20,8 @@ uniform float side_dim = 0.0;                       // skin.gdshader와 같다
 uniform float sun = 1.0;                            // 머리카락이 받는 해의 빛의 몫. 해가 난 한낮에만 머리카락이 영상보다 밝았다
 uniform float wide = 0.0;                           // skin.gdshader와 같다
 
+uniform float inner_dim = 0.0;                      // 흘러내린 머리의 안쪽 면(그림의 오른쪽 위 칸)을 어둡게 하는 몫. 바깥 가장자리(strand)도 같은 칸을 쓰므로 그림이 아니라 여기서 어둡게 한다
+
 varying vec4 v_open;
 
 void vertex() {
@@ -30,6 +32,7 @@ void fragment() {
 	vec4 c = texture(tex, UV);
 	ALBEDO = max(mix(vec3(dot(c.rgb, vec3(0.3, 0.6, 0.1))), c.rgb, satur), 0.0) * tone;
 	ALBEDO = mix(ALBEDO, sqrt(ALBEDO * ALBEDO + deep * deep), smoothstep(0.0, 0.03, c.r - c.b)); // 푸른 머리띠에는 쓰지 않는다
+	if (UV.x > 0.754 && UV.y < 0.103) ALBEDO *= 1.0 - inner_dim;
 	ALBEDO *= turned(UV, to_rest * INV_VIEW_MATRIX[2].xyz);
 	ALPHA = c.a;
 #ifndef SOFT

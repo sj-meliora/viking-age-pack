@@ -39,7 +39,8 @@ uniform float white_out = 0.0;                      // 흰자의 눈꼬리 쪽�
 uniform float glint_side = 0.0;                       // 비스듬히 볼수록 눈에 맺힌 빛을 줄이는 정도
 uniform vec2 glint_turn = vec2(0.0);                  // 맺힌 빛은 정면에서만 보인다: 카메라가 얼굴의 앞에 있는 정도(1이 정면)가 앞의 값이면 없고, 뒤의 값이면 다 보인다. 0이면 쓰지 않는다
 uniform vec4 veil = vec4(0.0);                        // 비스듬히 보면 각막이 둘레를 비춰 눈동자가 잿빛으로 덮인다: 색과 짙은 정도. glint_turn의 범위를 함께 쓴다
-uniform float eye_roll = 0.0;                         // 1이면 눈동자를 그림을 미는 대신 공을 돌리듯 옮긴다. 밀기만 하면 옆에서 볼 때 눈동자가 옆으로 늘어난다
+uniform float iris_turn = 0.0;                        // 비스듬히 볼 때 눈동자를 줄이는 몫. 원본 영상은 고개를 돌리면 눈동자를 실제보다 작게 그렸다
+uniform vec4 eye_ball = vec4(0.0);                   // 눈동자를 공 위에 그린다: 그림의 가로와 세로 반지름, 공의 반지름, 정점 색의 x에 적은 깊이의 눈금(mm). 0이면 그림을 밀어서 움직인다
 uniform float glint_soft = 0.35;                      // 맺힌 빛의 가장자리가 흐려지기 시작하는 자리. 작을수록 부드럽다
 uniform float dull = 0.0;                             // 입안처럼 어두운 살이 하늘을 비추지 않게 한다. 위를 보는 입술 안쪽이 잿빛 띠로 떠 보였다
 uniform float eye_dim = 0.0;                        // 옆에서 볼 때 눈알을 어둡게 하는 정도. 눈꺼풀과 속눈썹이 흰자를 가려 그늘지는 몫이다
@@ -70,12 +71,15 @@ float aside(mat4 inv_view) {
 	return 1.0 - smoothstep(0.12, 0.78, (to_rest * inv_view[2].xyz).z);
 }
 
-// 눈알의 자리 q(반지름에 대한 비)에 보이는 그림의 자리. 눈이 gaze만큼 돌아간 것을 되돌린다
-vec2 rolled(vec2 q) {
-	vec3 n = vec3(q, sqrt(max(1.0 - dot(q, q), 0.0)));
+// 눈알의 자리 q(반지름에 대한 비)에 보이는 그림의 자리. eye는 고개를 돌리기 전의 방향으로 본 카메라 쪽, deep은 눈알 가운데에서 앞으로 나온 깊이(mm).
+// 모형의 눈알은 앞이 뾰족해서 그림을 그대로 붙이면 비스듬히 볼 때 눈동자가 옆으로 늘어난다. 시선이 반듯한 공에 닿는 자리를 찾아 그리고, 눈이 gaze만큼 돌아간 것을 되돌린다
+vec2 rolled(vec2 q, float deep, vec3 eye) {
+	vec3 p = vec3(q.x * eye_ball.x, -q.y * eye_ball.y, deep);
+	float b = dot(p, eye);
+	vec3 n = normalize(p - eye * (b - sqrt(max(b * b - dot(p, p) + eye_ball.z * eye_ball.z, 0.0))));
 	vec2 a = -asin(clamp(gaze, -0.9, 0.9));
-	n = vec3(n.x * cos(a.x) + n.z * sin(a.x), n.y, n.z * cos(a.x) - n.x * sin(a.x));
-	return vec2(n.x, n.y * cos(a.y) + n.z * sin(a.y));
+	n = vec3(n.x * cos(a.x) + n.z * sin(a.x), -n.y, n.z * cos(a.x) - n.x * sin(a.x));
+	return vec2(n.x, n.y * cos(a.y) + n.z * sin(a.y)) * eye_ball.z / eye_ball.xy + (n.z < 0.0 ? 0.9 : 0.0);
 }
 
 // 카메라가 얼굴의 앞에 있는 정도. 정면이 1, 옆이 0
@@ -97,8 +101,10 @@ void fragment() {
 		vec2 e = vec2(UV.x - ear.x - (UV.y > 0.5 ? ear_other : 0.0), min(UV.y, 1.0 - UV.y) - ear.y) / ear.zw;
 		v_ear = 1.0 - smoothstep(0.8, 1.2, length(e));
 	}
+	float away = glint_turn.y > 0.0 ? 1.0 - smoothstep(glint_turn.x, glint_turn.y, ahead(INV_VIEW_MATRIX)) : 0.0; // 비스듬히 볼수록 1
 	// 눈동자는 그림을 밀어서 움직인다. 눈꺼풀의 그늘과 맺힌 빛은 눈동자를 따라가지 않으므로 여기서 그린다
-	vec2 at = eye ? clamp(eye_roll > 0.5 ? rolled(q) : q - gaze, -0.97, 0.97) : vec2(0.0);
+	vec2 at = eye ? clamp(eye_ball.z > 0.0 ? rolled(q, (abs(v_open.x) - 0.1) / 0.9 * eye_ball.w, to_rest * (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz) : q - gaze, -0.97, 0.97) : vec2(0.0);
+	at = clamp(at * (1.0 + iris_turn * away), -0.97, 0.97);
 	vec2 uv = eye ? eye_rect.xy + (at * 0.5 + 0.5) * eye_rect.zw : UV;
 	float lod = textureQueryLod(tex, UV).y;
 	vec4 t = textureLod(tex, uv, eye ? clamp(lod, 0.0, eye_lod) : lod);
@@ -111,15 +117,17 @@ void fragment() {
 		float top = lid_top.y + a.x * a.x * (a.x < 0.0 ? lid_top.z : lid_top.w);
 		float low = lid_low.y - a.y * a.y * (a.y < 0.0 ? lid_low.z : lid_low.w);
 		c *= 1.0 - white_out * smoothstep(0.0, 0.6, x) * smoothstep(0.43, 0.52, length(at));
+		// 옆에서 보면 정면에서는 가려진 눈알의 안쪽 면이 드러난다. 눈꺼풀의 선은 정면에서 보이는 자리에만 맞으므로, 그쪽에서는 그늘을 줄인다
+		float bare = away * smoothstep(0.4, 0.75, -x);
+		vec3 shut = lid_dark * (1.0 - 0.75 * bare);
 		// 위 눈꺼풀과 속눈썹의 선, 그 밑에 지는 그늘. 이 그늘이 없으면 놀라서 부릅뜬 눈으로 보인다
 		float up = max(q.y - top, 0.0);
-		c *= 1.0 - lid_dark.x * exp(-up * up / 0.0022);
-		c *= 1.0 - lid_dark.y * exp(-up / 0.17);
-		c *= 1.0 - lid_dark.z * exp(-max(low - q.y, 0.0) / 0.06);
+		c *= 1.0 - shut.x * exp(-up * up / 0.0022);
+		c *= 1.0 - shut.y * exp(-up / 0.17);
+		c *= 1.0 - shut.z * exp(-max(low - q.y, 0.0) / 0.06);
 		// 눈머리는 붉고 눈꼬리는 속눈썹에 가려 어둡다
-		c *= mix(vec3(1.0), vec3(0.62, 0.36, 0.32), corner.x * smoothstep(0.52, 1.0, -x));
+		c *= mix(vec3(1.0), vec3(0.62, 0.36, 0.32), corner.x * (1.0 - 0.35 * bare) * smoothstep(0.52, 1.0, -x));
 		c *= mix(vec3(1.0), vec3(0.34, 0.25, 0.22), corner.y * smoothstep(0.58, 1.08, x));
-		float away = glint_turn.y > 0.0 ? 1.0 - smoothstep(glint_turn.x, glint_turn.y, ahead(INV_VIEW_MATRIX)) : 0.0;
 		float disc = length(at);
 		c = mix(c, veil.rgb, veil.a * away * smoothstep(0.13, 0.22, disc) * (1.0 - smoothstep(0.32, 0.41, disc)));
 		c *= eye_tone;

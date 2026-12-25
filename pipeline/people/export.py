@@ -223,7 +223,7 @@ def tone(cfg, out, dst, tc):
                 for i, (x0, y0, x1, y1) in enumerate(cfg["turn"]["fine"]["box"]): q, k = c[y0:y1, x0:x1], g["k%d" % i]; dark = np.clip((q.mean(-1, keepdims=True) - 0.02) / 0.03, 0, 1); c[y0:y1, x0:x1] = np.clip(q * 2 ** np.where(k > 0, k * dark, k), 0, 1)      # 입 안의 어두운 틈은 밝히지 않는다
                 for j, o in enumerate(cfg["turn"]["fine"].get("side", [])):      # 비스듬한 장면에서 맞춘 가는 결. 오른쪽은 뒤집어서 짝이 되는 자리에 옮긴다
                     if "s%d" % j not in g: continue
-                    (x0, y0, x1, y1), k, n, (dx, dy, soft) = o["box"], g["s%d" % j], c.shape[0], o["flip"]; c[y0:y1, x0:x1] = np.clip(c[y0:y1, x0:x1] * 2 ** k, 0, 1); b = np.s_[n - y1 + dy:n - y0 + dy, x0 + dx:x1 + dx]; c[b] = np.clip(c[b] * 2 ** np.stack([nd.gaussian_filter(k[::-1, :, v], soft) for v in range(3)], -1), 0, 1)
+                    (x0, y0, x1, y1), k, n, (dx, dy, blur) = o["box"], g["s%d" % j], c.shape[0], o["flip"]; c[y0:y1, x0:x1] = np.clip(c[y0:y1, x0:x1] * 2 ** k, 0, 1); b = np.s_[n - y1 + dy:n - y0 + dy, x0 + dx:x1 + dx]; c[b] = np.clip(c[b] * 2 ** np.stack([nd.gaussian_filter(k[::-1, :, v], blur) for v in range(3)], -1), 0, 1)
         if nm == "skin" and "edge" in tc.get("temple", {}):      # 이마의 머리카락 자리의 경계를 서서히 옅게: [넓히는 폭, 번지는 굵기(화소), 행의 처음, 끝, 열의 처음, 끝]. 경계가 끊기면 셰이더가 바깥의 잔머리를 살로 보고 밝혀서 덩어리로 보인다
             q = tc["temple"]["edge"]; h = np.clip((a[..., 3] - .5) * 2, 0, 1); r, k = np.mgrid[:h.shape[0], :h.shape[1]]; box = np.clip(np.minimum(np.minimum(r - q[2], q[3] - r), np.minimum(k - q[4], q[5] - k)) / 30, 0, 1); far = nd.distance_transform_edt(h < .5); g = nd.gaussian_filter(np.clip(1 - far / (2 * q[0]), 0, 1), q[1]); a[..., 3] = np.where(a[..., 3] > .45, np.maximum(a[..., 3], .5 + .5 * g * box), a[..., 3])
         if nm == "skin" and "seam" in tc.get("lips", {}):         # 두 입술이 맞닿는 안쪽의 띠: [입안에서 이 화소까지 다, 그 밖으로 사라지는 폭, 가장 밝은 정도, 색조, 아랫입술 쪽에서 좁히는 비]. 배율이 푸르게 밝혀 놓으면 고개를 돌릴 때 잿빛 틈으로 보인다
@@ -270,7 +270,9 @@ def shade(cfg, prims, v, n, uv):
         i = np.flatnonzero(head); B = b @ C.T
         for s in (1, -1):
             q = e_ & (v[:, 0] * s > 0); k = q[i] & (f > 0.12); d = (B[k] * f[k, None]).sum(0); d /= np.linalg.norm(d); a = float(np.average(c[k], weights=f[k]))
-            col[q] = np.clip(np.round(np.array([s, d[0], d[1], a]) * 127 + 128), 0, 255).astype("u1"); print("눈의 원뿔: 방향 %s 코사인 %.2f" % (d.round(2), a))
+            m = np.tile([s, d[0], d[1], a], (q.sum(), 1))
+            if "eye_ball" in cfg.get("look", {}): _, _, r, u = cfg["look"]["eye_ball"]; z = -v[q, 1] * 1e3; m[:, 0] = s * (.1 + .9 * np.clip((z - z.max() + r + cfg["look"].get("eye_bulge", 1.5)) / u, 0, 1))      # 공의 가운데에서 앞으로 나온 깊이. skin.gdshader가 시선이 공에 닿는 자리를 셈한다
+            col[q] = np.clip(np.round(m * 127 + 128), 0, 255).astype("u1"); print("눈의 원뿔: 방향 %s 코사인 %.2f" % (d.round(2), a))
     print("스스로 드리운 그늘: 정점 %d, 열린 몫의 중앙 %.2f, 원뿔의 어긋남(중앙, 90%%) %.2f %.2f" % (head.sum(), np.median(f), np.median(e), np.percentile(e, 90)))
     return col
 

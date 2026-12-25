@@ -954,7 +954,7 @@ func _dump_pose(p: Dictionary, to: String) -> void:
 	f.store_string(JSON.stringify({"camera": t.call(main.camera.global_transform), "fov": main.camera.fov, "bones": bones}))
 
 # 영상 속의 인물은 고개를 돌려도 눈이 카메라 쪽을 조금 따라온다. --video_gaze를 붙이면 견주는 장의 시선에 맞춘다 (rad, 왼쪽이 +)
-const VIDEO_GAZE := {"photo40": Vector2(0.2, 0.0), "photo78": Vector2(0.34, 0.0)}
+const VIDEO_GAZE := {"photo": Vector2(0.06, 0.0), "photo40": Vector2(0.2, 0.0), "photo78": Vector2(0.34, 0.0)}
 
 func _face() -> void:
 	var dir: String = args.get("out", "user://face")
