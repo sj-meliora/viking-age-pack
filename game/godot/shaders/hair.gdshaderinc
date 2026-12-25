@@ -2,6 +2,7 @@
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform vec3 tone = vec3(0.70);
 uniform float satur = 1.16;
+uniform vec3 deep = vec3(0.0);                       // 가장 어두운 머리카락의 바탕색. 가닥 사이가 새까만 구멍으로 보이지 않게 한다 (사진에서는 짙은 갈색이다)
 uniform float shade = 1.0;
 uniform mat3 to_rest = mat3(1.0);
 uniform float fill = 0.0;
@@ -24,6 +25,7 @@ void vertex() {
 void fragment() {
 	vec4 c = texture(tex, UV);
 	ALBEDO = max(mix(vec3(dot(c.rgb, vec3(0.3, 0.6, 0.1))), c.rgb, satur), 0.0) * tone;
+	ALBEDO = mix(ALBEDO, sqrt(ALBEDO * ALBEDO + deep * deep), smoothstep(0.0, 0.03, c.r - c.b)); // 푸른 머리띠에는 쓰지 않는다
 	ALPHA = c.a;
 #ifndef SOFT
 	ALPHA_SCISSOR_THRESHOLD = 0.45;

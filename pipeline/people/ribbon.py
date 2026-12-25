@@ -112,14 +112,14 @@ def head(cfg, work):
     for i in range(2 * m):
         u1, v1 = UV[i, -1, -1] * n; u0 = u1 - (UV[i, 0, -1, 0] - UV[i, 0, nu // 2, 0]) * n * (nu - 1) / (nu - 1 - nu // 2); v0 = UV[i, 0, -1, 1] * n; cell = (v1 - v0) / (q0[-1] - q0[0]); x = np.arange(int(np.floor(u0)) - 3, int(np.ceil(u1)) + 4); y = np.arange(int(np.ceil(v0 - q0[0] * cell)), int(np.floor(v1 + (1 - q0[-1]) * cell)) + 1); X, Y = np.meshgrid(x + .5, y + .5)
         s = np.clip((X - u0) / (u1 - u0), 0, 1) * (nu - 1); k = np.interp((Y - v0) / cell + q0[0], q0, w0); row = np.interp(k, w0[1:7], np.arange(1, 7)); pt = np.stack([nd.map_coordinates(P[i, ..., b], [row, s], order=1) for b in (0, 1)], -1); d = ang(pt); f = np.where(d > 0, turn[1], turn[-1]); d = np.where(np.abs(d) > f, np.sign(d) * (2 * f - np.abs(d)), d)
-        t = (flat(d, np.minimum(k * share(d), 1)) * even(d)[..., None]).clip(0, 1); H[y[0]:y[-1] + 1, x[0]:x[-1] + 1, :3] = t; H[y[0]:y[-1] + 1, x[0]:x[-1] + 1, 3] = 1
+        t = (flat(d, np.minimum(k * share(d), 1)) * even(d)[..., None]).clip(0, 1); q_ = (Y - v0) / cell + q0[0]; e_ = np.clip(np.maximum(.055 - q_, q_ - .95) / .012, 0, 1)[..., None]; t = t * (1 - e_) + np.median(t[(k > 0) & (k < .07)], 0) * .62 * e_; H[y[0]:y[-1] + 1, x[0]:x[-1] + 1, :3] = t; H[y[0]:y[-1] + 1, x[0]:x[-1] + 1, 3] = 1
     Image.fromarray((H * 255 + .5).astype("u1")).save(os.path.join(work, "hair.png"))
 
 
 def around(cfg, v, t, n, j, w, loop):
     """깃의 가장자리(loop)를 따라 옷의 겉면 위에 얇은 띠의 그물을 두른다. 뼈의 몫은 바로 밑의 천에서 읽어서 함께 움직인다."""
     c = cfg["ribbon"]["collar"]; x0, y0, bw, bh = cfg["atlas"]["cloth"]["ribbon"]; tw, th = cfg["atlas"]["cloth"]["size"]; d0, d1 = c["at"]
-    q = np.concatenate([loop, loop[:1]]); l = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]; strip, wide = collar(cfg); one = strip.shape[1] / wide * (d1 - d0); k = 2 * max(round(l[-1] / one / 2), 1); seg = c.get("seg", 12); N = k * seg; s = np.arange(4000) / 4000 * l[-1]; q = np.stack([np.interp(s, l, q[:, i]) for i in range(3)], 1); q = nd.gaussian_filter1d(q, 40, axis=0, mode="wrap")
+    q = np.concatenate([loop, loop[:1]]); l = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]; strip, wide = collar(cfg); one = strip.shape[1] / wide * (d1 - d0); k = 2 * max(round(l[-1] / one / 2), 1); seg = c.get("seg", 12); N = k * seg; s = np.arange(4000) / 4000 * l[-1]; q = np.stack([np.interp(s, l, q[:, i]) for i in range(3)], 1); q = nd.gaussian_filter1d(q, 60, axis=0, mode="wrap")
     s = np.arange(N) / N; q = np.stack([np.interp(s * 4000, np.arange(4001), np.r_[q[:, i], q[0, i]]) for i in range(3)], 1); tan = np.roll(q, -1, 0) - np.roll(q, 1, 0); tan /= np.linalg.norm(tan, axis=1, keepdims=True)
     tri = v[t]; near = np.abs(tri.mean(1) - q.mean(0)).max(1) < .16; f = np.flatnonzero(near)
     def onto(p):
@@ -128,9 +128,9 @@ def around(cfg, v, t, n, j, w, loop):
             o = np.argsort(((tri[f].mean(1) - x) ** 2).sum(1))[:60]; A, B, E = a[o], b[o], e[o]; g = x - A; bb, be, ee = (B * B).sum(1), (B * E).sum(1), (E * E).sum(1); gb, ge = (g * B).sum(1), (g * E).sum(1); D = bb * ee - be * be + 1e-18; m1 = (ee * gb - be * ge) / D; m2 = (bb * ge - be * gb) / D
             m1, m2 = np.clip(m1, 0, 1), np.clip(m2, 0, 1); z = np.maximum(m1 + m2, 1); m1, m2 = m1 / z, m2 / z; y = A + B * m1[:, None] + E * m2[:, None]; i = ((y - x) ** 2).sum(1).argmin(); out.append((f[o[i]], 1 - m1[i] - m2[i], m1[i], m2[i]))
         i = np.array([z[0] for z in out], int); b = np.array([z[1:] for z in out]); return (tri[i] * b[..., None]).sum(1), (n[t[i]] * b[..., None]).sum(1), i, b
-    p, nn, _, _ = onto(q); nn /= np.linalg.norm(nn, axis=1, keepdims=True); inw = np.cross(nn, tan); inw *= np.sign(((np.array([0, 0, q[:, 2].mean() - .2]) - q) * inw).sum(1, keepdims=True).mean() + 1e-9); P, Nn, J, W = [], [], [], []; rows = ((d0, -.0004), (d0 + .0002, c["lift"]), ((d0 + d1) / 2, c["lift"] * 1.25), (d1 - .0002, c["lift"]), (d1, -.0004))
+    ev = c.get("even", 2.5); soft_ = lambda x, r=1.0: nd.gaussian_filter1d(x, ev * r, axis=0, mode="wrap"); p, nn, _, _ = onto(q); nn = soft_(nn, 1.6); nn -= (nn * tan).sum(1, keepdims=True) * tan; nn /= np.linalg.norm(nn, axis=1, keepdims=True); inw = np.cross(nn, tan); inw *= np.sign(((np.array([0, 0, q[:, 2].mean() - .2]) - q) * inw).sum(1, keepdims=True).mean() + 1e-9); P, Nn, J, W = [], [], [], []; rows = ((d0, -.0004), (d0 + .0002, c["lift"]), ((d0 + d1) / 2, c["lift"] * 1.25), (d1 - .0002, c["lift"]), (d1, -.0004))
     for d, h in rows:
-        y, m, i, b = onto(q + inw * d); m /= np.linalg.norm(m, axis=1, keepdims=True); P.append(y + m * h); Nn.append(m); B = np.zeros((N, 12)); ji = j[t[i]].reshape(N, 12); wi = (w[t[i]] * b[..., None]).reshape(N, 12); jo, wo = np.zeros((N, 4), j.dtype), np.zeros((N, 4), w.dtype)
+        y, m, i, b = onto(q + inw * d); m = soft_(m, 1.2); m /= np.linalg.norm(m, axis=1, keepdims=True); y1 = soft_(y); up = ((y - y1) * m).sum(1); up = nd.gaussian_filter1d(nd.maximum_filter1d(up, 3, mode="wrap"), 1, mode="wrap"); up = np.maximum(up, ((y - y1) * m).sum(1)); P.append(y1 + m * (up + h)[:, None]); Nn.append(m); B = np.zeros((N, 12)); ji = j[t[i]].reshape(N, 12); wi = (w[t[i]] * b[..., None]).reshape(N, 12); jo, wo = np.zeros((N, 4), j.dtype), np.zeros((N, 4), w.dtype)
         for r in range(N): u, z = np.unique(ji[r], return_inverse=True); z = np.bincount(z.ravel(), wi[r]); o = np.argsort(-z)[:4]; jo[r, :len(o)] = u[o]; wo[r, :len(o)] = z[o]
         J.append(jo); W.append(wo / wo.sum(1, keepdims=True))
     fold = lambda a: np.where(np.mod(a, 2) > 1, 2 - np.mod(a, 2), np.mod(a, 2)); m = 1.0; vv = []; g = lambda a: np.concatenate([a, a[:1]]); R = N + 1; v_ = [.0, .02, .5, .98, 1]

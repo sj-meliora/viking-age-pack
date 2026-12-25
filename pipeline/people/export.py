@@ -64,7 +64,7 @@ def trs(G, par):
     return L[..., :3, 3], q
 
 
-def write(path, name, prims, names, parent, rest, clips):
+def write(path, name, prims, names, parent, rest, clips, uv2={}):
     buf, views, acc = bytearray(), [], []
 
     def add(a, ct, typ, target=None, mm=False, norm=False):
@@ -81,7 +81,7 @@ def write(path, name, prims, names, parent, rest, clips):
         P.setdefault("_" + k if k in APART else "", []).append({"attributes": {"POSITION": add((v @ C.T).astype("<f4"), 5126, "VEC3", 34962, True), "NORMAL": add((n @ C.T).astype("<f4"), 5126, "VEC3", 34962),
                                  "TEXCOORD_0": add(uv.astype("<f4"), 5126, "VEC2", 34962), "JOINTS_0": add(np.where(wq > 0, j, 0).astype("u1"), 5121, "VEC4", 34962),
                                  "WEIGHTS_0": add(wq.astype("u1"), 5121, "VEC4", 34962, norm=True),
-                                 **({} if col is None else {"COLOR_0": add(col, 5121, "VEC4", 34962, norm=True)})},
+                                 **({} if col is None else {"COLOR_0": add(col, 5121, "VEC4", 34962, norm=True)}), **({"TEXCOORD_1": add(uv2[k].astype("<f4"), 5126, "VEC2", 34962)} if k in uv2 else {})},
                   "indices": add(t.astype("<u2").reshape(-1), 5123, "SCALAR", 34963), "material": list(prims).index(k)})
     K = np.eye(4); K[:3, :3] = C; G0 = K @ rest; n = len(names); nodes = []
     for i in range(n):
@@ -148,6 +148,8 @@ def tone(cfg, out, dst, tc):
             A = cfg["atlas"]["cloth"]; o = f(c, tc["other"])
             for q, k in tc["cloth"].items():
                 x, y, w, h = A[q]; b = f(c[y:y + h, x:x + w], k)
+                if q in tc.get("calm", {}):                  # 올은 weave.png가 그리므로, 뭉개진 결은 지우고 넓은 주름만 남긴다. 금빛 띠의 둘레는 그대로 둔다
+                    z = c[y:y + h, x:x + w]; g = nd.binary_dilation((z[..., 1] > .28 * z[..., 0]) & (z[..., 2] < .62 * z[..., 0]) & (z[..., 0] > .12), iterations=3).astype(float); r = tc["calm"][q]; m = nd.gaussian_filter(1 - g, r); s_ = np.stack([nd.gaussian_filter(b[..., e] * (1 - g), r) for e in range(3)], -1) / np.maximum(m, 1e-3)[..., None]; g = nd.gaussian_filter(g, 1.5)[..., None]; b = b * g + s_ * (1 - g)
                 if len(k) > 2: # 그림의 주름 그늘이 무늬처럼 보여서 넓은 얼룩만 옅게 한다
                     l = b.mean(2); b = np.clip(b * ((l.mean() / np.clip(nd.gaussian_filter(l, k[3] if len(k) > 3 else 9, mode="nearest"), 1e-3, 1)) ** k[2])[..., None], 0, 1)
                 b = soft(b, tc["soft"][q]) if q in tc.get("soft", {}) else b
@@ -170,6 +172,8 @@ def tone(cfg, out, dst, tc):
                 h = np.clip(((skin - l) / np.maximum(skin, 0.02) - q["diff"][0]) / (q["diff"][1] - q["diff"][0]), 0, 1); h = h * near; c = c * (1 - q.get("dark", 0) * h[..., None])
                 if "hair" in q:                                  # 살에 그린 머리카락은 머리카락의 색조와 빛으로 그린다. 투명도에 머리카락의 몫을 적어서 셰이더가 잇는다
                     h = nd.gaussian_filter(np.maximum(h, np.clip((a[..., 3] - .5) * 2, 0, 1)), .8); c = c * (1 - h[..., None]) + np.clip(f(raw, q["hair"]), 0, 1) * h[..., None]; a[..., 3] = np.where(a[..., 3] > .45, np.maximum(.502, .5 + .5 * h), a[..., 3])
+            if nm == "skin" and "iris_scale" in tc:              # 눈동자의 크기: [홍채의 반지름(눈 그림의 폭에 대한 몫), 줄이는 비]. 흰자는 바깥으로 갈수록 덜 옮긴다
+                r1, s_ = tc["iris_scale"]; e = cfg["atlas"]["skin"]["eye"]; b = np.s_[e[1]:e[1] + e[2], e[0]:e[0] + e[2]]; y, x = np.mgrid[:e[2], :e[2]]; X, Y = x + .5 - e[2] / 2, y + .5 - e[2] / 2; d = np.hypot(X, Y) / e[2]; k = np.interp(d, [0, r1 * s_, r1 * 1.6, 1], [0, r1, r1 * 1.6, 1]) / np.maximum(d, 1e-6); to = np.stack([Y * k + e[2] / 2 - .5, X * k + e[2] / 2 - .5]); q = c[b].copy(); c[b] = np.stack([nd.map_coordinates(q[..., i], to, order=1, mode="nearest") for i in range(3)], -1)
             if nm == "skin" and "iris" in tc:                    # 게임은 눈꺼풀의 그늘을 한 번 더 곱하고 해가 노랗다. 눈동자의 고리만 밝히고 푸른 쪽으로 옮긴다: 안쪽과 바깥쪽 반지름(눈 그림의 폭에 대한 몫), 밝기, 채도, 색조
                 r0, r1, m, st, tint, *more = tc["iris"]; e = cfg["atlas"]["skin"]["eye"]; y, x = np.mgrid[:c.shape[0], :c.shape[1]]
                 if more:                                         # [동공의 지금 반지름, 새 반지름, 테를 어둡게 하는 몫]: 낮은 해상도에서는 동공이 번져서 사진보다 크게 보인다
@@ -188,7 +192,7 @@ def tone(cfg, out, dst, tc):
                     z = {q: v.astype("f4") / 60 for q, v in np.load(g).items()}; n = c.shape[0]; k = nd.zoom(z[nm], (n / z[nm].shape[0], n / z[nm].shape[1], 1), order=1); c = np.clip(c * 2 ** k, 0, 1)
                     if nm == "skin":
                         e = cfg["atlas"]["skin"]["eye"]; y, x = np.mgrid[:e[2], :e[2]]; d = np.hypot(x + .5 - e[2] / 2, y + .5 - e[2] / 2) / e[2]; m = np.linspace(0, .5, 26); m = (m[1:] + m[:-1]) / 2; b = np.s_[e[1]:e[1] + e[2], e[0]:e[0] + e[2]]
-                        c[b] = np.clip(c[b] / 2 ** k[b] * 2 ** np.stack([np.interp(d, m, z["eye"][:, i]) for i in range(3)], -1), 0, 1)
+                        c[b] = np.clip(c[b] / 2 ** k[b] * 2 ** np.stack([z["eye"][np.digitize(d, np.linspace(0, .5, 26)[1:-1]), i] if "eye" in cfg["turn"].get("ingame", {}) else np.interp(d, m, z["eye"][:, i]) for i in range(3)], -1), 0, 1)
         a = Image.fromarray((np.dstack([srgb(c), a[..., 3:]]) * 255 + 0.5).astype("u1"))
         if nm == "cloth": a = bleed(cfg, a)
         if nm == "cloth" and "ribbon" in cfg:
@@ -300,12 +304,18 @@ def main():
     solid = {a: b for a, b in prims.items() if a != "lash"}; prims = {a: b + (shade(cfg, solid, *b[:3]) if a in ("skin", "hair", "strand") else None,) for a, b in prims.items()}
     mz = np.load(os.path.join(out, "motion.npz")); names = [str(a) for a in M.r["names"]]
     os.makedirs(dst, exist_ok=True); path = os.path.join(dst, name + ".glb")
-    write(path, name, prims, names, [int(a) for a in M.r["parent"]], M.rest, {a: mz[a] for a in mz.files})
+    uv2 = {}
+    if "weave" in cfg:                                       # 옷감의 올: 실제 크기에 맞춘 둘째 무늬 좌표 (weave.py)
+        import weave
+        q = prims["cloth"]; uv2["cloth"] = weave.coords(cfg, q[0], q[2], q[5]); Image.fromarray((weave.tile(cfg) * 255 + .5).astype("u1")).save(os.path.join(dst, tex_name(cfg, "weave")), optimize=True)
+    write(path, name, prims, names, [int(a) for a in M.r["parent"]], M.rest, {a: mz[a] for a in mz.files}, uv2)
     for f in ("cloth-orm.png", "cloth-n.png"):
         a = np.asarray(Image.open(os.path.join(out, f))).copy()
         if f == "cloth-n.png": # 소매는 좌우로 뒤집어 이은 그림이라 마름모무늬가 보인다. 결만 남기고 굴곡을 눕힌다
             x, y, w, h = cfg["atlas"]["cloth"]["sleeve"]; b = a[y:y + h, x:x + w].astype(float)
             a[y:y + h, x:x + w] = np.clip(b - ec["sleeve_calm"] * (nd.gaussian_filter(b, (4, 4, 0)) - [128, 128, 255][:b.shape[2]]), 0, 255)
+        for q, r in ec["tone"].get("calm", {}).items():      # 뭉개진 결의 굴곡도 함께 지운다
+            if f == "cloth-n.png": x, y, w, h = cfg["atlas"]["cloth"][q]; b = a[y:y + h, x:x + w].astype(float); a[y:y + h, x:x + w] = np.clip(nd.gaussian_filter(b, (r, r, 0), mode="nearest") + .5, 0, 255)
         a = bleed(cfg, Image.fromarray(a))
         if "ribbon" in cfg:
             import ribbon
@@ -315,7 +325,7 @@ def main():
     tri = {a: len(b[5]) for a, b in prims.items()}
     sp = json.load(open(os.path.join(out, "speed.json")))["speed"]
     A = cfg["atlas"]["skin"]; eye = [round(A["eye"][i] / A["size"], 5) for i in (0, 1, 2, 2)]      # 그림에서 눈알의 자리. 게임이 눈동자를 움직인다
-    json.dump({"speeds": {a: b for a, b in sp.items() if b > 0}, "triangles": tri, "bones": len(names), "height": cfg["height"], "eye": eye, **({"look": conf.LOOK} if conf.LOOK else {})}, open(os.path.join(dst, name + ".json"), "w"), indent=1)
+    json.dump({"speeds": {a: b for a, b in sp.items() if b > 0}, "triangles": tri, "bones": len(names), "height": cfg["height"], "eye": eye, **({"look": conf.LOOK} if conf.LOOK else {}), **({"weave": cfg["weave"]["amount"]} if "weave" in cfg else {})}, open(os.path.join(dst, name + ".json"), "w"), indent=1)
     print(", ".join(rep)); print("삼각형 %d (%s), 정점 %d, 뼈 %d, %.1f MB" % (sum(tri.values()), tri, sum(len(b[0]) for b in prims.values()), len(names), os.path.getsize(path) / 1e6))
 
 
