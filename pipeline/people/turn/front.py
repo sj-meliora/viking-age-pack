@@ -76,10 +76,21 @@ def tuck(hz, f, work):
     for c in (0, nu - 1): w[nv * nu + k + c] = w[k + c]      # 흘러내린 머리의 앞 가장자리에서 두께를 0으로 모은다. 두께면은 겉의 색을 늘려 써서 납작한 갈색 조각으로 보였다
 
 
+def inner(hz, f, work):
+    """흘러내린 머리의 안쪽 면을 귀 뒤에서 어둡게 한다. 정면에서 귀와 옆머리 사이로 안쪽 면이 밝은 줄로 보였다. 영상에서는 그 자리가 짙은 그늘이다. 밝기를 범위에 넣는 방식이라 여러 번 돌려도 같다."""
+    from common import GL
+    from paint import texels
+    from PIL import Image
+    p = os.path.join(work, "hair.png"); img = np.asarray(Image.open(p).convert("RGBA")).astype("f4"); n = img.shape[0]; nv, nu = f["grid"]; t, uv = hz["fall.t"], np.load(os.path.join(work, "tex.npz"))["fall.uv"]; k = ((t >= nv * nu) & (t < 2 * nv * nu)).all(1); td, bc = texels(GL(n, n, 1), uv[k], n); y, x = np.nonzero(td >= 0); q = f["inner"]
+    X = (hz["fall.v"].astype(float)[t[k][td[y, x]]] * bc[y, x][..., None]).sum(1); sm = lambda a: np.clip(a, 0, 1) ** 2 * (3 - 2 * np.clip(a, 0, 1)); s = sm((X[:, 2] - q["z"][0]) / q["fade"]) * sm((q["z"][1] - X[:, 2]) / q["fade"]) * sm((q["y"] - X[:, 1]) / q["soft"])
+    c = img[y, x, :3]; l = c.mean(1); lo, hi = q["to"]; g = lo + (hi - lo) * np.clip((l - 50) / 110, 0, 1); to = g[:, None] * np.array(f["tuck"]["tint"]); to = np.where((l < lo)[:, None], c, to); img[y, x, :3] = c + (to - c) * s[:, None]; Image.fromarray(img.round().clip(0, 255).astype("u1")).save(p); print("안쪽 면을 어둡게: 화소 %d개, 밝기의 중앙 %.0f → %.0f" % ((s > .5).sum(), np.median(l[s > .5]), np.median(img[y, x, :3].mean(1)[s > .5])))
+
+
 def main():
     global BY
     cfg = conf.load(sys.argv[1]); BY = cfg["turn"]["front"].get("by"); work, out = sys.argv[2:4]; f = cfg["turn"]["front"]; p = os.path.join(work, "hair.npz"); hz = dict(np.load(p, allow_pickle=True)); nv, nu = f["grid"]
     if "--tuck" in sys.argv: tuck(hz, dict(f["tuck"], grid=f["grid"]), work); np.savez(p, **hz); return      # 다 칠한 모형에서 윗단만 넣는다
+    if "--inner" in sys.argv: inner(hz, f, work); return
     L, e = line(out); print("목과 머리카락이 만나는 선: 높이 %d곳, 어긋남 중앙 %.1f mm, 가장 큰 곳 %.1f mm" % (len(L), np.median(e), e.max()))
     bp = os.path.join(work, "body_t.npz"); bz = dict(np.load(bp)); tp = pose.Tpl(os.path.join(ROOT, "pipeline", "templates", "makehuman", "body-%s.npz" % cfg["name"])); D = neck(hz["cap_v"], np.unique(tp.f[tp.group == 0]), L, f["neck"])
     bz["v"] = (bz["v"] + D).astype(bz["v"].dtype); hz["cap_v"] = (hz["cap_v"] + D).astype(hz["cap_v"].dtype); np.savez(bp, **bz)

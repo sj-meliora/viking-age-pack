@@ -943,8 +943,16 @@ const FACE_SCENES := {
 	"evening": ["evening", "sun", "garden", 0.0], "cloud": ["late", "cloud", "garden", 0.0], "back": ["late", "sun", "garden", 180.0],
 	"hall": ["night", "sun", "hearth", 0.0]}
 const FACE_SHOTS := {"near": [0.0, 0.62, 0.0], "side": [38.0, 0.66, 0.02], "talk": [-22.0, 1.5, 0.05], "play": [12.0, 3.4, 0.25],
-	"photo": [0.0, 7.0, 0.0, 3.2], "photo40": [40.0, 7.0, 0.0, 3.2], "photo84": [84.0, 7.0, 0.0, 3.2],
+	"photo": [0.0, 7.0, 0.0, 3.2], "photo40": [40.0, 7.0, 0.0, 3.2], "photo78": [78.0, 7.0, 0.0, 3.2], "photo84": [84.0, 7.0, 0.0, 3.2], "bust": [0.0, 7.0, 0.0, 7.0],
 	"behind": [180.0, 0.95, 0.12], "over": [150.0, 0.95, 0.5], "follow": [180.0, 3.4, 1.1], "waist": [180.0, 1.5, -0.25]} # photo: 멀리서 좁은 화각으로, 입력 그림과 같은 원근 (닮음을 재는 데 쓴다)
+# 카메라와 뼈의 자리를 적는다: 그림의 화소가 모형의 어느 점인지 바깥에서 셈하는 데 쓴다 (pipeline/people/turn/ingame.py)
+func _dump_pose(p: Dictionary, to: String) -> void:
+	var t := func(x: Transform3D) -> Array: return [x.basis.x.x, x.basis.y.x, x.basis.z.x, x.origin.x, x.basis.x.y, x.basis.y.y, x.basis.z.y, x.origin.y, x.basis.x.z, x.basis.y.z, x.basis.z.z, x.origin.z]
+	var bones := {}
+	for i in p.sk.get_bone_count(): bones[p.sk.get_bone_name(i)] = t.call(p.sk.global_transform * p.sk.get_bone_global_pose(i))
+	var f := FileAccess.open(to, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"camera": t.call(main.camera.global_transform), "fov": main.camera.fov, "bones": bones}))
+
 func _face() -> void:
 	var dir: String = args.get("out", "user://face")
 	DirAccess.make_dir_recursive_absolute(dir)
@@ -982,10 +990,49 @@ func _face() -> void:
 			var fov: float = main.camera.fov
 			if q.size() > 3: main.camera.fov = q[3]
 			main.camera.look_at_from_position(hd + Vector3(sin(a) * q[1], q[2], cos(a) * q[1]), hd - Vector3(0, 0.0 if q[1] < 1.0 or q.size() > 3 else 0.12 * q[1], 0))
+			if args.has("studio"):                          # 사진과 같은 고른 앞빛, 회색 배경, 선형 톤: 같은 모형과 셰이더가 빛만 바꾸면 어디까지 가는지 본다
+				var st: PackedFloat64Array = str(args["studio"]).split_floats("/")   # 하늘빛/앞빛/노출/앞빛의 방위(도)/높이(도)
+				var sv: Environment = w.env
+				sv.background_mode = Environment.BG_COLOR
+				sv.background_color = Color(0.5, 0.505, 0.49)
+				sv.background_energy_multiplier = 1.0 / st[2]
+				sv.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+				sv.ambient_light_color = Color(1, 1, 1)
+				sv.ambient_light_energy = st[0]
+				sv.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+				sv.tonemap_exposure = st[2]
+				sv.adjustment_enabled = false
+				sv.glow_enabled = false
+				sv.fog_enabled = false
+				sv.volumetric_fog_enabled = false
+				sv.ssao_enabled = false
+				for ch in w.get_children():
+					if ch is Node3D and ch != p.node and ch != w.sun and not ch.is_ancestor_of(p.node): ch.visible = false
+				w.sun.light_color = Color(1, 1, 1)
+				w.sun.light_energy = st[1]
+				var sa: float = p.yaw + deg_to_rad(st[3])
+				w.sun.look_at_from_position(Vector3.ZERO, -Vector3(sin(sa) * cos(deg_to_rad(st[4])), sin(deg_to_rad(st[4])), cos(sa) * cos(deg_to_rad(st[4]))))
+				p.mats.skin.set_shader_parameter("shade", 1.0)
+				p.mats.hair.set_shader_parameter("shade", 1.0)
+				p.mats.skin.set_shader_parameter("fill", 0.0)
+				p.mats.hair.set_shader_parameter("fill", 0.0)
 			main.world.update_reflection(main.camera)       # 카메라를 직접 옮겼으니 물에 비친 그림도 이 자리에서 다시 그린다
-			await RenderingServer.frame_post_draw
-			await RenderingServer.frame_post_draw
-			_save("%s/%s-%s.png" % [dir, sc, sp.replace(":", "-")])
+			for v: String in str(args.get("mats", "")).split("|"): # 재질의 값을 바꾼 가지마다 한 장씩: --mats="이름=skin:lift:3,skin:glint:0.1/-0.1/0.09/0.4|..."
+				var nv: PackedStringArray = v.split("=")
+				var was: Array = []
+				if nv.size() > 1:
+					for one: String in nv[1].split(",", false):
+						var kv: PackedStringArray = one.split(":")
+						var x: PackedFloat64Array = kv[2].split_floats("/")
+						was.append([kv[0], kv[1], p.mats[kv[0]].get_shader_parameter(kv[1])])
+						p.mats[kv[0]].set_shader_parameter(kv[1], x[0] if x.size() == 1 else (Vector2(x[0], x[1]) if x.size() == 2 else (Vector3(x[0], x[1], x[2]) if x.size() == 3 else Vector4(x[0], x[1], x[2], x[3]))))
+				await RenderingServer.frame_post_draw
+				await RenderingServer.frame_post_draw
+				var to: String = dir if nv.size() < 2 else dir + "/" + nv[0]
+				DirAccess.make_dir_recursive_absolute(to)
+				_save("%s/%s-%s.png" % [to, sc, sp.replace(":", "-")])
+				if args.has("dump"): _dump_pose(p, "%s/%s-%s.json" % [to, sc, sp.replace(":", "-")])
+				for old: Array in was: p.mats[old[0]].set_shader_parameter(old[1], old[2])
 			main.camera.fov = fov
 
 # (--pose= 대신 --shots=near:shut,photo40:half 를 쓴다)

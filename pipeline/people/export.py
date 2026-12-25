@@ -160,7 +160,9 @@ def tone(cfg, out, dst, tc):
             if nm == "skin" and "rosy" in tc:                    # 붉은 자리(볼, 입술)일수록 채도와 밝기를 따로: 붉은 정도(빨강 − 초록, 밝기에 대한 몫)의 눈금, 채도, 밝기
                 l = raw @ [0.2126, 0.7152, 0.0722]; r = nd.gaussian_filter((raw[..., 0] - raw[..., 1]) / np.maximum(l, 0.02), 2); q = tc["rosy"]
                 c = np.clip((l[..., None] + (raw - l[..., None]) * np.interp(r, q[0], q[1])[..., None]) * (tc["skin"][0] * np.interp(r, q[0], q[2]))[..., None], 0, 1)
-            if nm == "skin" and "tint" in tc: c = np.clip(c * tc["tint"], 0, 1)      # 해가 노란 만큼 살의 색조를 되돌린다
+            if nm == "skin" and "tint" in tc:                    # 해가 노란 만큼 살의 색조를 되돌린다. 흰자는 살이 아니므로 따로 맞춘다(white: 채도와 색조)
+                ey = c[tuple(slice(p, p + cfg["atlas"]["skin"]["eye"][2]) for p in cfg["atlas"]["skin"]["eye"][1::-1])].copy(); c = np.clip(c * tc["tint"], 0, 1)
+                if "white" in tc: ex, ey_, ew = cfg["atlas"]["skin"]["eye"][:3]; c[ey_:ey_ + ew, ex:ex + ew] = np.clip(f(ey, [1.0, tc["white"][0]]) * tc["white"][1], 0, 1)
             if nm == "skin" and "temple" in tc:                  # 살에 그린 이마 둘레의 머리카락. 게임이 밝은 색을 눌러서 살과 잘 나뉘지 않으므로 짙게 한다
                 q = tc["temple"]; l = nd.gaussian_filter(raw @ [0.2126, 0.7152, 0.0722], 1); d = nd.distance_transform_edt(a[..., 3] < 0.78); y = np.abs(np.arange(l.shape[0]) - q["mid"])[:, None]
                 reach = np.interp(y, q["row"], q["reach"]); near = np.clip((reach - d) / (0.3 * reach), 0, 1) * (d > 0) * (a[..., 3] > 0.45)
@@ -169,12 +171,24 @@ def tone(cfg, out, dst, tc):
                 if "hair" in q:                                  # 살에 그린 머리카락은 머리카락의 색조와 빛으로 그린다. 투명도에 머리카락의 몫을 적어서 셰이더가 잇는다
                     h = nd.gaussian_filter(np.maximum(h, np.clip((a[..., 3] - .5) * 2, 0, 1)), .8); c = c * (1 - h[..., None]) + np.clip(f(raw, q["hair"]), 0, 1) * h[..., None]; a[..., 3] = np.where(a[..., 3] > .45, np.maximum(.502, .5 + .5 * h), a[..., 3])
             if nm == "skin" and "iris" in tc:                    # 게임은 눈꺼풀의 그늘을 한 번 더 곱하고 해가 노랗다. 눈동자의 고리만 밝히고 푸른 쪽으로 옮긴다: 안쪽과 바깥쪽 반지름(눈 그림의 폭에 대한 몫), 밝기, 채도, 색조
-                r0, r1, m, st, tint = tc["iris"]; e = cfg["atlas"]["skin"]["eye"]; y, x = np.mgrid[:c.shape[0], :c.shape[1]]
+                r0, r1, m, st, tint, *more = tc["iris"]; e = cfg["atlas"]["skin"]["eye"]; y, x = np.mgrid[:c.shape[0], :c.shape[1]]
+                if more:                                         # [동공의 지금 반지름, 새 반지름, 테를 어둡게 하는 몫]: 낮은 해상도에서는 동공이 번져서 사진보다 크게 보인다
+                    p0, p1, rim = more[0]; X, Y = x + .5 - e[0] - e[2] / 2, y + .5 - e[1] - e[2] / 2; d = np.hypot(X, Y) / e[2]; k = np.interp(d, [0, p1, r1], [0, p0, r1]) / np.maximum(d, 1e-6); on = d < r1
+                    to = np.stack([Y[on] * k[on] + e[1] + e[2] / 2 - .5, X[on] * k[on] + e[0] + e[2] / 2 - .5]); c[on] = np.stack([nd.map_coordinates(c[..., i], to, order=1) for i in range(3)], 1); c = c * (1 - rim * np.exp(-((d - r1 + .010) / .016) ** 2) * (d < .4))[..., None]
                 d = np.hypot(x + .5 - e[0] - e[2] / 2, y + .5 - e[1] - e[2] / 2) / e[2]; w = (np.clip((d - r0) / .03, 0, 1) * np.clip((r1 - d) / .012, 0, 1))[..., None]; c = c * (1 - w) + np.clip(f(c, [m, st]) * tint, 0, 1) * w
+            if nm == "hair" and "hair_tint" in tc:               # 하늘의 푸른빛에 머리카락의 붉은 기가 씻겨 나간 만큼 되돌린다. 머리띠의 자리(px)는 뺀다
+                k, (x0, y0, x1, y1) = tc["hair_tint"]; band = c[y0:y1, x0:x1].copy(); c = np.clip(c * k, 0, 1); c[y0:y1, x0:x1] = band
             for x0, y0, x1, y1, m, st, k0, k1, *g in tc.get("parts", {}).get(nm, []):      # 조각마다 따로: 자리(px), 밝기, 채도, 누르기 시작하는 밝기, 남기는 몫, (무늬의 대비)
                 b = np.s_[y0:y1, x0:x1]; q = f(c[b], [m, st])
                 if g: l = np.maximum(q @ [0.2126, 0.7152, 0.0722], 1e-4); l0 = np.exp(np.log(l).mean()); q = np.clip(q * ((l / l0) ** (g[0] - 1))[..., None], 0, 1)
                 c[b] = soft(q, [k0, k1])
+            if "gain" in tc and nm in ("skin", "hair"):          # 게임 화면을 영상과 견주어 쌓은 배율(turn/ingame.py)
+                g = os.path.join(HERE, "..", "..", tc["gain"])
+                if os.path.exists(g):
+                    z = {q: v.astype("f4") / 60 for q, v in np.load(g).items()}; n = c.shape[0]; k = nd.zoom(z[nm], (n / z[nm].shape[0], n / z[nm].shape[1], 1), order=1); c = np.clip(c * 2 ** k, 0, 1)
+                    if nm == "skin":
+                        e = cfg["atlas"]["skin"]["eye"]; y, x = np.mgrid[:e[2], :e[2]]; d = np.hypot(x + .5 - e[2] / 2, y + .5 - e[2] / 2) / e[2]; m = np.linspace(0, .5, 26); m = (m[1:] + m[:-1]) / 2; b = np.s_[e[1]:e[1] + e[2], e[0]:e[0] + e[2]]
+                        c[b] = np.clip(c[b] / 2 ** k[b] * 2 ** np.stack([np.interp(d, m, z["eye"][:, i]) for i in range(3)], -1), 0, 1)
         a = Image.fromarray((np.dstack([srgb(c), a[..., 3:]]) * 255 + 0.5).astype("u1"))
         if nm == "cloth": a = bleed(cfg, a)
         a.convert("RGB" if nm == "limb" else a.mode).save(os.path.join(dst, tex_name(cfg, nm)), optimize=True)

@@ -21,6 +21,9 @@ uniform float under = 1.0;                          // 코 밑, 윗입술, 턱 �
 uniform vec3 fill_color = vec3(1.0, 0.86, 0.72);
 uniform float lift = 1.6;                           // 눈구멍에 더하는 되비친 빛
 uniform float calm = 0.45;                          // 눈두덩의 붉은 번짐을 줄이는 정도. 눈썹 밑의 그늘에 붉은빛만 들어 적갈색 얼룩이 졌다 (#55)
+uniform float portrait = 0.0;                       // 해의 방향을 얼굴의 앞쪽으로 당기는 정도. 머리 위의 해가 눈구멍과 볼 밑에 짙은 그늘을 지워서 사진과 다른 사람으로 보였다
+uniform vec3 key = vec3(0.22, 0.42, 0.88);          // 앞빛의 방향: 얼굴의 왼쪽, 위, 앞 (고개를 돌리기 전의 방향)
+uniform float soft_key = 0.7;                       // 앞빛에서 스스로 가린 그늘을 옅게 하는 정도
 uniform float ao = 0.45;                            // 스스로 가린 몫이 하늘빛을 줄이는 정도
 uniform vec4 eye_rect = vec4(0.0);                  // 그림에서 눈알의 자리 (왼쪽 위, 크기). 0이면 눈이 없다
 uniform vec2 gaze = vec2(0.0);                      // 눈동자를 옮긴 만큼 (눈알의 반지름에 대한 비)
@@ -101,12 +104,20 @@ float open_to(vec4 o, vec3 dir) {
 }
 
 void light() {
-	float nl = dot(NORMAL, LIGHT);
+	vec3 sunward = LIGHT;
+	float nl = dot(NORMAL, sunward);
+	if (portrait > 0.0 && LIGHT_IS_DIRECTIONAL) {
+		// 해가 어느 쪽에 있든 얼굴에는 앞에서 드는 부드러운 빛이 남는다. 해의 색과 세기는 그대로 쓴다
+		vec3 to_key = (VIEW_MATRIX * vec4(transpose(to_rest) * normalize(key), 0.0)).xyz;
+		sunward = normalize(mix(LIGHT, to_key, portrait));
+		nl = dot(NORMAL, sunward);
+	}
 	vec3 wr = mix(mix(wrap, vec3(0.34), v_dip * 0.8), vec3(0.45), v_hair);
 	vec3 w = max((nl + wr) / ((1.0 + wr) * (1.0 + wr)), vec3(0.0));
 	vec4 cone = v_f0 == 0.0 ? vec4(v_open.yz, sqrt(max(1.0 - dot(v_open.yz, v_open.yz), 0.0)), v_open.w) : v_open;
-	float o = open_to(cone, to_rest * (INV_VIEW_MATRIX * vec4(LIGHT, 0.0)).xyz);
+	float o = open_to(cone, to_rest * (INV_VIEW_MATRIX * vec4(sunward, 0.0)).xyz);
 	float a = LIGHT_IS_DIRECTIONAL ? shade : ATTENUATION;
+	if (LIGHT_IS_DIRECTIONAL) o = mix(o, 1.0, portrait * soft_key);      // 앞빛은 넓은 빛이라 턱 밑과 목이 까맣게 가리지 않는다
 	o = mix(o, mix(0.28, 1.0, o), v_hair);
 	// 그늘의 가장자리도 붉은빛이 먼저 든다
 	DIFFUSE_LIGHT += LIGHT_COLOR / PI * w * pow(vec3(o), mix(mix(vec3(0.72, 1.0, 1.12), vec3(0.88), v_dip), vec3(1.0), v_hair)) * a * (LIGHT_IS_DIRECTIONAL ? mix(sun, vec3(1.0), v_hair) : vec3(1.0));

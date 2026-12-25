@@ -102,7 +102,9 @@ func _materials(who: String) -> Dictionary:
 	lash.roughness = 1.0
 	lash.metallic_specular = 0.0
 	lash.cull_mode = BaseMaterial3D.CULL_DISABLED
-	return {"skin": skin, "hair": _shaded("hair", who + "-hair"), "cloth": cloth, "lash": lash}
+	var hair := _shaded("hair", who + "-hair")
+	if look.has("portrait"): hair.set_shader_parameter("portrait", look.portrait) # 얼굴과 머리카락은 같은 앞빛을 받는다
+	return {"skin": skin, "hair": hair, "cloth": cloth, "lash": lash}
 
 func _cloth(tex: String) -> ShaderMaterial:
 	var cloth := _shaded("cloth", tex)
