@@ -108,6 +108,8 @@ python3 pipeline/people/ribbon.py $CFG $OUT    # 머리띠의 무늬를 가까�
 python3 $T/jaw.py $CFG $OUT $B                 # 귀 앞의 볼과 턱의 윤곽을 정면 사진에서 읽은 선에 맞춘다
 python3 $T/bib.py $CFG $OUT $B                 # 목의 앞쪽과 턱 밑을 가까이서 찍은 사진에서 칠한다
 python3 $T/pore.py $CFG $OUT $B                # 눈썹의 털, 살결, 입술의 주름을 가까이서 찍은 사진에서 옮기고, 턱선 둘레의 튀는 밝기를 고른다
+python3 $T/plait.py $CFG $OUT $B               # 땋은 머리의 앞쪽과 얼굴 옆의 머리카락을 가까이서 찍은 사진에서 다시 그린다
+python3 $T/throat.py $CFG $OUT $B              # 턱 밑에서 목으로 꺾이는 모서리를 영상의 옆윤곽에 맞추고, 머리와 목의 텍스처가 만나는 띠의 얼룩을 잇는다
 # 옷 입은 몸에 얹은 뒤(stand.py), 옷을 만들기 전에
 python3 $T/fringe.py $CFG $OUT $B              # 앞에서 본 옆머리의 바깥선을, 영상에서 오려 낸 가닥의 판으로 만든다
 python3 $T/tips.py $CFG $OUT                   # 머리끝의 색과 모양을 뒤와 옆의 사진에서 가져오고, 안쪽에 세로판을 세워 옆에서 본 두께를 낸다
@@ -122,6 +124,7 @@ python3 $T/score.py $CFG $OUT $B <이름> --light    # 떼어 낸 빛을 다시 
 # game/godot에서: 사진과 같은 자리에서 찍는다. --dump=1이 카메라와 뼈의 자리를 함께 적는다
 sh tools/godot.sh --resolution 2340x1080 --fixed-fps 30 -- --test=face --scale=1.0 --out=<그림 폴더> --scenes=noon,cloud,late --shots=photo,photo40,photo78 --dump=1
 python3 $T/ingame.py $CFG $OUT <영상을 푼 폴더> $GLB <그림 폴더> pipeline/results/lady/work/gain.npz     # 재고, 배율을 쌓는다 (--measure는 재기만)
+python3 $T/fine.py $CFG $OUT $GLB <그림 폴더> pipeline/results/lady/work/fine.npz     # 입 둘레만 텍스처의 화소마다 정면 사진에 맞춘다. ingame.py는 자리를 묶어 고쳐서 입꼬리의 가는 줄이 남는다
 python3 pipeline/people/export.py $CFG $RIG $GLB                                                      # 쌓인 배율을 곱해 다시 내보낸다. 두세 번 되풀이한다
 ```
 

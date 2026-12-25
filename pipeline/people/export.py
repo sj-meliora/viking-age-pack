@@ -186,6 +186,7 @@ def tone(cfg, out, dst, tc):
                 k = near * np.clip((t @ [0.2126, 0.7152, 0.0722]) / max(to @ [0.2126, 0.7152, 0.0722] * q["dark"], 1e-3) - 1, 0, 1); k = nd.gaussian_filter(k, .8) * ~hole; Y, X = np.mgrid[y0:y1, x0:x1]
                 for cx, cy, rx, ry in q.get("corner", []): k = np.maximum(k, np.exp(-((X - cx) / rx) ** 2 - ((Y - cy) / ry) ** 2) * np.clip((t @ [0.2126, 0.7152, 0.0722]) / (to @ [0.2126, 0.7152, 0.0722] * q["dark"]) - 1, 0, 1) * ~hole)      # 입꼬리
                 c[b] = t * (1 - k[..., None]) + to * q["dark"] * k[..., None]
+                mid = (X * hole).sum(1) / np.maximum(hole.sum(1), 1); on = hole.any(1); mid = np.where(on, mid, np.median(mid[on])); on = np.clip(1.5 - nd.distance_transform_edt(~on) / 3, 0, 1)[:, None]; seam = b, np.clip(1 - (d * np.where(X > mid[:, None], q["seam"][4], 1) - q["seam"][0]) / q["seam"][1], 0, 1) * on if "seam" in q else None
             if nm == "skin" and "iris_scale" in tc:              # 눈동자의 크기: [홍채의 반지름(눈 그림의 폭에 대한 몫), 줄이는 비]. 흰자는 바깥으로 갈수록 덜 옮긴다
                 r1, s_ = tc["iris_scale"]; e = cfg["atlas"]["skin"]["eye"]; b = np.s_[e[1]:e[1] + e[2], e[0]:e[0] + e[2]]; y, x = np.mgrid[:e[2], :e[2]]; X, Y = x + .5 - e[2] / 2, y + .5 - e[2] / 2; d = np.hypot(X, Y) / e[2]; k = np.interp(d, [0, r1 * s_, r1 * 1.6, 1], [0, r1, r1 * 1.6, 1]) / np.maximum(d, 1e-6); to = np.stack([Y * k + e[2] / 2 - .5, X * k + e[2] / 2 - .5]); q = c[b].copy(); c[b] = np.stack([nd.map_coordinates(q[..., i], to, order=1, mode="nearest") for i in range(3)], -1)
             if nm == "skin" and "iris" in tc:                    # 게임은 눈꺼풀의 그늘을 한 번 더 곱하고 해가 노랗다. 눈동자의 고리만 밝히고 푸른 쪽으로 옮긴다: 안쪽과 바깥쪽 반지름(눈 그림의 폭에 대한 몫), 밝기, 채도, 색조
@@ -217,7 +218,9 @@ def tone(cfg, out, dst, tc):
             g = os.path.join(HERE, "..", "..", tc["fine"])
             if os.path.exists(g):
                 g = np.load(g)
-                for i, (x0, y0, x1, y1) in enumerate(cfg["turn"]["fine"]["box"]): c[y0:y1, x0:x1] = np.clip(c[y0:y1, x0:x1] * 2 ** g["k%d" % i], 0, 1) if "k%d" % i in g else c[y0:y1, x0:x1]
+                for i, (x0, y0, x1, y1) in enumerate(cfg["turn"]["fine"]["box"]): q, k = c[y0:y1, x0:x1], g["k%d" % i]; dark = np.clip((q.mean(-1, keepdims=True) - 0.02) / 0.03, 0, 1); c[y0:y1, x0:x1] = np.clip(q * 2 ** np.where(k > 0, k * dark, k), 0, 1)      # 입 안의 어두운 틈은 밝히지 않는다
+        if nm == "skin" and "seam" in tc.get("lips", {}):         # 두 입술이 맞닿는 안쪽의 띠: [입안에서 이 화소까지 다, 그 밖으로 사라지는 폭, 가장 밝은 정도, 색조, 아랫입술 쪽에서 좁히는 비]. 배율이 푸르게 밝혀 놓으면 고개를 돌릴 때 잿빛 틈으로 보인다
+            b, w = seam; q = c[b]; l = (q @ [0.2126, 0.7152, 0.0722])[..., None]; tint = np.array(tc["lips"]["seam"][3]); c[b] = q * (1 - w[..., None]) + np.minimum(l, tc["lips"]["seam"][2]) * tint / (tint @ [0.2126, 0.7152, 0.0722]) * w[..., None]
         a = Image.fromarray((np.dstack([srgb(c), a[..., 3:]]) * 255 + 0.5).astype("u1"))
         if nm == "cloth": a = bleed(cfg, a)
         if nm == "cloth" and "ribbon" in cfg:
