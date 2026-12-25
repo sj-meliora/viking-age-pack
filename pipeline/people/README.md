@@ -117,6 +117,11 @@ python3 $T/lips.py $CFG $OUT $B --paint        # 두 입술이 맞닿는 선을 
 python3 $T/profile.py $CFG $OUT $B             # 옆얼굴의 윤곽을 높이마다 영상의 열네 장에 맞춘다 (--measure는 재기만 한다)
 python3 $T/wing.py $CFG $OUT                   # 콧구멍의 선과 콧방울의 주름을 영상에서 읽은 자리로 옮긴다 (한 번만, --measure는 재기만 한다)
 python3 $T/nosepaint.py $CFG $OUT $B           # 코와 인중을 새 형태 위에 영상의 화소로 다시 칠한다
+python3 $T/reseat.py $CFG $OUT                 # 귀를 지금의 카메라에 다시 맞춘다 (한 번만, --measure는 재기만 한다)
+python3 $T/pinna.py $CFG $OUT $B --skin       # 옮긴 귀의 살만 다시 칠한다
+python3 $T/bandfit.py $CFG $OUT $B            # 머리띠의 앞 가장자리를 영상의 여러 장에 맞춘다 (한 번만, --measure는 재기만 한다)
+python3 $T/lock.py $CFG $OUT $B               # 귀 밑의 머리 다발을 영상의 자리로 내고, 다발과 땋은 머리의 뒤쪽, 머리띠 옆의 두피를 다시 칠한다 (한 번만, --paint는 칠하기만 한다)
+python3 $T/tuck.py $CFG $OUT                  # 옆에서 본 뒷머리의 윤곽을 영상에 맞춘다 (한 번만)
 # 옷 입은 몸에 얹은 뒤(stand.py), 옷을 만들기 전에
 python3 $T/fringe.py $CFG $OUT $B              # 앞에서 본 옆머리의 바깥선을, 영상에서 오려 낸 가닥의 판으로 만든다
 python3 $T/tips.py $CFG $OUT                   # 머리끝의 색과 모양을 뒤와 옆의 사진에서 가져오고, 안쪽에 세로판을 세워 옆에서 본 두께를 낸다
