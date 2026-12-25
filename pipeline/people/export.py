@@ -277,6 +277,11 @@ def tone(cfg, out, dst, tc):
         if "twin" in tc and nm in ("skin", "hair") and os.path.exists(os.path.join(HERE, "..", "..", tc["twin"])):      # 영상에 찍히지 않은 오른쪽은 다 맞춘 왼쪽을 뒤집어 옮긴다(turn/twin.py)
             sys.path.append(os.path.join(HERE, "turn")); import twin
             a = twin.apply(a, np.load(os.path.join(HERE, "..", "..", tc["twin"])), nm)
+        if nm == "hair" and "mane" in tc and os.path.exists(os.path.join(HERE, "..", "..", tc["mane"]["map"])):                  # 뒤를 향한 머리카락의 채도를 뒷모습 사진에 맞춘다(turn/mane.py): a*와 b*의 배율
+            from skimage.color import lab2rgb, rgb2lab
+            z = np.load(os.path.join(HERE, "..", "..", tc["mane"]["map"])); big = lambda w: nd.zoom(w / 255, a.shape[0] / w.shape[0], order=1)
+            w = big(z["w"]); b = w > .004; q = rgb2lab(np.clip(a[..., :3][b], 0, 1)); q[:, 1:] *= 1 + (np.array(tc["mane"]["gain"]) - 1) * w[b][:, None]; a[..., :3][b] = np.clip(lab2rgb(q), 0, 1)
+            w = big(z["braid"]); b = w > .004; q = rgb2lab(np.clip(a[..., :3][b], 0, 1)); lo, part, *hue = tc["mane"]["braid"]; up = part * 4 * np.log1p(np.exp((lo - q[:, 0]) / 4)); q[:, 0] += w[b] * up; q[:, 1:] += (np.array(hue) - q[:, 1:]) * (w[b] * .7)[:, None]; a[..., :3][b] = np.clip(lab2rgb(q), 0, 1)      # 땋은 관의 뒤쪽 면: 어두운 틈이 검은 조각으로 보였다. [이 밝기보다 어두운 곳을, 이 몫만큼 올린다, 맞추는 색조 a*, b*]
         if nm == "skin" and "flush" in tc:                   # 정면에서 사진보다 밝고 창백한 자리(이마, 콧등, 턱)의 색을 옮긴다: [x, y, 가로와 세로의 반지름], 더하는 밝기와 색조(L*, a*, b*). 눈썹과 머리카락처럼 어두운 곳은 덜 바꾼다
             from skimage.color import lab2rgb, rgb2lab
             for cx, cy, rx, ry, *add in tc["flush"]:

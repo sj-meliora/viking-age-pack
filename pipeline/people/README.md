@@ -151,6 +151,7 @@ python3 $T/rankcurve.py $CFG $OUT <영상을 푼 폴더> $GLB <그림 폴더> pi
 # 영상에 찍히지 않은 오른쪽: 머리의 형태(정점의 짝과 무늬 좌표)가 바뀔 때마다 다시 만든다
 python3 $T/plate.py $CFG $OUT <영상을 푼 폴더> $GLB <게임의 정면 그림> pipeline/results/lady/work/plate.npz       # 정면의 옆머리 윤곽을 맡은 반투명한 판의 밝기를 사진에 맞춘다. 이 판은 시험대의 모형에 없어서 ingame.py가 재지 못한다
 python3 $T/twin.py $CFG $OUT pipeline/results/lady/work/twin.npz                                          # 다 맞춘 왼쪽의 색을 오른쪽에 뒤집어 옮기는 지도. export.py가 색의 마지막에, angle.py --write가 명암의 지도에 쓴다
+python3 $T/mane.py $CFG $OUT pipeline/results/lady/work/mane.npz                                          # 뒤를 향한 머리카락의 자리. export.py(export.tone.mane)가 그 자리의 채도만 뒷모습 사진에 맞추고, 땋은 관의 뒤쪽 면을 밝힌다
 ```
 
 - 배율은 셋이다. 자리마다의 배율(넓게 번지게 해서 정면과 옆이 만나는 곳에 선이 서지 않게 한다), 밝기의 단계마다의 곡선(`turn.ingame.curve`), 홍채와 흰자의 두 값(`turn.ingame.eye`).
