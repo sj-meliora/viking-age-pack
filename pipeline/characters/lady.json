@@ -8745,17 +8745,6 @@
     18
    ]
   },
-  "earcurve": {
-   "note": "귀의 색을 밝기의 단계마다 맞춘다(turn/earcurve.py). shots: 견줄 그림과 몫, limit: 쌓인 값의 한계(2의 거듭제곱)",
-   "shots": {
-    "photo40": 1.0,
-    "photo78": 0.8
-   },
-   "scene": "noon",
-   "bins": 10,
-   "step": 0.75,
-   "limit": 1.2
-  },
   "canthus": {
    "note": "눈꼬리 바깥의 굴곡을 매끈하게 잇는다(turn/canthus.py)",
    "frame": 113,
@@ -8793,6 +8782,55 @@
      3.5,
      0
     ]
+   }
+  },
+  "rankcurve": {
+   "ear": {
+    "shots": {
+     "photo40": 1.0,
+     "photo78": 0.8
+    },
+    "scene": "noon",
+    "bins": 10,
+    "step": 0.75,
+    "limit": 1.2,
+    "tex": "skin"
+   },
+   "braid": {
+    "tex": "hair",
+    "box": [
+     770,
+     490,
+     1022,
+     1022
+    ],
+    "shots": {
+     "photo": 1.0,
+     "photo40": 1.0,
+     "photo78": 0.8
+    },
+    "scene": "noon",
+    "bins": 12,
+    "step": 0.75,
+    "limit": 1.2
+   },
+   "band": {
+    "tex": "hair",
+    "box": [
+     770,
+     248,
+     1022,
+     485
+    ],
+    "shots": {
+     "photo": 1.0,
+     "photo40": 1.0,
+     "photo78": 0.8
+    },
+    "scene": "noon",
+    "bins": 10,
+    "step": 0.75,
+    "limit": 1.2
    }
   }
  },

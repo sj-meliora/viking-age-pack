@@ -145,7 +145,7 @@ python3 pipeline/people/export.py $CFG $RIG $GLB                                
 # 위의 되풀이가 끝난 뒤에: 고개를 돌릴 때의 명암을 각도마다 맞춘다
 python3 $T/angle.py $CFG $OUT <영상을 푼 폴더> $GLB <그림 폴더> pipeline/results/lady/work/angle.npz    # 정면, 44도, 80도에서 남은 차이를 지도로 쌓는다
 python3 $T/angle.py $CFG --write pipeline/results/lady/work/angle.npz $GLB                                # 지도를 그림 두 장(<이름>-turn-skin.png, -hair.png)으로 낸다
-python3 $T/earcurve.py $CFG $OUT <영상을 푼 폴더> $GLB <그림 폴더> pipeline/results/lady/work/gain.npz       # 귀의 색을 자리가 아니라 밝기의 순위로 맞춘다
+python3 $T/rankcurve.py $CFG $OUT <영상을 푼 폴더> $GLB <그림 폴더> pipeline/results/lady/work/gain.npz       # 귀, 땋은 머리, 머리띠의 색을 자리가 아니라 밝기의 순위로 맞춘다
 ```
 
 - 배율은 셋이다. 자리마다의 배율(넓게 번지게 해서 정면과 옆이 만나는 곳에 선이 서지 않게 한다), 밝기의 단계마다의 곡선(`turn.ingame.curve`), 홍채와 흰자의 두 값(`turn.ingame.eye`).

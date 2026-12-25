@@ -214,7 +214,10 @@ def tone(cfg, out, dst, tc):
                         w = np.load(g); u = np.stack([np.interp(np.log2(raw_l + 1e-3), w[nm + ".knot"], w[nm + ".curve"][:, i]) for i in range(3)], -1); keep = cfg["turn"]["ingame"].get("apart", []) if nm == "hair" else [[q / 2 for q in (cfg["atlas"]["skin"]["eye"][0], cfg["atlas"]["skin"]["eye"][1], cfg["atlas"]["skin"]["size"], cfg["atlas"]["skin"]["size"])]]
                         for kb in ([keep] if keep and not isinstance(keep[0], list) else keep): x0, y0, x1, y1 = [int(q * n / 1024) for q in kb[:4]]; u[y0:y1, x0:x1] = 0
                         c = np.clip(c * 2 ** u, 0, 1)
-                    if nm == "skin" and "ear.knot" in np.load(g).files:      # 귀는 밝기의 단계마다 맞춘 곡선으로(turn/earcurve.py)
+                    for zone, q in cfg["turn"].get("rankcurve", {}).items():      # 땋은 머리와 머리띠: 밝기의 단계마다 맞춘 곡선으로(turn/rankcurve.py)
+                        if q["tex"] != nm or "box" not in q or zone + ".knot" not in np.load(g).files: continue
+                        w = np.load(g); x0, y0, x1, y1 = [int(v * n / 1024) for v in q["box"]]; b = np.s_[y0:y1, x0:x1]; c[b] = np.clip(c[b] * 2 ** np.stack([np.interp(np.log2(raw_l[b] + 1e-3), w[zone + ".knot"], w[zone + ".curve"][:, i]) for i in range(3)], -1), 0, 1)
+                    if nm == "skin" and "ear.knot" in np.load(g).files:      # 귀는 밝기의 단계마다 맞춘 곡선으로(turn/rankcurve.py)
                         w = np.load(g); e = cfg["look"]["ear"]; y, x = np.mgrid[:n, :n] / n; low = y > .5; m = np.clip((1.1 - np.hypot((x - e[0] - np.where(low, cfg["look"].get("ear_other", 0), 0)) / e[2], (np.minimum(y, 1 - y) - e[1]) / e[3])) / .25, 0, 1)[..., None]
                         c = np.clip(c * 2 ** (m * np.stack([np.interp(np.log2(raw_l + 1e-3), w["ear.knot"], w["ear.curve"][:, i]) for i in range(3)], -1)), 0, 1)
                     if nm == "skin":
