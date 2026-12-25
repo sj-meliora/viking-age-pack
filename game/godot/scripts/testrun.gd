@@ -1010,6 +1010,7 @@ func _face() -> void:
 			p.eyes = p.glance
 			p.dart = 9.0
 			p.blink = {"half": 0.055, "shut": 0.01}.get(pose, 3.0)      # 세 번 움직인 뒤에 반쯤, 또는 다 감긴다
+			if not args.has("face_hero"): p.ap.seek(2.6, true)    # 서 있는 동작이 흐르는 만큼 고개가 돈다. 장마다 같은 때로 돌려놓아야 찍는 차례와 상관없이 같은 각도로 견준다
 			for i in 3: main.step(dt)
 			var hd: Vector3 = (p.sk.global_transform * p.sk.get_bone_global_pose(p.head)).origin + Vector3(0, 0.055, 0)
 			var a: float = p.yaw + deg_to_rad(q[0])

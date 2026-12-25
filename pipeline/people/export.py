@@ -263,6 +263,12 @@ def tone(cfg, out, dst, tc):
                 b = np.s_[y0:y1, x0:x1]; h = lin(a[b][..., :3]) @ np.array([[.4124, .3576, .1805], [.2126, .7152, .0722], [.0193, .1192, .9505]]).T / np.array([.9505, 1, 1.089]); t = np.where(h > .008856, np.cbrt(h), 7.787 * h + 16 / 116); l_, a_, b_ = 116 * t[..., 1] - 16, 500 * (t[..., 0] - t[..., 1]), 200 * (t[..., 1] - t[..., 2])
                 r = np.hypot(a_, b_); g = np.minimum(1, (np.minimum(r, q[0] + q[1] * l_) + k * np.maximum(r - q[0] - q[1] * l_, 0)) / np.maximum(r, 1e-6)); yy, xx = np.mgrid[0:y1 - y0, 0:x1 - x0]; e = np.clip(np.minimum(np.minimum(yy, y1 - y0 - 1 - yy), np.minimum(xx, x1 - x0 - 1 - xx)) / 24, 0, 1); g = 1 + (g - 1) * e
                 d = np.minimum(1, l_ / 45) * e; a_, b_ = a_ * g, b_ * g; a_, b_ = a_ + np.maximum(w[0] - a_, 0) * d, b_ + np.maximum(w[1] - b_, 0) * d; t = np.stack([t[..., 1] + a_ / 500, t[..., 1], t[..., 1] - b_ / 200], -1); h = np.where(t > .2069, t ** 3, (t - 16 / 116) / 7.787) * np.array([.9505, 1, 1.089]); a[b][..., :3] = srgb(np.clip(h @ np.linalg.inv(np.array([[.4124, .3576, .1805], [.2126, .7152, .0722], [.0193, .1192, .9505]])).T, 0, 1))
+        if nm == "skin" and "corner" in tc:                  # 입꼬리: 깊이 접힌 자리라 갈색 점이 흩어졌다. 둘레의 색으로 번지게 하고 색조를 살에 맞춘다: [x, y, 가로와 세로의 반지름], 번짐(px), 색조(a*, b*), 바꾸는 몫. 입 안(가장 어두운 곳)은 섞지 않는다
+            from skimage.color import lab2rgb, rgb2lab
+            for cx, cy, rx, ry, r, hue, k in tc["corner"]:
+                b = np.s_[int(cy - 2 * ry - 9):int(cy + 2 * ry + 10), int(cx - 2 * rx - 9):int(cx + 2 * rx + 10)]; yy, xx = np.mgrid[b]; q = rgb2lab(np.clip(a[b][..., :3], 0, 1)); on = (q[..., 0] > 18).astype(float); d = np.maximum(nd.gaussian_filter(on, r), 1e-3)
+                e = (np.clip(1.5 - np.hypot((xx - cx) / rx, (yy - cy) / ry), 0, .5) * 2) * k * nd.gaussian_filter(on, .7) * on; m = np.stack([nd.gaussian_filter(q[..., i] * on, r) / d for i in range(3)], -1); m[..., 1:] = m[..., 1:] * .4 + np.array(hue) * .6
+                q = q * (1 - e[..., None]) + m * e[..., None]; a[b][..., :3] = np.clip(lab2rgb(q), 0, 1)
         if nm == "skin" and "bib" in tc:                     # 깃 위의 살: 넓은 색 얼룩(연보라, 주황)을 한 가지 살의 색조로 고르고, 턱 밑과 가슴의 밝기를 사진에 맞춘다: [칸], 색조(a*, b*), 바꾸는 몫, 번짐(px), 높이마다의 밝기
             (x0, y0, x1, y1), hue, k, r, rows = tc["bib"]; b = np.s_[y0:y1, x0:x1]; from skimage.color import lab2rgb, rgb2lab
             q = rgb2lab(np.clip(a[b][..., :3], 0, 1)); yy, xx = np.mgrid[y0:y1, x0:x1]; e = nd.gaussian_filter((a[b][..., 3] < .75).astype(float), 3) * np.clip(np.minimum(np.minimum(xx - x0, x1 - 1 - xx), np.minimum(yy - y0, y1 - 1 - yy)) / 16, 0, 1)
@@ -271,6 +277,13 @@ def tone(cfg, out, dst, tc):
         if "twin" in tc and nm in ("skin", "hair") and os.path.exists(os.path.join(HERE, "..", "..", tc["twin"])):      # 영상에 찍히지 않은 오른쪽은 다 맞춘 왼쪽을 뒤집어 옮긴다(turn/twin.py)
             sys.path.append(os.path.join(HERE, "turn")); import twin
             a = twin.apply(a, np.load(os.path.join(HERE, "..", "..", tc["twin"])), nm)
+        if nm == "skin" and "nostril" in tc:                 # 콧구멍: 안쪽에 밝은 점이 흩어지고 분홍 테가 둘러 있어서, 옆에서 주황빛 틈으로 보였다. 안은 고른 짙은 색으로, 둘레는 살색으로 칠한다: [x, y, 가로와 세로의 반지름], 안의 색(L*, a*, b*), 둘레의 색조(a*, b*), 테를 고치는 폭(반지름의 배수)
+            from skimage.color import lab2rgb, rgb2lab
+            o = tc["nostril"]
+            for cx, cy, rx, ry in o["at"]:
+                b = np.s_[int(cy - 4 * ry):int(cy + 4 * ry), int(cx - 4 * rx):int(cx + 4 * rx)]; yy, xx = np.mgrid[b]; q = rgb2lab(np.clip(a[b][..., :3], 0, 1)); r = np.hypot((xx - cx) / rx, (yy - cy) / ry)
+                on = ((r > 1.35) & (q[..., 0] > 30)).astype(float); d = np.maximum(nd.gaussian_filter(on, 3.5), 1e-3); m = np.stack([nd.gaussian_filter(q[..., i] * on, 3.5) / d for i in range(3)], -1); m[..., 1:] = m[..., 1:] * .5 + np.array(o["hue"]) * .5; m[..., 0] *= 1 - .2 * np.exp(-((r - 1) / .4) ** 2)
+                e = (np.clip((o["reach"] - r) / .6, 0, 1) * .9)[..., None]; q = q * (1 - e) + m * e; e = np.clip((1.15 - r) / .35, 0, 1)[..., None]; q = q * (1 - e) + np.array(o["in"]) * e; a[b][..., :3] = np.clip(lab2rgb(q), 0, 1)
         if "plate" in tc and nm == "hair" and os.path.exists(os.path.join(HERE, "..", "..", tc["plate"])):                      # 옆머리의 윤곽을 맡은 반투명한 판의 색(turn/plate.py)
             o = cfg["turn"]["plate"]; g = np.load(os.path.join(HERE, "..", "..", tc["plate"]))["gain"]; n = a.shape[0]; v0, v1, v2 = (int(round(q * n)) for q in o["rows"]); u = np.clip(((np.arange(n) + .5) / n - o["cols"][0]) / (o["cols"][1] - o["cols"][0]) * o["bins"] - .5, 0, o["bins"] - 1); x0 = int((o["cols"][0] - .003) * n)
             for i, (r0, r1) in enumerate(((v0, v1), (v1, v2))): a[r0:r1, x0:, :3] = srgb(np.clip(lin(a[r0:r1, x0:, :3]) * 2 ** np.stack([np.interp(u[x0:], np.arange(o["bins"]), g[i, :, e]) for e in range(3)], 1), 0, 1))

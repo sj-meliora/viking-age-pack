@@ -7,7 +7,7 @@ mirror.py는 그때까지 칠한 색을 한 번 옮길 뿐이다. 그 뒤의 단
 귀에 얼룩이 남고 볼이 주황색이 되고 목이 갈색이었다. 사용자가 "그 반대쪽 얼굴은 완성도가 좀 떨어지는 것 같기도 해"라고 했다 (2026-12-26).
 그래서 색을 모두 맞춘 다음에 옮긴다. 정면 사진에서 보이는 자리는 그대로 두어 정면의 닮음을 지킨다.
 살은 틀의 좌우 짝(정점의 짝)으로, 목 옆의 머리와 흘러내린 머리는 격자의 좌우 짝으로 잇는다. 땋은 머리와 머리띠, 뒷머리는 옮기지 않는다.
-설정: turn.twin = axis [머리의 축 x, y](m), skin [옮기기 시작하는 각, 다 옮긴 각](정면 0도, 오른쪽 옆 90도), hair, fall [시작, 다 옮긴, 줄이기 시작, 끝나는 각], from [옮기지 않는 높이, 다 옮기는 높이](m, 손은 옮기지 않는다), size [살, 머리카락, 고개를 돌릴 때의 지도]의 한 변
+설정: turn.twin = nose [옮기기 시작하는 면의 방향, 다 옮긴 방향](도), [높이의 범위], [축에서의 너비, 앞뒤의 끝](m), axis [머리의 축 x, y](m), skin [옮기기 시작하는 각, 다 옮긴 각](정면 0도, 오른쪽 옆 90도), hair, fall [시작, 다 옮긴, 줄이기 시작, 끝나는 각], from [옮기지 않는 높이, 다 옮기는 높이](m, 손은 옮기지 않는다), size [살, 머리카락, 고개를 돌릴 때의 지도]의 한 변
 """
 import os
 import sys
@@ -36,7 +36,13 @@ def main():
         if j >= 0: q = t[j].tolist(); co[i] = [q.index(z) for z in a]
     n = o["size"][0]; td, bc = texels(GL(n, n, 1), uv, n); out["skin.in"] = np.packbits(td >= 0); y, x = np.nonzero(td >= 0); s = td[y, x]; k = (tw[s] >= 0) & (tw[s] != s); y, x, s = y[k], x[k], s[k]; w3 = bc[y, x]; X = (V[t[s]] * w3[..., None]).sum(1)
     e = cfg["atlas"]["skin"]["eye"]; r = n / cfg["atlas"]["skin"]["size"]; eye = (x >= e[0] * r) & (x < (e[0] + e[2]) * r) & (y >= e[1] * r) & (y < (e[1] + e[2]) * r); hand = step(X[:, 2], *o["from"]) * (np.abs(X[:, 0]) < .25)      # 눈알의 그림은 두 눈이 함께 쓴다. 높이로 뚝 끊으면 깃 위의 살에 색의 단이 졌다
-    keep("skin", n, y, x, (uv[tw[s][:, None], co[s]] * w3[..., None]).sum(1), weight(X, o["skin"]) * ~eye * hand)
+    w = weight(X, o["skin"])
+    if "nose" in o:                                          # 콧방울과 코의 옆면: 자리는 정면에 가깝지만 면이 옆을 보아서 정면 사진에 비스듬히 스쳐 찍혔다. 면이 오른쪽을 보는 만큼 옮긴다
+        (a0, a1), (z0, z1), (wide, deep) = o["nose"]; N = np.zeros_like(V); g = np.cross(V[t[:, 1]] - V[t[:, 0]], V[t[:, 2]] - V[t[:, 0]])
+        for c in range(3): np.add.at(N, t[:, c], g)
+        N = (N[t[s]] * w3[..., None]).sum(1); N *= np.sign((N * (X - [0, 0, X[:, 2].mean()])).sum()); f = np.degrees(np.arctan2(-N[:, 0], -N[:, 1])); r = step(X[:, 2], z0, z0 + .006) * (1 - step(X[:, 2], z1 - .012, z1)) * (1 - step(o["axis"][0] - X[:, 0], wide - .006, wide)) * (X[:, 1] < deep) * (X[:, 0] < o["axis"][0])
+        w = np.maximum(w, step(f, a0, a1) * r)
+    keep("skin", n, y, x, (uv[tw[s][:, None], co[s]] * w3[..., None]).sum(1), w * ~eye * hand)
     n = o["size"][2]; td, bc = texels(GL(n, n, 1), uv, n); y, x = np.nonzero(td >= 0); s = td[y, x]; k = tw[s] >= 0; y, x, s = y[k], x[k], s[k]; X = (V[t[s]] * bc[y, x][..., None]).sum(1); k = (X[:, 2] > o["from"][0]) & (np.abs(X[:, 0]) < .25); y, x, s = y[k], x[k], s[k]
     out.update({"skin.pair.n": n, "skin.pair.at": np.stack([y, x], 1).astype("u2"), "skin.pair.from": ((uv[tw[s][:, None], co[s]] * bc[y, x][..., None]).sum(1) * n - .5).astype("f4")})      # 고개를 돌릴 때의 지도(angle.py)가 쓰는, 두 쪽 모두의 짝
     # 머리카락

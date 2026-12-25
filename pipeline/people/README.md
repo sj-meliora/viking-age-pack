@@ -13,6 +13,7 @@ python3 pipeline/people/cloth_texture.py $CFG $OUT    # 낮 옷의 그림
 python3 pipeline/people/rig.py $CFG $OUT              # 뼈대와 가중치, 팔을 내린 자세
 python3 pipeline/humanoid/motion.py $CFG $OUT body    # 서기와 걷기
 python3 pipeline/people/bake.py $CFG $OUT             # 동작을 프레임마다의 자세로 굽는다
+python3 pipeline/people/still.py $CFG $OUT            # 대기 동작의 고개 흔들림을 줄이고 평균을 정면으로 맞춘다 (설정에 still이 있는 인물만)
 python3 pipeline/people/drape.py $CFG $OUT            # 치마와 머리카락의 움직임을 셈해 뼈에 옮긴다
 python3 pipeline/people/export.py $CFG $OUT $GLB      # GLB와 그림, 빠르기
 python3 pipeline/people/posed.py $CFG $OUT <그림.jpg> 0,40,90,180 0.86 1.80 400 --clip=walk:0,8,16   # 싼 확인용 그림
@@ -159,6 +160,7 @@ python3 $T/twin.py $CFG $OUT pipeline/results/lady/work/twin.npz                
 - `export.tone.under`는 안쪽 머리카락의 아래 끝을 채운다. 사진에서는 어깨에 가려진 자리라 살색이 찍혔고, 게임에서는 어깨 위의 주황빛 조각으로 보였다. 머리카락이 찍힌 자리를 뒤집어 잇는다.
 - `export.tone.shade`는 귀 뒤와 땋은 머리 밑에서 시작하는 머리카락에 그늘을 드리운다. 이 자리는 원본에서 그늘인데, 게임에서는 해를 바로 받아 하얀 쐐기로 보였다.
 - `export.tone.band`는 가슴의 은빛 띠를, `export.tone.coin`은 은화를 따로 맞춘다. 드레스의 밝은 색을 누르는 단계(`soft`)를 띠까지 거치게 하면 무늬가 바래고, 은화는 매끈해서 해를 받으면 하얗게 뜬다.
+- `export.tone.corner`는 입꼬리의 점들을 둘레의 색으로 고르게 하고, `export.tone.nostril`은 콧구멍의 안을 고른 짙은 색으로, 그 둘레를 살색으로 칠하고, `turn.twin.nose`는 콧방울과 코의 옆면을 면의 방향에 따라 왼쪽에서 옮긴다.
 - `export.tone.bib`는 깃 위의 살에서 넓은 색 얼룩을 지우고, 턱 밑과 가슴의 밝기를 사진에 맞춘다. 결과 굴곡의 그늘은 그대로 둔다.
 - `beads.py <설정> <뼈대 폴더>`는 육각형 구슬을 아홉 각으로 늘린다. `rig.py` 다음, `export.py` 앞에 부른다.
 - `rootshade.py`는 삼각형을 떼므로, 돌린 뒤에는 `export.py`로 GLB를 다시 내야 한다. `plate.py`는 색만 바꾼다.
