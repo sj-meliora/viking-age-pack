@@ -25,7 +25,7 @@ def main():
     v0 = np.load(os.path.join(work, "body_t.npz"))["v0"]; bx = cfg["fit"]["face"]["ear"]; core = (np.abs(v0[:, 0]) > bx["inner"]) & (v0[:, 1:] > np.array(bx["lo"])).all(1) & (v0[:, 1:] < np.array(bx["hi"])).all(1); isear = lambda t: core[np.minimum(t, len(core) - 1)].all(1) & (t < len(core)).all(1); rim = None; Nv = score.normals(P, T); view = {}
     for i in range(*o0["frames"]):
         p = cam[i]; a = frame(os.path.join(out, "f"), i); mt = matte(a)[2]; Q = proj(P * 1e3, p); tid, b = gl.ids_of(Q, T); z = np.where(tid >= 0, (Q[T[np.maximum(tid, 0)], 2] * b).sum(-1), 1e9); view[i] = p, a, blur(a, mt, o0["blur"]), signed(mt), nd.maximum_filter(z * (z < 1e8), 3)
-    for part in ("skin", "hair"):
+    for part in ("skin", "hair") if "--skin" not in sys.argv else ("skin",):      # --skin: 턱선을 고친 뒤에 귀의 살만 다시 칠할 때
         o = dict(o0, **(o0["hair"] if part == "hair" else {})); f = os.path.join(work, part + ".png"); k = K == (part == "hair"); st, su = T[k], UV[k]; img = np.asarray(Image.open(f).convert("RGBA")).copy(); n = img.shape[0]; td, bc = texels(GL(n, n, 1), su, n); y, x = np.nonzero(td >= 0); t = td[y, x]; w = bc[y, x][..., None]; X = (P[st[t]] * w).sum(1); ear = isear(st)[t]
         if part == "skin": rim = cKDTree(X[ear][::7])
         d = rim.query(X, distance_upper_bound=(o["reach"] + o["fade"]) / 1e3)[0] * 1e3; m = d < o["reach"] + o["fade"]; y, x, X, ear, d, t, w = (v[m] for v in (y, x, X, ear, d, t, w)); N = (Nv[k][t] * w).sum(1); G = (light.even(cfg, work, P, st)[t] * w).sum(1) if part == "skin" else N
