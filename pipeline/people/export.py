@@ -302,11 +302,11 @@ def blend_w(j, w, a, b):
 
 def refine(cfg, p):
     """긴 모서리의 가운데에 점을 더하고 둘레의 법선을 따라 둥글린다. 가까이에서 턱선이 각진 도막으로 보이지 않는다. 이어진 면은 같은 모서리를 똑같이 나누므로 틈이 생기지 않는다."""
-    v, n, uv, j, w, t = p; o = cfg["export"]["refine"]; bx, by, z0, z1 = o["box"]
-    for _ in range(o["times"]):
+    v, n, uv, j, w, t = p; o = cfg["export"]["refine"]
+    for bx, by, z0, z1, longest in [[*o["box"], o["edge"]]] * o["times"] + o.get("fine", []):
         at = np.unique(np.round(v * 1e5).astype(np.int64), axis=0, return_inverse=True)[1].ravel(); e = np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), 1); u, inv = np.unique(e, axis=0, return_inverse=True); inv = inv.ravel().reshape(3, -1).T
-        a, b = u.T; m = (v[a] + v[b]) / 2; cut = (np.linalg.norm(v[a] - v[b], axis=1) > o["edge"]) & (np.abs(m[:, 0]) < bx) & (m[:, 1] < by) & (m[:, 2] > z0) & (m[:, 2] < z1)
-        if not cut.any(): break
+        a, b = u.T; m = (v[a] + v[b]) / 2; cut = (np.linalg.norm(v[a] - v[b], axis=1) > longest) & (np.abs(m[:, 0]) < bx) & (m[:, 1] < by) & (m[:, 2] > z0) & (m[:, 2] < z1)
+        if not cut.any(): continue
         N = np.zeros((at.max() + 1, 3)); np.add.at(N, at, n); N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-9; na, nb = N[at[a]], N[at[b]]; q = m - .5 * na * ((m - v[a]) * na).sum(1, keepdims=True) - .5 * nb * ((m - v[b]) * nb).sum(1, keepdims=True); sharp = np.clip((na * nb).sum(1, keepdims=True) * 2 - .4, 0, 1); q = m + (q - m) * o["round"] * sharp
         k = np.flatnonzero(cut); new = np.full(len(u), -1); new[k] = len(v) + np.arange(len(k)); nn = n[a[k]] + n[b[k]]; J, W = blend_w(j, w, a[k], b[k]); v = np.concatenate([v, q[k].astype(v.dtype)]); n = np.concatenate([n, (nn / (np.linalg.norm(nn, axis=1, keepdims=True) + 1e-9)).astype(n.dtype)]); uv = np.concatenate([uv, ((uv[a[k]] + uv[b[k]]) / 2).astype(uv.dtype)]); j = np.concatenate([j, J]); w = np.concatenate([w, W])
         out = []
