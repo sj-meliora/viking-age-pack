@@ -127,7 +127,7 @@ python3 $T/canthus.py $CFG $OUT             # 눈꼬리 바깥의 절벽을 매�
 python3 pipeline/people/lash.py $CFG $OUT     # 속눈썹을 새 눈꺼풀에 다시 심는다
 # 옷 입은 몸에 얹은 뒤(stand.py), 옷을 만들기 전에
 python3 $T/fringe.py $CFG $OUT $B              # 앞에서 본 옆머리의 바깥선을, 영상에서 오려 낸 가닥의 판으로 만든다
-python3 $T/rootshade.py $CFG $OUT              # 귀 뒤에서 흘러내린 머리가 시작하는 자리를 원본처럼 짙은 그늘로 가라앉힌다 (한 번만)
+python3 $T/rootshade.py $CFG $OUT              # 귀 뒤에서 앞으로 드러난 머리카락 안쪽 면의 가장자리를 떼고, 바깥 면의 맨 윗줄에 옅은 그늘을 드리운다 (한 번만)
 python3 $T/tips.py $CFG $OUT                   # 머리끝의 색과 모양을 뒤와 옆의 사진에서 가져오고, 안쪽에 세로판을 세워 옆에서 본 두께를 낸다
 python3 $T/score.py $CFG $OUT $B <이름> --light    # 떼어 낸 빛을 다시 입혀서 채점한다
 ```
@@ -148,12 +148,14 @@ python3 $T/angle.py $CFG $OUT <영상을 푼 폴더> $GLB <그림 폴더> pipeli
 python3 $T/angle.py $CFG --write pipeline/results/lady/work/angle.npz $GLB                                # 지도를 그림 두 장(<이름>-turn-skin.png, -hair.png)으로 낸다
 python3 $T/rankcurve.py $CFG $OUT <영상을 푼 폴더> $GLB <그림 폴더> pipeline/results/lady/work/gain.npz       # 귀, 땋은 머리, 머리띠의 색을 자리가 아니라 밝기의 순위로 맞춘다
 # 영상에 찍히지 않은 오른쪽: 머리의 형태(정점의 짝과 무늬 좌표)가 바뀔 때마다 다시 만든다
+python3 $T/plate.py $CFG $OUT <영상을 푼 폴더> $GLB <게임의 정면 그림> pipeline/results/lady/work/plate.npz       # 정면의 옆머리 윤곽을 맡은 반투명한 판의 색을 사진에 맞춘다. 이 판은 시험대의 모형에 없어서 ingame.py가 재지 못한다
 python3 $T/twin.py $CFG $OUT pipeline/results/lady/work/twin.npz                                          # 다 맞춘 왼쪽의 색을 오른쪽에 뒤집어 옮기는 지도. export.py가 색의 마지막에, angle.py --write가 명암의 지도에 쓴다
 ```
 
 - 배율은 셋이다. 자리마다의 배율(넓게 번지게 해서 정면과 옆이 만나는 곳에 선이 서지 않게 한다), 밝기의 단계마다의 곡선(`turn.ingame.curve`), 홍채와 흰자의 두 값(`turn.ingame.eye`).
 - [`weave.py`](weave.py): 가까이서 찍은 사진의 모직 올을 이음매 없는 무늬로 만들어, 둘째 무늬 좌표로 옷에 겹친다(`weave`).
 - `export.slide`: 삼각형을 줄이면 무늬가 그물을 따라 밀려서 머리카락의 결이 잘게 꺾인다. 줄이기 전의 그물에서 같은 자리의 색을 찾아 그림을 옮겨 그린다.
+- `export.tone.lid`는 눈꺼풀 둘레에서 원본보다 진한 색을 누른다. 되먹임이 쌓이면서 눈꺼풀의 테두리와 접힌 선이 주황빛 실선이 되었다.
 - 손은 도는 영상에 없어서 되먹임을 받지 못한다. `export.tone.hand`에 텍스처의 칸, 세 색에 곱하는 값, 결의 배율을 적는다. 게임의 한낮에서 잰 손과 전신 그림의 손을 견줘 정한다.
 - 옷의 색(`export.tone.cloth`, `gold`, `other`, `ribbon.collar.tone`)은 게임의 한낮에 앞에서 찍은 그림과 전신 그림을 같은 자리에서 견줘 정한다. 텍스처를 그림과 같은 값으로 두면 해 아래에서 두 배쯤 밝게 나온다.
 - `turn.rankcurve.*.level`이 `all`이면 그 자리의 밝기를 정면만이 아니라 모든 각도에서 함께 맞춘다. 머리띠는 정면만 보고 밝혔다가 옆에서 새파랗게 되어서 바꿨다.

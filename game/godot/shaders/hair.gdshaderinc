@@ -25,6 +25,7 @@ uniform float inner_dim = 0.0;                      // 흘러내린 머리의 �
 
 #ifdef SOFT
 uniform vec2 fade = vec2(0.0);                      // 바깥 가장자리의 판을 옅게 하기 시작하는 각과 다 없애는 각(도). 이 판은 정면의 윤곽만 맡는다. 비스듬히 보면 결이 없는 탁한 띠로 드러났다. 0이면 늘 그린다
+uniform float nudge = 0.004;                         // 판을 보는 쪽으로 당기는 거리(m). 판이 머리카락의 면과 거의 겹쳐 있어서, 그 면이 판을 뚫고 나와 밝은 조각으로 보였다
 varying flat float v_show;
 #endif
 varying vec4 v_open;
@@ -36,6 +37,7 @@ void vertex() {
 #ifdef SOFT
 	vec3 eye = to_rest * INV_VIEW_MATRIX[2].xyz;
 	float yaw = abs(degrees(atan(eye.x, eye.z)));
+	VERTEX += normalize((inverse(MODEL_MATRIX) * vec4(CAMERA_POSITION_WORLD, 1.0)).xyz - VERTEX) * nudge;
 	v_show = fade.y > 0.0 ? 1.0 - smoothstep(fade.x, fade.y, yaw) * (1.0 - smoothstep(125.0, 150.0, yaw)) : 1.0;
 #endif
 }
