@@ -165,6 +165,9 @@ def tone(cfg, out, dst, tc):
             if nm == "skin" and "rosy" in tc:                    # 붉은 자리(볼, 입술)일수록 채도와 밝기를 따로: 붉은 정도(빨강 − 초록, 밝기에 대한 몫)의 눈금, 채도, 밝기
                 l = raw @ [0.2126, 0.7152, 0.0722]; r = nd.gaussian_filter((raw[..., 0] - raw[..., 1]) / np.maximum(l, 0.02), 2); q = tc["rosy"]
                 c = np.clip((l[..., None] + (raw - l[..., None]) * np.interp(r, q[0], q[1])[..., None]) * (tc["skin"][0] * np.interp(r, q[0], q[2]))[..., None], 0, 1)
+            if nm == "skin" and "ear" in tc:                     # 귀에는 얕은 그늘이 많아서, 붉은 정도마다 채도를 바꾸면 주황색 테가 생긴다. 귀는 한 값으로 맞춘다: [밝기, 채도, 가장자리를 섞는 폭]. 자리는 look.ear
+                q, e = tc["ear"], cfg["look"]["ear"]; n = c.shape[0]; y, x = np.mgrid[:n, :n] / n; low = y > .5; r = np.hypot((x - e[0] - np.where(low, cfg["look"].get("ear_other", 0), 0)) / e[2], (np.minimum(y, 1 - y) - e[1]) / e[3])
+                m = np.clip((1.1 - r) / q[2], 0, 1)[..., None]; c = c * (1 - m) + f(raw, q[:2]) * m
             if nm == "skin" and "tint" in tc:                    # 해가 노란 만큼 살의 색조를 되돌린다. 흰자는 살이 아니므로 따로 맞춘다(white: 채도와 색조)
                 ey = c[tuple(slice(p, p + cfg["atlas"]["skin"]["eye"][2]) for p in cfg["atlas"]["skin"]["eye"][1::-1])].copy(); c = np.clip(c * tc["tint"], 0, 1)
                 if "white" in tc: ex, ey_, ew = cfg["atlas"]["skin"]["eye"][:3]; c[ey_:ey_ + ew, ex:ex + ew] = np.clip(f(ey, [1.0, tc["white"][0]]) * tc["white"][1], 0, 1)
@@ -211,6 +214,9 @@ def tone(cfg, out, dst, tc):
                         w = np.load(g); u = np.stack([np.interp(np.log2(raw_l + 1e-3), w[nm + ".knot"], w[nm + ".curve"][:, i]) for i in range(3)], -1); keep = cfg["turn"]["ingame"].get("apart", []) if nm == "hair" else [[q / 2 for q in (cfg["atlas"]["skin"]["eye"][0], cfg["atlas"]["skin"]["eye"][1], cfg["atlas"]["skin"]["size"], cfg["atlas"]["skin"]["size"])]]
                         for kb in ([keep] if keep and not isinstance(keep[0], list) else keep): x0, y0, x1, y1 = [int(q * n / 1024) for q in kb[:4]]; u[y0:y1, x0:x1] = 0
                         c = np.clip(c * 2 ** u, 0, 1)
+                    if nm == "skin" and "ear.knot" in np.load(g).files:      # 귀는 밝기의 단계마다 맞춘 곡선으로(turn/earcurve.py)
+                        w = np.load(g); e = cfg["look"]["ear"]; y, x = np.mgrid[:n, :n] / n; low = y > .5; m = np.clip((1.1 - np.hypot((x - e[0] - np.where(low, cfg["look"].get("ear_other", 0), 0)) / e[2], (np.minimum(y, 1 - y) - e[1]) / e[3])) / .25, 0, 1)[..., None]
+                        c = np.clip(c * 2 ** (m * np.stack([np.interp(np.log2(raw_l + 1e-3), w["ear.knot"], w["ear.curve"][:, i]) for i in range(3)], -1)), 0, 1)
                     if nm == "skin":
                         e = cfg["atlas"]["skin"]["eye"]; y, x = np.mgrid[:e[2], :e[2]]; d = np.hypot(x + .5 - e[2] / 2, y + .5 - e[2] / 2) / e[2]; m = np.linspace(0, .5, 26); m = (m[1:] + m[:-1]) / 2; b = np.s_[e[1]:e[1] + e[2], e[0]:e[0] + e[2]]
                         c[b] = np.clip(c[b] / 2 ** k[b] * 2 ** np.stack([z["eye"][np.digitize(d, np.linspace(0, .5, 26)[1:-1]), i] if "eye" in cfg["turn"].get("ingame", {}) else np.interp(d, m, z["eye"][:, i]) for i in range(3)], -1), 0, 1)

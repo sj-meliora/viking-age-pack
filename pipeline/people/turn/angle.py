@@ -94,7 +94,7 @@ def main():
         fill = np.array(fill); tid, bc = t; y, x = np.nonzero(tid >= 0); X = (P[T[sel][tid[y, x]]] * bc[y, x][..., None]).sum(1); j = cKDTree(X).query(X * [-1, 1, 1] + [2 * float(cfg["turn"]["ingame"].get("mid", 4.4)), 0, 0])[1]; five = []
         for i, flip in ((2, 1), (1, 1), (0, 0), (1, 0), (2, 0)):
             v = fill[i]
-            if nm == "skin": u = np.zeros_like(v); u[y, x] = space(X, L[i][y, x], W[i][y, x], o.get("near", [3.5, 8, 18])); v = u
+            if nm == "skin": u = np.zeros_like(v); up = X[:, 2] > float(cfg["turn"]["ingame"].get("from", 1370)) - 40; u[y[up], x[up]] = space(X[up], L[i][y[up], x[up]], W[i][y[up], x[up]], o.get("near", [3.5, 8, 18])); v = u      # 팔과 손까지 넣으면 공간의 격자가 열 배로 커진다
             if flip: u = np.zeros_like(v); u[y, x] = v[y[j], x[j]]; v = u
             on = np.zeros((N, N)); on[y, x] = 1; v = nd.gaussian_filter(v * on[..., None], (3, 3, 0)) / np.maximum(nd.gaussian_filter(on, 3), 1e-3)[..., None]; five.append(v)
         k = (old[nm].repeat(N // old[nm].shape[1], 1).repeat(N // old[nm].shape[2], 2) if nm in old else 0) + o["step"] * np.array(five); m = k.mean(-1, keepdims=True); k = np.clip(m, -o["limit"][0], o["limit"][0]) + np.clip(k - m, -o["limit"][1], o["limit"][1]); s, f = o["size"], N // o["size"]; on = (tid >= 0).astype(float); n_ = nd.uniform_filter(on, f)[f // 2::f, f // 2::f]

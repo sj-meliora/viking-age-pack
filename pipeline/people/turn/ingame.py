@@ -155,7 +155,7 @@ def main():
         print("%s: 색 차이(ΔE) 중앙 %.1f, 90%% %.1f" % (k, np.median([q[2] for q in v]), np.median([q[3] for q in v])))
         for q in v: print("   %-6s %-8s ΔE %.1f / %.1f, 영상 − 게임 L %+.1f a %+.1f b %+.1f (%d점)" % q)
     if "--measure" in sys.argv: return
-    out = {}; curve = {}
+    out = {}; curve = {k: v for k, v in stored.items() if "." in k}
     for nm, bins in o.get("curve", {}).items():              # 영상과 게임에서 밝기의 순위가 같은 화소끼리 견준다. 자리가 조금 어긋나도 대비가 줄지 않는다
         q = np.linspace(0, 1, bins + 1); G, W_, Kn = np.zeros((bins, 3)), 0, np.zeros(bins)
         for rc, gc, rl, sh in pool[nm]:

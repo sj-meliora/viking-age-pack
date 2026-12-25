@@ -75,6 +75,7 @@ def main():
         R0 = curve(root, s); R = curve(hem, s) + [0, -o.get("out", 0) / 1e3, 0]; q = body[rim]; q = q[np.linalg.norm(q - eye, axis=1) < .035]; from_rim = q[np.linalg.norm(R[:, None] - q[None], axis=2).argmin(1)]; d = np.linalg.norm(R - from_rim, axis=1)
         if o.get("clump"): u = np.argsort(np.argsort(s)) // o["clump"][0]; lean = lean + (np.array([(s + lean)[u == v].mean() for v in u]) - s - lean) * o["clump"][1]      # 끝이 몇 올씩 모인다
         M_ = R + (curve(mid, np.clip(s + lean * .4, 0, 1)) - R0) * grow[:, None]; E = R + (curve(tip, np.clip(s + lean, 0, 1)) - R0) * grow[:, None]
+        if o.get("front"): ahead = np.interp(s, *zip(*o["front"])); M_[:, 1], E[:, 1] = R[:, 1] + (M_[:, 1] - R[:, 1]) * ahead, R[:, 1] + (E[:, 1] - R[:, 1]) * ahead      # 앞으로 나오는 만큼만 줄인다. 정면의 모양은 그대로이고, 옆에서 흰자를 가로지르지 않는다
         t = curve(hem, np.clip(s + .02, 0, 1)) - curve(hem, np.clip(s - .02, 0, 1)); t /= np.linalg.norm(t, axis=1)[:, None]; w = o["width"] / 2e3
         p = np.stack([R - t * w, R + t * w, M_ - t * w * .7, M_ + t * w * .7, E], 1); i = np.arange(k)[:, None, None] * 5 + m; T.append((np.array([[0, 1, 3], [0, 3, 2], [2, 3, 4]])[None] + i).reshape(-1, 3)); P.append(p.reshape(-1, 3)); m += 5 * k
         if o.get("liner"):                                   # 눈꺼풀의 가장자리를 따라 이어지는 짙은 선. 가닥만 있으면 게임의 해상도에서 점으로 끊긴다

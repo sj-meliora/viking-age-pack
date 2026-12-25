@@ -128,6 +128,7 @@ func _materials(who: String) -> Dictionary:
 	if look.has("hair_sun"): # 머리카락이 받는 해의 빛의 몫. 해가 난 한낮에만 머리카락이 영상보다 밝았다
 		for m in [hair, strand]: m.set_shader_parameter("sun", look.hair_sun)
 	if look.has("hair_inner"): hair.set_shader_parameter("inner_dim", look.hair_inner)
+	if look.has("inner_color"): hair.set_shader_parameter("inner_color", Vector4(look.inner_color[0], look.inner_color[1], look.inner_color[2], look.inner_color[3]))
 	if look.has("turn_at"): # 고개를 돌릴 때의 명암 (turn.gdshaderinc)
 		var dark := _turn_map(who + "-turn-skin")
 		var gold := _turn_map(who + "-turn-hair")

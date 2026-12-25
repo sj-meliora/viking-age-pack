@@ -123,6 +123,7 @@ python3 $T/bandfit.py $CFG $OUT $B            # 머리띠의 앞 가장자리를
 python3 $T/lock.py $CFG $OUT $B               # 귀 밑의 머리 다발을 영상의 자리로 내고, 다발과 땋은 머리의 뒤쪽, 머리띠 옆의 두피를 다시 칠한다 (한 번만, --paint는 칠하기만 한다)
 python3 $T/tuck.py $CFG $OUT                  # 옆에서 본 뒷머리의 윤곽을 영상에 맞춘다 (한 번만)
 python3 $T/lidpaint.py $CFG $OUT $B          # 윗눈꺼풀의 줄무늬와 눈꼬리의 얼룩을 고르고, 눈꺼풀의 자리를 lidmask.npz에 남긴다 (한 번만)
+python3 $T/canthus.py $CFG $OUT             # 눈꼬리 바깥의 절벽을 매끈하게 잇고, 눈머리에서 눈알을 뚫은 살을 뒤로 민다 (한 번만)
 python3 pipeline/people/lash.py $CFG $OUT     # 속눈썹을 새 눈꺼풀에 다시 심는다
 # 옷 입은 몸에 얹은 뒤(stand.py), 옷을 만들기 전에
 python3 $T/fringe.py $CFG $OUT $B              # 앞에서 본 옆머리의 바깥선을, 영상에서 오려 낸 가닥의 판으로 만든다
@@ -144,6 +145,7 @@ python3 pipeline/people/export.py $CFG $RIG $GLB                                
 # 위의 되풀이가 끝난 뒤에: 고개를 돌릴 때의 명암을 각도마다 맞춘다
 python3 $T/angle.py $CFG $OUT <영상을 푼 폴더> $GLB <그림 폴더> pipeline/results/lady/work/angle.npz    # 정면, 44도, 80도에서 남은 차이를 지도로 쌓는다
 python3 $T/angle.py $CFG --write pipeline/results/lady/work/angle.npz $GLB                                # 지도를 그림 두 장(<이름>-turn-skin.png, -hair.png)으로 낸다
+python3 $T/earcurve.py $CFG $OUT <영상을 푼 폴더> $GLB <그림 폴더> pipeline/results/lady/work/gain.npz       # 귀의 색을 자리가 아니라 밝기의 순위로 맞춘다
 ```
 
 - 배율은 셋이다. 자리마다의 배율(넓게 번지게 해서 정면과 옆이 만나는 곳에 선이 서지 않게 한다), 밝기의 단계마다의 곡선(`turn.ingame.curve`), 홍채와 흰자의 두 값(`turn.ingame.eye`).
@@ -154,6 +156,7 @@ python3 $T/angle.py $CFG --write pipeline/results/lady/work/angle.npz $GLB      
   - 귀: `ear`(그림에서의 자리와 크기), `ear_other`(오른쪽 귀의 어긋남). 이 자리에는 비스듬한 면의 그늘을 걸지 않는다.
   - 비스듬한 면의 그늘: `fall`, `fall_tint`, `fall_neck`. 머리카락: `hair_sun`, `hair_dim`, `hair_inner`(흘러내린 머리의 안쪽 면을 어둡게 하는 몫).
   - `turn_at`은 `angle.py --write`가 적는다.
+  - `ear_flat`은 귀의 [빛을 고르게 하는 몫, 왼쪽 귀가 보는 방향 셋]이고, `ear_satur`는 귀에서만 쓰는 채도다. `inner_color`는 머리카락 안쪽 면의 [색 셋, 덮는 몫]이다. `caruncle`은 눈머리의 붉은 살로, 흰자에 곱하는 [색 셋, 세기]다.
 
 - `tail.py`는 `settle.py`가 마지막 장들의 카메라를 밀어 놓았을 때 한 번만 쓴다. `track.py`를 돌리면 필요 없다.
 - `depth.py`는 `track.py`, `fuse.py`, `relief.py`가 함께 쓰는 함수의 모음이다.
