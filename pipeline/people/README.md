@@ -127,6 +127,7 @@ python3 $T/score.py $CFG $OUT $B <이름> --light    # 떼어 낸 빛을 다시 
 # game/godot에서: 사진과 같은 자리에서 찍는다. --dump=1이 카메라와 뼈의 자리를 함께 적는다
 sh tools/godot.sh --resolution 2340x1080 --fixed-fps 30 -- --test=face --scale=1.0 --out=<그림 폴더> --scenes=noon,cloud,late --shots=photo,photo40,photo78 --dump=1
 python3 $T/ingame.py $CFG $OUT <영상을 푼 폴더> $GLB <그림 폴더> pipeline/results/lady/work/gain.npz     # 재고, 배율을 쌓는다 (--measure는 재기만)
+python3 $T/gainjaw.py $CFG $OUT pipeline/results/lady/work/gain.npz     # 턱선 둘레의 배율을 고르게 해서, 목의 그늘이 볼에 얼룩으로 남지 않게 한다
 python3 $T/fine.py $CFG $OUT $GLB <그림 폴더> pipeline/results/lady/work/fine.npz     # 입 둘레만 텍스처의 화소마다 정면 사진에 맞춘다. ingame.py는 자리를 묶어 고쳐서 입꼬리의 가는 줄이 남는다
 python3 pipeline/people/export.py $CFG $RIG $GLB                                                      # 쌓인 배율을 곱해 다시 내보낸다. 두세 번 되풀이한다
 ```
