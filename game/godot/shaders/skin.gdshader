@@ -10,7 +10,9 @@ uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_d
 uniform vec3 tone = vec3(0.64, 0.605, 0.585);        // 그림의 살빛에 섞인 스튜디오의 빛을 뺀다
 uniform float satur = 1.12;
 uniform float satur_dark = 0.74;                    // 눈썹, 눈꺼풀, 입술처럼 어두운 곳. 화면의 대비가 어두운 색을 짙게 해서, 그대로 두면 주황빛이 된다
+uniform vec2 satur_at = vec2(0.12, 0.42);            // 어두운 곳의 채도에서 밝은 곳의 채도로 넘어가는 밝기. 화면은 어두운 살을 주황빛으로 짙게, 밝은 살을 창백하게 만든다
 uniform vec3 hair_tone = vec3(0.80);                // 두피의 머리카락은 hair.gdshader와 같은 빛으로 그린다
+uniform vec3 dense = vec3(1.0);                     // 살에 그린 머리카락은 비스듬히 볼수록 겹쳐 보여 촘촘하다. 그때 살에 곱하는 색. 옆이마가 맨살로 보여 얼굴이 넓었다
 uniform bool marked = true;                         // 그림의 투명도에 자리가 적혀 있는가: 0.5는 살, 크면 머리카락, 작으면 눈구멍
 uniform vec3 wrap = vec3(0.46, 0.28, 0.22);         // 볕이 그늘 쪽으로 번지는 만큼. 붉은빛이 가장 멀리 번진다
 uniform vec3 sun = vec3(0.74, 0.675, 0.65);         // 볕을 받은 살이 하얗게 날아가지 않게 누르는 몫
@@ -85,8 +87,8 @@ void fragment() {
 	} else {
 		float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
 		v_dip = calm * clamp(dip * 2.6, 0.0, 1.0);
-		vec3 flesh = mix(vec3(l), c, mix(satur_dark, satur, smoothstep(0.12, 0.42, l)) * (1.0 - 0.34 * v_dip)) * tone * pow(clamp(l / 0.40, 0.10, 1.0), -soft);
-		c = mix(flesh, c * hair_tone, hair);
+		vec3 flesh = mix(vec3(l), c, mix(satur_dark, satur, smoothstep(satur_at.x, satur_at.y, l)) * (1.0 - 0.34 * v_dip)) * tone * pow(clamp(l / 0.40, 0.10, 1.0), -soft);
+		c = mix(flesh, c * hair_tone, hair) * mix(vec3(1.0), dense, hair * (1.0 - smoothstep(0.30, 0.80, dot(NORMAL, VIEW))));
 		ROUGHNESS = 0.62;
 		SPECULAR = mix(0.30, 0.18, hair);
 		v_f0 = mix(0.024, 0.008, hair);

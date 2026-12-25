@@ -7,6 +7,7 @@
 영상과 조금씩 달라서 가장자리에 테가 선다. 그래서 사진과 모형을 같은 크기로 그려 놓고, 정한 폭보다 가는 무늬만 바꿔 넣는다. 넓은 색은 모형의 것이 그대로 남는다.
 자리가 조금 어긋나면 눈썹이 겹쳐 보이므로, 두 그림의 어긋남을 먼저 매끄러운 흐름으로 재서 맞춘다.
 설정: turn.pore = band 바꿔 넣는 무늬의 폭(mm), face [섞기 시작하는 정면의 정도, 다 쓰는 정도], shift 어긋남의 한계(mm), amount 세기, limit 밝기 비의 한계(2의 거듭제곱), eye 눈에서 비워 두는 거리(mm),
+root 옆이마를 덮은 머리카락 {line 머리카락이 살을 다 덮기 시작하는 선(사진의 화소), in 그 안쪽으로 번지는 폭(mm), skin 사진의 그늘을 재는 살의 띠 [선에서 안쪽으로 시작, 끝](mm), wide 그늘을 번지게 하는 폭(mm), lay 머리카락의 자리라고 적는 [선에서 다 찰 때까지의 폭(mm), 몫], face 정면의 정도 [시작, 끝], ear 비워 둘 귀의 타원들 [x, y, 가로, 세로]},
 rim 턱선의 둘레에서 튀는 밝기를 고르는 [폭, 둘레의 평균을 내는 폭](mm)
 """
 import os
@@ -38,6 +39,7 @@ def main():
         q = proj(X, cam); return np.concatenate([(q[:, :2] - M[:, 2]) @ Mi.T, q[:, 2:] / M[0, 0]], 1)
     Q = at(P); gl = GL(w, h)
     for nm in ("skin", "hair"): a = np.asarray(Image.open(os.path.join(work, nm + ".png")).convert("RGBA")).copy(); a[..., 3] = 255 if nm == "skin" else a[..., 3]; gl.texture(nm, a)
+    u_ = (K == 0) | (K >= 3); bare = np.array(gl.shade(Q, T[u_], UV[u_], K[u_], eye=eye)[0]).astype("f4")      # 덧댄 머리카락을 뺀 살만의 그림
     mine = np.asarray(gl.shade(Q, T, UV, K, eye=eye)[0]).astype("f4"); tid, bw = gl.ids_of(Q, T, UV, K); kind = np.where(tid >= 0, K[np.maximum(tid, 0)], -1); dep = np.where(tid >= 0, (Q[T[np.maximum(tid, 0)]][..., 2] * bw).sum(-1), -1e6); face = kind == 0
 
     # 어긋남: 살의 굴곡과 눈썹, 입술이 남도록 조금만 흐려서, 넓은 밝기를 뺀 두 그림의 흐름을 잰다
@@ -59,9 +61,18 @@ def main():
     k *= np.clip((o.get("side", 62) - np.abs(X[:, 0] - 4.4)) / 8, 0, 1)      # 귀는 겹친 살이 많아서 조금만 어긋나도 흰 줄이 선다
     ne = A.get("neck"); k = np.where((tx >= ne[0] - 8) & (tx < ne[0] + ne[2] + 8) & (ty >= ne[1] - 8) & (ty < ne[1] + ne[3] + 8), 0, k) if ne else k
     e = np.stack([nd.map_coordinates(dl[..., i], [q[:, 1] - .5, q[:, 0] - .5], order=1) for i in range(3)], 1) * k[:, None]
+    if "root" in o:                                          # 옆이마를 덮은 머리카락: 가는 무늬만이 아니라 색까지 사진의 것으로. 영상에서는 살빛과 섞여 얼굴이 넓어 보였다
+        r_ = o["root"]; B_ = np.array(r_["line"], float); s_ = np.linspace(0, len(B_) - 1, 600); B_ = np.stack([np.interp(s_, np.arange(len(B_)), B_[:, i]) for i in (0, 1)], 1); c_ = B_.mean(0); dd, ii = cKDTree(B_).query(q[:, :2]); out_ = np.sign(((q[:, :2] - B_[ii]) * (B_[ii] - c_)).sum(1)) * dd / mm
+        ear = np.minimum.reduce([np.hypot((q[:, 0] - x_) / a_, (q[:, 1] - y_) / b_) for x_, y_, a_, b_ in r_["ear"]]); w_ = np.clip((out_ + r_["in"]) / r_["in"], 0, 1); w_ = w_ * w_ * (3 - 2 * w_) * np.clip((to - r_["face"][0]) / (r_["face"][1] - r_["face"][0]), 0, 1) * seen * np.clip((ear - 1) / .25, 0, 1) * np.clip((B_[:, 1].max() + 3 * mm - q[:, 1]) / (4 * mm), 0, 1)
+        on_ = nd.binary_erosion(face, iterations=3)
+        # 사진은 한쪽이 그늘져 있고 모형은 좌우의 밝기를 고른 것이다. 선 안쪽의 살에서 둘의 비를 재어 이어 붙이면 그늘은 남고 머리카락의 짙기만 옮는다
+        yy, xx = np.mgrid[:h:4, :w:4]; g4 = np.stack([xx.ravel(), yy.ravel()], 1).astype(float); d4, i4 = cKDTree(B_).query(g4); o4 = (np.sign(((g4 - B_[i4]) * (B_[i4] - c_)).sum(1)) * d4 / mm).reshape(yy.shape); lp, lb = lg(photo, 1.0 * mm)[::4, ::4], lg(bare, 1.0 * mm)[::4, ::4]; a_, b_ = r_["skin"]; mk = ((o4 < -a_) & (o4 > -b_) & on_[::4, ::4]).astype("f4"); z = r_["wide"] * mm / 4; sh_ = np.stack([nd.gaussian_filter((lb - lp)[..., i] * mk, z) for i in range(3)], -1) / np.maximum(nd.gaussian_filter(mk, z), 1e-6)[..., None]; sh_ = np.minimum(sh_.mean(-1, keepdims=True), r_.get("shade", .7)) * np.ones(3); sh_ = cv2.resize(sh_.astype("f4"), (w, h), interpolation=cv2.INTER_LINEAR)
+        full = np.clip(lg(photo, fine) + sh_ - lg(bare, .3), -2, 2) * r_.get("amount", 1.0); v_ = np.stack([nd.map_coordinates(full[..., i], [q[:, 1] - .5, q[:, 0] - .5], order=1) for i in range(3)], 1); w_ = w_ * nd.gaussian_filter(nd.binary_erosion(on_, iterations=2).astype("f4"), 2)[iy, ix]; e = e * (1 - w_[:, None]) + v_ * w_[:, None]
+        # 옆으로 누운 살(관자놀이)에는 색을 옮기지 않는다. 비스듬히 본 머리카락의 짙기라서 옆에서 보면 검은 덩어리가 된다. 머리카락의 자리라고만 적어 두면 셰이더(skin.gdshader의 dense)가 보는 각도에 따라 짙게 한다
+        lay = np.clip(out_ / r_["lay"][0], 0, 1) * np.clip((ear - 1) / .25, 0, 1) * np.clip((B_[:, 1].max() + 3 * mm - q[:, 1]) / (4 * mm), 0, 1) * seen * (kind[iy, ix] == 0); img[ty, tx, 3] = np.maximum(img[ty, tx, 3], 128 + 127 * r_["lay"][1] * lay) if "lay" in r_ else img[ty, tx, 3]; print("머리뿌리: 바꾼 화소 %d, 밝기 비의 가운데 %.2f, 사진의 그늘 왼 %.2f 오른 %.2f" % ((w_ > .5).sum(), np.median(v_[w_ > .5].mean(1)), sh_[850, 660].mean(), sh_[850, 1400].mean()))
     if "rim" in o:                                           # 턱선의 둘레: 사진보다 밝거나 어둡게 튀는 자리만, 둘레의 평균으로 맞춘다. 턱 밑에 밝은 줄이 서 있었다
-        J = np.array(cfg["turn"]["jaw"]["line"], float); s_ = np.linspace(0, len(J) - 1, 400); J = np.stack([np.interp(s_, np.arange(len(J)), J[:, i]) for i in (0, 1)], 1); mk = nd.binary_erosion(face, iterations=3).astype("f4"); nb = lambda a, z: np.stack([nd.gaussian_filter(a[..., i] * mk, z) for i in range(3)], -1) / np.maximum(nd.gaussian_filter(mk, z), 1e-3)[..., None]
-        rho = nb(np.log2(mine + 6) - np.log2(photo + 6), 1.2 * mm); dv = -np.clip(rho - nb(rho, o["rim"][1] * mm), -.7, .7); near_j = np.exp(-(cKDTree(J).query(q[:, :2])[0] / mm / o["rim"][0]) ** 2); g_ = near_j * np.clip((to - .05) / .25, 0, 1) * seen; e = e + np.stack([nd.map_coordinates(dv[..., i], [q[:, 1] - .5, q[:, 0] - .5], order=1) for i in range(3)], 1) * g_[:, None]
+        J = np.array(cfg["turn"]["jaw"]["line"], float); s_ = np.linspace(0, len(J) - 1, 400); J = np.stack([np.interp(s_, np.arange(len(J)), J[:, i]) for i in (0, 1)], 1); mk = nd.binary_erosion(face & nd.binary_erosion(nd.gaussian_filter(photo @ [.3, .59, .11], .6 * mm) > 62, iterations=int(.6 * mm)), iterations=3).astype("f4"); nb = lambda a, z: np.stack([nd.gaussian_filter(a[..., i] * mk, z) for i in range(3)], -1) / np.maximum(nd.gaussian_filter(mk, z), 1e-3)[..., None]
+        rho = nb(np.log2(mine + 6) - np.log2(photo + 6), 1.2 * mm); dv = -np.clip(rho - nb(rho, o["rim"][1] * mm), -.7, .7); near_j = np.exp(-(cKDTree(J).query(q[:, :2])[0] / mm / o["rim"][0]) ** 2); g_ = near_j * np.clip((to - .05) / .25, 0, 1) * seen * nd.gaussian_filter(mk, .8 * mm)[iy, ix]; e = e + np.stack([nd.map_coordinates(dv[..., i], [q[:, 1] - .5, q[:, 0] - .5], order=1) for i in range(3)], 1) * g_[:, None]
     img[ty, tx, :3] = (img[ty, tx, :3] + 6) * 2 ** e - 6
     Image.fromarray(img.round().clip(0, 255).astype("u1")).save(f); print("바꾼 화소 %d, 결의 세기(가운데) %.3f" % ((k > .5).sum(), np.abs(e[k > .5]).mean()))
 

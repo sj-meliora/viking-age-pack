@@ -83,12 +83,17 @@ def view(gl, Q, T, uv, kind, sel, tx, image, scale=1.0):
     C = np.zeros(t.shape + (3,), "f4"); W_ = np.zeros(t.shape, "f4"); C[y, x] = c; W_[y, x] = seen * np.clip((face - .3) / .4, 0, 1); return C, W_
 
 
-def even(o, nm, t, on):
+def even(o, nm, t, on, pos=None):
     """쌓인 배율을 매끈하게 잇는다. 정면에서 잰 값과 옆에서 잰 값은 빛이 달라서 서로 다르고, 만나는 곳에 선이 섰다. 그래서 넓게 번지게 하고, 가운뎃값에서 벗어나는 폭을 막는다.
-    even {살, 머리카락: [밝기가 번지는 폭, 어둡게, 밝게 벗어나는 한계, 색조가 번지는 폭, 색조의 한계]}"""
+    even {살, 머리카락: [밝기가 번지는 폭, 어둡게, 밝게 벗어나는 한계, 색조가 번지는 폭, 색조의 한계]}
+    focus {at [앞에서 본 자리 x, z](mm), size [가로, 세로 반지름], fade 가장자리의 몫, even 위와 같은 다섯 값}: 정면에서 똑똑히 보이는 코와 입은 좁게 번지게 해서, 코 밑과 윗입술에 지는 게임의 그늘까지 고친다"""
     if nm not in o.get("even", {}): return t
     s, lo, hi, st, lt = o["even"][nm]; e = t.mean(-1); m = np.median(e[on]); w = nd.gaussian_filter(on.astype(float), s) + 1e-4; e = nd.gaussian_filter(np.where(on, e, m), s, mode="nearest"); c = t - t.mean(-1, keepdims=True); mc = np.median(c[on], 0); c = nd.gaussian_filter(np.where(on[..., None], c, mc), (st, st, 0), mode="nearest")
     d = e - m; d = np.where(d > 0, hi * np.tanh(d / hi), lo * np.tanh(d / lo)); r = (m + d)[..., None] + mc + np.clip(c - mc, -lt, lt)
+    if nm == "skin" and "focus" in o and pos is not None:
+        for f in o["focus"]:
+            s, lo, hi, st, lt = f["even"]; e = t.mean(-1); W1 = lambda z: np.maximum(nd.gaussian_filter(on.astype(float), z), 1e-4); b1 = lambda a, z: nd.gaussian_filter(np.where(on, a, 0), z) / W1(z); e1 = b1(e, s) - m; e1 = np.where(e1 > 0, hi * np.tanh(e1 / hi), lo * np.tanh(e1 / lo)); c1 = np.stack([b1(c0_, st) for c0_ in np.moveaxis(t - t.mean(-1, keepdims=True), -1, 0)], -1)
+            r1 = (m + e1)[..., None] + mc + np.clip(c1 - mc, -lt, lt); d_ = np.hypot((pos[..., 0] - f["at"][0]) / f["size"][0], (pos[..., 2] - f["at"][1]) / f["size"][1]); k = np.clip((1 - d_) / f["fade"], 0, 1); k = (k * k * (3 - 2 * k) * (pos[..., 1] < f.get("front", -60)))[..., None]; r = r * (1 - k) + r1 * k
     if nm == "hair" and "apart" in o: x0, y0, x1, y1 = [int(q) for q in o["apart"]]; q = t[y0:y1, x0:x1]; r[y0:y1, x0:x1] = np.median(q, (0, 1)) + np.clip(nd.gaussian_filter(q, (6, 6, 0), mode="nearest") - np.median(q, (0, 1)), -.2, .2)      # 머리띠는 머리카락과 색이 달라서 따로 잇는다
     return r
 
@@ -157,14 +162,14 @@ def main():
         s, w = S[nm]; g = s / np.maximum(w, 1e-6)[..., None]; t, bc = texB[0 if nm == "skin" else 1]; y, x = np.nonzero(t >= 0); X = (P[T[sel][t[y, x]]] * bc[y, x][..., None]).sum(1); own = w[y, x]; mid = float(o.get("mid", 4.4))
         see = own > .02; tr = cKDTree(X[see]); d, i = tr.query(X * [-1, 1, 1] + [2 * mid, 0, 0]); mw = own[see][i] * np.exp(-(d / 4) ** 2); mg = g[y[see], x[see]][i]      # 반대쪽 얼굴에서 잰 값
         c = np.minimum(own, 1); mw = np.minimum(mw, 1) * o.get("mirror", .5); v = (g[y, x] * c[:, None] + mg * mw[:, None]) / np.maximum(c + mw, 1e-6)[:, None]; h = np.minimum(c + mw, 1)
-        med = np.median(g[y[see], x[see]], 0); ramp = np.clip((X[:, 2] - o["from"]) / 40, 0, 1); h = h * ramp * ramp * (3 - 2 * ramp); G = np.zeros((n, n, 3)); H = np.zeros((n, n)); G[y, x] = v; H[y, x] = h
+        med = np.median(g[y[see], x[see]], 0); ramp = np.clip((X[:, 2] - o["from"]) / 40, 0, 1); h = h * ramp * ramp * (3 - 2 * ramp); G = np.zeros((n, n, 3)); H = np.zeros((n, n)); G[y, x] = v; H[y, x] = h; pos = np.full((n, n, 3), 1e6); pos[y, x] = X
         gray = G.mean(-1, keepdims=True); tint = G - gray; r = np.zeros((n, n, 3)); left = np.ones((n, n, 1))
         def near(A, s): return nd.gaussian_filter(A * H[..., None], (s, s, 0)) / np.maximum(nd.gaussian_filter(H, s), 1e-5)[..., None]
         tone_ = near(tint, o["tint"][nm]) if o["tint"][nm] else np.broadcast_to((med - med.mean()), tint.shape)      # 색조는 넓게 번지게 한다. 배경이 한두 점 섞여도 초록 얼룩이 생기지 않는다
         for s in (1, 2, 4, 8, 16, 32, 64):                   # 안 보인 곳은 가까운 값부터 차례로 넓게 찾아 잇는다. 잰 곳의 끝에 선이 서지 않는다
             a = np.clip(nd.gaussian_filter(H, s) * 2.5, 0, 1)[..., None]; r = r + left * a * near(gray, s); left = left * (1 - a)
         r = r + left * med.mean(); a = np.clip(nd.gaussian_filter(H, 24) * 8, 0, 1)[..., None]; r = r + tone_ * a + (med - med.mean()) * (1 - a)
-        r = nd.gaussian_filter(r, (1, 1, 0)); print(nm, "이번에 곱할 값의 중앙", (2 ** med).round(3).tolist()); t = old.get(nm, 0) + r * o["step"]; e = t.mean(-1, keepdims=True); out[nm] = even(o, nm, np.clip(e, -o["limit"][0], o["limit"][0]) + np.clip(t - e, -o["limit"][1], o["limit"][1]), H > .02)
+        r = nd.gaussian_filter(r, (1, 1, 0)); print(nm, "이번에 곱할 값의 중앙", (2 ** med).round(3).tolist()); t = old.get(nm, 0) + r * o["step"]; e = t.mean(-1, keepdims=True); out[nm] = even(o, nm, np.clip(e, -o["limit"][0], o["limit"][0]) + np.clip(t - e, -o["limit"][1], o["limit"][1]), H > .02, pos)
     ex_, ey_, ew = [q * n / A["skin"]["size"] for q in A["skin"]["eye"]]; y, x = np.mgrid[:n, :n]; d = np.hypot(x + .5 - ex_ - ew / 2, y + .5 - ey_ - ew / 2) / ew; bins = np.linspace(0, .5, 26); L = np.zeros((25, 3)); w = np.zeros(25)
     for q in ("eye.L", "eye.R"):                             # 눈알은 좌우가 한 그림을 쓴다. 가운데에서의 거리마다 하나의 값
         s, c = S[q]; k = np.digitize(d, bins) - 1; on = c > .02

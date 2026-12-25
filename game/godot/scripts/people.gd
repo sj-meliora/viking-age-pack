@@ -107,7 +107,7 @@ func _materials(who: String) -> Dictionary:
 		lash.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	var hair := _shaded("hair", who + "-hair")
 	var strand := _shaded("strand", who + "-hair") # 흘러내린 머리의 바깥 가장자리. 뒤의 그림과 섞어 그린다
-	for k in ["portrait", "wide", "deep"]:
+	for k in ["portrait", "wide", "deep", "key"]:
 		for m in [hair, strand]:
 			if look.has(k): m.set_shader_parameter(k, Vector3(look[k][0], look[k][1], look[k][2]) if look[k] is Array else look[k]) # 얼굴과 머리카락은 같은 앞빛을 받는다
 	return {"skin": skin, "hair": hair, "cloth": cloth, "lash": lash, "strand": strand}
