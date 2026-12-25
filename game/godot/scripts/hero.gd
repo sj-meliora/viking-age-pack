@@ -42,12 +42,14 @@ var kind := "full"
 var rig: Dictionary = {}
 var rigs := {}
 var bounced: Array[StandardMaterial3D] = [] # 땅에서 되비친 빛을 받는 옷의 재질
+var skins: Array[ShaderMaterial] = []       # 살의 재질
 var _bounce := -1.0
 
 func set_bounce(v: float) -> void:
 	if absf(v - _bounce) < 0.002: return
 	_bounce = v
 	for m in bounced: m.emission_energy_multiplier = v
+	for k in skins: k.set_shader_parameter("fill", v)
 
 var world # World: 바위와 울타리
 var safe_pos := Vector3.ZERO # 갈 수 있는 범위 안에 있던 마지막 자리
@@ -192,7 +194,8 @@ func _load_rig(path: String) -> Dictionary:
 	return r
 
 # 재질을 손본다. 가져온 재질은 면마다(surface) 하나씩이고, 이름은 Blender의 재질 이름이다.
-# - 살(hero-body): 가져온 재질은 거칠기 1이라 분필처럼 보인다. 피부답게 조금 윤이 나게 하고 빛 번짐(SSS)을 켠다.
+# - 살(hero-body): 가져온 재질은 거칠기 1이라 분필처럼 보인다. 피부답게 조금 윤이 나게 하고 빛 번짐(SSS)을 켠다. 아래를 보는 살은
+#   되비친 빛을 받는다 (shaders/hero_skin.gdshaderinc).
 # - 튜닉(tunic)과 바지(trousers): 축융한 양모라 반사를 약하게 둔다. 엔진의 기본 반사(0.5)는 어두운 천 위에 회색 막을
 #   씌운다. 천의 잔털이 빛을 받는 모습은 가장자리 빛(rim)으로 흉내 낸다.
 # - 신발(shoes): 거칠기는 가져온 그림(무광의 길든 가죽)을 쓰고, 반사는 Blender의 값(Specular IOR Level 0.3)에 맞춰 0.3으로
@@ -206,17 +209,15 @@ func _tune_materials(mi: MeshInstance3D) -> void:
 		var m: StandardMaterial3D = mat.duplicate()
 		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		var n := m.resource_name
-		if n.begins_with("hero-body"):
-			m.roughness = 0.62
-			m.metallic_specular = 0.42
-			m.rim_enabled = true
-			m.rim = 0.18
-			m.rim_tint = 0.6
-			m.subsurf_scatter_enabled = Settings.sss
-			m.subsurf_scatter_strength = 0.22
-			m.subsurf_scatter_skin_mode = true
-			m.set_meta("skin", true)
-		elif n.begins_with("tunic") or n.begins_with("trousers"):
+		if n.begins_with("hero-body"): # 턱 밑이 새까매지지 않게 따로 만든 재질로 그린다 (shaders/hero_skin.gdshaderinc)
+			var k := ShaderMaterial.new()
+			k.shader = _skin_shader(Settings.sss)
+			k.set_shader_parameter("tex", m.albedo_texture)
+			if m.normal_texture: k.set_shader_parameter("normal_tex", m.normal_texture)
+			skins.append(k)
+			mi.set_surface_override_material(i, k)
+			continue
+		if n.begins_with("tunic") or n.begins_with("trousers"):
 			m.metallic_specular = 0.15
 			m.rim_enabled = true
 			m.rim = 0.25
@@ -240,12 +241,10 @@ func _tune_materials(mi: MeshInstance3D) -> void:
 
 # 화질을 바꾸면 살의 빛 번짐을 켜거나 끈다
 func set_sss(on: bool) -> void:
-	for k in rigs:
-		for m in rigs[k].root.find_children("*", "MeshInstance3D", true, false):
-			var mi: MeshInstance3D = m
-			for i in mi.get_surface_override_material_count():
-				var mat = mi.get_surface_override_material(i)
-				if mat is StandardMaterial3D and mat.has_meta("skin"): mat.subsurf_scatter_enabled = on
+	for k in skins: k.shader = _skin_shader(on)
+
+func _skin_shader(sss: bool) -> Shader:
+	return load("res://shaders/hero_skin%s.gdshader" % ("_sss" if sss else ""))
 
 # 한 주기를 고르게 나눠 두 발이 골반보다 얼마나 앞에 있는지 잰다.
 # lead: 왼발이 가장 앞에 오는 때(0~1). pass: 두 발이 나란히 지나는 때(박자의 값).

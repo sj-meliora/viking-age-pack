@@ -146,6 +146,8 @@ python3 pipeline/people/export.py $CFG $RIG $GLB                                
 python3 $T/angle.py $CFG $OUT <영상을 푼 폴더> $GLB <그림 폴더> pipeline/results/lady/work/angle.npz    # 정면, 44도, 80도에서 남은 차이를 지도로 쌓는다
 python3 $T/angle.py $CFG --write pipeline/results/lady/work/angle.npz $GLB                                # 지도를 그림 두 장(<이름>-turn-skin.png, -hair.png)으로 낸다
 python3 $T/rankcurve.py $CFG $OUT <영상을 푼 폴더> $GLB <그림 폴더> pipeline/results/lady/work/gain.npz       # 귀, 땋은 머리, 머리띠의 색을 자리가 아니라 밝기의 순위로 맞춘다
+# 영상에 찍히지 않은 오른쪽: 머리의 형태(정점의 짝과 무늬 좌표)가 바뀔 때마다 다시 만든다
+python3 $T/twin.py $CFG $OUT pipeline/results/lady/work/twin.npz                                          # 다 맞춘 왼쪽의 색을 오른쪽에 뒤집어 옮기는 지도. export.py가 색의 마지막에, angle.py --write가 명암의 지도에 쓴다
 ```
 
 - 배율은 셋이다. 자리마다의 배율(넓게 번지게 해서 정면과 옆이 만나는 곳에 선이 서지 않게 한다), 밝기의 단계마다의 곡선(`turn.ingame.curve`), 홍채와 흰자의 두 값(`turn.ingame.eye`).
@@ -155,7 +157,9 @@ python3 $T/rankcurve.py $CFG $OUT <영상을 푼 폴더> $GLB <그림 폴더> pi
   - 눈: `glint`(맺힌 빛의 자리, 크기, 세기)와 `glint_soft`(가장자리의 부드러움), `glint_turn`(비스듬히 볼 때 맺힌 빛이 사라지는 범위), `veil`(비스듬히 볼 때 눈동자에 끼는 옅은 잿빛), `iris_turn`(비스듬히 볼 때 눈동자를 줄이는 몫), `eye_ball`(그림의 가로와 세로 반지름, 공의 반지름, 깊이의 눈금, mm). `eye_ball`을 적으면 `export.py`가 눈알의 깊이를 정점 색에 적고, 셰이더가 눈동자를 반듯한 공 위에 그린다.
   - 귀: `ear`(그림에서의 자리와 크기), `ear_other`(오른쪽 귀의 어긋남). 이 자리에는 비스듬한 면의 그늘을 걸지 않는다.
   - 비스듬한 면의 그늘: `fall`, `fall_tint`, `fall_neck`. 머리카락: `hair_sun`, `hair_dim`, `hair_inner`(흘러내린 머리의 안쪽 면을 어둡게 하는 몫).
-  - `turn_at`은 `angle.py --write`가 적는다.
+  - `turn_at`은 `angle.py --write`가 적는다. 오른쪽의 두 층은 왼쪽에서 본 모습을 뒤집은 모습이 되게 셈하므로, 텍스처를 다시 낸 다음에 돌린다.
+  - `swing`은 앞빛과 비스듬한 면의 그늘의 좌우를 보이는 쪽에 맞춰 뒤집는 각(도)이다. 영상은 인물의 왼쪽만 보여 주어서 빛이 늘 화면의 오른쪽에서 든다. 0이면 뒤집지 않는다.
+  - `strand_fade`는 정면의 윤곽만 맡는 머리 가장자리의 판을 옅게 하기 시작하는 각과 다 없애는 각이다. `cloth_bounce`는 해를 등진 옷이 되받는 빛의 [천의 색을 띠는 몫, 잔털이 흩는 몫]이다.
   - `ear_flat`은 귀의 [빛을 고르게 하는 몫, 왼쪽 귀가 보는 방향 셋]이고, `ear_satur`는 귀에서만 쓰는 채도다. `inner_color`는 머리카락 안쪽 면의 [색 셋, 덮는 몫]이다. `caruncle`은 눈머리의 붉은 살로, 흰자에 곱하는 [색 셋, 세기]다.
 
 - `tail.py`는 `settle.py`가 마지막 장들의 카메라를 밀어 놓았을 때 한 번만 쓴다. `track.py`를 돌리면 필요 없다.

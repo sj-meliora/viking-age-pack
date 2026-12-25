@@ -957,7 +957,8 @@ const FACE_SCENES := {
 	"evening": ["evening", "sun", "garden", 0.0], "cloud": ["late", "cloud", "garden", 0.0], "back": ["late", "sun", "garden", 180.0],
 	"hall": ["night", "sun", "hearth", 0.0]}
 const FACE_SHOTS := {"near": [0.0, 0.62, 0.0], "side": [38.0, 0.66, 0.02], "talk": [-22.0, 1.5, 0.05], "play": [12.0, 3.4, 0.25],
-	"photo": [-1.7, 1.405, 0.0, 18.5], "photo40": [40.0, 1.405, 0.0, 15.9], "photo78": [75.8, 1.405, 0.0, 15.9], "photo84": [84.0, 1.405, 0.0, 15.9], "bust": [0.0, 7.0, 0.0, 7.0],
+	"photo": [-1.7, 1.405, 0.0, 18.5], "photo40": [40.0, 1.405, 0.0, 15.9], "photo78": [75.8, 1.405, 0.0, 15.9], "photo84": [84.0, 1.405, 0.0, 15.9], "rphoto40": [-40.0, 1.405, 0.0, 15.9], "rphoto78": [-75.8, 1.405, 0.0, 15.9],
+	"pairl": [80.0, 2.6, 0.1, 34.0], "pairr": [-80.0, 2.6, 0.1, 34.0], "backl": [28.0, 2.5, 0.12, 30.0], "backr": [-28.0, 2.5, 0.12, 30.0], "bust": [0.0, 7.0, 0.0, 7.0],
 	"behind": [180.0, 0.95, 0.12], "over": [150.0, 0.95, 0.5], "follow": [180.0, 3.4, 1.1], "waist": [180.0, 1.5, -0.25]} # photo: 멀리서 좁은 화각으로, 입력 그림과 같은 원근 (닮음을 재는 데 쓴다)
 # 카메라와 뼈의 자리를 적는다: 그림의 화소가 모형의 어느 점인지 바깥에서 셈하는 데 쓴다 (pipeline/people/turn/ingame.py)
 func _dump_pose(p: Dictionary, to: String) -> void:
@@ -992,6 +993,12 @@ func _face() -> void:
 		p.yaw += deg_to_rad(e[3])
 		p.left = 1e6
 		p.calm = not args.has("look")
+		if args.has("face_hero"):                           # 주인공이 이만큼 앞에 마주 서고, 인물은 고개를 들어 바라본다 (--shots=pairl,pairr,backl,backr와 함께)
+			var to_hero := Vector2(sin(p.yaw), cos(p.yaw)) * float(args["face_hero"])
+			main.hero.place(p.pos.x + to_hero.x, p.pos.y + to_hero.y, p.yaw + PI)
+			p.calm = false
+			p.met = true
+			p.meet = 1e6
 		p.fresh_light = true
 		for i in 45: ps.step(dt, main.hero.position, p.node.position)
 		for sp in str(args.get("shots", "near,side,talk,play")).split(","):

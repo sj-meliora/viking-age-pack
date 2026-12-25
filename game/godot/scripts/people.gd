@@ -131,13 +131,14 @@ func _materials(who: String) -> Dictionary:
 		lash.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	var hair := _shaded("hair", who + "-hair")
 	var strand := _shaded("strand", who + "-hair") # 흘러내린 머리의 바깥 가장자리. 뒤의 그림과 섞어 그린다
-	for k in ["portrait", "wide", "deep", "key", "key_view"]:
+	for k in ["portrait", "wide", "deep", "key", "key_view", "swing"]:
 		for m in [hair, strand]:
 			if look.has(k): m.set_shader_parameter(k, Vector3(look[k][0], look[k][1], look[k][2]) if look[k] is Array else look[k]) # 얼굴과 머리카락은 같은 앞빛을 받는다
 	if look.has("hair_dim"): # 옆과 뒤에서 볼 때 머리카락이 받는 해의 빛을 줄이는 정도. 살과 따로 맞춘다
 		for m in [hair, strand]: m.set_shader_parameter("side_dim", look.hair_dim)
 	if look.has("hair_sun"): # 머리카락이 받는 해의 빛의 몫. 해가 난 한낮에만 머리카락이 영상보다 밝았다
 		for m in [hair, strand]: m.set_shader_parameter("sun", look.hair_sun)
+	if look.has("strand_fade"): strand.set_shader_parameter("fade", Vector2(look.strand_fade[0], look.strand_fade[1])) # 정면의 윤곽만 맡는 판을, 비스듬히 볼 때 없앤다
 	if look.has("hair_inner"): hair.set_shader_parameter("inner_dim", look.hair_inner)
 	if look.has("inner_color"): hair.set_shader_parameter("inner_color", Vector4(look.inner_color[0], look.inner_color[1], look.inner_color[2], look.inner_color[3]))
 	if look.has("turn_at"): # 고개를 돌릴 때의 명암 (turn.gdshaderinc)
@@ -153,6 +154,8 @@ func _cloth(tex: String, inf: Dictionary) -> ShaderMaterial:
 	var cloth := _shaded("cloth", tex)
 	cloth.set_shader_parameter("normal_tex", _tex(tex + "-n"))
 	cloth.set_shader_parameter("orm", _tex(tex + "-orm"))
+	var gain: Variant = inf.get("look", {}).get("cloth_bounce") # 해를 등진 옷이 되받는 빛 [천의 색을 띠는 몫, 잔털이 흩는 몫]
+	if gain is Array: cloth.set_shader_parameter("bounce", Vector2(gain[0], gain[1]))
 	if inf.has("weave") and not tex.contains("night"): # 가까이서 보이는 옷감의 올
 		cloth.set_shader_parameter("weave", _tex(tex.replace("-cloth", "-weave")))
 		cloth.set_shader_parameter("weave_amount", float(inf.weave))

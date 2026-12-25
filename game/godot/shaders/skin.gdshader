@@ -46,6 +46,7 @@ uniform vec4 eye_ball = vec4(0.0);                   // 눈동자를 공 위에 
 uniform float glint_soft = 0.35;                      // 맺힌 빛의 가장자리가 흐려지기 시작하는 자리. 작을수록 부드럽다
 uniform float dull = 0.0;                             // 입안처럼 어두운 살이 하늘을 비추지 않게 한다. 위를 보는 입술 안쪽이 잿빛 띠로 떠 보였다
 uniform float eye_dim = 0.0;                        // 옆에서 볼 때 눈알을 어둡게 하는 정도. 눈꺼풀과 속눈썹이 흰자를 가려 그늘지는 몫이다
+uniform vec2 eye_side = vec2(0.12, 0.78);           // 눈알을 다 어둡게 하는 방향과 그대로 두는 방향 (카메라 쪽이 얼굴 앞과 이루는 각의 코사인)
 uniform float wide = 0.0;                             // 앞빛이 옆과 아래까지 감싸는 정도. 0이면 턱의 아래 가장자리가 빛을 못 받아 적갈색 띠로 남는다
 uniform float soft_key = 0.7;                       // 앞빛에서 스스로 가린 그늘을 옅게 하는 정도
 uniform float ao = 0.45;                            // 스스로 가린 몫이 하늘빛을 줄이는 정도
@@ -61,6 +62,7 @@ uniform vec4 glint = vec4(0.0);                     // 눈동자에 맺힌 빛: 
 uniform float eye_lod = 0.0;                        // 멀리서 눈동자를 흐리게 읽는 한계. 0이면 늘 가장 큰 그림을 읽어서 눈동자가 거칠게 깨진다
 uniform float soft = 0.24;                          // 그림에 이미 든 그늘(눈썹 밑, 코 옆)을 옅게 하는 정도. 게임의 빛과 겹쳐 두 번 어두워진다
 uniform float eye_tone = 1.0;
+uniform vec3 eye_deep = vec3(0.0);                  // 눈에서 가장 어두운 자리의 바탕색. 사진의 눈동자와 속눈썹 밑은 새까맣지 않다. 새까맣게 두면 눈빛이 세 보인다
 uniform float eye_fill = 1.0;
 
 varying vec4 v_open; // 빛이 열린 쪽과 벌어진 각도의 코사인. 눈알에서는 x가 왼눈(+)과 오른눈(-), y와 z가 열린 쪽의 옆과 위
@@ -68,6 +70,7 @@ varying float v_f0;
 varying float v_hair;
 varying float v_dip;
 varying float v_ear;
+varying flat float v_side;                           // 앞빛이 드는 쪽 (turn.gdshaderinc의 side_of)
 
 // 카메라가 얼굴의 앞에 있으면 0, 옆과 뒤로 가면 1
 float aside(mat4 inv_view) {
@@ -93,6 +96,7 @@ float ahead(mat4 inv_view) {
 void vertex() {
 	// 팔다리와 발에는 구워 둔 원뿔이 없다. 정점 색이 없으면 흰색으로 읽혀서, 빛이 닫힌 것으로 셈해 새까매졌다
 	v_open = marked ? (COLOR * 255.0 - 128.0) / 127.0 : vec4(0.0);
+	v_side = side_of(to_rest * INV_VIEW_MATRIX[2].xyz);
 }
 
 void fragment() {
@@ -136,7 +140,7 @@ void fragment() {
 		c *= mix(vec3(1.0), vec3(0.34, 0.25, 0.22), corner.y * smoothstep(0.58, 1.08, x));
 		float disc = length(at);
 		c = mix(c, veil.rgb, veil.a * away * smoothstep(0.13, 0.22, disc) * (1.0 - smoothstep(0.32, 0.41, disc)));
-		c *= eye_tone;
+		c = sqrt(c * c + eye_deep * eye_deep) * eye_tone;
 		vec2 g = (q - vec2(-0.08, top + 0.17)) / vec2(0.07, 0.05);
 		vec2 h = abs(q - gaze - glint.xy) / max(glint.z, 1e-3);
 		c += glint.w > 0.0 ? glint.w * (1.0 - glint_side * aside(INV_VIEW_MATRIX)) * (1.0 - away) * vec3(0.90, 0.97, 1.0) * (1.0 - smoothstep(glint_soft, 1.0, pow(h.x * h.x * h.x + h.y * h.y * h.y, 0.3333))) * smoothstep(0.02, 0.08, up) : vec3(0.26 * exp(-dot(g, g)));
@@ -160,8 +164,8 @@ void fragment() {
 	bool baked = !eye && dot(v_open.xyz, v_open.xyz) > 0.2;
 	float down = clamp(-(INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y, 0.0, 1.0);
 	if (!eye) c *= mix(vec3(1.0), under_tint, down * (1.0 - hair) * smoothstep(under_from, under_from + 0.02, UV.x));
-	if (eye) c *= 1.0 - eye_dim * aside(INV_VIEW_MATRIX);
-	if (!eye && fall.x > 0.0) c *= exp2(-fall.x * fall_tint * max(fall.y - NORMAL.x, 0.0) * (1.0 - 0.5 * hair) * mix(1.0, fall_neck.y, smoothstep(fall_neck.x, fall_neck.x + 0.05, UV.x)) * (1.0 - v_ear));
+	if (eye) c *= 1.0 - eye_dim * (1.0 - smoothstep(eye_side.x, eye_side.y, ahead(INV_VIEW_MATRIX)));
+	if (!eye && fall.x > 0.0) c *= exp2(-fall.x * fall_tint * max(fall.y - NORMAL.x * v_side, 0.0) * (1.0 - 0.5 * hair) * mix(1.0, fall_neck.y, smoothstep(fall_neck.x, fall_neck.x + 0.05, UV.x)) * (1.0 - v_ear));
 	if (!eye) c *= turned(UV, to_rest * INV_VIEW_MATRIX[2].xyz);
 	ALBEDO = c;
 	EMISSION = c * mix(fill_color, vec3(0.93, 0.90, 0.89), v_dip) * fill * (eye ? eye_fill : 1.0 + lift * dip + under * down);
@@ -181,7 +185,7 @@ void light() {
 	float nl = dot(NORMAL, sunward);
 	if (portrait > 0.0 && LIGHT_IS_DIRECTIONAL) {
 		// 해가 어느 쪽에 있든 얼굴에는 앞에서 드는 부드러운 빛이 남는다. 해의 색과 세기는 그대로 쓴다
-		vec3 to_key = normalize(mix((VIEW_MATRIX * vec4(transpose(to_rest) * normalize(key), 0.0)).xyz, normalize(key), key_view));
+		vec3 to_key = normalize(mix((VIEW_MATRIX * vec4(transpose(to_rest) * normalize(key), 0.0)).xyz, normalize(key) * vec3(v_side, 1.0, 1.0), key_view));
 		sunward = normalize(mix(LIGHT, to_key, portrait));
 		nl = dot(NORMAL, sunward);
 	}

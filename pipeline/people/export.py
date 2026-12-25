@@ -237,7 +237,11 @@ def tone(cfg, out, dst, tc):
             q = tc["temple"]["edge"]; h = np.clip((a[..., 3] - .5) * 2, 0, 1); r, k = np.mgrid[:h.shape[0], :h.shape[1]]; box = np.clip(np.minimum(np.minimum(r - q[2], q[3] - r), np.minimum(k - q[4], q[5] - k)) / 30, 0, 1); far = nd.distance_transform_edt(h < .5); g = nd.gaussian_filter(np.clip(1 - far / (2 * q[0]), 0, 1), q[1]); a[..., 3] = np.where(a[..., 3] > .45, np.maximum(a[..., 3], .5 + .5 * g * box), a[..., 3])
         if nm == "skin" and "seam" in tc.get("lips", {}):         # 두 입술이 맞닿는 안쪽의 띠: [입안에서 이 화소까지 다, 그 밖으로 사라지는 폭, 가장 밝은 정도, 색조, 아랫입술 쪽에서 좁히는 비]. 배율이 푸르게 밝혀 놓으면 고개를 돌릴 때 잿빛 틈으로 보인다
             b, w = seam; q = c[b]; l = (q @ [0.2126, 0.7152, 0.0722])[..., None]; tint = np.array(tc["lips"]["seam"][3]); c[b] = q * (1 - w[..., None]) + np.minimum(l, tc["lips"]["seam"][2]) * tint / (tint @ [0.2126, 0.7152, 0.0722]) * w[..., None]
-        a = Image.fromarray((np.dstack([srgb(c), a[..., 3:]]) * 255 + 0.5).astype("u1"))
+        a = np.dstack([srgb(c), a[..., 3:]])
+        if "twin" in tc and nm in ("skin", "hair") and os.path.exists(os.path.join(HERE, "..", "..", tc["twin"])):      # 영상에 찍히지 않은 오른쪽은 다 맞춘 왼쪽을 뒤집어 옮긴다(turn/twin.py)
+            sys.path.append(os.path.join(HERE, "turn")); import twin
+            a = twin.apply(a, np.load(os.path.join(HERE, "..", "..", tc["twin"])), nm)
+        a = Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype("u1"))
         if nm == "cloth": a = bleed(cfg, a)
         if nm == "cloth" and "ribbon" in cfg:
             import ribbon

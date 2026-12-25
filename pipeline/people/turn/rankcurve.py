@@ -7,7 +7,7 @@ python3 rankcurve.py <설정> <머리 폴더> <영상의 장 폴더> <glb 폴더
 그래서 자리를 견주지 않고, 두 그림에서 밝기의 순위가 같은 화소끼리 견주어 "이 밝기에는 이 색을 곱한다"는 곡선 하나를 조각마다 얻는다.
 gain.npz의 <조각>.knot(텍스처의 밝기, 2의 거듭제곱)와 <조각>.curve(단계마다 세 색에 곱할 2의 거듭제곱)에 쌓고, export.tone이 그 조각에만 곱한다.
 --reset: 귀 자리에 쌓인 자리마다의 배율을 고르게 펴고, 각도의 지도에서 귀를 비운다. 처음 한 번만 한다.
-설정: turn.rankcurve.<조각> = {tex skin이나 hair, box 텍스처의 네모(1024 기준. 귀는 look.ear의 자리), shots 견줄 게임 그림과 몫, scene, bins, step, limit}
+설정: turn.rankcurve.<조각> = {tex skin이나 hair, box 텍스처의 네모(1024 기준. 귀는 look.ear의 자리), shots 견줄 게임 그림과 몫, scene, bins, step, limit, level이 all이면 전체의 밝기도 모든 그림의 평균에 맞춘다(없으면 첫 그림. 머리띠는 정면에만 맞추면 옆에서 밝은 파랑이 되었다)}
 """
 import os
 import sys
@@ -52,7 +52,7 @@ def one(cfg, zone, o, a):
         if len(v) < 200: print(sh, zone, "거의 안 보임"); continue
         i, j = np.argsort(v @ W), np.argsort(t @ W); m = len(i); e = [np.s_[int(q[k] * m):int(q[k + 1] * m)] for k in range(bins)]; A, B = np.array([v[i[k]].mean(0) for k in e]), np.array([t[j[k]].mean(0) for k in e])
         print("%-5s %-8s %d점, 밝기마다의 색 차이(ΔE) 평균 %.1f\n   영상 %s\n   게임 %s" % (zone, sh, m, np.linalg.norm(lab(A) - lab(B), axis=1).mean(), lab(A)[::2].round(0).astype(int).tolist(), lab(B)[::2].round(0).astype(int).tolist()))
-        d = np.log2((A + 3e-3) / (B + 3e-3)); first = d.mean() if first is None else first; G += share * (d - d.mean() + first); Kn += share * np.quantile(b, (q[1:] + q[:-1]) / 2); w_ += share
+        d = np.log2((A + 3e-3) / (B + 3e-3)); first = d.mean() if first is None else first; G += share * (d if o.get("level") == "all" else d - d.mean() + first); Kn += share * np.quantile(b, (q[1:] + q[:-1]) / 2); w_ += share
     if "--measure" in a: return
     G = nd.gaussian_filter1d(G / w_, .7, axis=0, mode="nearest") * o["step"]; Kn /= w_
     if zone + ".knot" in stored: G = G + np.stack([np.interp(Kn, stored[zone + ".knot"], stored[zone + ".curve"][:, c]) for c in range(3)], 1)

@@ -51,9 +51,13 @@ o_near = 0.6                                                 # 가까이에 잰 
 
 
 def write(cfg, src, gdir):
-    d = np.load(src); o = cfg["turn"]["angle"]
+    d = np.load(src); o = cfg["turn"]["angle"]; tw = os.path.join(HERE, "..", "..", "..", cfg["export"]["tone"].get("twin", "-")); lin = lambda a: np.where(a <= .04045, a / 12.92, ((a + .055) / 1.055) ** 2.4)
     for nm in ("skin", "hair"):
-        m = d[nm]; s = o["size"]; f = N // s; m = m.reshape(5, s, f, s, f, 3).mean((2, 4)) if m.shape[1] == N else m; Image.fromarray((128 + 127 * np.clip(m, -1, 1)).round().astype("u1").reshape(5 * s, s, 3)).save(os.path.join(gdir, "%s-turn-%s.png" % (cfg["name"], nm)))
+        m = d[nm]; s = o["size"]; f = N // s; m = m.reshape(5, s, f, s, f, 3).mean((2, 4)) if m.shape[1] == N else m.copy()
+        if os.path.exists(tw):      # 오른쪽은 왼쪽을 뒤집은 모습이 되게 한다. 완성된 텍스처를 읽으므로 색을 쓴 다음에 돌린다
+            import twin
+            m = twin.other_side(m, lin(np.asarray(Image.open(os.path.join(gdir, "%s-%s.png" % (cfg["name"], nm))).convert("RGB")) / 255.), np.load(tw), nm, o.get("pair_soft", 2.0))
+        Image.fromarray((128 + 127 * np.clip(m, -1, 1)).round().astype("u1").reshape(5 * s, s, 3)).save(os.path.join(gdir, "%s-turn-%s.png" % (cfg["name"], nm)))
     p = os.path.join(gdir, "%s-day.json" % cfg["name"]); q = json.load(open(p)); q["look"]["turn_at"] = [*d["at"].round(1).tolist(), o["strength"]]; json.dump(q, open(p, "w"), ensure_ascii=False); print("각도의 지도", d["at"].round(1).tolist())
 
 

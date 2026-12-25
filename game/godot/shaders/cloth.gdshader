@@ -8,6 +8,8 @@ uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, re
 uniform sampler2D orm : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable; // 초록: 거칠기, 파랑: 쇠붙이(브로치)
 uniform float fill = 0.0;                            // 볕 든 땅에서 되비친 빛 (people.gd가 때마다 넣는다)
 uniform vec3 fill_color = vec3(1.0, 0.86, 0.66);
+uniform vec2 bounce = vec2(0.25, 0.0);               // 되비친 빛에서 천의 색을 띠는 몫과, 잔털이 흩는 몫. 짙은 남색과 포도주색은 앞의 몫만으로는 해를 등지면 새까맣다 (주인공의 튜닉과 같은 까닭, hero.gd)
+uniform vec3 fuzz = vec3(0.28, 0.25, 0.215);
 uniform sampler2D weave : filter_linear_mipmap_anisotropic, repeat_enable; // 옷감의 올 (pipeline/people/weave.py). 둘째 무늬 좌표가 0인 곳(쇠붙이, 띠)에는 겹치지 않는다
 uniform float weave_amount = 0.0;
 uniform float inside = 0.42;                         // 안쪽 면에 드는 빛의 몫
@@ -20,7 +22,7 @@ void fragment() {
 	ROUGHNESS = o.g;
 	METALLIC = o.b;
 	SPECULAR = 0.16;
-	EMISSION = ALBEDO * fill_color * fill * 0.25;
+	EMISSION = (ALBEDO * bounce.x + fuzz * bounce.y) * fill_color * fill;
 	if (FRONT_FACING) {
 		NORMAL_MAP = texture(normal_tex, UV).rgb + vec3((d.gb - 0.5) * on, 0.0);
 	} else {
