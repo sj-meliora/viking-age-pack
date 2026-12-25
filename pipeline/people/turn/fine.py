@@ -4,7 +4,8 @@
 실행: python3 pipeline/people/turn/fine.py <설정.json> <머리 폴더> <glb 폴더> <게임 그림 폴더> <결과 fine.npz> [--measure]   (ingame.py와 같은 때)
 
 게임이 그린 정면 그림에서 텍스처의 화소가 찍힌 자리를 찾고, 같은 화소가 사진에서 찍힌 자리의 색과 견준 배율을 쌓는다. export.py의 tone이 곱한다.
-turn.fine: scene, shot(견줄 그림), box(텍스처의 자리 [왼, 위, 오른, 아래]의 목록), fade(가장자리를 잇는 폭), soft(번지는 폭), step, limit([어둡게, 밝게, 색조], 2의 거듭제곱)
+turn.fine: scene, shot(견줄 그림), box(텍스처의 자리 [왼, 위, 오른, 아래]의 목록), fade(가장자리를 잇는 폭. box와 같은 차례로 넷을 나눌 수 있다),
+facing([볼의 살이 카메라를 향하는 정도의 처음과 끝, 가운데에서 이 거리(mm)까지는 늘 맞춘다]. 스치듯 보이는 볼의 가장자리는 사진의 그늘이 텍스처에 찍힌다), soft(번지는 폭), step, limit([어둡게, 밝게, 색조], 2의 거듭제곱)
 """
 import os
 import sys
@@ -24,6 +25,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 lin = lambda a: np.where(a <= 0.04045, a / 12.92, ((np.maximum(a, 0) + 0.055) / 1.055) ** 2.4)
 
 
+def front(o, P, T, s, a, w, X):
+    """텍스처의 화소마다 정면 사진을 믿는 몫. 얼굴의 가운데는 1, 볼의 가장자리는 카메라를 향한 만큼."""
+    if "facing" not in o: return 1.0
+    f = np.cross(P[T[s][:, 1]] - P[T[s][:, 0]], P[T[s][:, 2]] - P[T[s][:, 0]]); N = np.zeros(P.shape)
+    for k in range(3): np.add.at(N, T[s][:, k], f)
+    N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9); y = np.abs((N[T[s][np.maximum(a, 0)]] * w[..., None]).sum(2)[..., 1]); lo, hi, r = o["facing"]
+    g = np.clip((y - lo) / (hi - lo), 0, 1); c = np.clip((r + 8 - np.abs(X[..., 0] - o.get("middle", 4.4))) / 8, 0, 1); return nd.gaussian_filter(np.maximum(g * g * (3 - 2 * g), c) * (a >= 0), 3)
+
+
 def main():
     cfg = conf.load(sys.argv[1]); head, gdir, shots, dst = sys.argv[2:6]; o = cfg["turn"]["fine"]; M = np.array(cfg["ribbon"]["head"]["photo2frame"], float); cam = np.load(os.environ["CAM"])["P"][0]; n = cfg["atlas"]["skin"]["size"]
     P, _, T, UV, K, _ = preview.load(cfg, head); P = P * 1e3; glb = [f for f in os.listdir(gdir) if f.endswith("-day.glb")][0]; pr, names, inv = ingame.read_glb(os.path.join(gdir, glb)); q = pr["skin"]; gl = common.GL(n, n, 1); s = np.nonzero(K == 0)[0]; ta, wa = texels(gl, UV[s], n); tg, wg = texels(gl, q["uv"][q["t"]], n)
@@ -34,7 +44,7 @@ def main():
         A = np.stack([nd.map_coordinates(im[..., k], [G[..., 1] - .5, G[..., 0] - .5], order=1) for k in range(3)], -1); C = np.stack([nd.map_coordinates(ph[..., k], [V[..., 1], V[..., 0]], order=1) for k in range(3)], -1)
         la, lc = (ingame.lab(lin(np.clip(v, 0, 1))) for v in (A, C)); e = np.linalg.norm(la - lc, axis=-1)[ok]; print("자리 %d: 화소 %d, 색 차이(ΔE) 중앙 %.1f, 90%% %.1f, 가장 밝게 어긋난 1%% %.1f" % (i, ok.sum(), np.median(e), np.percentile(e, 90), np.percentile((la - lc)[..., 0][ok], 99)))
         r = np.log2((lin(C) + .004) / (lin(A) + .004)); m = r.mean(-1, keepdims=True); r = (m + (r - m)) * ok[..., None]; w = np.maximum(nd.gaussian_filter(ok.astype(float), o["soft"]), 1e-3)[..., None]; r = np.stack([nd.gaussian_filter(r[..., k], o["soft"]) for k in range(3)], -1) / w
-        k0 = old["k%d" % i] if "k%d" % i in old else np.zeros(r.shape, "f4"); k = k0 + o["step"] * r; m = np.clip(k.mean(-1, keepdims=True), -o["limit"][0], o["limit"][1]); k = m + np.clip(k - k.mean(-1, keepdims=True), -o["limit"][2], o["limit"][2]); h, v = r.shape[:2]; yy, xx = np.mgrid[:h, :v]; f = np.clip(np.minimum(np.minimum(xx, v - 1 - xx), np.minimum(yy, h - 1 - yy)) / o["fade"], 0, 1); res["k%d" % i] = (k * (f * f * (3 - 2 * f))[..., None] * nd.gaussian_filter(ok.astype(float), 1)[..., None]).astype("f4")
+        k0 = old["k%d" % i] if "k%d" % i in old else np.zeros(r.shape, "f4"); k = k0 + o["step"] * r; m = np.clip(k.mean(-1, keepdims=True), -o["limit"][0], o["limit"][1]); k = m + np.clip(k - k.mean(-1, keepdims=True), -o["limit"][2], o["limit"][2]); h, v = r.shape[:2]; yy, xx = np.mgrid[:h, :v]; fa = o["fade"] if isinstance(o["fade"], list) else [o["fade"]] * 4; f = np.clip(np.minimum(xx / fa[0], (v - 1 - xx) / fa[2]), 0, 1) * np.clip(np.minimum(yy / fa[1], (h - 1 - yy) / fa[3]), 0, 1); f = f * f * (3 - 2 * f) * front(o, P, T, s, a, wA, X); res["k%d" % i] = (k * (f * f * (3 - 2 * f))[..., None] * nd.gaussian_filter(ok.astype(float), 1)[..., None]).astype("f4")
     if "--measure" not in sys.argv: np.savez_compressed(dst, **res)
 
 

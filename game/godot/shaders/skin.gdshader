@@ -29,6 +29,9 @@ uniform float portrait = 0.0;                       // 해의 방향을 얼굴�
 uniform vec3 key = vec3(0.22, 0.42, 0.88);          // 앞빛의 방향: 얼굴의 왼쪽, 위, 앞 (고개를 돌리기 전의 방향)
 uniform float key_view = 0.0;                       // 앞빛을 고개가 아니라 보는 쪽에 고정하는 정도. 1이면 어느 각도에서 보아도 사진을 찍을 때처럼 빛이 카메라의 곁에서 든다
 uniform float side_dim = 0.0;                       // 옆과 뒤에서 볼 때 해의 빛을 줄이는 정도. 사진과 영상에서도 고개를 옆으로 돌리면 얼굴이 어두워진다
+uniform vec2 fall = vec2(0.0);                       // 카메라에서 볼 때 빛의 반대쪽(화면의 왼쪽)을 보는 면이 어두워지는 정도 [2의 거듭제곱으로 어두워지는 양, 시작하는 면의 가로 방향]. 영상에서는 고개를 돌리면 얼굴의 앞면이 그늘로 들어가는데, 이 그늘이 없으면 얼굴이 납작하고 넓어 보인다
+uniform vec3 fall_tint = vec3(1.0);                  // 그렇게 어두워지는 양의 빛깔마다의 몫. 고르게 어둡히면 화면의 대비 때문에 볼과 입술이 붉어진다
+uniform vec2 fall_neck = vec2(2.0, 1.0);             // 목에서는 덜 어두워지게 한다 [그림에서 목이 시작하는 가로 자리, 목에서의 몫]
 uniform float white_out = 0.0;                      // 흰자의 눈꼬리 쪽에 지는 그늘. 없으면 흰자가 고르게 하얘서 부릅뜬 눈빛이 된다
 uniform float glint_side = 0.0;                       // 비스듬히 볼수록 눈에 맺힌 빛을 줄이는 정도
 uniform float dull = 0.0;                             // 입안처럼 어두운 살이 하늘을 비추지 않게 한다. 위를 보는 입술 안쪽이 잿빛 띠로 떠 보였다
@@ -113,6 +116,7 @@ void fragment() {
 	float down = clamp(-(INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y, 0.0, 1.0);
 	if (!eye) c *= mix(vec3(1.0), under_tint, down * (1.0 - hair) * smoothstep(under_from, under_from + 0.02, UV.x));
 	if (eye) c *= 1.0 - eye_dim * aside(INV_VIEW_MATRIX);
+	if (!eye && fall.x > 0.0) c *= exp2(-fall.x * fall_tint * max(fall.y - NORMAL.x, 0.0) * (1.0 - 0.5 * hair) * mix(1.0, fall_neck.y, smoothstep(fall_neck.x, fall_neck.x + 0.05, UV.x)));
 	ALBEDO = c;
 	EMISSION = c * mix(fill_color, vec3(0.93, 0.90, 0.89), v_dip) * fill * (eye ? eye_fill : 1.0 + lift * dip + under * down);
 	AO = baked || eye ? mix(1.0, clamp(1.05 - v_open.w, 0.0, 1.0), ao) : 1.0;

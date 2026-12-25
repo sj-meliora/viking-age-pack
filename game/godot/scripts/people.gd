@@ -112,6 +112,8 @@ func _materials(who: String) -> Dictionary:
 			if look.has(k): m.set_shader_parameter(k, Vector3(look[k][0], look[k][1], look[k][2]) if look[k] is Array else look[k]) # 얼굴과 머리카락은 같은 앞빛을 받는다
 	if look.has("hair_dim"): # 옆과 뒤에서 볼 때 머리카락이 받는 해의 빛을 줄이는 정도. 살과 따로 맞춘다
 		for m in [hair, strand]: m.set_shader_parameter("side_dim", look.hair_dim)
+	if look.has("hair_sun"): # 머리카락이 받는 해의 빛의 몫. 해가 난 한낮에만 머리카락이 영상보다 밝았다
+		for m in [hair, strand]: m.set_shader_parameter("sun", look.hair_sun)
 	return {"skin": skin, "hair": hair, "cloth": cloth, "lash": lash, "strand": strand}
 
 func _cloth(tex: String) -> ShaderMaterial:

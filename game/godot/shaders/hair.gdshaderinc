@@ -16,6 +16,7 @@ uniform float portrait = 0.0;                       // 해의 방향을 얼굴�
 uniform vec3 key = vec3(0.22, 0.42, 0.88);
 uniform float key_view = 0.0;                       // skin.gdshader와 같다
 uniform float side_dim = 0.0;                       // skin.gdshader와 같다
+uniform float sun = 1.0;                            // 머리카락이 받는 해의 빛의 몫. 해가 난 한낮에만 머리카락이 영상보다 밝았다
 uniform float wide = 0.0;                           // skin.gdshader와 같다
 
 varying vec4 v_open;
@@ -50,7 +51,7 @@ void light() {
 	bool known = dot(v_open.xyz, v_open.xyz) >= 0.2;
 	float nl = mix(dot(NORMAL, sunward), known ? dot(normalize(v_open.xyz), l) : dot(NORMAL, sunward), 0.55);      // 다발의 굴곡마다 밝고 어두운 얼룩이 지지 않게, 둘레가 트인 쪽을 함께 본다
 	float o = !known ? 1.0 : smoothstep(-0.55, 0.15, dot(normalize(v_open.xyz), l) - v_open.w);
-	float a = (LIGHT_IS_DIRECTIONAL ? shade * (1.0 - side_dim * (1.0 - smoothstep(0.12, 0.78, (to_rest * INV_VIEW_MATRIX[2].xyz).z))) : ATTENUATION) * mix(LIGHT_IS_DIRECTIONAL ? mix(0.28, 0.55, portrait) : 0.28, 1.0, o);
+	float a = (LIGHT_IS_DIRECTIONAL ? shade * sun * (1.0 - side_dim * (1.0 - smoothstep(0.12, 0.78, (to_rest * INV_VIEW_MATRIX[2].xyz).z))) : ATTENUATION) * mix(LIGHT_IS_DIRECTIONAL ? mix(0.28, 0.55, portrait) : 0.28, 1.0, o);
 	float d = max((nl + wrap) / ((1.0 + wrap) * (1.0 + wrap)), 0.0) + through * max(-nl, 0.0);
 	if (LIGHT_IS_DIRECTIONAL) d = mix(d, (0.5 + 0.5 * nl) / (1.0 + wrap), portrait * wide);
 	DIFFUSE_LIGHT += LIGHT_COLOR / PI * d * a;

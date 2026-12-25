@@ -113,10 +113,10 @@ python3 $T/throat.py $CFG $OUT $B              # 턱 밑에서 목으로 꺾이�
 python3 $T/edge.py $CFG $OUT $B                # 턱 끝에서 귀 밑까지의 선을 영상 여섯 장과 정면 사진에 한꺼번에 맞춘다
 python3 $T/under.py $CFG $OUT $B               # 턱선 둘레의 살을 영상에서 다시 칠한다 (한 번만)
 python3 $T/seat.py $CFG $OUT                   # 머리띠 앞의 검은 줄을 앞머리의 결로 다시 칠하고, 머리카락을 띠에 닿게 올린다 (한 번만)
-python3 $T/lips.py $CFG $OUT $BENCH --paint    # 두 입술이 맞닿는 선을 정면 사진의 자리로 옮기고, 보이는 입술을 사진의 화소로 다시 칠한다
-python3 $T/profile.py $CFG $OUT $BENCH         # 옆얼굴의 윤곽을 높이마다 영상의 열네 장에 맞춘다 (--measure는 재기만 한다)
+python3 $T/lips.py $CFG $OUT $B --paint        # 두 입술이 맞닿는 선을 정면 사진의 자리로 옮기고, 보이는 입술을 사진의 화소로 다시 칠한다
+python3 $T/profile.py $CFG $OUT $B             # 옆얼굴의 윤곽을 높이마다 영상의 열네 장에 맞춘다 (--measure는 재기만 한다)
 python3 $T/wing.py $CFG $OUT                   # 콧구멍의 선과 콧방울의 주름을 영상에서 읽은 자리로 옮긴다 (한 번만, --measure는 재기만 한다)
-python3 $T/nosepaint.py $CFG $OUT $BENCH       # 코와 인중을 새 형태 위에 영상의 화소로 다시 칠한다
+python3 $T/nosepaint.py $CFG $OUT $B           # 코와 인중을 새 형태 위에 영상의 화소로 다시 칠한다
 # 옷 입은 몸에 얹은 뒤(stand.py), 옷을 만들기 전에
 python3 $T/fringe.py $CFG $OUT $B              # 앞에서 본 옆머리의 바깥선을, 영상에서 오려 낸 가닥의 판으로 만든다
 python3 $T/tips.py $CFG $OUT                   # 머리끝의 색과 모양을 뒤와 옆의 사진에서 가져오고, 안쪽에 세로판을 세워 옆에서 본 두께를 낸다
@@ -132,7 +132,7 @@ python3 $T/score.py $CFG $OUT $B <이름> --light    # 떼어 낸 빛을 다시 
 sh tools/godot.sh --resolution 2340x1080 --fixed-fps 30 -- --test=face --scale=1.0 --out=<그림 폴더> --scenes=noon,cloud,late --shots=photo,photo40,photo78 --dump=1
 python3 $T/ingame.py $CFG $OUT <영상을 푼 폴더> $GLB <그림 폴더> pipeline/results/lady/work/gain.npz     # 재고, 배율을 쌓는다 (--measure는 재기만)
 python3 $T/gainjaw.py $CFG $OUT pipeline/results/lady/work/gain.npz     # 턱선 둘레의 배율을 고르게 해서, 목의 그늘이 볼에 얼룩으로 남지 않게 한다
-python3 $T/fine.py $CFG $OUT $GLB <그림 폴더> pipeline/results/lady/work/fine.npz     # 입 둘레만 텍스처의 화소마다 정면 사진에 맞춘다. ingame.py는 자리를 묶어 고쳐서 입꼬리의 가는 줄이 남는다
+python3 $T/fine.py $CFG $OUT $GLB <그림 폴더> pipeline/results/lady/work/fine.npz     # 얼굴 가운데(눈, 코, 입, 앞볼)를 텍스처의 화소마다 정면 사진에 맞춘다. ingame.py는 자리를 묶어 고쳐서 가는 줄이 남는다
 python3 pipeline/people/export.py $CFG $RIG $GLB                                                      # 쌓인 배율을 곱해 다시 내보낸다. 두세 번 되풀이한다
 ```
 
