@@ -59,7 +59,7 @@ def main():
     def lit(im, tid, bc, p, i):
         """영상의 빛을 비춘다. --light를 주지 않으면 색을 그대로 둔다."""
         if not lt.on: return im
-        y, x = np.nonzero(tid >= 0); t = tid[y, x]; w = bc[y, x][..., None]; n = (Nv[t] * w).sum(1); n /= np.linalg.norm(n, axis=1)[:, None] + 1e-9; u = (np.clip((UV[t] * w).sum(1), 0, .9999) * mark.shape[0]).astype(int); q = np.array(im, "f4"); q[y, x] = (q[y, x] * np.where((K[t] < 2)[:, None], lt.gain(n, p, i, (K[t] == 1) | mark[u[:, 1], u[:, 0]]), 1)).clip(0, 255); return q
+        y, x = np.nonzero(tid >= 0); t = tid[y, x]; w = bc[y, x][..., None]; n = (Nv[t] * w).sum(1); n /= np.linalg.norm(n, axis=1)[:, None] + 1e-9; u = (np.clip((UV[t] * w).sum(1), 0, .9999) * mark.shape[0]).astype(int); q = np.array(im, "f4"); ey = np.zeros(tid.shape, bool); ey[y, x] = K[t] > 2; rim = nd.binary_dilation(ey, iterations=2)[y, x]; q[y, x] = (q[y, x] * np.where(((K[t] < 2) & ~rim)[:, None], lt.gain(n, p, i, (K[t] == 1) | mark[u[:, 1], u[:, 0]]), 1)).clip(0, 255); return q      # 눈꺼풀 가장자리의 살은 법선이 안쪽을 보므로 눈알처럼 둔다
     for n, f in (("skin", "skin.png"), ("hair", "hair.png"), ("cloth", "cloth.png")):
         a = np.asarray(Image.open(os.path.join(work, f)).convert("RGBA")).copy()
         if n == "skin": mark = a[..., 3] > 200      # 살의 그림 가운데 머리카락인 곳

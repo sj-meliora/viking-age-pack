@@ -26,6 +26,11 @@ uniform vec4 eye_rect = vec4(0.0);                  // 그림에서 눈알의 �
 uniform vec2 gaze = vec2(0.0);                      // 눈동자를 옮긴 만큼 (눈알의 반지름에 대한 비)
 uniform vec4 lid_top = vec4(0.08, -0.36, 0.41, 0.42); // 뜬 눈의 위 가장자리: 가장 높은 곳의 x, 그 높이, 안쪽과 바깥쪽으로 내려오는 정도
 uniform vec4 lid_low = vec4(0.05, 0.50, 0.09, 0.25);
+// 눈매는 인물마다 다르다. 설정(look)에 적은 값을 people.gd가 넣고, 시험대의 turn/flat.glsl도 같은 이름과 식을 쓴다
+uniform vec3 lid_dark = vec3(0.80, 0.50, 0.32);     // 위 눈꺼풀의 선, 그 밑에 지는 그늘, 아래 가장자리의 그늘
+uniform vec2 corner = vec2(1.0);                    // 눈머리와 눈꼬리가 짙은 정도
+uniform vec4 glint = vec4(0.0);                     // 눈동자에 맺힌 빛: 눈동자의 가운데에서 옆, 아래, 반지름, 세기. 0이면 옛 방식의 옅은 점
+uniform float eye_lod = 0.0;                        // 멀리서 눈동자를 흐리게 읽는 한계. 0이면 늘 가장 큰 그림을 읽어서 눈동자가 거칠게 깨진다
 uniform float soft = 0.24;                          // 그림에 이미 든 그늘(눈썹 밑, 코 옆)을 옅게 하는 정도. 게임의 빛과 겹쳐 두 번 어두워진다
 uniform float eye_tone = 1.0;
 uniform float eye_fill = 1.0;
@@ -46,7 +51,8 @@ void fragment() {
 	v_dip = 0.0;
 	// 눈동자는 그림을 밀어서 움직인다. 눈꺼풀의 그늘과 맺힌 빛은 눈동자를 따라가지 않으므로 여기서 그린다
 	vec2 uv = eye ? eye_rect.xy + (clamp(q - gaze, -0.97, 0.97) * 0.5 + 0.5) * eye_rect.zw : UV;
-	vec4 t = textureLod(tex, uv, eye ? 0.0 : textureQueryLod(tex, UV).y);
+	float lod = textureQueryLod(tex, UV).y;
+	vec4 t = textureLod(tex, uv, eye ? clamp(lod, 0.0, eye_lod) : lod);
 	vec3 c = t.rgb;
 	float hair = marked && !eye ? clamp((t.a - 0.5) * 2.0, 0.0, 1.0) : 0.0;
 	float dip = marked ? clamp((0.5 - t.a) / 0.4, 0.0, 1.0) : 0.0;
@@ -57,15 +63,16 @@ void fragment() {
 		float low = lid_low.y - a.y * a.y * (a.y < 0.0 ? lid_low.z : lid_low.w);
 		// 위 눈꺼풀과 속눈썹의 선, 그 밑에 지는 그늘. 이 그늘이 없으면 놀라서 부릅뜬 눈으로 보인다
 		float up = max(q.y - top, 0.0);
-		c *= 1.0 - 0.80 * exp(-up * up / 0.0022);
-		c *= 1.0 - 0.50 * exp(-up / 0.17);
-		c *= 1.0 - 0.32 * exp(-max(low - q.y, 0.0) / 0.06);
+		c *= 1.0 - lid_dark.x * exp(-up * up / 0.0022);
+		c *= 1.0 - lid_dark.y * exp(-up / 0.17);
+		c *= 1.0 - lid_dark.z * exp(-max(low - q.y, 0.0) / 0.06);
 		// 눈머리는 붉고 눈꼬리는 속눈썹에 가려 어둡다
-		c *= mix(vec3(1.0), vec3(0.62, 0.36, 0.32), smoothstep(0.52, 1.0, -x));
-		c *= mix(vec3(1.0), vec3(0.34, 0.25, 0.22), smoothstep(0.58, 1.08, x));
+		c *= mix(vec3(1.0), vec3(0.62, 0.36, 0.32), corner.x * smoothstep(0.52, 1.0, -x));
+		c *= mix(vec3(1.0), vec3(0.34, 0.25, 0.22), corner.y * smoothstep(0.58, 1.08, x));
 		c *= eye_tone;
 		vec2 g = (q - vec2(-0.08, top + 0.17)) / vec2(0.07, 0.05);
-		c += 0.26 * exp(-dot(g, g));
+		vec2 h = abs(q - gaze - glint.xy) / max(glint.z, 1e-3);
+		c += glint.w > 0.0 ? glint.w * vec3(0.90, 0.97, 1.0) * (1.0 - smoothstep(0.35, 1.0, pow(h.x * h.x * h.x + h.y * h.y * h.y, 0.3333))) * smoothstep(0.02, 0.08, up) : vec3(0.26 * exp(-dot(g, g)));
 		ROUGHNESS = 0.5;
 		SPECULAR = 0.05;                              // 하늘을 비추게 두면 흰자가 뿌옇게 뜬다
 		v_f0 = 0.0;

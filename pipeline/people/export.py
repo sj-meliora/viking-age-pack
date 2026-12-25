@@ -153,8 +153,22 @@ def tone(cfg, out, dst, tc):
                 o[y:y + h, x:x + w] = soft(b, tc["soft"][q]) if q in tc.get("soft", {}) else b
             c = o
         else:
-            c = f(c, tc["skin" if nm == "limb" else nm])
-            for x0, y0, x1, y1, m, st, k0, k1 in tc.get("parts", {}).get(nm, []): b = np.s_[y0:y1, x0:x1]; c[b] = soft(f(c[b], [m, st]), [k0, k1])      # 조각마다 따로: 자리(px), 밝기, 채도, 누르기 시작하는 밝기, 남기는 몫
+            raw = c; c = f(c, tc["skin" if nm == "limb" else nm])
+            if nm == "skin" and "rosy" in tc:                    # 붉은 자리(볼, 입술)일수록 채도와 밝기를 따로: 붉은 정도(빨강 − 초록, 밝기에 대한 몫)의 눈금, 채도, 밝기
+                l = raw @ [0.2126, 0.7152, 0.0722]; r = nd.gaussian_filter((raw[..., 0] - raw[..., 1]) / np.maximum(l, 0.02), 2); q = tc["rosy"]
+                c = np.clip((l[..., None] + (raw - l[..., None]) * np.interp(r, q[0], q[1])[..., None]) * (tc["skin"][0] * np.interp(r, q[0], q[2]))[..., None], 0, 1)
+            if nm == "skin" and "temple" in tc:                  # 살에 그린 이마 둘레의 머리카락. 게임이 밝은 색을 눌러서 살과 잘 나뉘지 않으므로 짙게 한다
+                q = tc["temple"]; l = nd.gaussian_filter(raw @ [0.2126, 0.7152, 0.0722], 1); d = nd.distance_transform_edt(a[..., 3] < 0.78); y = np.abs(np.arange(l.shape[0]) - q["mid"])[:, None]
+                reach = np.interp(y, q["row"], q["reach"]); near = np.clip((reach - d) / (0.3 * reach), 0, 1) * (d > 0) * (a[..., 3] > 0.45)
+                skin = nd.gaussian_filter(nd.percentile_filter(l[::8, ::8], 85, 21), 6).repeat(8, 0).repeat(8, 1)[:l.shape[0], :l.shape[1]]
+                h = np.clip(((skin - l) / np.maximum(skin, 0.02) - q["diff"][0]) / (q["diff"][1] - q["diff"][0]), 0, 1); c = c * (1 - q["dark"] * (h * near)[..., None])
+            if nm == "skin" and "iris" in tc:                    # 게임은 눈꺼풀의 그늘을 한 번 더 곱하고 해가 노랗다. 눈동자의 고리만 밝히고 푸른 쪽으로 옮긴다: 안쪽과 바깥쪽 반지름(눈 그림의 폭에 대한 몫), 밝기, 채도, 색조
+                r0, r1, m, st, tint = tc["iris"]; e = cfg["atlas"]["skin"]["eye"]; y, x = np.mgrid[:c.shape[0], :c.shape[1]]
+                d = np.hypot(x + .5 - e[0] - e[2] / 2, y + .5 - e[1] - e[2] / 2) / e[2]; w = (np.clip((d - r0) / .03, 0, 1) * np.clip((r1 - d) / .012, 0, 1))[..., None]; c = c * (1 - w) + np.clip(f(c, [m, st]) * tint, 0, 1) * w
+            for x0, y0, x1, y1, m, st, k0, k1, *g in tc.get("parts", {}).get(nm, []):      # 조각마다 따로: 자리(px), 밝기, 채도, 누르기 시작하는 밝기, 남기는 몫, (무늬의 대비)
+                b = np.s_[y0:y1, x0:x1]; q = f(c[b], [m, st])
+                if g: l = np.maximum(q @ [0.2126, 0.7152, 0.0722], 1e-4); l0 = np.exp(np.log(l).mean()); q = np.clip(q * ((l / l0) ** (g[0] - 1))[..., None], 0, 1)
+                c[b] = soft(q, [k0, k1])
         a = Image.fromarray((np.dstack([srgb(c), a[..., 3:]]) * 255 + 0.5).astype("u1"))
         if nm == "cloth": a = bleed(cfg, a)
         a.convert("RGB" if nm == "limb" else a.mode).save(os.path.join(dst, tex_name(cfg, nm)), optimize=True)
@@ -268,7 +282,7 @@ def main():
     tri = {a: len(b[5]) for a, b in prims.items()}
     sp = json.load(open(os.path.join(out, "speed.json")))["speed"]
     A = cfg["atlas"]["skin"]; eye = [round(A["eye"][i] / A["size"], 5) for i in (0, 1, 2, 2)]      # 그림에서 눈알의 자리. 게임이 눈동자를 움직인다
-    json.dump({"speeds": {a: b for a, b in sp.items() if b > 0}, "triangles": tri, "bones": len(names), "height": cfg["height"], "eye": eye}, open(os.path.join(dst, name + ".json"), "w"), indent=1)
+    json.dump({"speeds": {a: b for a, b in sp.items() if b > 0}, "triangles": tri, "bones": len(names), "height": cfg["height"], "eye": eye, **({"look": conf.LOOK} if conf.LOOK else {})}, open(os.path.join(dst, name + ".json"), "w"), indent=1)
     print(", ".join(rep)); print("삼각형 %d (%s), 정점 %d, 뼈 %d, %.1f MB" % (sum(tri.values()), tri, sum(len(b[0]) for b in prims.values()), len(names), os.path.getsize(path) / 1e6))
 
 

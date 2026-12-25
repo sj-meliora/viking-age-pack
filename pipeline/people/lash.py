@@ -67,10 +67,15 @@ def main():
         G = grid(tp.f[tp.group == g]); X = body[G]; up = X[..., 2].mean() > np.mean([body[np.unique(tp.f[tp.group == q]), 2].mean() for q in range(3, 7)]); o = c["upper" if up else "lower"]; rng = np.random.default_rng(845 + int(up))      # 왼눈과 오른눈의 가닥을 같게
         eye = V[np.unique(tp.f[tp.group == (1 if X[..., 0].mean() * V[np.unique(tp.f[tp.group == 1]), 0].mean() > 0 else 2)])].mean(0); far = np.linalg.norm(X - eye, axis=2).mean(0); root = X[:, far.argmin()]; tip = X[:, far.argmax()]; mid = X[:, (far.argmin() + far.argmax()) // 2]
         if abs(root[0, 0]) > abs(root[-1, 0]): root, mid, tip = root[::-1], mid[::-1], tip[::-1]             # 눈머리에서 눈꼬리로
+        hem = root
+        if o.get("rim"):                                     # 띠의 뿌리가 눈꺼풀에서 떨어져 있으면, 가닥의 뿌리를 눈꺼풀의 가장자리로 옮긴다
+            sys.path.insert(0, os.path.join(HERE, "turn")); from lids import loop
+            r = loop(tp, body, 1 if (X[..., 0].mean() > 0) == (V[np.unique(tp.f[tp.group == 1]), 0].mean() > 0) else 2)[0]; q = body[r]; i0, i1 = np.abs(q[:, 0]).argmin(), np.abs(q[:, 0]).argmax(); j = np.arange(len(r)); arcs = [q[np.r_[i0, [(i0 + d * t) % len(r) for t in range(1, ((i1 - i0) * d) % len(r) + 1)]].astype(int)] for d in (1, -1)]; hem = max(arcs, key=lambda c: c[:, 2].mean() * (1 if up else -1))
         k = o["count"]; s = np.clip((np.arange(k) + .5 + rng.uniform(-.35, .35, k)) / k, 0, 1); s = o["from"] + (o["to"] - o["from"]) * s; lean = o["lean"] * (s - .35) + rng.normal(0, .012, k); grow = o["length"] * np.interp(s, [0, .3, .75, 1], [.55, .9, 1.08, .72]) * rng.uniform(.8, 1.12, k)
-        R = curve(root, s); q = body[rim]; q = q[np.linalg.norm(q - eye, axis=1) < .035]; from_rim = q[np.linalg.norm(R[:, None] - q[None], axis=2).argmin(1)]; d = np.linalg.norm(R - from_rim, axis=1)
-        M_ = R + (curve(mid, np.clip(s + lean * .4, 0, 1)) - R) * grow[:, None]; E = R + (curve(tip, np.clip(s + lean, 0, 1)) - R) * grow[:, None]
-        t = curve(root, np.clip(s + .02, 0, 1)) - curve(root, np.clip(s - .02, 0, 1)); t /= np.linalg.norm(t, axis=1)[:, None]; w = o["width"] / 2e3
+        R0 = curve(root, s); R = curve(hem, s) + [0, -o.get("out", 0) / 1e3, 0]; q = body[rim]; q = q[np.linalg.norm(q - eye, axis=1) < .035]; from_rim = q[np.linalg.norm(R[:, None] - q[None], axis=2).argmin(1)]; d = np.linalg.norm(R - from_rim, axis=1)
+        if o.get("clump"): u = np.argsort(np.argsort(s)) // o["clump"][0]; lean = lean + (np.array([(s + lean)[u == v].mean() for v in u]) - s - lean) * o["clump"][1]      # 끝이 몇 올씩 모인다
+        M_ = R + (curve(mid, np.clip(s + lean * .4, 0, 1)) - R0) * grow[:, None]; E = R + (curve(tip, np.clip(s + lean, 0, 1)) - R0) * grow[:, None]
+        t = curve(hem, np.clip(s + .02, 0, 1)) - curve(hem, np.clip(s - .02, 0, 1)); t /= np.linalg.norm(t, axis=1)[:, None]; w = o["width"] / 2e3
         p = np.stack([R - t * w, R + t * w, M_ - t * w * .7, M_ + t * w * .7, E], 1); i = np.arange(k)[:, None, None] * 5 + m; T.append((np.array([[0, 1, 3], [0, 3, 2], [2, 3, 4]])[None] + i).reshape(-1, 3)); P.append(p.reshape(-1, 3)); m += 5 * k
         near = np.linalg.norm(R[:, None] - body[b][None], axis=2).argmin(1); N.append(np.repeat(b[near], 5)); W.append(np.full(3 * k, not up))
         print("%s %s: 띠 %s, 가닥 %d, 길이의 중앙 %.1f mm, 뿌리에서 눈꺼풀까지 %.1f mm" % ("왼눈" if X[..., 0].mean() > 0 else "오른눈", "위" if up else "아래", G.shape, k, 1e3 * np.median(np.linalg.norm(E - R, axis=1)), 1e3 * np.median(d)))

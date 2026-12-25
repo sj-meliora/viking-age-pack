@@ -93,6 +93,10 @@ func _materials(who: String) -> Dictionary:
 	var skin := _shaded("skin", who + "-skin")
 	var e: Array = info.eye
 	skin.set_shader_parameter("eye_rect", Vector4(e[0], e[1], e[2], e[3]))
+	var look: Dictionary = info.get("look", {}) # 인물마다의 눈매
+	for k in look:
+		var v: Variant = look[k]
+		skin.set_shader_parameter(k, v if not (v is Array) else (Vector2(v[0], v[1]) if v.size() == 2 else (Vector3(v[0], v[1], v[2]) if v.size() == 3 else Vector4(v[0], v[1], v[2], v[3]))))
 	var lash := StandardMaterial3D.new()
 	lash.albedo_color = Color(0.13, 0.085, 0.065)
 	lash.roughness = 1.0

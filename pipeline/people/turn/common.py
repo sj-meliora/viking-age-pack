@@ -106,7 +106,7 @@ class GL:
         self.f_ms.use(); self.f_ms.clear(*(np.array(bg) / 255), 0)
         for i, n in enumerate(("skin", "hair", "cloth")):
             if n in self.tex: self.tex[n].use(i); self.col["t_" + n].value = i
-        for k, v in uni.items():
+        for k, v in {**conf.LOOK, **uni}.items():
             if k in self.col: self.col[k].value = v
         b, v = self._vao(self.col, Q[T], uv, kind); self.c.enable(self.g.SAMPLE_ALPHA_TO_COVERAGE if hasattr(self.g, "SAMPLE_ALPHA_TO_COVERAGE") else 0) if False else None
         v.render(); self.c.copy_framebuffer(self.f_rs, self.f_ms); a = np.frombuffer(self.f_rs.read(components=4), "u1").reshape(self.h, self.w, 4)[::-1]; b.release(); v.release()

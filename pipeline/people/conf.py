@@ -4,6 +4,7 @@ import json
 
 
 LENS = None        # 도는 영상을 찍은 카메라까지의 거리(mm). turn/common.py의 proj가 읽는다. 없으면 원근감이 없는 카메라다
+LOOK = {}          # 인물마다의 눈매(눈꺼풀의 곡선, 그늘, 맺힌 빛). turn/flat.glsl과 게임의 skin.gdshader가 같은 이름으로 읽는다
 
 
 def merge(a, b):
@@ -26,8 +27,8 @@ def joined(cfg):
 
 
 def load(arg):
-    global LENS
+    global LENS, LOOK
     path, _, wear = arg.partition("#")
     c = json.load(open(path)); w = c.pop("wear", {})
-    c["outfit"] = wear or "day"; LENS = c.get("turn", {}).get("distance")
+    c["outfit"] = wear or "day"; LENS = c.get("turn", {}).get("distance"); LOOK = {k: tuple(v) if isinstance(v, list) else v for k, v in c.get("look", {}).items() if k != "note"}
     return merge(c, w[wear]) if wear else c

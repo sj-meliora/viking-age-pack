@@ -2,6 +2,7 @@
 """콧구멍의 안쪽을 깊이에 따라 어둡게 칠하고, 코 밑과 콧방울 옆에 남은 가는 자국을 지운다.
 
 실행: python3 pipeline/people/turn/hollow.py <설정.json> <모형 폴더>      (throat.py 다음, 한 번만)
+      --only=pit: 콧구멍의 안쪽만 다시 칠한다. 코를 옮기고 콧구멍 둘레를 사진에서 칠한 뒤(lids.py 다음)에 쓴다. 값은 turn.hollow.again
 
 영상은 눈높이에서만 돌아서 콧구멍의 안쪽 벽이 거의 보이지 않는다. 그 벽에 바깥의 살색이 묻으면, 조금 아래에서 볼 때 어두운 구멍 대신 살색의 구멍과
 잿빛 테두리가 보여서 고리를 단 것처럼 보였다. 화소마다 둘레의 살에 얼마나 가려졌는지 재서(가까운 거리의 반직선), 많이 가려진 곳일수록 어둡게 칠한다.
@@ -68,15 +69,18 @@ def patch(v, work, X):
 
 
 def main():
-    cfg = conf.load(sys.argv[1]); work = sys.argv[2]; o = cfg["turn"]["hollow"]; nose.move(cfg, work, o.get("lower", 0)) if o.get("lower") else None; P, T, UV, K, _ = score.load(cfg, work); f = os.path.join(work, "skin.png"); img = np.asarray(Image.open(f).convert("RGBA")).copy(); n = img.shape[0]; k = K == 0; st, su = T[k], UV[k]
+    cfg = conf.load(sys.argv[1]); work = sys.argv[2]; o = cfg["turn"]["hollow"]; pit_only = "--only=pit" in sys.argv; o = {**{k_: v for k_, v in o.items() if k_ not in ("lower", "even", "spots", "corner", "patch", "lining")}, **o["again"]} if pit_only else o; nose.move(cfg, work, o.get("lower", 0)) if o.get("lower") else None; P, T, UV, K, _ = score.load(cfg, work); f = os.path.join(work, "skin.png"); img = np.asarray(Image.open(f).convert("RGBA")).copy(); n = img.shape[0]; k = K == 0; st, su = T[k], UV[k]
     td, bc = texels(GL(n, n, 1), su, n); y, x = np.nonzero(td >= 0); t = td[y, x]; w = bc[y, x][..., None]; X = (P[st[t]] * w).sum(1) * 1e3; d = near(X, o); m = 1 - smooth(d, -o["soft"], 0); q_ = m > 0; y, x, t, w, X, m = (v[q_] for v in (y, x, t, w, X, m)); N = (score.normals(P, T)[k][t] * w).sum(1); N /= np.linalg.norm(N, axis=1)[:, None] + 1e-12
     A = P[st] * 1e3; A = A[(near(A.mean(1), o) < o["reach"])]; j = np.unique(np.c_[y // 2, x // 2], axis=0, return_index=True)[1]; occ = hidden(X[j], N[j], A, o["reach"]); dd, ii = cKDTree(np.c_[X[j], N[j] * 1.5]).query(np.c_[X, N * 1.5], k=6); r = np.exp(-(dd / (dd[:, :1] + .15)) ** 2); occ = (occ[ii] * r).sum(1) / r.sum(1)      # 두 화소마다 재고 사이를 잇는다
     pit = 1 - smooth(cKDTree(X[occ > o["core"]]).query(X)[0], o["near"] * .5, o["near"]); occ = np.maximum(occ, .3 * (occ > .2)) * pit      # 콧구멍의 천장 둘레에서만. 콧방울의 골도 조금은 가려진다
     dd, ii = cKDTree(X).query(X, k=80); r = np.exp(-(dd / o["blur"]) ** 2) * (np.einsum("ijk,ik->ij", N[ii], N) > -.2); occ = (occ[ii] * r).sum(1) / r.sum(1); wing = 1 - (1 - o["wing"][2]) * smooth(np.abs(X[:, 0]), *o["wing"][:2])
     c = img[y, x, :3].astype("f4"); open_ = occ < o["dark"][0] * .6; g = np.flatnonzero(open_); g = g[:: max(1, len(g) // 60000)]; tr = cKDTree(np.c_[X[g], N[g] * 2]); dd, ii = tr.query(np.c_[X, N * 2], k=64, distance_upper_bound=o["round"]); ok = np.isfinite(dd); C = np.where(ok[..., None], c[g][np.minimum(ii, len(g) - 1)], np.nan); few = ok.sum(1) < 8; med = c.copy(); med[~few] = np.nanmedian(C[~few], 1); off = np.linalg.norm(c - med, axis=1); keep = smooth(near(X, o["lips"]), 0, 2) if "lips" in o else 1
-    e = (smooth(off, *o["trace"]) * m * keep)[:, None]; c = c * (1 - e) + med * e
+    e = (smooth(off, *o["trace"]) * m * keep)[:, None] * (0 if pit_only else 1); c = c * (1 - e) + med * e
     if "even" in o: c = even(X, c, o["even"], (occ < .05) & (near(X, o["lips"]) > 0), m * keep * (1 - smooth(occ, .02, .12)))
-    s = (smooth(occ, *o["dark"]) * m * wing)[:, None]; r = (smooth(occ, o["dark"][0] - .1, o["dark"][0] + .06) * m)[:, None] * o["rim"][0]; c = c * (1 - r) + c * np.array(o["rim"][1]) * r; c = c * (1 - s) + np.array(o["color"]) * s
+    if "front" in o:                                         # 정면에서 보이는 곳은 사진에서 칠했으므로 조금만 어둡게 한다
+        h = 1000; q = lambda V: np.stack([h / 2 + 14 * V[:, 0], h / 2 - 14 * (V[:, 2] - 1505), V[:, 1]], 1); gl = GL(h, h, 1); Q = q(P * 1e3); a, b_ = gl.ids_of(Q, st); z = nd.maximum_filter(np.where(a >= 0, (Q[st[np.maximum(a, 0)]][..., 2] * b_).sum(-1), 1e9), 3); g = q(X); see = (g[:, 2] < z[g[:, 1].astype(int).clip(0, h - 1), g[:, 0].astype(int).clip(0, h - 1)] + .4) & (N[:, 1] < -.05)
+        dd, ii = cKDTree(X).query(X, k=60); r = np.exp(-(dd / .5) ** 2) * (np.einsum("ijk,ik->ij", N[ii], N) > 0); m = m * (1 - (1 - o["front"]) * (see[ii] * r).sum(1) / r.sum(1))
+    s = (smooth(occ, *o["dark"]) * m * wing)[:, None]; r = (smooth(occ, o["dark"][0] - .1, o["dark"][0] + .06) * m)[:, None] * (0 if pit_only else o["rim"][0]); c = c * (1 - r) + c * np.array(o["rim"][1]) * r; c = c * (1 - s) + np.array(o["color"]) * s
     img[y, x, :3] = c.clip(0, 255)
     y, x = np.nonzero(td >= 0); t = td[y, x]; w = bc[y, x][..., None]; X = (P[st[t]] * w).sum(1) * 1e3
     for v in o.get("spots", []):
