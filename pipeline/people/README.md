@@ -55,6 +55,8 @@ python3 pipeline/people/export.py $CFG#night $N $GLB
 
 ## 도는 영상에 장마다 맞추기 (`turn/`)
 
+스크립트마다 하는 일과 읽는 설정의 목록은 [`turn/README.md`](turn/README.md)에 있다.
+
 정면에서 옆까지 도는 영상([`inputs/people/wife-face-turn.mp4`](../../inputs/people/wife-face-turn.mp4))의 장마다 같은 각도로 모델을 그려 견주고, 그 어긋남으로 머리의 형태와 색을 고친다. `texture.py`까지 만든 중간 결과에서 시작하고, 끝나면 `rig.py`부터 다시 돌린다.
 
 ```sh
