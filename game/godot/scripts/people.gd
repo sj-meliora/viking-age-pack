@@ -1,12 +1,12 @@
 class_name People
 extends Node3D
-# 농장의 식구 (#45, #46, #51). 지금은 아내 한 사람이다. 모델과 동작은 pipeline/people이 만든 assets/people/wife-day.glb(낮 옷)와
+# 농장의 사람들 (#45, #46, #51): 아내와, 손님으로 와 있는 영주의 아내(FOLK). 모델과 동작은 pipeline/people이 만든 assets/people/wife-day.glb(낮 옷)와
 # wife-night.glb(밤 옷), 걸음의 빠르기는 data/wife.json에서 온다. 치마와 머리카락의 움직임은 동작에 이미 들어 있어서 게임에서는 따로 셈하지 않는다.
 #
 # 낮에는 마당의 몇 자리를 오가며 걷고 서 있고, 밤에는 집 안의 화덕 앞에 있는다. 나아가는 빠르기는 디딘 발이 땅에서 미끄러지지 않도록
 # 걷는 동작에서 읽은 표(_gait)를 따른다. 주인공이 앞을 막으면 서서 기다리고, 가까이 오면 고개를 돌려 본다. 주인공의 길은 막는다.
 # 밤에는 집 안에서 밤 옷으로 갈아입고, 아침에는 낮 옷으로 갈아입은 뒤에 나온다. 옷이 눈앞에서 바뀌지 않도록, 화면에 보이지 않을 때에만
-# 갈아입는다. 밤 옷에는 낮은 신을 신기고, 신에 가리는 발은 따로 된 메시라서 숨겨 둔다. (Claude가 정한 결정)
+# 갈아입는다. 영주의 아내는 낮 옷만 있어서 밤에도 그대로 입고 화덕 옆에 있는다. 밤 옷에는 낮은 신을 신기고, 신에 가리는 발은 따로 된 메시라서 숨겨 둔다. (Claude가 정한 결정)
 
 const VIEW := 110.0         # 이보다 멀면 그리지 않는다 (m)
 const LIVE := 70.0          # 이보다 멀면 동작을 멈추고 자리만 옮긴다 (m)
@@ -22,9 +22,9 @@ const LID := 0.62           # 눈을 감을 때 윗눈꺼풀이 도는 각도 (r
 # 서 있을 자리와 길. inside는 집의 좌표, 나머지는 세계의 (x, z)다. 이어진 자리(link)끼리는 곧게 걸을 수 있다 (--test=people이 확인한다)
 const NODES := {
 	"hearth": {"in": Vector2(-1.45, 0.0), "face": 90.0, "link": ["aisle"]},
-	"aisle": {"in": Vector2(-3.7, 0.35), "link": ["hearth", "door_in"]},
+	"aisle": {"in": Vector2(-3.7, 0.35), "link": ["hearth", "door_in", "guest_by"]},
 	"door_in": {"in": Vector2(-4.15, 1.9), "link": ["aisle", "door_out"]},
-	"door_out": {"in": Vector2(-4.2, 4.6), "link": ["door_in", "yard"]},
+	"door_out": {"in": Vector2(-4.2, 4.6), "link": ["door_in", "yard", "guest"]},
 	"yard": {"at": Vector2(-3.7, -6.9), "link": ["door_out", "path_w", "mid", "wood"]},
 	"mid": {"at": Vector2(1.2, -5.6), "link": ["yard", "well", "wood"]},
 	"well": {"at": Vector2(6.05, -5.35), "face": 78.0, "link": ["mid"]},
@@ -32,8 +32,19 @@ const NODES := {
 	"path_w": {"at": Vector2(-9.5, -8.0), "link": ["yard", "garden_n"]},
 	"garden_n": {"at": Vector2(-12.6, -4.6), "link": ["path_w", "garden"]},
 	"garden": {"at": Vector2(-16.3, -2.7), "face": -8.0, "link": ["garden_n"]},
+	# 영주의 아내가 머무는 자리. 아내가 다니는 길과 겹치지 않게 처음 자리의 앞쪽 풀밭에 둔다
+	"guest": {"at": Vector2(-6.1, -4.2), "face": -101.0, "link": ["door_out", "guest_e", "guest_s"]},
+	"guest_e": {"at": Vector2(-3.4, -2.4), "face": 40.0, "link": ["guest", "guest_s"]},
+	"guest_s": {"at": Vector2(-7.2, 0.4), "face": 15.0, "link": ["guest", "guest_e"]},
+	"guest_by": {"in": Vector2(-2.75, -0.95), "link": ["aisle", "guest_in"]}, # 화덕 앞에 선 아내를 돌아서 간다
+	"guest_in": {"in": Vector2(-1.2, -1.45), "face": 54.0, "link": ["guest_by"]},
 }
-const STOPS := ["garden", "well", "wood", "yard"] # 낮에 돌아가며 머무는 자리
+# 사람마다: 처음 자리, 낮에 돌아가며 머무는 자리, 밤의 자리, 모델을 키우는 몫. 영주의 아내는 1.68 m의 틀에서 만들고 172 cm로 키운다.
+# 목록의 뒤에 있는 사람은 앞사람에게 길을 비키고, 문은 앞사람이 지나간 뒤에 쓴다 (Claude가 정한 결정)
+const FOLK := {
+	"wife": {"start": "garden", "stops": ["garden", "well", "wood", "yard"], "night": "hearth", "size": 1.0},
+	"lady": {"start": "guest", "stops": ["guest", "guest_e", "guest_s"], "night": "guest_in", "size": 172.0 / 168.0},
+}
 
 signal stepped(p: Dictionary, part: String, at: Vector3) # 발꿈치나 발끝이 땅에 닿을 때 (life_sounds.gd가 소리를 낸다)
 
@@ -42,15 +53,17 @@ var lead := 0.0 # 소리가 늦게 들리는 만큼 앞서 알린다 (초)
 const LASH_VIEW := 3.5                              # 속눈썹은 한 올이 0.4 mm라서 이보다 멀면 화소보다 가늘다. 멀리서는 눈꺼풀에 칠한 선이 대신한다 (#54)
 
 var list := []
-var info := {}
+var info := {} # 사람마다의 설정 (data/<이름>.json)
 var rng := RandomNumberGenerator.new()
 
 func build(world: World) -> void:
 	w = world
 	rng.seed = 845
-	if not ResourceLoader.exists("res://assets/people/wife-day.glb") or w.house_info.is_empty(): return
-	info = JSON.parse_string(FileAccess.get_file_as_string("res://data/wife.json"))
-	_spawn("wife", "garden")
+	if w.house_info.is_empty(): return
+	for who in FOLK:
+		if not ResourceLoader.exists("res://assets/people/%s-day.glb" % who): continue
+		info[who] = JSON.parse_string(FileAccess.get_file_as_string("res://data/%s.json" % who))
+		_spawn(who)
 
 func at(n: String) -> Vector2:
 	var q: Dictionary = NODES[n]
@@ -80,8 +93,6 @@ func _shaded(shader: String, tex: String) -> ShaderMaterial:
 	return m
 
 # 얼굴을 다시 깎은 모델인가. 그 모델만 눈의 자리(eye)와 빛의 원뿔을 품고 있어서 skin.gdshader와 hair.gdshader로 그릴 수 있다.
-# 사용자가 새 얼굴을 판정할 때까지는 0.1.91의 모델과 그때의 재질로 그린다. 새 얼굴이 정해지면 _plain과 함께 지운다 (#53)
-var carved := false
 func _plain(tex: String, hair: bool) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = _tex(tex)
@@ -100,13 +111,13 @@ func _plain(tex: String, hair: bool) -> StandardMaterial3D:
 	return m
 
 func _materials(who: String) -> Dictionary:
-	carved = info.has("eye")
-	var cloth := _cloth(who + "-cloth")
-	if not carved: return {"skin": _plain(who + "-skin", false), "hair": _plain(who + "-hair", true), "cloth": cloth}
+	var inf: Dictionary = info[who]
+	var cloth := _cloth(who + "-cloth", inf)
+	if not inf.has("eye"): return {"skin": _plain(who + "-skin", false), "hair": _plain(who + "-hair", true), "cloth": cloth}
 	var skin := _shaded("skin", who + "-skin")
-	var e: Array = info.eye
+	var e: Array = inf.eye
 	skin.set_shader_parameter("eye_rect", Vector4(e[0], e[1], e[2], e[3]))
-	var look: Dictionary = info.get("look", {}) # 인물마다의 눈매
+	var look: Dictionary = inf.get("look", {}) # 인물마다의 눈매
 	for k in look:
 		var v: Variant = look[k]
 		skin.set_shader_parameter(k, v if not (v is Array) else (Vector2(v[0], v[1]) if v.size() == 2 else (Vector3(v[0], v[1], v[2]) if v.size() == 3 else Vector4(v[0], v[1], v[2], v[3]))))
@@ -138,13 +149,13 @@ func _materials(who: String) -> Dictionary:
 			m.set_shader_parameter("turn_at", Vector3(look.turn_at[0], look.turn_at[1], look.turn_at[2]))
 	return {"skin": skin, "hair": hair, "cloth": cloth, "lash": lash, "strand": strand}
 
-func _cloth(tex: String) -> ShaderMaterial:
+func _cloth(tex: String, inf: Dictionary) -> ShaderMaterial:
 	var cloth := _shaded("cloth", tex)
 	cloth.set_shader_parameter("normal_tex", _tex(tex + "-n"))
 	cloth.set_shader_parameter("orm", _tex(tex + "-orm"))
-	if info.has("weave") and not tex.contains("night"): # 가까이서 보이는 옷감의 올
+	if inf.has("weave") and not tex.contains("night"): # 가까이서 보이는 옷감의 올
 		cloth.set_shader_parameter("weave", _tex(tex.replace("-cloth", "-weave")))
-		cloth.set_shader_parameter("weave_amount", float(info.weave))
+		cloth.set_shader_parameter("weave_amount", float(inf.weave))
 	return cloth
 
 # 옷차림 하나: 모델, 동작, 뼈대, 재질
@@ -166,17 +177,20 @@ func _wear(who: String, outfit: String, mats: Dictionary) -> Dictionary:
 	return {"node": n, "ap": ap, "sk": sk, "meshes": meshes, "mats": mats, "head": sk.find_bone("head"), "neck": sk.find_bone("neck"),
 		"lids": [sk.find_bone("lid.L"), sk.find_bone("lid.R")]}
 
-func _spawn(who: String, node: String) -> void:
+func _spawn(who: String) -> void:
+	var f: Dictionary = FOLK[who]
+	var node: String = f.start
+	var carved: bool = info[who].has("eye")
 	var mats := _materials(who)
 	var wear := {"day": _wear(who, "day", mats)}
 	if ResourceLoader.exists("res://assets/people/%s-night.glb" % who): # 살과 머리카락의 재질은 두 옷차림이 함께 쓴다
-		var cloth := _cloth(who + "-night-cloth")
+		var cloth := _cloth(who + "-night-cloth", info[who])
 		var limb: Material = _shaded("skin", who + "-night-limb") if carved else _plain(who + "-night-limb", false)
 		if carved: limb.set_shader_parameter("marked", false)
 		wear.night = _wear(who, "night", {"skin": mats.skin, "hair": mats.hair, "cloth": cloth, "limb": limb, "feet": limb, "shoes": cloth, "lash": mats.get("lash"), "strand": mats.get("strand")})
-	var p := {"who": who, "wear": wear, "outfit": "day", "unseen": 0.0, "fresh": true,
-		"pos": Vector2.ZERO, "yaw": 0.0, "y": 0.0, "state": "stand", "left": rng.randf_range(6.0, 12.0), "node_at": node, "stop": STOPS.find(node), "route": [], "goal": node,
-		"phase": 0.0, "home": false, "inside": false, "gaze": 0.0, "nod": 0.0, "eyes": Vector2.ZERO, "glance": Vector2.ZERO, "dart": 0.0, "meet": 0.0, "met": false, "lid": 0.0, "blink": 2.0, "wait": 0.0, "speed": 0.0, "bounce": -1.0}
+	var p := {"who": who, "idx": list.size(), "stops": f.stops, "nook": f.night, "size": f.size, "carved": carved, "wear": wear, "outfit": "day", "unseen": 0.0, "fresh": true,
+		"pos": Vector2.ZERO, "yaw": 0.0, "y": 0.0, "state": "stand", "left": rng.randf_range(6.0, 12.0), "node_at": node, "stop": f.stops.find(node), "route": [], "goal": node,
+		"phase": 0.0, "home": false, "inside": false, "gaze": 0.0, "nod": 0.0, "eyes": Vector2.ZERO, "glance": Vector2.ZERO, "dart": 0.0, "held": 0.0, "meet": 0.0, "met": false, "lid": 0.0, "blink": 2.0, "wait": 0.0, "speed": 0.0, "bounce": -1.0}
 	p.merge(wear.day)
 	p.node.visible = true
 	p.block = {"seg": true, "a": Vector2.ZERO, "b": Vector2.ZERO, "r": RADIUS, "person": true}
@@ -262,7 +276,7 @@ func _gait(p: Dictionary) -> Dictionary:
 			var wt := exp(-pow(h / 0.012, 2.0)) # 땅에 가까운 점일수록 크게 본다
 			a += wt * (z[i][k] - z[(i + 1) % n][k]) / (dur / n)
 			b += wt
-		v.append(a / b if b > 0.05 else float(info.speeds.walk))
+		v.append(p.size * (a / b if b > 0.05 else float(info[p.who].speeds.walk)))
 	var smooth := []
 	for i in n: smooth.append((v[(i + n - 1) % n] + 2.0 * v[i] + v[(i + 1) % n]) * 0.25)
 	var passes := []
@@ -295,7 +309,7 @@ func _layers(p: Dictionary) -> void:
 	for mi in p.meshes: mi.layers = 1 | (World.INTERIOR_LAYER if p.inside else 0)
 
 func _place(p: Dictionary) -> void:
-	p.node.transform = Transform3D(Basis(Vector3.UP, p.yaw), Vector3(p.pos.x, p.y, p.pos.y))
+	p.node.transform = Transform3D(Basis(Vector3.UP, p.yaw).scaled(Vector3.ONE * float(p.size)), Vector3(p.pos.x, p.y, p.pos.y))
 	p.block.a = p.pos
 	p.block.b = p.pos
 
@@ -335,6 +349,18 @@ func _stand(p: Dictionary, secs: float) -> void:
 	p.left = secs
 	(p.ap as AnimationPlayer).play("idle", 0.35)
 
+# 지금 가 있어야 할 자리
+func _want(p: Dictionary) -> String:
+	return p.nook if p.home else p.stops[p.stop]
+
+# 밤낮이 바뀌어 집에 드나들 차례인가. 앞사람이 다 들어가거나 다 나온 뒤에 움직여서, 좁은 문에서 겹치지 않는다
+func _my_turn(p: Dictionary, night: bool) -> bool:
+	for q in list:
+		if q.idx >= p.idx: break
+		if night and not (q.home and q.inside and q.state != "walk"): return false
+		if not night and (q.inside or q.pos.distance_to(at("door_out")) < 2.5): return false
+	return true
+
 func step(dt: float, hero: Vector3, cam: Vector3) -> void:
 	if dt <= 0.0: return
 	var night: bool = w.day_k < NIGHT
@@ -345,7 +371,7 @@ func step(dt: float, hero: Vector3, cam: Vector3) -> void:
 			p.fresh = false
 			if night and not p.home:
 				p.home = true
-				put(p, "hearth")
+				put(p, p.nook)
 				dress(p, "night")
 		# 집 안에 서 있고 화면에 보이지 않을 때에만 갈아입는다
 		var outfit := "night" if night else "day"
@@ -353,16 +379,17 @@ func step(dt: float, hero: Vector3, cam: Vector3) -> void:
 			p.unseen += dt
 			if p.unseen > 0.6: dress(p, outfit)
 		else: p.unseen = 0.0
-		if night != p.home and (night or p.outfit == "day"): # 아침에는 낮 옷으로 갈아입은 뒤에 나온다
+		if night != p.home and (night or p.outfit == "day") and _my_turn(p, night): # 아침에는 낮 옷으로 갈아입은 뒤에 나온다
 			p.home = night
-			if p.route.is_empty(): go(p, "hearth" if night else STOPS[p.stop])
+			if p.route.is_empty(): go(p, _want(p))
 			else: p.goal = ""       # 다음 자리에 닿으면 새로 고른다
 		if p.state == "walk": _walk(p, dt, h)
 		else:
 			p.left -= dt
 			if not p.route.is_empty(): # 주인공이 길을 막아서 서 있다
+				p.held += dt
 				if p.left <= 0.0 and not _blocked(p, h):
-					var to: String = p.goal if p.goal != "" else ("hearth" if p.home else STOPS[p.stop])
+					var to: String = p.goal if p.goal != "" else _want(p)
 					var rest: Array = p.route
 					p.state = "walk"
 					p.phase = p.gait.pass[0]
@@ -376,11 +403,11 @@ func step(dt: float, hero: Vector3, cam: Vector3) -> void:
 					p.wait = 0.0
 					p.left = 0.0
 			elif p.left <= 0.0:
-				if p.home and p.node_at != "hearth": go(p, "hearth")
+				if p.home and p.node_at != p.nook: go(p, p.nook)
 				elif p.home: p.left = 20.0
 				else:
-					p.stop = (p.stop + 1 + rng.randi() % 2) % STOPS.size()
-					go(p, STOPS[p.stop])
+					p.stop = (p.stop + 1 + rng.randi() % 2) % p.stops.size()
+					go(p, _want(p))
 		var cd: float = cam.distance_to(p.node.position)
 		if cd < LIVE:
 			p.ap.advance(dt)
@@ -413,8 +440,13 @@ func _lit(p: Dictionary, dt: float) -> void:
 		m.set_shader_parameter("shade", p.shade)
 		m.set_shader_parameter("to_rest", turn)
 
-# 가려는 쪽을 주인공이 막고 있는가
+# 가려는 쪽을 주인공이나 먼저 온 사람이 막고 있는가
 func _blocked(p: Dictionary, h: Vector2) -> bool:
+	for q in list: # 5초를 기다려도 비키지 않으면 그냥 지나간다. 서로 끝없이 기다리지 않게 한다
+		if q.idx < p.idx and p.held < 5.0 and _in_way(p, q.pos): return true
+	return _in_way(p, h)
+
+func _in_way(p: Dictionary, h: Vector2) -> bool:
 	var to: Vector2 = h - p.pos
 	var d: Vector2 = at(p.route[0]) - p.pos if not p.route.is_empty() else Vector2(sin(p.yaw), cos(p.yaw))
 	return to.length() < 0.95 and d.normalized().dot(to.normalized()) > 0.45
@@ -428,9 +460,10 @@ func _walk(p: Dictionary, dt: float, h: Vector2) -> void:
 	var d: Vector2 = to - p.pos
 	# 모퉁이는 조금 앞에서부터 돈다
 	if not last and d.length() < 0.7:
+		p.held = 0.0
 		p.node_at = p.route.pop_front()
 		if p.goal == "":
-			p.goal = "hearth" if p.home else STOPS[p.stop]
+			p.goal = _want(p)
 			p.route = route(p.node_at, p.goal).slice(1)
 			if p.route.is_empty(): p.route = [p.node_at]
 		return
@@ -495,7 +528,7 @@ func _look(p: Dictionary, dt: float, hero: Vector3) -> void:
 	var want: Vector2 = aim + p.glance - Vector2(p.gaze, p.nod)
 	want = Vector2(clampf(want.x, -0.42, 0.42), clampf(want.y, -0.26, 0.2))
 	p.eyes = p.eyes.lerp(want, 1.0 - exp(-dt * 26.0))
-	if carved: p.mats.skin.set_shader_parameter("gaze", Vector2(p.eyes.x, -p.eyes.y) * 0.95)
+	if p.carved: p.mats.skin.set_shader_parameter("gaze", Vector2(p.eyes.x, -p.eyes.y) * 0.95)
 	# 깜박임: 0.09초에 감고 0.16초에 뜬다. 눈을 내리깔면 눈꺼풀도 조금 따라 내려온다
 	p.blink -= dt
 	if p.blink < -0.25: p.blink = rng.randf_range(1.8, 5.2) if rng.randf() > 0.12 else 0.12
@@ -504,7 +537,7 @@ func _look(p: Dictionary, dt: float, hero: Vector3) -> void:
 	var lid: float = LID * maxf(shut, clampf(-p.eyes.y, 0.0, 0.26) * 0.9)
 	var sk: Skeleton3D = p.sk
 	for i in p.lids:
-		if i >= 0 and carved: sk.set_bone_pose_rotation(i, sk.get_bone_rest(i).basis.get_rotation_quaternion() * Quaternion(LID_AXIS, lid))
+		if i >= 0 and p.carved: sk.set_bone_pose_rotation(i, sk.get_bone_rest(i).basis.get_rotation_quaternion() * Quaternion(LID_AXIS, lid))
 	if absf(p.gaze) < 0.004 and absf(p.nod) < 0.004: return
 	for q in [["neck", 0.4], ["head", 0.6]]:
 		var i: int = p[q[0]]

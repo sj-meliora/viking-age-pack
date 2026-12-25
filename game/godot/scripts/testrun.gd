@@ -809,6 +809,18 @@ func _usefilm() -> void:
 			_save(out + "/%s-%04d.png" % [u.phase if u.phase != "" else "end", n])
 		n += 1
 
+# 시험할 사람: --who=lady면 영주의 아내, 적지 않으면 아내
+func _who(ps: People) -> Dictionary:
+	for q in ps.list:
+		if q.who == str(args.get("who", "wife")): return q
+	return ps.list[0]
+
+# 얼굴과 걸음을 찍을 때에는 다른 사람을 화면에서 치운다. --all=1이면 그대로 둔다
+func _alone(ps: People, p: Dictionary) -> void:
+	for q in ps.list:
+		if q.idx != p.idx and not args.has("all"):
+			for mi in q.meshes: mi.visible = false
+
 # 식구가 다니는 길과 걸음 (#46): 이어진 자리 사이에 막는 것이 없는지, 디딘 발이 땅에서 얼마나 미끄러지는지, 밤에 집 안에 있는지
 func _people() -> void:
 	var w: World = main.world
@@ -832,7 +844,7 @@ func _people() -> void:
 						room = g
 						where = q
 			out.edges.append([a, b, snappedf(pa.distance_to(pb), 0.01), snappedf(room, 0.01), [snappedf(where.x, 0.01), snappedf(where.y, 0.01)]])
-	var p: Dictionary = ps.list[0]
+	var p: Dictionary = _who(ps)
 	var ids := []
 	for b in ["foot.L", "toe.L", "foot.R", "toe.R"]: ids.append(p.sk.find_bone(b))
 	var dt := 1.0 / 30.0
@@ -880,22 +892,24 @@ func _people() -> void:
 		w.set_time("late")
 		ps.dress(p, "day")
 		p.home = false
-		ps.put(p, People.STOPS[t % People.STOPS.size()])
+		ps.put(p, p.stops[t % p.stops.size()])
 		p.left = 0.0
 		for i in int((2.0 + t * 1.9) / dt): ps.step(dt, Vector3(200, 0, 0), p.node.position + Vector3(0, 1, 5))
 		w.set_time("night")
 		var sec := 0.0
-		while sec < 90.0 and not (p.inside and p.state == "stand" and p.node_at == "hearth"):
+		while sec < 200.0 and not (p.inside and p.state == "stand" and p.node_at == p.nook):
 			ps.step(dt, Vector3(200, 0, 0), p.node.position + Vector3(0, 1, 5))
 			sec += dt
 		backs.append(snappedf(sec, 0.1))
+		if sec >= 200.0: # 못 들어갔으면 모두의 상태를 적는다
+			for q in ps.list: print("못 들어감 ", t, " ", q.who, " ", q.state, " home=", q.home, " inside=", q.inside, " at=", q.node_at, " route=", q.route, " goal=", q.goal, " left=", snappedf(q.left, 0.1), " pos=", q.pos, " outfit=", q.outfit)
 	out.backs = backs
 	print("집에 닿기까지(초) ", backs)
 	# 시선 (#56): 주인공이 앞과 옆에 서 있을 때, 한 번에 얼마나 오래 마주 보고, 곁눈(눈이 고개보다 12도 넘게 돌아감)이 얼마나 이어지고, 눈을 몇 번 깜박이는가
 	out.gaze = []
 	for deg in [0, 35, 70]:
 		w.set_time("late")
-		ps.put(p, "hearth")
+		ps.put(p, p.nook)
 		var g := {"옆": deg, "마주 봄": 0.0, "가장 긴 마주 봄": 0.0, "가장 긴 곁눈": 0.0, "분당 깜박임": 0}
 		var secs2 := 120.0
 		var run := 0.0
@@ -918,7 +932,7 @@ func _people() -> void:
 	print("시선 ", JSON.stringify(out.gaze))
 	# 바라보고 있는 동안에는 옷이 바뀌지 않고, 눈을 돌리면 바뀌는가
 	var cam: Camera3D = main.get_viewport().get_camera_3d()
-	ps.put(p, "hearth")
+	ps.put(p, p.nook)
 	p.home = true
 	w.set_time("night")
 	var from := w.from_house(1.8, 0.0)
@@ -961,10 +975,11 @@ func _face() -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	var w: World = main.world
 	var ps: People = w.people
-	var p: Dictionary = ps.list[0]
+	var p: Dictionary = _who(ps)
 	var dt := 1.0 / 30.0
 	for c in main.get_children():
 		if c is CanvasLayer: c.visible = false
+	_alone(ps, p)
 	for sc in str(args.get("scenes", "late,noon,morning,evening,cloud,back,hall")).split(","):
 		var e: Array = FACE_SCENES[sc]
 		if w.mood != e[1]: w.apply_mood(e[1])
@@ -973,7 +988,7 @@ func _face() -> void:
 		p.fresh = false
 		ps.dress(p, "night" if sc == "hall" else "day")
 		main.hero.place(-30.0, 0.0, 0.0)
-		ps.put(p, e[2])
+		ps.put(p, p.nook if e[2] == "hearth" else e[2])
 		p.yaw += deg_to_rad(e[3])
 		p.left = 1e6
 		p.calm = not args.has("look")
@@ -1048,10 +1063,11 @@ func _film() -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	var w: World = main.world
 	var ps: People = w.people
-	var p: Dictionary = ps.list[0]
+	var p: Dictionary = _who(ps)
 	var dt := 1.0 / 30.0
 	for c in main.get_children():
 		if c is CanvasLayer: c.visible = false
+	_alone(ps, p)
 	for tm in str(args.get("times", w.time_name)).split(","):
 		if tm != w.time_name: w.set_time(tm)
 		p.home = w.day_k < People.NIGHT

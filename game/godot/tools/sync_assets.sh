@@ -69,13 +69,19 @@ mipmaps/generate=true
 detect_3d/compress_to=0
 IMP
 done
-# 식구 (#44~#46, pipeline/people): 아내의 모델과 동작(glb), 살과 머리카락과 옷의 그림
+# 사람들 (#44~#46, pipeline/people): 아내와 영주의 아내의 모델과 동작(glb), 살과 머리카락과 옷의 그림.
+# lady-turn-*(고개를 돌릴 때의 명암)은 게임이 화소를 읽어서 층으로 쌓으므로, 압축하지 않고 불러들인다. 폰에는 압축을 푸는 기능이 없다
 wife="$here/../../pipeline/results/wife"
 mkdir -p "$here/assets/people"
 cp "$wife"/*.glb "$wife"/wife-*.png "$here/assets/people/"
 cp "$wife/wife-day.json" "$here/data/wife.json"
+lady="$here/../../pipeline/results/lady"
+cp "$lady/lady-day.glb" "$lady"/lady-*.png "$here/assets/people/"
+cp "$lady/lady-day.json" "$here/data/lady.json"
 for f in "$here/assets/people"/*.png; do
 case "$f" in *-n.png) nm=1;; *) nm=0;; esac
+mode=2; mip=true
+case "$f" in *-turn-*) mode=0; mip=false;; esac
 [ -f "$f.import" ] || cat > "$f.import" <<IMP
 [remap]
 
@@ -84,10 +90,10 @@ type="CompressedTexture2D"
 
 [params]
 
-compress/mode=2
+compress/mode=$mode
 compress/high_quality=true
 compress/normal_map=$nm
-mipmaps/generate=true
+mipmaps/generate=$mip
 detect_3d/compress_to=0
 IMP
 done
