@@ -5,7 +5,7 @@
 
 1. 팔을 내린 그림(pictures.down)에서 어깨, 팔꿈치, 손목을 잰다. 축척과 가로의 가운데는 앞 그림과 같은 방법(키와 목의 가운데)으로 잡는다.
 2. 빗장뼈를 돌려 어깨관절을 그림의 어깨에, 위팔과 아래팔을 그림의 방향으로 돌린다. 앞뒤의 각도는 0으로 둔다(서 있기의 동작이 정한다).
-   두 팔의 각은 평균한다(몸은 좌우가 같다). 아래팔은 축으로 돌려 엄지가 앞을 보게 한다(손바닥이 넓적다리를 향한다).
+   두 팔의 각은 평균한다(몸은 좌우가 같다). 아래팔은 축으로 돌려 손바닥이 넓적다리를 보게 한다.
 3. 팔을 내린 몸은 바탕 메시에서 바로 만든다(from_template). 바탕 메시는 팔을 45도쯤 내린 자세라, T 자세를 거쳐 85도를 내리면
    어깨가 판처럼 찢어지지만, 바탕에서 35도만 내리면 덜 찌그러진다. T 자세에서 윤곽에 맞춘 차이와 다리를 늘인 차이는 그 위에 더한다.
 4. 앞 그림의 윤곽에 어깨와 팔의 바깥쪽을 맞춘다. 팔과 몸통 사이에는 그림에 틈이 없어서 안쪽은 맞추지 않는다.
@@ -90,11 +90,11 @@ def main(cfg_path, out):
     hand_w = np.zeros(len(V))
     for k in range(4): hand_w += np.where(np.isin(bn["j"][:, k], [i for i, m in enumerate(names) if m.split(".")[0] in ("hand", "thumb", "index", "middle", "ring", "pinky")]), bn["w"][:, k], 0)
     for s in SIDES:
-        Rl, G, tw = set_arm(names, parent, rest, idx, Rl, s, *ang[s], D["elbow"])
+        Rl, G, tw = set_arm(names, parent, rest, idx, Rl, s, *ang[s], D["elbow"], D["fingers"])
         side = np.array([n.endswith("." + s) for n in names])
         hv = np.nonzero((hand_w > 0.5) & tp.body & (V[:, 0] * (1 if s == "L" else -1) > 0))[0]
         def depth(extra):
-            R2, G2, _ = set_arm(names, parent, rest, idx, Rl, s, ang[s][0], ang[s][1] + extra, ang[s][2], D["elbow"])
+            R2, G2, _ = set_arm(names, parent, rest, idx, Rl, s, ang[s][0], ang[s][1] + extra, ang[s][2], D["elbow"], D["fingers"])
             with contextlib.redirect_stdout(io.StringIO()): V2 = from_template(cfg, tp, head, see, sh, names, rest, G2)
             r = inside_points(V2, torso_t, hv, D["push"]["step"]); return max([d for _, d in r], default=-1.0)
         d0 = depth(0.0); lo, hi = 0.0, D["clear"]["max"]
@@ -102,8 +102,8 @@ def main(cfg_path, out):
             for _ in range(D["clear"]["steps"]):
                 mid = (lo + hi) / 2; lo, hi = (lo, mid) if depth(mid) <= 0 else (mid, hi)
         extra = hi if d0 > 0 else 0.0
-        ang[s][1] += extra; Rl, G, tw = set_arm(names, parent, rest, idx, Rl, s, *ang[s], D["elbow"])
-        print("%s: 손이 넓적다리에 %.1f mm 들어가서 아래팔을 %.1f도 더 벌림 → 위팔 %.1f도, 아래팔 %.1f도, 엄지가 앞을 보게 아래팔을 %.1f도 돌림, 어깨관절 높이 %.3f → %.3f m"
+        ang[s][1] += extra; Rl, G, tw = set_arm(names, parent, rest, idx, Rl, s, *ang[s], D["elbow"], D["fingers"])
+        print("%s: 손이 넓적다리에 %.1f mm 들어가서 아래팔을 %.1f도 더 벌림 → 위팔 %.1f도, 아래팔 %.1f도, 손바닥이 넓적다리를 보게 아래팔을 %.1f도 돌림, 어깨관절 높이 %.3f → %.3f m"
               % (s, max(d0, 0) * 1000, extra, ang[s][0], ang[s][1], np.degrees(tw), rest[idx["upper_arm." + s]][2, 3], G[idx["upper_arm." + s]][2, 3]))
     Vd = from_template(cfg, tp, head, see, sh, names, rest, G); V_bind = Vd.copy()
     Vd, info = fit_front(Vd, tris, tp, head, bn, names, body, cal, D, SH.neck_pin(head, cfg["shape"]["fit"]))
@@ -113,22 +113,54 @@ def main(cfg_path, out):
     return Vd, G
 
 
-def set_arm(names, parent, rest, idx, Rl, s, a_up, a_fo, shoulder_z, fwd=0.0):
+def set_arm(names, parent, rest, idx, Rl, s, a_up, a_fo, shoulder_z, fwd=0.0, fingers=None):
     """한쪽 팔의 쉬는 자세를 처음부터 놓는다: 빗장뼈로 어깨관절의 높이를, 위팔과 아래팔은 앞에서 본 각(아래에서 바깥으로 벌어진 도)으로,
-    그다음 아래팔을 축으로 돌려 엄지가 앞을 보게 한다(반은 아래팔의 비틀림 뼈, 반은 손). 반환: 부모 기준의 회전들, 세계 자세, 돌린 각(라디안)"""
+    그다음 아래팔을 축으로 돌려 손바닥이 넓적다리를 보게 한다(반은 아래팔의 비틀림 뼈, 반은 손). 반환: 부모 기준의 회전들, 세계 자세, 돌린 각(라디안)"""
     mine = [idx[b + "." + s] for b in ("shoulder", "upper_arm", "forearm", "forearm_twist", "hand")]
-    Rl = {k: v for k, v in Rl.items() if k not in mine}; G = fk(names, parent, rest, Rl); sg = 1 if s == "L" else -1
+    digits = [idx[n] for n in names if n.endswith("." + s) and n.split(".")[0] in ("thumb", "index", "middle", "ring", "pinky")]
+    Rl = {k: v for k, v in Rl.items() if k not in mine and k not in digits}; G = fk(names, parent, rest, Rl); sg = 1 if s == "L" else -1
     c, ua, fa = mine[0], mine[1], mine[2]; t1 = rest[ua][:3, 3].copy(); t1[2] = shoulder_z
     Rl[c] = aim(names, parent, rest, G, c, t1 - rest[c][:3, 3]); G = fk(names, parent, rest, Rl)
     for i, a, f in ((ua, a_up, 0.0), (fa, a_fo, fwd)):            # f: 앞으로 든 각(도). 아래팔만 든다(팔꿈치를 조금 굽힌다)
         r, q = np.radians(a), np.radians(f); d = np.array([sg * np.sin(r), 0, -np.cos(r)]) * np.cos(q) + np.array([0, -np.sin(q), 0])
         Rl[i] = aim(names, parent, rest, G, i, d); G = fk(names, parent, rest, Rl)
-    tw = thumb_angle(G, idx, s)
+    tw = palm_angle(G, idx, s, fingers["pronate"] if fingers else 0.0)
     for i in mine[3:]:
         cur = G[parent[i]] @ (np.linalg.inv(rest[parent[i]]) @ rest[i])
-        Rw = Rotation.from_rotvec(G[idx["hand." + s]][:3, 1] * thumb_angle(G, idx, s) * (0.5 if i == mine[3] else 1.0)).as_matrix()
+        Rw = Rotation.from_rotvec(G[idx["hand." + s]][:3, 1] * palm_angle(G, idx, s, fingers["pronate"] if fingers else 0.0) * (0.5 if i == mine[3] else 1.0)).as_matrix()
         Rl[i] = cur[:3, :3].T @ Rw @ cur[:3, :3]; G = fk(names, parent, rest, Rl)
+    if fingers: Rl, G = set_fingers(names, parent, rest, idx, Rl, G, s, fingers)
     return Rl, G, tw
+
+
+def rotate_bone(names, parent, rest, Rl, G, i, Rw):
+    """뼈 i를 세계 기준의 회전 Rw만큼 (자기 머리를 중심으로) 더 돌린다"""
+    cur = G[i][:3, :3]; L0 = Rl.get(i, np.eye(3))
+    Rl[i] = L0 @ (cur.T @ Rw @ cur); return fk(names, parent, rest, Rl)
+
+
+def set_fingers(names, parent, rest, idx, Rl, G, s, Fg):
+    """손가락을 쉬는 모양으로 굽히고 모은다 (팔을 내린 그림의 손: 손가락이 모여 가볍게 쥔 듯 굽고, 엄지는 검지 옆을 따라 내려온다).
+    굽히는 축은 손가락과 손바닥의 법선에 직각이다. 손바닥은 넓적다리를 본다(palm_angle)"""
+    sg = 1 if s == "L" else -1; P = lambda b: G[idx[b + "." + s]][:3, 3]
+    ha = G[idx["hand." + s]][:3, 1]; knu = P("index.01") - P("pinky.01")
+    npm = np.cross(ha, knu); npm /= np.linalg.norm(npm)
+    if npm @ np.array([-sg, 0, 0]) < 0: npm = -npm                                  # 손바닥 쪽: 몸의 가운데
+    mid = G[idx["middle.01." + s]][:3, 1]
+    for f in ("index", "middle", "ring", "pinky"):
+        i1 = idx[f + ".01." + s]; d = G[i1][:3, 1]
+        dp = d - (d @ npm) * npm; mp = mid - (mid @ npm) * npm                      # 손바닥 면에서 가운뎃손가락 쪽으로 모은다
+        ang = np.arctan2(np.cross(dp, mp) @ npm, dp @ mp) * Fg["close"]
+        G = rotate_bone(names, parent, rest, Rl, G, i1, Rotation.from_rotvec(npm * ang).as_matrix())
+        for j, a in enumerate(Fg["curl"][f]):
+            i = idx["%s.0%d.%s" % (f, j + 1, s)]; d = G[i][:3, 1]; k = np.cross(d, npm); k /= np.linalg.norm(k)
+            G = rotate_bone(names, parent, rest, Rl, G, i, Rotation.from_rotvec(k * np.radians(a)).as_matrix())
+    t1 = idx["thumb.01." + s]; d = G[t1][:3, 1]; goal = d * (1 - Fg["thumb_adduct"]) + ha * Fg["thumb_adduct"]; goal /= np.linalg.norm(goal)
+    k = np.cross(d, goal); G = rotate_bone(names, parent, rest, Rl, G, t1, Rotation.from_rotvec(k / max(np.linalg.norm(k), 1e-9) * np.arccos(np.clip(d @ goal, -1, 1))).as_matrix())
+    for j, a in enumerate(Fg["thumb_curl"]):
+        i = idx["thumb.0%d.%s" % (j + 1, s)]; d = G[i][:3, 1]; to = P("index.02") - G[i][:3, 3]; to = to - (to @ d) * d
+        k = np.cross(d, to / max(np.linalg.norm(to), 1e-9)); G = rotate_bone(names, parent, rest, Rl, G, i, Rotation.from_rotvec(k * np.radians(a)).as_matrix())
+    return Rl, G
 
 
 def inside_points(V, torso_t, a, step):
@@ -142,11 +174,12 @@ def inside_points(V, torso_t, a, step):
     return [(v, d) for v, d, _ in res] if False else [(v, d) for v, d, c in res]
 
 
-def thumb_angle(G, idx, s):
-    """손의 축을 중심으로, 엄지(손목에서 엄지 끝)가 앞(-y)을 보려면 더 돌아야 하는 각(라디안)"""
-    a = G[idx["hand." + s]][:3, 1]; t = G[idx["thumb.03." + s]][:3, 3] - G[idx["hand." + s]][:3, 3]
-    tp = t - (t @ a) * a; f = np.array([0, -1.0, 0]); f = f - (f @ a) * a
-    return float(np.arctan2(np.cross(tp, f) @ a, tp @ f))
+def palm_angle(G, idx, s, pronate=0.0):
+    """손의 축을 중심으로, 손가락 관절의 줄(검지 → 새끼손가락)이 뒤(+y)를 보려면 더 돌아야 하는 각(라디안). 그러면 손바닥이 넓적다리를 본다.
+    pronate(도)만큼 더 돌리면 손바닥이 뒤쪽으로 비스듬히 돈다. 엄지는 바탕 메시에서 손바닥 앞으로 마주 보게 놓여 있어서 기준으로 쓰지 않는다"""
+    sg = 1 if s == "L" else -1; a = G[idx["hand." + s]][:3, 1]; k = G[idx["pinky.01." + s]][:3, 3] - G[idx["index.01." + s]][:3, 3]
+    kp = k - (k @ a) * a; e = np.radians(pronate); t = np.array([sg * np.sin(e), np.cos(e), 0.0]); t = t - (t @ a) * a
+    return float(np.arctan2(np.cross(kp, t) @ a, kp @ t))
 
 
 def affine(f):
@@ -181,9 +214,13 @@ def from_template(cfg, tp, head, see, sh, names, rest, G):
         parts = {"up": (tp.weight(("upperarm",), s), lambda x: app(Xu, seg["up." + s](x)), seg["up." + s], Xu[:3, :3]),
                  "fo": (tp.weight(("lowerarm01",), s), lambda x: app(Xf, seg["fo." + s](x)), seg["fo." + s], Xf[:3, :3]),
                  "fw": (tp.weight(("lowerarm02",), s), lambda x: app(Xt, seg["fo." + s](x)), seg["fo." + s], Xt[:3, :3]),
-                 "ha": (tp.weight(("wrist", "metacarpal", "finger"), s), lambda x: app(Xh, seg["ha." + s](x)), seg["ha." + s], Xh[:3, :3]),
+                 "ha": (tp.weight(("wrist", "metacarpal"), s), lambda x: app(Xh, seg["ha." + s](x)), seg["ha." + s], Xh[:3, :3]),
                  "sh": (tp.weight(("shoulder01",), s), lambda x: st_d + (x - s0) @ half_d.T, seg["sh." + s], half_d @ half_T.T),
                  "cl": (tp.weight(("clavicle",), s), lambda x: app(Xc, x), lambda x: x, Xc[:3, :3])}
+        for k, f in enumerate(("thumb", "index", "middle", "ring", "pinky")):        # 손가락은 마디마다 그 뼈를 따른다
+            for j in (1, 2, 3):
+                Xg = X[idx["%s.0%d.%s" % (f, j, s)]]
+                parts["f%d%d" % (k, j)] = (tp.weight(("finger%d-%d" % (k + 1, j),), s), (lambda Xg: lambda x: app(Xg, seg["ha." + s](x)))(Xg), seg["ha." + s], Xg[:3, :3])
         for k, g in (("th", ("upperleg",)), ("sn", ("lowerleg",)), ("ft", ("foot", "toe"))):       # 다리는 T 자세 그대로
             parts[k] = (tp.weight(g, s), seg[k + "." + s], seg[k + "." + s], np.eye(3))
         for k, (w, f_d, f_T, R) in parts.items():
@@ -214,10 +251,15 @@ def fit_front(V, tris, tp, head, bn, names, mask, cal, D, neck):
     pm = nd.binary_opening(mask, structure=np.ones((11, 11)))[::2, ::2]
     arm = arm_weight(bn, names); hand = np.zeros(n)
     for k in range(4): hand += np.where(np.isin(bn["j"][:, k], [i for i, m in enumerate(names) if m.split(".")[0] in ("hand", "thumb", "index", "middle", "ring", "pinky")]), bn["w"][:, k], 0)
-    hk = neck > 0                                                        # 0.1.102에 묶은 머리와 목 (shape.py와 같은 범위: 승모근은 묶지 않는다)
-    shoulder_top = (V[:, 2] > F["trapezius"]) & (np.abs(V[:, 0]) > 0.06)    # 목과 어깨 사이의 승모근: 팔을 내리면 어깨가 내려가며 기울기가 바뀐다
-    move = ((arm > 0.3) | shoulder_top) & (hand < 0.3) & ~hk & tp.body     # 옮겨도 되는 점: 승모근, 어깨, 팔
-    pin = ~move
+    # 옮겨도 되는 몫(0~1): 팔과 어깨, 그리고 목에서 떨어진 승모근(팔을 내리면 어깨가 내려가며 기울기가 바뀐다).
+    # 목에 가까운 승모근은 0.1.102의 목을 따른다: 팔을 내린 그림은 머리가 4% 크게 그려져서 목 둘레의 높이를 그대로 믿기 어렵다.
+    # 묶인 점과의 경계가 칼로 자른 듯하면 승모근에 날카로운 면이 생겨서, 몫을 메시 위에서 부드럽게 편다
+    t0, t1, x0, x1 = F["trapezius"]
+    trap = np.clip((V[:, 2] - t0) / (t1 - t0), 0, 1) * np.clip((np.abs(V[:, 0]) - x0) / (x1 - x0), 0, 1)
+    m = np.clip(np.maximum(arm / 0.3, trap), 0, 1) * (1 - np.clip(neck, 0, 1)) * (hand < 0.3) * tp.body
+    for _ in range(F["soften"]): m = m - 0.5 * (L @ m)
+    move = m > 0.5
+    pin = (1 - m) ** 2
     for it in range(F["iterations"]):
         N = normals(V, tris); mk = render(V, tris, "front", cal, mask.shape); rim = mk & ~nd.binary_erosion(mk)
         dt = nd.distance_transform_edt(~rim); q = C.to_pixel("front", V, cal) * 0.5
@@ -230,7 +272,7 @@ def fit_front(V, tris, tp, head, bn, names, mask, cal, D, neck):
         Dn = np.zeros_like(V)
         for c, b in ((0, tx), (2, tz)):
             A = sparse.coo_matrix((np.full(len(idx), F["pull"]), (idx, idx)), (n, n)).tocsr(); rhs = np.bincount(idx, weights=b * F["pull"], minlength=n)
-            Pm = sparse.diags(pin * F["pin"])
+            Pm = sparse.diags(pin * F["pin"])                              # 옮겨도 되는 몫이 작을수록 세게 묶는다
             Dn[:, c] = splu((LL * F["smooth"] + A + Pm + sparse.identity(n) * 1e-6).tocsc()).solve(rhs)
         V = V + Dn
         print("윤곽 %d번째: 당긴 점 %d, 어긋남 중앙 %.1f mm, 옮긴 거리 최대 %.1f mm" % (it + 1, len(idx), np.median(np.abs(d[ok])) * s * 1000 if ok.any() else 0, np.abs(Dn).max() * 1000))

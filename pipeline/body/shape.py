@@ -198,7 +198,7 @@ def fit(V, tris, tp, head, see, imgs, cfg, out):
     fixed = k0 | ~tp.body                                                               # 머리와 눈의 도우미는 0.1.102 그대로
     pin_w = neck_pin(head, F); pin_w[fixed] = 1.0
     pin_to[hk | ~tp.body] = head.v[hk | ~tp.body]
-    LL = (L.T @ L).tocsc(); log = []
+    LL = (L.T @ L).tocsc(); log = []; V_start = V.copy()
     # 팔과 손은 어느 그림도 앞뒤(y)를 정하지 않는다(옆 그림에서는 몸통과 겹친다). 그냥 두면 매끄럽게 펴는 항이 어깨의 움직임을 팔 끝까지 곧게 늘려서
     # 팔이 뼈보다 10 cm 뒤로 밀린다. 그래서 팔과 손의 앞뒤 움직임은 0에 묶는다 (12-27에 찾았다)
     stay_y = np.clip(tp.weight(("upperarm", "lowerarm", "wrist", "metacarpal", "finger")), 0, 1) * F["arm_y"]
@@ -224,6 +224,16 @@ def fit(V, tris, tp, head, see, imgs, cfg, out):
             Dn[:, c] = splu(M).solve(rhs)
         V = V + Dn
         print("%d번째: 당긴 점 %s, 옮긴 거리 중앙 %.2f mm" % (it + 1, " ".join("%s %d(어긋남 %.1f mm)" % (l[1], l[2], l[3]) for l in log[-3:]), np.median(np.linalg.norm(Dn[tp.body], axis=1)) * 1000))
+    # 목 뒤의 띠: 어깨 위를 앞 그림에 맞춰 올린 움직임이 등의 가운데로 번지는데, 바로 위의 목은 0.1.102에 묶여 있어 그 사이가 접힌다.
+    # 띠 안의 움직임은 띠 밖(아래의 등, 옆의 승모근, 위의 0.1.102)에서 고르게 이어 받는다 (조화 보간, 12-27)
+    a, b, xm = F["neck_relax"]
+    band = (V_start[:, 2] > a) & (V_start[:, 2] < b) & (np.abs(V_start[:, 0]) < xm) & (N0[:, 1] > 0.2) & tp.body & ~fixed
+    if band.any():
+        D = V - V_start; B = np.nonzero(band)[0]; O = np.nonzero(~band)[0]; L = L.tocsr()
+        LBB = L[B][:, B].tocsc(); LBO = L[B][:, O]
+        for c in range(3): D[B, c] = splu(LBB).solve(-(LBO @ D[O, c]))
+        V = V_start + D
+        print("목 뒤의 띠 %d점의 움직임을 이어 받았다" % len(B))
     V[fixed] = head.v[fixed]
     return V, log
 
