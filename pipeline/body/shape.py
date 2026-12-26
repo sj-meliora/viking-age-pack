@@ -238,6 +238,35 @@ def fit(V, tris, tp, head, see, imgs, cfg, out):
     return V, log
 
 
+def smooth_base(V, tris, tp, head, F, B):
+    """바탕 메시의 잔 굴곡을 고르게 편다 (타우빈 평활: 부피를 줄이지 않고 몇 cm보다 작은 혹과 주름만 지운다).
+    MakeHuman 바탕은 무릎 뒤, 허리 뒤, 배에 잔 굴곡이 있고, 관절에 맞춰 돌리면 사타구니와 엉덩이에 접힌 자국이 더해진다.
+    머리와 0.1.102에 묶인 목, 손, 발은 그대로 두고, 그 경계에서 몇 고리에 걸쳐 서서히 푼다. 윤곽은 이어지는 맞추기가 그림에 되돌린다 (12-27)"""
+    n = len(V); e = np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]]); e = np.unique(np.sort(e, 1), axis=0)
+    A = sparse.coo_matrix((np.ones(len(e) * 2), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), (n, n)).tocsr(); A.data[:] = 1
+    M = sparse.diags(1 / np.maximum(np.asarray(A.sum(1)).ravel(), 1)) @ A
+    def grow(m, k):
+        m = m.astype(float)
+        for _ in range(k): m = np.maximum(m, M @ m)
+        return m
+    def taubin(V, hold):
+        w = 1 - np.clip(grow(hold, B["ramp"]), 0, 1); w[hold] = 0; V = V.copy()
+        for _ in range(B["iters"]):
+            for f in (B["lam"], B["mu"]): V = V + (f * w)[:, None] * (M @ V - V)
+        return V, w
+    hold = (neck_pin(head, F) > 0) | ~tp.body | (tp.weight(("wrist", "metacarpal", "finger")) > 0.3) | (tp.weight(("foot", "toe")) > 0.3)
+    # 오목하게 패인 곳은 펴면 벽이 상자처럼 서거나 가시가 돋는다: 배꼽과, 한 번 펴 보아 크게 움직이는 곳(사타구니)은 그대로 둔다
+    tv = tp.v; Hb = tv[tp.body, 2].max(); c = np.nonzero(tp.body & (np.abs(tv[:, 0]) < 0.01) & (tv[:, 2] > 0.55 * Hb) & (tv[:, 2] < 0.65 * Hb) & (tv[:, 1] < 0))[0]          # 배꼽은 키의 0.6쯤(가슴 사이의 골은 0.7)
+    near = lambda i: np.linalg.norm(tv - tv[i], axis=1)
+    depth = np.array([tv[i, 1] - tv[(near(i) < 0.03) & (near(i) > 0.015) & tp.body, 1].mean() for i in c]); navel = c[np.argmax(depth)]
+    trial, _ = taubin(V, hold); big = np.linalg.norm(trial - V, axis=1) > B["hold_mm"] / 1000
+    hold = hold | (near(navel) < B["navel_r"]) | (grow(big, 2) > 0)
+    V0 = V; V, w = taubin(V, hold); d = np.linalg.norm(V - V0, axis=1)
+    print("바탕의 잔 굴곡을 폈다(%d번, 배꼽 높이 %.3f m, 그대로 둔 오목한 곳 %d점): 옮긴 거리 중앙 %.2f mm, 95%% %.1f mm, 최대 %.1f mm"
+          % (B["iters"], V0[navel, 2], int((grow(big, 2) > 0).sum()), np.median(d[w > 0]) * 1000, np.percentile(d[w > 0], 95) * 1000, d.max() * 1000))
+    return V
+
+
 def leg_span(used):
     hip = np.mean([used["hip.L"][2], used["hip.R"][2]]); ank = np.mean([used["ankle.L"][2], used["ankle.R"][2]])
     return hip - ank
@@ -339,6 +368,7 @@ def main(cfg_path, out):
     V, used, (BH, BT), _ = pose(tp, head, T, see, floor, cfg["shape"]["toe_out"])
     w = neck_pin(head, cfg["shape"]["fit"])                        # 머리는 0.1.102 그대로, 목은 위로 갈수록 0.1.102에 가깝게
     V = V * (1 - w[:, None]) + head.v * w[:, None]; V[~tp.body] = head.v[~tp.body]; posed = V.copy()
+    if "smooth_base" in cfg["shape"]: V = smooth_base(V, tp.tris, tp, head, cfg["shape"]["fit"], cfg["shape"]["smooth_base"])    # posed는 돌린 바탕 그대로 두어, 편 차이도 맞춘 차이(fitted - posed)에 들어가 down.py가 함께 돌린다
     s0 = check(V, tp.tris, tp, head, see, imgs, cfg["shape"]["fit"], out, "shape-posed.jpg")
     print("자세만 맞춘 뒤 윤곽의 어긋남(mm, 중앙/95%):", {k: tuple(round(float(x), 1) for x in v) for k, v in s0.items()})
     V, log = fit(V, tp.tris, tp, head, see, imgs, cfg, out)

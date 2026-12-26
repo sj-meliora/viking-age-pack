@@ -11,6 +11,8 @@
 - 머리카락의 튐: 흘러내린 머리카락의 뼈가 가슴뼈 기준으로 움직이는 가속의 최대(m/s²)
 - 무릎과 발끝: 무릎이 굽는 쪽이 발끝의 방향보다 바깥으로 돈 각(도). 크면 안짱다리로 보인다
 - 겨드랑이의 틈: 앞에서 본 윤곽에서 어깨관절부터 팔과 몸통 사이로 배경이 처음 보이는 깊이(cm). 그림의 값과 견준다
+- 굴곡의 울퉁불퉁함: 서 있기의 가운데 장면에서 몸(limb)의 점이 스스로를 고르게 편 면에서 법선 방향으로 벗어난 거리의 95%, 99% 값(mm).
+  목 아래와 발목 위의 몸통, 팔, 다리만 재고 손은 뺀다. 같은 바탕에서 나온 파일끼리만 견준다
 """
 import json, os, sys
 import numpy as np
@@ -233,6 +235,23 @@ def picture_mask(pic):
     return fg | small[hl]
 
 
+def bumpiness(gl, W, k=4):
+    p = [q for q in gl.prims if q["name"] == "limb"][0]; f = len(W) // 2; V = gl.skin(W[f:f + 1], p)[0]
+    _, inv = np.unique(np.round(V, 5), axis=0, return_inverse=True); inv = inv.ravel(); n = inv.max() + 1    # 이음매에서 나뉜 점을 합친다
+    P = np.zeros((n, 3)); np.add.at(P, inv, V); P /= np.bincount(inv, minlength=n)[:, None]; T = inv[p["tri"]]
+    from scipy import sparse
+    e = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]); A = sparse.coo_matrix((np.ones(len(e) * 2), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), (n, n)).tocsr(); A.data[:] = 1
+    M = sparse.diags(1 / np.maximum(np.asarray(A.sum(1)).ravel(), 1)) @ A; Q = P.copy()
+    for _ in range(k): Q = Q + 0.5 * (M @ Q - Q)
+    N = np.zeros_like(P); fn = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]])
+    for c in range(3): np.add.at(N, T[:, c], fn)
+    N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12); b = np.abs(((P - Q) * N).sum(1))
+    neck = gl.joint(W[f:f + 1], "neck")[0, 1]; ank = max(gl.joint(W[f:f + 1], "foot." + s)[0, 1] for s in "LR") + 0.04
+    hands = np.min([np.linalg.norm(P - gl.joint(W[f:f + 1], "hand." + s)[0], axis=1) for s in "LR"], 0)
+    keep = (P[:, 1] < neck - 0.03) & (P[:, 1] > ank) & (hands > 0.1)
+    return [round(float(np.percentile(b[keep], q) * 1000), 2) for q in (95, 99)]
+
+
 def main(args):
     work = args[0]; pic = "inputs/people/lady-body-down.png"; items = []
     for a in args[1:]:
@@ -257,6 +276,7 @@ def main(args):
         r["idle_foot_lift_mm"] = foot_lift(gl, W)
         r["idle_head_deg"] = head_motion(gl, W)
         r["idle_loop_seam"] = loop_seam(gl, W); r["idle_hair_acc"] = hair_accel(gl, W); r["idle_knee_vs_toe"] = knee_vs_toe(gl, W)
+        r["idle_bump_mm"] = bumpiness(gl, W)
         allv = np.concatenate([gl.skin(W[:1], p)[0] for p in gl.prims]); r["height_m"] = round(float(allv[:, 1].max() - allv[:, 1].min()), 3)
         t, W = gl.sample("walk"); to = toe_out(gl, W); st = stance(gl, W, 30)
         r["walk_toe_out"] = [round(float(to[st[:, k], k].mean()), 1) if st[:, k].any() else None for k in range(2)]
