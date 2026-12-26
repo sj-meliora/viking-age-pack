@@ -26,11 +26,12 @@ sources:
   4. APK(arm64)를 내보내고 `apksigner verify --print-certs`로 서명 인증서의 DN과 SHA-256을 찍는다. 판의 이름은 `0.1.<빌드 번호>`이고, `config/version`에 커밋과 함께 적는다.
   5. 릴리즈 `hero-walk-v0.1.<빌드 번호>`를 만들어 APK를 붙인다. 예전의 사전 릴리즈와 초안은 새 릴리즈가 올라간 뒤에 지운다. APK는 Actions의 작업 결과로도 14일 남는다.
 - **공개:** 주인공은 공개해도 된다(사용자가 정함). 그래서 릴리즈를 게시해서, 로그인하지 않아도 폰의 GitHub 앱과 저장소의 첫 화면에서 받을 수 있다.
-- **사전 릴리즈:** 작업 브랜치의 판은 사전 릴리즈로 내서 "Latest"가 늘 main의 판을 가리키게 한다. 다음 빌드가 나오면 지운다(Claude가 정한 결정).
+- **사전 릴리즈:** 작업 브랜치의 판은 사전 릴리즈로 내서 "Latest"가 늘 main의 판을 가리키게 한다. 같은 브랜치의 다음 빌드가 나오면 지운다(Claude가 정한 결정). 2026-12-26까지는 어느 브랜치의 빌드든 모든 사전 릴리즈를 지웠다. 두 세션이 다른 브랜치에서 일하면 서로의 판을 지우게 되어 바꿨다.
 - **설치:** 폰에서 저장소의 Releases를 열고 APK를 받아 연다. 처음에는 브라우저에 "출처를 알 수 없는 앱 설치"를 허용해야 한다.
 - **서명 키:**
   - 저장소의 비밀 값 `HERO_WALK_KEYSTORE_BASE64`, `HERO_WALK_KEYSTORE_PASSWORD`, `HERO_WALK_KEYSTORE_ALIAS`가 있으면 그것을 쓴다.
   - 없으면 처음 빌드에서 키를 만들어 Actions의 캐시(`hero-walk-keystore-v1`)에 두고 계속 쓴다(Claude가 정한 결정). 이 환경에서는 비밀 값을 넣을 수 없어서 이렇게 했다.
+  - 2026-12-26부터 키를 main의 캐시(`hero-walk-keystore-v2`)에서 먼저 꺼낸다. 그 전의 v1은 브랜치마다 따로 생겨서 브랜치마다 서명이 달랐다. v2는 main의 빌드만 넣으므로, 그 뒤에 갈라진 브랜치의 판은 서로 덮어 깔 수 있다(Claude가 정한 결정). 0.1.105까지의 작업 브랜치의 판은 다른 키라서, 새 판을 깔 때 앱을 한 번 지워야 한다.
   - 캐시는 7일 동안 쓰지 않으면 지워진다. 매주 월요일 03:17(UTC)에 예약된 작업(`keep-signing-key`)이 main의 캐시를 꺼내 본다(Claude가 정한 결정).
 - **패키지와 렌더러:** 내보내기 설정은 `game/godot/export_presets.cfg`(arm64)에 있다. Vulkan을 열지 못하는 기기에서는 OpenGL ES 3(Compatibility)로 물러난다(`rendering_device/fallback_to_opengl3`, `game/README.md` "엔진").
 
