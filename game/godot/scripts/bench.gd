@@ -34,6 +34,9 @@ var scales: Array[float] = []
 var gpus: Array[float] = []
 var raws: Array[float] = [] # 실제 시계로 잰 프레임 사이의 간격(ms)
 var last_us := 0
+var breaks := 0 # 재는 도중에 앱이 뒤로 가는 등으로 1초 넘게 멈춘 횟수
+var prev_gap := 0.0
+var wait := 0.0 # 멈췄다가 돌아온 뒤 세지 않고 남은 시간(초)
 var saved := {}
 var probing := false
 var probes: Array = [] # {name, off: 끄기, on: 되돌리기}
@@ -63,6 +66,9 @@ func start() -> void:
 	step_ms.clear()
 	raws.clear()
 	last_us = 0
+	breaks = 0
+	prev_gap = 0.0
+	wait = 0.0
 	seg_dts = []
 	seg_gpu = []
 	for s in segs:
@@ -95,8 +101,20 @@ func _process(delta: float) -> void:
 	t += delta
 	main.cam.yaw += s.spin * delta
 	var now := Time.get_ticks_usec()
-	if t > SKIP and last_us > 0: raws.append((now - last_us) / 1000.0)
+	var gap := (now - last_us) / 1000.0 if last_us > 0 else 0.0
 	last_us = now
+	# 앱이 뒤로 갔다 오면 한 장이 몇십 초로 재어지고(0.1.121의 54초), 돌아온 직후의 몇 장도 느리다. 그린 빠르기가 아니므로 세지 않는다
+	# 앞의 한 장이 빨랐을 때만 멈춤으로 본다: 한 장에 1초가 넘게 걸리는 이 환경의 시험에서 끝나지 않는 것을 막는다
+	var paused := gap > 1000.0 and prev_gap > 0.0 and prev_gap < 200.0
+	prev_gap = gap
+	if paused:
+		breaks += 1
+		wait = 1.0
+	if wait > 0.0:
+		wait -= delta
+		t -= delta # 못 센 만큼 그 자리에서 더 잰다
+		return
+	if t > SKIP and gap > 0.0: raws.append(gap)
 	if t > SKIP:
 		dts.append(delta)
 		seg_dts[seg].append(delta)
@@ -206,7 +224,7 @@ func _finish() -> void:
 	r["low1"] = 1.0 / sorted[int(floor(0.99 * (sorted.size() - 1)))] if sorted.size() > 0 else 0.0
 	r["segments"] = []
 	for i in segs.size():
-		r["segments"].append({"name": segs[i].name, "fps": _fps(seg_dts[i]), "gpu": _mean(seg_gpu[i])})
+		r["segments"].append({"name": segs[i].name, "fps": _fps(seg_dts[i]), "gpu": _mean(seg_gpu[i]), "low1": _low(seg_dts[i])})
 	r["scale"] = _mean(scales)
 	r["scale_min"] = scales.min() if scales.size() > 0 else 0.0
 	r["gpu_ms"] = _mean(gpus)
@@ -225,6 +243,7 @@ func _finish() -> void:
 	var rs := raws.duplicate()
 	rs.sort()
 	r["raw_low1"] = 1000.0 / rs[int(floor(0.99 * (rs.size() - 1)))] if rs.size() > 0 else 0.0
+	r["breaks"] = breaks
 	r["raw_max"] = rs.back() if rs.size() > 0 else 0.0
 	r["swappy"] = int(ProjectSettings.get_setting("display/window/frame_pacing/android/swappy_mode", -1))
 	r["seconds"] = seg_time * segs.size()
@@ -245,6 +264,12 @@ func _fps(a: Array) -> float:
 	for d in a: s += d
 	return a.size() / s if s > 0.0 else 0.0
 
+func _low(a: Array) -> float: # 느린 1%의 fps
+	if a.is_empty(): return 0.0
+	var b := a.duplicate()
+	b.sort()
+	return 1.0 / b[int(floor(0.99 * (b.size() - 1)))]
+
 func _mean(a: Array) -> float:
 	if a.is_empty(): return 0.0
 	var s := 0.0
@@ -261,8 +286,9 @@ static func text(r: Dictionary) -> String:
 			("%.1f ms" % r.gpu_ms) if r.gpu_ms > 0.0 else "잴 수 없음"],
 	]
 	var parts := []
-	for s in r.segments: parts.append("%s %.1f (%.1f)" % [s.name, s.fps, s.get("gpu", 0.0)])
-	lines.append("자리마다 fps (GPU ms): " + ", ".join(parts))
+	for s in r.segments: parts.append("%s %.1f/%.0f (%.1f)" % [s.name, s.fps, s.get("low1", 0.0), s.get("gpu", 0.0)])
+	lines.append("자리마다 평균/느린 1%% fps (GPU ms): %s" % ", ".join(parts))
+	if r.get("breaks", 0) > 0: lines.append("재는 도중에 멈춘 횟수 %d (멈춘 동안은 세지 않음)" % r.breaks)
 	var pr: Array = r.get("probe", [])
 	if pr.size() > 2 and float(pr[0][1]) > 0.0:
 		var base: float = (float(pr[0][1]) + float(pr[-1][1])) * 0.5

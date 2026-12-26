@@ -50,6 +50,7 @@ uniform float lane_drift = 0.03;  // 바람결이 흘러가는 빠르기 (m/s)
 uniform float lane_from = 10.0;  // 이 거리(m)부터 바람결이 보인다. 0이면 화소의 크기로 정한다
 uniform float lane_size = 1.8;   // 60 m 앞에서 바람결 하나의 크기 (m)
 uniform float lane_pow = 1.4;    // 바람결의 크기가 거리를 따라 커지는 정도. 비스듬히 보는 물은 깊이가 거리의 제곱으로 눌려서 1보다 크게 둔다
+uniform float lane_min = -1.5; // 가까운 쪽에서 더 잘아지지 않는 한도: 28 m 안에서는 크기가 그대로다. 더 잘게 하면 달릴 때 자글거린다
 uniform float lane_big = 0.35;   // 수십 m짜리 넓은 바람 자국의 몫
 uniform float lane_mid = 0.55;   // 바람결의 평균
 uniform float lane_amp = 1.8;    // 바람결의 진하기
@@ -338,7 +339,7 @@ void fragment() {
 	// 사용자가 찾음). 두 배씩 큰 그림 둘을 거리로 섞고, 섞는 가운데에서 옅어지는 만큼 되돌린다
 	vec2 lp = p + vec2(-t * lane_drift, 0.0);
 	float ld = length(wpos - CAMERA_POSITION_WORLD);
-	float lo = max(lane_pow * log2(max(ld, 1.0) / 60.0), -4.0);
+	float lo = max(lane_pow * log2(max(ld, 1.0) / 60.0), lane_min);
 	float lk = floor(lo);
 	float lw = smoothstep(0.0, 1.0, lo - lk);
 	float ls = exp2(-lk) / (lane_size * 8.0); // 노이즈 그림 한 장에 덩어리가 여덟 개쯤 있다
