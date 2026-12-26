@@ -58,6 +58,7 @@
 | [`people/lady-clothed-t-back.png`](people/lady-clothed-t-back.png) | 옷 입은 영주의 아내의 T 자세, 뒷모습. 사용자가 2026-12-25에 [`lady.md`](lady.md)의 4번 프롬프트로 제미나이에서 만들었고, [`align.py`](../pipeline/people/align.py)로 크기와 자리를 앞모습에 맞췄다. 출처와 사용 조건은 위와 같다. |
 | [`people/lady-face-turn.mp4`](people/lady-face-turn.mp4) | 영주의 아내의 얼굴이 정면에서 왼쪽 옆까지 도는 영상(1280 × 720, 10초, 240장). 사용자가 2026-12-25에 [`lady.md`](lady.md)의 5번 프롬프트로 제미나이에서 만들었다. 머리의 형태와 색을 장마다 맞추는 기준이다. 출처와 사용 조건은 위와 같다. |
 | [`people/lady-face-turn-right.mp4`](people/lady-face-turn-right.mp4) | 영주의 아내의 얼굴이 정면에서 오른쪽 옆까지 도는 영상(1280 × 720, 10초, 240장). 사용자가 2026-12-26에 [`lady.md`](lady.md)의 5-1번 프롬프트로 만들었다. 오른쪽 얼굴의 형태, 명암, 머리띠의 무늬를 맞추는 기준이다. 출처와 사용 조건은 위와 같다. |
+| [`people/lady-head-only.png`](people/lady-head-only.png) | `lady-face-blonde.png`에서 옷이 나오지 않게 목 위만 잘라 낸 그림. 새 드레스를 만들 때 첨부한다. |
 | [`people/lady-face-left.png`](people/lady-face-left.png) | 위 영상의 마지막 장에서 얼굴 둘레를 잘라 두 배로 키운 그림. 옆모습을 만들 때 첨부한다. |
 | [`people/lady-face-turn-start.png`](people/lady-face-turn-start.png) | 영주의 아내의 얼굴이 도는 영상의 첫 장면. `lady-face-blonde.png`의 아래를 자르고 양옆의 배경을 넓힌 그림이다(1920 × 1080). 출처와 사용 조건은 위와 같다. |
 | [`people/lady-face-red.png`](people/lady-face-red.png) | 붉은 머리의 여자의 얼굴, 앞모습 (참고 자료). 영주의 아내로 만들어 본 첫 그림이고, 사용자가 2026-12-25에 제미나이에서 만들었다(2048 × 2048). 쓴 프롬프트는 [`lady.md`](lady.md)의 1번이다. 다른 등장인물에 쓸 수 있도록 남겨 둔다. 출처와 사용 조건은 위와 같다. |

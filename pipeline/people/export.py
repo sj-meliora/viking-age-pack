@@ -328,11 +328,15 @@ def clear(a, o, turn=2):
     for x0, y0, x1, y1 in o["boxes"]: w[y0:y1, x0:x1] = True
     yy, xx = np.mgrid[:a.shape[0], :a.shape[1]]
     for cx, cy, rx, ry in o["keep"]: w &= np.hypot((xx - cx) / rx, (yy - cy) / ry) > 1
-    w &= a[..., 3] < o["hair"]; m = np.stack([nd.median_filter(q[..., i], o["size"]) for i in range(3)], -1); e = nd.gaussian_filter(m[..., 0] - q[..., 0], .7) + o["red"] * nd.gaussian_filter(q[..., 1] - m[..., 1], .7)
+    m = np.stack([nd.median_filter(q[..., i], o["size"]) for i in range(3)], -1); e = nd.gaussian_filter(m[..., 0] - q[..., 0], .7) + o["red"] * nd.gaussian_filter(q[..., 1] - m[..., 1], .7)
+    w &= (a[..., 3] < o["hair"]) | (m[..., 0] > o["bright"])        # 이마와 관자놀이의 살은 머리카락 칸에 들어 있기도 해서 둘레의 밝기로 가린다
     lab, _ = nd.label(w & (e > o["edge"])); k = np.zeros(a.shape[:2]); n = 0
     for i, s in enumerate(nd.find_objects(lab), 1):
         b = lab[s] == i; h, l = b.shape
-        if e[s][b].max() < o["peak"] or max(h, l) > o["most"] or b.sum() < .45 * h * l or max(h, l) > 2.2 * min(h, l) + 1: continue
+        if e[s][b].max() < o["peak"]: continue
+        if max(h, l) > o["most"] or b.sum() < .45 * h * l or max(h, l) > 2.2 * min(h, l) + 1:      # 옅은 얼룩과 이어진 점은 진한 가운데만 떼어서 다시 본다
+            b = b & (e[s] > .6 * e[s][b].max()); y, x = np.where(b); h, l = np.ptp(y) + 1, np.ptp(x) + 1
+            if max(h, l) > o["most"] * .6 or b.sum() < .5 * h * l or max(h, l) > 1.8 * min(h, l) + 1: continue
         k[s] = np.maximum(k[s], b); n += 1
     k = np.clip(nd.gaussian_filter(nd.binary_dilation(k > 0, iterations=3).astype(float), 1.2), 0, 1); print("지운 점 %d개" % n); b = np.clip(lab2rgb(q + (m - q) * k[..., None]), 0, 1)
     return clear(np.dstack([b, a[..., 3]]), o, turn - 1) if turn > 1 else b

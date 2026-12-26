@@ -3401,9 +3401,10 @@
     "hair": 0.75,
     "size": 21,
     "red": 0.6,
-    "edge": 0.7,
-    "peak": 1.35,
-    "most": 14
+    "edge": 0.6,
+    "peak": 1.2,
+    "most": 14,
+    "bright": 52
    }
   },
   "sleeve_calm": 0.75,
