@@ -69,7 +69,7 @@ def aim(names, parent, rest, G, i, target_dir):
 def main(cfg_path, out):
     cfg = C.config(cfg_path); D = cfg["down"]
     sh = np.load(os.path.join(out, "shape.npz")); bn = np.load(os.path.join(out, "bones.npz")); see = np.load(os.path.join(out, "see.npz"))
-    head = C.Head(C.at(cfg["head"]["from"])); tp = Template(C.at(cfg["shape"]["template"]))
+    head = C.Head(C.at(cfg["head"]["from"])); tp = Template.of(cfg)
     names = [str(n) for n in bn["names"]]; parent = bn["parent"]; rest = bn["rest"]; V = sh["v"]; tris = sh["tris"]
     img = np.asarray(Image.open(C.at(cfg["pictures"]["down"])).convert("RGB")); mask = SEE.silhouette(img, cfg["see"]["shadow"])
     body = mask & ~SEE.hair(img, SEE.model_file(os.path.join(out, "models"), "selfie_multiclass.tflite", SEE.SEG_URL))   # 머리카락을 뺀 몸: 어깨 위의 윤곽

@@ -49,6 +49,6 @@ if __name__ == "__main__":
     a = [x for x in sys.argv[1:] if not x.startswith("--")]; o = dict(x[2:].split("=", 1) for x in sys.argv[1:] if x.startswith("--"))
     z = np.load(a[0]); tris = np.load(os.path.join(os.path.dirname(a[0]), "shape.npz"))["tris"]
     sys.path.insert(0, os.path.dirname(__file__)); import common as C; from shape import Template
-    cfg = C.config(o.get("cfg", os.path.join(os.path.dirname(__file__), "lady.json"))); body = Template(C.at(cfg["shape"]["template"])).body
+    cfg = C.config(o.get("cfg", os.path.join(os.path.dirname(__file__), "lady.json"))); body = Template.of(cfg).body
     tris = tris[body[tris].all(1)]                                          # 눈, 이, 혀 같은 바탕의 도우미 면은 빼고 몸만 찍는다
     render(z[a[1]], tris, o.get("views", "front,left,back").split(","), a[2], tuple(map(float, o.get("crop", "0,1.8").split(","))), int(o.get("h", 900)))

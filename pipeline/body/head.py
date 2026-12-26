@@ -71,7 +71,7 @@ def head_parts(cfg, out):
     몸의 그림(limb)이 맡는 곳: 그 밖의 사각형과, 경계 안쪽의 한 칸(ring). ring의 안쪽 점은 살 밑으로 조금 넣어서(sink), 살과 몸이 만나는 곳에 틈이 보이지 않게 한다.
     0.1.102의 목은 잘게 나뉜 메시라서 새 몸의 사각형과 같은 변이 없다. 그래서 변을 잇지 않고 겹친다."""
     from shape import Template
-    tp = Template(C.at(cfg["shape"]["template"])); dn = np.load(os.path.join(out, "down.npz")); H = cfg["head_reuse"]
+    tp = Template.of(cfg); dn = np.load(os.path.join(out, "down.npz")); H = cfg["head_reuse"]
     old = np.load(C.at(H["rig"])); P = HD_primitives(C.at(H["glb"])); V = dn["v"]; Vo = old["body.v"]
     same = np.linalg.norm(Vo - V, axis=1) < 1e-6
     f = tp.f; qa = [q[q >= 0] for q in f]; isbody = tp.body[np.maximum(f, 0)].all(1)

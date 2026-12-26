@@ -149,7 +149,7 @@ def draw(V, tris, names, parent, rest, out):
 
 def main(cfg_path, out):
     cfg = C.config(cfg_path); sh = np.load(os.path.join(out, "shape.npz"))
-    head = C.Head(C.at(cfg["head"]["from"])); tp = Template(C.at(cfg["shape"]["template"]))
+    head = C.Head(C.at(cfg["head"]["from"])); tp = Template.of(cfg)
     names, parent, rest = skeleton(head, sh, tp)
     W, face = weights(names, tp, head, sh["tris"])
     j, w = top4(W); lost = 1 - np.sort(W, 1)[:, -4:].sum(1)

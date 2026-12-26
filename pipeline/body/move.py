@@ -387,7 +387,7 @@ def main(cfg_path, out):
     soles = {s: sole_points(rig, bn, dn, floor, s) for s in "LR"}
     import down as DN
     from shape import Template
-    tp = Template(C.at(cfg["shape"]["template"])); tris = sh["tris"][tp.body[sh["tris"]].all(1)]
+    tp = Template.of(cfg); tris = sh["tris"][tp.body[sh["tris"]].all(1)]
     aw = DN.arm_weight(bn, rig.names, shoulder=False); torso_t = tris[np.isin(tris, np.nonzero(aw < 0.05)[0]).all(1)]
     zc = dn["v"][torso_t, 2].mean(1); torso_t = torso_t[(zc > 0.35) & (zc < 1.15)]                       # 손이 닿을 수 있는 높이만
     arm_pts = {s: np.nonzero(DN.arm_weight(bn, [n if n.startswith(("forearm", "hand", "thumb", "index", "middle", "ring", "pinky")) and n.endswith("." + s) else "-" for n in rig.names], shoulder=False) > 0.5)[0] for s in "LR"}
@@ -509,7 +509,7 @@ def check(rig, bn, dn, sh, result, out, fps):
     import look
     from shape import Template
     from PIL import Image
-    cfg = C.config(os.path.join(os.path.dirname(__file__), "lady.json")); body = Template(C.at(cfg["shape"]["template"])).body
+    cfg = C.config(os.path.join(os.path.dirname(__file__), "lady.json")); body = Template.of(cfg).body
     tris = sh["tris"][body[sh["tris"]].all(1)]
     for clip, d in result.items():
         F = len(d["W"]); pick = np.linspace(0, F, 7)[:-1].astype(int); rows = []

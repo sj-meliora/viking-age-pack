@@ -37,9 +37,31 @@ def along(d, k):
 
 
 class Template:
+    @classmethod
+    def of(cls, cfg):
+        """설정의 바탕 메시에 shape.morph의 MakeHuman 변형(target)을 비율대로 더한 것. 모든 단계가 같은 바탕을 쓰도록 여기서만 만든다"""
+        tp = cls(C.at(cfg["shape"]["template"])); m = cfg["shape"].get("morph")
+        if m:
+            inv = np.full(int(tp.base.max()) + 1, -1); inv[tp.base] = np.arange(len(tp.base))
+            for name, w in m["targets"].items():
+                for line in open(C.at(os.path.join(m["dir"], name))):
+                    if line.startswith("#") or not line.strip(): continue
+                    t = line.split(); k = int(t[0]); i = inv[k] if k < len(inv) else -1
+                    if i >= 0: x, y, z = map(float, t[1:4]); tp.v[i] += w * m["scale"] * np.array([x, -z, y])   # MakeHuman: dm, Y가 위, +Z가 앞
+        return tp
+
+    def listed(self, cfg, name, grow=0):
+        """MakeHuman 변형 파일(name)이 옮기는 점 (바탕 메시의 번호로), grow 고리만큼 넓힌 것"""
+        m = cfg["shape"]["morph"]; inv = np.full(int(self.base.max()) + 1, -1); inv[self.base] = np.arange(len(self.base))
+        k = [int(l.split()[0]) for l in open(C.at(os.path.join(m["dir"], name))) if l.strip() and not l.startswith("#")]
+        sel = np.zeros(len(self.v), bool); i = inv[[x for x in k if x < len(inv)]]; sel[i[i >= 0]] = True
+        for _ in range(grow):
+            nb = sel[self.tris].any(1); sel[np.unique(self.tris[nb])] = True
+        return sel
+
     def __init__(self, path):
         z = np.load(path)
-        self.v = z["v"].astype(np.float64); self.f = z["f"]; self.group = z["group"]; self.bones = [str(b) for b in z["bones"]]
+        self.base = z["base"]; self.v = z["v"].astype(np.float64); self.f = z["f"]; self.group = z["group"]; self.bones = [str(b) for b in z["bones"]]
         self.heads, self.tails = z["heads"].astype(np.float64), z["tails"].astype(np.float64)
         self.W = np.zeros((len(self.v), len(self.bones)), np.float32); np.add.at(self.W, (z["wi"], z["wb"]), z["wv"])
         self.W /= np.maximum(self.W.sum(1, keepdims=True), 1e-9)
@@ -325,10 +347,25 @@ def picture_mask(see, view):
     return nd.binary_opening(m, structure=np.ones((11, 11)))[::2, ::2]
 
 
+def follow_affine(V0, V, tris, core, blend):
+    """core 점들의 움직임을 둘레 고리의 움직임에 맞춘 한 벌의 아핀 변환으로 바꾼다. 둘레 blend 고리에 걸쳐 원래 움직임으로 넘어간다.
+    젖꼭지는 삼각형이 1 mm쯤으로 작아서, 점의 이웃 관계로 매끄럽게 퍼진 움직임도 그 크기에서는 기울기가 커서 면이 접혔다.
+    아핀 변환은 거리(m)에서 매끄러워 작은 면도 접지 않는다 (12-27)"""
+    n = len(V); D = V - V0; m = core.copy(); rings = []
+    for _ in range(blend + 1):
+        nb = np.unique(tris[m[tris].any(1)]); new = np.zeros(n, bool); new[nb] = True; new &= ~m; rings.append(new); m = m | new
+    ring = rings[0]; X = np.c_[V0[ring], np.ones(ring.sum())]; A = np.linalg.lstsq(X, D[ring], rcond=None)[0]
+    Da = np.c_[V0, np.ones(n)] @ A; w = core.astype(float)
+    for k, r in enumerate(rings[:blend]): w[r] = 1 - (k + 1) / (blend + 1)
+    sel = w > 0; D[sel] = w[sel, None] * Da[sel] + (1 - w[sel, None]) * D[sel]
+    return V0 + D
+
+
 def skips(V, N, tp, hk, view, F, hair_known=False):
-    """윤곽으로 당기지 않는 점: 머리와 목, 손과 발, 머리카락이 가리는 곳, 옆 그림의 팔.
+    """윤곽으로 당기지 않는 점: 머리와 목, 손과 발, 머리카락이 가리는 곳, 옆 그림의 팔, 젖꼭지(tp.no_pull).
     앞 그림은 머리카락의 자리를 알면(hair_known) 머리카락을 뺀 윤곽에 맞추므로, 어깨 위의 칸을 비우지 않는다"""
     sk = hk | ~tp.body | (tp.weight(("wrist", "metacarpal", "finger", "foot", "toe")) > 0.5)
+    if getattr(tp, "no_pull", None) is not None: sk |= tp.no_pull
     hz = F["hair"]
     if view == "back" or (view == "front" and not hair_known): sk |= (V[:, 2] > hz["front_back"][0]) & (np.abs(V[:, 0]) < hz["front_back"][1])
     else:
@@ -362,7 +399,10 @@ def check(V, tris, tp, head, see, imgs, F, out, name):
 
 def main(cfg_path, out):
     cfg = C.config(cfg_path); see = np.load(os.path.join(out, "see.npz"))
-    head = C.Head(C.at(cfg["head"]["from"])); tp = Template(C.at(cfg["shape"]["template"]))
+    head = C.Head(C.at(cfg["head"]["from"])); tp = Template.of(cfg)
+    if "no_pull" in cfg["shape"]["fit"]:                                                # 옆 윤곽의 앞 끝에 놓이는 젖꼭지만 뒤로 당기면 둘레의 면이 접힌다: 주변을 따라가게 둔다 (12-27)
+        npl = cfg["shape"]["fit"]["no_pull"]; tp.no_pull = np.zeros(len(tp.v), bool)
+        for name in npl["targets"]: tp.no_pull |= tp.listed(cfg, name, npl["grow"])
     imgs = {v: np.asarray(Image.open(C.at(cfg["pictures"][v])).convert("RGB")) for v in ("front", "left", "back")}
     T = targets(see, cfg); floor = float(see["floor"])
     V, used, (BH, BT), _ = pose(tp, head, T, see, floor, cfg["shape"]["toe_out"])
@@ -371,7 +411,9 @@ def main(cfg_path, out):
     if "smooth_base" in cfg["shape"]: V = smooth_base(V, tp.tris, tp, head, cfg["shape"]["fit"], cfg["shape"]["smooth_base"])    # posed는 돌린 바탕 그대로 두어, 편 차이도 맞춘 차이(fitted - posed)에 들어가 down.py가 함께 돌린다
     s0 = check(V, tp.tris, tp, head, see, imgs, cfg["shape"]["fit"], out, "shape-posed.jpg")
     print("자세만 맞춘 뒤 윤곽의 어긋남(mm, 중앙/95%):", {k: tuple(round(float(x), 1) for x in v) for k, v in s0.items()})
-    V, log = fit(V, tp.tris, tp, head, see, imgs, cfg, out)
+    V_before = V.copy(); V, log = fit(V, tp.tris, tp, head, see, imgs, cfg, out)
+    if getattr(tp, "no_pull", None) is not None:
+        V = follow_affine(V_before, V, tp.tris, tp.no_pull, cfg["shape"]["fit"]["no_pull"]["blend"]); print("젖꼭지 %d점의 움직임을 둘레의 아핀 변환으로 바꿈" % tp.no_pull.sum())
     s1 = check(V, tp.tris, tp, head, see, imgs, cfg["shape"]["fit"], out, "shape.jpg")
     print("윤곽에 맞춘 뒤 윤곽의 어긋남(mm, 중앙/95%):", {k: tuple(round(float(x), 1) for x in v) for k, v in s1.items()})
     span = leg_span(used); A = cfg.get("arms", {}); ka = A.get("scale", 1.0)

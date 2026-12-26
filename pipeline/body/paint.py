@@ -74,7 +74,7 @@ def push_pull(img, w):
 
 def main(cfg_path, out):
     cfg = C.config(cfg_path); Pt = cfg["paint"]; N = Pt["size"]
-    tp = Template(C.at(cfg["shape"]["template"])); sh = np.load(os.path.join(out, "shape.npz")); see = np.load(os.path.join(out, "see.npz"))
+    tp = Template.of(cfg); sh = np.load(os.path.join(out, "shape.npz")); see = np.load(os.path.join(out, "see.npz"))
     import head as HD
     hp = HD.head_parts(cfg, out); dn = np.load(os.path.join(out, "down.npz"))
     z = np.load(C.at(cfg["shape"]["template"])); tp.uv, tp.ft = z["uv"], z["ft"]
