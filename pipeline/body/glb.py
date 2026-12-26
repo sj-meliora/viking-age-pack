@@ -1,0 +1,192 @@
+"""glb.py: 게임에 넣을 파일(<이름>.glb, <이름>-limb.png)을 쓴다.
+
+쓰는 법: python3 pipeline/body/glb.py pipeline/body/lady.json <작업 폴더> <내보낼 폴더>
+읽는 것: <작업 폴더>/bones.npz(뼈대, 가중치), down.npz(팔을 내린 몸과 뼈의 자리: 이 자세로 묶는다), move.npz(idle, walk),
+         limb.png(paint.py), 그리고 0.1.102의 게임 파일(머리, 머리카락, 속눈썹: head.py)
+
+게임의 조건 (game/godot/scripts/people.gd, pipeline/body/README.md):
+- 메시 "<이름>": 재질 skin(0.1.102의 머리, 정점 색은 눈과 입이 열리는 정도), limb(몸의 그림), hair, strand. 메시 "<이름>_lash": 재질 lash.
+- 그림은 파일 안에 넣지 않는다(게임이 재질 이름으로 png를 붙인다). 동작은 idle, walk. 뼈 head, neck, lid.L, lid.R을 이름으로 찾는다.
+- 좌표: glTF는 y가 위다. 뼈의 월드 행렬은 C·M (0.1.102와 같은 규칙: 머리, 목, 눈꺼풀, 머리카락 뼈의 묶는 행렬이 0.1.102와 같아진다).
+"""
+import json, os, shutil, struct, sys
+import numpy as np
+from scipy.spatial import cKDTree
+from scipy.spatial.transform import Rotation as R
+sys.path.insert(0, os.path.dirname(__file__))
+import common as C
+import head as HD
+from shape import Template
+from paint import tri_uv, normals
+
+CB = np.array([[1.0, 0, 0], [0, 0, 1.0], [0, -1.0, 0]])                    # 모형 (x, -y 앞, z 위) → glTF (x, y 위, z 앞)
+
+
+class Writer:
+    """glTF 2.0 바이너리를 쓴다: 버퍼 하나에 모든 자료를 4바이트 경계로 붙인다"""
+    def __init__(self):
+        self.g = {"asset": {"version": "2.0", "generator": "viking-age-pack pipeline/body/glb.py"}, "scene": 0, "scenes": [{"nodes": []}], "nodes": [], "meshes": [],
+                  "materials": [], "accessors": [], "bufferViews": [], "buffers": [], "skins": [], "animations": []}
+        self.bin = bytearray()
+
+    def view(self, data, target=None):
+        while len(self.bin) % 4: self.bin += b"\0"
+        v = {"buffer": 0, "byteOffset": len(self.bin), "byteLength": len(data)}
+        if target: v["target"] = target
+        self.bin += data; self.g["bufferViews"].append(v); return len(self.g["bufferViews"]) - 1
+
+    def acc(self, arr, kind, comp, target=None, minmax=False, normalized=False):
+        arr = np.ascontiguousarray(arr); bv = self.view(arr.tobytes(), target)
+        a = {"bufferView": bv, "componentType": comp, "count": int(arr.shape[0]), "type": kind}
+        if normalized: a["normalized"] = True
+        if minmax: a["min"] = arr.reshape(len(arr), -1).min(0).tolist(); a["max"] = arr.reshape(len(arr), -1).max(0).tolist()
+        self.g["accessors"].append(a); return len(self.g["accessors"]) - 1
+
+    def material(self, name):
+        for i, m in enumerate(self.g["materials"]):
+            if m["name"] == name: return i
+        self.g["materials"].append({"name": name, "pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0.0, "roughnessFactor": 0.8}})
+        return len(self.g["materials"]) - 1
+
+    def primitive(self, p):
+        a = {"POSITION": self.acc(p["pos"].astype(np.float32), "VEC3", 5126, 34962, minmax=True),
+             "NORMAL": self.acc(p["nrm"].astype(np.float32), "VEC3", 5126, 34962),
+             "TEXCOORD_0": self.acc(p["uv"].astype(np.float32), "VEC2", 5126, 34962),
+             "JOINTS_0": self.acc(p["joints"].astype(np.uint16), "VEC4", 5123, 34962),
+             "WEIGHTS_0": self.acc(p["weights"].astype(np.float32), "VEC4", 5126, 34962)}
+        if "color" in p: a["COLOR_0"] = self.acc(p["color"].astype(np.float32), "VEC4" if p["color"].shape[1] == 4 else "VEC3", 5126, 34962)
+        return {"attributes": a, "indices": self.acc(p["tri"].reshape(-1).astype(np.uint32), "SCALAR", 5125, 34963), "material": self.material(p["name"])}
+
+    def save(self, path):
+        while len(self.bin) % 4: self.bin += b"\0"
+        self.g["buffers"] = [{"byteLength": len(self.bin)}]
+        js = json.dumps(self.g, ensure_ascii=False, separators=(",", ":")).encode()
+        while len(js) % 4: js += b" "
+        out = struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(js) + 8 + len(self.bin)) + struct.pack("<II", len(js), 0x4E4F534A) + js + struct.pack("<II", len(self.bin), 0x004E4942) + bytes(self.bin)
+        open(path, "wb").write(out)
+
+
+def norm_w(j, w):
+    """가중치를 큰 것부터 4개만 남기고 합을 1로"""
+    o = np.argsort(-w, axis=1)[:, :4]; j = np.take_along_axis(j, o, 1); w = np.take_along_axis(w, o, 1)
+    w = w / np.maximum(w.sum(1, keepdims=True), 1e-9); w[w.sum(1) == 0, 0] = 1.0
+    return j, w
+
+
+def limb_mesh(cfg, tp, hp, dn, bn):
+    """몸의 그림이 맡는 사각형: 점을 UV의 이음매에서 나누고, 살 밑에 깔리는 고리의 안쪽 점은 조금 안으로 넣는다"""
+    z = np.load(C.at(cfg["shape"]["template"])); uv_all = z["uv"]
+    allq = tp.f[tp.group == 0]; Tall = np.concatenate([allq[:, [0, 1, 2]], allq[:, [0, 2, 3]]]); Tall = Tall[Tall[:, 1] != Tall[:, 2]]
+    V = dn["v"]; Nall = normals(V, Tall)                                           # 법선은 머리까지 이어진 몸 전체에서 셈해서, 경계에서 꺾이지 않게 한다
+    V = V.copy(); V[hp["sink"]] -= Nall[hp["sink"]] * cfg["head_reuse"]["sink"]
+    class Q: pass
+    q = Q(); q.f, q.ft = tp.f[hp["limb_quads"]], z["ft"][hp["limb_quads"]]
+    T, Tt = tri_uv(q)
+    pairs = np.stack([T.reshape(-1), Tt.reshape(-1)], 1); uniq, inv = np.unique(pairs, axis=0, return_inverse=True)
+    vi, ti = uniq[:, 0], uniq[:, 1]
+    uv = uv_all[ti].copy(); uv[:, 1] = 1 - uv[:, 1]                               # glTF의 v는 위에서 아래로
+    j, w = norm_w(bn["j"][vi].astype(np.int64), bn["w"][vi].astype(np.float64))
+    return {"name": "limb", "pos": V[vi], "nrm": Nall[vi], "uv": uv, "joints": j, "weights": w, "tri": inv.reshape(-1, 3), "src": vi}
+
+
+def head_mesh(hp, names, part, bn=None, dnv=None):
+    """0.1.102의 부분을 꺼낸다. 뼈는 이름으로 새 뼈대에 잇는다. bn을 주면 몸의 점은 새 가중치를 쓰고, 잘게 나눈 점은 가까운 몸의 점에서 옮긴다"""
+    p = hp["parts"][part]; tri = p["tri"]
+    if part == "skin": tri = tri[hp["skin_keep"]]
+    used = np.unique(tri); remap = -np.ones(len(p["pos"]), np.int64); remap[used] = np.arange(len(used))
+    idx = {n: i for i, n in enumerate(names)}
+    missing = sorted(set(p["joints"][used][p["weights"][used] > 0].tolist()) - set(idx))
+    if missing: raise SystemExit("새 뼈대에 없는 뼈: %s" % missing)
+    j = np.vectorize(lambda n: idx.get(n, 0))(p["joints"][used]).astype(np.int64); w = p["weights"][used].astype(np.float64)
+    if bn is not None:
+        bo = hp["skin_body"][used]; body = bo >= 0
+        aid = np.zeros(len(used), bool)
+        # 눈알, 이, 혀는 0.1.102의 가중치(머리)를 그대로 둔다. 살의 몸의 점은 새 가중치, 잘게 나눈 점은 가까운 몸의 점 셋에서 거리로 섞는다
+        tp_body = hp["tp_body"]; aid[body] = ~tp_body[bo[body]]
+        sb = body & ~aid
+        jj = np.zeros((len(used), 4), np.int64); ww = np.zeros((len(used), 4))
+        jj[sb], ww[sb] = bn["j"][bo[sb]], bn["w"][bo[sb]]
+        fine = ~body
+        if fine.any():
+            src = np.nonzero(tp_body)[0]; src = src[hp["same"][src]]
+            d, k = cKDTree(dnv[src]).query(p["pos"][used][fine], k=3); k = src[k]; wk = 1 / np.maximum(d, 1e-5); wk /= wk.sum(1, keepdims=True)
+            acc = np.zeros((fine.sum(), len(names)))
+            for c in range(3):
+                for s in range(4): np.add.at(acc, (np.arange(fine.sum()), bn["j"][k[:, c], s].astype(np.int64)), wk[:, c] * bn["w"][k[:, c], s])
+            o = np.argsort(-acc, 1)[:, :4]; jj[fine] = o; ww[fine] = np.take_along_axis(acc, o, 1)
+            helper = np.zeros(len(used), bool); helper[np.nonzero(fine)[0]] = hp["fine_helper"][used][fine]
+            keep_old = helper | aid
+            jj[keep_old], ww[keep_old] = j[keep_old], w[keep_old]
+        else:
+            jj[aid], ww[aid] = j[aid], w[aid]
+        j, w = jj, ww
+    j, w = norm_w(j, w)
+    out = {"name": part, "pos": p["pos"][used], "nrm": p["nrm"][used], "uv": p["uv"][used], "joints": j, "weights": w, "tri": remap[tri]}
+    if "color" in p: out["color"] = p["color"][used]
+    return out
+
+
+def to_g(p):
+    q = dict(p); q["pos"] = p["pos"] @ CB.T; q["nrm"] = p["nrm"] @ CB.T; return q
+
+
+def main(cfg_path, out, dest):
+    cfg = C.config(cfg_path); E = cfg["export"]; who = E["name"]
+    tp = Template(C.at(cfg["shape"]["template"])); dn = np.load(os.path.join(out, "down.npz")); bn = np.load(os.path.join(out, "bones.npz")); mv = np.load(os.path.join(out, "move.npz"))
+    names = [str(x) for x in bn["names"]]; parent = bn["parent"]; rest = dn["rest"]; assert names == [str(x) for x in mv["names"]]
+    hp = HD.head_parts(cfg, out); hp["tp_body"] = tp.body
+    # 잘게 나눈 점 가운데 눈과 입속(도우미)인 것: 그 점을 쓰는 남긴 삼각형이 모두 몸의 면에서 멀다
+    sk = hp["parts"]["skin"]; hp["fine_helper"] = np.zeros(len(sk["pos"]), bool)
+    d, _ = cKDTree(dn["v"][tp.body]).query(sk["pos"]); hp["fine_helper"] = (hp["skin_body"] < 0) & (d > cfg["head_reuse"]["helper_gap"] * 2)
+    limb = limb_mesh(cfg, tp, hp, dn, bn)
+    skin = head_mesh(hp, names, "skin", bn, dn["v"])
+    hair, strand, lash = (head_mesh(hp, names, k) for k in ("hair", "strand", "lash"))
+    w = Writer()
+    # 뼈: 노드의 자리는 부모에 대한 상대값 (뿌리만 C를 곱한다)
+    Wg = np.einsum("ij,njk->nik", np.block([[CB, np.zeros((3, 1))], [np.zeros((1, 3)), np.ones((1, 1))]]), rest)
+    base = len(w.g["nodes"])
+    for i, n in enumerate(names):
+        L = Wg[i] if parent[i] < 0 else np.linalg.inv(rest[parent[i]]) @ rest[i]
+        node = {"name": n, "translation": L[:3, 3].tolist(), "rotation": R.from_matrix(L[:3, :3]).as_quat().tolist()}
+        kids = [base + c for c in range(len(names)) if parent[c] == i]
+        if kids: node["children"] = kids
+        w.g["nodes"].append(node)
+    ibm = np.linalg.inv(Wg).transpose(0, 2, 1).astype(np.float32)                 # glTF는 열 우선
+    w.g["skins"].append({"joints": list(range(base, base + len(names))), "inverseBindMatrices": w.acc(ibm.reshape(len(names), 16), "MAT4", 5126), "skeleton": base})
+    w.g["meshes"].append({"name": who, "primitives": [w.primitive(to_g(p)) for p in (skin, limb, hair, strand)]})
+    w.g["meshes"].append({"name": who + "_lash", "primitives": [w.primitive(to_g(lash))]})
+    m0 = len(w.g["nodes"]); w.g["nodes"] += [{"name": who, "mesh": 0, "skin": 0}, {"name": who + "_lash", "mesh": 1, "skin": 0}]
+    w.g["nodes"].append({"name": who + "_rig", "children": [base, m0, m0 + 1]}); w.g["scenes"][0]["nodes"] = [len(w.g["nodes"]) - 1]
+    # 동작: 뼈마다 회전과 자리. 뿌리는 C를 곱한다
+    qC = R.from_matrix(CB)
+    for clip in E["clips"]:
+        Q, P, fps = mv[clip + ".Q"], mv[clip + ".P"], float(mv["fps"]); F = len(Q)
+        t = (np.arange(F + 1) / fps).astype(np.float32)                           # 끝에 첫 장면을 한 번 더 붙여서 이음매 없이 돈다
+        Qc = np.concatenate([Q, Q[:1]]); Pc = np.concatenate([P, P[:1]])
+        tin = w.acc(t, "SCALAR", 5126, minmax=True); samplers, channels = [], []
+        for i in range(len(names)):
+            q, p = Qc[:, i], Pc[:, i]
+            if parent[i] < 0: q = (qC * R.from_quat(q)).as_quat(); p = p @ CB.T
+            q = fix_sign(q)
+            for path, val, kind in (("rotation", q, "VEC4"), ("translation", p, "VEC3")):
+                if path == "translation" and parent[i] >= 0 and np.abs(val - val[0]).max() < 1e-6 and np.abs(val[0] - (np.linalg.inv(rest[parent[i]]) @ rest[i])[:3, 3]).max() < 1e-6: continue
+                samplers.append({"input": tin, "output": w.acc(val.astype(np.float32), kind, 5126), "interpolation": "LINEAR"})
+                channels.append({"sampler": len(samplers) - 1, "target": {"node": base + i, "path": path}})
+        w.g["animations"].append({"name": clip, "samplers": samplers, "channels": channels})
+    os.makedirs(dest, exist_ok=True); path = os.path.join(dest, who + ".glb"); w.save(path)
+    shutil.copy(os.path.join(out, "limb.png"), os.path.join(dest, who + "-limb.png"))
+    tri = sum(len(p["tri"]) for p in (skin, limb, hair, strand, lash)); vert = sum(len(p["pos"]) for p in (skin, limb, hair, strand, lash))
+    print("%s: %.1f MB, 점 %d, 삼각형 %d (살 %d, 몸 %d, 머리카락 %d, 가닥 %d, 속눈썹 %d), 뼈 %d, 동작 %s"
+          % (path, os.path.getsize(path) / 1e6, vert, tri, len(skin["tri"]), len(limb["tri"]), len(hair["tri"]), len(strand["tri"]), len(lash["tri"]), len(names), E["clips"]))
+
+
+def fix_sign(q):
+    """이웃한 장면의 사원수가 반대쪽을 가리키지 않게(보간이 먼 길로 돌지 않게) 부호를 맞춘다"""
+    q = q.copy()
+    for i in range(1, len(q)):
+        if np.dot(q[i], q[i - 1]) < 0: q[i] = -q[i]
+    return q
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2], sys.argv[3])

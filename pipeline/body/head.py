@@ -1,0 +1,142 @@
+"""head.py: 0.1.102의 게임 파일(results/lady/lady-day.glb)에서 다시 쓰는 머리를 꺼낸다.
+
+- 살(skin): 머리와 목의 윗부분(새 몸에서 0.1.102와 점의 자리가 같은 곳), 눈과 입속. 살 아틀라스(lady-skin.png)의 UV와 정점 색(눈과 입이 열리는 정도)을 그대로 쓴다.
+- 머리카락(hair), 머리카락 가닥(strand), 속눈썹(lash): 그대로 쓴다. 뼈는 이름으로 새 뼈대에 잇는다.
+머리, 목, 눈꺼풀, 머리카락 뼈의 쉬는 자세가 0.1.102와 같아서(bones.py) 점의 자리를 바꾸지 않아도 된다.
+
+head_parts(): 위의 것들과, 살과 몸의 그림(limb)이 만나는 경계의 점을 낸다.
+"""
+import json, os, struct, sys
+import numpy as np
+from scipy.spatial import cKDTree
+sys.path.insert(0, os.path.dirname(__file__))
+import common as C
+
+G2B = np.array([[1.0, 0, 0], [0, 0, -1.0], [0, 1.0, 0]])                   # glTF (x, y 위, z 앞) → 모형 (x, -y 앞, z 위)
+COMP = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
+NCOMP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+
+
+def read_glb(path):
+    b = open(path, "rb").read(); n = struct.unpack("<I", b[12:16])[0]; g = json.loads(b[20:20 + n])
+    m = struct.unpack("<I", b[20 + n:24 + n])[0]; binary = b[28 + n:28 + n + m]
+    return g, binary
+
+
+def accessor(g, binary, i):
+    a = g["accessors"][i]; v = g["bufferViews"][a["bufferView"]]; k = NCOMP[a["type"]]; dt = COMP[a["componentType"]]
+    off = v.get("byteOffset", 0) + a.get("byteOffset", 0); stride = v.get("byteStride", 0); item = np.dtype(dt).itemsize * k
+    if stride and stride != item:
+        raw = np.frombuffer(binary, np.uint8, count=stride * (a["count"] - 1) + item, offset=off)
+        arr = np.stack([np.frombuffer(raw[j * stride:j * stride + item].tobytes(), dt) for j in range(a["count"])])
+    else:
+        arr = np.frombuffer(binary, dt, count=a["count"] * k, offset=off).reshape(a["count"], k) if k > 1 else np.frombuffer(binary, dt, count=a["count"], offset=off)
+    if a.get("normalized"): arr = arr.astype(np.float32) / np.iinfo(dt).max
+    return np.array(arr)
+
+
+def HD_primitives(path):
+    return primitives(path)
+
+
+def primitives(path):
+    """재질의 이름마다: 점(모형 좌표), 법선, UV, 정점 색, 뼈의 이름(점마다 4개), 무게, 삼각형"""
+    g, binary = read_glb(path); skin = g["skins"][0]; jn = [g["nodes"][j]["name"] for j in skin["joints"]]
+    out = {}
+    for mesh in g["meshes"]:
+        for p in mesh["primitives"]:
+            a = p["attributes"]; name = g["materials"][p["material"]]["name"]
+            d = {"pos": accessor(g, binary, a["POSITION"]) @ G2B.T, "nrm": accessor(g, binary, a["NORMAL"]) @ G2B.T, "uv": accessor(g, binary, a["TEXCOORD_0"]),
+                 "tri": accessor(g, binary, p["indices"]).reshape(-1, 3).astype(np.int64), "mesh": mesh["name"]}
+            if "COLOR_0" in a: d["color"] = accessor(g, binary, a["COLOR_0"])
+            j = accessor(g, binary, a["JOINTS_0"]); d["joints"] = np.array(jn, dtype=object)[j]; d["weights"] = accessor(g, binary, a["WEIGHTS_0"]).astype(np.float32)
+            out[name] = d
+    return out
+
+
+def point_tri(p, T):
+    """점 p에서 삼각형 T(3, 3)까지의 거리"""
+    a, b, c = T; ab, ac, ap = b - a, c - a, p - a; n = np.cross(ab, ac); nn = n @ n
+    if nn < 1e-18: return np.inf
+    u = np.cross(ap, ac) @ n / nn; v = np.cross(ab, ap) @ n / nn
+    if u >= 0 and v >= 0 and u + v <= 1: return abs(ap @ n) / np.sqrt(nn)
+    def seg(x, y):
+        t = np.clip((p - x) @ (y - x) / max((y - x) @ (y - x), 1e-18), 0, 1); return np.linalg.norm(x + t * (y - x) - p)
+    return min(seg(a, b), seg(b, c), seg(c, a))
+
+
+def head_parts(cfg, out):
+    """다시 쓰는 머리의 부분들과 경계.
+    머리가 맡는 곳: 새 몸에서 네 점의 자리가 0.1.102와 같은 사각형 가운데 정수리와 이어진 것에서, 경계를 한 칸 안으로 줄인 곳.
+    몸의 그림(limb)이 맡는 곳: 그 밖의 사각형과, 경계 안쪽의 한 칸(ring). ring의 안쪽 점은 살 밑으로 조금 넣어서(sink), 살과 몸이 만나는 곳에 틈이 보이지 않게 한다.
+    0.1.102의 목은 잘게 나뉜 메시라서 새 몸의 사각형과 같은 변이 없다. 그래서 변을 잇지 않고 겹친다."""
+    from shape import Template
+    tp = Template(C.at(cfg["shape"]["template"])); dn = np.load(os.path.join(out, "down.npz")); H = cfg["head_reuse"]
+    old = np.load(C.at(H["rig"])); P = HD_primitives(C.at(H["glb"])); V = dn["v"]; Vo = old["body.v"]
+    same = np.linalg.norm(Vo - V, axis=1) < 1e-6
+    f = tp.f; qa = [q[q >= 0] for q in f]; isbody = tp.body[np.maximum(f, 0)].all(1)
+    fixed = isbody & np.array([same[q].all() for q in qa])
+    vq = {}
+    for qi, q in enumerate(qa):
+        for v in q: vq.setdefault(int(v), []).append(qi)
+    def nbr(qi): return set(x for v in qa[qi] for x in vq[int(v)]) - {qi}
+    top = max(np.nonzero(fixed)[0], key=lambda qi: V[qa[qi], 2].mean()); head = {top}; todo = [top]
+    while todo:                                                                   # 정수리에서 자리가 같은 사각형을 따라 퍼진다
+        qi = todo.pop()
+        for x in nbr(qi):
+            if fixed[x] and x not in head: head.add(x); todo.append(x)
+    for _ in range(H["shrink"]):                                                  # 경계를 안으로 줄인다
+        head = set(qi for qi in head if all(x in head for x in nbr(qi) if isbody[x]))
+    hq = np.zeros(len(f), bool); hq[list(head)] = True
+    ring = np.array([hq[qi] and any(isbody[x] and not hq[x] for x in nbr(qi)) for qi in range(len(f))])
+    limb_q = np.nonzero(isbody & (~hq | ring))[0]
+    # 몸의 그림은 몸통과 이어진 한 덩어리만 맡는다 (입속처럼 머리 안에 떨어진 조각은 0.1.102의 살이 이미 덮는다)
+    inl = set(limb_q.tolist()); seen = set(); comps = []
+    for s0 in limb_q:
+        if s0 in seen: continue
+        comp = [s0]; seen.add(s0); todo = [s0]
+        while todo:
+            qi = todo.pop()
+            for x in nbr(qi):
+                if x in inl and x not in seen: seen.add(x); comp.append(x); todo.append(x)
+        comps.append(comp)
+    limb_q = np.array(sorted(max(comps, key=len)))
+    outer = np.zeros(len(V), bool); outer[np.unique(np.concatenate([qa[qi] for qi in np.nonzero(isbody & ~hq)[0]]))] = True
+    sink = np.zeros(len(V), bool); sink[np.unique(np.concatenate([qa[qi] for qi in np.nonzero(ring)[0]]))] = True; sink &= ~outer
+    # 0.1.102의 살의 삼각형마다 어느 사각형 위에 있는지(무게중심에서 가장 가까운 사각형). 눈과 입속은 몸의 면에서 멀다
+    sk = P["skin"]; d, k = cKDTree(Vo).query(sk["pos"]); body_of = np.where(d < 1e-5, k, -1); bt = body_of[sk["tri"]]
+    qc = np.array([Vo[q].mean(0) for q in qa]); cen = sk["pos"][sk["tri"]].mean(1); _, cand = cKDTree(qc).query(cen, k=8)
+    owner = np.full(len(cen), -1); gap = np.full(len(cen), np.inf)
+    for i, c in enumerate(cen):
+        b = [int(v) for v in bt[i] if v >= 0]
+        cs = set.intersection(*[set(vq.get(v, [])) for v in b]) if b else set(cand[i].tolist())
+        for qi in cs:
+            q = qa[qi]
+            for tri in ((0, 1, 2), (0, 2, 3)) if len(q) == 4 else ((0, 1, 2),):
+                dd = point_tri(c, Vo[q[list(tri)]])
+                if dd < gap[i]: gap[i], owner[i] = dd, qi
+    helper = gap > H["helper_gap"]
+    aid = np.array([not tp.body[t[t >= 0]].any() for t in bt])                  # 눈알, 이, 혀 (바탕 메시의 도우미 메시이거나 0.1.102가 더한 것)
+    keep = np.array([(aid[i] and (helper[i] or (bt[i] >= 0).any())) or (owner[i] >= 0 and hq[owner[i]]) for i in range(len(bt))])
+    keep &= np.array([same[t[t >= 0]].all() for t in bt])
+    return {"parts": P, "skin_keep": keep, "skin_body": body_of, "limb_quads": limb_q, "head_quads": hq, "ring": ring, "sink": sink, "same": same}
+
+
+def seam_colors(cfg, hp):
+    """경계의 점마다 살 아틀라스의 색 (경계의 점이 glb에서 가진 UV에서 조금 흐려 읽는다)"""
+    from PIL import Image
+    from scipy import ndimage as nd
+    atlas = np.asarray(Image.open(C.at(cfg["head_reuse"]["atlas"])).convert("RGB"), np.float32); Ha, Wa = atlas.shape[:2]
+    atlas = np.stack([nd.gaussian_filter(atlas[..., c], 3) for c in range(3)], -1)
+    sk = hp["parts"]["skin"]; cols = []
+    for v in hp["seam"]:
+        uv = sk["uv"][hp["skin_body"] == v]
+        c = np.mean([atlas[int(np.clip(t * Ha, 0, Ha - 1)), int(np.clip(s * Wa, 0, Wa - 1))] for s, t in uv], 0); cols.append(c)
+    return np.array(cols)
+
+
+if __name__ == "__main__":
+    cfg = C.config(sys.argv[1]); hp = head_parts(cfg, sys.argv[2]); P = hp["parts"]
+    print({k: (len(v["pos"]), len(v["tri"])) for k, v in P.items()})
+    print("살에서 남긴 삼각형 %d / %d, 몸의 그림이 맡는 사각형 %d (그 가운데 살 밑에 깔리는 고리 %d), 살 밑으로 넣는 점 %d"
+          % (hp["skin_keep"].sum(), len(hp["skin_keep"]), len(hp["limb_quads"]), hp["ring"].sum(), hp["sink"].sum()))
