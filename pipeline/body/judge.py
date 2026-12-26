@@ -139,6 +139,21 @@ def hair_fit(gl, W, step=3):
     return round(float(np.median(d) * 1000), 0), round(float(sway * 1000), 0)
 
 
+def foot_lift(gl, W, step=5):
+    """서 있기에서 발뒤꿈치와 발끝(앞뒤 3 cm) 가운데 더 뜬 쪽의 높이(발에서 가장 낮은 점 기준, mm). 두 발과 장면의 중앙값. glTF에서는 -z가 앞이다"""
+    p = [q for q in gl.prims if q["name"] in ("limb", "skin") and any(n.startswith("foot.") for n in gl.jname)]
+    out = []
+    for prim in p:
+        for s in "LR":
+            m = gl.part_weight(prim, ["foot." + s, "toe." + s]) > 0.5
+            if m.sum() < 20: continue
+            V = gl.skin(W[::step], prim)[:, m]; up, fwd = V[..., 1], -V[..., 2]
+            for k in range(len(V)):
+                y0 = up[k].min(); lo, hi = fwd[k].min(), fwd[k].max()
+                out.append(max(up[k][fwd[k] < lo + 0.03].min(), up[k][fwd[k] > hi - 0.03].min()) - y0)
+    return round(float(np.median(out) * 1000), 1) if out else None
+
+
 def picture_mask(pic):
     """그림의 사람 윤곽: 흰 배경과 바닥의 그림자(색이 없는 회색)를 뺀다. 구멍은 작은 것만 메운다(두 다리 사이는 메우지 않는다)"""
     from PIL import Image
@@ -169,6 +184,7 @@ def main(args):
         up = np.zeros_like(fg); up[:crotch] = True
         r["front_iou_upper"] = round(float((sil & fg & up).sum() / ((sil | fg) & up).sum()), 3)
         r["idle_hair_gap_mm"], r["idle_hair_sway_mm"] = hair_fit(gl, W)
+        r["idle_foot_lift_mm"] = foot_lift(gl, W)
         allv = np.concatenate([gl.skin(W[:1], p)[0] for p in gl.prims]); r["height_m"] = round(float(allv[:, 1].max() - allv[:, 1].min()), 3)
         t, W = gl.sample("walk"); to = toe_out(gl, W); st = stance(gl, W, 30)
         r["walk_toe_out"] = [round(float(to[st[:, k], k].mean()), 1) if st[:, k].any() else None for k in range(2)]

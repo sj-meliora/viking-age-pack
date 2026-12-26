@@ -193,12 +193,23 @@ def toe_out(rig, W, s):
     return np.degrees(np.arctan2(sg * t[:, 0], -t[:, 1])), np.abs(t[:, 2]) / np.linalg.norm(t, axis=1)
 
 
-def flat_feet(rig, Rw, out_deg):
-    """발과 발가락을 쉬는 자세(바닥에 평평하게 선 자세)로 두고, 발끝을 바깥으로 out_deg만큼 돌린다"""
+def heel_pitch(bn, dn, rig, s, Wf):
+    """움직인 발(한 장면의 세계 행렬 Wf)에서 발뒤꿈치가 발끝보다 높은 만큼의 각(도, 음수면 발끝이 높다). 앞뒤 3 cm 안에서 가장 낮은 점끼리 견준다.
+    고치기 전 서 있기에서는 -2.0도로, 발뒤꿈치만 닿고 발끝이 7 mm 떠 있었다"""
+    w = sum(np.where(np.isin(bn["j"][:, k], [rig.idx["foot." + s], rig.idx["toe." + s]]), bn["w"][:, k], 0) for k in range(bn["j"].shape[1]))
+    V = skin(dn["v"], bn, rig.down, Wf)[w > 0.5]; fwd = -V[:, 1]; lo, hi = fwd.min(), fwd.max()
+    zh = V[fwd < lo + 0.03, 2].min(); zt = V[fwd > hi - 0.03, 2].min()
+    return float(np.degrees(np.arctan2(zh - zt, hi - lo - 0.03)))
+
+
+def flat_feet(rig, Rw, out_deg, pitch=None):
+    """발과 발가락을 쉬는 자세(바닥에 평평하게 선 자세)로 두고, 발끝을 바깥으로 out_deg만큼 돌린다.
+    pitch[s](heel_pitch)만큼 발목에서 발을 되돌려 발뒤꿈치와 발끝이 함께 바닥에 닿게 한다"""
     for s, sg in (("L", 1), ("R", -1)):
         th, sh, ft, to = legs(rig)[s]; t = rig.T[to][:3, 3] - rig.T[ft][:3, 3]
         rest = np.degrees(np.arctan2(sg * t[0], -t[1])); Rz = Rotation.from_rotvec([0, 0, np.radians(out_deg - rest) * sg]).as_matrix()
-        Rw[:, ft] = Rz @ rig.T[ft][:3, :3]; Rw[:, to] = Rz @ rig.T[to][:3, :3]
+        Rx = Rotation.from_rotvec([-np.radians(pitch[s]) if pitch else 0.0, 0, 0]).as_matrix()
+        Rw[:, ft] = Rx @ Rz @ rig.T[ft][:3, :3]; Rw[:, to] = Rx @ Rz @ rig.T[to][:3, :3]
 
 
 def sole_points(rig, bn, dn, floor, s, height=0.015):
@@ -282,10 +293,10 @@ def clear_arms(rig, Rw, hp, bn, dn, tt, arm_pts, margin, iters=3):
     return {s: np.degrees(total[s].max()) for s in "LR"}
 
 
-def stand(rig, Rw, hp, m):
+def stand(rig, Rw, hp, m, pitch=None):
     """서 있기: 발은 그림의 자리(쉬는 자세)에 평평하게 디디고, 엉덩이의 흔들림은 모션 캡처를 따른다.
     엉덩이의 평균 자리는 그림의 자세(엉덩관절이 발목 위)로 두고, 높이는 가장 곧은 다리의 무릎이 m['knee']도가 되게 내린다"""
-    hips = rig.idx["hips"]; F = len(hp); flat_feet(rig, Rw, m["toe_out"])
+    hips = rig.idx["hips"]; F = len(hp); flat_feet(rig, Rw, m["toe_out"], pitch)
     hp = hp - hp.mean(0) + rig.T[hips][:3, 3]
     target = {s: np.repeat(rig.T[legs(rig)[s][2]][:3, 3][None], F, 0) for s in "LR"}
     a = np.linalg.norm(rig.off[rig.idx["shin.L"]]); b = np.linalg.norm(rig.off[rig.idx["foot.L"]])
@@ -330,7 +341,10 @@ def main(cfg_path, out):
             Rz = Rotation.from_rotvec([0, 0, -ang]).as_matrix(); Rw = np.einsum("ij,fnjk->fnik", Rz, Rw)
             hp[:, :2] = (hp[:, :2] - hp[:, :2].mean(0)) @ Rz[:2, :2].T
             speed = 0.0
-            Rw, hp = stand(rig, Rw, hp, m)
+            R0, h0 = stand(rig, Rw.copy(), hp.copy(), m); W0 = rig.fk(R0, h0)[0]
+            pitch = {s: heel_pitch(bn, dn, rig, s, W0) for s in "LR"}
+            Rw, hp = stand(rig, Rw, hp, m, pitch); W1 = rig.fk(Rw, hp)[0]
+            print("  발뒤꿈치가 발끝보다 높은 각: L %.1f, R %.1f도 → 발목에서 되돌려 L %.1f, R %.1f도" % (pitch["L"], pitch["R"], *[heel_pitch(bn, dn, rig, s, W1) for s in "LR"]))
             print("서 있기: %s의 %.2f~%.2f초 (%d프레임), 몸이 향한 쪽을 %.1f도 돌림" % (m["file"].split("/")[-1], m["from"], m["to"], len(hp), np.degrees(-ang)))
         print("  골반이 향한 쪽의 평균을 그림의 자세로 옮김: %.1f도" % center_to_pose(rig, Rw, ["hips"])[0])
         print("  등뼈의 굽은 모양을 그림의 것으로 옮김: " + ", ".join("%s %.1f도" % x for x in zip(m["spine_to_picture"], center_local(rig, Rw, m["spine_to_picture"]))))
