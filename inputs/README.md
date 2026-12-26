@@ -61,6 +61,7 @@
 | [`people/lady-head-only.png`](people/lady-head-only.png) | `lady-face-blonde.png`에서 옷이 나오지 않게 목 위만 잘라 낸 그림. 새 드레스를 만들 때 첨부한다. |
 | [`people/lady-face-left.png`](people/lady-face-left.png) | 위 영상의 마지막 장에서 얼굴 둘레를 잘라 두 배로 키운 그림. 옆모습을 만들 때 첨부한다. |
 | [`people/lady-body-t.png`](people/lady-body-t.png) | 영주의 아내의 체형 참고 그림, 수영복, T 자세, 앞모습(2304 × 1726). `lady-body-t-edit.png`에 `lady-face-blonde.png`의 머리를 다시 붙이고(`bodyref.py`), 목에서 승모근까지를 아래의 `lady-body-t-redraw.png`의 것으로 바꿔 끼운 그림이다(`neckfix.py`, 2026-12-27). 만드는 명령은 [`lady.md`](lady.md)의 6-0번과 7-1번에 있다. |
+| [`people/lady-body-down.png`](people/lady-body-down.png) | 영주의 아내의 체형 참고 그림, 수영복, 팔을 자연스럽게 내린 자세, 앞모습. 사용자가 2026-12-27에 `lady-body-t.png`와 `lady-head-only.png`를 첨부해 [`lady.md`](lady.md)의 7-2번 프롬프트로 제미나이에서 만들었다(2304 × 1724). 자연스러움을 보는 데 쓴다. 출처와 사용 조건은 `hero-body.png`와 같다. |
 | [`people/lady-body-t-redraw.png`](people/lady-body-t-redraw.png) | 제미나이가 다시 그린 앞모습. 사용자가 2026-12-26에 머리를 붙인 앞모습을 첨부해 [`lady.md`](lady.md)의 7-1번 프롬프트로 만들었다(2304 × 1724). 목과 승모근만 가져다 쓴다. 출처와 사용 조건은 `hero-body.png`와 같다. |
 | [`people/lady-body-t-edit.png`](people/lady-body-t-edit.png) | 제미나이가 고친 체형 참고 그림. 사용자가 Claude가 다듬은 그림(원본에 머리를 붙이고 키를 늘인 것)을 첨부해 [`lady.md`](lady.md)의 6-0번 프롬프트로 몸과 살빛을 고치고, 이어서 수영복을 고쳤다(2026-12-26). 이때 얼굴이 다시 그려졌다. 출처와 사용 조건은 `hero-body.png`와 같다. |
 | [`people/lady-body-t-left.png`](people/lady-body-t-left.png) | 영주의 아내의 체형 참고 그림, 수영복, T 자세, 왼쪽 옆모습. 아래의 원본에 `lady-head-left.png`의 머리를 붙인 그림이다(2026-12-26, 2304 × 1724). 붙인 방법은 [`lady.md`](lady.md)의 6-1번에 있다. |
