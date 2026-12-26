@@ -14,6 +14,7 @@ game/godot/tools/sync_assets.sh                            # 게임의 data/로 
 | `fjord.py` | 지형의 식. 지도의 좌표(x 동쪽, y 북쪽, 물의 높이 0)로 쓴다. 농장 둘레의 높이(`heights`), 피요르드 전체의 높이(`heights_far`), 둘을 이은 게임의 땅(`ground`), 걸을 수 있는 땅(`walk_mask`) |
 | `bake.py` | 게임이 읽는 데이터를 굽는다. 게임의 좌표(x 동쪽, z 남쪽, y 위)로 바꿔서 쓴다 |
 | `deep.py` | 땅의 삼각형을 물 밑의 깊은 바닥과 나머지로 나눠 차례를 바꾼다. `bake.py`가 부르고, 이미 구운 결과에는 따로 돌린다(형태는 그대로다) |
+| `hill.py` | 집 쪽 비탈의 높이를 게임이 그리는 삼각형에서 4 m 간격으로 잰다. 게임이 비탈에 나무를 심을 때 쓴다. `bake.py`가 부르고, 이미 구운 결과에는 따로 돌린다(형태는 그대로다) |
 | [`glacial/`](glacial) | 실제 피요르드 네 곳의 높이 자료를 내려받아 벽을 재고, 게임의 벽을 같은 방법으로 재는 스크립트(아래의 "빙하가 깎은 벽") |
 | [`../results/terrain/`](../results/terrain) | 구운 결과: `terrain.json`, `terrain.bin`(8.7 MB), 먼 땅의 상세 지도 `far.png`(8.5 MB), 사람이 보는 `splat.png`, `water.png`, `preview.jpg` |
 

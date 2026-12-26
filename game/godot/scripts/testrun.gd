@@ -96,7 +96,7 @@ func _ready() -> void:
 	# --tparam=이름:값,이름:값: 땅의 셰이더 값을 바꾼다 (#31)
 	for kv in String(args.get("tparam", "")).split(",", false):
 		var tv: PackedStringArray = kv.split(":")
-		main.world.terrain_mat.set_shader_parameter(tv[0], float(tv[1]))
+		for m: ShaderMaterial in [main.world.terrain_mat, main.world.terrain_far_mat]: m.set_shader_parameter(tv[0], float(tv[1]))
 	# --night=별:달:오로라: 밤하늘의 세 가지에 곱하는 값 (#41)
 	if args.has("night"):
 		var nv := str(args.night).split(":")
@@ -295,6 +295,21 @@ func _view_list() -> Array:
 		views.append([f[0], Vector3(float(f[1]), 0, float(f[2])), float(f[3]), [float(f[4]), float(f[5]), float(f[6])], IDLE, 1.0])
 	return views
 
+func _tvar(tv: String, base: String) -> void:
+	var f := tv.split(";", false)
+	var old := {}
+	var mats: Array = [main.world.terrain_mat, main.world.terrain_far_mat]
+	for kv in f.slice(1):
+		var x := kv.split("=")
+		for i in mats.size():
+			old[[i, x[0]]] = mats[i].get_shader_parameter(x[0])
+			mats[i].set_shader_parameter(x[0], float(x[1]))
+	for i in 2:
+		_step(0.0001, IDLE)
+		await RenderingServer.frame_post_draw
+	_save(base + "-" + f[0] + ".png")
+	for k in old: mats[k[0]].set_shader_parameter(k[1], old[k])
+
 # 장면의 자리에 주인공과 카메라를 놓고, 정한 시간만큼 움직인 뒤 그림이 자리를 잡을 때까지 그린다
 # 주인공을 서 있는 처음 상태로 되돌린다. place()는 자리와 방향만 옮기고 빠르기와 걸음의 상태는 남겨서,
 # 앞에 어떤 장면이나 구간을 구웠는지에 따라 주인공과 카메라의 자리가 달라졌다 (#27에서 찾음: 0.44 m).
@@ -339,6 +354,21 @@ func _shots() -> void:
 		if only != "" and not only.split(",").has(v[0]): continue
 		await _pose_view(v)
 		_save(out.path_join(v[0] + ".png"))
+		# --tvars=이름;값이름=값;…|이름2;…: 같은 장면을 땅의 셰이더 값만 바꿔 가며 굽는다 (<장면>-<이름>.png)
+		for tv in String(args.get("tvars", "")).split("|", false):
+			await _tvar(tv, out.path_join(v[0]))
+		# --ray=x:y,…(0~1): 화면의 그 점에서 시선이 땅에 닿는 자리를 적는다
+		for r in String(args.get("ray", "")).split(",", false):
+			var f := r.split_floats(":")
+			var px := Vector2(f[0], f[1]) * Vector2(main.get_viewport().get_visible_rect().size)
+			var o: Vector3 = main.camera.project_ray_origin(px)
+			var d: Vector3 = main.camera.project_ray_normal(px)
+			var t := 1.0
+			while t < 3000.0 and (o + d * t).y > main.world.height((o + d * t).x, (o + d * t).z): t += maxf(0.25, t * 0.004)
+			var hit := o + d * t
+			var e := 3.0
+			var nn := Vector3(main.world.height(hit.x - e, hit.z) - main.world.height(hit.x + e, hit.z), 2.0 * e, main.world.height(hit.x, hit.z - e) - main.world.height(hit.x, hit.z + e)).normalized()
+			print("ray ", v[0], " ", r, " 자리 ", hit.snapped(Vector3.ONE * 0.1), " 거리 ", snappedf(t, 0.1), " 기울기 ", snappedf(rad_to_deg(acos(nn.y)), 0.1), "도, 시선과 면의 각 ", snappedf(90.0 - rad_to_deg(acos(clampf(absf(nn.dot(d)), 0.0, 1.0))), 0.1), "도")
 		if args.has("campos"): # 카메라의 자리와 화각: 화면 밖에서 같은 장면을 셈할 때 쓴다 (#26)
 			var ct: Transform3D = main.camera.global_transform
 			print("campos ", v[0], " ", [ct.origin.x, ct.origin.y, ct.origin.z, ct.basis.x.x, ct.basis.x.y, ct.basis.x.z, ct.basis.y.x, ct.basis.y.y, ct.basis.y.z, ct.basis.z.x, ct.basis.z.y, ct.basis.z.z, main.camera.fov])

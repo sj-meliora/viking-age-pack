@@ -37,6 +37,9 @@ var _near_h := PackedFloat32Array() # 가까운 격자(1 m)의 높이. 메시와
 var _n0 := Vector2.ZERO
 var _ns := 1.0
 var _nn := Vector2i.ZERO
+var _hill_h := PackedFloat32Array() # 집 쪽 비탈(4 m 격자)의 높이. 그려진 삼각형에서 잰 값이라 나무가 묻히거나 뜨지 않는다 (#30)
+var _hill := Vector4.ZERO # x0, z0, 간격, 0
+var _hn := Vector2i.ZERO
 var _far_h := PackedFloat32Array() # 먼 땅(32 m 격자)의 높이
 var _fine_h := PackedFloat32Array()
 var _i0 := Vector2.ZERO
@@ -1075,6 +1078,11 @@ func _load_terrain() -> void:
 	_fs = f.step
 	_fn = Vector2i(int(f.nx), int(f.nz))
 	_far_h = _bytes(int(f.off), _fn.x * _fn.y * 4).to_float32_array()
+	if terrain.has("hill"):
+		var hl: Dictionary = terrain.hill
+		_hill = Vector4(hl.x0, hl.z0, hl.step, 0.0)
+		_hn = Vector2i(int(hl.nx), int(hl.nz))
+		_hill_h = _bytes(int(hl.off), _hn.x * _hn.y * 4).to_float32_array()
 	if terrain.has("fine"):
 		var fi: Dictionary = terrain.fine
 		_i0 = Vector2(fi.x0, fi.z0)
@@ -1124,7 +1132,8 @@ func _bytes(off: int, n: int) -> PackedByteArray:
 	return _tb.slice(off, off + n)
 
 # 땅의 높이. 걸을 수 있는 곳과 그 둘레(가까운 격자)는 그려진 메시와 같은 삼각형으로 찾는다. 그래서 발이 그려진
-# 땅에 맞는다. 그 밖은 32 m 격자에서 겹선형으로 찾는다 (그려진 메시와 몇 m까지 다를 수 있다).
+# 땅에 맞는다. 집 쪽 비탈은 그려진 삼각형에서 잰 4 m 격자(pipeline/terrain/hill.py), 그 밖은 32 m 격자에서 겹선형으로 찾는다
+# (32 m 격자는 그려진 메시와 가운데 값으로 1.5 m, 가장 크게는 13 m 다르다).
 func height(x: float, z: float) -> float:
 	# 갈라진 바위 자리(#30)는 촘촘한 격자에서 찾는다. 걸을 수 있는 땅은 여기에 들지 않는다.
 	if _in.x > 0:
@@ -1149,6 +1158,13 @@ func height(x: float, z: float) -> float:
 		var h11 := _near_h[k + _nn.x + 1]
 		if u >= v: return h00 + u * (h10 - h00) + v * (h11 - h10)
 		return h00 + v * (h01 - h00) + u * (h11 - h01)
+	if _hn.x > 0:
+		fx = (x - _hill.x) / _hill.z
+		fz = (z - _hill.y) / _hill.z
+		if fx >= 0.0 and fz >= 0.0 and fx < _hn.x - 1 and fz < _hn.y - 1:
+			var hi := int(fx)
+			var hq := int(fz) * _hn.x + hi
+			return lerpf(lerpf(_hill_h[hq], _hill_h[hq + 1], fx - hi), lerpf(_hill_h[hq + _hn.x], _hill_h[hq + _hn.x + 1], fx - hi), fz - int(fz))
 	fx = clampf((x - _f0.x) / _fs, 0.0, _fn.x - 1.001)
 	fz = clampf((z - _f0.y) / _fs, 0.0, _fn.y - 1.001)
 	var fi := int(fx)
@@ -2841,6 +2857,7 @@ func _forest_stands(data: PackedFloat32Array, n: int) -> PackedVector2Array:
 # 집 쪽 벽의 숲이 끊긴 자리는 가까이(100~400 m)에서 비껴 보이는 매끈한 바위 면이라, 어떤 무늬를 입혀도 붓 자국으로 눌려 보인다.
 # 실제의 피요르드 벽에서는 바위의 턱과 틈마다 키 작은 자작나무와 덤불이 붙어 자란다. 숲이 빈 비탈에 2~5 m의 자작나무를 무리
 # 지어 심어 면을 끊는다. 돌려주는 값은 숲의 자료와 같은 차례(x, y, z, 칸, 크기)다. (#30, Claude가 정한 결정)
+var woods_on := not OS.get_cmdline_user_args().has("--woods=0") # 시험용: --woods=0이면 눕혀져 보이는 비탈에 나무를 심지 않는다
 var WALL_SHRUBS := 45000 # 심어 보는 수
 func _wall_shrubs(data: PackedFloat32Array, n: int) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
@@ -2868,6 +2885,54 @@ func _wall_shrubs(data: PackedFloat32Array, n: int) -> PackedFloat32Array:
 		if sl < 0.45 or sl > 2.4: continue
 		if big < 0.12: s *= 1.5
 		out.append_array(PackedFloat32Array([x, height(x, z) - 0.3, z, 12 + v, s]))
+	return out
+
+# 농장에서 거의 눕혀져 보이는 비탈(시선과 이루는 각이 25도 아래)에는 어떤 무늬를 칠해도 한쪽으로 눌려 붓 자국이 된다. 칠은 겉면에
+# 붙어 있지만 나무는 서 있어서 눌리지 않는다. 그런 비탈을 골라 자작나무와 가문비나무의 숲을 심고, 숲 사이로만 바위를 남긴다.
+# 돌려주는 값은 숲의 자료와 같은 차례(x, y, z, 칸, 크기)다. (#30, Claude가 정한 결정)
+const GRAZE_FROM := [Vector3(8, 3, 30), Vector3(-10, 4, -5), Vector3(-45, 3, 24), Vector3(60, 3, 2), Vector3(110, 3, 4)] # 주인공이 서는 자리
+var SLOPE_WOODS := 34000 # 심어 보는 수
+func _slope_woods(data: PackedFloat32Array, n: int) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	var r := RandomNumberGenerator.new()
+	r.seed = 9021
+	var f1 := FastNoiseLite.new()
+	f1.seed = 63
+	f1.frequency = 1.0 / 46.0
+	f1.fractal_octaves = 3
+	var occ := {}
+	for t in n:
+		if data[t * 5 + 2] < -55.0: occ[Vector2i(floori(data[t * 5] / 5.0), floori(data[t * 5 + 2] / 5.0))] = true
+	for k in SLOPE_WOODS:
+		var x := r.randf_range(-170.0, 380.0)
+		var z := r.randf_range(-330.0, -61.0)
+		var u := r.randf()
+		var s := r.randf_range(0.42, 0.78)
+		var pick := r.randf()
+		var v := r.randi() % 6
+		var key := Vector2i(floori(x / 5.0), floori(z / 5.0))
+		if occ.has(key): continue
+		if z > -72.0 and (x < 45.0 or _in_loop(terrain.walk, x, z + 5.0) or _in_loop(terrain.walk, x, z)): continue # 밭과 방목지에서는 5 m 떨어진다
+		var y := height(x, z)
+		if y > 150.0: continue
+		var e := 4.0
+		var nn := Vector3(height(x - e, z) - height(x + e, z), 2.0 * e, height(x, z - e) - height(x, z + e)).normalized()
+		var sl := sqrt(1.0 - nn.y * nn.y) / nn.y
+		if sl < lerpf(0.22, 0.32, smoothstep(12.0, 30.0, y)) or sl > 1.75: continue
+		var graze := 0.0
+		for g: Vector3 in GRAZE_FROM:
+			var c: float = (g - Vector3(x, y, z)).normalized().dot(nn)
+			if c > 0.0: graze = maxf(graze, smoothstep(0.48, 0.34, c))
+		if graze <= 0.0: continue
+		# 숲의 빈자리는 비탈을 따라 위아래로 길다 (눈과 돌이 미끄러지는 길)
+		var m := f1.get_noise_2d(x * 1.7, z * 0.6)
+		var low := 1.0 - smoothstep(28.0, 60.0, y) # 비탈의 밑자락은 흙이 깊어 숲이 빽빽하다
+		if u > graze * smoothstep(-0.38 - 0.4 * low, -0.10 - 0.3 * low, m) * (1.0 - smoothstep(110.0, 150.0, y)): continue
+		occ[key] = true
+		var sp := 2 if pick < 0.58 - m * 0.5 else (1 if pick < 0.94 else 0)
+		if sp == 2: s *= 0.85
+		if fmod(pick * 97.0, 1.0) < 0.28: s *= 0.55 # 어린 나무와 덤불
+		out.append_array(PackedFloat32Array([x, y - 0.4, z, sp * 6 + v, s]))
 	return out
 
 func _forest() -> void:
@@ -2919,6 +2984,12 @@ func _forest() -> void:
 		stand.append(Vector2(extra[t * 5 + 3], 0.5))
 		shade.append(2.0 + fmod(t * 0.6180339, 1.0)) # 1.5보다 크면 셰이더가 덤불로 그린다
 	n += extra.size() / 5
+	var woods := _slope_woods(data, n) if woods_on else PackedFloat32Array()
+	data.append_array(woods)
+	for t in woods.size() / 5:
+		stand.append(Vector2(woods[t * 5 + 3], 0.5))
+		shade.append(fmod(t * 0.7548777, 1.0))
+	n += woods.size() / 5
 	var tiles := {}
 	for t in n:
 		if stand[t].y <= 0.0: continue

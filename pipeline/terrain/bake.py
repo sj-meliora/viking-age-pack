@@ -30,6 +30,7 @@ from skimage import measure
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import deep  # noqa: E402
 import fjord as F  # noqa: E402
+import hill  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "results", "terrain")
@@ -632,6 +633,10 @@ g_off = put(dens_u8, np.uint8)
 sp_off = put(splat_u8, np.uint8)
 wa_off = put(water_u8, np.uint8)
 fo_off = put(forest_trees, np.float32)
+# 집 쪽 비탈의 고운 높이 격자. hill.py가 따로 덧붙일 수 있게 언제나 맨 끝에 둔다 (#30)
+hill_h, hill_miss = hill.grid([(c[1], c[3]) for c in chunks])
+assert hill_miss == 0, hill_miss
+hill_off = put(hill_h, np.float32)
 open(os.path.join(OUT, "terrain.bin"), "wb").write(bytes(blob))
 
 # 처음 자리: 마당에 서서 피요르드를 따라 동남동(북쪽에서 124도)을 본다. 화면에 하늘과 물이 멀리 이어지고, 오른쪽에
@@ -702,6 +707,7 @@ meta = {
     # 숲의 나무: x, y, z, 아틀라스의 칸(종 × 6 + 변형, 종은 소나무 0, 가문비나무 1, 자작나무 2), 크기
     "forest": {"n": int(len(forest_trees)), "stride": 5, "off": fo_off[0], "species": ["pine", "spruce", "birch"]},
     "stats": stats,
+    "hill": hill.meta(hill_off[0], hill_h.shape),
 }
 json.dump(meta, open(os.path.join(OUT, "terrain.json"), "w"), ensure_ascii=False, indent=1)
 print(json.dumps(stats, ensure_ascii=False))
