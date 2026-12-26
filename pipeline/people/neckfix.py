@@ -1,27 +1,21 @@
-"""neckfix.py: 머리를 붙인 그림의 목을, 같은 자리에서 다시 그려진 그림(참고)의 명암으로 자연스럽게 잇는다.
+"""neckfix.py: 머리를 붙인 그림의 목과 승모근을, 같은 자리에서 다시 그려진 그림(참고)의 것으로 바꿔 끼운다.
 
 쓰는 법: python3 pipeline/people/neckfix.py <고칠 그림> <참고 그림> <결과> --task=<face_landmarker.task> [--steps=<폴더>]
 
 두 그림은 화소 단위로 겹쳐야 한다(참고 그림은 고칠 그림을 생성 도구에 넣어 다시 그린 것). 참고 그림의 얼굴은 생김새가 조금 다르고
-주근깨가 있어서 그대로 옮기지 않는다. 옮기는 것은 명암뿐이다.
+주근깨가 있어서 쓰지 않는다. 턱선 아래에서 빗장뼈까지, 양옆으로는 승모근이 어깨에 닿는 곳까지만 참고 그림의 화소를 쓴다.
 
-1. 살의 가리개: 두 그림 모두에서 살인 곳(머리카락, 수영복, 배경이 아닌 곳). 흐릴 때 이 가리개 안에서만 평균을 낸다.
-2. 넓은 명암(흐림 반지름 lo): 얼굴, 목, 가슴 위의 살 전체에 참고 그림과의 차이를 더한다. 얼굴의 전체 살빛이 몸과 같아진다.
-3. 중간 명암(흐림 반지름 mid에서 lo 사이): 입 아래에서 빗장뼈까지의 띠에만 참고 그림의 것으로 바꾼다. 턱 밑의 그늘과 목의 근육이
-   생겨서 머리가 목에 붙는다. 얼굴의 안쪽은 바꾸지 않아서 생김새는 그대로다.
-4. 잔결(흐림 반지름 mid보다 작은 것)은 고칠 그림의 것을 그대로 둔다. 그래서 주근깨는 옮겨 오지 않는다.
+- 위의 경계는 얼굴 점(MediaPipe)으로 찾은 턱선이다. 턱선의 양 끝(귀 아래)에서는 가로로 곧게 뻗는다. 그래서 귀 아래의 머리카락도 참고 그림의 것이다.
+- 턱선에서는 몇 화소 안에서 바뀌고(얼굴은 고칠 그림 그대로), 양옆과 아래의 경계는 넓게 흐려서 어깨와 가슴에서 섞는다.
+- 처음에 시도한 방법(참고 그림의 명암만 옮기고 잔결은 남기기)은 사용자가 "전혀 안고쳐졌어"라고 판정했다.
+  목에서 승모근으로 이어지는 곳이 끊어져 보이는 것은 명암이 아니라 그려진 모양의 문제였다.
 """
 import argparse, os
 import numpy as np, cv2, mediapipe as mp
 from PIL import Image
-from scipy import ndimage as nd
 from mediapipe.tasks.python import vision, BaseOptions
 
-
-def lab(img): return cv2.cvtColor(img.astype(np.float32) / 255, cv2.COLOR_RGB2Lab)
-
-
-def rgb(L): return (np.clip(cv2.cvtColor(L, cv2.COLOR_Lab2RGB), 0, 1) * 255 + 0.5).astype(np.uint8)
+JAW = [234, 93, 132, 58, 172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397, 288, 361, 323, 454]   # 얼굴 윤곽의 아래쪽, 왼쪽 귀에서 오른쪽 귀까지
 
 
 def landmarks(img, task, box):
@@ -32,56 +26,37 @@ def landmarks(img, task, box):
     return np.array([[x0 + p.x * w, y0 + p.y * w] for p in P])
 
 
-def skin(L, a_min, l_min):
-    """살: 붉은 기(a)가 머리카락보다 크고, 수영복보다 밝고, 배경이 아닌 곳"""
-    bg = (L[..., 0] > 97) & (np.abs(L[..., 1]) < 2) & (np.abs(L[..., 2]) < 3)
-    return (L[..., 1] > a_min) & (L[..., 0] > l_min) & ~bg
-
-
-def blur(X, M, s):
-    """가리개 M 안에서만 평균을 내는 흐림"""
-    w = cv2.GaussianBlur(M.astype(np.float32), (0, 0), s)
-    return cv2.GaussianBlur(X * M[..., None], (0, 0), s) / np.maximum(w, 1e-4)[..., None], w
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("target"); ap.add_argument("ref"); ap.add_argument("out"); ap.add_argument("--task", required=True)
-    ap.add_argument("--lo", type=float, default=24); ap.add_argument("--mid", type=float, default=3)
-    ap.add_argument("--a_min", type=float, default=7.5); ap.add_argument("--l_min", type=float, default=40)
+    ap.add_argument("--side", type=float, default=1.45, help="양옆의 경계: 턱 폭의 몇 배까지 (가운데에서 한쪽)")
+    ap.add_argument("--bottom", type=float, default=0.62, help="아래의 경계: 턱 끝에서 머리 높이의 몇 배 아래까지")
+    ap.add_argument("--jaw_gap", type=float, default=2, help="턱선에서 몇 화소 아래부터 바꾸기 시작하는가")
+    ap.add_argument("--jaw_ramp", type=float, default=6, help="턱선에서 다 바뀔 때까지의 화소")
+    ap.add_argument("--soft", type=float, default=14, help="양옆과 아래 경계의 흐림(화소)")
     ap.add_argument("--steps", default="")
     a = ap.parse_args()
     T = np.asarray(Image.open(a.target).convert("RGB")); R = np.asarray(Image.open(a.ref).convert("RGB"))
-    h = min(len(T), len(R)); Tc, Rc = T[:h], R[:h]
-    Lt, Lr = lab(Tc), lab(Rc)
-    # 머리의 자리: 몸의 가장 위 줄에서 찾는다
-    m = (255 - Tc.astype(float)).max(2) > 28; top = np.nonzero(m.any(1))[0][0]; cx = int(np.nonzero(m[top:top + 40].any(0))[0].mean())
-    P = landmarks(Tc, a.task, (cx - 210, max(top - 40, 0), 420))
-    chin, mouth = P[152], P[14]; head = chin[1] - top; jaw_w = P[454, 0] - P[234, 0]
-    M = skin(Lt, a.a_min, a.l_min) & skin(Lr, a.a_min, a.l_min)
-    M = nd.binary_opening(M, iterations=1)                                   # 평균을 낼 살 (엄격하게)
-    A = nd.binary_fill_holes(nd.binary_closing(M, iterations=4))              # 고칠 살: 그늘과 빛나는 곳, 눈과 입술의 구멍을 메운다
-    A = cv2.GaussianBlur(A.astype(np.float32), (0, 0), 2)
-    yy, xx = np.mgrid[:h, :Tc.shape[1]].astype(np.float32)
-    # 넓은 명암을 고치는 곳: 머리 꼭대기에서 빗장뼈 아래까지, 아래로 갈수록 줄인다
-    clav = chin[1] + 0.45 * head
-    w_lo = np.clip((clav + 0.25 * head - yy) / (0.25 * head), 0, 1) * (np.abs(xx - chin[0]) < 1.6 * jaw_w)
-    # 중간 명암을 바꾸는 띠: 입 아래에서 빗장뼈까지, 가로는 턱 폭의 1.3배 안
-    band = np.clip((yy - mouth[1]) / (chin[1] - mouth[1]), 0, 1) * np.clip((clav + 0.15 * head - yy) / (0.15 * head), 0, 1)
-    band *= np.clip((1.3 * jaw_w / 2 - np.abs(xx - chin[0])) / (0.25 * jaw_w), 0, 1)
-    w_lo = cv2.GaussianBlur(w_lo.astype(np.float32), (0, 0), 6) * A; band = cv2.GaussianBlur(band.astype(np.float32), (0, 0), 6) * A
-    lo_t, _ = blur(Lt, M, a.lo); lo_r, _ = blur(Lr, M, a.lo)
-    mid_t, _ = blur(Lt, M, a.mid); mid_r, _ = blur(Lr, M, a.mid)
-    d_lo = lo_r - lo_t; d_mid = (mid_r - lo_r) - (mid_t - lo_t)
-    Lo = Lt + w_lo[..., None] * d_lo + band[..., None] * d_mid
-    out = T.copy(); out[:h] = rgb(Lo)
+    h = min(len(T), len(R)); W = T.shape[1]
+    m = (255 - T[:h].astype(float)).max(2) > 28; top = np.nonzero(m.any(1))[0][0]; cx = int(np.nonzero(m[top:top + 40].any(0))[0].mean())
+    P = landmarks(T[:h], a.task, (cx - 210, max(top - 40, 0), 420))
+    chin = P[152]; head = chin[1] - top; jaw_w = P[454, 0] - P[234, 0]
+    J = P[JAW]; xs = np.arange(W, dtype=np.float32)
+    jaw_y = np.interp(xs, J[:, 0], J[:, 1])                      # 턱선의 높이. 귀 아래 바깥으로는 끝의 높이 그대로
+    yy, xx = np.mgrid[:h, :W].astype(np.float32)
+    a_jaw = np.clip((yy - jaw_y[None, :] - a.jaw_gap) / a.jaw_ramp, 0, 1)
+    box = ((np.abs(xx - chin[0]) < a.side * jaw_w) & (yy < chin[1] + a.bottom * head)).astype(np.float32)
+    a_box = cv2.GaussianBlur(box, (0, 0), a.soft)
+    alpha = np.minimum(a_jaw, a_box)[..., None]
+    out = T.copy(); out[:h] = (T[:h] * (1 - alpha) + R[:h] * alpha + 0.5).astype(np.uint8)
     Image.fromarray(out).save(a.out)
-    print("턱 끝 (%.1f, %.1f), 머리 높이 %.0f화소, 턱 폭 %.0f화소. 넓은 명암의 차이(살, 중앙 L a b): %s, 바꾼 띠의 화소 %d"
-          % (chin[0], chin[1], head, jaw_w, np.round(np.median(d_lo[w_lo > 0.5], 0), 2), int((band > 0.5).sum())))
+    ys, xs_ = np.nonzero(alpha[..., 0] > 0.01)
+    print("턱 끝 (%.1f, %.1f), 머리 높이 %.0f화소, 턱 폭 %.0f화소. 바꾼 곳: 행 %d~%d, 열 %d~%d"
+          % (chin[0], chin[1], head, jaw_w, ys.min(), ys.max(), xs_.min(), xs_.max()))
     if a.steps:
         os.makedirs(a.steps, exist_ok=True)
-        Image.fromarray(np.stack([M * 255, A * 255, A * 255], -1).astype(np.uint8)).save(os.path.join(a.steps, "skin.png"))
-        Image.fromarray(np.stack([w_lo * 255, band * 255, np.zeros_like(band)], -1).astype(np.uint8)).save(os.path.join(a.steps, "weights.png"))
+        ov = (T[:h] * 0.6 + np.array([255, 40, 40]) * 0.4 * alpha + T[:h] * 0.4 * (1 - alpha)).astype(np.uint8)
+        Image.fromarray(ov).save(os.path.join(a.steps, "alpha.png"))
 
 
 if __name__ == "__main__":
