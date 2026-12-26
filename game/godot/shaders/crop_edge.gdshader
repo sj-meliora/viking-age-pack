@@ -16,6 +16,7 @@ uniform sampler2D top_b : source_color, repeat_enable, filter_linear_mipmap_anis
 uniform sampler2D top_o : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform float crop_h = 0.78;
 uniform float gain = 0.98;
+uniform vec3 night_tone = vec3(1.0); // 밤에 어둡게 하는 정도 (world.gd의 _night_lift, #41)
 uniform float cloud_shadow_k = 0.5;
 uniform float wide = 2.6;  // 띠의 폭 (m)
 uniform float tall = 0.40; // 그림의 높이 (m)
@@ -66,7 +67,7 @@ void fragment() {
 	c *= mix(vec3(1.0), t.rgb * 2.0, k);
 	c *= 1.0 - cloud_shadow(v_w) * smoothstep(90.0, 220.0, v_cd) * cloud_shadow_k;
 	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-	ALBEDO = c * gain;
+	ALBEDO = c * gain * night_tone;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.08;
 	if (review_mask > 0.5) { ALBEDO = vec3(0.0); EMISSION = rm_color(RM_GRASS); }

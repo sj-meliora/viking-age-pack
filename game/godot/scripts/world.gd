@@ -755,7 +755,9 @@ func apply_mood(name: String) -> void:
 		var bk := clampf(float(m.sun_energy) / float(MOODS["sun"].sun_energy), 0.35 * minf(day, 1.0), 1.0)
 		for fm in farm.mats: fm.set_shader_parameter("bounce", Vector3(0.30, 0.29, 0.17) * bk)
 	if crops != null:
-		for cm in crops.mats: cm.set_shader_parameter("cloud_shadow_k", m.cloud_shadow * minf(key, 1.0))
+		for cm in crops.mats:
+			cm.set_shader_parameter("cloud_shadow_k", m.cloud_shadow * minf(key, 1.0))
+			cm.set_shader_parameter("night_tone", m.get("crop_tone", Vector3.ONE))
 	if snowfall != null:
 		snowfall.visible = season == "winter" and name == "cloud" and not _grass_inside
 		snowfall.material_override.set_shader_parameter("flake_col", Vector3(sky_mean.r, sky_mean.g, sky_mean.b) * 1.25)
@@ -820,6 +822,7 @@ const AURORA := {"summer": 0.0, "autumn": 0.75, "winter": 1.0, "spring": 0.0}
 const NIGHT_AMB := {"summer": 1.35, "autumn": 2.1, "winter": 2.6, "spring": 1.2}
 const NIGHT_MOON := {"summer": 1.0, "autumn": 1.0, "winter": 0.75, "spring": 1.0}
 
+var crop_night := Vector3.ONE if OS.get_cmdline_user_args().has("--cropnight=0") else Vector3(0.56, 0.59, 0.66) # 시험용: --cropnight=0이면 전의 밤 밭
 var tree_front_max := 0.0 if OS.get_cmdline_user_args().has("--moonfront=0") else 0.6 # 시험용: --moonfront=0이면 전의 달빛 숲
 
 func _night_lift(m: Dictionary) -> void:
@@ -835,6 +838,9 @@ func _night_lift(m: Dictionary) -> void:
 	# 낮에는 먼 나무가 바위의 0.6배로 밝은데, 밤에는 0.18배여서 검은 구멍으로 보였다 (#41, Claude가 정한 결정)
 	m["tree_front"] = tree_front_max * k
 	m["tree_far"] = lerpf(1.0, 1.5 if tree_front_max > 0.0 else 1.0, k)
+	# 익은 곡식은 풀보다 네 배쯤 밝은 물건이다. 낮에는 밝은 쪽을 누르는 화면의 곡선 때문에 1.6배로만 보이는데, 어두운 밤에는 눌리지 않아서
+	# 5.1배로 벌어지고 밭만 홀로 빛나는 듯했다(독립 평가자 둘). 사람의 눈은 어두울 때 노란색을 더 어둡게 본다 (#41, Claude가 정한 결정)
+	m["crop_tone"] = Vector3.ONE.lerp(crop_night, k)
 
 var night_test := Vector3.ONE # 시험용: 별, 달, 오로라에 곱하는 값
 var _night_k := 0.0
