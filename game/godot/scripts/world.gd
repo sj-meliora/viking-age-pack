@@ -162,6 +162,7 @@ func _environment() -> void:
 	sky_mat = sm
 	sky.sky_material = sm
 	sky.radiance_size = Sky.RADIANCE_SIZE_256
+	sky.process_mode = Sky.PROCESS_MODE_REALTIME # 큐브맵을 한 번에 굽는 방식. 굽는 때는 bake가 바뀔 때뿐이다 (#26)
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
@@ -1578,6 +1579,7 @@ func water_in_view(c: Camera3D) -> bool:
 	return false
 
 func update_reflection(c: Camera3D) -> void:
+	RenderingServer.global_shader_parameter_set("sky_eye", c.global_position)
 	if refl_vp == null: return
 	var on := not _grass_inside and refl_wanted and water_in_view(c)
 	refl_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
@@ -2183,6 +2185,7 @@ func tick(dt: float) -> void:
 	_tick_shade()
 	cloud_t += dt
 	RenderingServer.global_shader_parameter_set("cloud_time", cloud_t)
+	RenderingServer.global_shader_parameter_set("haze_time", cloud_t)
 	if _night_k > 0.0: _aurora_flow()
 	_tick_wind(dt)
 	if hearth_light == null: return
@@ -2944,6 +2947,7 @@ func _clump_mesh(n_tall := 6, n_short := 12) -> ArrayMesh:
 					st.set_normal(-dir)
 					st.set_uv(Vector2(quad[q][1], quad[q][2]))
 					st.add_vertex(quad[q][0])
+	st.index() # 같은 점을 한 번만 셈한다: 다발마다 꼭짓점이 90개에서 66개가 된다. 그림은 그대로다 (#26)
 	return st.commit()
 
 var grass_clump := FastNoiseLite.new()

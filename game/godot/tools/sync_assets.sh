@@ -97,8 +97,11 @@ mipmaps/generate=$mip
 detect_3d/compress_to=0
 IMP
 done
-for t in farm_ground farm_crops crops crops_barley crops_oats veg hay_col hay_nrm hay_card fish larder; do
-[ -f "$here/assets/farm/$t.png.import" ] || cat > "$here/assets/farm/$t.png.import" <<'IMP'
+# 텍스처는 폰의 GPU가 압축된 채로 읽는 형식(ASTC 4x4)으로 불러들인다: 폰이 읽는 양과 메모리가 4분의 1이 된다 (#26).
+# GLB에 든 그림은 project.godot의 [importer_defaults]가 같은 값으로 정한다. 압축하지 않는 것은 게임이 화소를 읽는
+# 그림(farm_ground, farm_crops, lady-turn-*)뿐이다. 폰의 실행 파일에는 압축을 푸는 기능이 없다
+tex_import() { # tex_import <그림> <compress/mode: 0은 그대로, 2는 압축>
+cat > "$1.import.new" <<IMP
 [remap]
 
 importer="texture"
@@ -106,26 +109,21 @@ type="CompressedTexture2D"
 
 [params]
 
-compress/mode=0
+compress/mode=$2
+compress/high_quality=true
+compress/normal_map=2
 mipmaps/generate=true
 detect_3d/compress_to=0
 IMP
-done
-# 먼 땅의 상세 지도: 기울기를 담고 있어서 손실 없이 불러들이고, 멀리서 보므로 밉맵을 만든다
+# 이미 같은 값으로 불러들인 그림은 건드리지 않는다. 값이 다르면 고쳐 써서 다시 불러들이게 한다
+if [ -f "$1.import" ] && grep -q "^compress/mode=$2" "$1.import" && grep -q "^mipmaps/generate=true" "$1.import"; then rm "$1.import.new"; else mv "$1.import.new" "$1.import"; fi
+}
+for t in farm_ground farm_crops; do tex_import "$here/assets/farm/$t.png" 0; done
+for t in crops crops_barley crops_oats veg hay_col hay_nrm hay_card fish larder; do tex_import "$here/assets/farm/$t.png" 2; done
+# 먼 땅의 상세 지도: 멀리서 보므로 밉맵을 만든다
 mkdir -p "$here/assets/terrain"
 cp "$terr/far.png" "$here/assets/terrain/"
-[ -f "$here/assets/terrain/far.png.import" ] || cat > "$here/assets/terrain/far.png.import" <<'IMP'
-[remap]
-
-importer="texture"
-type="CompressedTexture2D"
-
-[params]
-
-compress/mode=0
-mipmaps/generate=true
-detect_3d/compress_to=0
-IMP
+tex_import "$here/assets/terrain/far.png" 2
 # 나무: 가까이 심는 모델(GLB)과 숲에 심는 멀리서 쓰는 그림(아틀라스)을 pipeline/results/vegetation에서 가져온다
 veg="$here/../../pipeline/results/vegetation"
 if [ -f "$veg/impostor.json" ]; then
@@ -135,23 +133,7 @@ if [ -f "$veg/impostor.json" ]; then
 	cp "$veg/birch-winter-color.png" "$veg/impostor-birch-winter.png" "$here/assets/vegetation/" # 겨울의 자작나무 (#33)
 	# 숲의 아틀라스는 밉맵을 만든다: 기본값(밉맵 없음)으로 불러들이면 몇 화소짜리 먼 나무가 원본 그림을 그대로 찍어서,
 	# 카메라가 조금만 움직여도 숲이 깜박였다(#28). 예전에 기본값으로 만들어진 .import도 고쳐 쓴다.
-	for t in impostor-color impostor-normal birch-winter-color impostor-birch-winter; do
-		imp="$here/assets/vegetation/$t.png.import"
-		if [ ! -f "$imp" ] || ! grep -q "mipmaps/generate=true" "$imp"; then
-			cat > "$imp" <<'IMP'
-[remap]
-
-importer="texture"
-type="CompressedTexture2D"
-
-[params]
-
-compress/mode=0
-mipmaps/generate=true
-detect_3d/compress_to=0
-IMP
-		fi
-	done
+	for t in impostor-color impostor-normal birch-winter-color impostor-birch-winter; do tex_import "$here/assets/vegetation/$t.png" 2; done
 	cp "$veg/trees.json" "$here/data/trees.json"
 fi
 echo "synced: $(ls "$here/assets/hero"/*.glb | wc -l) hero models, longhouse, $(ls "$here/assets/furniture"/*.glb | wc -l) furniture, terrain, speeds -> data/hero.json"

@@ -33,11 +33,17 @@ func _ready() -> void:
 	if args.has("model") and args.model == "lod": main._on_model()
 	# --ssao=0, --glow=0, --fxaa=0: 화면 효과를 하나씩 끄고 무엇이 깜박이는지 본다
 	if args.get("ui", "") == "0" or args.get("test", "") == "review": _hide_ui()
-	if args.get("ssao", "") == "0": main.world.env.ssao_enabled = false
+	if args.has("ssao"): main.world.env.ssao_enabled = args.ssao == "1"
 	# --ssaoq=품질,흐림: 구석 그늘을 셈하는 촘촘함(0~4, 처음 값 2)과 흐리는 횟수(처음 값 2)를 바꿔 견준다 (#26)
 	if args.has("ssaoq"):
 		var sq: PackedStringArray = str(args["ssaoq"]).split(",")
 		RenderingServer.environment_set_ssao_quality(int(sq[0]) as RenderingServer.EnvironmentSSAOQuality, true, 0.5, int(sq[1]), 50.0, 300.0)
+	if args.get("sss", "") == "0": # 살의 빛 번짐을 끈다 (#26)
+		main.hero.set_sss(false)
+		for mi in main.world.people.find_children("*", "MeshInstance3D", true, false):
+			for k in mi.get_surface_override_material_count():
+				for m in [mi.get_active_material(k), mi.material_override]:
+					if m is BaseMaterial3D: m.subsurf_scatter_enabled = false
 	if args.get("glow", "") == "0": main.world.env.glow_enabled = false
 	if args.get("fxaa", "") == "0": get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	if args.has("near"): main.camera.near = float(args.near)
@@ -331,6 +337,9 @@ func _shots() -> void:
 		if only != "" and not only.split(",").has(v[0]): continue
 		await _pose_view(v)
 		_save(out.path_join(v[0] + ".png"))
+		if args.has("campos"): # 카메라의 자리와 화각: 화면 밖에서 같은 장면을 셈할 때 쓴다 (#26)
+			var ct: Transform3D = main.camera.global_transform
+			print("campos ", v[0], " ", [ct.origin.x, ct.origin.y, ct.origin.z, ct.basis.x.x, ct.basis.x.y, ct.basis.x.z, ct.basis.y.x, ct.basis.y.y, ct.basis.y.z, ct.basis.z.x, ct.basis.z.y, ct.basis.z.z, main.camera.fov])
 		if args.get("mask", "") == "1" and v[0].begins_with("house"):
 			await _house_mask(out.path_join(v[0] + "-mask.png"))
 	# 물 위에서 본 양안: 주인공은 마당에 두고, 카메라만 피요르드의 물 위(높이 8 m)에 띄운다. 게임에서는 갈 수 없는
@@ -1311,13 +1320,45 @@ func _cost() -> void:
 		main.hero.place(v[1].x, v[1].z, v[2])
 		_set_cam(v[3][0], v[3][1], v[3][2])
 		for h in str(args.get("hides", "all,no-terrain,no-ssao,no-reflect")).split(","):
-			var g: String = h.substr(3)
 			var env: Environment = main.world.env
 			var was := env.ssao_enabled
-			if g == "ssao": env.ssao_enabled = false
-			elif g == "reflect": main.world.refl_wanted = false
-			elif h != "all":
-				for q in main.world.perf_groups.get(g, []): q.visible = false
+			var hid := []
+			var mats := []
+			var vals := []
+			var flat := StandardMaterial3D.new()
+			flat.albedo_color = Color(0.2, 0.25, 0.1)
+			# no-ssao+terrain처럼 여럿을 함께 뺄 수 있다. 구석 그늘을 끈 때와 켠 때의 땅의 몫을 견준다
+			for g in (h.substr(3).split("+") if h != "all" else PackedStringArray()):
+				if g == "ssao": env.ssao_enabled = false
+				elif g == "rest": # 땅만 남긴다
+					for k in main.world.perf_groups:
+						if k == "terrain": continue
+						for q in main.world.perf_groups[k]:
+							if q.visible:
+								q.visible = false
+								hid.append(q)
+					for q in main.world.grass_chunks + [main.hero]:
+						if q.visible:
+							q.visible = false
+							hid.append(q)
+				elif g == "ground": # 땅의 셰이더를 한 가지 색으로 바꾼다
+					for q in main.world.perf_groups.terrain:
+						mats.append([q, q.material_override])
+						q.material_override = flat
+				elif "=" in g: # 땅의 셰이더의 값
+					for m in [main.world.terrain_mat, main.world.terrain_far_mat, main.world.terrain_refl_mat]:
+						var key: String = g.get_slice("=", 0)
+						vals.append([m, key, m.get_shader_parameter(key)])
+						m.set_shader_parameter(key, float(g.get_slice("=", 1)))
+				elif g == "reflect": main.world.refl_wanted = false
+				elif g == "glow": env.glow_enabled = false
+				elif g == "sss": RenderingServer.sub_surface_scattering_set_quality(RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_DISABLED)
+				elif g == "shadow": main.world.sun.shadow_enabled = false
+				else:
+					for q in (main.world.grass_chunks if g == "grass" else main.world.perf_groups.get(g, [])):
+						if q.visible:
+							q.visible = false
+							hid.append(q)
 			for i in 3: await _draw_frame(0.0001, IDLE)
 			var ms := []
 			for i in n:
@@ -1329,8 +1370,12 @@ func _cost() -> void:
 			print("cost ", v[0], " ", h, " ", "%.0f ms" % ms[ms.size() / 2], "  ", ms.map(func(x): return int(x)))
 			env.ssao_enabled = was
 			main.world.refl_wanted = true
-			if h != "all" and not g in ["ssao", "reflect"]:
-				for q in main.world.perf_groups.get(g, []): q.visible = true
+			env.glow_enabled = Settings.preset().glow
+			main.world.sun.shadow_enabled = true
+			RenderingServer.sub_surface_scattering_set_quality(int(ProjectSettings.get_setting("rendering/environment/subsurface_scattering/subsurface_scattering_quality")) as RenderingServer.SubSurfaceScatteringQuality)
+			for q in hid: q.visible = true
+			for q in mats: q[0].material_override = q[1]
+			for q in vals: q[0].set_shader_parameter(q[1], q[2])
 	var f := FileAccess.open(args.get("out", "user://cost.json"), FileAccess.WRITE)
 	f.store_string(JSON.stringify(rep, " "))
 

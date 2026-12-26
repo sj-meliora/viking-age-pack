@@ -158,7 +158,8 @@ func _probe_start() -> void:
 		_hide("농장", ["house", "yard", "fence", "crops", "garden", "beach", "training", "animals", "bridge", "rocks", "outcrops", "furniture", "interior"]),
 		_hide("사람", [[main.hero], "people"]),
 		{"name": "해 그림자", "off": func(): w.sun.shadow_enabled = false, "on": func(): w.sun.shadow_enabled = true},
-		{"name": "구석 그늘", "off": func(): env.ssao_enabled = false, "on": func(): env.ssao_enabled = Settings.preset().ssao},
+		# 하늘빛 굽기는 다른 것과 반대로, 땅을 비추는 큐브맵을 프레임마다 다시 굽게 해서 늘어나는 시간을 잰다. 결과에는 빼기 부호로 나온다 (#26)
+		{"name": "하늘빛 굽기", "off": nop, "on": nop, "step": func(i): w.sky_mat.set_shader_parameter("bake", 2000.0 + i)},
 		{"name": "빛 번짐", "off": func(): env.glow_enabled = false, "on": func(): env.glow_enabled = Settings.preset().glow},
 		{"name": "횃불", "off": _torches.bind(0), "on": _torches.bind(1)},
 		{"name": "해상도 절반", "off": func(): main._set_scale(main.render_scale * 0.5), "on": func(): main._set_scale(main.render_scale)},
@@ -173,6 +174,7 @@ func _probe_start() -> void:
 
 func _probe_step() -> void:
 	probe_f += 1
+	if probes[probe].has("step"): probes[probe].step.call(probe_f)
 	if probe_f > PROBE_SKIP: probe_ms.append(main.gpu_now())
 	if probe_f < PROBE_SKIP + PROBE_N: return
 	probe_ms.sort()
@@ -225,6 +227,8 @@ func _finish() -> void:
 	r["swappy"] = int(ProjectSettings.get_setting("display/window/frame_pacing/android/swappy_mode", -1))
 	r["seconds"] = seg_time * segs.size()
 	r["quality"] = Settings.LABEL[Settings.level]
+	# 계절과 시각, 날씨가 다르면 무게도 달라진다. 0.1.95와 0.1.100은 조건을 적지 않아서 바로 견줄 수 없었다 (#26)
+	r["when"] = "%s, %s, %s" % [main.world.SEASON_NAMES[main.world.season], Daylight.NAMES[main.world.time_name], "해" if main.world.mood == "sun" else "흐림"]
 	var win := DisplayServer.window_get_size()
 	r["screen"] = "%d×%d" % [win.x, win.y]
 	r["device"] = OS.get_model_name()
@@ -269,7 +273,7 @@ static func text(r: Dictionary) -> String:
 		lines.append("  " + ", ".join(words.slice(0, 6)))
 		lines.append("  " + ", ".join(words.slice(6)))
 	lines.append("CPU: 계산 %.1f ms (느린 1%% %.1f ms), 그리기 준비 %.1f ms" % [r.get("step_ms", 0.0), r.get("step_p99", 0.0), r.get("cpu_ms", 0.0)])
-	lines.append("화질 %s   화면 %s   %d프레임, %.0f초" % [r.quality, r.screen, r.frames, r.seconds])
+	lines.append("%s   화질 %s   화면 %s   %d프레임, %.0f초" % [r.get("when", ""), r.quality, r.screen, r.frames, r.seconds])
 	lines.append("기기 %s   %s" % [r.device, r.os])
 	lines.append("GPU %s" % r.gpu)
 	lines.append("판 %s   %s" % [r.version, r.time])

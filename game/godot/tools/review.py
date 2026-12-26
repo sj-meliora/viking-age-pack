@@ -119,6 +119,33 @@ def check_specular(root=None):
     return bad
 
 
+# 폰의 GPU가 압축된 채로 읽지 못해도 되는 그림: 게임이 화소를 읽는 것(farm_ground, farm_crops, 각도의 명암), 물결과 별처럼
+# 값이 조금만 어긋나도 보이는 것, 작은 것
+RAW_OK = NO_MIPMAP_OK | {"farm_ground.png", "farm_crops.png", "waves.png", "clouds.png", "moon.png"}
+
+
+def check_raw_textures(root=None):
+    """압축하지 않고 불러들인 그림을 찾는다. 게임의 텍스처 753 MB 가운데 691 MB가 압축되지 않은 채 폰으로 갔다 (#26)"""
+    root = Path(root or GODOT_DIR)
+    bad = []
+    for f in sorted(root.rglob("*.import")):
+        if ".godot" in f.parts or f.name[:-7] in RAW_OK:
+            continue
+        s = f.read_text()
+        if 'importer="texture"' in s and "compress/mode=2" not in s:
+            bad.append(str(f.relative_to(root))[:-7])
+    return bad
+
+
+def check_sky(root=None):
+    """하늘의 셰이더가 TIME이나 POSITION을 읽는지 본다. 한 번이라도 읽으면 엔진이 땅을 비추는 큐브맵을 그림을 그릴 때마다
+    다시 굽는다. 오로라와 구름, 빛줄기를 넣으면서 모르는 사이에 그렇게 되어 있었다 (#26)"""
+    root = Path(root or GODOT_DIR)
+    text = (root / "shaders" / "sky.gdshader").read_text()
+    text = re.sub(r'#include "res://([^"]+)"', lambda m: (root / m[1]).read_text(), text)
+    return [w for w in ("TIME", "POSITION") if any(re.search(rf"\b{w}\b", l.split("//")[0]) for l in text.splitlines())]
+
+
 def work_id():
     """지금의 작업 트리의 이름: 커밋과, 커밋하지 않은 바뀐 내용의 해시"""
     sha = git("rev-parse", "HEAD")
@@ -777,6 +804,12 @@ def run_all(report=None, quick=False):
     bad = check_specular()
     if bad:
         sys.exit("SPECULAR를 적지 않은 셰이더가 있다(엔진은 0.5를 쓴다). 값을 적는다: " + ", ".join(bad))
+    bad = check_raw_textures()
+    if bad:
+        sys.exit("압축하지 않고 불러들인 그림이 있다. .import에서 compress/mode=2로 바꾸거나 RAW_OK에 까닭과 함께 넣는다: " + ", ".join(bad))
+    bad = check_sky()
+    if bad:
+        sys.exit("하늘의 셰이더가 %s을 읽는다. 전역 값(haze_time, sky_eye)을 쓴다" % ", ".join(bad))
     sha, wid = work_id()
     new = CACHE / "runs" / (wid + ("-quick" if quick else ""))
     if not (new / "meta.json").exists():
