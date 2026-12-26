@@ -707,7 +707,7 @@ tools/godot.sh -- --test=bench --seg=1 --out=/tmp/bench   # 재기와 사진을 
 tools/godot.sh --fixed-fps 30 -- --test=shore-run --n=60 --out=/tmp/run   # 물가로 뛰며 프레임을 저장한다
 python3 tools/flicker.py /tmp/run 60                 # 물과 산의 숲에서 깜박이는 화소의 비율
 sh tools/bootstrap.sh                         # 새 환경에서 Godot, 가상 화면, 파이썬 꾸러미, 에셋을 갖춘다
-python3 tools/review.py run                   # 자가 점검: 지금의 판을 굽고 재서 기준선과 견준 보고를 쓴다
+python3 tools/review.py run                   # 자가 점검: 지금의 판을 굽고 재서 기준선과 견준 보고를 쓴다 (폰 조건의 세 구간까지 50분쯤, --no-phone이면 40분쯤)
 ```
 
 ### 물가에 바짝 붙었을 때의 떨림 (#27, Claude가 정한 결정)
