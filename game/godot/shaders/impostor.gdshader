@@ -62,7 +62,7 @@ void vertex() {
 	vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), to_cam));
 	// 메시의 UV(0~1)를 칸 안의 자리로 옮기고, 밑동이 뿌리에 오도록 판을 놓는다
 	vec2 q = UV; // x 오른쪽, y 아래
-	float x = (q.x - g.z) * g.x * s;
+	float x = (q.x - g.z) * g.x * s * length(MODEL_MATRIX[0].xyz) / length(MODEL_MATRIX[1].xyz); // 어린 나무는 폭만 넓힌다 (world.gd)
 	float y = (g.w - q.y) * g.y * s;
 	float d = distance(CAMERA_POSITION_WORLD, root);
 	v_far = smoothstep(90.0, 420.0, d);

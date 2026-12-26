@@ -2616,7 +2616,10 @@ func _tree_library() -> void:
 				if m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
 					mesh.surface_set_material(si, _leaf_material(m))
 					# 가문비나무의 바늘잎은 구운 색이 거의 검다. 먼 나무의 그림(impostor.gdshader의 spruce_near)과 같이 밝힌다 (#28)
-					if sp == "spruce": _leaf_of[m].set_shader_parameter("tint", Vector3(1.9, 1.85, 1.25))
+					# 가지의 층 사이의 틈이 이미 잎 뭉치를 가르므로, 문턱을 흩뜨려 틈을 되살리는 처리는 쓰지 않는다. 쓰면 층이 메워진다
+					if sp == "spruce":
+						_leaf_of[m].set_shader_parameter("tint", Vector3(1.9, 1.85, 1.25))
+						for q in ["crumb", "crumb_low", "fleck"]: _leaf_of[m].set_shader_parameter(q, 0.0)
 					if sp == "birch" and ResourceLoader.exists("res://assets/vegetation/birch-winter-color.png"):
 						_leaf_of[m].set_shader_parameter("deciduous", 1.0)
 						_leaf_of[m].set_shader_parameter("winter_tex", load("res://assets/vegetation/birch-winter-color.png"))
@@ -3117,7 +3120,9 @@ func _forest() -> void:
 		for i in ids.size():
 			var t: int = ids[i]
 			var s := data[t * 5 + 4]
-			var b := Basis().scaled(Vector3(s, s, s))
+			# 어린 가문비나무와 노간주나무는 다 자란 나무를 줄인 그림이라 가는 뿔처럼 보였다. 키는 두고 폭만 넓힌다
+			var wide := 1.75 if s < 0.2 and stand[t].x >= 6.0 and stand[t].x < 12.0 else 1.0
+			var b := Basis().scaled(Vector3(s * wide, s, s))
 			mm.set_instance_transform(i, Transform3D(b, Vector3(data[t * 5], data[t * 5 + 1], data[t * 5 + 2])))
 			mm.set_instance_custom_data(i, Color(data[t * 5 + 3] / 255.0, shade[t], stand[t].x / 255.0, stand[t].y))
 		var mi := MultiMeshInstance3D.new()
@@ -3283,13 +3288,23 @@ func lay(t: Transform3D, k := 1.0) -> Transform3D:
 	if not lay_on: return t
 	var o := t.origin
 	var y := height(o.x, o.z)
-	var gx := (height(o.x + 0.5, o.z) - y) * 2.0 * k
-	var gz := (height(o.x, o.z + 0.5) - y) * 2.0 * k
-	if gx * gx + gz * gz < 0.01: return t
+	# 앞뒤의 기울기 가운데 완만한 쪽을 쓴다. 벼랑 끝의 턱에 선 풀은 한쪽만 가파르므로 눕히지 않는다. 가파른 쪽을 쓰면 잎이 절벽을
+	# 따라 별 모양과 검은 줄로 늘어났다 (독립 평가자 둘이 짚었다)
+	var gx := _mild(height(o.x + 0.5, o.z) - y, y - height(o.x - 0.5, o.z)) * 2.0 * k
+	var gz := _mild(height(o.x, o.z + 0.5) - y, y - height(o.x, o.z - 0.5)) * 2.0 * k
+	var m := sqrt(gx * gx + gz * gz)
+	if m < 0.1: return t
+	var f := 1.0 - smoothstep(1.0, 1.6, m)
+	gx *= f
+	gz *= f
 	var b := t.basis
 	b.x.y += gx * b.x.x + gz * b.x.z
 	b.z.y += gx * b.z.x + gz * b.z.z
 	return Transform3D(b, o)
+
+func _mild(a: float, b: float) -> float:
+	if a * b <= 0.0: return 0.0
+	return a if absf(a) < absf(b) else b
 
 # 숲 비탈의 고사리 (undergrowth.gdshader): 비탈을 덮은 이끼와 덤불은 칠이라서 윤곽이 없다. 잎 일곱에서 아홉 장(삼각형 14~18개)의
 # 고사리를 무리 지어 심어서 윤곽을 세운다. (히스의 둔덕도 메시로 만들어 보았지만, 멀리서 접시처럼 떠 보여서 칠에 맡겼다.) (#28, Claude가 정한 결정)
