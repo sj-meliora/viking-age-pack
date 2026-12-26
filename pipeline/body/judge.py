@@ -9,6 +9,7 @@
 - 앞모습의 윤곽: 서 있기의 가운데 장면을 앞에서 그린 윤곽과, 팔을 내린 그림의 윤곽이 겹친 비율(IoU)
 - 고리의 이음매: 끝에서 처음으로 넘어갈 때 건너뛰는 거리를 한 장면 사이의 가장 큰 움직임으로 나눈 몫(1을 넘으면 튄다)
 - 머리카락의 튐: 흘러내린 머리카락의 뼈가 가슴뼈 기준으로 움직이는 가속의 최대(m/s²)
+- 무릎과 발끝: 무릎이 굽는 쪽이 발끝의 방향보다 바깥으로 돈 각(도). 크면 안짱다리로 보인다
 """
 import json, os, sys
 import numpy as np
@@ -86,6 +87,20 @@ def toe_out(gl, W):
     for s, sg in (("L", 1), ("R", -1)):
         d = gl.joint(W, "toe." + s) - gl.joint(W, "foot." + s); out.append(np.degrees(np.arctan2(sg * d[:, 0], d[:, 2])))
     return np.stack(out, 1)
+
+
+def knee_vs_toe(gl, W, min_mm=5.0):
+    """무릎이 굽는 쪽(무릎이 엉덩관절-발목 선에서 벗어난 쪽)이 발끝의 방향보다 바깥으로 돈 각(도, 위에서 본 수평각), [L, R]의 평균.
+    무릎이 min_mm보다 덜 굽은 장면은 뺀다. 무릎이 바깥으로 굽고 발끝이 앞을 보면 무릎에 비해 발이 안으로 돌아 안짱다리로 보인다(12-27, 고치기 전 서 있기 31~54도)"""
+    out = []
+    for s, sg in (("L", 1), ("R", -1)):
+        h, k, a, t = (gl.joint(W, n + "." + s) for n in ("thigh", "shin", "foot", "toe"))
+        u = (a - h) / np.linalg.norm(a - h, axis=1, keepdims=True); o = (k - h) - ((k - h) * u).sum(1, keepdims=True) * u
+        ok = np.linalg.norm(o, axis=1) * 1000 > min_mm
+        f = t - a; yaw = lambda v: np.degrees(np.arctan2(sg * v[:, 0], v[:, 2]))                   # glTF: 앞이 +z, 왼쪽이 +x
+        d = (yaw(o) - yaw(f) + 180) % 360 - 180
+        out.append(round(float(d[ok].mean()), 1) if ok.any() else None)
+    return out
 
 
 def stance(gl, W, fps):
@@ -225,7 +240,7 @@ def main(args):
         r["idle_hair_gap_mm"], r["idle_hair_sway_mm"] = hair_fit(gl, W)
         r["idle_foot_lift_mm"] = foot_lift(gl, W)
         r["idle_head_deg"] = head_motion(gl, W)
-        r["idle_loop_seam"] = loop_seam(gl, W); r["idle_hair_acc"] = hair_accel(gl, W)
+        r["idle_loop_seam"] = loop_seam(gl, W); r["idle_hair_acc"] = hair_accel(gl, W); r["idle_knee_vs_toe"] = knee_vs_toe(gl, W)
         allv = np.concatenate([gl.skin(W[:1], p)[0] for p in gl.prims]); r["height_m"] = round(float(allv[:, 1].max() - allv[:, 1].min()), 3)
         t, W = gl.sample("walk"); to = toe_out(gl, W); st = stance(gl, W, 30)
         r["walk_toe_out"] = [round(float(to[st[:, k], k].mean()), 1) if st[:, k].any() else None for k in range(2)]
@@ -233,7 +248,7 @@ def main(args):
         r["walk_arm_in_mm"] = round(float(penetration(gl, W).max() * 1000), 1)
         r["walk_hair_gap_mm"], r["walk_hair_sway_mm"] = hair_fit(gl, W)
         r["walk_head_deg"] = head_motion(gl, W)
-        r["walk_loop_seam"] = loop_seam(gl, W); r["walk_hair_acc"] = hair_accel(gl, W)
+        r["walk_loop_seam"] = loop_seam(gl, W); r["walk_hair_acc"] = hair_accel(gl, W); r["walk_knee_vs_toe"] = knee_vs_toe(gl, W)
         res[nm] = r; print(nm, r, flush=True)
     json.dump(res, open(os.path.join(work, "judge.json"), "w"), ensure_ascii=False, indent=1)
 

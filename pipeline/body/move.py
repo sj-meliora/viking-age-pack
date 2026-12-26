@@ -212,6 +212,31 @@ def ik_legs(rig, Rw, hp, target):
             Rw[f, th] = R1 @ Rw[f, th]; Rw[f, sh] = R2 @ Rw[f, sh]
 
 
+def straight_knees(rig, Rw, hp, target, out_deg):
+    """서 있기의 두 마디 IK: 발목을 target[s]에 두고, 무릎은 발끝보다 out_deg도 안쪽을 보는 쪽으로만 굽힌다.
+    넓적다리와 정강이의 세계 회전을 쉬는 자세(T 자세)의 방향과 앞(-y)에서 다시 세우므로 무릎이 옆으로 굽거나 비틀리지 않는다. 발의 회전은 그대로다.
+    모션 캡처의 무릎 자리를 기둥으로 쓰는 ik_legs로 풀었을 때는 무릎이 발끝보다 31~54도 바깥으로 굽어서(무릎이 엉덩관절-발목 선에서 바깥으로 18~22 mm),
+    무릎에 비해 발이 안으로 돌아 안짱다리로 보였다(사용자, 12-27)."""
+    def basis(d, f):
+        d = d / np.linalg.norm(d, axis=-1, keepdims=True); f = f - (f * d).sum(-1, keepdims=True) * d; f = f / np.linalg.norm(f, axis=-1, keepdims=True)
+        return np.stack([d, f, np.cross(d, f)], -1)                                                  # 열이 축인 (…, 3, 3)
+    W = rig.fk(Rw, hp)
+    for s, sg in (("L", 1), ("R", -1)):
+        th, sh, ft, to = legs(rig)[s]; T = rig.T
+        hip = W[:, th, :3, 3]; a = np.linalg.norm(rig.off[sh]); b = np.linalg.norm(rig.off[ft])
+        fw = W[:, to, :3, 3] - W[:, ft, :3, 3]; fw[:, 2] = 0
+        fw = Rotation.from_rotvec([0, 0, -np.radians(out_deg) * sg]).apply(fw)                     # 무릎이 볼 쪽
+        v = target[s] - hip; dist = np.minimum(np.linalg.norm(v, axis=1), (a + b) * 0.99995); u = v / np.linalg.norm(v, axis=1, keepdims=True)
+        x = (a * a - b * b + dist * dist) / (2 * dist); hgt = np.sqrt(np.maximum(a * a - x * x, 0.0))
+        pole = fw - (fw * u).sum(1, keepdims=True) * u; pole /= np.linalg.norm(pole, axis=1, keepdims=True)
+        knee = hip + x[:, None] * u + hgt[:, None] * pole; ank = hip + dist[:, None] * u
+        f0 = np.array([0, -1.0, 0])
+        B0 = basis((T[sh][:3, 3] - T[th][:3, 3])[None], f0[None])[0]; B1 = basis(knee - hip, pole)
+        Rw[:, th] = B1 @ B0.T @ T[th][:3, :3]
+        B0 = basis((T[ft][:3, 3] - T[sh][:3, 3])[None], f0[None])[0]; B1 = basis(ank - knee, pole)
+        Rw[:, sh] = B1 @ B0.T @ T[sh][:3, :3]
+
+
 def toe_out(rig, W, s):
     sg = 1 if s == "L" else -1; t = W[:, rig.idx["toe." + s], :3, 3] - W[:, rig.idx["foot." + s], :3, 3]
     return np.degrees(np.arctan2(sg * t[:, 0], -t[:, 1])), np.abs(t[:, 2]) / np.linalg.norm(t, axis=1)
@@ -328,7 +353,8 @@ def stand(rig, Rw, hp, m, pitch=None):
     for _ in range(3):
         W = rig.fk(Rw, hp); far = max(np.linalg.norm(W[:, legs(rig)[s][0], :3, 3] - target[s], axis=1).max() for s in "LR")
         hp[:, 2] -= far - d_max
-    ik_legs(rig, Rw, hp, target)
+    if "knee_out" in m: straight_knees(rig, Rw, hp, target, m["knee_out"])
+    else: ik_legs(rig, Rw, hp, target)
     return Rw, hp
 
 
