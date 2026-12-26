@@ -108,14 +108,17 @@ def simulate(rig, W, fps, cols, rows, root_l, rest_l, thick, body, H):
                 Pp = np.where(contact[..., None], P - (P - Pp) * H["friction_keep"], Pp)   # 몸에 닿은 점은 마찰로 덜 미끄러진다
     # 끝과 처음 잇기: 다음 주기의 첫 자리와 이 주기의 첫 자리의 차를 고르게 뺀다
     res = P - out[0]; out = out - (np.arange(F) / F)[:, None, None, None] * res
-    if H.get("smooth", 0):                                                    # 가슴에 붙은 좌표에서 시간 축으로 고르게: 몸에 부딪혀 밀려나는 순간의 튐(가속 10~26 m/s²)을 줄인다
+    cling = 0.0
+    rounds = H.get("smooth_rounds", 1) if H.get("smooth", 0) else 0
+    for _ in range(rounds):                                                   # 가슴에 붙은 좌표에서 시간 축으로 고르게: 몸에 부딪혀 밀려나는 순간의 튐(가속 10~26 m/s²)을 줄인다
         from scipy.ndimage import gaussian_filter1d
         Cw = W[:, rig.idx["upper_chest"]]; Ci = np.linalg.inv(Cw)
         Lc = np.einsum("fij,fcrj->fcri", Ci[:, :3, :3], out) + Ci[:, None, None, :3, 3]
         Lc = gaussian_filter1d(Lc, H["smooth"], axis=0, mode="wrap")
         out = np.einsum("fij,fcrj->fcri", Cw[:, :3, :3], Lc) + Cw[:, None, None, :3, 3]
-    cling = 0.0
-    for k in range(F): out[k] = collide(out[k], k)
+        for k in range(F): out[k] = collide(out[k], k)                        # 고른 길이 몸에 들어간 장면만 밀어낸다. 한 번만 하면 이 밀어내기가 튐을 되살렸다(걷기 6.0 -> 12.9 m/s², 12-27)
+    if not rounds:
+        for k in range(F): out[k] = collide(out[k], k)
     return out
 
 
