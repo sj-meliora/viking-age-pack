@@ -1,0 +1,18 @@
+{
+ "name": "lady",
+ "note": "영주의 아내의 몸. 값마다 어디서 왔는지 적는다: '그림'은 세 장의 그림에서 잰 값, '자료'는 실제 사람의 자료, 'Claude'는 Claude가 정한 결정이다. 농부 아내의 설정(wife.json)에서 가져온 값은 없다.",
+ "pictures": {
+  "note": "그림: 사용자가 제미나이로 만들고 Claude가 얼굴과 키를 다듬은 수영복 차림의 체형 참고 그림 (inputs/lady.md 6-0~6-2번)",
+  "front": "inputs/people/lady-body-t.png",
+  "left": "inputs/people/lady-body-t-left.png",
+  "back": "inputs/people/lady-body-t-back.png"
+ },
+ "head": {
+  "note": "0.1.102의 머리를 그대로 쓴다(사용자의 결정 12-26). 작업 폴더의 skin.npz(머리와 목의 점, 머리카락과 속눈썹, 가중치), tex.npz(살 아틀라스의 좌표)를 읽는다",
+  "from": "pipeline/results/lady/work/rig"
+ },
+ "see": {
+  "note": "shadow: 발밑의 그림자를 가르는 채도의 한계(0~255)와, 아래에서 잴 높이의 몫. 그림을 보고 Claude가 정했다",
+  "shadow": [18, 0.06]
+ }
+}
