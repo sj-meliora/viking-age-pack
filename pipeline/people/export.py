@@ -187,6 +187,17 @@ def tone(cfg, out, dst, tc):
                 q, e = tc["ear"], cfg["look"]["ear"]; n = c.shape[0]; y, x = np.mgrid[:n, :n] / n; low = y > .5; r = np.hypot((x - e[0] - np.where(low, cfg["look"].get("ear_other", 0), 0)) / e[2], (np.minimum(y, 1 - y) - e[1]) / e[3])
                 m = np.clip((1.1 - r) / q[2], 0, 1)[..., None]; c = c * (1 - m) + f(raw, q[:2]) * m
             if nm == "limb" and like and "tint" in tc: c = np.clip(c * tc["tint"], 0, 1)
+            if nm == "limb" and isinstance(tc.get("limb_as_skin"), dict):     # 살 아틀라스의 목은 배율(gain), 조각(parts), 곡선까지 받는다. 그 결과를 밝기마다 재서 몸의 살에 그대로 쓴다: {ref: 내보낸 살 그림, knots: 눈금 수}
+                q = tc["limb_as_skin"]; ref = np.asarray(Image.open(os.path.join(HERE, "..", "..", q["ref"])).convert("RGBA")).astype(float) / 255
+                pre = lin(np.asarray(Image.open(os.path.join(out, "skin.png")).convert("RGB")).astype(float) / 255); post = lin(ref[..., :3])
+                x, y, w, h = cfg["atlas"]["skin"]["neck"]; b = np.s_[y:y + h, x:x + w]; m = (np.abs(ref[b][..., 3] - .5) < .02) & (pre[b].min(-1) > .02)
+                lx = np.log2(pre[b][m] @ [0.2126, 0.7152, 0.0722] + 1e-3); ly = np.log2(post[b][m] + 1e-4) - np.log2(pre[b][m] + 1e-4)
+                e = np.quantile(lx, np.linspace(.01, .99, q.get("knots", 12) + 1)); sel = [(lx >= e[i]) & (lx < e[i + 1]) for i in range(len(e) - 1)]
+                cx = np.array([np.median(lx[s_]) for s_ in sel]); cy = np.array([np.median(ly[s_], 0) for s_ in sel])
+                k = np.stack([np.interp(np.log2(raw_l + 1e-3), cx, cy[:, i]) for i in range(3)], -1); A = cfg["atlas"]["bare"]["suit"]; sb = a[..., :3]
+                suit = nd.gaussian_filter(((sb[..., 2] > A[0] * sb[..., 0]) & (sb.max(-1) < A[1])).astype(float), 1.5)[..., None]     # 수영복은 살이 아니므로 그대로 둔다 (bare.py와 같은 가름)
+                c = np.clip(raw * 2 ** k, 0, 1) * (1 - suit) + c * suit
+                print("몸의 살을 목에 맞춘 곡선 (밝기 log2: 빨강, 초록, 파랑의 log2 배율):", " ".join("%.1f:%s" % (u, np.round(v, 2).tolist()) for u, v in zip(cx[::3], cy[::3])))
             if nm == "skin" and "tint" in tc:                    # 해가 노란 만큼 살의 색조를 되돌린다. 흰자는 살이 아니므로 따로 맞춘다(white: 채도와 색조)
                 ey = c[tuple(slice(p, p + cfg["atlas"]["skin"]["eye"][2]) for p in cfg["atlas"]["skin"]["eye"][1::-1])].copy(); c = np.clip(c * tc["tint"], 0, 1)
                 if "white" in tc: ex, ey_, ew = cfg["atlas"]["skin"]["eye"][:3]; c[ey_:ey_ + ew, ex:ex + ew] = np.clip(f(ey, [1.0, tc["white"][0]]) * tc["white"][1], 0, 1)
