@@ -121,14 +121,21 @@ func _materials(who: String) -> Dictionary:
 	for k in look:
 		var v: Variant = look[k]
 		skin.set_shader_parameter(k, v if not (v is Array) else (Vector2(v[0], v[1]) if v.size() == 2 else (Vector3(v[0], v[1], v[2]) if v.size() == 3 else Vector4(v[0], v[1], v[2], v[3]))))
-	var lash := StandardMaterial3D.new()
-	lash.albedo_color = Color(0.13, 0.085, 0.065)
-	lash.roughness = 1.0
-	lash.metallic_specular = 0.0
-	lash.cull_mode = BaseMaterial3D.CULL_DISABLED
-	if look.has("lash"): # 가는 속눈썹이 검은 톱니로 보이지 않게 뒤의 살과 섞는다: 색과 짙은 정도
-		lash.albedo_color = Color(look.lash[0], look.lash[1], look.lash[2], look.lash[3])
-		lash.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var lash: Material
+	if look.has("lash_root"): # 가닥마다 화소에 맞춰 폭을 벌리는 속눈썹 (lash.gdshader): 뿌리의 폭의 절반(m), 벌리는 폭의 절반(화소)
+		var thin := ShaderMaterial.new()
+		thin.shader = load("res://shaders/lash.gdshader")
+		thin.set_shader_parameter("color", Color(look.lash[0], look.lash[1], look.lash[2], look.lash[3]))
+		thin.set_shader_parameter("root", look.lash_root[0])
+		thin.set_shader_parameter("spread", look.lash_root[1])
+		lash = thin
+	else:
+		var flat := StandardMaterial3D.new()
+		flat.albedo_color = Color(0.13, 0.085, 0.065)
+		flat.roughness = 1.0
+		flat.metallic_specular = 0.0
+		flat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		lash = flat
 	var hair := _shaded("hair", who + "-hair")
 	var strand := _shaded("strand", who + "-hair") # 흘러내린 머리의 바깥 가장자리. 뒤의 그림과 섞어 그린다
 	for k in ["portrait", "wide", "deep", "key", "key_view"]:
