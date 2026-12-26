@@ -22,8 +22,8 @@
 | 4 | 옷, T 자세, 뒷모습 (만듦) | 2번, 3번 | `lady-clothed-t-back.png` |
 | 5 | 얼굴이 정면에서 왼쪽 옆까지 도는 영상 (만듦) | 1-3번으로 Claude가 만든 첫 장면 `lady-face-turn-start.png` | `lady-face-turn.mp4` |
 | 5-1 | 얼굴이 정면에서 오른쪽 옆까지 도는 영상 (만듦) | 5번과 같은 첫 장면 `lady-face-turn-start.png` | `lady-face-turn-right.mp4` |
-| 6 | 체형 참고, 수영복, T 자세, 앞모습 (사용자가 만들어 옴, Claude가 머리와 키, 살결을 고침) | 없음 | `lady-body-t.png` (원본 `lady-body-t-raw.png`) |
-| 6-0 | 6번의 몸을 머리에 맞게 가늘게, 살빛을 고르게 (아직 받지 않음) | 6번 `lady-body-t.png` | `lady-body-t.png`를 바꾼다 |
+| 6 | 체형 참고, 수영복, T 자세, 앞모습 (사용자가 만들어 옴, Claude가 머리와 키, 살결을 고침) | 없음 | 원본 `lady-body-t-raw.png` |
+| 6-0 | 6번의 몸을 가늘게, 살빛을 고르게, 이어서 수영복을 고침 (만듦, Claude가 얼굴을 다시 붙임) | 6번을 다듬은 그림(커밋 `0cdc2ea`의 `lady-body-t.png`) | `lady-body-t-edit.png`, 얼굴을 붙여 `lady-body-t.png` |
 | 6-1 | 체형 참고, 수영복, T 자세, 왼쪽 옆모습 (아직 받지 않음) | 6번, Claude가 옆얼굴에서 머리만 자르고 주근깨를 지운 `lady-head-left.png` | `lady-body-t-left.png` |
 | 6-2 | 체형 참고, 수영복, T 자세, 뒷모습 (아직 받지 않음) | 6번, 6-1번 | `lady-body-t-back.png` |
 
@@ -492,7 +492,7 @@ python3 pipeline/people/align.py /tmp/p.png inputs/people/lady-clothed-t.png --v
 
 ## 6. 체형 참고, 수영복, T 자세, 앞모습 (2026-12-26)
 
-사용자가 제미나이에서 만들어 온 그림이다(프롬프트는 받지 않았다). 나온 그림: [`lady-body-t-raw.png`](people/lady-body-t-raw.png). 다듬어서 쓰는 그림: [`lady-body-t.png`](people/lady-body-t.png)
+사용자가 제미나이에서 만들어 온 그림이다(프롬프트는 받지 않았다). 나온 그림: [`lady-body-t-raw.png`](people/lady-body-t-raw.png). 다듬은 그림은 6-0번에 첨부했다(커밋 `0cdc2ea`의 `lady-body-t.png`). 지금의 `lady-body-t.png`는 6-0번의 결과다.
 
 사용자는 "얼굴이 우리 캐릭터와 다르고 키도 좀 다른 것 같아. 네가 전신 사진을 먼저 다듬어주고"라고 했고, 이어서 "전신 피부 톤도 매끄럽게 해줘"라고 했다. Claude가 [`bodyref.py`](../pipeline/people/bodyref.py)로 세 가지를 고쳤다.
 
@@ -501,14 +501,14 @@ python3 pipeline/people/align.py /tmp/p.png inputs/people/lady-clothed-t.png --v
 - **살결:** 몸의 살에 있던 물결 같은 줄무늬와 얼룩, 무릎 위에 그려진 짙은 호를 지웠다. 빗장뼈, 갈비, 무릎, 배꼽의 명암은 남겼다. 손과 발은 흐리면 손톱과 발가락 사이가 뭉개져서 건드리지 않았다.
 
 ```sh
-python3 pipeline/people/bodyref.py inputs/people/lady-body-t-raw.png inputs/people/lady-face-blonde.png inputs/people/lady-body-t.png --task=<face_landmarker.task>
+python3 pipeline/people/bodyref.py inputs/people/lady-body-t-raw.png inputs/people/lady-face-blonde.png /tmp/6.png --task=<face_landmarker.task>
 ```
 
 `face_landmarker.task`는 MediaPipe의 얼굴 점 모델이고, storage.googleapis.com의 mediapipe-models에서 받는다. 같은 입력이면 바이트까지 같은 그림이 나온다.
 
 ### 6-0. 몸을 머리에 맞게 고치는 프롬프트 (2026-12-26)
 
-첨부: 6번 그림 [`lady-body-t.png`](people/lady-body-t.png) 한 장. 아직 그림을 받지 않았다.
+첨부: 6번을 다듬은 그림(커밋 `0cdc2ea`의 `lady-body-t.png`) 한 장. 나온 그림은 수영복이 깨져서 올리지 않았다.
 
 다듬은 그림을 본 사용자가 "머리에 비해서 몸이 너무 장대한데, 비율 조정과 피부톤 수정 요청을 제미니에 먼저 하자"라고 했다. 재 보니 `bodyref.py`가 머리를 0.86배로 줄이면서 몸의 폭은 그대로 두어서, 머리 높이로 잰 몸의 폭이 17% 넓어졌다(가슴 1.35 → 1.58, 엉덩이 1.38 → 1.62, 허벅지 0.47 → 0.55). 키를 172 cm로 놓으면 겨드랑이 아래의 가슴 폭이 36 cm이고 엉덩이 폭이 37 cm다. 같은 방법으로 비례를 고친 2번의 옷 그림도 몸의 폭은 그대로 두었다. 살빛도 고르지 않다: 배는 밝고 노르스름하며(L 81, a 9), 허벅지는 어둡고 붉다(L 68, a 16).
 
@@ -536,10 +536,12 @@ python3 pipeline/people/bodyref.py inputs/people/lady-body-t-raw.png inputs/peop
 - **깨진 곳:** 아래 수영복의 다리 쪽 가장자리를 따라 거뭇한 점이 보풀처럼 번졌다. 가랑이에 가늘고 흰 선이 생겼고, 엉덩이 옆의 가는 끈이 끊겨 구슬처럼 뭉쳤다. 위 수영복의 가는 줄무늬는 동심원과 점 무늬로 일그러졌다(모아레). 줄의 간격이 그림의 화소 몇 개라서, 다시 그릴 때마다 깨지기 쉽다.
 - **비례와 살빛은 거의 그대로다:** 키는 머리 7.54개로 맞고, 몸의 폭은 2~4%만 좁아졌다(가슴 1.58 → 1.55, 허리 1.12 → 1.07, 엉덩이 1.62 → 1.58). 15%를 요청했다. 배와 허벅지의 살빛도 다듬은 그림과 1 안에서 같다.
 
-**수영복을 고친 결과 (2026-12-26):** 사용자가 아래의 프롬프트로 다시 받아 왔다. 수영복은 무늬 없는 남색으로 깔끔해졌고 가장자리와 끈도 고쳐졌다. 대신 제미나이가 얼굴을 다시 그려서 주근깨가 생기고 얼굴이 넓어졌다. 몸의 폭은 여전히 받은 그림보다 2~4%만 좁다. Claude가 `bodyref.py`로 얼굴을 다시 붙이고(A), A에서 목 아래를 가로로 0.86배 좁힌 판(B, `--narrow=0.86`)을 만들었다. B는 머리 높이로 잰 폭이 가슴 1.35, 허리 0.91, 엉덩이 1.36, 허벅지 0.45로, 사용자가 처음 받아 온 그림의 비례로 돌아간다. 팔은 길이를 두고 굵기만 줄였다. 살결은 제미나이가 고친 그대로 두었다. 사용자가 A와 B 중에서 고른다.
+**수영복을 고친 결과 (2026-12-26):** 사용자가 아래의 프롬프트로 다시 받아 왔다. 수영복은 무늬 없는 남색으로 깔끔해졌고 가장자리와 끈도 고쳐졌다. 대신 제미나이가 얼굴을 다시 그려서 주근깨가 생기고 얼굴이 넓어졌다. 몸의 폭은 여전히 받은 그림보다 2~4%만 좁다. Claude가 `bodyref.py`로 얼굴을 다시 붙이고(A), A에서 목 아래를 가로로 0.86배 좁힌 판(B, `--narrow=0.86`)을 만들었다. B는 머리 높이로 잰 폭이 가슴 1.35, 허리 0.91, 엉덩이 1.36, 허벅지 0.45로, 사용자가 처음 받아 온 그림의 비례로 돌아간다. 팔은 길이를 두고 굵기만 줄였다. 살결은 제미나이가 고친 그대로 두었다.
+
+사용자는 A를 골랐다: "A 로 갈거야". 그래서 제미나이가 고친 그림을 [`lady-body-t-edit.png`](people/lady-body-t-edit.png)(2304 × 1726)로 올리고, 얼굴을 붙인 A를 [`lady-body-t.png`](people/lady-body-t.png)로 바꿨다. B는 아래의 명령에 `--narrow=0.86`을 더한 것이다.
 
 ```sh
-python3 pipeline/people/bodyref.py <고친 그림> inputs/people/lady-face-blonde.png <나갈 그림> --task=<face_landmarker.task> --smooth=0 --narrow=0.86
+python3 pipeline/people/bodyref.py inputs/people/lady-body-t-edit.png inputs/people/lady-face-blonde.png inputs/people/lady-body-t.png --task=<face_landmarker.task> --smooth=0
 ```
 
 수영복을 무늬 없는 단색으로 바꾸자는 것은 Claude의 제안이다. 체형 참고 그림이라서 무늬가 없어도 되고, 가는 줄무늬는 다시 그릴 때마다 깨진다. 줄무늬를 남기려면 그 줄을 뺀다.
@@ -560,7 +562,7 @@ python3 pipeline/people/bodyref.py <고친 그림> inputs/people/lady-face-blond
 
 ## 6-1. 체형 참고, 수영복, T 자세, 왼쪽 옆모습 (2026-12-26)
 
-첨부: 6번 그림 [`lady-body-t.png`](people/lady-body-t.png), 옆얼굴 [`lady-head-left.png`](people/lady-head-left.png) (이 순서로). 아직 그림을 받지 않았다. 6-0번으로 앞모습을 고친 뒤에 쓴다. 저장할 이름: `lady-body-t-left.png`
+첨부: 6번 그림 [`lady-body-t.png`](people/lady-body-t.png), 옆얼굴 [`lady-head-left.png`](people/lady-head-left.png) (이 순서로). 아직 그림을 받지 않았다. 앞모습은 6-0번의 결과(A)다. 저장할 이름: `lady-body-t-left.png`
 
 3번의 프롬프트와 농부의 아내의 수영복 옆모습([`wife.md`](wife.md)의 2번)을 합쳤다. 3번에 첨부한 `lady-face-left.png`에는 포도주색 옷깃과 주근깨가 찍혀 있다. 2-1번에서 배운 대로, 첨부한 그림에 있는 것은 글로 빼라고 해도 남는다. 그래서 Claude가 옷깃이 나오기 전의 줄(1325번째 줄)까지만 자르고, [`despot.py`](../pipeline/people/despot.py)로 볼과 관자놀이, 이마의 주근깨 282개를 지웠다. 코끝에는 작은 점이 몇 개 남았다.
 
@@ -577,7 +579,7 @@ python3 pipeline/people/despot.py /tmp/h.png inputs/people/lady-head-left.png /t
 머리의 크기와 몸의 비례는 첫 번째 그림과 똑같아. 두 번째 그림은 가까이서 찍어서 머리가 크게 보이는 것이니, 머리를 첫 번째 그림의 크기로 줄여서 그려. 키는 머리 높이의 일곱 배 반이야.
 
 인물의 왼쪽 옆구리가 카메라를 향하고, 얼굴은 화면의 왼쪽을 바라봐.
-같은 사람, 같은 머리 모양, 같은 머리띠, 같은 남색 줄무늬 수영복, 맨발, 같은 자세야. 카메라만 인물의 왼쪽으로 90도 돌렸고, 인물은 몸을 틀거나 고개를 돌리지 않았어.
+같은 사람, 같은 머리 모양, 같은 머리띠, 같은 무늬 없는 남색 수영복, 맨발, 같은 자세야. 카메라만 인물의 왼쪽으로 90도 돌렸고, 인물은 몸을 틀거나 고개를 돌리지 않았어.
 두 팔은 첫 번째 그림과 똑같이 양옆으로 어깨높이까지 벌린 채야. 팔을 앞으로 뻗거나 몸에 붙여 내리지 않아. 왼팔은 카메라 쪽으로 뻗어 있어서 화면에서는 짧게 보여.
 두 다리는 나란히 있어서 옆에서는 하나로 겹쳐 보여. 한 발을 앞으로 내밀지 않아. 발끝은 화면의 왼쪽을 향해.
 굵은 땋은 머리는 정수리를 넘어 한쪽 귀 뒤에서 다른 쪽 귀 뒤까지만 이어져. 뒤통수에는 매듭이나 땋은 머리가 없어. 땋은 머리의 뒤에서부터 머리카락이 모두 풀려서, 뒤통수를 따라 매끈하게 내려오다가 큰 물결을 이루며 등의 가운데까지 흘러내려. 어깨 앞으로 넘어오지 않고, 귀와 턱선, 목의 앞쪽이 드러나.
@@ -598,7 +600,7 @@ python3 pipeline/people/despot.py /tmp/h.png inputs/people/lady-head-left.png /t
 
 ```
 첫 번째 그림의 인물을 정확히 뒤에서 본 모습으로 그려줘. 두 번째 그림은 같은 사람을 왼쪽 옆에서 본 모습이야.
-같은 사람, 같은 머리 모양, 같은 머리띠, 같은 남색 줄무늬 수영복, 맨발, 같은 자세(두 팔을 양옆으로 어깨높이까지 곧게 뻗은 T 자세)야. 카메라만 인물의 뒤로 돌렸고, 인물은 움직이지 않았어. 고개를 돌리지 않아서 얼굴은 조금도 보이지 않아.
+같은 사람, 같은 머리 모양, 같은 머리띠, 같은 무늬 없는 남색 수영복, 맨발, 같은 자세(두 팔을 양옆으로 어깨높이까지 곧게 뻗은 T 자세)야. 카메라만 인물의 뒤로 돌렸고, 인물은 움직이지 않았어. 고개를 돌리지 않아서 얼굴은 조금도 보이지 않아.
 머리의 크기와 몸의 비례는 첫 번째 그림과 똑같아. 키는 머리 높이의 일곱 배 반이야. 발뒤꿈치가 카메라를 향해.
 
 몸의 윤곽과 두 다리 사이의 간격, 팔의 높이와 두 손끝의 자리는 첫 번째 그림의 좌우를 뒤집은 것과 똑같이 겹쳐.
