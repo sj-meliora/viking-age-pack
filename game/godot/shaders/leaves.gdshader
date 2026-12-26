@@ -14,8 +14,8 @@ uniform float vary = 0.2;     // 뭉치마다의 빛깔과 밝기의 차이
 uniform float cut = 0.6;      // 잎 그림을 자르는 문턱: 높일수록 잎 사이의 틈이 벌어진다
 uniform vec3 tint = vec3(1.0);  // 종마다의 빛깔: 가문비나무는 구운 색이 거의 검어서 밝힌다
 uniform float sway = 1.0;     // 바람에 흔들리는 정도
-uniform float crumb = 0.8;    // 멀리서 잎 뭉치의 그림을 잘게 부수는 정도 (시험용: --leaf=crumb:0,crumb_low:0,fleck:0이면 전의 잎)
-uniform float crumb_low = 0.04; // 그때 문턱을 낮추는 몫. 높이면 갓이 두꺼워진다
+uniform float crumb = 0.4;    // 멀리서 잎 뭉치의 그림을 잘게 부수는 정도 (시험용: --leaf=crumb:0,crumb_low:0,fleck:0이면 전의 잎)
+uniform float crumb_low = 0.02; // 그때 문턱을 낮추는 몫. 높이면 갓이 두꺼워진다
 uniform float fleck = 0.8;    // 잎 한 장만 한 칸마다 밝기를 달리하는 정도
 uniform float fleck_px = 26.0; // 그 칸의 크기 (그림의 텍셀)
 
