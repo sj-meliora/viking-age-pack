@@ -3102,6 +3102,7 @@ func _forest() -> void:
 		stand.append(Vector2(woods[t * 5 + 3], 0.5))
 		shade.append(fmod(t * 0.7548777, 1.0))
 	n += woods.size() / 5
+	if woods_on: _unlike(data, stand, geos, n)
 	var tiles := {}
 	for t in n:
 		if stand[t].y <= 0.0: continue
@@ -3133,6 +3134,35 @@ func _forest() -> void:
 		mi.custom_aabb = AABB(Vector3(key.x * FOREST_TILE - 20, -50, key.y * FOREST_TILE - 20), Vector3(FOREST_TILE + 40, 1300, FOREST_TILE + 40))
 		mi.layers = 1 | FAR_LAYER | REFLECT_LAYER
 		_add("forest", mi)
+
+# 이웃한(18 m 안) 같은 종의 나무가 같은 그림을 쓰지 않게, 둘레에서 가장 덜 쓴 그림으로 바꾼다. 종마다 그림이 여섯 장뿐이라
+# 밭 가에 늘어선 자작나무 셋 가운데 둘이 똑같았다. 그림마다 키가 달라서, 나무의 키는 그대로 두도록 크기를 고친다 (#28)
+func _unlike(data: PackedFloat32Array, stand: PackedVector2Array, geos: PackedVector4Array, n: int) -> void:
+	const R := 18.0
+	var grid := {}
+	for t in n:
+		if stand[t].y <= 0.0: continue
+		var x := data[t * 5]
+		var z := data[t * 5 + 2]
+		var kx := floori(x / R)
+		var kz := floori(z / R)
+		var c := int(stand[t].x + 0.5)
+		var sp := c / 6
+		var used := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+		for dx in 3:
+			for dz in 3:
+				for o in grid.get(Vector2i(kx + dx - 1, kz + dz - 1), []):
+					if o[2] / 6 != sp: continue
+					var d2: float = (o[0] - x) * (o[0] - x) + (o[1] - z) * (o[1] - z)
+					if d2 < R * R: used[o[2] % 6] += 1.0 / (d2 + 4.0) # 가까울수록 무겁게 친다
+		var best := c % 6
+		for v in 6:
+			if used[v] < used[best] and geos[sp * 6 + v].y > 0.0: best = v
+		var b := sp * 6 + best
+		if b != c: stand[t] = Vector2(b, stand[t].y * geos[c].y / geos[b].y)
+		var key := Vector2i(kx, kz)
+		if not grid.has(key): grid[key] = []
+		grid[key].append([x, z, b])
 
 # ---------------------------------------------------------------- 풀
 

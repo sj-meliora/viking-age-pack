@@ -20,6 +20,8 @@ uniform float far_flat = 0.5; // 멀리서 갓 하나하나의 굴곡을 덜고,
 uniform float far_even = 0.3; // 멀리서 종마다의 색을 숲의 색으로 모으는 정도
 uniform float far_sink = 0.26; // 멀리서 소나무와 자작나무의 맨 줄기를 땅속으로 묻는 정도(나무 높이의 비율)
 uniform vec3 canopy : source_color = vec3(0.22, 0.27, 0.17);
+uniform float unlike = 1.0;    // 나무마다 그림을 달리하는 정도 (시험용: --fparam=unlike:0,near_lift:0이면 전의 숲)
+uniform float near_lift = 0.6; // 가까운 갓의 노멀을 하늘 쪽으로 세우는 정도 (leaves.gdshader의 lift와 같게)
 uniform vec3 spruce_near = vec3(1.9, 1.85, 1.25); // 가까운 가문비나무의 빛깔 (leaves.gdshader의 tint와 같게)
 uniform vec3 spruce_far = vec3(1.7, 1.75, 1.25); // 먼 가문비나무의 빛깔. 구운 바늘잎은 거의 검어서, 그대로 두면 흐린 날에 하늘빛의 반사만 남아 잿빛 판이 된다
 uniform float spec_far = 0.08; // 먼 나무가 하늘빛을 비추는 정도
@@ -62,7 +64,12 @@ void vertex() {
 	vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), to_cam));
 	// 메시의 UV(0~1)를 칸 안의 자리로 옮기고, 밑동이 뿌리에 오도록 판을 놓는다
 	vec2 q = UV; // x 오른쪽, y 아래
-	float x = (q.x - g.z) * g.x * s * length(MODEL_MATRIX[0].xyz) / length(MODEL_MATRIX[1].xyz); // 어린 나무는 폭만 넓힌다 (world.gd)
+	// 종마다 그림이 여섯 장뿐이라 이웃한 나무가 같은 그림이면 되풀이로 보였다. 나무마다 좌우를 뒤집고, 폭과 기울기를 조금씩 달리한다 (#28)
+	vec3 rh = fract(sin(dot(root.xz, vec2(12.9898, 78.233)) + vec3(0.0, 1.7, 3.1)) * 43758.5453) * unlike;
+	bool flip = rh.x > 0.5;
+	float x = (q.x - (flip ? 1.0 - g.z : g.z)) * g.x * s * length(MODEL_MATRIX[0].xyz) / length(MODEL_MATRIX[1].xyz); // 어린 나무는 폭만 넓힌다 (world.gd)
+	x *= 1.0 + 0.24 * (rh.y - 0.5 * unlike);
+	x += (g.w - q.y) * g.y * s * 0.10 * (rh.z - 0.5 * unlike);
 	float y = (g.w - q.y) * g.y * s;
 	float d = distance(CAMERA_POSITION_WORLD, root);
 	v_far = smoothstep(90.0, 420.0, d);
@@ -75,9 +82,9 @@ void vertex() {
 	y -= g.y * s * v_shrub * max(0.34 - far_sink * bare * v_far * stand, 0.0);
 	VERTEX = root + right * x + vec3(0.0, y, 0.0);
 	NORMAL = normalize(mix(to_cam, vec3(0.0, 1.0, 0.0), far_flat * v_far * 0.6));
-	TANGENT = right;
+	TANGENT = flip ? -right : right;
 	BINORMAL = vec3(0.0, 1.0, 0.0);
-	v_uv = mix(uvr.xy, uvr.zw, q);
+	v_uv = mix(uvr.xy, uvr.zw, vec2(flip ? 1.0 - q.x : q.x, q.y));
 	v_tint = (ci >= 6 && ci < 12) ? mix(spruce_near, spruce_far, v_far) : vec3(1.0);
 	v_up = 1.0 - q.y;
 	v_birch = ci >= 12 ? 1.0 : 0.0;
@@ -128,6 +135,11 @@ void fragment() {
 	}
 	ALBEDO = col * mix(tone, tone_far, v_far) * v_front * mix(0.85, 1.08, v_shade) * (1.0 - v_cloud);
 	NORMAL_MAP = mix(texture(normal_tex, v_uv, bias).rgb, vec3(0.5, 0.5, 1.0), far_flat * v_far);
+	// 갓의 아래쪽 뭉치는 땅을 보고 있어서 거의 검게 칠해졌다. 가까운 나무(leaves.gdshader의 lift)처럼 잎의 면을 하늘 쪽으로 세운다 (#28)
+	vec3 nl3 = NORMAL_MAP * 2.0 - 1.0;
+	nl3.z = sqrt(max(0.0, 1.0 - dot(nl3.xy, nl3.xy)));
+	nl3 = normalize(nl3 + vec3(0.0, near_lift * (1.0 - v_far), 0.0));
+	NORMAL_MAP = nl3 * 0.5 + 0.5;
 	ROUGHNESS = 0.9;
 	// 기본값(0.5)이면 하늘빛의 반사가 얹혀서, 가까이 선 짙은 가문비나무가 잿빛 종이처럼 떠 보였다. 멀리서도 낮춘다:
 	// 0.5로 두었더니 흐린 날의 먼 가문비나무가 벽보다 밝은 잿빛 판으로 떴다 (#28)
