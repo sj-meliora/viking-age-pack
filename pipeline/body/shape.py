@@ -128,7 +128,7 @@ def pose(tp, head, T, see, floor, toe_out):
     keep = 1 - np.clip(wsum, 0, 1)
     out = out * keep[:, None] + acc
     print("높이의 조각: 바탕", np.round(src, 3), "→ 그림과 머리", np.round(dst, 3))
-    return out, used, bone_ends(tp, seg, fz)
+    return out, used, bone_ends(tp, seg, fz), seg
 
 
 SEGMENT = (("upperarm", "up"), ("lowerarm", "fo"), ("wrist", "ha"), ("metacarpal", "ha"), ("finger", "ha"), ("shoulder01", "sh"),
@@ -199,6 +199,9 @@ def fit(V, tris, tp, head, see, imgs, cfg, out):
     pin_w = neck_pin(head, F); pin_w[fixed] = 1.0
     pin_to[hk | ~tp.body] = head.v[hk | ~tp.body]
     LL = (L.T @ L).tocsc(); log = []
+    # 팔과 손은 어느 그림도 앞뒤(y)를 정하지 않는다(옆 그림에서는 몸통과 겹친다). 그냥 두면 매끄럽게 펴는 항이 어깨의 움직임을 팔 끝까지 곧게 늘려서
+    # 팔이 뼈보다 10 cm 뒤로 밀린다. 그래서 팔과 손의 앞뒤 움직임은 0에 묶는다 (12-27에 찾았다)
+    stay_y = np.clip(tp.weight(("upperarm", "lowerarm", "wrist", "metacarpal", "finger")), 0, 1) * F["arm_y"]
     for it in range(F["iterations"]):
         N = normals(V, tris); rows = {0: [], 1: [], 2: []}
         for view in ("front", "left", "back"):
@@ -213,7 +216,7 @@ def fit(V, tris, tp, head, see, imgs, cfg, out):
             idx = np.concatenate([r[0] for r in rows[c]]) if rows[c] else np.zeros(0, int); b = np.concatenate([r[1] for r in rows[c]]) if rows[c] else np.zeros(0)
             A = sparse.coo_matrix((np.full(len(idx), F["pull"]), (idx, idx)), (n, n)).tocsr()
             rhs = np.bincount(idx, weights=b * F["pull"], minlength=n)
-            P = sparse.diags(pin_w * F["pin"]); rhs = rhs + pin_w * F["pin"] * (pin_to[:, c] - V[:, c])
+            P = sparse.diags(pin_w * F["pin"] + (stay_y if c == 1 else 0)); rhs = rhs + pin_w * F["pin"] * (pin_to[:, c] - V[:, c])
             M = (LL * F["smooth"] + A + P + sparse.identity(n) * 1e-6).tocsc()
             Dn[:, c] = splu(M).solve(rhs)
         V = V + Dn
@@ -293,21 +296,21 @@ def main(cfg_path, out):
     head = C.Head(C.at(cfg["head"]["from"])); tp = Template(C.at(cfg["shape"]["template"]))
     imgs = {v: np.asarray(Image.open(C.at(cfg["pictures"][v])).convert("RGB")) for v in ("front", "left", "back")}
     T = targets(see, cfg); floor = float(see["floor"])
-    V, used, (BH, BT) = pose(tp, head, T, see, floor, cfg["shape"]["toe_out"])
+    V, used, (BH, BT), _ = pose(tp, head, T, see, floor, cfg["shape"]["toe_out"])
     w = neck_pin(head, cfg["shape"]["fit"])                        # 머리는 0.1.102 그대로, 목은 위로 갈수록 0.1.102에 가깝게
-    V = V * (1 - w[:, None]) + head.v * w[:, None]; V[~tp.body] = head.v[~tp.body]
+    V = V * (1 - w[:, None]) + head.v * w[:, None]; V[~tp.body] = head.v[~tp.body]; posed = V.copy()
     s0 = check(V, tp.tris, tp, head, see, imgs, cfg["shape"]["fit"], out, "shape-posed.jpg")
     print("자세만 맞춘 뒤 윤곽의 어긋남(mm, 중앙/95%):", {k: tuple(round(float(x), 1) for x in v) for k, v in s0.items()})
     V, log = fit(V, tp.tris, tp, head, see, imgs, cfg, out)
     s1 = check(V, tp.tris, tp, head, see, imgs, cfg["shape"]["fit"], out, "shape.jpg")
     print("윤곽에 맞춘 뒤 윤곽의 어긋남(mm, 중앙/95%):", {k: tuple(round(float(x), 1) for x in v) for k, v in s1.items()})
-    span = leg_span(used); V, BH, BT, used, floor2, add = stretch_legs(V, BH, BT, used, floor, float(see["top"]), cfg["legs"])
+    fitted = V.copy(); span = leg_span(used); V, BH, BT, used, floor2, add = stretch_legs(V, BH, BT, used, floor, float(see["top"]), cfg["legs"])
     tiles = [C.shade(V, tp.tris, v, 900, light=C.view_light(v)) for v in ("front", "left", "back")]
     o = Image.new("RGB", (sum(t.width for t in tiles), 900), "white"); x = 0
     for t in tiles: o.paste(t, (x, 0)); x += t.width
     o.save(os.path.join(out, "shape-legs.jpg"), quality=88)
     print("다리 늘이기: 허벅지와 종아리를 %.3f배(%.1f mm), 키 %.3f m, 머리 높이로 %.2f개" % (1 + add / span, add * 1000, float(see["top"]) - floor2, (float(see["top"]) - floor2) / (float(see["height"]) / 7.5)))
-    np.savez_compressed(os.path.join(out, "shape.npz"), v=V, tris=tp.tris, floor=floor2, floor_picture=floor, legs_add=add, bone_heads=BH, bone_tails=BT, **{"j." + k: v for k, v in used.items()})
+    np.savez_compressed(os.path.join(out, "shape.npz"), v=V, posed=posed, fitted=fitted, tris=tp.tris, floor=floor2, floor_picture=floor, legs_add=add, bone_heads=BH, bone_tails=BT, **{"j." + k: v for k, v in used.items()})
 
 
 if __name__ == "__main__":
