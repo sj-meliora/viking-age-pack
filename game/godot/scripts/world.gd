@@ -629,7 +629,7 @@ func set_season(s: String) -> void:
 	RenderingServer.global_shader_parameter_set("snow_amount", 1.0 if w else 0.0)
 	RenderingServer.global_shader_parameter_set("autumn_amount", 1.0 if s == "autumn" else 0.0)
 	RenderingServer.global_shader_parameter_set("spring_amount", 1.0 if s == "spring" else 0.0)
-	for tmat in [terrain_mat, terrain_far_mat, terrain_refl_mat]:
+	for tmat in [terrain_mat, terrain_far_mat, terrain_deep_mat, terrain_refl_mat]:
 		if tmat != null: tmat.set_shader_parameter("snow_line", SEASON_SNOW_LINE[s])
 	var tk: Vector3 = SEASON_TURF[s]
 	for t in turf_mats:
@@ -670,6 +670,7 @@ static func _lin(c: Color) -> Vector3:
 var terrain_mat: ShaderMaterial
 var terrain_refl_mat: ShaderMaterial
 var terrain_far_mat: ShaderMaterial # 먼 조각: 산의 그늘과 노을의 볕을 넣는다 (#39)
+var terrain_deep_mat: ShaderMaterial # 물 밑의 깊은 바닥 (#26)
 var forest_mat: ShaderMaterial
 var grass_mat: ShaderMaterial
 var leaf_mats: Array[ShaderMaterial] = [] # 가까운 나무의 잎
@@ -763,7 +764,7 @@ func apply_mood(name: String) -> void:
 	# 땅과 물에 지는 구름의 그늘은 하늘과 같은 구름을 읽는다
 	RenderingServer.global_shader_parameter_set("cloud_params", Vector4(m.cloud_cover, m.cloud_soft, 9000.0, 2200.0))
 	RenderingServer.global_shader_parameter_set("cloud_wind", Vector2(9.0, 3.0))
-	for tmat in [terrain_mat, terrain_far_mat, terrain_refl_mat, forest_mat]:
+	for tmat in [terrain_mat, terrain_far_mat, terrain_deep_mat, terrain_refl_mat, forest_mat]:
 		if tmat != null: tmat.set_shader_parameter("cloud_shadow_k", m.cloud_shadow * minf(key, 1.0))
 	if refl_env != null: _sync_refl_env()
 
@@ -900,7 +901,7 @@ func _shade_set(img: Image) -> void:
 		return
 	shade_tex = ImageTexture.create_from_image(img)
 	var r := Vector4(_f0.x - 0.5 * _fs, _f0.y - 0.5 * _fs, 1.0 / (_fn.x * _fs), 1.0 / (_fn.y * _fs))
-	for mt in [terrain_far_mat, terrain_refl_mat, forest_mat, water_mat]:
+	for mt in [terrain_far_mat, terrain_deep_mat, terrain_refl_mat, forest_mat, water_mat]:
 		if mt == null: continue
 		mt.set_shader_parameter("mtn_shade", shade_tex)
 		mt.set_shader_parameter("mtn_rect", r)
@@ -1049,7 +1050,7 @@ func room_light(tf: Transform3D, half: Vector2, floor_h: float, top: float) -> v
 	room_lights.append([probe, "intensity", 0.35, true])
 
 func _apply_far_light() -> void:
-	for tmat in [terrain_mat, terrain_far_mat, terrain_refl_mat]:
+	for tmat in [terrain_mat, terrain_far_mat, terrain_deep_mat, terrain_refl_mat]:
 		if tmat != null: tmat.set_shader_parameter("far_light", far_light)
 	if forest_mat != null: forest_mat.set_shader_parameter("tone", tree_light)
 	for l in leaf_mats: l.set_shader_parameter("tone", tree_light)
@@ -1216,31 +1217,73 @@ func _terrain() -> void:
 	var fs := Shader.new()
 	fs.code = (tm.shader as Shader).code.replace("shader_type spatial;", "shader_type spatial;\n#define FAR_SUN")
 	terrain_far_mat.shader = fs
+	# 물에 가려 거의 보이지 않는 깊은 바닥 (pipeline/terrain/deep.py가 삼각형의 차례를 나눠 둔다): 진흙색만 셈한다 (#26, Claude가 정한 결정)
+	terrain_deep_mat = tm.duplicate()
+	var ds := Shader.new()
+	ds.code = (tm.shader as Shader).code.replace("shader_type spatial;", "shader_type spatial;\n#define DEEP_PASS\n#define FAR_SUN")
+	terrain_deep_mat.shader = ds
 	for c in terrain.chunks:
 		var arr := []
 		arr.resize(Mesh.ARRAY_MAX)
 		arr[Mesh.ARRAY_VERTEX] = _bytes(int(c.pos[0]), int(c.pos[1])).to_vector3_array()
 		arr[Mesh.ARRAY_NORMAL] = _bytes(int(c.nrm[0]), int(c.nrm[1])).to_vector3_array()
-		arr[Mesh.ARRAY_INDEX] = _bytes(int(c.idx[0]), int(c.idx[1])).to_int32_array()
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-		var mi := MeshInstance3D.new()
-		mi.mesh = mesh
-		mi.material_override = tm
-		# 땅은 그림자를 드리우지 않는다. 한 조각이 넓어서, 그림자를 그릴 때마다 조각 전체를 다시 그리기 때문이다.
-		# 받는 그림자는 그대로다.
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if String(c.name).begins_with("far"):
+		var n := int(c.idx[1]) / 12 # 삼각형의 수
+		var cut: Array = c.cut if c.has("cut") and not "--deep=0" in OS.get_cmdline_user_args() else [n, n] # --deep=0: 시험용으로 모두 땅의 셰이더로 그린다
+		var mesh := _part_mesh(arr, c, 0, int(cut[0]))
+		var far := String(c.name).begins_with("far")
+		if mesh != null:
+			var mi := MeshInstance3D.new()
+			mi.mesh = mesh
+			mi.material_override = terrain_far_mat if far else tm
+			# 땅은 그림자를 드리우지 않는다. 한 조각이 넓어서, 그림자를 그릴 때마다 조각 전체를 다시 그리기 때문이다.
+			# 받는 그림자는 그대로다.
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if far: mi.layers = 1 | FAR_LAYER
+			_add("terrain", mi)
+		var low := _part_mesh(arr, c, int(cut[0]), n)
+		if low != null:
+			var mi := MeshInstance3D.new()
+			mi.mesh = low
+			mi.material_override = terrain_deep_mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mi.layers = 1 | FAR_LAYER
-			mi.material_override = terrain_far_mat
-		_add("terrain", mi)
+			_add("terrain", mi)
 		# 물에 비친 그림을 그리는 판: 같은 메시를 물 밑을 잘라내는 셰이더로 그린다 (반사 카메라만 본다)
+		var refl := mesh if int(cut[1]) == int(cut[0]) else _part_mesh(arr, c, 0, int(cut[1]))
+		if refl == null: continue
 		var mr := MeshInstance3D.new()
-		mr.mesh = mesh
+		mr.mesh = refl
 		mr.material_override = terrain_refl_mat
 		mr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mr.layers = REFLECT_LAYER
 		_add("water", mr)
+
+# 땅의 조각에서 삼각형 from번부터 to번 앞까지의 메시. 쓰지 않는 꼭짓점은 뺀다
+func _part_mesh(arr: Array, c: Dictionary, from: int, to: int) -> ArrayMesh:
+	if to <= from: return null
+	var idx := _bytes(int(c.idx[0]) + from * 12, (to - from) * 12).to_int32_array()
+	var part := arr.duplicate()
+	if (to - from) * 12 < int(c.idx[1]):
+		var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var at := PackedInt32Array()
+		at.resize(vs.size())
+		at.fill(-1)
+		var pv := PackedVector3Array()
+		var pn := PackedVector3Array()
+		for i in idx.size():
+			var k := idx[i]
+			if at[k] < 0:
+				at[k] = pv.size()
+				pv.append(vs[k])
+				pn.append(ns[k])
+			idx[i] = at[k]
+		part[Mesh.ARRAY_VERTEX] = pv
+		part[Mesh.ARRAY_NORMAL] = pn
+	part[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, part)
+	return mesh
 
 # 물체가 땅에 닿는 자리 (#21, #30, Claude가 정한 결정): 바위, 기둥, 벽, 울타리의 밑동에 가까운 정도를 그림 한 장(한 칸 12.5 cm)에 적고,
 # 땅의 셰이더가 그 자리를 어둡게 칠한다. 화면에서 계산하는 그늘(SSAO)만으로는 옅어서, 물체가 땅에 얹힌 듯 떠 보였다(독립 평가자들의
@@ -1339,7 +1382,7 @@ func _feet() -> void:
 	var img := Image.create_from_data(w, h, false, Image.FORMAT_L8, px)
 	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
-	for m in [terrain_mat, terrain_far_mat, terrain_refl_mat]:
+	for m in [terrain_mat, terrain_far_mat, terrain_deep_mat, terrain_refl_mat]:
 		m.set_shader_parameter("feet_tex", tex)
 		m.set_shader_parameter("feet_rect", Vector4(FEET_RECT.position.x, FEET_RECT.position.y, FEET_RECT.size.x, FEET_RECT.size.y))
 

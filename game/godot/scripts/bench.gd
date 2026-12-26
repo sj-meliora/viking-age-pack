@@ -162,6 +162,8 @@ func _probe_start() -> void:
 		{"name": "하늘빛 굽기", "off": nop, "on": nop, "step": func(i): w.sky_mat.set_shader_parameter("bake", 2000.0 + i)},
 		{"name": "빛 번짐", "off": func(): env.glow_enabled = false, "on": func(): env.glow_enabled = Settings.preset().glow},
 		{"name": "횃불", "off": _torches.bind(0), "on": _torches.bind(1)},
+		# 비스듬히 본 텍스처를 4번까지 읽는 필터를 2번까지로 줄였을 때의 차이: 먼 길과 풀밭이 조금 흐려져서, 폰에서 많이 들 때에만 줄인다 (#26)
+		{"name": "비껴 본 필터 2배로", "off": func(): get_viewport().anisotropic_filtering_level = Viewport.ANISOTROPY_2X, "on": func(): get_viewport().anisotropic_filtering_level = Viewport.ANISOTROPY_4X},
 		{"name": "해상도 절반", "off": func(): main._set_scale(main.render_scale * 0.5), "on": func(): main._set_scale(main.render_scale)},
 		{"name": "전체", "off": nop, "on": nop},
 	]

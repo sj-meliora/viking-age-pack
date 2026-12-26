@@ -45,6 +45,8 @@ func _ready() -> void:
 				for m in [mi.get_active_material(k), mi.material_override]:
 					if m is BaseMaterial3D: m.subsurf_scatter_enabled = false
 	if args.get("glow", "") == "0": main.world.env.glow_enabled = false
+	# --aniso=0~4: 비스듬히 본 텍스처를 몇 번까지 더 읽는지 (0은 1번, 처음 값 2는 4번) (#26)
+	if args.has("aniso"): get_viewport().anisotropic_filtering_level = int(args.aniso) as Viewport.AnisotropicFiltering
 	if args.get("fxaa", "") == "0": get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	if args.has("near"): main.camera.near = float(args.near)
 	if args.has("follow"): main.follow_rate = float(args.follow) # 카메라가 몸을 메우는 빠르기, -1이면 몸을 그대로 따라간다 (#27)
@@ -1346,7 +1348,7 @@ func _cost() -> void:
 						mats.append([q, q.material_override])
 						q.material_override = flat
 				elif "=" in g: # 땅의 셰이더의 값
-					for m in [main.world.terrain_mat, main.world.terrain_far_mat, main.world.terrain_refl_mat]:
+					for m in [main.world.terrain_mat, main.world.terrain_far_mat, main.world.terrain_deep_mat, main.world.terrain_refl_mat]:
 						var key: String = g.get_slice("=", 0)
 						vals.append([m, key, m.get_shader_parameter(key)])
 						m.set_shader_parameter(key, float(g.get_slice("=", 1)))

@@ -28,6 +28,7 @@ from scipy import ndimage
 from skimage import measure
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import deep  # noqa: E402
 import fjord as F  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -612,13 +613,14 @@ def put(arr, dtype):
 
 
 for name, pos, nrm, tris in chunks:
+    tris, cut = deep.split(name, pos, tris)  # 물에 가려지는 바닥을 뒤로 모은다 (#26)
     po, pl = put(pos, np.float32)
     no, nl = put(nrm, np.float32)
     io, il = put(tris.reshape(-1), np.int32)
     lo = pos.min(0)
     hi_ = pos.max(0)
     meta_chunks.append({"name": name, "verts": len(pos), "tris": len(tris), "pos": [po, pl], "nrm": [no, nl],
-                        "idx": [io, il], "aabb": [lo.round(2).tolist(), hi_.round(2).tolist()]})
+                        "idx": [io, il], "cut": cut, "aabb": [lo.round(2).tolist(), hi_.round(2).tolist()]})
 h_off = put(H, np.float32)
 FAR_STEP = 32.0
 far_x = np.arange(-3200, 3200 + 1, FAR_STEP)
