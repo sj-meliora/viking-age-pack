@@ -26,3 +26,4 @@
 | `setup.sh` | 새 컨테이너에서 위의 준비를 한 번에 한다 |
 | `side.py`, `frames.json` | 원본과 판들을 [`versions.jpg`](../../../results/lady/versions.jpg)와 같은 틀로 나란히 놓는다: `side.py <출력> noon b102/a:0.1.102 <폴더>:<제목>`. 원본 칸은 `versions.jpg`의 첫 열이고, `frames.json`은 그 그림의 0.1.102 칸을 다시 찍은 0.1.102에서 찾은 자리다 |
 | `turncl.py`, `dressed.py`, `pub.sh` | 결과 폴더의 비교 그림을 만든다 |
+| `spots.py` | 살 텍스처의 작은 점과 주근깨를 지운 판을 만든다(후보 1, 커밋 5666bd3의 `export.tone.clear`를 그대로 옮김). 사용자가 고르기 전의 비교용이라 내보내기에는 넣지 않았다 |
