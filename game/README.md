@@ -345,7 +345,7 @@ S24+에서 0.1.95를 잰 결과, 땅이 GPU 시간 26.2 ms 가운데 17.0 ms를 
   - **시험:** `--test=people`, `--test=face`, `--test=film`에 `--who=lady`를 붙인다. 얼굴은 `--test=face --who=lady --scale=0.5 --out=<폴더> --scenes=late,noon,morning,evening,cloud,back,hall --shots=near,photo,photo40,photo78,rphoto40,behind,bust`처럼 때와 자리를 골라 찍는다. 목록에 없는 각도는 `a-15`(오른쪽 15도)처럼 적는다. 주인공의 얼굴은 `--face_hero=1.15`를 더하면 같이 찍힌다.
   - **고개의 각도:** 서 있는 동작이 흐르는 동안 고개가 좌우로 돈다. 장마다 같은 때로 되돌리고 찍으므로, 찍는 차례가 달라도 같은 각도로 견줄 수 있다.
   - **집 안의 머리카락:** 화덕을 등진 머리카락이 잿빛이 되지 않게, 집 안에서만 불빛의 색으로 되비친 빛을 더한다(`data/lady.json`의 `look.hall_hair`, `look.hall_tint`).
-  - **빛이 비추는 쪽:** 앞빛은 어느 쪽에서 보든 화면의 오른쪽 앞에서 든다. 왼쪽 얼굴을 찍은 영상과 오른쪽 얼굴을 찍은 영상이 모두 그렇다. 0.1.101과 0.1.102에서는 오른쪽을 볼 때 빛의 방향을 뒤집었는데(`swing`), 오른쪽 영상과 견주니 틀린 것이어서 걷어냈다.
+  - **빛이 비추는 쪽:** 얼굴을 보는 쪽이 왼쪽이든 오른쪽이든 밝은 볼이 보이도록, 카메라가 앞을 지나는 동안 빛의 방향을 서서히 바꾼다(`turn.gdshaderinc`의 `swing`). 물리에는 맞지 않지만, 영상에 찍힌 왼쪽 얼굴과 같은 명암을 오른쪽에서도 얻는다. (Claude가 정한 결정)
   - **해를 등진 옷:** 뒤에서 본 옷이 한낮에도 거의 검게 보여서, 해를 등진 면에만 되비친 빛을 더한다(`cloth.gdshader`의 `away`, 값은 `lady.json`의 `look.cloth_away`).
 - **가구를 쓰기 (`furniture_use.gd`, #47, Claude가 정한 결정):** 통로 쪽 긴 의자에 앉고, 부부 침대에 눕고, 전리품을 가까이 본다. 동작은 [`pipeline/humanoid/furniture_motion.py`](../pipeline/humanoid/furniture_motion.py)가 만든다.
   - **하는 법:** 가구에서 1.7 m 안에 들어가면 버튼(앉기, 눕기, 보기)이 뜬다. 누르면 주인공이 그 자리로 걸어가 돌아서서 앉거나 눕는다. "일어나기"를 누르거나 조이스틱을 밀면 일어난다.

@@ -309,37 +309,12 @@ def tone(cfg, out, dst, tc):
                 a[r0:r1, x0:, :3] = a[r0:r1, np.round(x0 - 1 - (n - x0) * q["pace"]).astype(int), :3] * np.interp(n, [x0, a.shape[1] - 1], [1, q["dim"]])[:, None]
         for (x0, y0, x1, y1), (u0, u1), (v0, v1), k in tc.get("shade", {}).get(nm, []):      # 귀 뒤와 땋은 머리 밑에서 시작하는 머리카락의 그늘: [칸], 가로로 u0에서는 다 드리우고 u1에서 사라진다, 세로로 v0과 v1도 같다, 남기는 빛의 몫
             b = np.s_[y0:y1, x0:x1]; yy, xx = np.mgrid[y0:y1, x0:x1]; st = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1)); m = st((u1 - xx) / (u1 - u0)) * st((v1 - yy) / (v1 - v0)); a[b][..., :3] = srgb(lin(a[b][..., :3]) * (1 - (1 - k) * m)[..., None])
-        if "right" in tc and nm in ("skin", "hair") and os.path.exists(os.path.join(HERE, "..", "..", tc["right"])):      # 오른쪽 영상에서 가져온 머리띠의 무늬와 머릿결(turn/right.py)
-            sys.path.append(os.path.join(HERE, "turn")); import right
-            a = right.apply(a, np.load(os.path.join(HERE, "..", "..", tc["right"])), nm)
-        if nm == "skin" and "clear" in tc: a[..., :3] = clear(a, tc["clear"])
         a = Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype("u1"))
         if nm == "cloth": a = bleed(cfg, a)
         if nm == "cloth" and "ribbon" in cfg:
             import ribbon
             a = Image.fromarray(ribbon.stamp(cfg, np.asarray(a), nm))
         a.convert("RGB" if nm == "limb" else a.mode).save(os.path.join(dst, tex_name(cfg, nm)), optimize=True)
-
-
-def clear(a, o, turn=2):
-    """살의 작은 점을 지운다. 둘레의 가운데값보다 어둡거나 붉고, 작고 둥근 자리만 둘레의 색으로 메운다. 가는 털과 살결은 둥글지 않거나 옅어서 남는다. 눈과 코, 입, 귀(keep의 타원)와 머리카락은 둔다. (사용자의 결정: 점과 주근깨를 넣지 않는다)"""
-    from skimage.color import lab2rgb, rgb2lab
-    q = rgb2lab(np.clip(a[..., :3], 0, 1)); w = np.zeros(a.shape[:2], bool)
-    for x0, y0, x1, y1 in o["boxes"]: w[y0:y1, x0:x1] = True
-    yy, xx = np.mgrid[:a.shape[0], :a.shape[1]]
-    for cx, cy, rx, ry in o["keep"]: w &= np.hypot((xx - cx) / rx, (yy - cy) / ry) > 1
-    m = np.stack([nd.median_filter(q[..., i], o["size"]) for i in range(3)], -1); e = nd.gaussian_filter(m[..., 0] - q[..., 0], .7) + o["red"] * nd.gaussian_filter(q[..., 1] - m[..., 1], .7)
-    w &= (a[..., 3] < o["hair"]) | (m[..., 0] > o["bright"])        # 이마와 관자놀이의 살은 머리카락 칸에 들어 있기도 해서 둘레의 밝기로 가린다
-    lab, _ = nd.label(w & (e > o["edge"])); k = np.zeros(a.shape[:2]); n = 0
-    for i, s in enumerate(nd.find_objects(lab), 1):
-        b = lab[s] == i; h, l = b.shape
-        if e[s][b].max() < o["peak"]: continue
-        if max(h, l) > o["most"] or b.sum() < .45 * h * l or max(h, l) > 2.2 * min(h, l) + 1:      # 옅은 얼룩과 이어진 점은 진한 가운데만 떼어서 다시 본다
-            b = b & (e[s] > .6 * e[s][b].max()); y, x = np.where(b); h, l = np.ptp(y) + 1, np.ptp(x) + 1
-            if max(h, l) > o["most"] * .6 or b.sum() < .5 * h * l or max(h, l) > 1.8 * min(h, l) + 1: continue
-        k[s] = np.maximum(k[s], b); n += 1
-    k = np.clip(nd.gaussian_filter(nd.binary_dilation(k > 0, iterations=3).astype(float), 1.2), 0, 1); print("지운 점 %d개" % n); b = np.clip(lab2rgb(q + (m - q) * k[..., None]), 0, 1)
-    return clear(np.dstack([b, a[..., 3]]), o, turn - 1) if turn > 1 else b
 
 
 def calm(v, t, head, b, c, times=4):
@@ -360,7 +335,7 @@ def calm(v, t, head, b, c, times=4):
     return np.where(skin[:, None], d, b), np.where(skin, q[:, 3], c)
 
 
-def shade(cfg, prims, v, n, uv, wall=0):
+def shade(cfg, prims, v, n, uv):
     """정점 색: 빛이 열린 쪽과 벌어진 각도 (occlude.py). 손은 팔과 함께 돌아서 쓰지 않으므로 0(방향 없음)으로 둔다."""
     head = (v[:, 2] > 1.05) & (np.abs(v[:, 0]) < 0.24); col = np.full((len(v), 4), 128, "u1")
     o = np.cumsum([0] + [len(q[0]) for q in prims.values()]); V, T = np.concatenate([q[0] for q in prims.values()]), np.concatenate([q[5] + i for q, i in zip(prims.values(), o)])
@@ -375,9 +350,9 @@ def shade(cfg, prims, v, n, uv, wall=0):
         # 눈알: R은 왼눈과 오른눈, G와 B와 A는 두 눈에 하나씩 있는 원뿔(열린 쪽의 x와 위, 각도의 코사인). 정점마다 다르게 두면 흰자에 얼룩이 진다
         i = np.flatnonzero(head); B = b @ C.T
         for s in (1, -1):
-            q = e_ & (v[:, 0] * s > 0); own = np.arange(len(v)) < len(v) - wall; k = (q & own)[i] & (f > 0.12); d = (B[k] * f[k, None]).sum(0); d /= np.linalg.norm(d); a = float(np.average(c[k], weights=f[k]))
+            q = e_ & (v[:, 0] * s > 0); k = q[i] & (f > 0.12); d = (B[k] * f[k, None]).sum(0); d /= np.linalg.norm(d); a = float(np.average(c[k], weights=f[k]))
             m = np.tile([s, d[0], d[1], a], (q.sum(), 1))
-            if "eye_ball" in cfg.get("look", {}): _, _, r, u = cfg["look"]["eye_ball"]; z = -v[q, 1] * 1e3; m[:, 0] = s * (.1 + .9 * np.clip((z - z[own[q]].max() + r + cfg["look"].get("eye_bulge", 1.5)) / u, 0, 1))      # 공의 가운데에서 앞으로 나온 깊이. skin.gdshader가 시선이 공에 닿는 자리를 셈한다
+            if "eye_ball" in cfg.get("look", {}): _, _, r, u = cfg["look"]["eye_ball"]; z = -v[q, 1] * 1e3; m[:, 0] = s * (.1 + .9 * np.clip((z - z.max() + r + cfg["look"].get("eye_bulge", 1.5)) / u, 0, 1))      # 공의 가운데에서 앞으로 나온 깊이. skin.gdshader가 시선이 공에 닿는 자리를 셈한다
             col[q] = np.clip(np.round(m * 127 + 128), 0, 255).astype("u1"); print("눈의 원뿔: 방향 %s 코사인 %.2f" % (d.round(2), a))
     print("스스로 드리운 그늘: 정점 %d, 열린 몫의 중앙 %.2f, 원뿔의 어긋남(중앙, 90%%) %.2f %.2f" % (head.sum(), np.median(f), np.median(e), np.percentile(e, 90)))
     return col
@@ -449,40 +424,6 @@ def plug(cfg, p):
     return np.concatenate([v, deep]), np.concatenate([n, np.tile(np.array([0, -1, 0], n.dtype), (k + 1, 1))]), np.concatenate([uv, np.tile(hole.astype(uv.dtype), (k + 1, 1))]), np.concatenate([j, j[near]]), np.concatenate([w, w[near]]), np.concatenate([t, f])
 
 
-def lidwall(cfg, p):
-    """눈꼬리에서 눈꺼풀과 눈알 사이를 흰자의 벽으로 막는다. 눈꺼풀의 가장자리는 눈알보다 앞에 떠 있어서, 반대쪽에서 비스듬히 보면 그 틈으로 머리의 안쪽이 갈색으로 비쳤다.
-    lidwall: deep 눈알 쪽으로 들어가는 깊이(m), from 눈의 가운데에서 바깥으로 이만큼부터 막는다(m), full 여기부터 다 들어간다(m). 돌려주는 것: 조각, 더한 점의 수"""
-    from scipy.spatial import cKDTree
-    o = cfg["export"]["lidwall"]; v, n, uv, j, w, t = p; x, y, s = np.array(cfg["atlas"]["skin"]["eye"]) / cfg["atlas"]["skin"]["size"]; c = uv[t].mean(1)
-    e = (c[:, 0] > x) & (c[:, 1] > y) & (c[:, 0] < x + s) & (c[:, 1] < y + s) & (v[t[:, 0], 2] > 1.4); f = t[~e]; at = np.unique(np.round(v * 1e5).astype(np.int64), axis=0, return_inverse=True)[1].ravel(); back = np.zeros(at.max() + 1, int); back[at[f.ravel()]] = f.ravel()
-    g = at[np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])]; _, i, k = np.unique(np.sort(g, 1), axis=0, return_inverse=True, return_counts=True); g = back[g[k[i.ravel()] == 1]]; add = [[] for _ in range(6)]; m = len(v)
-    for sd in (1, -1):
-        q = np.unique(t[e]); q = q[v[q, 0] * sd > 0]; mid = v[q].mean(0); r = g[(np.linalg.norm(v[g].mean(1)[:, [0, 2]] - mid[[0, 2]], axis=1) < .021) & (v[g][:, :, 1].mean(1) < mid[1])]                      # 눈 둘레의 터진 변. 방향은 살의 면을 따른다
-        l = np.unique(r); k = np.clip(((v[l, 0] - mid[0]) * sd - o["from"]) / (o["full"] - o["from"]), 0, 1); d = mid - v[l]; d /= np.linalg.norm(d, axis=1)[:, None]; d = d * .55 + [0, .835, 0]; deep = v[l] + d / np.linalg.norm(d, axis=1)[:, None] * (o["deep"] * k)[:, None]
-        A = np.c_[v[q][:, [0, 2]], np.ones(len(q))]; fit = np.linalg.lstsq(A, uv[q], rcond=None)[0]; P = np.concatenate([v[l], deep]); u = np.clip(np.c_[P[:, [0, 2]], np.ones(len(P))] @ fit, [x + s * .015, y + s * .015], [x + s * .985, y + s * .985]); near = q[cKDTree(v[q]).query(deep)[1]]
-        ix = {a: b for b, a in enumerate(l.tolist())}; z = len(l); r = np.array([[ix[a], ix[b]] for a, b in r.tolist() if k[ix[a]] + k[ix[b]] > 0]); print("눈꼬리의 벽 %s: 변 %d, 무늬 좌표의 어긋남 %.3f" % ("왼눈" if sd > 0 else "오른눈", len(r), np.abs(A @ fit - uv[q]).max() / s))
-        for a, b in zip(add, (P, np.tile([0, -1, 0], (2 * z, 1)), u, np.concatenate([j[l], j[near]]), np.concatenate([w[l], w[near]]), np.concatenate([np.stack([r[:, 0], r[:, 0] + z, r[:, 1]], 1), np.stack([r[:, 1], r[:, 0] + z, r[:, 1] + z], 1)]) + m)): a.append(b)
-        m += 2 * z
-    return tuple(np.concatenate([a] + [b.astype(a.dtype) for b in c]) for a, c in zip(p, add)), m - len(v)
-
-
-def wisps(cfg, p):
-    """속눈썹의 가닥을 굽은 띠로 다시 짠다. 폭은 게임이 화면의 화소에 맞춰 벌린다(lash.gdshader). 가닥이 화소보다 가늘어서, 폭을 그대로 그리면 점으로 끊겼다.
-    법선에는 가닥의 방향, 무늬 좌표에는 [왼쪽과 오른쪽, 뿌리에서 끝까지의 몫]을 넣는다. 눈꺼풀을 따라 이어지는 선은 그대로 두고 [가운데, 0]을 넣는다"""
-    from scipy.sparse import coo_matrix
-    from scipy.sparse.csgraph import connected_components
-    v, n, uv, j, w, t = p; e = np.concatenate([t[:, [0, 1]], t[:, [1, 2]]]); part = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), (len(v), len(v))), False)[1]; k = cfg["export"]["wisps"]; res = [[] for _ in range(6)]; m = c = 0
-    for g in range(part.max() + 1):
-        i = np.flatnonzero(part == g)
-        if len(i) == 5:                                      # lash.py의 가닥: 뿌리 둘, 가운데 둘, 끝 하나
-            R, M, E = v[i[:2]].mean(0), v[i[2:4]].mean(0), v[i[4]]; B = 2 * M - (R + E) / 2; s = np.linspace(0, 1, k + 1)[:, None]; X = (1 - s) ** 2 * R + 2 * s * (1 - s) * B + s * s * E; D = 2 * (1 - s) * (B - R) + 2 * s * (E - B); D /= np.linalg.norm(D, axis=1)[:, None]; a = (v[i[1]] - v[i[0]]) * .05
-            h = np.arange(k)[:, None] * 2; f = np.concatenate([h + [0, 1, 3], h + [0, 3, 2]]); z = 2 * k + 2; new = np.stack([X - a, X + a], 1).reshape(-1, 3), np.repeat(D, 2, 0), np.stack([np.tile([0, 1], k + 1), np.repeat(s[:, 0], 2)], 1), np.repeat(j[i[:1]], z, 0), np.repeat(w[i[:1]], z, 0), f; c += 1
-        else: ix = np.full(len(v), -1); ix[i] = np.arange(len(i)); f = ix[t[part[t[:, 0]] == g]]; new = v[i], n[i], np.tile([.5, 0], (len(i), 1)), j[i], w[i], f
-        for a, b in zip(res, new[:5] + (new[5] + m,)): a.append(b)
-        m += len(new[0])
-    print("속눈썹: 가닥 %d, 삼각형 %d" % (c, sum(len(f) for f in res[5]))); return tuple(np.concatenate(a).astype(b.dtype) for a, b in zip(res, p))
-
-
 def main():
     from PIL import Image
     from scipy.spatial import cKDTree
@@ -538,15 +479,12 @@ def main():
         f = np.concatenate(res[q]); u, inv = np.unique(f, return_inverse=True); prims[MATS[q]] = (v[u], n[u], inset(cfg, uv[u]) if q in (2, 5) else uv[u], j[u], w[u], inv.reshape(-1, 3))
     if "refine" in ec: prims["skin"] = refine(cfg, prims["skin"])
     if "plug" in ec: prims["skin"] = plug(cfg, prims["skin"])
-    wall = 0
-    if "lidwall" in ec: prims["skin"], wall = lidwall(cfg, prims["skin"])
-    if "wisps" in ec: prims["lash"] = wisps(cfg, prims["lash"])
     if "ribbon" in cfg and "shift" in keys:                  # 깃의 금띠: 옷의 겉면 위에 두른 얇은 띠 (ribbon.py)
         import cloth
         import ribbon
         e = keys.index("shift"); o = int(sum(len(M.r[a + ".v"]) for a in keys[:e])); q = M.v[o:o + len(M.r["shift.v"])]; lp = max((l for l in cloth.boundary(M.r["shift.t"]) if np.abs(q[l][:, 0]).max() < .15), key=lambda l: q[l][:, 2].mean())
         b = prims["cloth"]; z = ribbon.around(cfg, b[0], b[5], b[1], b[3], b[4], q[lp]); prims["cloth"] = tuple(np.concatenate([x, y.astype(x.dtype)]) for x, y in zip(b[:5], z[:5])) + (np.concatenate([b[5], z[5] + len(b[0])]),)
-    solid = {a: b for a, b in prims.items() if a != "lash"}; prims = {a: b + (shade(cfg, solid, *b[:3], wall=wall) if a in ("skin", "hair", "strand") else None,) for a, b in prims.items()}
+    solid = {a: b for a, b in prims.items() if a != "lash"}; prims = {a: b + (shade(cfg, solid, *b[:3]) if a in ("skin", "hair", "strand") else None,) for a, b in prims.items()}
     mz = np.load(os.path.join(out, "motion.npz")); names = [str(a) for a in M.r["names"]]
     os.makedirs(dst, exist_ok=True); path = os.path.join(dst, name + ".glb")
     uv2 = {}

@@ -1,0 +1,13 @@
+# pairfit.py와 같고, 찍기 뒤에 장의 번호를 붙인다(a-46:126). 카메라는 CAM, 장의 폴더는 FR
+# 영상(정면은 사진)과 게임을 같은 자리, 같은 크기로 겹쳐 나란히: pairfit.py <glb> <게임 폴더> <출력> <장면> <촬영들> [mm 상자: 왼,위,오른,아래(얼굴 가운데에서)]
+import sys, os; R="/home/user/viking-age-pack/"; sys.path[:0]=[R+"pipeline/people",R+"pipeline/people/turn"]
+import numpy as np, conf, preview, common, ingame, cv2; from paint import texels; from PIL import Image
+L="/tmp/claude-0/s/486261554514/scratchpad/lady3d/"; g,gd,out,sc,sh=sys.argv[1:6]; box=[float(v) for v in (sys.argv[6] if len(sys.argv)>6 else "-110,-130,110,130").split(",")]
+cfg=conf.load(R+"pipeline/characters/lady.json"); M=np.array(cfg["ribbon"]["head"]["photo2frame"]); cams=np.load(os.environ["CAM"])["P"]; P,_,T,UV,K,_=preview.load(cfg,L+os.environ.get("HEAD","e47")); P=P*1e3; pr,names,inv=ingame.read_glb(L+g+"/lady-day.glb"); q=pr["skin"]; n=512; tl=common.GL(n,n,1)
+s=np.nonzero(K==0)[0]; tb,wb=texels(tl,UV[s],n); tg,wg=texels(tl,q["uv"][q["t"]],n); y,x=np.nonzero((tb>=0)&(tg>=0)); X=(P[T[s][tb[y,x]]]*wb[y,x][...,None]).sum(1); k=(X[:,2]>1430)&(X[:,1]<-20)&(x<283); y,x,X=y[k],x[k],X[k]; rows=[]
+for h in sh.split(","):
+    h,f=h.split(":"); f=int(f); z=ingame.Shot(L+gd+"/%s-%s.png"%(sc,h)); W=z.project(z.pose(names,inv,q)); G=(W[q["t"][tg[y,x]]]*wg[y,x][...,None]).sum(1)[:,:2]; V=common.proj(X,cams[f])[:,:2]; src=np.asarray(Image.open(os.environ.get("FR",L+"b8/f")+"/%03d.png"%(f+1)).convert("RGB"))
+    if f==0: V=(V-M[:,2])@np.linalg.inv(M[:,:2]).T; src=np.asarray(Image.open(R+"inputs/people/lady-face-blonde.png").convert("RGB"))
+    A,B=V-V.mean(0),G-G.mean(0); U,S_,Vt=np.linalg.svd(A.T@B); r=(U@Vt).T; sc_=np.trace(r.T@(B.T@A))/(A**2).sum() if 0 else (S_.sum())/(A**2).sum(); H=np.c_[sc_*r,G.mean(0)-sc_*r@V.mean(0)]; mm=(np.percentile(X[:,2],99)-np.percentile(X[:,2],1)); px=np.ptp(np.percentile(G[:,1],[1,99]))/mm; e=np.linalg.norm(V@H[:,:2].T+H[:,2]-G,axis=1)/px
+    a=cv2.warpAffine(src,H,(z.w,z.h),flags=cv2.INTER_AREA if sc_<1 else cv2.INTER_CUBIC); c=G.mean(0); b=np.asarray(Image.open(L+gd+"/%s-%s.png"%(sc,h)).convert("RGB")); x0,y0,x1,y1=[int(v) for v in (c[0]+box[0]*px,c[1]+box[1]*px,c[0]+box[2]*px,c[1]+box[3]*px)]; x0,y0,x1,y1=max(x0,0),max(y0,0),min(x1,z.w),min(y1,z.h); o=np.concatenate([a[y0:y1,x0:x1],b[y0:y1,x0:x1]],1); rows.append(np.asarray(Image.fromarray(o).resize((1200,int(o.shape[0]*1200/o.shape[1])),Image.LANCZOS))); print(h,"화소/mm %.2f, 돌림 %.1f도, 자리의 차이(mm) 가운데 %.2f, 90%% %.2f"%(px,np.degrees(np.arctan2(r[1,0],r[0,0])),np.median(e),np.percentile(e,90)))
+np.savez(L+"pf-rows.npz",**{str(i):r for i,r in enumerate(rows)}); m=min(r.shape[0] for r in rows); Image.fromarray(np.concatenate([r[:m] for r in rows],1) if len(rows)<3 else np.concatenate(rows,0)).save(L+out,quality=92)

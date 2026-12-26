@@ -121,24 +121,17 @@ func _materials(who: String) -> Dictionary:
 	for k in look:
 		var v: Variant = look[k]
 		skin.set_shader_parameter(k, v if not (v is Array) else (Vector2(v[0], v[1]) if v.size() == 2 else (Vector3(v[0], v[1], v[2]) if v.size() == 3 else Vector4(v[0], v[1], v[2], v[3]))))
-	var lash: Material
-	if look.has("lash_root"): # 가닥마다 화소에 맞춰 폭을 벌리는 속눈썹 (lash.gdshader): 뿌리의 폭의 절반(m), 벌리는 폭의 절반(화소)
-		var thin := ShaderMaterial.new()
-		thin.shader = load("res://shaders/lash.gdshader")
-		thin.set_shader_parameter("color", Color(look.lash[0], look.lash[1], look.lash[2], look.lash[3]))
-		thin.set_shader_parameter("root", look.lash_root[0])
-		thin.set_shader_parameter("spread", look.lash_root[1])
-		lash = thin
-	else:
-		var flat := StandardMaterial3D.new()
-		flat.albedo_color = Color(0.13, 0.085, 0.065)
-		flat.roughness = 1.0
-		flat.metallic_specular = 0.0
-		flat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		lash = flat
+	var lash := StandardMaterial3D.new()
+	lash.albedo_color = Color(0.13, 0.085, 0.065)
+	lash.roughness = 1.0
+	lash.metallic_specular = 0.0
+	lash.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if look.has("lash"): # 가는 속눈썹이 검은 톱니로 보이지 않게 뒤의 살과 섞는다: 색과 짙은 정도
+		lash.albedo_color = Color(look.lash[0], look.lash[1], look.lash[2], look.lash[3])
+		lash.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	var hair := _shaded("hair", who + "-hair")
 	var strand := _shaded("strand", who + "-hair") # 흘러내린 머리의 바깥 가장자리. 뒤의 그림과 섞어 그린다
-	for k in ["portrait", "wide", "deep", "key", "key_view"]:
+	for k in ["portrait", "wide", "deep", "key", "key_view", "swing"]:
 		for m in [hair, strand]:
 			if look.has(k): m.set_shader_parameter(k, Vector3(look[k][0], look[k][1], look[k][2]) if look[k] is Array else look[k]) # 얼굴과 머리카락은 같은 앞빛을 받는다
 	if look.has("hair_dim"): # 옆과 뒤에서 볼 때 머리카락이 받는 해의 빛을 줄이는 정도. 살과 따로 맞춘다
@@ -186,7 +179,7 @@ func _wear(who: String, outfit: String, mats: Dictionary) -> Dictionary:
 		mi.extra_cull_margin = 1.0
 		if mi.name.ends_with("_feet"): mi.visible = false # 신을 신고 있을 때에는 발을 그리지 않는다 (눕는 동작 #47에서 신과 바꾼다)
 	n.visible = false
-	return {"node": n, "ap": ap, "sk": sk, "meshes": meshes, "mats": mats, "lid_rest": float(info[who].get("look", {}).get("lid_rest", 0.0)), "hall_hair": float(info[who].get("look", {}).get("hall_hair", 0.012)), "hall_tint": info[who].get("look", {}).get("hall_tint", []), "head": sk.find_bone("head"), "neck": sk.find_bone("neck"),
+	return {"node": n, "ap": ap, "sk": sk, "meshes": meshes, "mats": mats, "hall_hair": float(info[who].get("look", {}).get("hall_hair", 0.012)), "hall_tint": info[who].get("look", {}).get("hall_tint", []), "head": sk.find_bone("head"), "neck": sk.find_bone("neck"),
 		"lids": [sk.find_bone("lid.L"), sk.find_bone("lid.R")]}
 
 func _spawn(who: String) -> void:
@@ -551,7 +544,7 @@ func _look(p: Dictionary, dt: float, hero: Vector3) -> void:
 	if p.blink < -0.25: p.blink = rng.randf_range(1.8, 5.2) if rng.randf() > 0.12 else 0.12
 	var shut := 0.0
 	if p.blink < 0.0: shut = smoothstep(0.0, 0.09, -p.blink) * (1.0 - smoothstep(0.09, 0.25, -p.blink))
-	var lid: float = maxf(p.lid_rest, LID * maxf(shut, clampf(-p.eyes.y, 0.0, 0.26) * 0.9)) # lid_rest: 평소에 윗눈꺼풀이 내려와 있는 각도 (rad)
+	var lid: float = LID * maxf(shut, clampf(-p.eyes.y, 0.0, 0.26) * 0.9)
 	var sk: Skeleton3D = p.sk
 	for i in p.lids:
 		if i >= 0 and p.carved: sk.set_bone_pose_rotation(i, sk.get_bone_rest(i).basis.get_rotation_quaternion() * Quaternion(LID_AXIS, lid))
