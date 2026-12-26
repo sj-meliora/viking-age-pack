@@ -5,6 +5,7 @@ render_mode blend_mix, depth_draw_never, cull_disabled, diffuse_lambert, specula
 #include "res://shaders/review_mask.gdshaderinc"
 
 uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap;
+global uniform vec3 day_tint; // 늦은 오후에 견준 하늘빛 (#37)
 uniform vec3 mist_col : source_color = vec3(0.86, 0.89, 0.92);
 uniform float strength = 0.34;
 
@@ -43,6 +44,6 @@ void fragment() {
 		float pn = textureLod(noise_b, (q - at) * 0.011 / (0.7 + 0.8 * age) + vec2(fract(seed), fract(seed * 1.9)), 2.5).r;
 		a = max(a, a * 0.6 + puff(at, 13.0 + 17.0 * age, vec2(0.9, 1.3)) * w * smoothstep(0.28, 0.75, pn) * 0.9);
 	}
-	ALBEDO = mist_col;
+	ALBEDO = mist_col * day_tint;
 	ALPHA = clamp(a * strength, 0.0, 1.0) * smoothstep(60.0, 48.0, abs(q.x)) * smoothstep(-6.0, 0.0, q.y);
 }

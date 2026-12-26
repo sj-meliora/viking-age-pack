@@ -6,6 +6,8 @@
 - 프롬프트는 공통 조건 뒤에 대상별 묘사를 붙여서 쓴다.
 - 입력 그림은 생성에 그대로 쓰는 원본이므로 PNG로 둔다.
 - 시험 결과에 따라 프롬프트를 고치면 이 문서도 함께 고친다. 프롬프트는 Claude가 제안한 것이다.
+- 주인공의 아내를 만드는 프롬프트는 [`wife.md`](wife.md)에 따로 있다. 그림 열 장(몸 석 장, 낮 옷 넉 장, 밤 옷 석 장)이고 모두 나왔다. 얼굴만 크게 그리는 석 장(10~12번)의 프롬프트를 더 적었고, 앞모습(10번)과 옆모습(11번)이 나왔다.
+- 영주의 아내를 만드는 프롬프트는 [`lady.md`](lady.md)에 있다. 농부의 아내와 다른 새 인물이다. 20대 초반의 새 얼굴을 기다린다(2026-12-25). 앞서 만든 두 얼굴(붉은 머리, 금발)은 참고 자료로 남겼다.
 
 ## 만든 입력 그림
 
@@ -33,6 +35,33 @@
 | [`people/hero-clothed-t-left.png`](people/hero-clothed-t-left.png) | 옷 입은 주인공의 T 자세, 왼쪽 옆모습. 사용자가 `hero-body-t-left.png`와 `hero-clothed-t.png`를 첨부하고 아래의 "옷 입은 주인공"의 2번 프롬프트로 제미나이에서 만들었다. `hero-body-t-left.png`와 픽셀까지 겹친다. 출처와 사용 조건은 `hero-body.png`와 같다. |
 | [`people/hero-clothed-a-left.png`](people/hero-clothed-a-left.png) | 옷 입은 주인공의 A 자세, 왼쪽 옆모습. 사용자가 `hero-body-a-left.png`와 `hero-clothed-t.png`를 첨부하고 아래의 "옷 입은 주인공"의 2번 프롬프트로 제미나이에서 만들었다. `hero-body-a-left.png`와 픽셀까지 겹친다. 출처와 사용 조건은 `hero-body.png`와 같다. |
 | [`people/hero-clothed-a.png`](people/hero-clothed-a.png) | 옷 입은 주인공의 A 자세, 앞모습. 서 있기의 옷을 판정할 때 견주는 그림이다. 사용자가 `hero-body-a.png`와 `hero-clothed-t.png`를 첨부하고 아래의 "옷 입은 주인공"의 2번 프롬프트로 제미나이에서 만들었다. `hero-body-a.png`와 픽셀까지 겹친다. 출처와 사용 조건은 `hero-body.png`와 같다. |
+| [`people/wife-body-t.png`](people/wife-body-t.png) | 주인공의 아내의 T 자세, 앞모습. 회색 수영복을 입었다. 사용자가 제미나이에서 만들었다(2304 × 1728). 처음의 운동복 그림을 2026-12-24에 바꾼 것이고, 얼굴과 머리, 자세는 같다([`wife.md`](wife.md)). 머리 꼭대기와 발끝, 손끝의 자리는 운동복 그림과 화면 폭의 0.2% 안에서 같다. 발끝이 바깥으로 조금 벌어져 있어서, 모델에서는 주인공처럼 안으로 모은다. 특정한 실제 인물을 본뜨지 않았다. 출처와 사용 조건은 `hero-body.png`와 같다. |
+| [`people/wife-body-t-left.png`](people/wife-body-t-left.png) | 아내의 T 자세, 왼쪽 옆모습. 앞모습과 함께 바꿨다(2304 × 1728). 머리 꼭대기의 높이는 앞모습과 같고 발끝은 화면 높이의 0.5% 낮다. 두 다리가 하나로 겹쳐 있다. 출처와 사용 조건은 위와 같다. |
+| [`people/wife-body-t-back.png`](people/wife-body-t-back.png) | 아내의 T 자세, 뒷모습. 2-1번 프롬프트로 만들었다(2304 × 1728). 앞모습의 좌우를 뒤집은 것과 견주면 머리 꼭대기와 발끝, 손끝의 자리가 화면의 0.2% 안에서 같고, 몸통의 폭은 1 cm 안에서 같다(키 168 cm 기준). 두 발목은 앞모습보다 2 cm쯤 안쪽에 있어서, 다리의 자리는 앞모습을 따른다. 출처와 사용 조건은 위와 같다. |
+| [`people/wife-clothed-t.png`](people/wife-clothed-t.png) | 옷 입은 아내의 T 자세, 앞모습. 3번 프롬프트로 만들었다(2304 × 1728). 얼굴과 머리, 손이 `wife-body-t.png`와 겹친다. 잰 값과 프롬프트와 다른 곳은 [`wife.md`](wife.md)의 "3번을 써 본 결과"에 있다. 출처와 사용 조건은 위와 같다. |
+| [`people/wife-clothed-t-left.png`](people/wife-clothed-t-left.png) | 옷 입은 아내의 T 자세, 왼쪽 옆모습. 4번 프롬프트로 만든 뒤에 사용자가 가슴과 허리의 선을 몸에 맞게 고쳤다(2304 × 1728). 잰 값은 [`wife.md`](wife.md)의 "4번을 써 본 결과"에 있다. 출처와 사용 조건은 위와 같다. |
+| [`people/wife-clothed-t-back.png`](people/wife-clothed-t-back.png) | 옷 입은 아내의 T 자세, 뒷모습. 5번 프롬프트로 만들었다(2304 × 1728). 옷의 폭이 앞모습과 0.3 cm 안에서 같다. 잰 값은 [`wife.md`](wife.md)의 "5번을 써 본 결과"에 있다. 출처와 사용 조건은 위와 같다. |
+| [`people/wife-clothed-a.png`](people/wife-clothed-a.png) | 옷 입은 아내의 A 자세, 앞모습. 6번 프롬프트로 만들었다(2304 × 1728). 팔 말고는 `wife-clothed-t.png`와 같다. 모델의 팔을 내린 모습과 어깨선을 견주는 데 쓴다. 출처와 사용 조건은 위와 같다. |
+| [`people/wife-night-t.png`](people/wife-night-t.png) | 밤 옷(아마 속옷)을 입은 아내의 T 자세, 앞모습. 7번 프롬프트로 만들었다(2304 × 1728). 얼굴과 머리, 손, 발이 `wife-body-t.png`와 겹친다. 잰 값은 [`wife.md`](wife.md)의 "7번을 써 본 결과"에 있다. 출처와 사용 조건은 위와 같다. |
+| [`people/wife-night-t-left.png`](people/wife-night-t-left.png) | 밤 옷을 입은 아내의 T 자세, 왼쪽 옆모습. 8번 프롬프트로 만들었다(2304 × 1728). 잰 값은 [`wife.md`](wife.md)의 "8번을 써 본 결과"에 있다. 출처와 사용 조건은 위와 같다. |
+| [`people/wife-night-t-back.png`](people/wife-night-t-back.png) | 밤 옷을 입은 아내의 T 자세, 뒷모습. 9번 프롬프트로 만들었다(2304 × 1728). 잰 값은 [`wife.md`](wife.md)의 "9번을 써 본 결과"에 있다. 출처와 사용 조건은 위와 같다. |
+| [`people/wife-face.png`](people/wife-face.png) | 아내의 얼굴만 크게 그린 앞모습. 10번 프롬프트로 만들었다(2048 × 2048). `wife-clothed-t.png`의 얼굴과 0.2 mm 안팎으로 겹친다. 얼굴의 색과 살결을 여기에서 가져온다. 잰 값은 [`wife.md`](wife.md)에 있다. 출처와 사용 조건은 위와 같다. |
+| [`people/wife-face-left.png`](people/wife-face-left.png) | 아내의 얼굴만 크게 그린 왼쪽 옆모습. 11번 프롬프트로 만들었다(2048 × 2048). `wife-body-t-left.png`의 얼굴과 1화소 안에서 겹친다. 볼의 옆과 귀, 옆머리의 색과 결을 여기에서 가져온다. 출처와 사용 조건은 위와 같다. |
+| [`people/wife-face-left45.png`](people/wife-face-left45.png) | 아내의 얼굴만 크게, 왼쪽 앞 40도에서 본 모습. 12번 프롬프트로 만들었다(2048 × 2048). 정면과 함께 얼굴의 깊이를 푸는 데 쓴다. 출처와 사용 조건은 위와 같다. |
+| [`people/wife-turn.mp4`](people/wife-turn.mp4) | 아내가 정면에서 왼쪽 옆을 지나 뒤까지 돌았다가 되돌아오는 영상(1280 × 720, 10초). 사용자가 만들었다. 머리카락의 부피와 감은 눈의 모양에 쓴다. 출처와 사용 조건은 위와 같다. |
+| [`people/wife-face-turn-start.png`](people/wife-face-turn-start.png) | 13번 영상의 첫 장면. `wife-face.png`에서 머리만 남기고 양옆의 배경을 넓힌 그림이다(1920 × 1080). 출처와 사용 조건은 위와 같다. |
+| [`people/wife-face-turn.mp4`](people/wife-face-turn.mp4) | 아내의 얼굴이 정면에서 왼쪽 옆까지 천천히 도는 영상. 13번 프롬프트로 만들었다(1280 × 720, 10초, 240장). 머리의 형태와 색을 장마다 맞추는 기준이다. 출처와 사용 조건은 위와 같다. |
+| [`people/lady-face-blonde.png`](people/lady-face-blonde.png) | 금발의 여자의 얼굴, 앞모습 (참고 자료). 영주의 아내로 만들어 본 그림이다. 사용자가 2026-12-25에 제미나이에서 만들었다(2048 × 2048). 쓴 프롬프트는 [`lady.md`](lady.md)의 1-3번이다. 출처와 사용 조건은 위와 같다. |
+| [`people/lady-clothed-t.png`](people/lady-clothed-t.png) | 옷 입은 영주의 아내의 T 자세, 앞모습. 아래의 원본에서 머리를 줄이고 치마를 늘여 비례를 고친 그림이다(2026-12-25). 고친 방법은 [`lady.md`](lady.md)의 2번에 있다 |
+| [`people/lady-clothed-t-raw.png`](people/lady-clothed-t-raw.png) | 위 그림의 원본. 사용자가 2026-12-25에 [`lady.md`](lady.md)의 2번 프롬프트로 제미나이에서 만들었다(2304 × 1728). 출처와 사용 조건은 위와 같다. |
+| [`people/lady-clothed-t-left.png`](people/lady-clothed-t-left.png) | 옷 입은 영주의 아내의 T 자세, 왼쪽 옆모습. 사용자가 2026-12-25에 [`lady.md`](lady.md)의 3번 프롬프트로 제미나이에서 만들었고, [`align.py`](../pipeline/people/align.py)로 크기와 자리를 앞모습에 맞췄다. 출처와 사용 조건은 위와 같다. |
+| [`people/lady-clothed-t-back.png`](people/lady-clothed-t-back.png) | 옷 입은 영주의 아내의 T 자세, 뒷모습. 사용자가 2026-12-25에 [`lady.md`](lady.md)의 4번 프롬프트로 제미나이에서 만들었고, [`align.py`](../pipeline/people/align.py)로 크기와 자리를 앞모습에 맞췄다. 출처와 사용 조건은 위와 같다. |
+| [`people/lady-face-turn.mp4`](people/lady-face-turn.mp4) | 영주의 아내의 얼굴이 정면에서 왼쪽 옆까지 도는 영상(1280 × 720, 10초, 240장). 사용자가 2026-12-25에 [`lady.md`](lady.md)의 5번 프롬프트로 제미나이에서 만들었다. 머리의 형태와 색을 장마다 맞추는 기준이다. 출처와 사용 조건은 위와 같다. |
+| [`people/lady-face-turn-right.mp4`](people/lady-face-turn-right.mp4) | 영주의 아내의 얼굴이 정면에서 오른쪽 옆까지 도는 영상(1280 × 720, 10초, 240장). 사용자가 2026-12-26에 [`lady.md`](lady.md)의 5-1번 프롬프트로 만들었다. 오른쪽 얼굴의 형태, 명암, 머리띠의 무늬를 맞추는 기준이다. 출처와 사용 조건은 위와 같다. |
+| [`people/lady-head-only.png`](people/lady-head-only.png) | `lady-face-blonde.png`에서 옷이 나오지 않게 목 위만 잘라 낸 그림. 새 드레스를 만들 때 첨부한다. |
+| [`people/lady-face-left.png`](people/lady-face-left.png) | 위 영상의 마지막 장에서 얼굴 둘레를 잘라 두 배로 키운 그림. 옆모습을 만들 때 첨부한다. |
+| [`people/lady-face-turn-start.png`](people/lady-face-turn-start.png) | 영주의 아내의 얼굴이 도는 영상의 첫 장면. `lady-face-blonde.png`의 아래를 자르고 양옆의 배경을 넓힌 그림이다(1920 × 1080). 출처와 사용 조건은 위와 같다. |
+| [`people/lady-face-red.png`](people/lady-face-red.png) | 붉은 머리의 여자의 얼굴, 앞모습 (참고 자료). 영주의 아내로 만들어 본 첫 그림이고, 사용자가 2026-12-25에 제미나이에서 만들었다(2048 × 2048). 쓴 프롬프트는 [`lady.md`](lady.md)의 1번이다. 다른 등장인물에 쓸 수 있도록 남겨 둔다. 출처와 사용 조건은 위와 같다. |
 | [`people/mother.png`](people/mother.png) | 어머니 |
 | [`people/son.png`](people/son.png) | 큰아들 |
 | [`people/daughter.png`](people/daughter.png) | 딸 |

@@ -5,6 +5,7 @@ game/build/
 game/godot/.godot/
 game/godot/assets/hero/
 game/godot/data/hero.json
+game/godot/data/furniture-motion.json
 game/godot/assets/longhouse/
 game/godot/data/longhouse.json
 game/godot/assets/furniture/
@@ -16,6 +17,9 @@ game/godot/assets/vegetation/
 game/godot/assets/farm/
 game/godot/assets/animals/
 game/godot/data/animals.json
+game/godot/assets/people/
+game/godot/data/wife.json
+game/godot/data/lady.json
 game/godot/data/farm.json
 game/godot/data/yard.json
 game/godot/data/beach.json

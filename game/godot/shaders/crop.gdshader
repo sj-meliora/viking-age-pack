@@ -19,12 +19,21 @@ uniform float gain = 0.82;
 varying float v_h;
 varying float v_k;
 varying float v_d;
+varying flat float v_r; // 포기마다의 무작위 값. 섞이지 않게 flat으로 넘긴다
+
+// 정수 둘로 0~1의 값을 뽑는다. 정수만 받으므로 장마다 값이 달라지지 않는다
+float pick(vec2 n) {
+	vec3 q = fract(n.xyx * 0.1031);
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
 
 void vertex() {
 	vec3 root = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	float h = 1.0 - UV.y;
 	v_h = h;
 	float rnd = INSTANCE_CUSTOM.r;
+	v_r = rnd;
 	UV.x = clamp(UV.x, 0.01, 0.99) * 0.25 + floor(INSTANCE_CUSTOM.g * 4.0) * 0.25;
 	float d = distance(root.xz, CAMERA_POSITION_WORLD.xz);
 	v_d = d;
@@ -36,7 +45,10 @@ void vertex() {
 	float t = TIME;
 	float blow = gust_wave(noise_a, root.xz);
 	float wave = blow + breeze(noise_a, root.xz);
-	float bend = (0.25 + wave * 2.6 + (0.18 + 0.25 * blow) * sin(t * 2.3 + rnd * 6.28 + dot(root.xz, vec2(0.5, 0.3)))) * wind_strength;
+	// 거둔 밭의 그루터기는 한 뼘이 안 되는 뻣뻣한 밑동이라 바람에 눕지도 밝아지지도 않는다. 흔들리게 두었더니 사용자가
+	// "밑동밖에 안남은 풀들이 움직이는게 뭔가 부자연스러웠어"라고 했다 (#33)
+	float standing = 1.0 - clamp(snow_amount + autumn_amount, 0.0, 1.0);
+	float bend = standing * (0.25 + wave * 2.6 + (0.18 + 0.25 * blow) * sin(t * 2.3 + rnd * 6.28 + dot(root.xz, vec2(0.5, 0.3)))) * wind_strength;
 	float hh = h * h;
 	p.xz += vec2(0.872, 0.490) * bend * 0.10 * hh;
 	p.y -= bend * 0.022 * hh;
@@ -46,14 +58,20 @@ void vertex() {
 	p.y -= push * 0.30 * hh;
 	VERTEX = p;
 	float big = texture(noise_a, root.xz * 0.017 + 0.3).r;
-	v_k = mix(0.84, 1.12, rnd) * mix(0.90, 1.10, smoothstep(0.3, 0.7, big)) * (1.0 + 0.22 * blow);
+	v_k = mix(0.84, 1.12, rnd) * mix(0.90, 1.10, smoothstep(0.3, 0.7, big)) * (1.0 + 0.22 * blow * standing);
 	NORMAL = normalize(mix(NORMAL, vec3(0.0, 1.0, 0.0), 0.75));
 }
 
 void fragment() {
 	if (!FRONT_FACING) NORMAL = -NORMAL;
 	// 겨울: 거둔 밭의 그루터기. 낫으로 벤 높이(12~18 cm) 위는 그리지 않는다 (#33)
-	if (snow_amount + autumn_amount > 0.5 && (v_h > 0.10 + 0.09 * fract(v_k * 37.0) || fract(v_k * 91.7) < 0.35 * snow_amount)) discard; // 셋 가운데 하나는 눈에 다 묻힌다
+	// 줄기마다 벤 높이를 달리한다. 포기마다 하나의 높이로 자르면 빗살처럼 가지런했다
+	if (snow_amount + autumn_amount > 0.5) {
+		// 전에는 바람에 따라 바뀌는 밝기(v_k)를 큰 수에 곱해 뽑아서, 바람이 불면 밑동의 높이와 자리가 장마다 새로 뽑혔다.
+		// 사용자가 "밑동밖에 안남은 풀들이 움직이는게 뭔가 부자연스러웠어"라고 한 것이 이것이다 (#33)
+		float stalk = pick(vec2(floor(UV.x * 88.0), floor(v_r * 1021.0)));
+		if (v_h > 0.075 + 0.05 * fract(v_r * 37.0) + 0.075 * stalk || stalk < 0.18 || fract(v_r * 91.7) < 0.35 * snow_amount) discard; // 셋 가운데 하나는 눈에 다 묻힌다
+	}
 	vec4 c = texture(tex, UV, fsr_bias);
 	// 멀리서는 줄기가 화소보다 가늘어서 밉맵의 알파가 옅어진다. 자르는 값을 낮춰 성기지 않게 한다
 	if (c.a < mix(0.42, 0.14, smoothstep(3.0, 16.0, v_d))) discard;

@@ -34,6 +34,10 @@ func _ready() -> void:
 	# --ssao=0, --glow=0, --fxaa=0: 화면 효과를 하나씩 끄고 무엇이 깜박이는지 본다
 	if args.get("ui", "") == "0" or args.get("test", "") == "review": _hide_ui()
 	if args.get("ssao", "") == "0": main.world.env.ssao_enabled = false
+	# --ssaoq=품질,흐림: 구석 그늘을 셈하는 촘촘함(0~4, 처음 값 2)과 흐리는 횟수(처음 값 2)를 바꿔 견준다 (#26)
+	if args.has("ssaoq"):
+		var sq: PackedStringArray = str(args["ssaoq"]).split(",")
+		RenderingServer.environment_set_ssao_quality(int(sq[0]) as RenderingServer.EnvironmentSSAOQuality, true, 0.5, int(sq[1]), 50.0, 300.0)
 	if args.get("glow", "") == "0": main.world.env.glow_enabled = false
 	if args.get("fxaa", "") == "0": get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	if args.has("near"): main.camera.near = float(args.near)
@@ -56,6 +60,12 @@ func _ready() -> void:
 	if args.has("mood"):
 		main.world.apply_mood(str(args.mood))
 		main._mood_label()
+	# --time=evening: 시각 (#37, Daylight.ORDER). --clock=21.5: 시각을 그 시로 멈춘다
+	if args.has("time"): _set_time(str(args.time))
+	if args.get("torch", "1") == "0": # 횃불이 없는 마당과 견준다 (#39)
+		for l in main.world.dusk.torches + main.world.dusk.flames: l.layers = 0
+		for l in main.world.dusk.torches: l.light_cull_mask = 0
+	if args.has("clock"): _set_clock(float(args.clock))
 	# --mirror=1: 물을 거울로 그린다(비친 그림만 본다).
 	if args.get("mirror", "") == "1": main.world.water_mat.set_shader_parameter("debug_mirror", 1.0)
 	# --wparam=이름:값,이름:값: 물의 셰이더 값을 바꿔서 무엇이 깜박이는지 하나씩 끄고 잰다 (#27)
@@ -65,6 +75,10 @@ func _ready() -> void:
 	# --rfor=0: 숲을 물에 비치지 않게 한다. --rscale=값: 반사 그림의 해상도 비율 (#27에서 깜박임의 원인을 가른다)
 	if args.get("rfor", "") == "0":
 		for n in main.world.perf_groups.get("forest", []): n.layers &= ~main.world.REFLECT_LAYER
+	if args.has("heavyshadow"): # 시험용: 주인공의 그림자를 원본으로 드리운다
+		main.hero.light_shadow = false
+		main.hero.rigs.clear()
+		main.hero.use_rig("outfit", "full")
 	if args.has("rscale"): main.world.refl_scale = float(args.rscale)
 	# --rwf=0: 폭포와 물보라를 물에 비치지 않게 한다 (#27에서 깜박임의 원인을 가른다)
 	if args.get("rwf", "") == "0":
@@ -75,6 +89,10 @@ func _ready() -> void:
 	for kv in String(args.get("tparam", "")).split(",", false):
 		var tv: PackedStringArray = kv.split(":")
 		main.world.terrain_mat.set_shader_parameter(tv[0], float(tv[1]))
+	# --night=별:달:오로라: 밤하늘의 세 가지에 곱하는 값 (#41)
+	if args.has("night"):
+		var nv := str(args.night).split(":")
+		main.world.night_test = Vector3(float(nv[0]), float(nv[1]), float(nv[2]))
 	# --sparam=이름:값,이름:값: 하늘의 셰이더 값을 바꾼다 (#29)
 	for kv in String(args.get("sparam", "")).split(",", false):
 		var sv: PackedStringArray = kv.split(":")
@@ -95,21 +113,31 @@ func _ready() -> void:
 	if args.get("grass", "") == "0":
 		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "escape"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "escape", "sound", "soles", "waterview"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
+		"day": await _day()
 		"tones": await _tones()
 		"frames": await _frames()
 		"motion": _motion()
 		"escape": _escape()
 		"animals": _animals()
+		"people": _people()
+		"use": _use()
+		"usefilm": await _usefilm()
+		"film": await _film()
+		"face": await _face()
 		"camera": _camera_sway()
 		"touch": await _touch()
 		"perf": await _perf()
+		"cost": await _cost()
 		"shore-run": await _shore_run()
 		"review": await _review()
 		"bench": await _bench()
+		"sound": await _sound()
+		"soles": _soles()
+		"waterview": _waterview()
 	get_tree().quit()
 
 func _stick(x: float, y: float, m: float) -> Dictionary:
@@ -645,6 +673,440 @@ func _animals() -> void:
 	fa.close()
 	for q in out.animals: print(JSON.stringify(q))
 
+# 가구 쓰기 (#47): 자리마다 둘레의 여러 곳에서 버튼을 눌러 앉고, 눕고, 일어난다. 설 자리에 정확히 서는지, 디딘 발이 미끄러지지
+# 않는지, 카메라가 막히지 않는지, 일어난 뒤 다시 걸을 수 있는지를 잰다. 침대에서는 아침까지 잔다
+func _use() -> void:
+	var w: World = main.world
+	var u: FurnitureUse = main.use
+	var h: Hero = main.hero
+	var dt := 1.0 / 30.0
+	var out := {"spots": [], "fail": []}
+	var rest := {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
+	for i in u.spots.size():
+		var s: Dictionary = u.spots[i]
+		var r := {"kind": s.kind, "slot": s.slot, "stand": [snappedf(s.stand.x, 0.01), snappedf(s.stand.y, 0.01)], "tries": 0, "reach_s": 0.0, "miss_mm": 0.0,
+			"slide_mm": 0.0, "speed": 0.0, "hips_y": 0.0, "clear": 1.0, "jump_mm": 0.0, "cam_step_mm": 0.0}
+		for k in 8:
+			var a := TAU * k / 8.0
+			var p: Vector2 = s.stand + Vector2(cos(a), sin(a)) * 1.2
+			if not w.can_be(p) or not w.indoors(p.x, p.y) or not u._open(p, s.stand): continue
+			w.set_time("night" if s.kind == "lie" else "late")
+			h.place(p.x, p.y, a)
+			main._update_camera(0.0, true)
+			main.input.override = rest
+			for j in 6: main.step(dt)
+			if u.near == null:
+				out.fail.append([i, k, "버튼이 뜨지 않음", snappedf(h.position.x - p.x, 0.01), snappedf(h.position.z - p.y, 0.01)])
+				continue
+			r.tries += 1
+			u.start(s)
+			var n := 0
+			var prev := h.position
+			var feet := {}
+			var hip := h.bone_world("hips")
+			var cam: Vector3 = main.camera.position
+			while u.phase != "stay" and n < 400:
+				main.step(dt)
+				n += 1
+				if u.phase == "align": r.speed = maxf(r.speed, snappedf(h.position.distance_to(prev) / dt, 0.01))
+				prev = h.position
+				var hp := h.bone_world("hips")
+				if u.phase != "go": r.jump_mm = maxf(r.jump_mm, snappedf(hip.distance_to(hp) * 1000.0, 0.1))
+				if args.has("trace") and hip.distance_to(hp) > 0.045: print("튐 ", s.kind, " ", k, " ", u.phase, " t=%.2f %.0f mm" % [u.t, hip.distance_to(hp) * 1000.0], " w=", h.w, " yaw=%.2f" % h.yaw)
+				hip = hp
+				if u.phase != "go": r.cam_step_mm = maxf(r.cam_step_mm, snappedf(cam.distance_to(main.camera.position) * 1000.0, 0.1))
+				if args.has("trace") and cam.distance_to(main.camera.position) > 0.05: print("카메라 ", s.kind, " ", k, " ", u.phase, " t=%.2f %.0f mm clear %.2f k %.2f" % [u.t, cam.distance_to(main.camera.position) * 1000.0, main.cam_clear, u.cam_k])
+				cam = main.camera.position
+				var planted: bool = u.phase == "in" and u.t > 0.25 and (s.kind == "sit" or u.t < float(u.info.bed.sit_s))
+				if planted:
+					for f in ["foot.L", "foot.R"]:
+						if not feet.has(f): feet[f] = h.bone_world(f)
+						r.slide_mm = maxf(r.slide_mm, snappedf((feet[f] as Vector3).distance_to(h.bone_world(f)) * 1000.0, 0.1))
+			if u.phase != "stay":
+				out.fail.append([i, k, "자리에 닿지 못함: " + u.phase, snappedf(h.position.x, 0.01), snappedf(h.position.z, 0.01)])
+				u.cancel()
+				continue
+			r.reach_s = maxf(r.reach_s, snappedf(n * dt, 0.1))
+			r.miss_mm = maxf(r.miss_mm, snappedf(Vector2(h.position.x, h.position.z).distance_to(s.stand) * 1000.0, 0.1))
+			for j in 60: main.step(dt)
+			r.hips_y = snappedf(h.bone_world("hips").y - w.house_pos.y, 0.001)
+			r.clear = minf(r.clear, snappedf(main.cam_clear, 0.01))
+			if s.kind == "lie" and k % 2 == 0:
+				u.press_sleep()
+				n = 0
+				while u.sleeping() and n < 600:
+					main.step(dt)
+					n += 1
+				r["sleep_s"] = snappedf(n * dt, 0.1)
+				r["time"] = w.time_name
+				r["dark"] = u.dark
+			else: u.press()
+			n = 0
+			while u.busy() and n < 400:
+				main.step(dt)
+				n += 1
+				var hp2 := h.bone_world("hips")
+				r.jump_mm = maxf(r.jump_mm, snappedf(hip.distance_to(hp2) * 1000.0, 0.1) if n > 1 else 0.0)
+				hip = hp2
+			r["up_s"] = snappedf(n * dt, 0.1)
+			if u.busy() or h.barefoot: out.fail.append([i, k, "일어나지 못함"])
+			# 다시 걷는다
+			var p0 := h.position
+			main.input.override = {"x": 0.0, "y": -1.0, "m": 0.5, "run": false}
+			for j in 45: main.step(dt)
+			main.input.override = {"x": 0.0, "y": 1.0, "m": 0.5, "run": false}
+			for j in 45: main.step(dt)
+			if h.use_on: out.fail.append([i, k, "동작이 남아 있음"])
+			r["walk_m"] = snappedf(maxf(float(r.get("walk_m", 0.0)), p0.distance_to(h.position)), 0.01)
+		out.spots.append(r)
+		print(JSON.stringify(r))
+	print("fail ", JSON.stringify(out.fail))
+	var fa := FileAccess.open(args.get("out", "user://use.json"), FileAccess.WRITE)
+	fa.store_string(JSON.stringify(out, "  "))
+
+# 가구를 쓰는 모습을 굽는다: --spot=lie|sit|look, --every=몇 프레임마다, --cam=game(게임의 카메라, --yaw로 방향) 또는
+# 방위:거리:높이(가구를 옆에서 본 고정 카메라), --sleep=1이면 아침까지 잔다, --time=시각, --stay=머무는 초, --ui=1이면 버튼도 보인다
+func _usefilm() -> void:
+	var out: String = args.get("out", "user://use")
+	DirAccess.make_dir_recursive_absolute(out)
+	var u: FurnitureUse = main.use
+	var h: Hero = main.hero
+	var s = null
+	for q in u.spots:
+		if q.kind == args.get("spot", "sit") and (s == null or args.get("nth", "") == ""): s = q
+	main.world.set_time(args.get("time", "late"))
+	main.paused = true
+	if args.get("ui", "") != "1": main.ui_layer.visible = false
+	var a := deg_to_rad(float(args.get("from", "60")))
+	var p: Vector2 = s.stand + Vector2(sin(a), cos(a)) * float(args.get("away", "1.2"))
+	for i in 24: # 벽 속이면 설 수 있는 쪽으로 돌려 세운다
+		if main.world.can_be(p) and main.world.indoors(p.x, p.y) and u._open(p, s.stand): break
+		a += TAU / 24.0
+		p = s.stand + Vector2(sin(a), cos(a)) * float(args.get("away", "1.2"))
+	h.place(p.x, p.y, a + PI)
+	main.cam.yaw = float(args.get("yaw", "0.6"))
+	main.cam.pitch = float(args.get("pitch", "0.14"))
+	main._update_camera(0.0, true)
+	for i in 40: await _draw_frame(1.0 / 30.0, IDLE)
+	var every := int(args.get("every", "6"))
+	var warm := int(args.get("warm", "0"))
+	var n := 0
+	var cam: PackedStringArray = str(args.get("cam", "game")).split(":")
+	var stay := float(args.get("stay", "1.5"))
+	u.start(s)
+	while (u.busy() or n == 0) and n < int(args.get("max", "900")):
+		_step(1.0 / 30.0, IDLE)
+		if u.phase == "stay" and not u.sleeping() and u.t > stay:
+			if args.get("sleep", "") == "1" and not u.sleep_done: u.press_sleep()
+			else: u.press()
+		if cam.size() >= 3:
+			var b := deg_to_rad(float(cam[0]))
+			var f: Vector3 = s.focus
+			f.y -= 0.25
+			main.camera.look_at_from_position(f + Vector3(sin(b) * float(cam[1]), float(cam[2]), cos(b) * float(cam[1])), f)
+		if n % every == 0 and n >= warm:
+			await RenderingServer.frame_post_draw
+			_save(out + "/%s-%04d.png" % [u.phase if u.phase != "" else "end", n])
+		n += 1
+
+# 시험할 사람: --who=lady면 영주의 아내, 적지 않으면 아내
+func _who(ps: People) -> Dictionary:
+	for q in ps.list:
+		if q.who == str(args.get("who", "wife")): return q
+	return ps.list[0]
+
+# 얼굴과 걸음을 찍을 때에는 다른 사람을 화면에서 치운다. --all=1이면 그대로 둔다
+func _alone(ps: People, p: Dictionary) -> void:
+	for q in ps.list:
+		if q.idx != p.idx and not args.has("all"):
+			for mi in q.meshes: mi.visible = false
+
+# 식구가 다니는 길과 걸음 (#46): 이어진 자리 사이에 막는 것이 없는지, 디딘 발이 땅에서 얼마나 미끄러지는지, 밤에 집 안에 있는지
+func _people() -> void:
+	var w: World = main.world
+	var ps: People = w.people
+	var out := {"edges": [], "days": {}}
+	for a in People.NODES:
+		for b in People.NODES[a].link:
+			if a > b: continue
+			var pa := ps.at(a)
+			var pb := ps.at(b)
+			var n := int(pa.distance_to(pb) / 0.05) + 1
+			var room := INF
+			var where := Vector2.ZERO
+			for i in n + 1:
+				var q := pa.lerp(pb, float(i) / n)
+				for o in w.obstacles + w.near_walk(q):
+					if o.has("person") or o.has("animal"): continue
+					var nr := w._nearest(o, q)
+					var g: float = -1.0 if nr[2] else (nr[0] as Vector2).distance_to(q) - nr[1]
+					if g < room:
+						room = g
+						where = q
+			out.edges.append([a, b, snappedf(pa.distance_to(pb), 0.01), snappedf(room, 0.01), [snappedf(where.x, 0.01), snappedf(where.y, 0.01)]])
+	var p: Dictionary = _who(ps)
+	var ids := []
+	for b in ["foot.L", "toe.L", "foot.R", "toe.R"]: ids.append(p.sk.find_bone(b))
+	var dt := 1.0 / 30.0
+	p.fresh = false
+	var steps := []
+	var clock := [0.0]
+	ps.stepped.connect(func(q: Dictionary, part: String, at: Vector3): steps.append([snappedf(clock[0], 0.001), part, snappedf(at.x, 0.01), snappedf(at.z, 0.01), w.ground_kind(at), snappedf(q.speed, 0.01)]))
+	for tm in ["late", "night", "morning"]:
+		w.set_time(tm)
+		var secs := float(args.get("secs", "180"))
+		var stats := {"day_k": snappedf(w.day_k, 0.001), "walk_s": 0.0, "path_m": 0.0, "min_room": INF, "in_s": 0.0, "stops": [], "dress": [], "night_out_s": 0.0}
+		var slips := []
+		var was := []
+		for i in int(secs / dt):
+			var a0: Vector2 = p.pos
+			var st: String = p.state
+			var wore: String = p.outfit
+			ps.step(dt, Vector3(200, 0, 0), p.node.position + Vector3(0, 1, 5))
+			clock[0] += dt
+			if p.outfit != wore: stats.dress.append([p.outfit, snappedf(i * dt, 0.1), "안" if p.inside else "밖", p.state])
+			if p.outfit == "night" and not p.inside: stats.night_out_s += dt # 밤 옷으로 밖에 있던 시간은 0이어야 한다
+			stats.path_m += a0.distance_to(p.pos)
+			if p.state == "walk": stats.walk_s += dt
+			elif st == "walk": stats.stops.append([p.node_at, snappedf(p.pos.x, 0.01), snappedf(p.pos.y, 0.01), int(rad_to_deg(p.yaw)), snappedf(i * dt, 0.1), p.inside])
+			if p.inside: stats.in_s += dt
+			for o in w.obstacles + w.near_walk(p.pos):
+				if o.has("person") or o.has("animal"): continue
+				var nr := w._nearest(o, p.pos)
+				stats.min_room = minf(stats.min_room, -1.0 if nr[2] else (nr[0] as Vector2).distance_to(p.pos) - nr[1])
+			var now := []
+			for k in ids: now.append((p.sk.global_transform * p.sk.get_bone_global_pose(k)).origin)
+			if p.state == "walk" and st == "walk" and was.size() == 4:
+				var best := 0
+				for k in 4: # 두 프레임 모두에서 가장 낮은 점이 디딘 점이다
+					if (now[k].y + was[k].y) - (0.0 if k % 2 == 1 else 0.055) < (now[best].y + was[best].y) - (0.0 if best % 2 == 1 else 0.055): best = k
+				slips.append(Vector2(now[best].x - was[best].x, now[best].z - was[best].z).length() / dt)
+			was = now
+		slips.sort()
+		if slips.size() > 0: stats.slip = [snappedf(slips[slips.size() / 2], 0.001), snappedf(slips[slips.size() * 9 / 10], 0.001)]
+		out.days[tm] = stats
+	out.steps = steps
+	# 어느 때에 밤이 되어도 집으로 돌아가는가: 낮의 여러 순간에서 밤으로 바꾸고, 집에 닿기까지의 시간을 잰다
+	var backs := []
+	for t in 12:
+		w.set_time("late")
+		ps.dress(p, "day")
+		p.home = false
+		ps.put(p, p.stops[t % p.stops.size()])
+		p.left = 0.0
+		for i in int((2.0 + t * 1.9) / dt): ps.step(dt, Vector3(200, 0, 0), p.node.position + Vector3(0, 1, 5))
+		w.set_time("night")
+		var sec := 0.0
+		while sec < 200.0 and not (p.inside and p.state == "stand" and p.node_at == p.nook):
+			ps.step(dt, Vector3(200, 0, 0), p.node.position + Vector3(0, 1, 5))
+			sec += dt
+		backs.append(snappedf(sec, 0.1))
+		if sec >= 200.0: # 못 들어갔으면 모두의 상태를 적는다
+			for q in ps.list: print("못 들어감 ", t, " ", q.who, " ", q.state, " home=", q.home, " inside=", q.inside, " at=", q.node_at, " route=", q.route, " goal=", q.goal, " left=", snappedf(q.left, 0.1), " pos=", q.pos, " outfit=", q.outfit)
+	out.backs = backs
+	print("집에 닿기까지(초) ", backs)
+	# 시선 (#56): 주인공이 앞과 옆에 서 있을 때, 한 번에 얼마나 오래 마주 보고, 곁눈(눈이 고개보다 12도 넘게 돌아감)이 얼마나 이어지고, 눈을 몇 번 깜박이는가
+	out.gaze = []
+	for deg in [0, 35, 70]:
+		w.set_time("late")
+		ps.put(p, p.nook)
+		var g := {"옆": deg, "마주 봄": 0.0, "가장 긴 마주 봄": 0.0, "가장 긴 곁눈": 0.0, "분당 깜박임": 0}
+		var secs2 := 120.0
+		var run := 0.0
+		var side := 0.0
+		var shut0 := false
+		for i in int(secs2 / dt):
+			p.left = 99.0 # 걸어 나가지 않게 한다
+			var b: float = p.yaw + deg_to_rad(deg)
+			ps.step(dt, p.node.position + Vector3(sin(b), 0, cos(b)) * 1.5, p.node.position + Vector3(0, 1, 5))
+			run = run + dt if p.met else 0.0
+			side = side + dt if absf(p.eyes.x) > deg_to_rad(12.0) else 0.0
+			g["마주 봄"] += dt / secs2 if p.met else 0.0
+			g["가장 긴 마주 봄"] = maxf(g["가장 긴 마주 봄"], run)
+			g["가장 긴 곁눈"] = maxf(g["가장 긴 곁눈"], side)
+			var sh: bool = p.blink < 0.0
+			if sh and not shut0: g["분당 깜박임"] += 60.0 / secs2
+			shut0 = sh
+		for k in g: g[k] = snappedf(g[k], 0.01)
+		out.gaze.append(g)
+	print("시선 ", JSON.stringify(out.gaze))
+	# 바라보고 있는 동안에는 옷이 바뀌지 않고, 눈을 돌리면 바뀌는가
+	var cam: Camera3D = main.get_viewport().get_camera_3d()
+	ps.put(p, p.nook)
+	p.home = true
+	w.set_time("night")
+	var from := w.from_house(1.8, 0.0)
+	var watch := []
+	for look in [true, false]:
+		cam.global_position = Vector3(from.x, p.node.position.y + 1.6, from.y)
+		cam.look_at(Vector3(p.pos.x, p.node.position.y + 1.0, p.pos.y) if look else Vector3(2.0 * from.x - p.pos.x, p.node.position.y + 1.0, 2.0 * from.y - p.pos.y))
+		for i in int(12.0 / dt): ps.step(dt, Vector3(200, 0, 0), cam.global_position)
+		watch.append([("보는 동안" if look else "돌아선 뒤"), p.outfit])
+	out.watch = watch
+	print(watch)
+	var fa := FileAccess.open(args.get("out", "user://people.json"), FileAccess.WRITE)
+	fa.store_string(JSON.stringify(out, "  "))
+	fa.close()
+	for e in out.edges: print(e)
+	for d in out.days: print(d, " ", out.days[d])
+
+# 얼굴의 시험대 (#52): 정한 자리와 빛에서 가까이, 말할 만한 거리, 조작 카메라의 거리로 굽는다. 고칠 때마다 같은 그림을 견준다
+# --scenes=late,noon,…  --shots=near,side,talk,play  --look=1이면 카메라 쪽을 본다
+const FACE_SCENES := {
+	"late": ["late", "sun", "garden", 0.0], "noon": ["noon", "sun", "garden", 0.0], "morning": ["morning", "sun", "garden", 0.0],
+	"evening": ["evening", "sun", "garden", 0.0], "cloud": ["late", "cloud", "garden", 0.0], "back": ["late", "sun", "garden", 180.0],
+	"hall": ["night", "sun", "hearth", 0.0]}
+const FACE_SHOTS := {"near": [0.0, 0.62, 0.0], "side": [38.0, 0.66, 0.02], "talk": [-22.0, 1.5, 0.05], "play": [12.0, 3.4, 0.25],
+	"photo": [-1.7, 1.405, 0.0, 18.5], "photo40": [40.0, 1.405, 0.0, 15.9], "photo78": [75.8, 1.405, 0.0, 15.9], "photo84": [84.0, 1.405, 0.0, 15.9], "rphoto40": [-40.0, 1.405, 0.0, 15.9], "rphoto78": [-75.8, 1.405, 0.0, 15.9],
+	"pairl": [80.0, 2.6, 0.1, 34.0], "pairr": [-80.0, 2.6, 0.1, 34.0], "backl": [28.0, 2.5, 0.12, 30.0], "backr": [-28.0, 2.5, 0.12, 30.0], "bust": [0.0, 7.0, 0.0, 7.0],
+	"behind": [180.0, 0.95, 0.12], "over": [150.0, 0.95, 0.5], "follow": [180.0, 3.4, 1.1], "waist": [180.0, 1.5, -0.25]} # photo: 멀리서 좁은 화각으로, 입력 그림과 같은 원근 (닮음을 재는 데 쓴다)
+# 카메라와 뼈의 자리를 적는다: 그림의 화소가 모형의 어느 점인지 바깥에서 셈하는 데 쓴다 (pipeline/people/turn/ingame.py)
+func _dump_pose(p: Dictionary, to: String) -> void:
+	var t := func(x: Transform3D) -> Array: return [x.basis.x.x, x.basis.y.x, x.basis.z.x, x.origin.x, x.basis.x.y, x.basis.y.y, x.basis.z.y, x.origin.y, x.basis.x.z, x.basis.y.z, x.basis.z.z, x.origin.z]
+	var bones := {}
+	for i in p.sk.get_bone_count(): bones[p.sk.get_bone_name(i)] = t.call(p.sk.global_transform * p.sk.get_bone_global_pose(i))
+	var f := FileAccess.open(to, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"camera": t.call(main.camera.global_transform), "fov": main.camera.fov, "bones": bones}))
+
+# 영상 속의 인물은 고개를 돌려도 눈이 카메라 쪽을 조금 따라온다. --video_gaze를 붙이면 견주는 장의 시선에 맞춘다 (rad, 왼쪽이 +)
+const VIDEO_GAZE := {"photo": Vector2(0.06, 0.0), "photo40": Vector2(0.2, 0.0), "photo78": Vector2(0.34, 0.0)}
+
+func _face() -> void:
+	var dir: String = args.get("out", "user://face")
+	DirAccess.make_dir_recursive_absolute(dir)
+	var w: World = main.world
+	var ps: People = w.people
+	var p: Dictionary = _who(ps)
+	var dt := 1.0 / 30.0
+	for c in main.get_children():
+		if c is CanvasLayer: c.visible = false
+	_alone(ps, p)
+	for sc in str(args.get("scenes", "late,noon,morning,evening,cloud,back,hall")).split(","):
+		var e: Array = FACE_SCENES[sc]
+		if w.mood != e[1]: w.apply_mood(e[1])
+		if w.time_name != e[0]: w.set_time(e[0])
+		p.home = sc == "hall"
+		p.fresh = false
+		ps.dress(p, "night" if sc == "hall" else "day")
+		main.hero.place(-30.0, 0.0, 0.0)
+		ps.put(p, p.nook if e[2] == "hearth" else e[2])
+		p.yaw += deg_to_rad(e[3])
+		p.left = 1e6
+		p.calm = not args.has("look")
+		if args.has("face_hero"):                           # 주인공이 이만큼 앞에 마주 서고, 인물은 고개를 들어 바라본다 (--shots=pairl,pairr,backl,backr와 함께)
+			var to_hero := Vector2(sin(p.yaw), cos(p.yaw)) * float(args["face_hero"])
+			main.hero.place(p.pos.x + to_hero.x, p.pos.y + to_hero.y, p.yaw + PI)
+			p.calm = false
+			p.met = true
+			p.meet = 1e6
+		p.fresh_light = true
+		for i in 45: ps.step(dt, main.hero.position, p.node.position)
+		for sp in str(args.get("shots", "near,side,talk,play")).split(","):
+			var sh: String = sp.get_slice(":", 0)       # --shots=near:shut 처럼 뒤에 half, shut(감은 눈), glance(곁눈)를 붙인다
+			var pose: String = sp.get_slice(":", 1) if ":" in sp else ""
+			var q: Array = FACE_SHOTS.get(sh, [float(sh.substr(1)), 1.405, 0.0, 15.9])      # 목록에 없는 이름은 각도다: a-15는 오른쪽으로 15도
+			p.glance = Vector2(0.26, 0.0) if pose == "glance" else Vector2.ZERO
+			if args.has("video_gaze"): p.glance = VIDEO_GAZE.get(sh, p.glance)
+			p.eyes = p.glance
+			p.dart = 9.0
+			p.blink = {"half": 0.055, "shut": 0.01}.get(pose, 3.0)      # 세 번 움직인 뒤에 반쯤, 또는 다 감긴다
+			if not args.has("face_hero"): p.ap.seek(2.6, true)    # 서 있는 동작이 흐르는 만큼 고개가 돈다. 장마다 같은 때로 돌려놓아야 찍는 차례와 상관없이 같은 각도로 견준다
+			for i in 3: main.step(dt)
+			var hd: Vector3 = (p.sk.global_transform * p.sk.get_bone_global_pose(p.head)).origin + Vector3(0, 0.055, 0)
+			var a: float = p.yaw + deg_to_rad(q[0])
+			var fov: float = main.camera.fov
+			if q.size() > 3: main.camera.fov = q[3]
+			main.camera.look_at_from_position(hd + Vector3(sin(a) * q[1], q[2], cos(a) * q[1]), hd - Vector3(0, 0.0 if q[1] < 1.0 or q.size() > 3 else 0.12 * q[1], 0))
+			if args.has("studio"):                          # 사진과 같은 고른 앞빛, 회색 배경, 선형 톤: 같은 모형과 셰이더가 빛만 바꾸면 어디까지 가는지 본다
+				var st: PackedFloat64Array = str(args["studio"]).split_floats("/")   # 하늘빛/앞빛/노출/앞빛의 방위(도)/높이(도)
+				var sv: Environment = w.env
+				sv.background_mode = Environment.BG_COLOR
+				sv.background_color = Color(0.5, 0.505, 0.49)
+				sv.background_energy_multiplier = 1.0 / st[2]
+				sv.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+				sv.ambient_light_color = Color(1, 1, 1)
+				sv.ambient_light_energy = st[0]
+				sv.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+				sv.tonemap_exposure = st[2]
+				sv.adjustment_enabled = false
+				sv.glow_enabled = false
+				sv.fog_enabled = false
+				sv.volumetric_fog_enabled = false
+				sv.ssao_enabled = false
+				for ch in w.get_children():
+					if ch is Node3D and ch != p.node and ch != w.sun and not ch.is_ancestor_of(p.node): ch.visible = false
+				w.sun.light_color = Color(1, 1, 1)
+				w.sun.light_energy = st[1]
+				var sa: float = p.yaw + deg_to_rad(st[3])
+				w.sun.look_at_from_position(Vector3.ZERO, -Vector3(sin(sa) * cos(deg_to_rad(st[4])), sin(deg_to_rad(st[4])), cos(sa) * cos(deg_to_rad(st[4]))))
+				p.mats.skin.set_shader_parameter("shade", 1.0)
+				p.mats.hair.set_shader_parameter("shade", 1.0)
+				p.mats.skin.set_shader_parameter("fill", 0.0)
+				p.mats.hair.set_shader_parameter("fill", 0.0)
+			main.world.update_reflection(main.camera)       # 카메라를 직접 옮겼으니 물에 비친 그림도 이 자리에서 다시 그린다
+			for v: String in str(args.get("mats", "")).split("|"): # 재질의 값을 바꾼 가지마다 한 장씩: --mats="이름=skin:lift:3,skin:glint:0.1/-0.1/0.09/0.4|..."
+				var nv: PackedStringArray = v.split("=")
+				var was: Array = []
+				if nv.size() > 1:
+					for one: String in nv[1].split(",", false):
+						var kv: PackedStringArray = one.split(":")
+						var x: PackedFloat64Array = kv[2].split_floats("/")
+						was.append([kv[0], kv[1], p.mats[kv[0]].get_shader_parameter(kv[1])])
+						p.mats[kv[0]].set_shader_parameter(kv[1], x[0] if x.size() == 1 else (Vector2(x[0], x[1]) if x.size() == 2 else (Vector3(x[0], x[1], x[2]) if x.size() == 3 else Vector4(x[0], x[1], x[2], x[3]))))
+				await RenderingServer.frame_post_draw
+				await RenderingServer.frame_post_draw
+				var to: String = dir if nv.size() < 2 else dir + "/" + nv[0]
+				DirAccess.make_dir_recursive_absolute(to)
+				_save("%s/%s-%s.png" % [to, sc, sp.replace(":", "-")])
+				if args.has("dump"): _dump_pose(p, "%s/%s-%s.json" % [to, sc, sp.replace(":", "-")])
+				for old: Array in was: p.mats[old[0]].set_shader_parameter(old[1], old[2])
+			main.camera.fov = fov
+
+# (--pose= 대신 --shots=near:shut,photo40:half 를 쓴다)
+# 식구의 모습을 그린다: --test=film --out=<폴더> --cam=<몸에서 본 방위(도)>:<거리>:<높이>[:<보는 높이>],... --frames=36 --from=garden --to=yard
+# --warm=1.2(먼저 걷는 시간) --times=late,night --beside=0.8(주인공을 옆에 나란히 세운다)
+# --mats="skin:rim:0,cloth:roughness:0.9|..." 재질의 값을 |로 나눈 가지마다 바꿔 본다
+func _film() -> void:
+	var dir: String = args.get("out", "user://film")
+	DirAccess.make_dir_recursive_absolute(dir)
+	var w: World = main.world
+	var ps: People = w.people
+	var p: Dictionary = _who(ps)
+	var dt := 1.0 / 30.0
+	for c in main.get_children():
+		if c is CanvasLayer: c.visible = false
+	_alone(ps, p)
+	for tm in str(args.get("times", w.time_name)).split(","):
+		if tm != w.time_name: w.set_time(tm)
+		p.home = w.day_k < People.NIGHT
+		var vi := 0
+		for v in str(args.get("mats", "")).split("|"):
+			for q in v.split(",", false):
+				var e := q.split(":")
+				if e[1] == "albedo": p.mats[e[0]].albedo_color = Color(float(e[2]), float(e[2]), float(e[2]))
+				else: p.mats[e[0]].set(e[1], float(e[2]))
+			var k := 0
+			for c in str(args.get("cam", "35:3.2:1.3")).split(","):
+				var q := c.split(":")
+				main.hero.place(-30.0, 0.0, 0.0)
+				ps.put(p, args.get("from", "garden"))
+				p.left = 1e6
+				if args.get("to", "") != "": ps.go(p, args["to"])
+				for i in int(float(args.get("warm", "1.0")) / dt): ps.step(dt, main.hero.position, p.node.position)
+				if args.has("beside"):
+					var s: Vector2 = p.pos + Vector2(cos(p.yaw), -sin(p.yaw)) * float(args["beside"])
+					main.hero.place(s.x, s.y, p.yaw)
+				for i in int(args.get("frames", "1")):
+					main.step(dt)
+					var a: float = p.yaw + deg_to_rad(float(q[0]))
+					var t: Vector3 = p.node.position + Vector3(0, float(q[3]) if q.size() > 3 else 0.92, 0)
+					if args.has("beside"): t += Vector3(cos(p.yaw), 0, -sin(p.yaw)) * float(args["beside"]) * 0.5
+					main.camera.look_at_from_position(p.node.position + (t - p.node.position) * Vector3(1, 0, 1) + Vector3(sin(a) * float(q[1]), float(q[2]), cos(a) * float(q[1])), t)
+					await RenderingServer.frame_post_draw
+					_save("%s/%s-v%d-c%d-%03d.png" % [dir, tm, vi, k, i])
+				k += 1
+			vi += 1
+
 func _herd_run(secs: float) -> Dictionary:
 	var w: World = main.world
 	var dt := 1.0 / 30.0
@@ -835,6 +1297,43 @@ func _mouse_ev(p: Vector2, pressed: bool) -> void:
 
 # 그리는 양을 잰다. 이 환경의 GPU(lavapipe)로는 시간을 믿을 수 없으므로, 물체와 draw call, 삼각형의 수를 센다.
 # 장면마다 한 가지씩 숨겨서, 그 몫이 얼마인지 본다.
+# 이 환경에서 한 장을 그리는 시간(CPU로 그린다)을 무리를 하나씩 빼며 잰다 (#26). 폰의 GPU 시간과 단위는 다르지만, 셰이더를
+# 고치기 전과 뒤의 비, 무리마다의 몫을 견줄 수 있다. --hides=all,no-terrain,no-ssao,no-reflect처럼 고르고, --frames로 장수를 정한다.
+func _cost() -> void:
+	var st: Dictionary = main.world.terrain.start
+	var S := Vector3(st.pos[0], 0, st.pos[1])
+	var views := [["play", S, st.hero_yaw, [st.cam_yaw, 0.14, 4.2]], ["shore", Vector3(-3, 0, 24), 0.0, [PI, 0.12, 5.0]],
+		["forest", Vector3(6, 0, -26), PI, [0.0, 0.2, 5.0]]]
+	var n := int(args.get("frames", "5"))
+	var rep := {}
+	for v in views:
+		if args.has("views") and not v[0] in str(args["views"]).split(","): continue
+		main.hero.place(v[1].x, v[1].z, v[2])
+		_set_cam(v[3][0], v[3][1], v[3][2])
+		for h in str(args.get("hides", "all,no-terrain,no-ssao,no-reflect")).split(","):
+			var g: String = h.substr(3)
+			var env: Environment = main.world.env
+			var was := env.ssao_enabled
+			if g == "ssao": env.ssao_enabled = false
+			elif g == "reflect": main.world.refl_wanted = false
+			elif h != "all":
+				for q in main.world.perf_groups.get(g, []): q.visible = false
+			for i in 3: await _draw_frame(0.0001, IDLE)
+			var ms := []
+			for i in n:
+				var t := Time.get_ticks_usec()
+				await _draw_frame(0.0001, IDLE)
+				ms.append((Time.get_ticks_usec() - t) / 1000.0)
+			ms.sort()
+			rep["%s/%s" % [v[0], h]] = ms[ms.size() / 2]
+			print("cost ", v[0], " ", h, " ", "%.0f ms" % ms[ms.size() / 2], "  ", ms.map(func(x): return int(x)))
+			env.ssao_enabled = was
+			main.world.refl_wanted = true
+			if h != "all" and not g in ["ssao", "reflect"]:
+				for q in main.world.perf_groups.get(g, []): q.visible = true
+	var f := FileAccess.open(args.get("out", "user://cost.json"), FileAccess.WRITE)
+	f.store_string(JSON.stringify(rep, " "))
+
 func _perf() -> void:
 	var out: String = args.get("out", "user://perf.json")
 	var st: Dictionary = main.world.terrain.start
@@ -979,6 +1478,8 @@ func _review_seqs() -> Array:
 		["shore-still-down", W, 0.0, [PI - 0.35, 0.30, 3.0], IDLE, 30, 0.0],
 		# 물가에 서서 폭포 쪽을 천천히 돌아본다(프레임마다 0.01 rad, 손가락으로 천천히 끄는 빠르기): "시야에 따라 떨린다" (#27)
 		["shore-pan", W, 0.0, [-2.89, 0.14, 4.2], IDLE, 36, 0.01],
+		# 밤하늘을 천천히 훑는다: 별이 켜졌다 꺼지는지 (#41). --times=night --time-seqs=night-pan으로 본다. 자가 점검의 기본 구간은 아니다
+		["night-pan", Vector2(6.9, 36.5), 1.30, [4.34, -0.10, 4.6], IDLE, 30, 0.003],
 		# 가끔 부는 센 바람의 앞머리가 풀밭과 보리밭을 쓸고 지나간다. 마지막 값은 앞머리가 시작하는 자리(주인공에서 바람이 오는 쪽으로 몇 m)다.
 		# 자가 점검의 기본 구간은 아니다. --seq-step=4로 네 걸음마다 그리면 지나가는 모습 전체를 짧게 본다 (#32)
 		["gust-yard", S, hy, [cy, 0.12, 4.2], IDLE, 48, 0.0, 14.0],
@@ -1019,7 +1520,7 @@ func _mask_begin() -> void:
 			_mask_nodes.append(n)
 	_mask_over = []
 	_mask_cover(main.hero, Color(1, 0, 0))
-	for g in ["house", "furniture", "animals"]: # 울타리는 셰이더가 스스로 칠한다(잘라낸 자리를 지킨다)
+	for g in ["house", "furniture", "animals", "people"]: # 울타리는 셰이더가 스스로 칠한다(잘라낸 자리를 지킨다)
 		for n in main.world.perf_groups.get(g, []): _mask_cover(n, Color(1, 0, 1))
 	RenderingServer.global_shader_parameter_set("review_mask", 1.0)
 
@@ -1054,6 +1555,29 @@ func _save_mask(path: String) -> void:
 func _set_quality(q: String) -> void:
 	while Settings.level != q: Settings.next_level()
 	main._apply_quality()
+
+# 하루를 한 자리에서 이어 본다 (#37). --day-view=set-west --day-n=48 --day-from=0 --day-to=24: 시각을 고르게 나눠 한 장씩 저장하고,
+# 그때의 해의 높이와 빛의 세기를 day.json에 적는다. 빛이 튀는 곳이 있는지 tools 없이 이웃한 두 장의 차이로 본다.
+func _day() -> void:
+	var out: String = args.get("out", "user://day")
+	DirAccess.make_dir_recursive_absolute(out)
+	var views := {}
+	for v in _view_list(): views[v[0]] = v
+	_hide_ui()
+	var n := int(args.get("day-n", "48"))
+	var a := float(args.get("day-from", "0"))
+	var b := float(args.get("day-to", "24"))
+	await _pose_view(views[str(args.get("day-view", "play"))])
+	var rec := []
+	for i in n:
+		_set_clock(lerpf(a, b, float(i) / n))
+		for k in 4: await RenderingServer.frame_post_draw
+		_save(out.path_join("%03d.png" % i))
+		var m: Dictionary = main.world.mood_values(main.world.mood)
+		rec.append({"clock": main.world.clock, "alt": m.sun_alt, "az": m.sun_az, "light": main.world.sun.light_energy, "exposure": main.world.exposure_out, "day": m.day})
+	var f := FileAccess.open(out.path_join("day.json"), FileAccess.WRITE)
+	f.store_string(JSON.stringify(rec))
+	f.close()
 
 # 색 보정의 판을 견준다 (#29). 자리마다 한 번만 자세를 잡고, 판마다 보정만 바꿔 저장한다.
 # --variants="이름;exposure:1.1,saturation:0.9|이름;tonemap:4" --moods=sun,cloud --views=play,west
@@ -1112,6 +1636,8 @@ func _tones() -> void:
 # 점검 구조의 그림. --qualities=high,low --moods=sun,cloud --views=이름,이름 --seqs=이름,이름 --seq-low=이름,이름
 # --mask-every=3. 폴더: <out>/<화질>-<날씨>/<장면>.png와 <장면>-mask.png,
 # <out>/seq/<화질>-<날씨>/<구간>/000.png …, m000.png …(가림 그림), cams.json
+# --times=morning,evening,night --time-views=play,along-west --time-seqs=still: 늦은 오후 다음에 이 시각들도 그린다 (#37).
+# 폴더는 <화질>-<날씨>-<시각>이다. 시각은 h20.1처럼 몇 시인지로 적어도 된다
 func _review() -> void:
 	var out: String = args.get("out", "user://review")
 	var qualities: PackedStringArray = str(args.get("qualities", "high,low")).split(",", false)
@@ -1138,21 +1664,45 @@ func _review() -> void:
 		for mood in moods:
 			main.world.apply_mood(mood)
 			main._mood_label()
-			var dir := out.path_join("%s-%s" % [q, mood])
-			DirAccess.make_dir_recursive_absolute(dir)
-			for name in want_views:
-				if not views.has(name):
-					push_warning("점검 구조: 없는 장면 " + name)
-					continue
-				await _pose_view(views[name])
-				_save(dir.path_join(name + ".png"))
-				await _save_mask(dir.path_join(name + "-mask.png"))
-			if mood != seq_mood: continue
-			for sq in _review_seqs():
-				if not want_seqs.has(sq[0]): continue
-				if q != qualities[0] and not low_seqs.has(sq[0]): continue
-				await _review_seq(sq, out.path_join("seq").path_join("%s-%s" % [q, mood]).path_join(sq[0]), every)
+			var first: String = main.world.time_name
+			for t: String in PackedStringArray([first]) + str(args.get("times", "")).split(",", false):
+				var sub: String = "%s-%s" % [q, mood]
+				# 다른 시각은 첫 화질에서만 다 그리고, 나머지 화질에서는 빛이 가장 센 저녁만 본다 (다 그리면 점검이 45분을 넘었다)
+				if t != first and q != qualities[0] and (t != "evening" or mood != seq_mood): continue
+				if t != first:
+					sub += "-" + t
+					_set_time(t)
+				var dir := out.path_join(sub)
+				DirAccess.make_dir_recursive_absolute(dir)
+				for name in (want_views if t == first else str(args.get("time-views", "")).split(",", false)):
+					if not views.has(name):
+						push_warning("점검 구조: 없는 장면 " + name)
+						continue
+					await _pose_view(views[name])
+					_save(dir.path_join(name + ".png"))
+					if args.get("masks", "1") == "1": await _save_mask(dir.path_join(name + "-mask.png"))
+				if mood != seq_mood: continue
+				var time_seqs := str(args.get("time-seqs", "")).split(",", false)
+				for sq in _review_seqs():
+					if not (want_seqs if t == first else time_seqs).has(sq[0]): continue
+					if t == first and q != qualities[0] and not low_seqs.has(sq[0]): continue
+					await _review_seq(sq, out.path_join("seq").path_join(sub).path_join(sq[0]), every)
+			if main.world.time_name != first: _set_time(first)
 	print("review done in %.0f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
+
+func _set_time(t: String) -> void:
+	if t.begins_with("h") and t.substr(1).is_valid_float(): # --times=h20.1: 그 시로 멈춘다
+		_set_clock(float(t.substr(1)))
+		return
+	main.world.set_time(t)
+	main.time_pick = t
+	main._time_label()
+
+func _set_clock(h: float) -> void:
+	main.world.flow_speed = 0.0
+	_set_time("flow")
+	main.world.clock = fposmod(h, 24.0)
+	main.world.apply_mood(main.world.mood)
 
 # 움직이는 구간 하나: 먼저 그림을 모두 그리고, 같은 걸음을 처음부터 되풀이하며 every 프레임마다 가림 그림을 그린다.
 # 가림 그림을 사이사이에 그리면 그만큼 물결과 구름의 시간이 더 흘러서, 깜박임을 재는 데 쓰는 고른 간격이 깨진다.
@@ -1166,6 +1716,8 @@ func _review_seq(sq: Array, dir: String, every: int) -> void:
 		main.hero.place(sq[1].x, sq[1].y, sq[2])
 		_set_cam(sq[3][0], sq[3][1], sq[3][2])
 		for i in 20: _step(dt, sq[4])
+		# --pass=1: 시각이 흐를 때 해를 지나가는 구름을 바로 띄운다 (#37)
+		if args.get("pass", "") == "1" and main.world.time_name == "flow": main.world.start_pass()
 		if sq.size() > 7:
 			main.world.blow(1, 0.95)
 			var g: Dictionary = main.world.gusts[0]
@@ -1190,12 +1742,64 @@ func _review_seq(sq: Array, dir: String, every: int) -> void:
 	fa.close()
 
 # 폰의 "재기"와 "사진"을 이 환경에서 확인한다. 게임처럼 _process로 돌리고(멈추지 않는다), 결과를 out/bench.json에 적는다.
+# 물이 보이는데 비친 그림을 끄는 일이 없는지 본다 (world.water_in_view). 걸을 수 있는 자리마다 카메라를 돌려 가며,
+# 화면의 48×24 자리로 시선을 쏘아 땅보다 물에 먼저 닿는 것이 있는지 센다
+func _waterview() -> void:
+	main.paused = true
+	var w = main.world
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var n := {"all": 0, "on": 0, "seen": 0, "missed": 0}
+	var miss := []
+	while n.all < int(args.get("runs", "2500")):
+		var x := rng.randf_range(-60.0, 160.0)
+		var z := rng.randf_range(-60.0, 45.0)
+		if not w.can_stand(Vector2(x, z), 0.0): continue
+		main.hero.place(x, z, 0.0)
+		main.cam.yaw = rng.randf() * TAU
+		main.cam.pitch = rng.randf_range(-0.5, 0.7)
+		main.cam.dist = 4.6
+		main._update_camera(0.0, true)
+		var c: Camera3D = main.camera
+		var on: bool = w.water_in_view(c)
+		var t := c.global_transform
+		var tv := tan(deg_to_rad(c.fov) * 0.5)
+		var vs := get_viewport().get_visible_rect().size
+		var seen := false
+		for i in 48:
+			for j in 24:
+				if seen: break
+				var d := (-t.basis.z + t.basis.x * tv * vs.x / vs.y * (i / 23.5 - 1.0) + t.basis.y * tv * (j / 11.5 - 1.0)).normalized()
+				if d.y > -0.0005: continue
+				var far := t.origin.y / -d.y
+				if far > 3400.0: continue
+				var hit := t.origin + d * far
+				if w.height(hit.x, hit.z) > -0.15: continue
+				var s := 2.0
+				var clear := true
+				while s < far - 1.0:
+					var q := t.origin + d * s
+					if w.height(q.x, q.z) > q.y:
+						clear = false
+						break
+					s *= 1.12
+				seen = clear
+		n.all += 1
+		if on: n.on += 1
+		if seen: n.seen += 1
+		if seen and not on:
+			n.missed += 1
+			if miss.size() < 5: miss.append([x, z, main.cam.yaw, main.cam.pitch])
+	print("WATERVIEW ", JSON.stringify(n), " ", miss)
+
 func _bench() -> void:
 	var out: String = args.get("out", "user://bench")
 	DirAccess.make_dir_recursive_absolute(out)
 	main.paused = false
 	main.start_bench()
 	main.bench.seg_time = float(args.get("seg", "1.0"))
+	main.bench.PROBE_SKIP = int(args.get("pskip", "14"))
+	main.bench.PROBE_N = int(args.get("pn", "26"))
 	var r: Array = [null]
 	main.bench.finished.connect(func(x): r[0] = x)
 	while r[0] == null: await get_tree().process_frame
@@ -1205,4 +1809,145 @@ func _bench() -> void:
 	var p2: String = await main.take_photo(false)
 	var f := FileAccess.open(out.path_join("bench.json"), FileAccess.WRITE)
 	f.store_string(JSON.stringify({"result": r[0], "photo_result": p1, "photo_scene": p2}, " "))
+	f.close()
+
+# 소리 (#38): 자리마다 게임을 실제 시간으로 돌리며 나오는 소리를 그대로 받아 적는다. 화면 없이(--headless) 돈다.
+#   tools/godot.sh --headless -- --test=sound --out=...   그다음 tools/check_sound.py <폴더>
+# 이름, x, z, 몸의 방향, 카메라의 방향, 초, 무엇을 하는가
+# 발꿈치와 발끝의 점이 땅에서 얼마나 떠 있는지와, hero.gd가 발소리를 알린 때를 적는다 (#42). check_steps.py가 어긋남을 잰다
+func _soles() -> void:
+	main.paused = true
+	var info := []
+	var got := []
+	main.hero.stepped.connect(func(part, _at, _run): got.append([part, part == "heel"]))
+	for fps in [30.0, 60.0, 120.0]:
+		for q in [["walk", 0.55], ["run", 1.0]]:
+			for lead in [0.0, 0.068]:
+				main.hero.place(-34.0, -8.0, 0.0)
+				main.cam.yaw = PI
+				main.hero.lead = lead
+				var rows := []
+				var ev := []
+				for i in int(fps * 5.0):
+					got.clear()
+					_step(1.0 / fps, _stick(0.0, 1.0, q[1]))
+					if i < fps * 1.0: continue
+					var r := [snappedf(i / fps, 0.0001)]
+					for k in ["Lheel", "Ltoe", "Rheel", "Rtoe"]: r.append(snappedf(main.hero.sole_y(k[0], k.substr(1)), 0.0001))
+					rows.append(r)
+					for g in got: ev.append([r[0], g[0], g[1]])
+				info.append({"name": q[0], "fps": fps, "lead": lead, "rows": rows, "events": ev})
+	var f := FileAccess.open(str(args.get("out", "user://soles.json")), FileAccess.WRITE)
+	f.store_string(JSON.stringify(info))
+	f.close()
+
+const SOUND_SPOTS := [
+	["yard", -10.0, -5.0, 0.98, -2.16, 10.0, ""],
+	["yard-gust", -10.0, -5.0, 0.98, -2.16, 16.0, "gust"],
+	["field", 96.0, -14.0, 0.0, 3.14, 8.0, ""],
+	["brook", 51.0, 2.0, 1.57, -1.57, 10.0, ""],
+	["shore", 20.0, 25.0, 0.0, 3.14, 12.0, ""],
+	["jetty", 7.0, 38.0, 0.0, 3.14, 12.0, ""],
+	["shore-turn", 20.0, 25.0, 0.0, 3.14, 12.0, "turn"],
+	["hall", 1.0, -14.0, 1.57, -1.57, 12.0, ""],
+	["hall-gust", 1.0, -14.0, 1.57, -1.57, 14.0, "gust"],
+	["walk-in", 0.0, 0.0, 0.0, 0.0, 16.0, "enter"],
+	["woods-gust", 51.0, 2.0, 1.57, -1.57, 16.0, "gust"],
+	# 횃불(4.55, 18.1): 곁에 서서 카메라를 돌리는 것과, 7 m 떨어져서 카메라만 횃불 곁을 지나게 돌리는 것. --time=night로 잰다
+	["torch-near", 5.6, 18.3, 0.0, 3.14, 10.0, "turn"],
+	["torch-apart", 4.55, 11.1, 0.0, 3.14, 10.0, "turn"],
+	# 발소리 (#42): 한 가지 땅을 똑바로 걷거나 뛴다. 바람과 물, 짐승은 끄고 발소리만 받아 적는다
+	["step-grass", -34.0, -2.0, 0.0, 3.14, 6.0, "walk"],
+	["step-path", 6.5, 2.0, 0.0, 3.14, 6.0, "walk"],
+	["step-gravel", 22.0, 27.5, 1.57, -1.57, 6.0, "walk"],
+	["step-wood", 7.0, 29.0, 0.0, 3.14, 6.0, "walk"],
+	["step-water", 24.0, 33.0, 1.57, -1.57, 6.0, "walk"],
+	["run-grass", -34.0, -8.0, 0.0, 3.14, 4.0, "run"],
+	["run-gravel", 22.0, 27.5, 1.57, -1.57, 5.0, "run"],
+	# 새와 짐승: 아침의 마당, 우리 앞, 방목지
+	["birds", -10.0, 5.0, -1.25, 1.89, 40.0, "life"],
+	["sty", -18.6, -13.2, -1.57, 1.47, 30.0, "life"],
+	["pasture", 4.4, -33.6, 2.7, 5.5, 40.0, "life"],
+]
+# 켠 직후: 땅과 셰이더를 만드느라 화면이 멈춰 있는 것을 3초 동안 흉내 내고, 그동안 조용한지 받아 적는다
+func _sound_start(rec: AudioEffectRecord, out: String) -> Dictionary:
+	rec.set_recording_active(true)
+	var t0 := Time.get_ticks_msec()
+	for i in 5:
+		await get_tree().process_frame
+		OS.delay_msec(600)
+	var stall := Time.get_ticks_msec() - t0
+	while Time.get_ticks_msec() - t0 < stall + 5000: await get_tree().process_frame
+	rec.set_recording_active(false)
+	rec.get_recording().save_to_wav(out.path_join("start.wav"))
+	return {"name": "start", "stall": stall / 1000.0, "woke": (main.sound.woke_ms - t0) / 1000.0, "track": [], "calls": [], "steps": [], "lead": 0.0, "rate": AudioServer.get_mix_rate()}
+
+func _sound() -> void:
+	var out: String = args.get("out", "user://sound")
+	DirAccess.make_dir_recursive_absolute(out)
+	Engine.max_fps = 60
+	var want := str(args.get("spots", ""))
+	var rec := AudioEffectRecord.new()
+	AudioServer.add_bus_effect(0, rec)
+	var cap := AudioEffectCapture.new() # 섞은 소리의 양을 센다. 화면 없이 돌 때에는 소리의 시계가 게임의 시계와 다르게 간다
+	cap.buffer_length = 90.0
+	AudioServer.add_bus_effect(0, cap)
+	var info := []
+	if want == "" or "start" in want.split(","): info.append(await _sound_start(rec, out))
+	main.paused = true
+	while not main.sound.awake: await get_tree().process_frame
+	for q in SOUND_SPOTS:
+		if want != "" and not str(q[0]) in want.split(","): continue
+		main.world.gusts = [{}, {}] as Array[Dictionary]
+		main.world.gust_wait = INF
+		var stick := IDLE
+		if q[6] == "enter": # 문 앞에서 걸어 들어간다
+			var dr: Array = main.world.house_info.door
+			var d0: Vector3 = main.world.house_tf * Vector3(dr[0], 0, dr[1])
+			main.hero.place(d0.x, d0.z + 7.0, PI)
+			main.cam.yaw = 0.0
+			stick = _stick(0.0, -1.0, 0.6)
+		else:
+			main.hero.place(q[1], q[2], q[3])
+			main.cam.yaw = q[4]
+		var feet_only := str(q[6]) in ["walk", "run"]
+		if feet_only: stick = _stick(sin(q[3]), cos(q[3]), 0.55 if q[6] == "walk" else 1.0)
+		AudioServer.set_bus_mute(AudioServer.get_bus_index("Outside"), feet_only)
+		main.sound.life.quiet_animals = feet_only
+		main.sound.life.keep_log = true
+		main.sound.life.log_steps = []
+		main.sound.life.log_calls = []
+		main.sound.life.clock = cap
+		main._update_camera(0.0, true)
+		for i in 60: # 소리가 자리를 잡을 때까지
+			await get_tree().process_frame
+			_step(1.0 / 60.0, IDLE)
+		rec.set_recording_active(true)
+		cap.clear_buffer()
+		var c0 := cap.get_pushed_frames() / AudioServer.get_mix_rate()
+		if q[6] == "gust": main.world.blow(1, 1.0)
+		var t0 := Time.get_ticks_usec()
+		var last := t0
+		var track := []
+		while Time.get_ticks_usec() - t0 < float(q[5]) * 1e6:
+			await get_tree().process_frame
+			var now := Time.get_ticks_usec()
+			var dt := minf((now - last) / 1e6, 0.05)
+			last = now
+			if q[6] == "turn": main.cam.yaw = q[4] + TAU * (now - t0) / 1e6 / float(q[5])
+			_step(dt, stick)
+			track.append([snappedf((now - t0) / 1e6, 0.001), snappedf(main.hero_in_k, 0.001), snappedf(main.sound.p_wind.volume_db, 0.01), snappedf(main.sound.p_gust[0].volume_db, 0.01), snappedf(main.sound.p_torch.volume_db, 0.01)])
+		rec.set_recording_active(false)
+		rec.get_recording().save_to_wav(out.path_join(str(q[0]) + ".wav"))
+		if feet_only: # 녹음 효과는 앞의 몇십 ms를 빠뜨린다. 때를 잴 소리는 시계와 같은 곳에서 받는다
+			var raw := FileAccess.open(out.path_join(str(q[0]) + ".f32"), FileAccess.WRITE)
+			raw.store_buffer(cap.get_buffer(cap.get_frames_available()).to_byte_array())
+			raw.close()
+		var steps := []
+		for l in main.sound.life.log_steps: steps.append([snappedf((l[0] - t0) / 1e6, 0.001), l[1], l[2], snappedf(l[3], 0.01), l[4], snappedf(l[5] - c0, 0.0001), snappedf(l[6], 0.0001)])
+		var calls := []
+		for l in main.sound.life.log_calls: calls.append([snappedf((l[0] - t0) / 1e6, 0.01), l[1], snappedf(l[2], 0.1)])
+		info.append({"name": q[0], "track": track, "calls": calls, "clock": main.world.clock, "steps": steps, "lead": snappedf(main.hero.lead, 0.0001), "rate": AudioServer.get_mix_rate()})
+	var f := FileAccess.open(out.path_join("sound.json"), FileAccess.WRITE)
+	f.store_string(JSON.stringify(info))
 	f.close()

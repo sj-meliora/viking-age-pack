@@ -29,6 +29,8 @@ uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap;
 uniform vec3 deep : source_color = vec3(0.075, 0.150, 0.165);
 uniform vec3 shallow : source_color = vec3(0.235, 0.270, 0.215); // 얕은 물: 자갈 위의 올리브빛
 uniform float body_gain = 1.0;    // 물속에서 되돌아 나오는 빛의 배율 (은빛 물의 시험 값 2.0)
+global uniform vec4 sky_night;    // z: 오로라의 세기 (#41)
+uniform vec2 aurora_floor = vec2(0.05, 0.70); // 오로라가 뜬 밤에 비친 그림을 덧보태는 몫 (둘레, 초록빛이 어린 자리). 실제의 비율(내려다볼 때 2%)로는 검은 물에 오로라가 어리지 않는다
 uniform float sheen_k = 0.4;      // 바람이 거친 물이 하늘을 넓게 비추는 몫. 가까운 물까지 넣고 빨리 흘리면 비친 모양의 떨림이 0.015에서 0.85 화소로 커진다. 그래서 먼 물에만 넣고 거의 세워 둔다 (#29)
 // 잔물결의 밝기 (#29, Claude가 정한 결정): 이쪽으로 기운 면은 물속의 빛을, 저쪽으로 누운 면은 하늘을 더 보인다. 그 차이를 하늘의
 // 평균색으로만 더해서, 비친 그림의 자리는 옮기지 않는다. 보이는 잔물결(nw)로 정하면 폭포 쪽의 가장자리 떨림이 0에서 0.53 화소로
@@ -45,6 +47,7 @@ uniform float slope_rms = 0.11;   // 물결의 기울기 RMS (초속 2~3 m의 �
 uniform float wave_bias = 2.0;    // 물결 그림을 이만큼(두 단계) 흐린 밉맵에서 읽는다
 #include "res://shaders/review_mask.gdshaderinc"
 #include "res://shaders/haze.gdshaderinc"
+#include "res://shaders/mountain_shade.gdshaderinc"
 #include "res://shaders/snow.gdshaderinc"
 uniform vec3 ice_col : source_color = vec3(0.66, 0.72, 0.76); // 물가의 얇은 얼음 (#33)
 global uniform vec3 hero_pos;
@@ -320,7 +323,7 @@ void fragment() {
 	vec2 srp = (d1 * 0.70 + d2 * 0.72) * slope_rms * wind;
 	float fw = 0.02 + 0.98 * pow(1.0 - clamp(dot(normalize(vec3(-srp.x, 1.0, -srp.y)), v), 0.0, 1.0), 5.0);
 	float ripple = (fw - fres) * ripple_k * (0.35 + 0.65 * ruffle) * (1.0 - foam) + ring * 0.16;
-	float rf = fres * (1.0 - foam);
+	float rf = (fres + (1.0 - fres) * smoothstep(0.0, 0.2, sky_night.z) * mix(aurora_floor.x, aurora_floor.y, smoothstep(0.08, 0.55, (refl.g - refl.r) / max(refl.g, 1e-3)))) * (1.0 - foam);
 	ALBEDO = mix(body * (1.0 - rf * refl_on), foam_col, foam);
 	vec3 mir = max(refl * rf + sheen_col * ripple, refl * rf * 0.25);
 	if (refl_knee > 0.0) {
@@ -340,9 +343,14 @@ void fragment() {
 		float i3 = texture(noise_b, p * 0.62 + 0.4).r;
 		float reach = 0.18 + 1.05 * smoothstep(0.38, 0.68, i1) + (i2 - 0.5) * 0.5;
 		ice = smoothstep(reach, reach - 0.10, depth);
-		float crack = smoothstep(0.0, 0.035, abs(i2 - 0.5)) * smoothstep(0.0, 0.03, abs(i3 - 0.5) + 0.012);
+		// 바깥으로 갈수록 금이 벌어져 조각으로 떨어진다. 한 장으로 끝나면 종이를 오려 놓은 것처럼 보였다 (독립 평가)
+		float outer = smoothstep(reach - 0.55, reach - 0.05, depth);
+		float cw = mix(0.035, 0.085, outer);
+		float crack = smoothstep(cw * outer * 0.5, cw, abs(i2 - 0.5)) * smoothstep(0.0, 0.03, abs(i3 - 0.5) + 0.012);
+		ice *= mix(1.0, smoothstep(0.10, 0.55, crack), outer);
 		float white = smoothstep(0.44, 0.66, i3 * 0.5 + i1 * 0.5) * 0.40 + (1.0 - smoothstep(0.03, 0.22, depth)) * 0.50;
 		vec3 ic = mix(ice_col * 0.42, mix(ice_col, SNOW_COL, 0.4), white) * mix(0.66, 1.0, crack);
+		ic *= 1.0 + 0.45 * outer * (1.0 - smoothstep(cw, cw * 2.2, abs(i2 - 0.5))) * smoothstep(0.6, 1.0, crack); // 들린 가장자리에 서리가 앉아 밝다
 		ice *= snow_amount;
 		ALBEDO = mix(ALBEDO, ic * (1.0 - 0.35 * fres), ice);
 		EMISSION = mix(EMISSION, sheen_col * fres * 0.55, ice);
@@ -351,7 +359,7 @@ void fragment() {
 	}
 	float hz = haze_amount(wpos, CAMERA_POSITION_WORLD);
 	ALBEDO *= 1.0 - hz;
-	EMISSION = mix(EMISSION, haze.rgb, hz);
+	EMISSION = mix(EMISSION, haze_rgb(wpos, CAMERA_POSITION_WORLD, hz > 0.02 ? mtn_lit(wpos + vec3(0.0, 8.0, 0.0)) : 1.0), hz);
 	ROUGHNESS = mix(clamp(0.04 + unres * 2.0, 0.04, 0.4) + foam * 0.6, 0.45, ice);
 	METALLIC = 0.0;
 	SPECULAR = mix(mix(0.35, 0.1, foam), 0.0, refl_on);

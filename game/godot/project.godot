@@ -35,6 +35,8 @@ pointing/emulate_mouse_from_touch=false
 
 [rendering]
 
+environment/ssao/quality=1
+environment/ssao/blur_passes=1
 renderer/rendering_method="forward_plus"
 renderer/rendering_method.mobile="forward_plus"
 rendering_device/fallback_to_opengl3=true
@@ -50,6 +52,30 @@ environment/defaults/default_clear_color=Color(0.56, 0.62, 0.66, 1)
 
 [shader_globals]
 
+far_sun={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+haze_sun={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+haze_back={
+"type": "vec3",
+"value": Vector3(1, 1, 1)
+}
+haze_az={
+"type": "vec4",
+"value": Vector4(1, 0, 0, 0)
+}
+sky_under={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+sky_belt={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 haze={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
@@ -109,6 +135,70 @@ sun_dir={
 cloud_params={
 "type": "vec4",
 "value": Vector4(0.42, 0.1, 9000, 2200)
+}
+sky_sun={
+"type": "vec3",
+"value": Vector3(0, 0.6, 0.8)
+}
+sky_zenith={
+"type": "vec3",
+"value": Vector3(0.1, 0.25, 0.6)
+}
+sky_horizon={
+"type": "vec3",
+"value": Vector3(0.5, 0.65, 0.8)
+}
+sky_ground_h={
+"type": "vec3",
+"value": Vector3(0.23, 0.23, 0.17)
+}
+sky_ground_b={
+"type": "vec3",
+"value": Vector3(0.05, 0.05, 0.02)
+}
+sky_sun_col={
+"type": "vec3",
+"value": Vector3(1, 0.87, 0.67)
+}
+sky_cloud_lit={
+"type": "vec3",
+"value": Vector3(1, 0.98, 0.93)
+}
+sky_cloud_shade={
+"type": "vec3",
+"value": Vector3(0.32, 0.38, 0.49)
+}
+sky_dusk={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+mist={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+mist_sun={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+sky_moon={
+"type": "vec4",
+"value": Vector4(0, 1, 0, 0)
+}
+sky_night={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+haze_dir={
+"type": "vec3",
+"value": Vector3(0, 1, 0)
+}
+sky_misc={
+"type": "vec4",
+"value": Vector4(0.6, 1, 30, 1)
+}
+day_tint={
+"type": "vec3",
+"value": Vector3(1, 1, 1)
 }
 cloud_wind={
 "type": "vec2",

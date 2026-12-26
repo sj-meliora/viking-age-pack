@@ -76,7 +76,7 @@ void fragment() {
 		ALBEDO = mix(ALBEDO, SNOW_COL * 0.95, sk * 0.9);
 	}
 	ROUGHNESS = 0.85;
-	SPECULAR = 0.2;
+	SPECULAR = 0.0; // 낮은 해를 마주 보면 겉면 반사(0.2)가 잎의 색보다 밝아져 크림색 꽃처럼 떴다 (독립 평가)
 	BACKLIGHT = bare ? vec3(0.0) : col * vec3(1.05, 1.0, 0.6) * through;
 	if (review_mask > 0.5) { ALBEDO = vec3(0.0); ROUGHNESS = 1.0; METALLIC = 0.0; SPECULAR = 0.0; EMISSION = rm_color(RM_OTHER); }
 }

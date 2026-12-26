@@ -12,6 +12,8 @@ mkdir -p "$here/assets/hero" "$here/data"
 cp "$src/hero.glb" "$src/hero-8k.glb" "$here/assets/hero/"
 rm -f "$here/assets/hero"/hero-tunic*   # 옛 이름(튜닉과 허리띠만 입은 판)의 모델과, 그 모델에서 불러들인 텍스처
 cp "$src/outfit/hero-outfit.glb" "$src/outfit/hero-outfit-lod.glb" "$here/assets/hero/"
+cp "$src/use/hero-use.glb" "$here/assets/hero/"   # 앉기, 눕기의 동작과 맨발 (#47)
+cp "$src/use/furniture-motion.json" "$here/data/"
 python3 - "$src/scores.json" "$here/data/hero.json" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1]))["motion"]
@@ -64,6 +66,34 @@ compress/mode=2
 compress/high_quality=true
 compress/normal_map=$nm
 mipmaps/generate=true
+detect_3d/compress_to=0
+IMP
+done
+# 사람들 (#44~#46, pipeline/people): 아내와 영주의 아내의 모델과 동작(glb), 살과 머리카락과 옷의 그림.
+# lady-turn-*(고개를 돌릴 때의 명암)은 게임이 화소를 읽어서 층으로 쌓으므로, 압축하지 않고 불러들인다. 폰에는 압축을 푸는 기능이 없다
+wife="$here/../../pipeline/results/wife"
+mkdir -p "$here/assets/people"
+cp "$wife"/*.glb "$wife"/wife-*.png "$here/assets/people/"
+cp "$wife/wife-day.json" "$here/data/wife.json"
+lady="$here/../../pipeline/results/lady"
+cp "$lady/lady-day.glb" "$lady"/lady-*.png "$here/assets/people/"
+cp "$lady/lady-day.json" "$here/data/lady.json"
+for f in "$here/assets/people"/*.png; do
+case "$f" in *-n.png) nm=1;; *) nm=0;; esac
+mode=2; mip=true
+case "$f" in *-turn-*) mode=0; mip=false;; esac
+[ -f "$f.import" ] || cat > "$f.import" <<IMP
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+
+[params]
+
+compress/mode=$mode
+compress/high_quality=true
+compress/normal_map=$nm
+mipmaps/generate=$mip
 detect_3d/compress_to=0
 IMP
 done

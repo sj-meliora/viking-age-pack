@@ -1,0 +1,144 @@
+{
+ "seat": {
+  "center": [
+   0.0,
+   0.4964
+  ],
+  "height": 0.45
+ },
+ "fps": 30,
+ "clips": {
+  "sit_down": 1.833,
+  "sit_up": 1.5,
+  "sit": 4.0,
+  "bed_down": 6.1,
+  "bed_up": 5.167,
+  "lie": 5.0
+ },
+ "check": {
+  "sit_down": {
+   "seat": 0,
+   "back": 0,
+   "legL": 0,
+   "legR": 0,
+   "handL": 0,
+   "handR": 0
+  },
+  "sit": {
+   "seat": 0,
+   "back": 0,
+   "legL": 0,
+   "legR": 0,
+   "handL": 0,
+   "handR": 0
+  },
+  "sit_up": {
+   "seat": 0,
+   "back": 0,
+   "legL": 0,
+   "legR": 0,
+   "handL": 0,
+   "handR": 0
+  },
+  "bed_down": {
+   "seat": 22,
+   "back": 25,
+   "legL": 0,
+   "legR": 0,
+   "handL": 0,
+   "handR": 0
+  },
+  "lie": {
+   "seat": 0,
+   "back": 25,
+   "legL": 0,
+   "legR": 0,
+   "handL": 0,
+   "handR": 0
+  },
+  "bed_up": {
+   "seat": 22,
+   "back": 25,
+   "legL": 0,
+   "legR": 0,
+   "handL": 0,
+   "handR": 0
+  },
+  "sit_down_ponytail": {
+   "max_swing_deg": [
+    23.2,
+    49.7,
+    50.9
+   ],
+   "tip_offset_max_m": 0.051,
+   "loop_gap_m": 0.0
+  },
+  "sit_up_ponytail": {
+   "max_swing_deg": [
+    21.2,
+    53.3,
+    67.3
+   ],
+   "tip_offset_max_m": 0.069,
+   "loop_gap_m": 0.0
+  },
+  "sit_breath": {
+   "cycles": 1,
+   "max_move_mm": {
+    "neck": 4.3,
+    "upper_arm.L": 7.2,
+    "upper_arm.R": 7.3,
+    "head": 4.3
+   }
+  },
+  "sit_ponytail": {
+   "max_swing_deg": [
+    12.2,
+    12.6,
+    12.6
+   ],
+   "tip_offset_max_m": 0.002,
+   "loop_gap_m": 0.0
+  },
+  "bed_down_ponytail": {
+   "max_swing_deg": [
+    45.5,
+    49.8,
+    62.1
+   ],
+   "tip_offset_max_m": 0.075,
+   "loop_gap_m": 0.0
+  },
+  "bed_up_ponytail": {
+   "max_swing_deg": [
+    45.5,
+    53.2,
+    68.9
+   ],
+   "tip_offset_max_m": 0.072,
+   "loop_gap_m": 0.0
+  },
+  "lie_breath": {
+   "cycles": 1,
+   "max_move_mm": {
+    "neck": 4.3,
+    "upper_arm.L": 1.5,
+    "upper_arm.R": 1.5,
+    "head": 4.3
+   }
+  }
+ },
+ "bed": {
+  "center": [
+   0.0755,
+   1.1141
+  ],
+  "edge": 0.3391,
+  "lie": [
+   0.105,
+   0.783
+  ],
+  "sit_s": 1.833,
+  "wake_s": 3.533
+ }
+}

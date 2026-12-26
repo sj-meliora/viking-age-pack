@@ -5,6 +5,7 @@ render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled;
 
 uniform sampler2D noise_a : repeat_enable, filter_linear_mipmap;
 uniform vec3 smoke_col = vec3(0.36, 0.43, 0.47);  // 날씨마다 world.gd가 넣는다 (선형)
+uniform vec3 fire = vec3(0.0);  // 밤에 연기 구멍의 불빛이 연기의 밑동을 비춘다 (#39)
 uniform float amount = 0.34;   // 덩이 하나의 짙기
 uniform float k = 1.0;         // 크기와 오르는 높이의 배율. 훈제막의 틈에서 새는 연기는 작다 (#21)
 uniform float life = 11.0;     // 피어서 사라질 때까지 (초)
@@ -13,6 +14,7 @@ uniform vec2 wind = vec2(1.05, 0.35); // 바람 (m/s, 동쪽과 남쪽)
 varying float v_a;
 varying vec2 v_n;
 varying flat float v_seed;
+varying float v_fire;
 
 void vertex() {
 	float seed = INSTANCE_CUSTOM.y;
@@ -37,6 +39,7 @@ void vertex() {
 	VERTEX = (VIEW_MATRIX * vec4(c + right * q.x + up * q.y, 1.0)).xyz;
 	v_n = VERTEX.xy * 0.0 + UV * 2.0 - 1.0;
 	v_seed = turn;
+	v_fire = exp(-max(rise + drift.x * 0.4, 0.0) * 0.85);
 	v_a = smoothstep(0.0, 0.05, age) * pow(1.0 - age, 1.6);
 }
 
@@ -46,7 +49,7 @@ void fragment() {
 	float n = texture(noise_a, uv).r * 0.65 + texture(noise_a, uv * 2.3 + 0.4).r * 0.35;
 	// 가장자리를 노이즈로 파먹어서 동그란 덩이가 드러나지 않게 한다
 	float d = smoothstep(1.0, 0.15, r + (n - 0.5) * 1.1);
-	ALBEDO = smoke_col * (0.86 + 0.28 * n);
+	ALBEDO = smoke_col * (0.86 + 0.28 * n) + fire * v_fire * (0.7 + 0.6 * n);
 	ALPHA = clamp(d * v_a * amount, 0.0, 1.0);
 	if (review_mask > 0.5) ALPHA = 0.0;
 }

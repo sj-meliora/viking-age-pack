@@ -6,6 +6,7 @@ shader_type spatial;
 render_mode cull_disabled, world_vertex_coords, shadows_disabled;
 
 #include "res://shaders/review_mask.gdshaderinc"
+uniform float awake = 1.0; // 1 낮, 0 밤. 어스름에 멀어지듯 작아진다 (world.gd)
 const float SHOULDER = 0.05;
 const float ELBOW = 0.30;
 varying vec3 v_col;
@@ -54,7 +55,7 @@ void vertex() {
 	vec3 up = normalize(cross(f, side) * cos(bank) + side * sin(bank));
 	side = normalize(cross(up, f));
 	float d = distance(p0, CAMERA_POSITION_WORLD);
-	size *= max(1.0, d * 0.007); // 멀면 화소보다 가늘어져 깜박이므로 조금 키운다
+	size *= awake * max(1.0, d * 0.007); // 멀면 화소보다 가늘어져 깜박이므로 조금 키운다
 	VERTEX = p0 + (side * q.x + up * q.y + f * q.z) * size;
 	NORMAL = normalize(side * nl.x + up * nl.y + f * nl.z);
 	v_wing = step(0.75, UV.y);
