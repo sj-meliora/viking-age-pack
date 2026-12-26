@@ -123,6 +123,22 @@ def silhouette(gl, W, f, cal, shape):
     return np.asarray(im) > 0
 
 
+def hair_fit(gl, W, step=3):
+    """흘러내린 머리카락(뼈 hair.<줄>.<단>)의 아래 두 단에서 몸의 겉까지의 거리 중앙값(mm)과, 가슴뼈 기준으로 아래 끝이 흔들리는 폭(가장 큰 줄, mm)"""
+    names = [n for n in gl.jname if n.startswith("hair.")]
+    if not names: return None, None
+    low = [n for n in names if n.endswith(".2") or n.endswith(".3")]; tip = [n for n in names if n.endswith(".3")]
+    body = [p for p in gl.prims if p["name"] not in ("hair", "strand", "lash")]
+    from scipy.spatial import cKDTree
+    d = []
+    for f in range(0, len(W), step):
+        V = np.concatenate([gl.skin(W[f:f + 1], p)[0] for p in body]); tree = cKDTree(V)
+        d += list(tree.query(np.stack([gl.joint(W[f:f + 1], n)[0] for n in low]))[0])
+    ch = W[:, gl.joints[gl.jname.index("upper_chest")]]
+    sway = max(np.ptp(np.einsum("fji,fj->fi", ch[:, :3, :3], gl.joint(W, n) - ch[:, :3, 3]), axis=0).max() for n in tip)
+    return round(float(np.median(d) * 1000), 0), round(float(sway * 1000), 0)
+
+
 def picture_mask(pic):
     """그림의 사람 윤곽: 흰 배경과 바닥의 그림자(색이 없는 회색)를 뺀다. 구멍은 작은 것만 메운다(두 다리 사이는 메우지 않는다)"""
     from PIL import Image
@@ -152,11 +168,13 @@ def main(args):
         rows = np.nonzero(fg.any(1))[0]; crotch = rows[0] + int(0.52 * (rows[-1] - rows[0]))   # 가랑이 높이쯤(키의 52%)보다 위만: 다리의 길이는 사용자가 정한 것이라 빼고 잰다
         up = np.zeros_like(fg); up[:crotch] = True
         r["front_iou_upper"] = round(float((sil & fg & up).sum() / ((sil | fg) & up).sum()), 3)
+        r["idle_hair_gap_mm"], r["idle_hair_sway_mm"] = hair_fit(gl, W)
         allv = np.concatenate([gl.skin(W[:1], p)[0] for p in gl.prims]); r["height_m"] = round(float(allv[:, 1].max() - allv[:, 1].min()), 3)
         t, W = gl.sample("walk"); to = toe_out(gl, W); st = stance(gl, W, 30)
         r["walk_toe_out"] = [round(float(to[st[:, k], k].mean()), 1) if st[:, k].any() else None for k in range(2)]
         gap = (gl.joint(W, "foot.L")[:, 0] - gl.joint(W, "foot.R")[:, 0]); r["walk_feet_gap_min_cm"] = round(float(gap.min() * 100), 1)
         r["walk_arm_in_mm"] = round(float(penetration(gl, W).max() * 1000), 1)
+        r["walk_hair_gap_mm"], r["walk_hair_sway_mm"] = hair_fit(gl, W)
         res[nm] = r; print(nm, r, flush=True)
     json.dump(res, open(os.path.join(work, "judge.json"), "w"), ensure_ascii=False, indent=1)
 
