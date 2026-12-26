@@ -54,6 +54,7 @@ var _gs := 0.5
 var _gn := Vector2i.ZERO
 var farm: Farm # 울타리와 길 (scripts/farm.gd, #18)
 var crops: Crops # 개울 건너의 밭 (scripts/crops.gd, #19)
+var meadow: Meadow # 여름 풀밭의 이삭과 들꽃 (scripts/meadow.gd, #31)
 var garden: Garden # 텃밭의 채소와 건초더미 (scripts/garden.gd, #19)
 var yard: Yard # 우물, 장작더미, 창고, 돼지우리 (scripts/yard.gd, #20)
 var stream_mat: ShaderMaterial
@@ -115,6 +116,9 @@ func build() -> void:
 	_undergrowth()
 	_birds()
 	_tall_tufts()
+	meadow = Meadow.new()
+	add_child(meadow)
+	meadow.build(self)
 
 # ---------------------------------------------------------------- 노이즈 그림
 
@@ -641,6 +645,9 @@ func set_season(s: String) -> void:
 	season_grass = SEASON_GRASS[s]
 	for n in summer_only: n.visible = not w
 	for n in blooms_only: n.visible = s in ["summer", "spring"]
+	if meadow != null:
+		meadow.visible = meadow.ready_for(s)
+		if meadow.visible: meadow_flowers.visible = false # 여름에는 그림으로 심은 들꽃이 메시로 만든 꽃을 대신한다
 	if snow_mat == null:
 		snow_mat = _shader_mat("res://shaders/snow_cap.gdshader")
 	for m in snow_on: m.next_pass = snow_mat if w else null
@@ -3354,15 +3361,18 @@ func _ledge_spots(sd: int, dens: float) -> Array:
 
 func _update_tall_tufts(c: Vector2, inside: bool) -> void:
 	var half := UNDER_TILE * 0.71
+	var mead := meadow != null and meadow.ready_for(season) # 여름에는 그림으로 심은 띠가 풀밭의 다발을 대신한다
+	if meadow != null: meadow.visible = mead and not inside
 	for t in tall_tiles:
 		var d: float = c.distance_to(t[1])
 		var far := 80.0 if t[3] else 62.0
-		var on: bool = not inside and d - half < far and (t[3] or d + half > 15.0)
+		var on: bool = not inside and d - half < far and (t[3] or (d + half > 15.0 and not mead))
 		t[0].visible = on
 		if on: t[0].multimesh.visible_instance_count = int(t[2] * lerpf(1.0, 0.35, smoothstep(26.0, far, d)) * lerpf(0.6, 1.0, grass_level) * season_grass)
 
 # 들꽃: 흰 꽃과 노란 꽃이 풀 사이에 드문드문 핀다
 var flower_mesh: Mesh
+var meadow_flowers: MultiMeshInstance3D # 풀밭에 메시로 만든 꽃
 var flower_mat: ShaderMaterial
 
 func _flowers() -> void:
@@ -3454,6 +3464,7 @@ void fragment() {
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_add("flowers", mi)
 	blooms_only.append(mi)
+	meadow_flowers = mi
 
 func _add(group: String, n: Node) -> void:
 	add_child(n)
