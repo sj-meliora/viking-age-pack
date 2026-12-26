@@ -154,6 +154,13 @@ def foot_lift(gl, W, step=5):
     return round(float(np.median(out) * 1000), 1) if out else None
 
 
+def head_motion(gl, W):
+    """머리의 세계 회전이 평균에서 벗어나는 폭(도, [숙임, 돌림, 기울임]). glTF의 x는 옆, y는 위, z는 앞뒤다"""
+    i = gl.jname.index("head"); D = R.from_matrix(np.einsum("fij,jk->fik", W[:, gl.joints[i], :3, :3], gl.ibm[i][:3, :3]))
+    rv = (D * D.mean().inv()).as_rotvec()
+    return [round(float(np.degrees(np.ptp(rv[:, a]))), 1) for a in (0, 1, 2)]
+
+
 def picture_mask(pic):
     """그림의 사람 윤곽: 흰 배경과 바닥의 그림자(색이 없는 회색)를 뺀다. 구멍은 작은 것만 메운다(두 다리 사이는 메우지 않는다)"""
     from PIL import Image
@@ -185,12 +192,14 @@ def main(args):
         r["front_iou_upper"] = round(float((sil & fg & up).sum() / ((sil | fg) & up).sum()), 3)
         r["idle_hair_gap_mm"], r["idle_hair_sway_mm"] = hair_fit(gl, W)
         r["idle_foot_lift_mm"] = foot_lift(gl, W)
+        r["idle_head_deg"] = head_motion(gl, W)
         allv = np.concatenate([gl.skin(W[:1], p)[0] for p in gl.prims]); r["height_m"] = round(float(allv[:, 1].max() - allv[:, 1].min()), 3)
         t, W = gl.sample("walk"); to = toe_out(gl, W); st = stance(gl, W, 30)
         r["walk_toe_out"] = [round(float(to[st[:, k], k].mean()), 1) if st[:, k].any() else None for k in range(2)]
         gap = (gl.joint(W, "foot.L")[:, 0] - gl.joint(W, "foot.R")[:, 0]); r["walk_feet_gap_min_cm"] = round(float(gap.min() * 100), 1)
         r["walk_arm_in_mm"] = round(float(penetration(gl, W).max() * 1000), 1)
         r["walk_hair_gap_mm"], r["walk_hair_sway_mm"] = hair_fit(gl, W)
+        r["walk_head_deg"] = head_motion(gl, W)
         res[nm] = r; print(nm, r, flush=True)
     json.dump(res, open(os.path.join(work, "judge.json"), "w"), ensure_ascii=False, indent=1)
 

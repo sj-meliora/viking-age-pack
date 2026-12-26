@@ -138,6 +138,19 @@ def center_head(rig, Rw, share):
     return np.degrees(np.linalg.norm(C.as_rotvec()))
 
 
+def steady_head(rig, Rw, rng):
+    """머리의 세계 회전이 평균에서 벗어나는 폭을 축마다 rng(도, [숙임, 돌림, 기울임]) 안으로 줄인다. 목은 그대로 흔들리고 머리만 제자리를 지킨다.
+    모션 캡처의 사람은 서서 두리번거려서(숙임 9.6, 돌림 17.8, 기울임 13.1도), 찍을 때마다 얼굴의 각도가 달라졌다. 반환: 줄이기 전과 뒤의 폭"""
+    h = rig.idx["head"]; D = Rotation.from_matrix(Rw[:, h] @ rig.T[h][:3, :3].T); M = D.mean()
+    rv = (D * M.inv()).as_rotvec()                                            # 세계 축: x 옆(숙임), y 앞뒤(기울임), z 위(돌림)
+    axes = [0, 2, 1]; before = [float(np.degrees(np.ptp(rv[:, a]))) for a in axes]
+    for a, r in zip(axes, rng):
+        p = np.degrees(np.ptp(rv[:, a]))
+        if p > r: rv[:, a] = (rv[:, a] - rv[:, a].mean()) * (r / p) + rv[:, a].mean()
+    Rw[:, h] = (Rotation.from_rotvec(rv) * M).as_matrix() @ rig.T[h][:3, :3]
+    return before, [float(np.degrees(np.ptp(rv[:, a]))) for a in axes]
+
+
 def center_to_pose(rig, Rw, names):
     """뼈마다 세계 회전의 평균을 팔을 내린 쉬는 자세(그림의 자세)로 옮긴다. 움직임(평균에서 벗어난 몫)은 모션 캡처의 것을 지킨다"""
     out = []
@@ -349,6 +362,9 @@ def main(cfg_path, out):
         print("  골반이 향한 쪽의 평균을 그림의 자세로 옮김: %.1f도" % center_to_pose(rig, Rw, ["hips"])[0])
         print("  등뼈의 굽은 모양을 그림의 것으로 옮김: " + ", ".join("%s %.1f도" % x for x in zip(m["spine_to_picture"], center_local(rig, Rw, m["spine_to_picture"]))))
         print("  머리를 앞으로 %.1f도 되돌림" % center_head(rig, Rw, m["neck_share"]))
+        if "head_range" in m:
+            b, a = steady_head(rig, Rw, m["head_range"])
+            print("  머리가 흔들리는 폭(숙임, 돌림, 기울임): %.1f, %.1f, %.1f도 → %.1f, %.1f, %.1f도" % (*b, *a))
         arm = [k + "." + s for s in "LR" for k in m["to_picture"]]
         print("  %s의 평균을 그림의 자세로 옮김: " % ", ".join(m["to_picture"]) + ", ".join("%s %.1f도" % (n, d) for n, d in zip(arm, center_to_pose(rig, Rw, arm))))
         if clip == "walk":
