@@ -147,14 +147,28 @@ def normals(V, tris):
     return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
 
 
-def picture_contour(img, mask, view, cal, zmin_hair, scale=0.5):
-    """그림의 윤곽 점 (반 배율). 머리카락의 화소와 가는 끈은 뺀다"""
-    m = nd.binary_opening(mask, structure=np.ones((11, 11)))                   # 수영복의 끈과 매듭을 지운다
-    a = img.astype(float); hair = (a[..., 2] < 0.62 * a[..., 0]) & (a[..., 0] > 80) & (a[..., 0] - a[..., 2] > 45)
-    rows = np.arange(len(mask)); zr = (cal[2] - rows) * cal[0]; hair &= (zr > zmin_hair)[:, None]
-    hair = nd.binary_dilation(nd.binary_opening(hair, iterations=1), iterations=6)
-    edge = m & ~nd.binary_erosion(m); edge &= ~hair
-    ys, xs = np.nonzero(edge); return np.stack([xs, ys], 1) * scale, m
+def rim_vertices(V, tris, N, view, cal, shape, skip):
+    """메시를 그림에 투영했을 때 윤곽에 놓이는 점(시선과 거의 직각인 면의 점)"""
+    dview = np.array([0, 1, 0]) if view in ("front", "back") else np.array([1, 0, 0])
+    mk = render(V, tris, view, cal, shape); rim = mk & ~nd.binary_erosion(mk)
+    dt = nd.distance_transform_edt(~rim); q = C.to_pixel(view, V, cal) * 0.5
+    qi = np.clip(np.round(q).astype(int), 0, [mk.shape[1] - 1, mk.shape[0] - 1])
+    return np.nonzero((np.abs(N @ dview) < 0.4) & (dt[qi[:, 1], qi[:, 0]] < 1.5) & ~skip)[0], q, mk
+
+
+def march(V, N, idx, q, view, cal, pm, reach):
+    """윤곽의 점에서 그 점의 법선을 따라 그림의 윤곽까지 걷는다 (반 배율 화소).
+    그림의 몸 안에서 시작하면 바깥으로, 몸 밖에서 시작하면 안으로 걷는다. 반환: 법선 방향으로 옮길 거리(화소, 못 찾으면 nan), 화면의 법선"""
+    n2 = C.to_pixel(view, V[idx] + 0.005 * N[idx], cal) - C.to_pixel(view, V[idx], cal)
+    n2 /= np.maximum(np.linalg.norm(n2, axis=1, keepdims=True), 1e-12)
+    h, w = pm.shape; t = np.arange(0.5, reach + 0.01, 0.5)
+    def inside(p):
+        x = np.clip(np.round(p[..., 0]).astype(int), 0, w - 1); y = np.clip(np.round(p[..., 1]).astype(int), 0, h - 1); return pm[y, x]
+    q0 = q[idx]; in0 = inside(q0)
+    out_t = inside(q0[:, None] + n2[:, None] * t[None, :, None]); in_t = inside(q0[:, None] - n2[:, None] * t[None, :, None])
+    first_out = np.where((~out_t).any(1), t[np.argmax(~out_t, 1)] - 0.25, np.nan)       # 안에서 바깥으로 나가는 곳
+    first_in = np.where(in_t.any(1), -(t[np.argmax(in_t, 1)] - 0.25), np.nan)          # 밖에서 안으로 들어가는 곳
+    return np.where(in0, first_out, first_in), n2
 
 
 def fit(V, tris, tp, head, see, imgs, cfg, out):
@@ -165,31 +179,18 @@ def fit(V, tris, tp, head, see, imgs, cfg, out):
     fixed = k0 | ~tp.body                                                               # 머리와 눈의 도우미는 0.1.102 그대로
     pin_w[fixed] = 1.0; a, b, lo = F["neck_free"]; pin_w[k1] = np.clip((z[k1] - a) / (b - a), lo, 1)   # 목은 아래로 갈수록 덜 묶는다
     pin_to[hk | ~tp.body] = head.v[hk | ~tp.body]
-    ends = tp.weight(("wrist", "metacarpal", "finger", "foot", "toe")) > 0.5            # 손과 발은 당기지 않는다
-    arms = tp.weight(("upperarm", "lowerarm", "shoulder01")) > 0.5
-    cont = {v: picture_contour(imgs[v], see["mask." + v], v, see["cal." + v], F["hair_from"]) for v in ("front", "left", "back")}
-    trees = {v: cKDTree(cont[v][0]) for v in cont}
     LL = (L.T @ L).tocsc(); log = []
     for it in range(F["iterations"]):
         N = normals(V, tris); rows = {0: [], 1: [], 2: []}
         for view in ("front", "left", "back"):
-            cal = see["cal." + view]; ax, sg = C.view_axis(view)
-            dview = np.array([0, 1, 0]) if view in ("front", "back") else np.array([1, 0, 0])
-            mk = render(V, tris, view, cal, see["mask." + view].shape); rim = mk & ~nd.binary_erosion(mk)
-            dt = nd.distance_transform_edt(~rim); q = C.to_pixel(view, V, cal) * 0.5
-            qi = np.clip(np.round(q).astype(int), 0, [mk.shape[1] - 1, mk.shape[0] - 1])
-            cand = (np.abs(N @ dview) < 0.4) & (dt[qi[:, 1], qi[:, 0]] < 1.5) & ~hk & tp.body & ~ends
-            if view == "left": cand &= ~arms                                                 # 옆 그림의 팔은 카메라를 향해 짧게 보여서 당기지 않는다
-            idx = np.nonzero(cand)[0]; d, j = trees[view].query(q[idx], distance_upper_bound=F["reach"] * 0.5)
-            ok = np.isfinite(d); idx, j = idx[ok], j[ok]; tgt = cont[view][0][j]
-            n2 = np.stack([N[idx, ax] * sg, -N[idx, 2]], 1); dd = tgt - q[idx]
-            ok = (np.einsum("ij,ij->i", dd, n2) / np.maximum(np.linalg.norm(dd, axis=1), 1e-9) > 0.5) | (np.linalg.norm(dd, axis=1) < 2)
-            idx, dd = idx[ok], dd[ok]; s = cal[0] / 0.5
+            cal = see["cal." + view]; ax, sg = C.view_axis(view); pm = picture_mask(see, view)
+            idx, q, _ = rim_vertices(V, tris, N, view, cal, see["mask." + view].shape, skips(V, N, tp, hk, view, F))
+            d, n2 = march(V, N, idx, q, view, cal, pm, F["reach"] * 0.5)
+            ok = np.isfinite(d); idx, dd = idx[ok], d[ok, None] * n2[ok]; s = cal[0] / 0.5
             rows[ax].append((idx, sg * dd[:, 0] * s)); rows[2].append((idx, -dd[:, 1] * s))
-            log.append((it, view, len(idx), float(np.median(np.abs(dd)) * s * 1000) if len(idx) else 0))
+            log.append((it, view, len(idx), float(np.median(np.abs(d[ok])) * s * 1000) if ok.any() else 0))
         Dn = np.zeros_like(V)
         for c in range(3):
-            if not rows[c] and c != 2: continue
             idx = np.concatenate([r[0] for r in rows[c]]) if rows[c] else np.zeros(0, int); b = np.concatenate([r[1] for r in rows[c]]) if rows[c] else np.zeros(0)
             A = sparse.coo_matrix((np.full(len(idx), F["pull"]), (idx, idx)), (n, n)).tocsr()
             rhs = np.bincount(idx, weights=b * F["pull"], minlength=n)
@@ -202,19 +203,33 @@ def fit(V, tris, tp, head, see, imgs, cfg, out):
     return V, log
 
 
-def error(V, tris, see, view, tp):
-    """윤곽의 어긋남: 그림의 윤곽 점마다 메시의 윤곽까지의 거리(mm)와, 메시의 윤곽 점마다 그림까지의 거리"""
-    cal = see["cal." + view]; mk = render(V, tris, view, cal, see["mask." + view].shape)
-    pm = nd.binary_opening(see["mask." + view], structure=np.ones((11, 11)))[::2, ::2][:mk.shape[0], :mk.shape[1]]
-    e1 = pm & ~nd.binary_erosion(pm); e2 = mk & ~nd.binary_erosion(mk)
-    d1 = nd.distance_transform_edt(~e2)[e1] * cal[0] * 2000; d2 = nd.distance_transform_edt(~e1)[e2] * cal[0] * 2000
-    return mk, pm, np.concatenate([d1, d2])
+def picture_mask(see, view):
+    """그림의 몸 (반 배율). 수영복의 끈과 매듭은 지운다"""
+    return nd.binary_opening(see["mask." + view], structure=np.ones((11, 11)))[::2, ::2]
 
 
-def check(V, tris, see, imgs, out, name):
+def skips(V, N, tp, hk, view, F):
+    """윤곽으로 당기지 않는 점: 머리와 목, 손과 발, 머리카락이 가리는 곳, 옆 그림의 팔"""
+    sk = hk | ~tp.body | (tp.weight(("wrist", "metacarpal", "finger", "foot", "toe")) > 0.5)
+    hz = F["hair"]
+    if view in ("front", "back"): sk |= (V[:, 2] > hz["front_back"][0]) & (np.abs(V[:, 0]) < hz["front_back"][1])
+    else: sk |= ((V[:, 2] > hz["left"][0]) & (N[:, 1] > 0.2)) | (tp.weight(("upperarm", "lowerarm", "shoulder01")) > 0.5)
+    return sk
+
+
+def error(V, tris, tp, head, see, view, F):
+    """윤곽의 어긋남(mm): 당기는 점마다 법선을 따라 그림의 윤곽까지 잰 거리. 못 찾은 점은 한계 거리로 센다"""
+    cal = see["cal." + view]; N = normals(V, tris); hk = np.zeros(len(V), bool); hk[head.idx] = True
+    idx, q, mk = rim_vertices(V, tris, N, view, cal, see["mask." + view].shape, skips(V, N, tp, hk, view, F))
+    d, _ = march(V, N, idx, q, view, cal, picture_mask(see, view), F["reach"] * 0.5)
+    d = np.where(np.isfinite(d), np.abs(d), F["reach"] * 0.5) * cal[0] * 2000
+    return mk, d
+
+
+def check(V, tris, tp, head, see, imgs, F, out, name):
     tiles = []; stats = {}
     for view in ("front", "left", "back"):
-        mk, pm, d = error(V, tris, see, view, None); stats[view] = (np.median(d), np.percentile(d, 95))
+        mk, d = error(V, tris, tp, head, see, view, F); stats[view] = (np.median(d), np.percentile(d, 95))
         im = Image.fromarray(imgs[view][::2, ::2][:mk.shape[0], :mk.shape[1]]).convert("RGB")
         ov = np.asarray(im).astype(float); e = mk & ~nd.binary_erosion(mk, iterations=2)
         ov[mk] = ov[mk] * 0.55 + np.array([60, 140, 255]) * 0.45; ov[e] = [20, 40, 200]
@@ -232,10 +247,10 @@ def main(cfg_path, out):
     T = targets(see, cfg); floor = float(see["floor"])
     V, used = pose(tp, head, T, see, floor, cfg["shape"]["toe_out"])
     V[head.idx] = head.v[head.idx]; V[~tp.body] = head.v[~tp.body]
-    s0 = check(V, tp.tris, see, imgs, out, "shape-posed.jpg")
+    s0 = check(V, tp.tris, tp, head, see, imgs, cfg["shape"]["fit"], out, "shape-posed.jpg")
     print("자세만 맞춘 뒤 윤곽의 어긋남(mm, 중앙/95%):", {k: tuple(round(float(x), 1) for x in v) for k, v in s0.items()})
     V, log = fit(V, tp.tris, tp, head, see, imgs, cfg, out)
-    s1 = check(V, tp.tris, see, imgs, out, "shape.jpg")
+    s1 = check(V, tp.tris, tp, head, see, imgs, cfg["shape"]["fit"], out, "shape.jpg")
     print("윤곽에 맞춘 뒤 윤곽의 어긋남(mm, 중앙/95%):", {k: tuple(round(float(x), 1) for x in v) for k, v in s1.items()})
     np.savez_compressed(os.path.join(out, "shape.npz"), v=V, tris=tp.tris, floor=floor, **{"j." + k: v for k, v in used.items()})
 
