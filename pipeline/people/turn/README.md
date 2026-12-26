@@ -38,6 +38,9 @@
 | `lobe.py` | 귀에서 접히거나 뒤집힌 삼각형을 펴고 귓불을 매끄럽게 한다. | `turn.lobe` |
 | `reseat.py` | 귀를 지금의 카메라와 볼에 맞춰 영상의 자리로 다시 옮긴다. | `turn.ear`, `turn.reseat` |
 | `mirror.py` | 영상에 찍히지 않은 오른쪽 옆면을, 잘 찍힌 왼쪽을 뒤집어 채운다. | `turn.front`, `turn.mirror` |
+| `symm.py` | 영상으로 다 맞춘 왼쪽의 형태를 오른쪽에 옮긴다. 정면 사진에서 보이는 윤곽은 지키고, 옆을 보는 면과 귀, 눈꺼풀의 깊이만 바꾼다. | `turn.symm` |
+| `braidback.py` | 오른쪽 땋은 머리를 오른쪽 영상에서 보이는 자리까지 뒤로 물리고, 그만큼 머리띠의 뒤쪽 가장자리를 넓힌다. | `turn.braidback` |
+| `rearfit.py` | 뒤통수의 오른쪽을 오른쪽 영상의 윤곽에 맞춘다. 이미 맞은 왼쪽 영상의 윤곽을 함께 넣어서 지킨다. | `turn.rearfit` |
 
 ## 머리카락과 머리띠의 형태
 
@@ -85,9 +88,9 @@
 | `fine.py` | 입처럼 좁은 자리의 색을 정면 사진에 텍스처의 화소마다 맞춘다. | `turn.fine`, `turn.lids` |
 | `rankcurve.py` | 귀, 땋은 머리, 머리띠의 색을 밝기의 단계마다 맞춘다. | `turn.ingame`, `turn.rankcurve` |
 | `plate.py` | 정면의 옆머리 윤곽을 맡은 반투명한 판(fringe.py)의 색을 게임에서 재서 사진에 맞춘다. | `turn.plate` |
-| `angle.py` | 고개를 돌릴 때 얼굴과 머리카락의 명암이 영상처럼 바뀌게 하는 작은 지도를 만든다. | `turn.angle`, `turn.ingame` |
-| [`symm.py`](symm.py) | 영상으로 다 맞춘 왼쪽의 형태를, 정면 사진의 윤곽을 지키면서 오른쪽에 옮긴다 (`lash.py` 뒤, `stand.py` 앞) |
+| `angle.py` | 고개를 돌릴 때 얼굴과 머리카락의 명암이 영상처럼 바뀌게 하는 작은 지도를 만든다. `--right`는 오른쪽의 두 층을 오른쪽 영상에서 잰다. | `turn.angle`, `turn.ingame` |
 | `twin.py` | 영상에 찍히지 않은 오른쪽의 완성된 색을, 다 맞춘 왼쪽에서 뒤집어 옮기는 지도를 만든다. | `turn.front`, `turn.twin` |
+| `right.py` | 오른쪽 영상에서 머리띠의 무늬, 땋은 머리의 가닥, 관자놀이와 흘러내린 머리의 결을 가져온다. 넓은 색과 살은 그대로 둔다. | `turn.right` |
 | `mane.py` | 뒤를 향한 머리카락의 자리를 텍스처 위에 적는다. | `turn.front`, `turn.mane`, `turn.twin` |
 
 ## 재기

@@ -29,11 +29,9 @@ uniform float nudge = 0.004;                         // 판을 보는 쪽으로 
 varying flat float v_show;
 #endif
 varying vec4 v_open;
-varying flat float v_side;                           // 앞빛이 드는 쪽 (turn.gdshaderinc의 side_of)
 
 void vertex() {
 	v_open = (COLOR * 255.0 - 128.0) / 127.0;
-	v_side = side_of(to_rest * INV_VIEW_MATRIX[2].xyz);
 #ifdef SOFT
 	vec3 eye = to_rest * INV_VIEW_MATRIX[2].xyz;
 	float yaw = abs(degrees(atan(eye.x, eye.z)));
@@ -68,7 +66,7 @@ void light() {
 	vec3 l = to_rest * (INV_VIEW_MATRIX * vec4(LIGHT, 0.0)).xyz;
 	vec3 sunward = LIGHT;
 	if (portrait > 0.0 && LIGHT_IS_DIRECTIONAL) {
-		l = normalize(mix(l, normalize(mix(normalize(key), to_rest * (INV_VIEW_MATRIX * vec4(normalize(key) * vec3(v_side, 1.0, 1.0), 0.0)).xyz, key_view)), portrait));
+		l = normalize(mix(l, normalize(mix(normalize(key), to_rest * (INV_VIEW_MATRIX * vec4(normalize(key), 0.0)).xyz, key_view)), portrait));
 		sunward = (VIEW_MATRIX * vec4(transpose(to_rest) * l, 0.0)).xyz;
 	}
 	bool known = dot(v_open.xyz, v_open.xyz) >= 0.2;

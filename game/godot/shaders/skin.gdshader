@@ -70,7 +70,6 @@ varying float v_f0;
 varying float v_hair;
 varying float v_dip;
 varying float v_ear;
-varying flat float v_side;                           // 앞빛이 드는 쪽 (turn.gdshaderinc의 side_of)
 
 // 카메라가 얼굴의 앞에 있으면 0, 옆과 뒤로 가면 1
 float aside(mat4 inv_view) {
@@ -96,7 +95,6 @@ float ahead(mat4 inv_view) {
 void vertex() {
 	// 팔다리와 발에는 구워 둔 원뿔이 없다. 정점 색이 없으면 흰색으로 읽혀서, 빛이 닫힌 것으로 셈해 새까매졌다
 	v_open = marked ? (COLOR * 255.0 - 128.0) / 127.0 : vec4(0.0);
-	v_side = side_of(to_rest * INV_VIEW_MATRIX[2].xyz);
 }
 
 void fragment() {
@@ -165,7 +163,7 @@ void fragment() {
 	float down = clamp(-(INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y, 0.0, 1.0);
 	if (!eye) c *= mix(vec3(1.0), under_tint, down * (1.0 - hair) * smoothstep(under_from, under_from + 0.02, UV.x));
 	if (eye) c *= 1.0 - eye_dim * (1.0 - smoothstep(eye_side.x, eye_side.y, ahead(INV_VIEW_MATRIX)));
-	if (!eye && fall.x > 0.0) c *= exp2(-fall.x * fall_tint * max(fall.y - NORMAL.x * v_side, 0.0) * (1.0 - 0.5 * hair) * mix(1.0, fall_neck.y, smoothstep(fall_neck.x, fall_neck.x + 0.05, UV.x)) * (1.0 - v_ear));
+	if (!eye && fall.x > 0.0) c *= exp2(-fall.x * fall_tint * max(fall.y - NORMAL.x, 0.0) * (1.0 - 0.5 * hair) * mix(1.0, fall_neck.y, smoothstep(fall_neck.x, fall_neck.x + 0.05, UV.x)) * (1.0 - v_ear));
 	if (!eye) c *= turned(UV, to_rest * INV_VIEW_MATRIX[2].xyz);
 	ALBEDO = c;
 	EMISSION = c * mix(fill_color, vec3(0.93, 0.90, 0.89), v_dip) * fill * (eye ? eye_fill : 1.0 + lift * dip + under * down);
@@ -185,7 +183,7 @@ void light() {
 	float nl = dot(NORMAL, sunward);
 	if (portrait > 0.0 && LIGHT_IS_DIRECTIONAL) {
 		// 해가 어느 쪽에 있든 얼굴에는 앞에서 드는 부드러운 빛이 남는다. 해의 색과 세기는 그대로 쓴다
-		vec3 to_key = normalize(mix((VIEW_MATRIX * vec4(transpose(to_rest) * normalize(key), 0.0)).xyz, normalize(key) * vec3(v_side, 1.0, 1.0), key_view));
+		vec3 to_key = normalize(mix((VIEW_MATRIX * vec4(transpose(to_rest) * normalize(key), 0.0)).xyz, normalize(key), key_view));
 		sunward = normalize(mix(LIGHT, to_key, portrait));
 		nl = dot(NORMAL, sunward);
 	}

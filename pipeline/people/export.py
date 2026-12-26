@@ -309,12 +309,33 @@ def tone(cfg, out, dst, tc):
                 a[r0:r1, x0:, :3] = a[r0:r1, np.round(x0 - 1 - (n - x0) * q["pace"]).astype(int), :3] * np.interp(n, [x0, a.shape[1] - 1], [1, q["dim"]])[:, None]
         for (x0, y0, x1, y1), (u0, u1), (v0, v1), k in tc.get("shade", {}).get(nm, []):      # 귀 뒤와 땋은 머리 밑에서 시작하는 머리카락의 그늘: [칸], 가로로 u0에서는 다 드리우고 u1에서 사라진다, 세로로 v0과 v1도 같다, 남기는 빛의 몫
             b = np.s_[y0:y1, x0:x1]; yy, xx = np.mgrid[y0:y1, x0:x1]; st = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1)); m = st((u1 - xx) / (u1 - u0)) * st((v1 - yy) / (v1 - v0)); a[b][..., :3] = srgb(lin(a[b][..., :3]) * (1 - (1 - k) * m)[..., None])
+        if "right" in tc and nm in ("skin", "hair") and os.path.exists(os.path.join(HERE, "..", "..", tc["right"])):      # 오른쪽 영상에서 가져온 머리띠의 무늬와 머릿결(turn/right.py)
+            sys.path.append(os.path.join(HERE, "turn")); import right
+            a = right.apply(a, np.load(os.path.join(HERE, "..", "..", tc["right"])), nm)
+        if nm == "skin" and "clear" in tc: a[..., :3] = clear(a, tc["clear"])
         a = Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype("u1"))
         if nm == "cloth": a = bleed(cfg, a)
         if nm == "cloth" and "ribbon" in cfg:
             import ribbon
             a = Image.fromarray(ribbon.stamp(cfg, np.asarray(a), nm))
         a.convert("RGB" if nm == "limb" else a.mode).save(os.path.join(dst, tex_name(cfg, nm)), optimize=True)
+
+
+def clear(a, o, turn=2):
+    """살의 작은 점을 지운다. 둘레의 가운데값보다 어둡거나 붉고, 작고 둥근 자리만 둘레의 색으로 메운다. 가는 털과 살결은 둥글지 않거나 옅어서 남는다. 눈과 코, 입, 귀(keep의 타원)와 머리카락은 둔다. (사용자의 결정: 점과 주근깨를 넣지 않는다)"""
+    from skimage.color import lab2rgb, rgb2lab
+    q = rgb2lab(np.clip(a[..., :3], 0, 1)); w = np.zeros(a.shape[:2], bool)
+    for x0, y0, x1, y1 in o["boxes"]: w[y0:y1, x0:x1] = True
+    yy, xx = np.mgrid[:a.shape[0], :a.shape[1]]
+    for cx, cy, rx, ry in o["keep"]: w &= np.hypot((xx - cx) / rx, (yy - cy) / ry) > 1
+    w &= a[..., 3] < o["hair"]; m = np.stack([nd.median_filter(q[..., i], o["size"]) for i in range(3)], -1); e = nd.gaussian_filter(m[..., 0] - q[..., 0], .7) + o["red"] * nd.gaussian_filter(q[..., 1] - m[..., 1], .7)
+    lab, _ = nd.label(w & (e > o["edge"])); k = np.zeros(a.shape[:2]); n = 0
+    for i, s in enumerate(nd.find_objects(lab), 1):
+        b = lab[s] == i; h, l = b.shape
+        if e[s][b].max() < o["peak"] or max(h, l) > o["most"] or b.sum() < .45 * h * l or max(h, l) > 2.2 * min(h, l) + 1: continue
+        k[s] = np.maximum(k[s], b); n += 1
+    k = np.clip(nd.gaussian_filter(nd.binary_dilation(k > 0, iterations=3).astype(float), 1.2), 0, 1); print("지운 점 %d개" % n); b = np.clip(lab2rgb(q + (m - q) * k[..., None]), 0, 1)
+    return clear(np.dstack([b, a[..., 3]]), o, turn - 1) if turn > 1 else b
 
 
 def calm(v, t, head, b, c, times=4):
