@@ -37,7 +37,7 @@ cp "$terr/terrain.json" "$terr/terrain.bin" "$here/data/"
 farm="$here/../../pipeline/results/farm"
 mkdir -p "$here/assets/farm"
 cp "$farm/wattle.glb" "$farm/farm_ground.png" "$farm/bridge.glb" "$here/assets/farm/"
-cp "$farm/farm_crops.png" "$farm/crops.png" "$farm/crops_barley.png" "$farm/crops_oats.png" "$here/assets/farm/"
+cp "$farm/farm_crops.png" "$farm/crops.png" "$farm/crops_barley.png" "$farm/crops_oats.png" "$farm/crops_edge.png" "$here/assets/farm/"
 [ -f "$farm/sheaves.glb" ] && cp "$farm/sheaves.glb" "$here/assets/farm/" # 가을의 볏단 (sheaves.py)
 cp "$farm/garden.glb" "$farm/veg.png" "$farm/hay_col.png" "$farm/hay_nrm.png" "$farm/hay_card.png" "$here/assets/farm/"
 cp "$farm/yard.glb" "$farm/larder.png" "$here/assets/farm/"
@@ -119,7 +119,7 @@ IMP
 if [ -f "$1.import" ] && grep -q "^compress/mode=$2" "$1.import" && grep -q "^mipmaps/generate=true" "$1.import"; then rm "$1.import.new"; else mv "$1.import.new" "$1.import"; fi
 }
 for t in farm_ground farm_crops; do tex_import "$here/assets/farm/$t.png" 0; done
-for t in crops crops_barley crops_oats veg hay_col hay_nrm hay_card fish larder; do tex_import "$here/assets/farm/$t.png" 2; done
+for t in crops crops_barley crops_oats crops_edge veg hay_col hay_nrm hay_card fish larder; do tex_import "$here/assets/farm/$t.png" 2; done
 # 먼 땅의 상세 지도: 멀리서 보므로 밉맵을 만든다
 mkdir -p "$here/assets/terrain"
 cp "$terr/far.png" "$here/assets/terrain/"

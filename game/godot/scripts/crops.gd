@@ -62,6 +62,7 @@ func build(world: World) -> void:
 	hi = (hi + Vector2.ONE).ceil()
 	_shell(lo, hi)
 	_stalks(lo, hi)
+	_edges(lo, hi)
 	_lo = lo
 	_hi = hi
 
@@ -109,6 +110,57 @@ func _shell(lo: Vector2, hi: Vector2) -> void:
 			mi.extra_cull_margin = 1.2
 			w._add("crops", mi)
 			_shells.append(mi)
+
+# 먼 밭에 세우는 이삭의 띠 (crop_edge.gdshader). 2.4 m²에 하나를 고르게 흩고, 셰이더가 멀수록 성기게 줄인다. (#19)
+var EDGE_M2 := 2.4
+func _edges(lo: Vector2, hi: Vector2) -> void:
+	if not ResourceLoader.exists("res://assets/farm/crops_edge.png"): return
+	if OS.get_cmdline_user_args().has("--edges=0"): # 시험용
+		mats[0].set_shader_parameter("edge_on", 0.0)
+		return
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/crop_edge.gdshader")
+	mat.set_shader_parameter("noise_a", w.noise_a)
+	mat.set_shader_parameter("noise_b", w.noise_b)
+	mat.set_shader_parameter("tex", load("res://assets/farm/crops_edge.png"))
+	mat.set_shader_parameter("top_b", load("res://assets/farm/crops_barley.png"))
+	mat.set_shader_parameter("top_o", load("res://assets/farm/crops_oats.png"))
+	mats.append(mat)
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE
+	quad.material = mat
+	var r := RandomNumberGenerator.new()
+	r.seed = 2607
+	var step := sqrt(EDGE_M2)
+	var tiles := {}
+	for i in int((hi.x - lo.x) / step):
+		for j in int((hi.y - lo.y) / step):
+			var p := lo + Vector2(i + r.randf(), j + r.randf()) * step
+			var cu := Color(r.randf(), 0.0, r.randf(), r.randf_range(0.85, 1.15))
+			var c := _at(p.x, p.y)
+			if c.r + c.g < 0.5 or c.b < 0.45: continue
+			cu.g = 0.0 if c.r > c.g else 1.0
+			var key := Vector2i((p - lo) / SHELL)
+			if not tiles.has(key): tiles[key] = []
+			tiles[key].append([Vector3(p.x, w.height(p.x, p.y), p.y), cu])
+	for key in tiles:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = quad
+		mm.instance_count = tiles[key].size()
+		var at := Vector3(lo.x + (key.x + 0.5) * SHELL, 0.0, lo.y + (key.y + 0.5) * SHELL)
+		for i in tiles[key].size():
+			mm.set_instance_transform(i, Transform3D(Basis(), tiles[key][i][0] - at))
+			mm.set_instance_custom_data(i, tiles[key][i][1])
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.position = at
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.extra_cull_margin = 2.0
+		mi.visibility_range_end = 78.0 + SHELL * 0.75
+		w._add("crops", mi)
+		_shells.append(mi)
 
 func _kind_near(q: Array) -> float:
 	var r := 0.0

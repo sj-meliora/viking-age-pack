@@ -6,6 +6,8 @@
 만드는 것 (<out_dir>):
 - crops.png: 가까이에서 보는 줄기의 그림(RGBA). 가로로 네 칸이다: 보리 둘, 귀리 둘. 한 칸이 폭 0.5 m, 높이 1.0 m를 덮는다.
 - crops_barley.png, crops_oats.png: 멀리서 보는 밭의 윗면 그림(RGB, 위아래와 좌우가 이어진다). 한 장이 2 m다.
+- crops_edge.png: 25 m 밖의 밭에 세우는 이삭 띠의 그림(RGBA, 좌우가 이어진다). 폭 3.2 m, 높이 0.4 m다. 윗줄이 보리, 뒤집은 아랫줄이
+  귀리다. RGB는 색이 아니라 평균과의 비율(선형, 절반)이고, 게임이 먼 밭의 색에 곱한다. 그래서 윗면과 색이 어긋나지 않는다.
 
 모양 (Claude가 정한 결정): 늦여름에 거의 익은 밭이다. 보리는 이삭이 고개를 숙이고 긴 까끄라기가 뻗는다. 귀리는 이삭이 가지에
 성기게 매달리고 보리보다 희고 푸른 기가 남는다. 색의 기준은 references/farm-summer.jpg와 farm-autumn.jpg의 밭이다.
@@ -169,10 +171,67 @@ def top(kind, seed, N=512):
     return np.asarray(im.resize((N, N), Image.LANCZOS)).astype(float) / 255
 
 
+def edge(sheet, kind, seed, W=1024, H=128):
+    """밭을 낮게 옆에서 본 이삭의 띠. crops.png의 이삭 쪽을 뒤에서 앞으로 겹쳐 놓는다."""
+    rng = np.random.default_rng(seed)
+    ppm = W / 3.2
+    out = np.zeros((H, W, 4))
+    lin = sheet.copy()
+    lin[..., :3] = lin[..., :3] ** 2.2
+    base = np.array({"barley": (0.20, 0.135, 0.045), "oats": (0.19, 0.165, 0.065)}[kind]) * 0.7
+    c0 = 0 if kind == "barley" else 2
+    yy = np.arange(H)[:, None] / H
+    # 줄기 사이의 어두운 속: 아래쪽은 꽉 차 있고, 위로 가며 들쭉날쭉하게 끝난다
+    n = ndimage.gaussian_filter1d(rng.normal(size=W), 7, mode="wrap")
+    rim = 0.60 + 0.05 * n / n.std()
+    out[..., :3] = base
+    out[..., 3] = np.clip((yy - rim) * H / 2.0, 0, 1)
+    # 가까운 줄기는 17~25 m에서 밉맵의 옅은 알파를 0.14에서 잘라 그려서, 이삭이 한 뼘 남짓한 덩어리로 보인다. 띠도 같은 덩어리로 그려야
+    # 줄기가 끝나는 자리에서 결이 이어진다. 이삭을 한 올씩 그린 첫 판은 멀리서 평균으로 뭉개져 매끈한 판이 되었다.
+    D = 8
+    layers = 6
+    for j in range(layers):
+        f = j / (layers - 1)  # 0 뒤, 1 앞
+        for x0 in np.arange(0, W, 0.21 * ppm) + rng.uniform(0, 0.21 * ppm):
+            k = c0 + int(rng.integers(2))
+            cell = lin[:CH // 2, k * CW:(k + 1) * CW]
+            if rng.random() < 0.5:
+                cell = cell[:, ::-1]
+            pre = np.dstack([cell[..., :3] * cell[..., 3:], cell[..., 3:]]).reshape(CH // 2 // D, D, CW // D, D, 4).mean((1, 3))
+            z = ppm / CH * D * rng.uniform(0.9, 1.15)
+            size = (int(pre.shape[1] * z), int(pre.shape[0] * z))
+            m = np.stack([np.asarray(Image.fromarray(pre[..., q].astype(np.float32)).resize(size, Image.BICUBIC)) for q in range(4)], -1)
+            al = np.clip((m[..., 3] - 0.17) * 12 + 0.5, 0, 1)
+            col = np.clip(m[..., :3], 0, None) / np.maximum(m[..., 3:], 1e-3) * rng.uniform(0.70, 1.22)
+            top_ = int(H * (0.02 + 0.34 * f + rng.uniform(-0.06, 0.06))) - int((0.06 if kind == "barley" else 0.27) * size[1])
+            y0, y1 = max(0, -top_), min(size[1], H - top_)
+            if y1 <= y0:
+                continue
+            xs = (int(x0 + rng.uniform(-0.1, 0.1) * ppm) + np.arange(size[0])) % W
+            ys = np.arange(y0, y1) + top_
+            # 뒤의 이삭에 드리우는 그늘
+            sh = 1 - 0.45 * np.clip(ndimage.gaussian_filter(al, 3.5)[y0:y1], 0, 1)[..., None]
+            a = al[y0:y1, :, None]
+            old = out[np.ix_(ys, xs)]
+            new = np.dstack([old[..., :3] * sh * (1 - a) + col[y0:y1] * a, np.maximum(old[..., 3], al[y0:y1])])
+            out[np.ix_(ys, xs)] = new
+    out[..., :3] *= (1.25 - 0.75 * np.clip((yy - 0.15) / 0.6, 0, 1))[..., None]  # 위의 이삭은 하늘빛을 받고 아래는 그늘진다
+    w = out[..., 3:] * (yy < 0.72)[..., None]
+    mean = (out[..., :3] * w).sum((0, 1)) / w.sum((0, 1))
+    # 투명한 곳은 둘레의 색으로 채운다 (밉맵에서 가장자리가 검어지지 않게)
+    a = out[..., 3:]
+    f = np.dstack([ndimage.gaussian_filter(out[..., q] * a[..., 0], (6, 6), mode=("nearest", "wrap")) for q in range(3)])
+    g = ndimage.gaussian_filter(a[..., 0], (6, 6), mode=("nearest", "wrap"))[..., None]
+    rgb = out[..., :3] * a + (1 - a) * (f + mean * 1e-3) / (g + 1e-3)
+    return np.dstack([np.clip(rgb / mean * 0.5, 0, 1), a])
+
+
 def main(out):
     os.makedirs(out, exist_ok=True)
     sheet = np.concatenate([stalks("barley", 5), stalks("barley", 6), stalks("oats", 7), stalks("oats", 8)], 1)
     Image.fromarray((sheet * 255).round().astype(np.uint8), "RGBA").save(os.path.join(out, "crops.png"), optimize=True)
+    e = np.concatenate([edge(sheet, "barley", 21), edge(sheet, "oats", 22)[::-1]], 0)
+    Image.fromarray((e * 255).round().astype(np.uint8), "RGBA").save(os.path.join(out, "crops_edge.png"), optimize=True)
     t = np.concatenate([top("barley", 11), top("oats", 12)], 1)
     for i, k in enumerate(("barley", "oats")):
         Image.fromarray((t[:, i * 512:(i + 1) * 512] * 255).round().astype(np.uint8)).save(os.path.join(out, f"crops_{k}.png"), optimize=True)
