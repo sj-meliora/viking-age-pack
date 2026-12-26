@@ -259,6 +259,28 @@ def stretch_legs(V, BH, BT, used, floor, top, L):
     return V, BH, BT, used, float(m(floor)), add
 
 
+def stretch_arms(V, BH, BT, used, tp, k, band):
+    """T 자세에서 위팔과 아래팔(어깨관절에서 손목까지)을 바깥으로 k배 늘이고, 손은 모양 그대로 바깥으로 옮긴다. 팔과 손에 묶인 점만 그 몫만큼 움직인다.
+    다리만 늘이면 팔을 내렸을 때 손끝이 키의 0.43에 와서, 0.1.102(0.40)보다 팔이 짧아 보였다. 다리와 같은 배율이면 그림의 팔과 다리의 비가 돌아온다(12-27, 제안)."""
+    pref = ("clavicle", "shoulder", "upperarm", "lowerarm", "wrist", "metacarpal", "finger")
+    ss = lambda t: np.clip(t, 0, 1) ** 2 * (3 - 2 * np.clip(t, 0, 1))
+    V = V.copy(); BH = BH.copy(); BT = BT.copy(); used = dict(used)
+    for s, sg in (("L", 1), ("R", -1)):
+        sh = abs(used["shoulder." + s][0]); wr = abs(used["wrist." + s][0])
+        xs = np.linspace(0, 1.2, 24001); dx = xs[1] - xs[0]
+        w = ss((xs - sh + band) / (2 * band)) * ss((wr + band - xs) / (2 * band))        # 어깨관절과 손목 사이에서 1
+        cum = np.concatenate([[0], np.cumsum((w[1:] + w[:-1]) / 2 * dx)]); g = xs + (k - 1) * cum
+        m = lambda a: np.interp(a, xs, g)
+        wa = np.clip(tp.weight(pref, s), 0, 1); sel = np.sign(V[:, 0]) == sg
+        V[:, 0] = np.where(sel, V[:, 0] + (sg * m(np.abs(V[:, 0])) - V[:, 0]) * wa, V[:, 0])
+        for B in (BH, BT):
+            for i, nm in enumerate(tp.bones):
+                if nm.endswith("." + s) and nm.startswith(pref): B[i, 0] = sg * m(abs(B[i, 0]))
+        for j in ("elbow", "wrist"): p = used["%s.%s" % (j, s)].copy(); p[0] = sg * m(abs(p[0])); used["%s.%s" % (j, s)] = p
+        print("%s: 팔(어깨관절 %.3f에서 손목 %.3f까지)을 %.3f배, %.1f mm 늘임" % (s, sh, wr, k, (k - 1) * (wr - sh) * 1000))
+    return V, BH, BT, used
+
+
 def neck_pin(head, F):
     """0.1.102에 묶는 몫: 머리는 1, 목은 아래로, 옆으로 갈수록 0에 가깝게(승모근은 묶지 않는다: 0.1.102는 팔을 내린 자세라 T 자세의 어깨와 맞지 않는다)"""
     w = np.zeros(len(head.v)); k0 = np.unique(head.face_t[head.face_kind == 0]); k1 = np.setdiff1d(head.idx, k0)
@@ -322,7 +344,10 @@ def main(cfg_path, out):
     V, log = fit(V, tp.tris, tp, head, see, imgs, cfg, out)
     s1 = check(V, tp.tris, tp, head, see, imgs, cfg["shape"]["fit"], out, "shape.jpg")
     print("윤곽에 맞춘 뒤 윤곽의 어긋남(mm, 중앙/95%):", {k: tuple(round(float(x), 1) for x in v) for k, v in s1.items()})
-    fitted = V.copy(); span = leg_span(used); V, BH, BT, used, floor2, add = stretch_legs(V, BH, BT, used, floor, float(see["top"]), cfg["legs"])
+    span = leg_span(used); A = cfg.get("arms", {}); ka = A.get("scale", 1.0)
+    if ka == "legs": ka = 1 + (cfg["legs"]["height"] - (float(see["top"]) - floor)) / span          # 다리와 같은 배율
+    if ka != 1.0: V, BH, BT, used = stretch_arms(V, BH, BT, used, tp, float(ka), A["band"])         # 팔을 내린 몸(down.py)이 팔의 회전으로 돌려 더하도록 fitted에 넣는다
+    fitted = V.copy(); V, BH, BT, used, floor2, add = stretch_legs(V, BH, BT, used, floor, float(see["top"]), cfg["legs"])
     tiles = [C.shade(V, tp.tris, v, 900, light=C.view_light(v)) for v in ("front", "left", "back")]
     o = Image.new("RGB", (sum(t.width for t in tiles), 900), "white"); x = 0
     for t in tiles: o.paste(t, (x, 0)); x += t.width
