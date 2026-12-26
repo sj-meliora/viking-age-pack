@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """체형을 참고하는 전신 그림을 다듬는다: 얼굴 사진의 머리를 옮겨 붙이고, 키를 머리 높이의 일곱 배 반으로 고친다.
 
-    python3 pipeline/people/bodyref.py <전신 그림> <얼굴 사진> <나갈 그림> --task=<face_landmarker.task> [--heads=7.5] [--cut=0.16] [--smooth=1] [--steps=폴더]
+    python3 pipeline/people/bodyref.py <전신 그림> <얼굴 사진> <나갈 그림> --task=<face_landmarker.task> [--heads=7.5] [--cut=0.16] [--smooth=1] [--narrow=1] [--steps=폴더]
 
 - 생성 도구가 그린 전신 그림은 얼굴이 우리 인물과 다르고, 머리가 커서 키가 작아 보인다(머리 높이의 6.5배쯤).
 - 머리: 두 그림에서 MediaPipe로 얼굴의 점(눈꼬리, 코끝, 입꼬리, 턱 끝)을 찾아, 얼굴 사진을 전신 그림의 얼굴에 맞게 줄이고 옮긴다.
@@ -12,6 +12,8 @@
 - 살결: 생성 도구의 그림은 몸의 살에 물결 같은 줄무늬와 얼룩이 있다. 목 아래의 살만 밝기는 가장자리를 지키며 흐리고, 색은 넓게 고른다(smooth).
   무릎 위에 그려진 가는 호 같은 짙은 줄은 둘레의 살로 메운다. 몸을 만드는 넓은 명암(빗장뼈, 갈비, 무릎, 배꼽)은 남는다.
   붙인 머리, 손(손목 바깥), 발(발목 아래)은 두고, --smooth=0이면 건너뛴다. 손과 발을 흐리면 손톱과 발톱, 발가락 사이가 뭉개진다.
+- 몸의 폭: 머리만 줄이면 머리에 비해 몸이 넓어 보인다(사용자: "머리에 비해서 몸이 너무 장대한데"). --narrow=0.86이면 목 아래를 가로로 0.86배 좁힌다.
+  어깨 바깥의 팔은 길이를 두고 안으로 옮기며, 굵기만 세로로 같은 배율로 줄인다.
 - --steps를 주면 머리만 붙인 그림과 쓴 점을 그 폴더에 남긴다.
 """
 import os
@@ -124,6 +126,30 @@ def stretch(a, top, chin, neck, toe, heads, mid):
     return out.clip(0, 255), k, c1
 
 
+def narrow(a, c1, n1, cx, hh, s):
+    """목 아래의 몸을 가로로 s배 좁힌다. 머리는 두고, 턱에서 목까지 부드럽게 넘어간다.
+    어깨(가슴 폭의 절반 + 머리 높이의 0.1) 안은 가로로 줄이고, 그 바깥의 팔은 길이를 두고 안으로 옮기며 굵기만 세로로 s배 줄인다.
+    다리와 다리 사이, 발도 같은 배율로 좁아진다. 키는 바뀌지 않는다."""
+    h, w = a.shape[:2]; f = figure(a.round().astype("u1")); wid = f.sum(1)
+    arm = int(c1) + int(np.argmax(wid[int(c1):] > 3 * np.median(wid[int(c1):int(c1) + 30])))
+    arm_end = arm + int(np.argmax(wid[arm:] < 2.2 * np.median(wid[int(c1):int(c1) + 30])))
+    D = wid[arm_end + 8] / 2 + .1 * hh                                                  # 어깨의 끝
+    y = np.arange(h, dtype=float)[:, None]; x = np.arange(w, dtype=float)[None]
+    sr = 1 - (1 - s) * np.clip((y - c1) / max(n1 - c1, 1), 0, 1)                         # 줄마다의 가로 배율
+    d1 = x - cx; ad = np.abs(d1); inner = ad <= sr * D
+    d0 = np.where(inner, d1 / sr, np.sign(d1) * (ad + D * (1 - sr)))
+    sx = cx + d0                                                                        # 원래 그림의 열
+    band = f[max(arm - 40, 0):arm_end + 40]; rows = np.arange(band.shape[0])[:, None] + max(arm - 40, 0)
+    cnt = band.sum(0); yc = np.where(cnt > 0, (band * rows).sum(0) / np.maximum(cnt, 1), (arm + arm_end) / 2)
+    yc = nd.uniform_filter1d(yc, 31)                                                    # 열마다 팔의 가운데 줄
+    ycs = np.interp(sx, np.arange(w), yc)
+    sv = 1 - (1 - s) * np.clip((np.abs(sx - cx) - D) / (.3 * hh), 0, 1) * (y > c1)       # 어깨 바깥에서 팔의 굵기를 줄인다
+    wy = np.clip(2 - np.abs(y - ycs) / (.5 * hh), 0, 1)                                 # 팔의 둘레(머리 높이의 0.5 안)만, 1.0 밖은 그대로 (바닥을 끌어오지 않게)
+    sy = y + (y - ycs) * (1 / sv - 1) * wy
+    out = np.stack([nd.map_coordinates(a[..., c], [sy, sx], order=3, mode="nearest") for c in range(3)], -1)
+    return out.clip(0, 255), D
+
+
 def main():
     opt = dict(x[2:].split("=", 1) for x in sys.argv[1:] if x.startswith("--")); src, face, out = [x for x in sys.argv[1:] if not x.startswith("--")]
     a = np.asarray(Image.open(src).convert("RGB")); b = np.asarray(Image.open(face).convert("RGB")); h, w = a.shape[:2]
@@ -137,6 +163,10 @@ def main():
     wid = f2.sum(1); arm = top + np.argmax(wid[top:] > 3 * np.median(wid[int(chin):int(chin) + 40]))     # 팔이 시작하는 줄
     neck = min(arm - 8, chin + .5 * (arm - chin) + 20)
     o, k, c1 = stretch(c, top, chin, neck, toe, float(opt.get("heads", 7.5)), cx)
+    nw = float(opt.get("narrow", 1))
+    if nw != 1:                                                                         # 몸의 폭을 머리에 맞게 좁힌다 (--narrow=0.86)
+        n1 = c1 + (neck - chin) * (1 + k) / 2; o, D = narrow(o, c1, n1, cx, c1 - top, nw)
+        print("목 아래의 몸을 가로로 %.2f배로 (어깨의 끝은 가운데에서 %d화소)" % (nw, D))
     Image.fromarray(o.round().astype("u1")).save(out)
     if "steps" in opt:
         os.makedirs(opt["steps"], exist_ok=True); Image.fromarray(c.round().astype("u1")).save(os.path.join(opt["steps"], "pasted.png"))
