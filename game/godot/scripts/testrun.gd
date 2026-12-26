@@ -59,6 +59,7 @@ func _ready() -> void:
 	for g in String(args.get("hide", "")).split(",", false):
 		for n in main.world.perf_groups.get(g, []): n.visible = false
 	# --fog=0: 안개를 끄고 먼 산의 색을 본다. --fog=값: 안개의 짙기를 바꿔 본다.
+	if args.has("softq"): RenderingServer.directional_soft_shadow_filter_set_quality(int(args.softq)) # 해의 그림자를 거르는 표본의 수 (0이면 거르지 않음)
 	if args.get("fog", "") == "0": main.world.env.fog_enabled = false
 	elif args.has("fog"): main.world.env.fog_density = float(args.fog)
 	if args.has("aerial"): main.world.env.fog_aerial_perspective = float(args.aerial)
