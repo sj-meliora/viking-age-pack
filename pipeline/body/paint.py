@@ -89,8 +89,8 @@ def main(cfg_path, out):
     armb = np.array([any(n.startswith(p) for p in ("upper_arm", "forearm", "hand", "thumb", "index", "middle", "ring", "pinky")) for n in nm])
     arm_v = (bn["w"] * armb[bn["j"].astype(int)]).sum(1); arm_t = arm_v[T].min(1) > 0.5
     arm_px = arm_v[T].max(1)[np.maximum(tid, 0)] > 0.5
-    acc = np.zeros((N, N, 3)); wsum = np.zeros((N, N))
-    for view, mirror in (("front", False), ("left", False), ("back", False), ("left", True)):
+    acc = np.zeros((N, N, 3)); wsum = np.zeros((N, N)); fb_skin = np.zeros((N, N))
+    for view, mirror in (("front", False), ("back", False), ("left", False), ("left", True)):    # 앞과 뒤를 먼저 본다: 옆 그림은 그 둘이 살로 본 곳에 수영복을 칠하지 않는다
         img = np.asarray(Image.open(C.at(cfg["pictures"][view])).convert("RGB"), np.float32); H, W = img.shape[:2]
         cal = see["cal." + view]; ok = see["mask." + view] & ~see["hair." + view]
         ok = nd.binary_erosion(ok, iterations=Pt["edge_px"])                   # 윤곽의 가장자리(배경이 섞인 화소)는 쓰지 않는다
@@ -110,8 +110,12 @@ def main(cfg_path, out):
         if mirror: seen &= P[..., 0] < 0
         elif view == "left": seen &= P[..., 0] > 0
         facing = np.clip(-(Nm @ vd), 0, 1) ** Pt["facing_pow"]
-        wv = np.where(seen, facing, 0.0)
         col = np.stack([nd.map_coordinates(img[..., c], [q[..., 1] - 0.5, q[..., 0] - 0.5], order=1, mode="nearest") for c in range(3)], -1)
+        navy = (col.mean(-1) < Pt["suit_lum"]) & (col[..., 2] > col[..., 0])
+        if view == "left":                                                        # 옆 그림의 수영복 앞판은 비스듬히 비쳐서 엉덩이 옆의 살에 얹혔다(앞 그림은 살로 본다)
+            seen &= ~(navy & (fb_skin > facing * Pt["side_suit_yield"]))          # 앞이나 뒤 그림이 그 자리를 옆 그림보다 정면으로 보면서 살로 볼 때만 뺀다
+        wv = np.where(seen, facing, 0.0)
+        if view in ("front", "back"): fb_skin = np.maximum(fb_skin, np.where(navy, 0.0, wv))
         acc += col * wv[..., None]; wsum += wv
         print("  %s%s: 비친 화소 %d개" % (view, "(뒤집음)" if mirror else "", (wv > 0).sum()))
     col = np.where(wsum[..., None] > 0, acc / np.maximum(wsum, 1e-9)[..., None], 0); conf = np.clip(wsum / Pt["sure"], 0, 1)
