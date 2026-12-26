@@ -6,6 +6,7 @@ render_mode cull_back, diffuse_lambert_wrap, specular_schlick_ggx;
 uniform sampler2D color_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float tone = 1.0;
+uniform vec4 moon_front = vec4(0.0); // 달빛을 정면으로 받는 잎을 밝히는 정도. 먼 숲(impostor.gdshader)과 같다 (#41)
 uniform float lift = 0.6;     // 노멀을 하늘 쪽으로 세우는 정도: 잎은 기운 판이 겹친 것이라, 아래쪽 뭉치도 옆과 위에서 드는 빛을 받는다
 uniform float through = 0.55; // 해를 등진 잎이 통과시키는 빛
 uniform float shade_k = 1.0;  // 꼭짓점 색에 든 수관 속의 그늘을 쓰는 정도
@@ -26,12 +27,14 @@ global uniform float wind_strength;
 
 varying vec3 v_wp;
 varying float v_ny;
+varying float v_front;
 varying float v_tree; // 나무마다의 무작위 값 (0~1)
 varying float v_gust; // 지나가는 바람의 세기 (wind_wave, 풀밭과 같은 띠)
 
 void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_wp = wp;
+	v_front = 1.0 + moon_front.w * smoothstep(-0.1, 0.8, dot(normalize(CAMERA_POSITION_WORLD - MODEL_MATRIX[3].xyz), moon_front.xyz));
 	v_tree = fract(sin(dot(MODEL_MATRIX[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
 	// 바람: 가지가 느리게 오가고 잎이 잘게 떤다. 줄기(껍질)는 움직이지 않으므로 줄기에서 먼 잎일수록 크게 움직인다.
 	// 풀밭을 지나가는 바람의 띠가 닿으면 잎이 바람 쪽으로 밀리고 떨림이 커진다. 나무 한 그루가 한꺼번에 기울지 않게 잎의 자리에서 읽는다 (#32)
@@ -68,7 +71,7 @@ void fragment() {
 	if (bare) col = c.rgb * mix(vec3(1.0), COLOR.rgb, shade_k * 0.5);
 	else if (deciduous > 0.5) col = season_birch(col, clamp(v_tree + n * 0.35, 0.0, 1.0)); // 나무마다 물든 정도가 다르다
 	if (!bare) col *= 1.0 + 0.22 * deciduous * max(v_gust - 0.16, 0.0) * wind_strength; // 뒤집힌 잎의 옅은 뒷면이 보인다
-	ALBEDO = col * tone;
+	ALBEDO = col * tone * v_front;
 	NORMAL_MAP = texture(normal_tex, UV, fsr_bias).rgb;
 	// 겨울: 위를 보는 가지마다 눈이 얹히고, 밑과 속은 짙은 바늘잎이 남는다 (#33)
 	if (snow_amount > 0.001 && !bare) {

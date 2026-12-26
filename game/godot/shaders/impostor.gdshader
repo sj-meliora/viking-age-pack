@@ -12,6 +12,8 @@ uniform vec4 cell_geo[24]; // 폭(m), 높이(m), 밑동의 x(0~1), 밑동의 y(0
 uniform sampler2D bare_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable; // 겨울의 자작나무 (#33)
 uniform vec4 bare_rect = vec4(0.0, 0.0, 1.0, 1.0); // 아틀라스에서 이 그림이 차지하는 띠 (x0, y0, x1, y1)
 uniform float tone = 1.0;
+uniform float tone_far = 1.0; // 먼 나무의 tone. 밤에만 가까운 나무와 다르다: 뒤의 절벽을 밝힌 만큼 함께 밝힌다 (#41)
+uniform vec4 moon_front = vec4(0.0); // xyz: 달이 있는 쪽, w: 달을 등지고 볼 때 갓을 더 밝히는 정도 (낮에는 0, #41)
 uniform float cloud_shadow_k = 0.5; // 땅(terrain.gdshader)과 같은 구름의 그늘
 uniform float stand = 1.0;    // 1이면 종과 크기를 숲의 무리로 묶은 값(world.gd의 _forest_stands)을 쓴다
 uniform float far_flat = 0.5; // 멀리서 갓 하나하나의 굴곡을 덜고, 숲 지붕 하나로 빛을 받는 정도
@@ -44,6 +46,7 @@ varying vec3 v_hcol;
 varying vec3 v_tint;
 varying float v_up;
 varying float v_birch; // 1이면 자작나무 (12번 칸부터)
+varying float v_front; // 달빛을 정면으로 받는 갓의 밝기 (#41)
 varying float v_shrub; // 1이면 집 쪽 벽의 바위틈에 붙은 덤불 (world.gd의 _wall_shrubs, #30)
 
 void vertex() {
@@ -78,6 +81,7 @@ void vertex() {
 	v_tint = (ci >= 6 && ci < 12) ? mix(spruce_near, spruce_far, v_far) : vec3(1.0);
 	v_up = 1.0 - q.y;
 	v_birch = ci >= 12 ? 1.0 : 0.0;
+	v_front = 1.0 + moon_front.w * smoothstep(-0.1, 0.8, dot(normalize(CAMERA_POSITION_WORLD - root), moon_front.xyz));
 	v_shade = INSTANCE_CUSTOM.g - 2.0 * v_shrub;
 	v_haze = haze_amount(root + vec3(0.0, g.y * s * 0.5, 0.0), CAMERA_POSITION_WORLD);
 	v_lit = mix(1.0, mtn_lit(root + vec3(0.0, g.y * s * 0.5, 0.0)), smoothstep(90.0, 220.0, d));
@@ -122,7 +126,7 @@ void fragment() {
 		float cap = smoothstep(0.66, 0.90, up2 + (v_up - 0.5) * 0.20 + (v_shade - 0.5) * 0.16) * mix(0.72, 0.50, v_far);
 		col = bare ? c.rgb * mix(1.0, 0.85, v_far) : mix(col, SNOW_COL * mix(0.90, 0.66, v_far), cap * snow_amount);
 	}
-	ALBEDO = col * tone * mix(0.85, 1.08, v_shade) * (1.0 - v_cloud);
+	ALBEDO = col * mix(tone, tone_far, v_far) * v_front * mix(0.85, 1.08, v_shade) * (1.0 - v_cloud);
 	NORMAL_MAP = mix(texture(normal_tex, v_uv, bias).rgb, vec3(0.5, 0.5, 1.0), far_flat * v_far);
 	ROUGHNESS = 0.9;
 	// 기본값(0.5)이면 하늘빛의 반사가 얹혀서, 가까이 선 짙은 가문비나무가 잿빛 종이처럼 떠 보였다. 멀리서도 낮춘다:

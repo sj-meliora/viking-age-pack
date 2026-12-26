@@ -40,10 +40,11 @@ uniform float ripple_k = 2.0;
 // 가까이에서만 더 고운 단계(파장 약 11 cm)까지 읽되, 비친 그림을 미는 물결보다도 느리게(초속 약 6 cm) 흘린다. 가장 고운 물결도 한
 // 자리를 1초에 0.6번쯤 지나가서, 눈에 떨림으로 보이는 빠르기(1.5 Hz)에 닿지 않는다. 비친 그림의 자리는 옮기지 않는다.
 uniform float fine_k = 1.0;       // 고운 잔물결의 몫 (0이면 전과 같다)
-uniform float fine_gain = 1.5;    // 고운 잔물결의 밝기 배율
+uniform float fine_gain = 1.3;    // 고운 잔물결의 밝기 배율
 uniform float fine_time = 0.6;    // 비친 그림을 미는 물결에 더해 흐르는 빠르기의 배율
 uniform float fine_lod1 = 1.6;    // 9 m 그림에서 읽는 가장 고운 단계
 uniform float fine_lod2 = 0.4;    // 23 m 그림에서 읽는 가장 고운 단계
+uniform float fine_soft = 1.6;    // 화소보다 이만큼(밉맵 단계) 굵은 물결까지만 읽는다. 키우면 시야를 돌릴 때 덜 반짝인다
 uniform float fine_far = 0.14;    // 화소가 덮는 물이 이만큼(m) 커지면 고운 잔물결을 읽지 않는다
 uniform float lane_bend = 0.08;   // 바람결이 굽는 정도
 uniform float lane_drift = 0.08;  // 바람결이 흘러가는 빠르기 (m/s)
@@ -63,6 +64,9 @@ global uniform vec3 hero_pos;
 global uniform float hero_wake;   // 물속을 걷는 정도 (0~1, main.gd)
 global uniform float fsr_bias;    // FSR이 낮춘 밉맵의 치우침을 되돌린다 (main.gd)
 uniform float clear_depth = 0.5; // 시선이 닿는 바닥이 이 깊이(m)일 때 바닥이 63% 가려진다
+uniform float swash_h = 0.055;     // terrain.gdshader의 swash_h, swash_t와 같은 값
+uniform float swash_t = 5.6;
+uniform float swash_k = 0.92;      // 밀려온 물결이 덮은 동안 물의 판의 가장자리에서 지우는 거품의 몫 (0이면 전과 같다)
 uniform float edge_alpha = 0.36;  // 물가의 가장 얕은 물도 이만큼은 덮는다
 uniform float refl_dist = 450.0;  // 반사된 방향으로 이만큼(m) 간 점을 읽는다 (건너편 벽까지의 거리쯤)
 uniform float debug_mirror = 0.0; // 시험용: 1이면 물을 거울로 그려서 비친 것만 본다
@@ -272,6 +276,13 @@ void fragment() {
 	// 물가를 따라 거품이 모인 곳과 빠진 곳이 갈마든다: 한 줄로 고르게 이어진 흰 띠가 되지 않게 한다 (#31)
 	float fpatch = smoothstep(0.5, 0.85, texture(noise_a, p * 0.13 + vec2(t * 0.003, 0.0)).r * 0.75 + texture(noise_b, p * 0.21).r * 0.25 + swash * 0.2);
 	float foam = edge * mix(1.0, fpatch, foam_patch) * smoothstep(0.55 - foam_soft, 0.8 + foam_soft, lace + edge * 0.25) * 0.85 * foam_k;
+	// 밀려온 얇은 물이 자갈을 덮은 동안에는 거품이 그 앞머리에 있다(terrain.gdshader의 run과 같은 식). 그동안 물의 판의 가장자리에는
+	// 거품을 남기지 않는다: 거품이 나란한 두 줄로 보였다 (#32, Claude가 정한 결정)
+	if (edge > 0.001 && swash_k > 0.0) {
+		float ph = fract(t / swash_t + p.x * 0.021 + texture(noise_a, p * 0.012).r * 1.3);
+		float amp = swash_h * (0.35 + 1.3 * texture(noise_a, p * 0.045 + 0.3).r);
+		foam *= 1.0 - swash_k * smoothstep(0.004, 0.020, amp * smoothstep(0.0, 0.34, ph) * (1.0 - smoothstep(0.34, 1.0, ph)));
+	}
 	if (wf_base.y > -50.0) {
 		float wd = length(p - wf_base.xz);
 		float churn = 1.0 - smoothstep(3.0, 22.0 + lace * 10.0, wd);
@@ -332,8 +343,8 @@ void fragment() {
 	vec2 srp = (d1 * 0.70 + d2 * 0.72) * slope_rms * wind;
 	float fine = fine_k * (1.0 - smoothstep(fine_far * 0.3, fine_far, pix_m));
 	if (fine > 0.01) {
-		vec2 f1 = (textureLod(waves, p / 9.0 + vec2(tw * 0.040 * disp_time * fine_time, 0.0), max(n1 + 0.8, fine_lod1) + fsr_bias).rg * 2.0 - 1.0) * 4.0;
-		vec2 f2 = transpose(r2) * (textureLod(waves, (r2 * p) / 23.0 + vec2(tw * 0.013 * disp_time * fine_time, 0.31), max(n2 + 0.8, fine_lod2) + fsr_bias).rg * 2.0 - 1.0) * 4.0;
+		vec2 f1 = (textureLod(waves, p / 9.0 + vec2(tw * 0.040 * disp_time * fine_time, 0.0), max(n1 + fine_soft, fine_lod1) + fsr_bias).rg * 2.0 - 1.0) * 4.0;
+		vec2 f2 = transpose(r2) * (textureLod(waves, (r2 * p) / 23.0 + vec2(tw * 0.013 * disp_time * fine_time, 0.31), max(n2 + fine_soft, fine_lod2) + fsr_bias).rg * 2.0 - 1.0) * 4.0;
 		srp = mix(srp, (f1 * 0.70 + f2 * 0.72) * slope_rms * wind, fine);
 	}
 	float fw = 0.02 + 0.98 * pow(1.0 - clamp(dot(normalize(vec3(-srp.x, 1.0, -srp.y)), v), 0.0, 1.0), 5.0);

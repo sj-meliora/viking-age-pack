@@ -820,6 +820,8 @@ const AURORA := {"summer": 0.0, "autumn": 0.75, "winter": 1.0, "spring": 0.0}
 const NIGHT_AMB := {"summer": 1.35, "autumn": 2.1, "winter": 2.6, "spring": 1.2}
 const NIGHT_MOON := {"summer": 1.0, "autumn": 1.0, "winter": 0.75, "spring": 1.0}
 
+var tree_front_max := 0.0 if OS.get_cmdline_user_args().has("--moonfront=0") else 0.6 # 시험용: --moonfront=0이면 전의 달빛 숲
+
 func _night_lift(m: Dictionary) -> void:
 	var k := smoothstep(-1.0, -5.0, float(m.sun_alt))
 	m["amb"] = float(m.get("amb", 1.0)) * lerpf(1.0, NIGHT_AMB[season], k)
@@ -828,6 +830,11 @@ func _night_lift(m: Dictionary) -> void:
 	# 바위보다 훨씬 밝아 떠 보였다 (독립 평가). 두 값을 곱해 밤에 0.26배로 낮춘 판은 나무가 까만 구멍이 되어, 다른 평가자가 밤의
 	# 열한 쌍 가운데 열에서 낮추기 전의 판을 골랐다. 그래서 밤에는 하나의 값으로 두고, 벽을 밝히기 전의 밝기까지만 낮춘다
 	m["tree_light"] = lerpf(lerpf(1.0, 0.82, smoothstep(9.0, 2.0, float(m.sun_alt))), 1.0 / 1.5, k)
+	# 달을 등지고 보는 나무는 달빛을 정면으로 받는다. 위의 값만으로는 달빛을 받는 서쪽 숲이 그 뒤의 절벽보다 어두웠다. 그쪽을 볼 때만
+	# 벽과 같은 값 가까이로 되돌린다. 먼 나무는 잎 하나하나가 보이지 않아 종이처럼 뜨지 않으므로 벽을 밝힌 만큼 함께 밝힌다:
+	# 낮에는 먼 나무가 바위의 0.6배로 밝은데, 밤에는 0.18배여서 검은 구멍으로 보였다 (#41, Claude가 정한 결정)
+	m["tree_front"] = tree_front_max * k
+	m["tree_far"] = lerpf(1.0, 1.5 if tree_front_max > 0.0 else 1.0, k)
 
 var night_test := Vector3.ONE # 시험용: 별, 달, 오로라에 곱하는 값
 var _night_k := 0.0
@@ -970,6 +977,8 @@ func _apply_grade(m: Dictionary) -> void:
 	# 하늘빛을 올리면 숲과 먼 산까지 밝아져 바랜다. 숲(가까운 나무와 먼 그림)과 먼 산은 따로 되돌린다
 	far_light = g.get("far_light", 1.0)
 	tree_light = far_light * float(g.get("tree_light", 1.0))
+	tree_front = float(g.get("tree_front", 0.0))
+	tree_far = float(g.get("tree_far", 1.0))
 	_apply_far_light()
 	_apply_hall_light(g.get("sky_light", 1.0) * float(g.get("amb", 1.0)))
 	# 노출을 올린 만큼 눈에 보이는 하늘과 안개를 낮춰서(air), 구름의 층과 산의 윤곽을 전과 같게 남긴다.
@@ -990,6 +999,8 @@ func _apply_grade(m: Dictionary) -> void:
 var far_light := 1.0
 var bounce := 0.0 # 주인공의 옷이 땅에서 되받는 빛 (hero.gd의 set_bounce)
 var bounce_test := 1.0
+var tree_far := 1.0 # 먼 나무에 더 곱하는 값 (_night_lift)
+var tree_front := 0.0 # 달을 등지고 보는 나무를 더 밝히는 정도 (_night_lift)
 var tree_light := 1.0 # 숲과 가까운 나무 (_night_lift)
 var hall_probe: ReflectionProbe
 var hall_door: OmniLight3D
@@ -1062,8 +1073,15 @@ func room_light(tf: Transform3D, half: Vector2, floor_h: float, top: float) -> v
 func _apply_far_light() -> void:
 	for tmat in [terrain_mat, terrain_far_mat, terrain_deep_mat, terrain_refl_mat]:
 		if tmat != null: tmat.set_shader_parameter("far_light", far_light)
-	if forest_mat != null: forest_mat.set_shader_parameter("tone", tree_light)
-	for l in leaf_mats: l.set_shader_parameter("tone", tree_light)
+	var toward: Vector3 = sun.transform.basis.z.normalized()
+	var front := Vector4(toward.x, toward.y, toward.z, tree_front)
+	if forest_mat != null:
+		forest_mat.set_shader_parameter("tone", tree_light)
+		forest_mat.set_shader_parameter("tone_far", tree_light * tree_far)
+		forest_mat.set_shader_parameter("moon_front", front)
+	for l in leaf_mats:
+		l.set_shader_parameter("tone", tree_light)
+		l.set_shader_parameter("moon_front", front)
 	for t in tree_mats:
 		# 재질의 색은 sRGB로 적으므로 선형으로 바꿔 곱해야 셰이더의 tone과 같은 만큼 어두워진다
 		var c: Color = (t[1] as Color).srgb_to_linear()
