@@ -64,6 +64,7 @@
 | [`people/lady-body-t-edit.png`](people/lady-body-t-edit.png) | 제미나이가 고친 체형 참고 그림. 사용자가 Claude가 다듬은 그림(원본에 머리를 붙이고 키를 늘인 것)을 첨부해 [`lady.md`](lady.md)의 6-0번 프롬프트로 몸과 살빛을 고치고, 이어서 수영복을 고쳤다(2026-12-26). 이때 얼굴이 다시 그려졌다. 출처와 사용 조건은 `hero-body.png`와 같다. |
 | [`people/lady-body-t-left.png`](people/lady-body-t-left.png) | 영주의 아내의 체형 참고 그림, 수영복, T 자세, 왼쪽 옆모습. 아래의 원본에 `lady-head-left.png`의 머리를 붙인 그림이다(2026-12-26, 2304 × 1724). 붙인 방법은 [`lady.md`](lady.md)의 6-1번에 있다. |
 | [`people/lady-body-t-left-raw.png`](people/lady-body-t-left-raw.png) | 위 그림의 원본. 사용자가 2026-12-26에 `lady-body-t.png`와 `lady-head-left.png`를 첨부해 [`lady.md`](lady.md)의 6-1번 프롬프트로 제미나이에서 만들었다(2304 × 1724). 정수리와 발끝의 높이가 앞모습과 0.2 cm 안에서 같다. 출처와 사용 조건은 `hero-body.png`와 같다. |
+| [`people/lady-body-t-back.png`](people/lady-body-t-back.png) | 영주의 아내의 체형 참고 그림, 수영복, T 자세, 뒷모습. 사용자가 2026-12-26에 `lady-body-t.png`와 `lady-body-t-left.png`를 첨부해 [`lady.md`](lady.md)의 6-2번 프롬프트로 제미나이에서 만들었다(2304 × 1724). 앞모습의 좌우를 뒤집은 것과 몸통의 폭이 0.5 cm 안에서 겹친다. 출처와 사용 조건은 `hero-body.png`와 같다. |
 | [`people/lady-body-t-raw.png`](people/lady-body-t-raw.png) | 위 그림의 원본. 사용자가 2026-12-26에 제미나이에서 만들었다(2304 × 1728). 출처와 사용 조건은 `hero-body.png`와 같다. |
 | [`people/lady-head-left.png`](people/lady-head-left.png) | `lady-face-left.png`에서 옷깃이 나오기 전까지만 자르고 볼과 관자놀이, 이마의 주근깨를 지운 옆얼굴(2026-12-26). 체형 참고 그림의 옆모습을 만들 때 첨부한다. |
 | [`people/lady-face-turn-start.png`](people/lady-face-turn-start.png) | 영주의 아내의 얼굴이 도는 영상의 첫 장면. `lady-face-blonde.png`의 아래를 자르고 양옆의 배경을 넓힌 그림이다(1920 × 1080). 출처와 사용 조건은 위와 같다. |
