@@ -175,6 +175,14 @@ def main(cfg_path, out, dest):
         w.g["animations"].append({"name": clip, "samplers": samplers, "channels": channels})
     os.makedirs(dest, exist_ok=True); path = os.path.join(dest, who + ".glb"); w.save(path)
     shutil.copy(os.path.join(out, "limb.png"), os.path.join(dest, who + "-limb.png"))
+    # 확인: 쓴 파일을 다시 읽어 동작을 풀고, 뼈의 자리가 move.npz와 같은지 본다 (예전의 move.npz로 쓴 파일을 내지 않게)
+    import judge
+    gl = judge.Glb(path)
+    for clip in E["clips"]:
+        _, Wf = gl.sample(clip); Wm = mv[clip + ".W"]; n = min(len(Wf), len(Wm))
+        err = max(np.abs(gl.joint(Wf, b)[:n] - Wm[:n, i, :3, 3] @ CB.T).max() for i, b in enumerate(names))
+        print("  다시 읽은 %s: 뼈의 자리가 move.npz와 가장 크게 다른 곳 %.3f mm" % (clip, err * 1000))
+        if err > 1e-3: raise SystemExit("내보낸 동작이 move.npz와 다르다")
     tri = sum(len(p["tri"]) for p in (skin, limb, hair, strand, lash)); vert = sum(len(p["pos"]) for p in (skin, limb, hair, strand, lash))
     print("%s: %.1f MB, 점 %d, 삼각형 %d (살 %d, 몸 %d, 머리카락 %d, 가닥 %d, 속눈썹 %d), 뼈 %d, 동작 %s"
           % (path, os.path.getsize(path) / 1e6, vert, tri, len(skin["tri"]), len(limb["tri"]), len(hair["tri"]), len(strand["tri"]), len(lash["tri"]), len(names), E["clips"]))

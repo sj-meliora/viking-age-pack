@@ -1,0 +1,156 @@
+"""judge.py: 게임 파일(glb) 두 개 이상을 같은 지표로 잰다. 어떤 스크립트로 만든 파일이든 glb만 읽는다.
+
+쓰는 법: python3 pipeline/body/judge.py <그림의 축척을 담은 작업 폴더> <이름=파일.glb> [<이름=파일.glb> ...] [--picture=inputs/people/lady-body-down.png]
+결과: 표(표준 출력)와 <작업 폴더>/judge.json
+
+- 발끝: 서 있기의 평균과, 걷기에서 디딘 발(낮고 멈춘 발)의 평균. 앞(+Z)에서 바깥으로 돈 각(도)
+- 두 발의 간격: 서 있기의 발목 사이(좌우), 걷기에서 가장 가까울 때(음수면 엇갈려 딛는다)
+- 팔이 몸을 파고든 깊이: 아래팔과 손의 점이 몸통과 넓적다리의 면 안으로 들어간 깊이(mm). 동작의 모든 장면에서
+- 앞모습의 윤곽: 서 있기의 가운데 장면을 앞에서 그린 윤곽과, 팔을 내린 그림의 윤곽이 겹친 비율(IoU)
+"""
+import json, os, sys
+import numpy as np
+from scipy.spatial import cKDTree
+from scipy.spatial.transform import Rotation as R, Slerp
+sys.path.insert(0, os.path.dirname(__file__))
+import head as HD
+
+ARM = ("forearm", "hand", "thumb", "index", "middle", "ring", "pinky")
+TRUNK = ("hips", "spine", "chest", "upper_chest", "thigh")
+
+
+class Glb:
+    def __init__(self, path):
+        g, b = HD.read_glb(path); self.g, self.b = g, b; nodes = g["nodes"]; self.nodes = nodes
+        self.parent = {c: i for i, n in enumerate(nodes) for c in n.get("children", [])}
+        sk = g["skins"][0]; self.joints = sk["joints"]; self.jname = [nodes[j]["name"] for j in self.joints]
+        self.ibm = HD.accessor(g, b, sk["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1)
+        self.prims = []
+        for mesh in g["meshes"]:
+            for p in mesh["primitives"]:
+                a = p["attributes"]; name = g["materials"][p["material"]]["name"]
+                self.prims.append({"name": name, "pos": HD.accessor(g, b, a["POSITION"]).astype(np.float64), "tri": HD.accessor(g, b, p["indices"]).reshape(-1, 3).astype(np.int64),
+                                   "j": HD.accessor(g, b, a["JOINTS_0"]).astype(np.int64), "w": HD.accessor(g, b, a["WEIGHTS_0"]).astype(np.float64)})
+        self.anims = {a["name"]: a for a in g["animations"]}
+
+    def trs(self, i):
+        n = self.nodes[i]; t = np.array(n.get("translation", [0, 0, 0]), float); q = np.array(n.get("rotation", [0, 0, 0, 1]), float); s = np.array(n.get("scale", [1, 1, 1]), float)
+        return t, q, s
+
+    def sample(self, clip, fps=30):
+        """장면마다 모든 노드의 월드 행렬 (F, nodes, 4, 4)"""
+        a = self.anims[clip]; g, b = self.g, self.b; T = 0.0; ch = {}
+        for c in a["channels"]:
+            s = a["samplers"][c["sampler"]]; t = HD.accessor(g, b, s["input"]).reshape(-1); v = HD.accessor(g, b, s["output"]); T = max(T, t[-1]); ch[(c["target"]["node"], c["target"]["path"])] = (t, v)
+        times = np.arange(0, T + 1e-6, 1 / fps); times = times[times < T - 1e-6] if len(times) > 1 else times
+        F, N = len(times), len(self.nodes); W = np.zeros((F, N, 4, 4))
+        loc = np.zeros((F, N, 4, 4))
+        for i in range(N):
+            t0, q0, s0 = self.trs(i); tt = np.repeat(t0[None], F, 0); qq = np.repeat(q0[None], F, 0); ss = np.repeat(s0[None], F, 0)
+            if (i, "translation") in ch:
+                t, v = ch[(i, "translation")]; tt = np.stack([np.interp(times, t, v[:, k]) for k in range(3)], -1)
+            if (i, "rotation") in ch:
+                t, v = ch[(i, "rotation")]; qq = Slerp(t, R.from_quat(v))(np.clip(times, t[0], t[-1])).as_quat()
+            if (i, "scale") in ch:
+                t, v = ch[(i, "scale")]; ss = np.stack([np.interp(times, t, v[:, k]) for k in range(3)], -1)
+            M = np.zeros((F, 4, 4)); M[:, :3, :3] = R.from_quat(qq).as_matrix() * ss[:, None, :]; M[:, :3, 3] = tt; M[:, 3, 3] = 1; loc[:, i] = M
+        order = []; seen = set()
+        def visit(i):
+            if i in seen: return
+            if i in self.parent: visit(self.parent[i])
+            seen.add(i); order.append(i)
+        for i in range(N): visit(i)
+        for i in order: W[:, i] = loc[:, i] if i not in self.parent else W[:, self.parent[i]] @ loc[:, i]
+        return times, W
+
+    def skin(self, W, prim):
+        J = W[:, self.joints] @ self.ibm                                          # (F, joints, 4, 4)
+        p = prim; ph = np.concatenate([p["pos"], np.ones((len(p["pos"]), 1))], 1)
+        out = np.zeros((len(W), len(ph), 3))
+        for k in range(4):
+            out += p["w"][:, k][None, :, None] * np.einsum("fvij,vj->fvi", J[:, p["j"][:, k]], ph)[..., :3]
+        return out
+
+    def joint(self, W, name): return W[:, self.joints[self.jname.index(name)], :3, 3]
+
+    def part_weight(self, prim, prefixes):
+        m = np.array([any(n.startswith(x) for x in prefixes) for n in self.jname])
+        return (prim["w"] * m[prim["j"]]).sum(1)
+
+
+def toe_out(gl, W):
+    """발목에서 발끝 뼈의 머리로 가는 방향이 앞(+Z)에서 바깥으로 돈 각(도), 장면마다 [L, R]"""
+    out = []
+    for s, sg in (("L", 1), ("R", -1)):
+        d = gl.joint(W, "toe." + s) - gl.joint(W, "foot." + s); out.append(np.degrees(np.arctan2(sg * d[:, 0], d[:, 2])))
+    return np.stack(out, 1)
+
+
+def stance(gl, W, fps):
+    """디딘 발: 발끝 뼈가 가장 낮은 높이에서 1.5 cm 안인 장면 (제자리 걸음이라 디딘 발은 땅과 함께 뒤로 흐른다)"""
+    return np.stack([gl.joint(W, "toe." + s)[:, 1] < gl.joint(W, "toe." + s)[:, 1].min() + 0.015 for s in "LR"], 1)
+
+
+def tri_normals(V, T):
+    n = np.zeros_like(V); f = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]])
+    for k in range(3): np.add.at(n, T[:, k], f)
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+
+
+def penetration(gl, W, step=2):
+    """아래팔과 손의 점이 몸통과 넓적다리의 면 안으로 들어간 깊이 (장면마다 최대, m)"""
+    pr = [p for p in gl.prims if p["name"] in ("skin", "limb")]
+    arm = [gl.part_weight(p, ARM) > 0.5 for p in pr]; trunk = [gl.part_weight(p, TRUNK) > 0.5 for p in pr]
+    depth = []
+    for f in range(0, len(W), step):
+        Vs = [gl.skin(W[f:f + 1], p)[0] for p in pr]
+        A = np.concatenate([V[a] for V, a in zip(Vs, arm)])
+        Ns = [tri_normals(V, p["tri"]) for V, p in zip(Vs, pr)]
+        B = np.concatenate([V[t] for V, t in zip(Vs, trunk)]); NB = np.concatenate([N[t] for N, t in zip(Ns, trunk)])
+        d, k = cKDTree(B).query(A); inside = -((A - B[k]) * NB[k]).sum(1); ok = d < 0.03
+        depth.append(max(0.0, inside[ok].max()) if ok.any() else 0.0)
+    return np.array(depth)
+
+
+def silhouette(gl, W, f, cal, shape):
+    """앞에서 본 윤곽 (그림의 화소 격자): glTF의 x가 그림의 오른쪽, y가 위"""
+    from PIL import Image, ImageDraw
+    s, u0, v0 = cal; im = Image.new("L", (shape[1], shape[0]), 0); dr = ImageDraw.Draw(im)
+    for p in gl.prims:
+        if p["name"] == "lash": continue
+        V = gl.skin(W[f:f + 1], p)[0]; U = np.stack([u0 + V[:, 0] / s, v0 - V[:, 1] / s], -1)
+        for t in p["tri"]: dr.polygon([tuple(U[i]) for i in t], fill=255)
+    return np.asarray(im) > 0
+
+
+def main(args):
+    work = args[0]; pic = "inputs/people/lady-body-down.png"; items = []
+    for a in args[1:]:
+        if a.startswith("--picture="): pic = a.split("=", 1)[1]
+        else: nm, path = a.split("=", 1); items.append((nm, path))
+    from PIL import Image
+    img = np.asarray(Image.open(pic).convert("RGB"), np.float32); fg = img.min(-1) < 235
+    from scipy import ndimage as nd
+    lab, n = nd.label(fg); fg = lab == (np.argmax(np.bincount(lab.ravel())[1:]) + 1); fg = nd.binary_fill_holes(fg)
+    cal = np.load(os.path.join(work, "down.npz"))["cal"]
+    res = {}
+    for nm, path in items:
+        gl = Glb(path); r = {"file_mb": round(os.path.getsize(path) / 1e6, 2), "triangles": int(sum(len(p["tri"]) for p in gl.prims)), "bones": len(gl.joints)}
+        t, W = gl.sample("idle"); to = toe_out(gl, W); r["idle_toe_out"] = [round(float(x), 1) for x in to.mean(0)]
+        r["idle_feet_gap_cm"] = round(float(np.abs(gl.joint(W, "foot.L")[:, 0] - gl.joint(W, "foot.R")[:, 0]).mean() * 100), 1)
+        r["idle_arm_in_mm"] = round(float(penetration(gl, W).max() * 1000), 1)
+        sil = silhouette(gl, W, len(W) // 2, cal, fg.shape); r["front_iou"] = round(float((sil & fg).sum() / (sil | fg).sum()), 3)
+        rows = np.nonzero(fg.any(1))[0]; crotch = rows[0] + int(0.52 * (rows[-1] - rows[0]))   # 가랑이 높이쯤(키의 52%)보다 위만: 다리의 길이는 사용자가 정한 것이라 빼고 잰다
+        up = np.zeros_like(fg); up[:crotch] = True
+        r["front_iou_upper"] = round(float((sil & fg & up).sum() / ((sil | fg) & up).sum()), 3)
+        allv = np.concatenate([gl.skin(W[:1], p)[0] for p in gl.prims]); r["height_m"] = round(float(allv[:, 1].max() - allv[:, 1].min()), 3)
+        t, W = gl.sample("walk"); to = toe_out(gl, W); st = stance(gl, W, 30)
+        r["walk_toe_out"] = [round(float(to[st[:, k], k].mean()), 1) if st[:, k].any() else None for k in range(2)]
+        gap = (gl.joint(W, "foot.L")[:, 0] - gl.joint(W, "foot.R")[:, 0]); r["walk_feet_gap_min_cm"] = round(float(gap.min() * 100), 1)
+        r["walk_arm_in_mm"] = round(float(penetration(gl, W).max() * 1000), 1)
+        res[nm] = r; print(nm, r, flush=True)
+    json.dump(res, open(os.path.join(work, "judge.json"), "w"), ensure_ascii=False, indent=1)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

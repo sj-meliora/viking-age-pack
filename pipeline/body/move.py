@@ -168,7 +168,7 @@ def twist_legs(rig, Rw, hp, deg):
     W = rig.fk(Rw, hp)
     for s, sg in (("L", 1), ("R", -1)):
         th, sh, ft, to = legs(rig)[s]; a = W[:, ft, :3, 3] - W[:, th, :3, 3]; a = a / np.linalg.norm(a, axis=1, keepdims=True)
-        Rq = Rotation.from_rotvec(a * np.radians(deg[s]) * sg).as_matrix()
+        Rq = Rotation.from_rotvec(a * np.radians(np.asarray(deg[s], float)).reshape(-1, 1) * sg).as_matrix()   # deg[s]는 한 값이거나 프레임마다의 값
         for i in (th, sh, ft, to): Rw[:, i] = Rq @ Rw[:, i]
 
 
@@ -351,7 +351,21 @@ def main(cfg_path, out):
                 for s in "LR":
                     ang, steep = toe_out(rig, W, s); flat = (steep < 0.25) & (W[:, rig.idx["foot." + s], 2, 3] < np.percentile(W[:, rig.idx["foot." + s], 2, 3], 40))
                     deg[s] = np.median(ang[flat]) - m["toe_out"]
-            print("  다리를 돌린 뒤 디딘 발의 발끝: L %.1f, R %.1f도" % (deg["L"] + m["toe_out"], deg["R"] + m["toe_out"]))
+            print("  다리를 돌린 뒤 디딘 발의 발끝(가운데 값): L %.1f, R %.1f도" % (deg["L"] + m["toe_out"], deg["R"] + m["toe_out"]))
+            # 가운데 값만 맞추면 디딘 발이 땅에 닿은 채로 돈다(왼발이 3도에서 14도로). 디딘 프레임마다 발끝을 맞추고, 든 발은 그 사이를 고르게 잇는다
+            F = len(hp); fr = np.arange(F)
+            for _ in range(3):
+                W = rig.fk(Rw, hp); per = {}; span = {}
+                for s in "LR":
+                    ang, _ = toe_out(rig, W, s); c = lowest(W, soles[s]) < floor + m["flat_contact"]
+                    span[s] = (ang[c].min(), ang[c].max()) if c.any() else (0, 0)
+                    x = np.concatenate([fr[c] - F, fr[c], fr[c] + F]); y = np.tile(ang[c] - m["toe_out"], 3)
+                    per[s] = np.interp(fr, x, y)
+                twist_legs(rig, Rw, hp, per)
+            W = rig.fk(Rw, hp)
+            for s in "LR":
+                ang, _ = toe_out(rig, W, s); c = lowest(W, soles[s]) < floor + m["flat_contact"]
+                print("  디딘 프레임마다 맞춘 뒤 %s발의 발끝: %.1f~%.1f도 (맞추기 전 %.1f~%.1f도, 디딘 프레임 %d)" % (s, ang[c].min(), ang[c].max(), *span[s], c.sum()))
         print("  팔을 벌린 각(가장 큰 것): L %.1f도, R %.1f도" % tuple(clear_arms(rig, Rw, hp, bn, dn, torso_t, arm_pts, M["arm_margin"]).values()))
         W = rig.fk(Rw, hp)
         Q, Pl = rig.local(W)
