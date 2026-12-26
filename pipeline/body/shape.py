@@ -1,7 +1,7 @@
 """shape.py: 바탕 메시(MakeHuman)를 그림의 자세로 놓고, 세 그림의 윤곽에 맞춰 휜다. 머리와 목은 0.1.102의 점으로 둔다.
 
 쓰는 법: python3 pipeline/body/shape.py pipeline/body/lady.json <작업 폴더>   (see.py를 먼저 돌린다)
-결과: <작업 폴더>/shape.npz (점, 면, 관절의 목표), shape.jpg (확인 그림), shape-err.jpg (윤곽의 어긋남)
+결과: <작업 폴더>/shape.npz (점, 면, 관절의 목표, 바탕 메시의 뼈 163개의 머리와 꼬리), shape.jpg (확인 그림), shape-posed.jpg (자세만 맞춘 것)
 
 1. 높이: 발바닥, 무릎, 엉덩이, 목의 아래 끝, 정수리의 높이를 그림과 머리에 맞춰 몸통과 다리를 위아래로 늘이고 줄인다.
 2. 자세: 팔과 다리를 그림의 관절(어깨, 팔꿈치, 손목, 엉덩이, 무릎, 발목)로 돌리고 길이를 맞춘다. 가중치는 MakeHuman의 것이다.
@@ -92,7 +92,7 @@ def pose(tp, head, T, see, floor, toe_out):
     arm = {s: tp.weight(("upperarm", "lowerarm", "wrist", "metacarpal", "finger"), s) for s in SIDES}
     sh1 = {s: tp.weight(("shoulder01",), s) for s in SIDES}
     leg = {s: tp.weight(("upperleg", "lowerleg", "foot", "toe"), s) for s in SIDES}
-    used = {}
+    used = {}; seg = {}                                           # seg: 팔다리의 마디마다 쓴 변환 (뼈의 머리와 꼬리를 같은 변환으로 옮긴다)
     acc = np.zeros_like(V0); wsum = np.zeros(len(V0))
     for s in SIDES:
         sg = 1 if s == "L" else -1; M = lambda p: np.array([sg * p[0], p[1], p[2]])
@@ -103,9 +103,10 @@ def pose(tp, head, T, see, floor, toe_out):
         Rf = rot(Ru @ (w0 - e0), wt - et) @ Ru; Sf = along(w0 - e0, np.linalg.norm(wt - et) / np.linalg.norm(w0 - e0))
         up = tp.weight(("upperarm",), s); fo = tp.weight(("lowerarm",), s); ha = tp.weight(("wrist", "metacarpal", "finger"), s)
         half = Rotation.from_rotvec(Rotation.from_matrix(Ru).as_rotvec() * 0.5).as_matrix()      # 어깨 쪽 뼈(shoulder01)는 반만 돈다
-        for w, Tf in ((up, lambda x: st + (x - s0) @ (Ru @ Su).T), (fo, lambda x: et + (x - e0) @ (Rf @ Sf).T), (ha, lambda x: wt + (x - w0) @ Rf.T),
-                      (sh1[s], lambda x: st + (x - s0) @ half.T)):
-            acc += w[:, None] * Tf(V0); wsum += w
+        arm_seg = {"up": lambda x, st=st, s0=s0, M=Ru @ Su: st + (x - s0) @ M.T, "fo": lambda x, et=et, e0=e0, M=Rf @ Sf: et + (x - e0) @ M.T,
+                   "ha": lambda x, wt=wt, w0=w0, M=Rf: wt + (x - w0) @ M.T, "sh": lambda x, st=st, s0=s0, M=half: st + (x - s0) @ M.T}
+        for w, k in ((up, "up"), (fo, "fo"), (ha, "ha"), (sh1[s], "sh")):
+            acc += w[:, None] * arm_seg[k](V0); wsum += w; seg[k + "." + s] = arm_seg[k]
         # 다리: 엉덩이, 무릎, 발목은 그림. 발은 발목에서 발끝의 방향을 돌린다
         h0, k0, a0 = tp.head("upperleg01." + s), tp.head("lowerleg01." + s), tp.head("foot." + s)
         ht, kt, at = M(T["hip"]), M(T["knee"]), M(T["ankle"])
@@ -115,8 +116,10 @@ def pose(tp, head, T, see, floor, toe_out):
         toe0 = tp.head("toe2-1." + s) - a0; f0 = np.array([toe0[0], toe0[1], 0.0]); f1 = np.array([sg * np.sin(np.radians(toe_out)), -np.cos(np.radians(toe_out)), 0.0])
         Rfoot = rot(Rs @ f0 * [1, 1, 0], f1) @ Rs
         th = tp.weight(("upperleg",), s); sn = tp.weight(("lowerleg",), s); ft = tp.weight(("foot", "toe"), s)
-        for w, Tf in ((th, lambda x: ht + (x - h0) @ (Rt @ St).T), (sn, lambda x: kt + (x - k0) @ (Rs @ Ss).T), (ft, lambda x: at + (x - a0) @ Rfoot.T)):
-            acc += w[:, None] * Tf(V0); wsum += w
+        leg_seg = {"th": lambda x, ht=ht, h0=h0, M=Rt @ St: ht + (x - h0) @ M.T, "sn": lambda x, kt=kt, k0=k0, M=Rs @ Ss: kt + (x - k0) @ M.T,
+                   "ft": lambda x, at=at, a0=a0, M=Rfoot: at + (x - a0) @ M.T}
+        for w, k in ((th, "th"), (sn, "sn"), (ft, "ft")):
+            acc += w[:, None] * leg_seg[k](V0); wsum += w; seg[k + "." + s] = leg_seg[k]
         used.update({"shoulder." + s: st, "elbow." + s: et, "wrist." + s: wt, "hip." + s: ht, "knee." + s: kt, "ankle." + s: at})
         print("%s: 팔 %.1f도 올림, 아래팔 길이 %.3f배, 위팔 %.3f배 | 넓적다리 %.3f배, 정강이 %.3f배, 발끝을 %.1f도 돌림"
               % (s, np.degrees(np.arccos(np.clip(np.trace(Ru) / 2 - 0.5, -1, 1))), np.linalg.norm(wt - et) / np.linalg.norm(w0 - e0),
@@ -125,7 +128,23 @@ def pose(tp, head, T, see, floor, toe_out):
     keep = 1 - np.clip(wsum, 0, 1)
     out = out * keep[:, None] + acc
     print("높이의 조각: 바탕", np.round(src, 3), "→ 그림과 머리", np.round(dst, 3))
-    return out, used
+    return out, used, bone_ends(tp, seg, fz)
+
+
+SEGMENT = (("upperarm", "up"), ("lowerarm", "fo"), ("wrist", "ha"), ("metacarpal", "ha"), ("finger", "ha"), ("shoulder01", "sh"),
+           ("upperleg", "th"), ("lowerleg", "sn"), ("foot", "ft"), ("toe", "ft"))
+
+
+def bone_ends(tp, seg, fz):
+    """바탕 메시의 뼈 163개의 머리와 꼬리를 메시와 같은 변환으로 옮긴다: 팔다리의 뼈는 그 마디의 변환, 나머지는 높이만 맞춘다"""
+    H, T = tp.heads.copy(), tp.tails.copy()
+    for i, b in enumerate(tp.bones):
+        k = next((k for p, k in SEGMENT if b.startswith(p)), None)
+        if k and b[-2:] in (".L", ".R"):
+            f = seg[k + b[-2:]]; H[i], T[i] = f(tp.heads[i][None])[0], f(tp.tails[i][None])[0]
+        else:
+            H[i, 2], T[i, 2] = fz(tp.heads[i, 2]), fz(tp.tails[i, 2])
+    return H, T
 
 
 def laplacian(n, tris):
@@ -174,10 +193,10 @@ def march(V, N, idx, q, view, cal, pm, reach):
 def fit(V, tris, tp, head, see, imgs, cfg, out):
     F = cfg["shape"]["fit"]; n = len(V); L = laplacian(n, tris)
     pin_w = np.zeros(n); pin_to = V.copy(); z = head.v[:, 2]
-    hk = np.zeros(n, bool); hk[head.idx] = True                                        # 머리와 목: 윤곽으로 당기지 않는다
+    hk = neck_pin(head, F) > 0                                                          # 0.1.102에 묶는 머리와 목: 윤곽으로 당기지 않는다
     k0 = np.zeros(n, bool); k0[np.unique(head.face_t[head.face_kind == 0])] = True; k1 = hk & ~k0
     fixed = k0 | ~tp.body                                                               # 머리와 눈의 도우미는 0.1.102 그대로
-    pin_w[fixed] = 1.0; a, b, lo = F["neck_free"]; pin_w[k1] = np.clip((z[k1] - a) / (b - a), lo, 1)   # 목은 아래로 갈수록 덜 묶는다
+    pin_w = neck_pin(head, F); pin_w[fixed] = 1.0
     pin_to[hk | ~tp.body] = head.v[hk | ~tp.body]
     LL = (L.T @ L).tocsc(); log = []
     for it in range(F["iterations"]):
@@ -203,6 +222,14 @@ def fit(V, tris, tp, head, see, imgs, cfg, out):
     return V, log
 
 
+def neck_pin(head, F):
+    """0.1.102에 묶는 몫: 머리는 1, 목은 아래로, 옆으로 갈수록 0에 가깝게(승모근은 묶지 않는다: 0.1.102는 팔을 내린 자세라 T 자세의 어깨와 맞지 않는다)"""
+    w = np.zeros(len(head.v)); k0 = np.unique(head.face_t[head.face_kind == 0]); k1 = np.setdiff1d(head.idx, k0)
+    a, b, xm = F["neck_free"]; z = head.v[k1, 2]
+    w[k1] = np.clip((z - a) / (b - a), 0, 1) * np.clip((xm - np.abs(head.v[k1, 0])) / 0.02, 0, 1); w[k0] = 1.0
+    return w
+
+
 def picture_mask(see, view):
     """그림의 몸 (반 배율). 수영복의 끈과 매듭은 지운다"""
     return nd.binary_opening(see["mask." + view], structure=np.ones((11, 11)))[::2, ::2]
@@ -219,7 +246,7 @@ def skips(V, N, tp, hk, view, F):
 
 def error(V, tris, tp, head, see, view, F):
     """윤곽의 어긋남(mm): 당기는 점마다 법선을 따라 그림의 윤곽까지 잰 거리. 못 찾은 점은 한계 거리로 센다"""
-    cal = see["cal." + view]; N = normals(V, tris); hk = np.zeros(len(V), bool); hk[head.idx] = True
+    cal = see["cal." + view]; N = normals(V, tris); hk = neck_pin(head, F) > 0
     idx, q, mk = rim_vertices(V, tris, N, view, cal, see["mask." + view].shape, skips(V, N, tp, hk, view, F))
     d, _ = march(V, N, idx, q, view, cal, picture_mask(see, view), F["reach"] * 0.5)
     d = np.where(np.isfinite(d), np.abs(d), F["reach"] * 0.5) * cal[0] * 2000
@@ -245,14 +272,15 @@ def main(cfg_path, out):
     head = C.Head(C.at(cfg["head"]["from"])); tp = Template(C.at(cfg["shape"]["template"]))
     imgs = {v: np.asarray(Image.open(C.at(cfg["pictures"][v])).convert("RGB")) for v in ("front", "left", "back")}
     T = targets(see, cfg); floor = float(see["floor"])
-    V, used = pose(tp, head, T, see, floor, cfg["shape"]["toe_out"])
-    V[head.idx] = head.v[head.idx]; V[~tp.body] = head.v[~tp.body]
+    V, used, (BH, BT) = pose(tp, head, T, see, floor, cfg["shape"]["toe_out"])
+    w = neck_pin(head, cfg["shape"]["fit"])                        # 머리는 0.1.102 그대로, 목은 위로 갈수록 0.1.102에 가깝게
+    V = V * (1 - w[:, None]) + head.v * w[:, None]; V[~tp.body] = head.v[~tp.body]
     s0 = check(V, tp.tris, tp, head, see, imgs, cfg["shape"]["fit"], out, "shape-posed.jpg")
     print("자세만 맞춘 뒤 윤곽의 어긋남(mm, 중앙/95%):", {k: tuple(round(float(x), 1) for x in v) for k, v in s0.items()})
     V, log = fit(V, tp.tris, tp, head, see, imgs, cfg, out)
     s1 = check(V, tp.tris, tp, head, see, imgs, cfg["shape"]["fit"], out, "shape.jpg")
     print("윤곽에 맞춘 뒤 윤곽의 어긋남(mm, 중앙/95%):", {k: tuple(round(float(x), 1) for x in v) for k, v in s1.items()})
-    np.savez_compressed(os.path.join(out, "shape.npz"), v=V, tris=tp.tris, floor=floor, **{"j." + k: v for k, v in used.items()})
+    np.savez_compressed(os.path.join(out, "shape.npz"), v=V, tris=tp.tris, floor=floor, bone_heads=BH, bone_tails=BT, **{"j." + k: v for k, v in used.items()})
 
 
 if __name__ == "__main__":
