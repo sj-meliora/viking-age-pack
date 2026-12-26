@@ -8,6 +8,7 @@
 - 팔이 몸을 파고든 깊이: 아래팔과 손의 점이 몸통과 넓적다리의 면 안으로 들어간 깊이(mm). 동작의 모든 장면에서
 - 앞모습의 윤곽: 서 있기의 가운데 장면을 앞에서 그린 윤곽과, 팔을 내린 그림의 윤곽이 겹친 비율(IoU)
 - 고리의 이음매: 끝에서 처음으로 넘어갈 때 건너뛰는 거리를 한 장면 사이의 가장 큰 움직임으로 나눈 몫(1을 넘으면 튄다)
+- 머리카락의 튐: 흘러내린 머리카락의 뼈가 가슴뼈 기준으로 움직이는 가속의 최대(m/s²)
 """
 import json, os, sys
 import numpy as np
@@ -142,6 +143,18 @@ def loop_seam(gl, W):
     return worst(body) + (worst(hair) if hair else [None, None])
 
 
+def hair_accel(gl, W, fps=30):
+    """흘러내린 머리카락의 뼈가 가슴뼈 기준으로 움직이는 가속의 최대(m/s², 고리의 이음매 포함). 몸에 부딪혀 튀면 커진다(12-27, 고치기 전 걷기 26 m/s², 옛 판 7.5)"""
+    names = [n for n in gl.jname if n.startswith("hair.")]
+    if not names: return None
+    ch = W[:, gl.joints[gl.jname.index("upper_chest")]]
+    best = 0.0
+    for n in names:
+        P = np.einsum("fji,fj->fi", ch[:, :3, :3], gl.joint(W, n) - ch[:, :3, 3]); P = np.concatenate([P, P[:2]])
+        best = max(best, float((np.linalg.norm(np.diff(P, 2, axis=0), axis=-1) * fps * fps).max()))
+    return round(best, 1)
+
+
 def hair_fit(gl, W, step=3):
     """흘러내린 머리카락(뼈 hair.<줄>.<단>)의 아래 두 단에서 몸의 겉까지의 거리 중앙값(mm)과, 가슴뼈 기준으로 아래 끝이 흔들리는 폭(가장 큰 줄, mm)"""
     names = [n for n in gl.jname if n.startswith("hair.")]
@@ -212,7 +225,7 @@ def main(args):
         r["idle_hair_gap_mm"], r["idle_hair_sway_mm"] = hair_fit(gl, W)
         r["idle_foot_lift_mm"] = foot_lift(gl, W)
         r["idle_head_deg"] = head_motion(gl, W)
-        r["idle_loop_seam"] = loop_seam(gl, W)
+        r["idle_loop_seam"] = loop_seam(gl, W); r["idle_hair_acc"] = hair_accel(gl, W)
         allv = np.concatenate([gl.skin(W[:1], p)[0] for p in gl.prims]); r["height_m"] = round(float(allv[:, 1].max() - allv[:, 1].min()), 3)
         t, W = gl.sample("walk"); to = toe_out(gl, W); st = stance(gl, W, 30)
         r["walk_toe_out"] = [round(float(to[st[:, k], k].mean()), 1) if st[:, k].any() else None for k in range(2)]
@@ -220,7 +233,7 @@ def main(args):
         r["walk_arm_in_mm"] = round(float(penetration(gl, W).max() * 1000), 1)
         r["walk_hair_gap_mm"], r["walk_hair_sway_mm"] = hair_fit(gl, W)
         r["walk_head_deg"] = head_motion(gl, W)
-        r["walk_loop_seam"] = loop_seam(gl, W)
+        r["walk_loop_seam"] = loop_seam(gl, W); r["walk_hair_acc"] = hair_accel(gl, W)
         res[nm] = r; print(nm, r, flush=True)
     json.dump(res, open(os.path.join(work, "judge.json"), "w"), ensure_ascii=False, indent=1)
 

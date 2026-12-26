@@ -74,7 +74,11 @@ def simulate(rig, W, fps, cols, rows, root_l, rest_l, thick, body, H):
         Vk = skin(Vb, bn, bind, W[k]); Nk = vertex_normals(Vk, f); bodies.append((cKDTree(Vk[sel]), Vk[sel], Nk[sel]))
     def collide(P, k):
         tree, Vs, Ns = bodies[k % F]
-        d, j = tree.query(P.reshape(-1, 3)); v, n = Vs[j], Ns[j]; q = P.reshape(-1, 3)
+        q = P.reshape(-1, 3); nk = H.get("collide_k", 1)
+        if nk == 1: d, j = tree.query(q); v, n = Vs[j], Ns[j]
+        else:                                                                 # 가까운 점 nk개를 거리로 섞는다: 가장 가까운 점이 바뀌는 순간 미는 방향이 튀지 않게
+            d, j = tree.query(q, k=nk); w = 1.0 / (d + 1e-3); w /= w.sum(1, keepdims=True)
+            v = np.einsum("ik,ikj->ij", w, Vs[j]); n = np.einsum("ik,ikj->ij", w, Ns[j]); n /= np.linalg.norm(n, axis=1, keepdims=True)
         s = np.einsum("ij,ij->i", q - v, n); push = np.clip(rad.reshape(-1) - s, 0, None)
         pull = np.where((s > rad.reshape(-1)) & (s < H["cling_range"]), (s - rad.reshape(-1)) * cling, 0)   # 가까우면 겉으로 약하게 (덮인 머리가 눌러서 등에 얹힌다)
         contact[:] = (s < rad.reshape(-1) + H["contact"]).reshape(contact.shape)
@@ -104,6 +108,12 @@ def simulate(rig, W, fps, cols, rows, root_l, rest_l, thick, body, H):
                 Pp = np.where(contact[..., None], P - (P - Pp) * H["friction_keep"], Pp)   # 몸에 닿은 점은 마찰로 덜 미끄러진다
     # 끝과 처음 잇기: 다음 주기의 첫 자리와 이 주기의 첫 자리의 차를 고르게 뺀다
     res = P - out[0]; out = out - (np.arange(F) / F)[:, None, None, None] * res
+    if H.get("smooth", 0):                                                    # 가슴에 붙은 좌표에서 시간 축으로 고르게: 몸에 부딪혀 밀려나는 순간의 튐(가속 10~26 m/s²)을 줄인다
+        from scipy.ndimage import gaussian_filter1d
+        Cw = W[:, rig.idx["upper_chest"]]; Ci = np.linalg.inv(Cw)
+        Lc = np.einsum("fij,fcrj->fcri", Ci[:, :3, :3], out) + Ci[:, None, None, :3, 3]
+        Lc = gaussian_filter1d(Lc, H["smooth"], axis=0, mode="wrap")
+        out = np.einsum("fij,fcrj->fcri", Cw[:, :3, :3], Lc) + Cw[:, None, None, :3, 3]
     cling = 0.0
     for k in range(F): out[k] = collide(out[k], k)
     return out
