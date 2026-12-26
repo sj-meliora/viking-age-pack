@@ -16,6 +16,9 @@ float haze_only(vec3 wp, vec3 cam) {
 global uniform vec4 mist;     // rgb: 안개의 빛 (선형), a: 물높이에서 1 m마다 가리는 정도 (0이면 없음)
 global uniform vec4 mist_sun; // rgb: 해를 마주 볼 때 더하는 빛, a: 빛줄기의 세기
 const float MIST_H = 11.0;
+// 빛줄기와 오로라의 시계(s). TIME을 쓰지 않는다: 하늘의 셰이더가 TIME이나 POSITION을 한 번이라도 읽으면, 엔진이 땅을 비추는
+// 하늘빛의 큐브맵(256x256 여섯 면과 그 밉맵)을 화면을 그릴 때마다, 물에 비친 그림을 그릴 때마다 다시 굽는다 (#26)
+global uniform float haze_time;
 
 float mist_amount(vec3 wp, vec3 cam) {
 	if (mist.a <= 0.0) return 0.0;
@@ -39,7 +42,7 @@ vec3 mist_shafts(vec3 v, vec3 to_sun) {
 	vec3 r = normalize(cross(vec3(0.0, 1.0, 0.0), to_sun));
 	vec3 u = cross(to_sun, r);
 	float ph = atan(dot(v, u), dot(v, r));
-	float t = TIME * 0.02;
+	float t = haze_time * 0.02;
 	float n = sin(ph * 9.0 + t) * sin(ph * 14.0 - t * 1.7 + 1.3) + 0.6 * sin(ph * 23.0 + t * 2.3 + 0.5) * sin(ph * 5.0 - t * 0.6);
 	float beam = smoothstep(0.05, 0.95, 0.5 + 0.5 * n);
 	return mist_sun.rgb * mist_sun.a * beam * smoothstep(0.2, 0.96, c) * smoothstep(1.0, 0.997, c);

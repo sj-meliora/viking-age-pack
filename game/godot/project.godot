@@ -29,6 +29,15 @@ window/stretch/aspect="expand"
 window/vsync/vsync_mode=1
 window/frame_pacing/android/swappy_mode=0
 
+[importer_defaults]
+
+texture={
+"compress/high_quality": true,
+"compress/mode": 2,
+"detect_3d/compress_to": 0,
+"mipmaps/generate": true
+}
+
 [input_devices]
 
 pointing/emulate_mouse_from_touch=false
@@ -123,6 +132,14 @@ gust_a={
 gust_b={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
+}
+haze_time={
+"type": "float",
+"value": 0.0
+}
+sky_eye={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
 }
 cloud_time={
 "type": "float",

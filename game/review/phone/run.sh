@@ -8,7 +8,7 @@
 set -e
 OUT=$(realpath -m "$1"); shift
 HERE=$(cd "$(dirname "$0")" && pwd)
-G=$(cd "$HERE/../../godot" && pwd)
+G=${GAME:-$(cd "$HERE/../../godot" && pwd)} # GAME: 다른 커밋을 꺼낸 폴더의 game/godot을 굽는다 (review.py가 쓴다)
 P="$OUT.proj"
 mkdir -p "$P"
 for f in .godot assets data export_presets.cfg icon.svg icon.svg.import project.godot scenes scripts shaders tools; do

@@ -5,6 +5,7 @@
   python3 tools/review.py run [--report 폴더]          지금의 작업 트리를 굽고 재서, 기준선(game/review/baseline.json)과 견준다
   python3 tools/review.py render --out 폴더 [--sha SHA] 그림, 가림 그림, 그리는 양, 동작 시험 (--sha: 그 커밋을 따로 꺼내 굽는다)
   python3 tools/review.py measure 폴더                  지표를 잰다 (폴더/metrics.json)
+  python3 tools/review.py phone 폴더                    이미 구운 판의 폰 조건을 마저 굽고 잰다 (폴더/phone.json)
   python3 tools/review.py compare 기준 새판 --out 폴더   견준 보고 (report.md와 비교 그림)
   python3 tools/review.py blind 기준 새판 --out 폴더     독립 평가에 줄 A/B 그림과 답(key.json)
   python3 tools/review.py accept 폴더 [--note 글]       그 판을 기준선으로 삼는다
@@ -13,6 +14,7 @@
 방법과 지표의 뜻은 game/README.md의 "자가 점검 구조"에 있다. (Claude가 정한 결정)
 """
 import argparse
+import concurrent.futures
 import datetime
 import hashlib
 import json
@@ -119,12 +121,39 @@ def check_specular(root=None):
     return bad
 
 
+# 폰의 GPU가 압축된 채로 읽지 못해도 되는 그림: 게임이 화소를 읽는 것(farm_ground, farm_crops, 각도의 명암), 물결과 별처럼
+# 값이 조금만 어긋나도 보이는 것, 작은 것
+RAW_OK = NO_MIPMAP_OK | {"farm_ground.png", "farm_crops.png", "waves.png", "clouds.png", "moon.png"}
+
+
+def check_raw_textures(root=None):
+    """압축하지 않고 불러들인 그림을 찾는다. 게임의 텍스처 753 MB 가운데 691 MB가 압축되지 않은 채 폰으로 갔다 (#26)"""
+    root = Path(root or GODOT_DIR)
+    bad = []
+    for f in sorted(root.rglob("*.import")):
+        if ".godot" in f.parts or f.name[:-7] in RAW_OK:
+            continue
+        s = f.read_text()
+        if 'importer="texture"' in s and "compress/mode=2" not in s:
+            bad.append(str(f.relative_to(root))[:-7])
+    return bad
+
+
+def check_sky(root=None):
+    """하늘의 셰이더가 TIME이나 POSITION을 읽는지 본다. 한 번이라도 읽으면 엔진이 땅을 비추는 큐브맵을 그림을 그릴 때마다
+    다시 굽는다. 오로라와 구름, 빛줄기를 넣으면서 모르는 사이에 그렇게 되어 있었다 (#26)"""
+    root = Path(root or GODOT_DIR)
+    text = (root / "shaders" / "sky.gdshader").read_text()
+    text = re.sub(r'#include "res://([^"]+)"', lambda m: (root / m[1]).read_text(), text)
+    return [w for w in ("TIME", "POSITION") if any(re.search(rf"\b{w}\b", l.split("//")[0]) for l in text.splitlines())]
+
+
 def work_id():
     """지금의 작업 트리의 이름: 커밋과, 커밋하지 않은 바뀐 내용의 해시"""
     sha = git("rev-parse", "HEAD")
-    # 문서(.md)는 그림에 들지 않으므로 빼고 센다: 문서만 고쳐도 다시 굽지 않게
-    diff = git("diff", "HEAD", "--", "game", "pipeline/results", ":(exclude)*.md")
-    st = git("status", "--porcelain", "--", "game", "pipeline/results", ":(exclude)*.md")
+    # 문서(.md)는 그림에 들지 않으므로 빼고 센다: 문서만 고쳐도 다시 굽지 않게. .uid는 불러들일 때 엔진이 만드는 이름표다
+    diff = git("diff", "HEAD", "--", "game", "pipeline/results", ":(exclude)*.md", ":(exclude)*.uid")
+    st = git("status", "--porcelain", "--", "game", "pipeline/results", ":(exclude)*.md", ":(exclude)*.uid")
     if not diff and not st:
         return sha, sha[:12]
     h = hashlib.sha1((diff + st).encode()).hexdigest()[:8]
@@ -180,6 +209,46 @@ def render(out, sha=None, quick=False):
     json.dump(meta, open(out / "meta.json", "w"), indent=2)
     print(f"구움: {out} ({sum(times.values()) / 60:.1f}분)")
     return out
+
+
+# 폰 조건에서 굽는 구간: 발밑의 물을 서서 보기, 물가로 달리기, 마당을 걷기. 물가의 떨림과 풀의 깜박임은 이 조건에서만 나빠진 적이 있다
+PHONE_SEQS = ["shore-still-down", "shore-run", "yard-walk"]
+
+
+def phone(run, gdir=None):
+    """폰 조건(2340x1080을 0.5배로 그려 FSR1로 키움, 안드로이드 설정)의 구간을 굽고 재서 phone.json에 적는다. 기본 굽기는
+    1280x576의 1.0배뿐이라 폰에서만 나빠지는 변경을 놓쳤다 (#25, 위키의 개선 거리). 잰 뒤에는 그림을 지운다(한 판에 300 MB쯤)."""
+    run = Path(run).resolve()
+    if (run / "phone.json").exists() and json.load(open(run / "phone.json")).get("metric_version") == METRIC_VERSION:
+        return
+    out = run / "phone"
+    env = dict(os.environ, SEQS=",".join(PHONE_SEQS), GAME=str(Path(gdir or GODOT_DIR).resolve()))
+    _, dt = sh(["sh", str(REVIEW_DIR / "phone" / "run.sh"), str(out)], log=run / "phone.log", check=False, env=env, timeout=2400)
+    res = {"metric_version": METRIC_VERSION, "seqs": {}}
+    made = [n for n in PHONE_SEQS if (out / "seq" / "high-sun" / n / "cams.json").exists()]
+    with concurrent.futures.ProcessPoolExecutor(max_workers=3) as ex:
+        for name, m in zip(made, ex.map(measure_seq, [out / "seq" / "high-sun" / n for n in made])):
+            res["seqs"][f"phone-sun/{name}"] = m
+    if len(res["seqs"]) < len(PHONE_SEQS):
+        print(f"폰 조건의 구간을 다 굽지 못함: {sorted(res['seqs'])} (로그: {out}.log)")
+        return
+    json.dump(res, open(run / "phone.json", "w"), indent=1)
+    shutil.rmtree(out, ignore_errors=True)
+    shutil.rmtree(str(out) + ".proj", ignore_errors=True)
+    (run / "metrics.json").unlink(missing_ok=True)
+    print(f"폰 조건: {run / 'phone.json'} ({dt / 60:.1f}분)")
+
+
+def phone_base(base):
+    """기준 판의 폰 조건. 커밋을 꺼내 에셋을 맞춘 뒤 굽는다. 커밋하지 않은 판은 다시 꺼낼 수 없어 건너뛴다"""
+    base = Path(base)
+    meta = json.load(open(base / "meta.json"))
+    if (base / "phone.json").exists() or "dirty" in (meta.get("work") or ""):
+        return
+    gdir = checkout(meta["sha"])
+    sh(["sh", "tools/sync_assets.sh"], cwd=gdir, log=base / "phone-sync.log")
+    sh([GODOT, "--headless", "--path", ".", "--import"], cwd=gdir, log=base / "phone-import.log", check=False)
+    phone(base, gdir)
 
 
 def seq_keys(run):
@@ -511,6 +580,8 @@ def measure(run):
             for s in sorted(qm.iterdir()):
                 if (s / "cams.json").exists():
                     res["seqs"][f"{qm.name}/{s.name}"] = measure_seq(s)
+    if (run / "phone.json").exists():
+        res["seqs"].update(json.load(open(run / "phone.json"))["seqs"])
     perf = json.load(open(run / "perf.json")) if (run / "perf.json").exists() else {}
     res["perf"] = {k: perf[k] for k in perf if k.endswith("/all")}
     try:
@@ -770,21 +841,31 @@ def accept(run, note=""):
     print(f"기준선: {sha[:12]} ({REVIEW_DIR / 'baseline.json'})")
 
 
-def run_all(report=None, quick=False):
+def run_all(report=None, quick=False, on_phone=True):
     bad = check_mipmaps()
     if bad:
         sys.exit("밉맵 없이 불러들인 그림이 있다. .import에서 mipmaps/generate=true로 바꾸고 다시 불러들인다: " + ", ".join(bad))
     bad = check_specular()
     if bad:
         sys.exit("SPECULAR를 적지 않은 셰이더가 있다(엔진은 0.5를 쓴다). 값을 적는다: " + ", ".join(bad))
+    bad = check_raw_textures()
+    if bad:
+        sys.exit("압축하지 않고 불러들인 그림이 있다. .import에서 compress/mode=2로 바꾸거나 RAW_OK에 까닭과 함께 넣는다: " + ", ".join(bad))
+    bad = check_sky()
+    if bad:
+        sys.exit("하늘의 셰이더가 %s을 읽는다. 전역 값(haze_time, sky_eye)을 쓴다" % ", ".join(bad))
     sha, wid = work_id()
     new = CACHE / "runs" / (wid + ("-quick" if quick else ""))
     if not (new / "meta.json").exists():
         render(new, quick=quick)
+    if on_phone and not quick:
+        phone(new)
     get_metrics(new)
     bl = json.load(open(REVIEW_DIR / "baseline.json"))
     base = cached_render(bl["sha"], quick=quick)
     fill_missing(base, new)
+    if on_phone and not quick:
+        phone_base(base)
     get_metrics(base)
     report = Path(report or CACHE / "reports" / datetime.datetime.now().strftime("%Y%m%d-%H%M"))
     flags = compare(base, new, report)
@@ -795,18 +876,22 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
     a = sp.add_parser("run"); a.add_argument("--report"); a.add_argument("--quick", action="store_true")
+    a.add_argument("--no-phone", action="store_true", help="폰 조건의 구간을 굽지 않는다")
     a = sp.add_parser("render"); a.add_argument("--out", required=True); a.add_argument("--sha"); a.add_argument("--quick", action="store_true")
     a = sp.add_parser("measure"); a.add_argument("run")
+    a = sp.add_parser("phone"); a.add_argument("run")
     a = sp.add_parser("compare"); a.add_argument("base"); a.add_argument("new"); a.add_argument("--out", required=True)
     a = sp.add_parser("blind"); a.add_argument("base"); a.add_argument("new"); a.add_argument("--out", required=True); a.add_argument("--seed", type=int)
     a = sp.add_parser("accept"); a.add_argument("run"); a.add_argument("--note", default="")
     a = ap.parse_args()
     if a.cmd == "run":
-        run_all(a.report, a.quick)
+        run_all(a.report, a.quick, not a.no_phone)
     elif a.cmd == "render":
         render(a.out, a.sha, a.quick)
     elif a.cmd == "measure":
         measure(a.run)
+    elif a.cmd == "phone":
+        phone_base(a.run)
     elif a.cmd == "compare":
         compare(a.base, a.new, a.out)
     elif a.cmd == "blind":

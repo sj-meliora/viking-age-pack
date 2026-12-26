@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://btebrl38wudew"
-path="res://.godot/imported/pebbles_nrm.png-9629d8e65d29a258903b758078a03d43.ctex"
+path.bptc="res://.godot/imported/pebbles_nrm.png-9629d8e65d29a258903b758078a03d43.bptc.ctex"
+path.astc="res://.godot/imported/pebbles_nrm.png-9629d8e65d29a258903b758078a03d43.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/ground/pebbles_nrm.png"
-dest_files=["res://.godot/imported/pebbles_nrm.png-9629d8e65d29a258903b758078a03d43.ctex"]
+dest_files=["res://.godot/imported/pebbles_nrm.png-9629d8e65d29a258903b758078a03d43.bptc.ctex", "res://.godot/imported/pebbles_nrm.png-9629d8e65d29a258903b758078a03d43.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0
