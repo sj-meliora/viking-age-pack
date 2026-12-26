@@ -60,6 +60,8 @@ python3 pipeline/body/make.py pipeline/body/lady.json <작업 폴더> pipeline/r
 3. `lady.json`을 `<인물>.json`으로 복사하고 `pictures`, `head`, `head_reuse`, `export.name`을 바꾼다. 나머지 값은 출처(그림에서 잼, 실제 사람의 자료, Claude가 정함)를 보고 그 인물에 맞는지 판단한다. 키(`legs.height`)와 팔(`arms.scale`)은 사용자가 정한다.
 4. `make.py`로 만들고, `judge.py`로 옛 판이나 다른 인물과 같은 지표로 견준다.
 
+농부의 아내로 시험하려고 살펴본 것(12-27): 그림 세 장(`wife-body-t*.png`, 회색 수영복)이 있고 게임 파일의 뼈도 영주의 아내와 같다(116개, 머리카락 9개, 치마 48개). 하지만 머리를 꺼낼 작업 폴더(`pipeline/results/wife/work/rig`의 `skin.npz`, `tex.npz`)가 저장소에 없고, 팔을 내린 그림도 없다. 머리를 게임 파일 하나에서 꺼내게 `head.py`를 고치면 작업 폴더 없이도 쓸 수 있다(제안).
+
 인물마다 다를 수 있는데 아직 코드에 묶인 것: 모션 캡처의 파일과 구간(`move.idle`, `move.walk`), 머리카락 뼈의 수(3×3), 옷이 없는 몸(치마의 뼈는 뺀다).
 
 ## 옛 판과 견줄 것
