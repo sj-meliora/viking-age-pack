@@ -128,6 +128,17 @@ def best_cycle(Rw, hips_pos, fps, lo, hi):
     return best[1], best[2]
 
 
+def close_loop(Rw, hp, N):
+    """처음과 끝이 이어지게 한다. 끝 다음 장면(N)과 처음(0)의 차이를 장면 t마다 t/N만큼 나눠 더해서 N번째가 처음과 같아지게 한다.
+    회전은 뼈마다 세계 회전의 차이를 회전 벡터로 나누고, 엉덩이의 자리는 그대로 나눈다.
+    서 있기는 모션 캡처의 한 구간을 잘라 써서, 고리로 돌릴 때 끝에서 처음으로 손이 16 mm, 가슴에서 잰 발이 76 mm 튀었다(12-27)"""
+    t = np.arange(N) / N; out = Rw[:N].copy(); worst = 0.0
+    for i in range(Rw.shape[1]):
+        rv = Rotation.from_matrix(Rw[0, i] @ Rw[N, i].T).as_rotvec(); worst = max(worst, np.degrees(np.linalg.norm(rv)))
+        out[:, i] = Rotation.from_rotvec(t[:, None] * rv[None]).as_matrix() @ Rw[:N, i]
+    return out, hp[:N] + t[:, None] * (hp[0] - hp[N])[None], worst, float(np.linalg.norm(hp[0] - hp[N]))
+
+
 def center_head(rig, Rw, share):
     """머리가 향한 쪽의 평균을 쉬는 자세(앞)로 되돌린다. 되돌리는 회전을 목과 머리에 share : 1 - share로 나눈다.
     모션 캡처의 사람은 고개를 들거나 옆으로 돌린 채 서 있곤 해서, 그대로 옮기면 하늘이나 옆을 본다"""
@@ -335,12 +346,19 @@ def main(cfg_path, out):
     for clip in ("idle", "walk"):
         m = M[clip]; b = BVH(C.at(m["file"])); s = leg_scale(rig, b)
         f0, f1 = int(m["from"] / b.dt), int(m["to"] / b.dt)
-        Rw, hp = retarget(rig, b, np.arange(f0, f1), s, floor)
+        more = int(round(0.25 / b.dt)) if clip == "idle" else 0                  # 서 있기: 끝 다음 장면을 얻으려고 조금 더 읽는다
+        Rw, hp = retarget(rig, b, np.arange(f0, f1 + more), s, floor)
         Rw, hp = resample(Rw, hp, b.dt, fps)
         Rw = smooth_rot(Rw, m["smooth"])
+        if clip == "idle":
+            N = int(round((m["to"] - m["from"]) * fps)); Rw, hp, dr, dp = close_loop(Rw, hp, N)
+            print("서 있기의 끝과 처음을 이음: 뼈의 회전 차이 최대 %.1f도, 엉덩이 %.1f mm를 %d프레임에 나눠 더함" % (dr, dp * 1000, N))
         if clip == "walk":
-            i, j = best_cycle(Rw, hp, fps, *m["cycle"]); Rw, hp = Rw[i:j], hp[i:j]
-            d = hp[-1, :2] - hp[0, :2] + (hp[1, :2] - hp[0, :2])                 # 한 주기에 나아간 거리 (끝에서 처음으로 잇는 한 프레임까지)
+            i, j = best_cycle(Rw, hp, fps, *m["cycle"])
+            Rw, hz, dr, _ = close_loop(Rw[i:j + 1], hp[i:j + 1], j - i)         # 가장 비슷한 두 장면도 차이가 남아 손이 이음매에서 28 mm 튀었다: 회전과 높이를 잇는다
+            d = hp[j, :2] - hp[i, :2]                                            # 한 주기에 나아간 거리 (끝 다음 장면까지)
+            hp = hp[i:j].copy(); hp[:, 2] = hz[:, 2]
+            print("걷기의 끝과 처음을 이음: 뼈의 회전 차이 최대 %.1f도" % dr)
             speed = np.linalg.norm(d) * fps / len(hp); heading = np.arctan2(d[0], -d[1])   # 앞(-y)에서 돈 각
             Rz = Rotation.from_rotvec([0, 0, -heading]).as_matrix()
             t = np.arange(len(hp)) / len(hp); hp[:, :2] = hp[:, :2] - hp[0, :2] - t[:, None] * d       # 앞으로 가는 몫을 뺀다
