@@ -46,12 +46,21 @@
 | `hair.py` | 흘러내린 머리카락(뼈 3×3)을 중력과 몸에 대한 충돌로 프레임마다 풀어 `move.npz`에 넣는다 | 됨 (12-27) |
 
 ```
-W=<작업 폴더>
-for s in see shape bones down move hair paint; do python3 pipeline/body/$s.py pipeline/body/lady.json $W; done
-python3 pipeline/body/glb.py pipeline/body/lady.json $W pipeline/results/lady
+python3 pipeline/body/make.py pipeline/body/lady.json <작업 폴더> pipeline/results/lady [--from=<단계>] [--judge=old=<옛 판>.glb]
 ```
 
+`make.py`는 위의 단계를 차례대로 돌리고(단계마다 `<작업 폴더>/<단계>.log`), 하나라도 실패하면 멈춘다. 12-27에 빈 작업 폴더에서 돌려서 2분 남짓 만에 `lady-swim.glb`와 `lady-swim-limb.png`가 저장소의 것과 바이트까지 같게 나왔다. 한 단계만 다시 돌리려면 그 스크립트를 같은 인자(설정, 작업 폴더)로 돌린다.
+
 `see.py`는 MediaPipe(`pip install mediapipe`)의 자세 모델을 처음에 한 번 받는다(30 MB, 작업 폴더의 `models/`).
+
+## 다른 인물에 쓰는 법 (Claude가 정한 결정, 아직 다른 인물로 시험하지 않음)
+
+1. 그림 네 장을 `inputs/people/`에 둔다: T 자세의 앞, 왼쪽 옆, 뒤(`see.py`가 윤곽과 관절을 잰다), 팔을 내린 앞(`down.py`가 팔의 각을, `judge.py`가 윤곽을 잰다). 같은 사람, 같은 화면 크기, 흰 배경이어야 한다.
+2. 다시 쓸 머리를 고른다. 지금의 코드는 머리를 **MakeHuman 바탕 메시로 만든 게임 파일**에서 꺼낸다: 머리의 점 번호가 바탕 메시와 같아야 하고(`shape.py`, `head.py`), 뼈의 이름이 0.1.102의 규칙(`head`, `neck`, `lid.L/R`, 머리카락 `hair.<줄>.<단>` 3×3)이어야 한다. 농부의 아내와 영주의 아내의 머리가 이 조건을 갖췄다.
+3. `lady.json`을 `<인물>.json`으로 복사하고 `pictures`, `head`, `head_reuse`, `export.name`을 바꾼다. 나머지 값은 출처(그림에서 잼, 실제 사람의 자료, Claude가 정함)를 보고 그 인물에 맞는지 판단한다. 키(`legs.height`)와 팔(`arms.scale`)은 사용자가 정한다.
+4. `make.py`로 만들고, `judge.py`로 옛 판이나 다른 인물과 같은 지표로 견준다.
+
+인물마다 다를 수 있는데 아직 코드에 묶인 것: 모션 캡처의 파일과 구간(`move.idle`, `move.walk`), 머리카락 뼈의 수(3×3), 옷이 없는 몸(치마의 뼈는 뺀다).
 
 ## 옛 판과 견줄 것
 
