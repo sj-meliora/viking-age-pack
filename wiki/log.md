@@ -422,3 +422,4 @@
 - 2026-12-27 05:01 [깨달음] 동작의 지표는 장면 안만 재서 고리의 이음매를 보지 못했다. 늦게 찾은 결함의 표에 더함. → [insights/measure-blind-spot](insights/measure-blind-spot.md)
 - 2026-12-27 05:15 [원인] 새 몸의 머리카락이 튄 것은 몸에 부딪힐 때 가장 가까운 점 하나의 방향으로 밀어서였다. 점 6개를 섞고 시간 축으로 고르게 해 가속 26 → 8.7 m/s²(옛 판 7.5). judge.py에 머리카락의 튐 지표를 더함. → [world/lady](world/lady.md)
 - 2026-12-27 05:19 [결정] pipeline/body/make.py로 몸의 여덟 단계를 한 번에 돌린다. 빈 작업 폴더에서 2분 남짓 만에 게임 파일이 저장소의 것과 바이트까지 같게 나옴. 다른 인물에 쓰는 법은 pipeline/body/README.md. → [world/lady](world/lady.md)
+- 2026-12-27 07:05 [결정] 사용자의 요청으로 체형 참고 모델과 새 몸 스크립트의 Draft PR #58을 열었다. 병합 전에 옷 입은 판, 게임 코드의 승인, 후보 1과 팔 길이의 판정이 남았다. → [world/lady](world/lady.md)
