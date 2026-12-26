@@ -154,7 +154,7 @@ def tone(cfg, out, dst, tc):
         l = (c @ [0.2126, 0.7152, 0.0722])[..., None]; return np.clip((l + (c - l) * k[1]) * k[0], 0, 1)
     def soft(c, k):                                          # 밝은 무늬가 해 아래에서 하얗게 날아가지 않게, k[0]보다 밝은 몫을 k[1]배로 누른다
         l = np.maximum(c @ [0.2126, 0.7152, 0.0722], 1e-5); return c * (np.where(l > k[0], k[0] + (l - k[0]) * k[1], l) / l)[..., None]
-    for nm in ("skin", "hair", "cloth") if cfg["outfit"] == "day" else ("cloth", "limb"):
+    for nm in ("skin", "hair", "cloth") if cfg["outfit"] == "day" else [a for a in ("cloth", "limb") if os.path.exists(os.path.join(out, a + ".png"))]:      # 옷이 없는 차림은 limb만
         a = np.asarray(Image.open(os.path.join(out, nm + ".png"))).astype(float) / 255
         if nm == "hair" and os.path.exists(os.path.join(out, "slide.npz")):        # 줄인 그물에 맞춰 옮겨 그린다
             D = np.load(os.path.join(out, "slide.npz"))["D"].astype("f4"); n = a.shape[0]; D = nd.zoom(D, (n / D.shape[0], n / D.shape[1], 1), order=1) * n; y, x = np.mgrid[:n, :n]; on = np.abs(D).max(-1) > .02; to = [y[on] + D[on][:, 1], x[on] + D[on][:, 0]]; b = a.copy(); b[on] = np.stack([nd.map_coordinates(a[..., i], to, order=1, mode="nearest") for i in range(a.shape[2])], 1); a = b
@@ -179,13 +179,14 @@ def tone(cfg, out, dst, tc):
                     z[:] = z * (1 - m) + np.clip(z * tc["coin"][0] * g, 0, 1) * m
             c = o
         else:
-            raw = c; c = f(c, tc["skin" if nm == "limb" else nm])
-            if nm == "skin" and "rosy" in tc:                    # 붉은 자리(볼, 입술)일수록 채도와 밝기를 따로: 붉은 정도(빨강 − 초록, 밝기에 대한 몫)의 눈금, 채도, 밝기
+            raw = c; c = f(c, tc["skin" if nm == "limb" else nm]); like = nm == "skin" or (nm == "limb" and tc.get("limb_as_skin"))     # 몸 전체를 담은 limb(bare.py)는 목과 같은 살로 맞춘다
+            if like and "rosy" in tc:                    # 붉은 자리(볼, 입술)일수록 채도와 밝기를 따로: 붉은 정도(빨강 − 초록, 밝기에 대한 몫)의 눈금, 채도, 밝기
                 l = raw @ [0.2126, 0.7152, 0.0722]; r = nd.gaussian_filter((raw[..., 0] - raw[..., 1]) / np.maximum(l, 0.02), 2); q = tc["rosy"]
                 c = np.clip((l[..., None] + (raw - l[..., None]) * np.interp(r, q[0], q[1])[..., None]) * (tc["skin"][0] * np.interp(r, q[0], q[2]))[..., None], 0, 1)
             if nm == "skin" and "ear" in tc:                     # 귀에는 얕은 그늘이 많아서, 붉은 정도마다 채도를 바꾸면 주황색 테가 생긴다. 귀는 한 값으로 맞춘다: [밝기, 채도, 가장자리를 섞는 폭]. 자리는 look.ear
                 q, e = tc["ear"], cfg["look"]["ear"]; n = c.shape[0]; y, x = np.mgrid[:n, :n] / n; low = y > .5; r = np.hypot((x - e[0] - np.where(low, cfg["look"].get("ear_other", 0), 0)) / e[2], (np.minimum(y, 1 - y) - e[1]) / e[3])
                 m = np.clip((1.1 - r) / q[2], 0, 1)[..., None]; c = c * (1 - m) + f(raw, q[:2]) * m
+            if nm == "limb" and like and "tint" in tc: c = np.clip(c * tc["tint"], 0, 1)
             if nm == "skin" and "tint" in tc:                    # 해가 노란 만큼 살의 색조를 되돌린다. 흰자는 살이 아니므로 따로 맞춘다(white: 채도와 색조)
                 ey = c[tuple(slice(p, p + cfg["atlas"]["skin"]["eye"][2]) for p in cfg["atlas"]["skin"]["eye"][1::-1])].copy(); c = np.clip(c * tc["tint"], 0, 1)
                 if "white" in tc: ex, ey_, ew = cfg["atlas"]["skin"]["eye"][:3]; c[ey_:ey_ + ew, ex:ex + ew] = np.clip(f(ey, [1.0, tc["white"][0]]) * tc["white"][1], 0, 1)
@@ -488,11 +489,11 @@ def main():
     mz = np.load(os.path.join(out, "motion.npz")); names = [str(a) for a in M.r["names"]]
     os.makedirs(dst, exist_ok=True); path = os.path.join(dst, name + ".glb")
     uv2 = {}
-    if "weave" in cfg:                                       # 옷감의 올: 실제 크기에 맞춘 둘째 무늬 좌표 (weave.py)
+    if "weave" in cfg and "cloth" in prims:                  # 옷감의 올: 실제 크기에 맞춘 둘째 무늬 좌표 (weave.py)
         import weave
         q = prims["cloth"]; uv2["cloth"] = weave.coords(cfg, q[0], q[2], q[5]); Image.fromarray((weave.tile(cfg) * 255 + .5).astype("u1")).save(os.path.join(dst, tex_name(cfg, "weave")), optimize=True)
     write(path, name, prims, names, [int(a) for a in M.r["parent"]], M.rest, {a: mz[a] for a in mz.files}, uv2)
-    for f in ("cloth-orm.png", "cloth-n.png"):
+    for f in [a for a in ("cloth-orm.png", "cloth-n.png") if os.path.exists(os.path.join(out, a))]:
         a = np.asarray(Image.open(os.path.join(out, f))).copy()
         if f == "cloth-n.png": # 소매는 좌우로 뒤집어 이은 그림이라 마름모무늬가 보인다. 결만 남기고 굴곡을 눕힌다
             x, y, w, h = cfg["atlas"]["cloth"]["sleeve"]; b = a[y:y + h, x:x + w].astype(float)

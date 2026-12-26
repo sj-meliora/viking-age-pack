@@ -47,6 +47,7 @@ python3 pipeline/people/export.py $CFG#night $N $GLB
 | `texture.py`, `cloth_texture.py` | 그림의 색을 메시에 옮기고, 가려진 곳과 손톱, 결을 그린다 |
 | `cloth.py` | 낮 옷: 속 드레스, 어깨끈 드레스, 어깨끈, 브로치, 가죽신 |
 | `night.py`, `limb.py` | 밤 옷: 헐렁한 아마 옷과 낮은 신, 드러나는 팔다리의 그림 |
+| [`bare.py`](bare.py) | 옷이 없는 몸(영주의 아내의 수영복 차림 체형 참고 모델, `lady.json#swim`): 드러난 몸 전체를 앞, 옆, 뒤 그림에서 한 장(`limb.png`)에 그린다. 옷이 없으면 `rig.py`, `drape.py`, `export.py`는 옷의 단계를 건너뛴다 |
 | `conf.py` | `wife.json#night`처럼 적으면 `wear.night`에 적힌 값을 바탕의 설정에 겹쳐 읽는다 |
 | [`stand.py`](stand.py), [`strands.py`](strands.py) | 도는 영상에 맞춘 머리를 옷 입은 전신의 몸에 얹고, 흘러내린 머리를 어깨에 맞게 늘어뜨린다 |
 | `rig.py` | 주인공과 같은 이름의 뼈 59개에 치마의 뼈 48개, 머리카락의 뼈 9개를 더한다 |
