@@ -81,6 +81,13 @@ def load(cfg, out, keys=None, show="shod"):
             if night and "shoe" in k and show == "bare":
                 continue
             add(v, weld_normals(v, t), t, ct[k + ".uv"], 5 if night and "shoe" in k else 2, np.zeros((len(t), 3)), k)
+    elif os.path.exists(os.path.join(out, "limb.npz")) and "--body" not in sys.argv:
+        # 옷이 없는 차림(bare.py): 살 지도에는 머리, 목, 손만 남기고, 나머지 몸은 드러나는 몸의 그림(limb)으로 그린다
+        lz = np.load(os.path.join(out, "limb.npz")); drop = {tuple(q) for q in lz["t"].tolist()}
+        keep = np.array([tuple(q) not in drop for q in tx["skin_t"].tolist()])
+        TT[0], UV[0], K[0], C[0] = TT[0][keep], UV[0][keep], K[0][keep], C[0][keep]
+        TT[1], UV[1], K[1], C[1] = TT[1][:0], UV[1][:0], K[1][:0], C[1][:0]
+        add(V, nb, lz["t"], lz["uv"], 3, np.zeros((len(lz["t"]), 3)))
     return [np.concatenate(a) for a in (P, N, TT, UV, K, C)]
 
 
@@ -139,7 +146,7 @@ def main():
     tex = []
     for f in ("skin.png", "hair.png", "cloth.png", "limb.png"):
         if not os.path.exists(os.path.join(out, f)):
-            continue
+            tex.append(np.zeros((2, 2, 4), np.float32)); continue       # 자리만 채운다: 재질의 번호와 그림의 차례가 어긋나지 않게
         a = np.asarray(Image.open(os.path.join(out, f)).convert("RGBA"), np.float32) / 255
         tex.append(np.dstack([lin(a[..., :3]), a[..., 3] if f == "hair.png" else np.ones(a.shape[:2])]))
     W, H = int(w), int(w * 1.25)

@@ -150,6 +150,24 @@ func _materials(who: String) -> Dictionary:
 			m.set_shader_parameter("turn_at", Vector3(look.turn_at[0], look.turn_at[1], look.turn_at[2]))
 	return {"skin": skin, "hair": hair, "cloth": cloth, "lash": lash, "strand": strand}
 
+# 옷 밖으로 드러난 몸 전체의 그림(<이름>-swim-limb)을 그리는 재질. 목과 같은 빛을 받도록 얼굴의 빛 값을 옮기되,
+# 머리의 그림에서 잰 자리(귀, 턱선, 목이 시작하는 가로 자리)와 고개 돌림의 명암(turn_at)은 옮기지 않고 목의 값으로 둔다
+const HEAD_ONLY := ["turn_at", "ear", "ear_other", "ear_flat", "ear_satur", "under_from", "fall_neck"]
+func _bare(who: String, mats: Dictionary) -> Dictionary:
+	var inf: Dictionary = info[who]
+	var limb: Material = _shaded("skin", who + "-swim-limb") if inf.has("eye") else _plain(who + "-swim-limb", false)
+	if limb is ShaderMaterial:
+		var m := limb as ShaderMaterial
+		m.set_shader_parameter("marked", false)
+		var look: Dictionary = inf.get("look", {})
+		for k in look:
+			if k in HEAD_ONLY: continue
+			var v: Variant = look[k]
+			m.set_shader_parameter(k, v if not (v is Array) else (Vector2(v[0], v[1]) if v.size() == 2 else (Vector3(v[0], v[1], v[2]) if v.size() == 3 else Vector4(v[0], v[1], v[2], v[3]))))
+		m.set_shader_parameter("under_from", 0.0)
+		if look.has("fall_neck"): m.set_shader_parameter("fall_neck", Vector2(-1.0, look.fall_neck[1]))
+	return {"skin": mats.skin, "hair": mats.hair, "cloth": mats.cloth, "limb": limb, "feet": limb, "lash": mats.get("lash"), "strand": mats.get("strand")}
+
 func _cloth(tex: String, inf: Dictionary) -> ShaderMaterial:
 	var cloth := _shaded("cloth", tex)
 	cloth.set_shader_parameter("normal_tex", _tex(tex + "-n"))
@@ -187,7 +205,9 @@ func _spawn(who: String) -> void:
 	var node: String = f.start
 	var carved: bool = info[who].has("eye")
 	var mats := _materials(who)
-	var wear := {"day": _wear(who, "day", mats)}
+	# 수영복 차림의 체형 참고 모델(<이름>-swim.glb, pipeline/people/bare.py)이 있으면 낮 옷 대신 쓴다. 사전 릴리즈에서 시험하는 파일이라 main에는 넣지 않는다
+	var swim := ResourceLoader.exists("res://assets/people/%s-swim.glb" % who)
+	var wear := {"day": _wear(who, "swim", _bare(who, mats)) if swim else _wear(who, "day", mats)}
 	if ResourceLoader.exists("res://assets/people/%s-night.glb" % who): # 살과 머리카락의 재질은 두 옷차림이 함께 쓴다
 		var cloth := _cloth(who + "-night-cloth", info[who])
 		var limb: Material = _shaded("skin", who + "-night-limb") if carved else _plain(who + "-night-limb", false)

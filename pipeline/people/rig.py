@@ -255,7 +255,8 @@ def main():
     import carve
     import raster as R
     tp = pose.Tpl(os.path.join(ROOT, "pipeline", "templates", "makehuman", "body-%s.npz" % cfg["name"]))
-    bz = np.load(os.path.join(out, "body_t.npz")); hz = np.load(os.path.join(out, "hair.npz")); cz = np.load(os.path.join(out, "cloth.npz"))
+    bz = np.load(os.path.join(out, "body_t.npz")); hz = np.load(os.path.join(out, "hair.npz"))
+    cz = np.load(os.path.join(out, "cloth.npz")) if os.path.exists(os.path.join(out, "cloth.npz")) else {}       # 옷이 없는 차림(수영복)은 몸과 머리카락만
     J = {k[2:]: bz[k].astype(float).copy() for k in bz.files if k.startswith("j_")}
     V0 = bz["v"].astype(float); V = V0.copy(); b = np.unique(tp.f[tp.group == 0]); V[b] = hz["cap_v"][b]
     hd = cfg["head"]; V, V0 = shrink(V, hd), shrink(V0, hd)
@@ -274,7 +275,7 @@ def main():
         P[k] = (shrink(hz[k + ".v"], hd), hz[k + ".t"], np.repeat(head, len(hz[k + ".v"]), 0))
     if "fall.grid" in hz.files: grid = hz["fall.grid"]          # 뒤에 붙인 가는 다발을 뺀, 원래의 머리카락의 정점 수(strands.py)
     if "lash.v" in hz.files: P["lash"] = (shrink(hz["lash.v"], hd), hz["lash.t"], tp.w[hz["lash.n"]])          # 속눈썹은 뿌리의 눈꺼풀을 따라간다
-    for k in sorted({f[:-2] for f in cz.files if f.endswith(".v")}):
+    for k in sorted({f[:-2] for f in (cz.files if cz else []) if f.endswith(".v")}):
         P[k] = (cz[k + ".v"].astype(float), cz[k + ".t"], cz[k + ".w"])
 
     # T에서 A로: 어깨 리듬에 따라 빗장뼈와 위팔이 나누어 내린다
@@ -327,7 +328,7 @@ def main():
             va = relax(v, va, t, smooth(m), rc["relax"], R.vnormals) if k in ("shift", "body") else va
         save.update({k + ".v": va.astype("f4"), k + ".vt": v.astype("f4"), k + ".t": t.astype("i4"), k + ".j": o.astype("i2"), k + ".w": w4.astype("f4")})
         print("%-9s 정점 %5d, 면 %5d, 가장 많이 옮긴 거리 %.1f cm" % (k, len(v), len(t), 100 * np.linalg.norm(va - v, axis=1).max()))
-    sleeves(save, P, MA, ix, rc["sleeve"])
+    if "shift" in P: sleeves(save, P, MA, ix, rc["sleeve"])
     if "trap" in rc:                                         # 같은 자리는 모두 같은 만큼 옮기므로 살, 깃, 끈, 머리카락이 서로 뚫지 않는다
         q = rc["trap"]; ss = lambda a, b, u: smooth(np.clip((u - a) / (b - a), 0, 1))
         for k in P:
@@ -335,57 +336,58 @@ def main():
             dz = q["down"] * ss(x0, x1, ax) * (1 - ss(x2, x3, ax)) * ss(z0, z1, u[:, 2]) * (1 - ss(z2, z3, u[:, 2])); dx = n * u[:, 0] * ss(a0, a1, ax) * (1 - ss(x1, x2, ax)) * ss(h0, h1, u[:, 2]) * (1 - ss(h2, h3, u[:, 2]))
             u[:, 2] -= dz; u[:, 0] -= dx; save[k + ".v"] = u.astype("f4")
         print("목 옆의 어깨선을 %.0f mm 내리고 목을 %.1f%% 좁혔다" % (1000 * q["down"], 100 * q["neck"][0]))
-    # 어깨 뒤의 모난 곳을 다듬는다: 이웃의 평균으로 고르고, 줄어든 만큼 겉으로 되돌린다
-    from scipy.spatial import cKDTree
-    c = rc["shoulder_round"]; v = save["shift.v"].astype(float); i, inv = weld(P["shift"][0]); t = inv[save["shift.t"]]; q = v[i]; A = adjacency(t, len(i)); n0 = R.vnormals(q, t)
-    for sd, sg in (("L", 1), ("R", -1)):
-        g = MA[ix["upper_arm." + sd]][:3, 3]
-        w = smooth(1.6 * (1 - np.linalg.norm(q - g, axis=1) / c["radius"]))[:, None] * (smooth((P["shift"][0][i][:, 0:1] * sg - 0.09) / c["ramp"]) if "ramp" in c else P["shift"][0][i][:, 0:1] * sg > 0.09)
-        a = q.copy()
-        for _ in range(c["iterations"]):
-            a = a + 0.5 * w * (A @ a - a)
-        d = ((q - a) * n0).sum(1, keepdims=True) * w; m = (d * w).sum() / max(w.sum(), 1e-9); q = a + n0 * w * m * 0.8
-        print("어깨 %s를 다듬음: 되돌린 두께 %.1f mm, 가장 많이 옮긴 거리 %.1f mm" % (sd, 1000 * m, 1000 * np.linalg.norm(a - v[i], axis=1).max()))
-    save["shift.v"] = q[inv].astype("f4")
-    if "rim" in rc: save["shift.v"] = even_rim(save["shift.v"].astype(float), save["shift.t"], *rc["rim"], (P["shift"][0], P["body"][0], save["body.v"].astype(float)) if rc.get("rim_still") else None).astype("f4")
-    # 어깨끈을 속 드레스의 겉으로 낸다
-    sv = save["shift.v"].astype(float); sn = R.vnormals(sv, save["shift.t"]); tree = cKDTree(sv)
-    for k in [a for a in ("strap_l", "strap_r") if a in P]:
-        q = save[k + ".v"].astype(float); vt = P[k][0]; d0, i0 = cKDTree(P["shift"][0]).query(vt, 3); n0 = R.vnormals(P["shift"][0], save["shift.t"])
-        def off(p, base, nn, d, i):
-            w = 1 / (d + 0.004); w /= w.sum(1, keepdims=True)
-            return (((p[:, None] - base[i]) * nn[i]).sum(2) * w).sum(1), (nn[i] * w[..., None]).sum(1)
-        want, _ = off(vt, P["shift"][0], n0, d0, i0)
-        for _ in range(3):
-            got, nn = off(q, sv, sn, *tree.query(q, 3)); q += nn * np.maximum(np.maximum(want, rc["strap_gap"]) - got, 0)[:, None]
-        if "strap_most" in rc:                               # 팔을 내리면 어깨 위에서 끈이 뜬다. 천에서 이 거리보다 멀어지지 않게 붙인다
-            A2 = adjacency(save[k + ".t"], len(q))
-            for _ in range(8):
-                got, nn = off(q, sv, sn, *tree.query(q, 6)); q += nn * (np.clip(want, rc["strap_gap"], rc["strap_most"]) - got)[:, None]
-                q += 0.35 * nn * (((A2 @ q) - q) * nn).sum(1, keepdims=True)
-            got, nn = off(q, sv, sn, *tree.query(q, 3)); q += nn * np.maximum(rc["strap_gap"] - got, 0)[:, None]
-        save[k + ".v"] = q.astype("f4")
-        d, i = tree.query(q, 4); w = 1 / (d + 0.004); w /= w.sum(1, keepdims=True); W = np.zeros((len(q), len(B)))   # 천을 그대로 따라가게 한다
-        for a in range(4):
-            for b in range(4):
-                np.add.at(W, (np.arange(len(q)), save["shift.j"][i[:, a], b]), w[:, a] * save["shift.w"][i[:, a], b])
-        o, w4 = top4(W); save[k + ".j"], save[k + ".w"] = o.astype("i2"), w4.astype("f4")
-    # 신발은 발가락의 몫을 발의 방향으로만 정한다. 발가락마다의 가중치는 앞코를 갈라지게 했다.
-    for sd, k in (("L", "shoe_l"), ("R", "shoe_r")):
-        v = P[k][0]; ball, tip, an = MT[ix["toe." + sd]][:3, 3], None, MT[ix["foot." + sd]][:3, 3]; d = unit(MT[ix["toe." + sd]][:3, 1] * [1, 1, 0])
-        a = smooth(((v - ball) @ d + 0.022) / 0.05); b = smooth((v[:, 2] - an[2] - 0.004) / 0.05)
-        W = np.zeros((len(v), len(B))); W[:, ix["toe." + sd]] = a * (1 - b); W[:, ix["foot." + sd]] = (1 - a) * (1 - b); W[:, ix["shin." + sd]] = b
-        o, w4 = top4(W); save[k + ".j"], save[k + ".w"] = o.astype("i2"), w4.astype("f4")
-    # 밤 옷처럼 몸통이 윗부분에 이어 붙은 옷은, 두 부품이 함께 쓰는 정점의 자리와 가중치를 같게 한다
-    d, i = cKDTree(P["shift"][0]).query(P["dress"][0]); on = d < 1e-6
-    for a in (".v", ".j", ".w"):
-        save["dress" + a][on] = save["shift" + a][i[on]]
+    if "shift" in P:                                       # 옷의 손질: 옷이 없는 차림은 건너뛴다
+        # 어깨 뒤의 모난 곳을 다듬는다: 이웃의 평균으로 고르고, 줄어든 만큼 겉으로 되돌린다
+        from scipy.spatial import cKDTree
+        c = rc["shoulder_round"]; v = save["shift.v"].astype(float); i, inv = weld(P["shift"][0]); t = inv[save["shift.t"]]; q = v[i]; A = adjacency(t, len(i)); n0 = R.vnormals(q, t)
+        for sd, sg in (("L", 1), ("R", -1)):
+            g = MA[ix["upper_arm." + sd]][:3, 3]
+            w = smooth(1.6 * (1 - np.linalg.norm(q - g, axis=1) / c["radius"]))[:, None] * (smooth((P["shift"][0][i][:, 0:1] * sg - 0.09) / c["ramp"]) if "ramp" in c else P["shift"][0][i][:, 0:1] * sg > 0.09)
+            a = q.copy()
+            for _ in range(c["iterations"]):
+                a = a + 0.5 * w * (A @ a - a)
+            d = ((q - a) * n0).sum(1, keepdims=True) * w; m = (d * w).sum() / max(w.sum(), 1e-9); q = a + n0 * w * m * 0.8
+            print("어깨 %s를 다듬음: 되돌린 두께 %.1f mm, 가장 많이 옮긴 거리 %.1f mm" % (sd, 1000 * m, 1000 * np.linalg.norm(a - v[i], axis=1).max()))
+        save["shift.v"] = q[inv].astype("f4")
+        if "rim" in rc: save["shift.v"] = even_rim(save["shift.v"].astype(float), save["shift.t"], *rc["rim"], (P["shift"][0], P["body"][0], save["body.v"].astype(float)) if rc.get("rim_still") else None).astype("f4")
+        # 어깨끈을 속 드레스의 겉으로 낸다
+        sv = save["shift.v"].astype(float); sn = R.vnormals(sv, save["shift.t"]); tree = cKDTree(sv)
+        for k in [a for a in ("strap_l", "strap_r") if a in P]:
+            q = save[k + ".v"].astype(float); vt = P[k][0]; d0, i0 = cKDTree(P["shift"][0]).query(vt, 3); n0 = R.vnormals(P["shift"][0], save["shift.t"])
+            def off(p, base, nn, d, i):
+                w = 1 / (d + 0.004); w /= w.sum(1, keepdims=True)
+                return (((p[:, None] - base[i]) * nn[i]).sum(2) * w).sum(1), (nn[i] * w[..., None]).sum(1)
+            want, _ = off(vt, P["shift"][0], n0, d0, i0)
+            for _ in range(3):
+                got, nn = off(q, sv, sn, *tree.query(q, 3)); q += nn * np.maximum(np.maximum(want, rc["strap_gap"]) - got, 0)[:, None]
+            if "strap_most" in rc:                               # 팔을 내리면 어깨 위에서 끈이 뜬다. 천에서 이 거리보다 멀어지지 않게 붙인다
+                A2 = adjacency(save[k + ".t"], len(q))
+                for _ in range(8):
+                    got, nn = off(q, sv, sn, *tree.query(q, 6)); q += nn * (np.clip(want, rc["strap_gap"], rc["strap_most"]) - got)[:, None]
+                    q += 0.35 * nn * (((A2 @ q) - q) * nn).sum(1, keepdims=True)
+                got, nn = off(q, sv, sn, *tree.query(q, 3)); q += nn * np.maximum(rc["strap_gap"] - got, 0)[:, None]
+            save[k + ".v"] = q.astype("f4")
+            d, i = tree.query(q, 4); w = 1 / (d + 0.004); w /= w.sum(1, keepdims=True); W = np.zeros((len(q), len(B)))   # 천을 그대로 따라가게 한다
+            for a in range(4):
+                for b in range(4):
+                    np.add.at(W, (np.arange(len(q)), save["shift.j"][i[:, a], b]), w[:, a] * save["shift.w"][i[:, a], b])
+            o, w4 = top4(W); save[k + ".j"], save[k + ".w"] = o.astype("i2"), w4.astype("f4")
+        # 신발은 발가락의 몫을 발의 방향으로만 정한다. 발가락마다의 가중치는 앞코를 갈라지게 했다.
+        for sd, k in (("L", "shoe_l"), ("R", "shoe_r")):
+            v = P[k][0]; ball, tip, an = MT[ix["toe." + sd]][:3, 3], None, MT[ix["foot." + sd]][:3, 3]; d = unit(MT[ix["toe." + sd]][:3, 1] * [1, 1, 0])
+            a = smooth(((v - ball) @ d + 0.022) / 0.05); b = smooth((v[:, 2] - an[2] - 0.004) / 0.05)
+            W = np.zeros((len(v), len(B))); W[:, ix["toe." + sd]] = a * (1 - b); W[:, ix["foot." + sd]] = (1 - a) * (1 - b); W[:, ix["shin." + sd]] = b
+            o, w4 = top4(W); save[k + ".j"], save[k + ".w"] = o.astype("i2"), w4.astype("f4")
+        # 밤 옷처럼 몸통이 윗부분에 이어 붙은 옷은, 두 부품이 함께 쓰는 정점의 자리와 가중치를 같게 한다
+        d, i = cKDTree(P["shift"][0]).query(P["dress"][0]); on = d < 1e-6
+        for a in (".v", ".j", ".w"):
+            save["dress" + a][on] = save["shift" + a][i[on]]
     np.savez_compressed(os.path.join(out, "rig.npz"), **save)
 
-    # 발의 자리: 신발 바닥의 뒤 끝과 앞 끝
+    # 발의 자리: 신발 바닥의 뒤 끝과 앞 끝. 맨발이면 발바닥의 정점에서 잰다
     feet = {}
     for sd, k in (("L", "shoe_l"), ("R", "shoe_r")):
-        v = P[k][0]; s = v[v[:, 2] < 0.03]
+        Vb = V[np.unique(tp.f[tp.group == 0])]; v = P[k][0] if k in P else Vb[(Vb[:, 0] * (1 if sd == "L" else -1) > 0.02) & (np.abs(Vb[:, 0]) < 0.3)]; s = v[v[:, 2] < 0.03]
         d = unit((J["toe." + sd] - J["ankle." + sd]) * [1, 1, 0]); u = s[:, :2] @ d[:2]
         c = s[:, :2].mean(0); e = np.array([-d[1], d[0]])
         at = lambda q: (np.array([*(d[:2] * q + e * (c @ e)), 0.0])).tolist()
@@ -411,7 +413,7 @@ def blend(name, out, B, MT, MA, S, parts, P, cfg):
     rig["t_pose"] = json.dumps({b[0]: M.tolist() for b, M in zip(B, MT)}); rig["rest"] = "A"; rig["height"] = cfg["height"]
     err = max(np.abs(np.array(arm.bones[b[0]].matrix_local) - M).max() for b, M in zip(B, MA))
     vs, ts, js, ws, n = [], [], [], [], 0
-    cuff = cfg["cloth"]["shift"]["cuff"]
+    cuff = cfg["cloth"]["shift"]["cuff"] if "shift" in P else 0.0
     for k in parts:
         v, t = S[k + ".v"], S[k + ".t"]
         if k == "body":                                      # 옷 밖으로 나온 손만

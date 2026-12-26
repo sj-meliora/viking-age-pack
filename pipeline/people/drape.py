@@ -193,23 +193,25 @@ def main():
     speed = {k: v.get("speed", 0.0) for k, v in meta.items() if isinstance(v, dict) and "frames" in v}
     nb = len(names)
 
-    # ---- 치마의 그물: 드레스와 속치마의 겉면에서 읽는다
-    two = "under.v" in S; k = dc["skirt"]; cols = k["net"][1]; low = S["under.v" if two else "dress.v"][:, 2].min() + (0 if two else 0.002)
-    zs = np.r_[np.linspace(k["pin"][0], k["pin"][1], 3)[:-1], np.linspace(k["pin"][1], low, k["net"][0] - 2)]
-    from scipy.interpolate import LinearNDInterpolator
-    dv, uv = S["dress.v"], S["under.v" if two else "dress.v"]; ax = np.array(k["axis"]); hem = dv[:, 2].min()
-    ang = lambda v: np.arctan2(v[:, 0] - ax[0], -(v[:, 1] - ax[1]))
-    rad = lambda v: np.hypot(v[:, 0] - ax[0], v[:, 1] - ax[1])
-    def surf(v):
-        a = ang(v); q = np.concatenate([a - 2 * np.pi, a, a + 2 * np.pi]); zz = np.tile(v[:, 2], 3)
-        return LinearNDInterpolator(np.c_[q, zz * 8], np.tile(rad(v), 3))
-    fd, fu = surf(dv), surf(uv)
-    th = np.arange(cols) * 2 * np.pi / cols; A, Z = np.meshgrid(th, zs); A2 = np.where(A > np.pi, A - 2 * np.pi, A)
-    r = fd(A2, np.maximum(Z, hem + 1e-4) * 8)
-    if two:
-        r = np.where(Z >= hem, r, fu(A2, np.clip(Z, uv[:, 2].min() + 1e-4, 0.399) * 8) + 0.004)
-    X0 = np.stack([ax[0] + r * np.sin(A), ax[1] - r * np.cos(A), Z], -1); assert np.isfinite(X0).all()
-    skirt = Net(X0, True, k)
+    # ---- 치마의 그물: 드레스와 속치마의 겉면에서 읽는다 (치마가 없는 차림은 머리카락만 셈한다)
+    two, k = "under.v" in S, dc["skirt"]; skirt_on = "dress.v" in S
+    if skirt_on:
+        cols = k["net"][1]; low = S["under.v" if two else "dress.v"][:, 2].min() + (0 if two else 0.002)
+        zs = np.r_[np.linspace(k["pin"][0], k["pin"][1], 3)[:-1], np.linspace(k["pin"][1], low, k["net"][0] - 2)]
+        from scipy.interpolate import LinearNDInterpolator
+        dv, uv = S["dress.v"], S["under.v" if two else "dress.v"]; ax = np.array(k["axis"]); hem = dv[:, 2].min()
+        ang = lambda v: np.arctan2(v[:, 0] - ax[0], -(v[:, 1] - ax[1]))
+        rad = lambda v: np.hypot(v[:, 0] - ax[0], v[:, 1] - ax[1])
+        def surf(v):
+            a = ang(v); q = np.concatenate([a - 2 * np.pi, a, a + 2 * np.pi]); zz = np.tile(v[:, 2], 3)
+            return LinearNDInterpolator(np.c_[q, zz * 8], np.tile(rad(v), 3))
+        fd, fu = surf(dv), surf(uv)
+        th = np.arange(cols) * 2 * np.pi / cols; A, Z = np.meshgrid(th, zs); A2 = np.where(A > np.pi, A - 2 * np.pi, A)
+        r = fd(A2, np.maximum(Z, hem + 1e-4) * 8)
+        if two:
+            r = np.where(Z >= hem, r, fu(A2, np.clip(Z, uv[:, 2].min() + 1e-4, 0.399) * 8) + 0.004)
+        X0 = np.stack([ax[0] + r * np.sin(A), ax[1] - r * np.cos(A), Z], -1); assert np.isfinite(X0).all()
+        skirt = Net(X0, True, k)
     # ---- 머리의 그물: 머리 뭉치의 앞뒤 면의 가운데
     h = dc["hair"]; fv = S["fall.v"].astype(float); fa = fv; fv = fv[:int(S["fall.grid"])] if "fall.grid" in S else fv; zh = np.linspace(h["pin"][0], fv[:, 2].min() + 0.03, h["net"][0]); H0 = np.zeros((h["net"][0], h["net"][1], 3))
     for a, zz in enumerate(zh):
@@ -218,18 +220,19 @@ def main():
             s = m[np.abs(m[:, 0] - x) < 0.02]; H0[a, b] = [x, (s[:, 1].min() + s[:, 1].max()) / 2, zz]
     hair = Net(H0, False, h)
 
-    cs, ch = Cage(k["levels"], k["bones"], True, k["top"], nb), None
-    ch = Cage(h["levels"], h["bones"], False, h["top"], nb + k["bones"] * len(k["levels"])); total = ch.first + h["bones"] * len(h["levels"])
+    cs = Cage(k["levels"], k["bones"], True, k["top"], nb) if skirt_on else None
+    ch = Cage(h["levels"], h["bones"], False, h["top"], nb + (k["bones"] * len(k["levels"]) if skirt_on else 0)); total = ch.first + h["bones"] * len(h["levels"])
 
     def pick(part, m=None):
         v, j, w, t = S[part + ".v"].astype(float), S[part + ".j"].astype(int), S[part + ".w"].astype(float), S[part + ".t"]
         n = np.nan_to_num(R.vnormals(v, t)); m = (np.ones(len(v), bool) if m is None else m) & (np.linalg.norm(n, axis=1) > 0.5)
         return v[m], j[m], w[m], n[m]
     b = S["body.v"]; g = np.zeros(len(b), bool); g[np.unique(S["body.t"])] = True
-    legs = [pick("body", g & (b[:, 2] < 1.02) & (b[:, 2] > 0.09) & (np.abs(b[:, 0]) < 0.24)), pick("shoe_l"), pick("shoe_r")]
-    sv, dvz = S["shift.v"], S["dress.v"]
-    back = [pick("body", g & (b[:, 2] > 1.30) & (b[:, 2] < 1.56) & (np.abs(b[:, 0]) < 0.15)), pick("shift", (sv[:, 2] > 1.02) & (np.abs(sv[:, 0]) < 0.24)),
-            pick("dress", (dvz[:, 2] > 0.98) & (dvz[:, 1] > -0.02))] + [pick(a) for a in ("strap_l", "strap_r") if a + ".v" in S]
+    legs = [pick("body", g & (b[:, 2] < 1.02) & (b[:, 2] > 0.09) & (np.abs(b[:, 0]) < 0.24))] + [pick(a) for a in ("shoe_l", "shoe_r") if a + ".v" in S]
+    back = [pick("body", g & (b[:, 2] > 1.30) & (b[:, 2] < 1.56) & (np.abs(b[:, 0]) < 0.15))]
+    if "shift.v" in S: sv = S["shift.v"]; back.append(pick("shift", (sv[:, 2] > 1.02) & (np.abs(sv[:, 0]) < 0.24)))
+    if "dress.v" in S: dvz = S["dress.v"]; back.append(pick("dress", (dvz[:, 2] > 0.98) & (dvz[:, 1] > -0.02)))
+    back += [pick(a) for a in ("strap_l", "strap_r") if a + ".v" in S]
     cat = lambda a: [np.concatenate([q[i] for q in a]) for i in range(4)]
     legs, back = cat(legs), cat(back)
     def moving(o, D):
@@ -239,8 +242,8 @@ def main():
         d, i = cKDTree(o[0]).query(X.reshape(-1, 3), 3); w = 1 / (d + 0.004); nn = (o[3][i] * w[..., None]).sum(1); nn /= np.linalg.norm(nn, axis=1, keepdims=True)
         return (((X.reshape(-1, 3)[:, None] - o[0][i]) * nn[:, None]).sum(2) * w).sum(1) / w.sum(1)
     near = lambda X, part: (lambda i: (S[part + ".j"][i].astype(int), S[part + ".w"][i].astype(float)))(cKDTree(S[part + ".v"]).query(X.reshape(-1, 3))[1])
-    pj, pw = near(X0[:k["pinned"]], "dress")
-    drop = np.array([("thigh" in n or "shin" in n) for n in names]); pw = pw * ~drop[pj]; pw /= pw.sum(1, keepdims=True)
+    drop = np.array([("thigh" in n or "shin" in n) for n in names])
+    if skirt_on: pj, pw = near(X0[:k["pinned"]], "dress"); pw = pw * ~drop[pj]; pw /= pw.sum(1, keepdims=True)
 
     # ---- 가중치
     def bind(part, cage, u, z, head=None):
@@ -265,28 +268,30 @@ def main():
     if "fringe.v" in S:                                      # 옆머리의 가장자리의 판(turn/fringe.py)은 흘러내린 머리의 가장자리와 함께 움직인다
         v = S["fringe.v"].astype(float); bind("fringe", ch, np.clip((v[:, 0] / np.interp(-v[:, 2], -zh, H0[:, -1, 0]) + 1) / 2, 0, 1) * (h["bones"] - 1), v[:, 2], "head")
     # 그물 자신의 가중치
-    nu = np.tile(np.arange(cols) * k["bones"] / cols, len(zs)); WN = cs.weights(nu, Z.ravel(), *[q for q in near(X0, "dress")])
-    WN = np.pad(WN, ((0, 0), (0, total - WN.shape[1])))
+    if skirt_on:
+        nu = np.tile(np.arange(cols) * k["bones"] / cols, len(zs)); WN = cs.weights(nu, Z.ravel(), *[q for q in near(X0, "dress")])
+        WN = np.pad(WN, ((0, 0), (0, total - WN.shape[1])))
     hu = np.tile(np.linspace(0, h["bones"] - 1, h["net"][1]), h["net"][0])
     WH = np.pad(ch.weights(hu, H0[..., 2].ravel(), np.full((H0[..., 0].size, 1), ix["head"]), np.ones((H0[..., 0].size, 1))), ((0, 0), (0, 0)))
-    CS, CH = cs.centers(X0.reshape(-1, 3), nu, Z.ravel()), ch.centers(H0.reshape(-1, 3), hu, H0[..., 2].ravel())
+    CS, CH = cs.centers(X0.reshape(-1, 3), nu, Z.ravel()) if skirt_on else np.zeros((0, 3)), ch.centers(H0.reshape(-1, 3), hu, H0[..., 2].ravel())
 
     def run(nm):
         D0 = clips[nm]
         F = len(D0); D = np.tile(np.eye(4), (F, total, 1, 1)); D[:, :nb] = D0; v = speed.get(nm, 0.0)
         print("%s: %d프레임, %.2f m/s" % (nm, F, v))
         wind = np.array([0, v, 0.0])
-        # 치마
-        hipD = D0[:, ix["hips"]]; hh = S["rest"][ix["hips"]][:3, 3]; Rf = frame_of(hipD, k["tilt"]); hp = np.einsum("fij,j->fi", hipD[:, :3, :3], hh) + hipD[:, :3, 3]
-        shape = np.einsum("fij,rcj->frci", Rf, X0 - hh) + hp[:, None, None]
-        pin = np.stack([lbs(X0[:k["pinned"]].reshape(-1, 3), pj, pw, d) for d in D0])
-        kz = np.interp(-zs, -np.array(k["stiff"][0]), k["stiff"][1]); mg = np.clip(rest_gap(X0, legs) - 0.002, 0.004, k["margin"])
-        X = solve(skirt, pin, shape, moving(legs, D0), wind, 30, kz, mg, 45 if F > 60 else 4 * F, 3 if F > 60 else 5)
-        e = fit_bones(X0.reshape(-1, 3), X.reshape(F, -1, 3), WN[:, :ch.first], nb, D)
-        Y = X.reshape(F, -1, 3); check(S, D, legs, nm)
-        for _ in range(k["clear"]):
-            Y = clear(S, D, legs, Y); fit_bones(X0.reshape(-1, 3), Y, WN[:, :ch.first], nb, D, 6)
-        print("   치마의 뼈와 그물의 차이: 중앙값 %.1f mm, 99%% %.1f mm" % (1000 * np.median(e), 1000 * np.percentile(e, 99)))
+        if skirt_on:
+            # 치마
+            hipD = D0[:, ix["hips"]]; hh = S["rest"][ix["hips"]][:3, 3]; Rf = frame_of(hipD, k["tilt"]); hp = np.einsum("fij,j->fi", hipD[:, :3, :3], hh) + hipD[:, :3, 3]
+            shape = np.einsum("fij,rcj->frci", Rf, X0 - hh) + hp[:, None, None]
+            pin = np.stack([lbs(X0[:k["pinned"]].reshape(-1, 3), pj, pw, d) for d in D0])
+            kz = np.interp(-zs, -np.array(k["stiff"][0]), k["stiff"][1]); mg = np.clip(rest_gap(X0, legs) - 0.002, 0.004, k["margin"])
+            X = solve(skirt, pin, shape, moving(legs, D0), wind, 30, kz, mg, 45 if F > 60 else 4 * F, 3 if F > 60 else 5)
+            e = fit_bones(X0.reshape(-1, 3), X.reshape(F, -1, 3), WN[:, :ch.first], nb, D)
+            Y = X.reshape(F, -1, 3); check(S, D, legs, nm)
+            for _ in range(k["clear"]):
+                Y = clear(S, D, legs, Y); fit_bones(X0.reshape(-1, 3), Y, WN[:, :ch.first], nb, D, 6)
+            print("   치마의 뼈와 그물의 차이: 중앙값 %.1f mm, 99%% %.1f mm" % (1000 * np.median(e), 1000 * np.percentile(e, 99)))
         # 머리
         hd = D0[:, ix["head"]]; hh = S["rest"][ix["head"]][:3, 3]; hp = np.einsum("fij,j->fi", hd[:, :3, :3], hh) + hd[:, :3, 3]
         a = np.einsum("fij,rcj->frci", hd[:, :3, :3], H0 - hh) + hp[:, None, None]; b2 = np.einsum("fij,rcj->frci", frame_of(hd, 0.0), H0 - hh) + hp[:, None, None]
@@ -296,10 +301,10 @@ def main():
         W2 = np.concatenate([WH[:, :nb], WH[:, ch.first:]], 1); D2 = np.concatenate([D[:, :nb], D[:, ch.first:]], 1)
         e = fit_bones(H0.reshape(-1, 3), XH.reshape(F, -1, 3), W2, nb, D2); D[:, ch.first:] = D2[:, nb:]
         print("   머리의 뼈와 그물의 차이: 중앙값 %.1f mm, 99%% %.1f mm; 머리 끝의 움직임 %s cm" % (1000 * np.median(e), 1000 * np.percentile(e, 99), np.round(100 * np.ptp((XH - a)[:, -1, 1], 0), 1)))
-        check(S, D, legs, nm)
+        if skirt_on: check(S, D, legs, nm)
         return D
     motion = forked(run, list(clips))
-    for l in range(len(k["levels"])):
+    for l in range(len(k["levels"]) if skirt_on else 0):
         for c in range(k["bones"]):
             names.append("skirt.%02d.%d" % (c, l + 1)); parent.append(ix["hips"])
     for l in range(len(h["levels"])):

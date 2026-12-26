@@ -76,7 +76,7 @@ mkdir -p "$here/assets/people"
 cp "$wife"/*.glb "$wife"/wife-*.png "$here/assets/people/"
 cp "$wife/wife-day.json" "$here/data/wife.json"
 lady="$here/../../pipeline/results/lady"
-cp "$lady/lady-day.glb" "$lady"/lady-*.png "$here/assets/people/"
+cp "$lady"/lady-*.glb "$lady"/lady-*.png "$here/assets/people/"     # lady-swim.glb(수영복 차림의 체형 참고 모델)가 있으면 게임이 낮 옷 대신 쓴다
 cp "$lady/lady-day.json" "$here/data/lady.json"
 for f in "$here/assets/people"/*.png; do
 case "$f" in *-n.png) nm=1;; *) nm=0;; esac
