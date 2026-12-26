@@ -123,15 +123,24 @@ def silhouette(gl, W, f, cal, shape):
     return np.asarray(im) > 0
 
 
+def picture_mask(pic):
+    """그림의 사람 윤곽: 흰 배경과 바닥의 그림자(색이 없는 회색)를 뺀다. 구멍은 작은 것만 메운다(두 다리 사이는 메우지 않는다)"""
+    from PIL import Image
+    from scipy import ndimage as nd
+    img = np.asarray(Image.open(pic).convert("RGB"), np.float32); mx, mn = img.max(-1), img.min(-1)
+    sat = (mx - mn) / np.maximum(mx, 1); fg = (mn < 235) & ~((sat < 0.10) & (mx > 120))
+    fg = nd.binary_opening(fg, iterations=2); lab, n = nd.label(fg); fg = lab == (np.argmax(np.bincount(lab.ravel())[1:]) + 1)
+    holes = nd.binary_fill_holes(fg) & ~fg; hl, hn = nd.label(holes); size = np.bincount(hl.ravel()); small = (size < 300); small[0] = False
+    return fg | small[hl]
+
+
 def main(args):
     work = args[0]; pic = "inputs/people/lady-body-down.png"; items = []
     for a in args[1:]:
         if a.startswith("--picture="): pic = a.split("=", 1)[1]
         else: nm, path = a.split("=", 1); items.append((nm, path))
     from PIL import Image
-    img = np.asarray(Image.open(pic).convert("RGB"), np.float32); fg = img.min(-1) < 235
-    from scipy import ndimage as nd
-    lab, n = nd.label(fg); fg = lab == (np.argmax(np.bincount(lab.ravel())[1:]) + 1); fg = nd.binary_fill_holes(fg)
+    fg = picture_mask(pic)
     cal = np.load(os.path.join(work, "down.npz"))["cal"]
     res = {}
     for nm, path in items:

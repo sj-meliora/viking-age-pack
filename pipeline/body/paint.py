@@ -123,6 +123,11 @@ def main(cfg_path, out):
     low = nd.gaussian_filter(sl, Pt["shade_sigma"]) / np.maximum(nd.gaussian_filter(sw, Pt["shade_sigma"]), 1e-6)
     mid = np.median(lum[skin]); gain = (mid / np.maximum(low, 1)) ** Pt["flatten"]
     col = np.where(skin[..., None], col * gain[..., None], col)
+    # 살빛의 큰 얼룩(허벅지와 등이 붉고 배가 노란 것)도 편다: 밝기로 나눈 색의 비를 크게 흐려서, 살 전체의 가운데 색 쪽으로 옮긴다
+    lum2 = np.maximum(col.mean(-1, keepdims=True), 1); chro = col / lum2
+    low_c = np.stack([nd.gaussian_filter(np.where(skin, chro[..., c], 0), Pt["shade_sigma"]) for c in range(3)], -1) / np.maximum(nd.gaussian_filter(sw, Pt["shade_sigma"]), 1e-6)[..., None]
+    mid_c = np.median(chro[skin], 0); fix = (mid_c / np.maximum(low_c, 1e-3)) ** Pt["chroma_flatten"]
+    col = np.where(skin[..., None], col * fix, col)
     # 그림에 없는 곳은 살빛으로 채운다 (수영복 화소는 채우는 데 쓰지 않는다)
     fillw = np.where(skin, conf, 0) ** 0.5
     filled = push_pull(np.where(skin[..., None], col, 0), fillw)
@@ -135,6 +140,7 @@ def main(cfg_path, out):
     suv = sk["uv"][kv]; acol = atlas[np.clip((suv[:, 1] * Ha).astype(int), 0, Ha - 1), np.clip((suv[:, 0] * Wa).astype(int), 0, Wa - 1)]
     d, k = cKDTree(sk["pos"][kv]).query(Pd.reshape(-1, 3)); d = d.reshape(N, N); k = k.reshape(N, N)
     band = has & skin & (d < Pt["neck_blend"]) & (d > Pt["neck_blend"] * 0.4)
+    band &= Nn[..., 1] < -Pt["ratio_front"]                                       # 목의 앞쪽에서만 잰다: 0.1.102의 목덜미는 머리카락 밑이라 아틀라스가 어둡고 노랗다
     ratio = np.median(acol[k[band]], 0) / np.maximum(np.median(col[band], 0), 1)
     col = np.where(suit[..., None], col, col * ratio)                             # 몸 전체의 살빛을 목에서 잰 비로 머리에 맞춘다
     x = np.clip(d / Pt["neck_blend"], 0, 1); s = x * x * (3 - 2 * x)
