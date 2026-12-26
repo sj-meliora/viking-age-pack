@@ -70,6 +70,7 @@ def main(cfg_path, out):
     head = C.Head(C.at(cfg["head"]["from"])); tp = Template(C.at(cfg["shape"]["template"]))
     names = [str(n) for n in bn["names"]]; parent = bn["parent"]; rest = bn["rest"]; V = sh["v"]; tris = sh["tris"]
     img = np.asarray(Image.open(C.at(cfg["pictures"]["down"])).convert("RGB")); mask = SEE.silhouette(img, cfg["see"]["shadow"])
+    body = mask & ~SEE.hair(img, SEE.model_file(os.path.join(out, "models"), "selfie_multiclass.tflite", SEE.SEG_URL))   # 머리카락을 뺀 몸: 어깨 위의 윤곽
     cal = calibrate(img, mask, float(see["height"]), float(see["floor"]))
     pm = os.path.join(out, "models", "pose_landmarker_heavy.task"); J = SEE.pose(img, pm)
     P = {k: np.array([*C.to_model("front", u, v, cal)]) for k, (u, v, vis) in J.items()}       # (x, z)
@@ -104,10 +105,10 @@ def main(cfg_path, out):
         ang[s][1] += extra; Rl, G, tw = set_arm(names, parent, rest, idx, Rl, s, *ang[s], D["elbow"])
         print("%s: 손이 넓적다리에 %.1f mm 들어가서 아래팔을 %.1f도 더 벌림 → 위팔 %.1f도, 아래팔 %.1f도, 엄지가 앞을 보게 아래팔을 %.1f도 돌림, 어깨관절 높이 %.3f → %.3f m"
               % (s, max(d0, 0) * 1000, extra, ang[s][0], ang[s][1], np.degrees(tw), rest[idx["upper_arm." + s]][2, 3], G[idx["upper_arm." + s]][2, 3]))
-    Vd = from_template(cfg, tp, head, see, sh, names, rest, G)
-    Vd, info = fit_front(Vd, tris, tp, head, bn, names, mask, cal, D)
+    Vd = from_template(cfg, tp, head, see, sh, names, rest, G); V_bind = Vd.copy()
+    Vd, info = fit_front(Vd, tris, tp, head, bn, names, body, cal, D, SH.neck_pin(head, cfg["shape"]["fit"]))
     Vd, pen = push_out(Vd, tris, tp, bn, names, D, min(G[idx["upper_arm." + s]][2, 3] for s in SIDES))
-    np.savez_compressed(os.path.join(out, "down.npz"), v=Vd, rest=G, cal=np.array(cal))
+    np.savez_compressed(os.path.join(out, "down.npz"), v=Vd, v_bind=V_bind, rest=G, cal=np.array(cal))
     check(Vd, tris, img, mask, cal, out)
     return Vd, G
 
@@ -207,20 +208,21 @@ def arm_weight(bn, names, s=None, shoulder=True):
     return W
 
 
-def fit_front(V, tris, tp, head, bn, names, mask, cal, D):
+def fit_front(V, tris, tp, head, bn, names, mask, cal, D, neck):
     """앞 그림의 윤곽에 어깨와 팔의 바깥쪽만 맞춘다 (shape.py의 방법)"""
     F = D["fit"]; n = len(V); L = laplacian(n, tris); LL = (L.T @ L).tocsc()
     pm = nd.binary_opening(mask, structure=np.ones((11, 11)))[::2, ::2]
     arm = arm_weight(bn, names); hand = np.zeros(n)
     for k in range(4): hand += np.where(np.isin(bn["j"][:, k], [i for i, m in enumerate(names) if m.split(".")[0] in ("hand", "thumb", "index", "middle", "ring", "pinky")]), bn["w"][:, k], 0)
-    hk = np.zeros(n, bool); hk[head.idx] = True
-    move = (arm > 0.3) & (hand < 0.3) & ~hk & tp.body                    # 옮겨도 되는 점: 어깨와 팔
+    hk = neck > 0                                                        # 0.1.102에 묶은 머리와 목 (shape.py와 같은 범위: 승모근은 묶지 않는다)
+    shoulder_top = (V[:, 2] > F["trapezius"]) & (np.abs(V[:, 0]) > 0.06)    # 목과 어깨 사이의 승모근: 팔을 내리면 어깨가 내려가며 기울기가 바뀐다
+    move = ((arm > 0.3) | shoulder_top) & (hand < 0.3) & ~hk & tp.body     # 옮겨도 되는 점: 승모근, 어깨, 팔
     pin = ~move
     for it in range(F["iterations"]):
         N = normals(V, tris); mk = render(V, tris, "front", cal, mask.shape); rim = mk & ~nd.binary_erosion(mk)
         dt = nd.distance_transform_edt(~rim); q = C.to_pixel("front", V, cal) * 0.5
         qi = np.clip(np.round(q).astype(int), 0, [mk.shape[1] - 1, mk.shape[0] - 1])
-        outer = N[:, 0] * np.sign(V[:, 0]) > 0.3                          # 바깥쪽을 보는 면
+        outer = (N[:, 0] * np.sign(V[:, 0]) > 0.3) | (N[:, 2] > 0.5)      # 바깥쪽이나 위를 보는 면 (어깨 위는 머리카락을 뺀 윤곽에 맞춘다)
         idx = np.nonzero((np.abs(N[:, 1]) < 0.4) & (dt[qi[:, 1], qi[:, 0]] < 1.5) & move & outer & (V[:, 2] > F["above"]))[0]
         d, n2 = march(V, N, idx, q, "front", cal, pm, F["reach"] * 0.5)
         ok = np.isfinite(d); idx, dd = idx[ok], d[ok, None] * n2[ok]; s = cal[0] / 0.5

@@ -7,6 +7,8 @@
 2. 옆 그림: 얼굴의 옆선(이마부터 턱까지)을 머리의 옆선에 겹쳐 축척과 자리를 구한다. 옆 그림의 얼굴은 머리를 만든 옆얼굴 사진을 붙인 것이다.
 3. 앞과 뒤 그림: 머리 꼭대기부터 발바닥까지가 옆 그림과 같은 키가 되게 축척을 맞추고, 목의 가운데를 x = 0에 둔다.
 4. 관절: MediaPipe의 자세 모델로 그림마다 어깨, 팔꿈치, 손목, 엉덩이, 무릎, 발목, 뒤꿈치, 발끝을 찾는다.
+5. 머리카락: MediaPipe의 사람 부위 나누기 모델로 그림마다 머리카락의 자리를 찾는다. 앞 그림에서는 머리카락이 어깨 뒤에 있어서,
+   살과 머리카락의 경계가 곧 목과 승모근의 윤곽이다.
 """
 import os, sys, urllib.request
 import numpy as np
@@ -17,6 +19,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 import common as C
 
 POSE_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task"
+SEG_URL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite"
 JOINTS = {11: "shoulder.L", 12: "shoulder.R", 13: "elbow.L", 14: "elbow.R", 15: "wrist.L", 16: "wrist.R", 23: "hip.L", 24: "hip.R",
           25: "knee.L", 26: "knee.R", 27: "ankle.L", 28: "ankle.R", 29: "heel.L", 30: "heel.R", 31: "toe.L", 32: "toe.R"}
 
@@ -38,6 +41,21 @@ def pose(img, model):
     r = pl.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(img)))
     H, W = img.shape[:2]; P = r.pose_landmarks[0]
     return {nm: (P[i].x * W, P[i].y * H, P[i].visibility) for i, nm in JOINTS.items()}
+
+
+def model_file(models, name, url):
+    p = os.path.join(models, name)
+    if not os.path.exists(p): os.makedirs(models, exist_ok=True); urllib.request.urlretrieve(url, p)
+    return p
+
+
+def hair(img, model):
+    """그림에서 머리카락의 자리. 모델의 부류: 0 배경, 1 머리카락, 2 몸의 살, 3 얼굴의 살, 4 옷, 5 그 밖"""
+    import mediapipe as mp
+    from mediapipe.tasks.python import vision, BaseOptions
+    sg = vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(base_options=BaseOptions(model_asset_path=model), output_category_mask=True))
+    cm = sg.segment(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(img))).category_mask.numpy_view()
+    return (cm[..., 0] if cm.ndim == 3 else cm) == 1
 
 
 def profile_mesh(head):
@@ -80,6 +98,7 @@ def main(cfg_path, out, models):
     cfg = C.config(cfg_path); os.makedirs(out, exist_ok=True); os.makedirs(models, exist_ok=True)
     pm = os.path.join(models, "pose_landmarker_heavy.task")
     if not os.path.exists(pm): urllib.request.urlretrieve(POSE_URL, pm)
+    hm = model_file(models, "selfie_multiclass.tflite", SEG_URL)
     head = C.Head(C.at(cfg["head"]["from"])); htop = head.top(); P = cfg["pictures"]; sh = cfg["see"]["shadow"]
     img = {v: np.asarray(Image.open(C.at(P[v])).convert("RGB")) for v in ("front", "left", "back")}
     mask = {v: silhouette(img[v], sh) for v in img}
@@ -100,7 +119,8 @@ def main(cfg_path, out, models):
         J = pose(img[v], pm)
         for nm, (u, vv, vis) in J.items():
             a, z = C.to_model(v, u, vv, cal[v]); joints[v + ":" + nm] = (float(a), float(z), float(vis))
-    np.savez_compressed(os.path.join(out, "see.npz"), **{"mask." + v: mask[v] for v in img}, **{"cal." + v: np.array(cal[v]) for v in cal},
+    hairm = {v: hair(img[v], hm) for v in img}
+    np.savez_compressed(os.path.join(out, "see.npz"), **{"mask." + v: mask[v] for v in img}, **{"hair." + v: hairm[v] for v in img}, **{"cal." + v: np.array(cal[v]) for v in cal},
                         joints=np.array([[k] + list(map(str, x)) for k, x in joints.items()]), floor=floor, height=height, top=htop, nose=nose, side_err=err)
     check(out, img, mask, cal, head, joints)
     return cal, joints

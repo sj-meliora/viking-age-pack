@@ -202,11 +202,14 @@ def fit(V, tris, tp, head, see, imgs, cfg, out):
     # 팔과 손은 어느 그림도 앞뒤(y)를 정하지 않는다(옆 그림에서는 몸통과 겹친다). 그냥 두면 매끄럽게 펴는 항이 어깨의 움직임을 팔 끝까지 곧게 늘려서
     # 팔이 뼈보다 10 cm 뒤로 밀린다. 그래서 팔과 손의 앞뒤 움직임은 0에 묶는다 (12-27에 찾았다)
     stay_y = np.clip(tp.weight(("upperarm", "lowerarm", "wrist", "metacarpal", "finger")), 0, 1) * F["arm_y"]
+    # 옆 그림에서 등의 윤곽을 머리카락과 수영복의 끈이 가리는 높이도 앞뒤를 정하는 그림이 없다: 같은 까닭으로 묶는다(아래 끝은 5 cm에 걸쳐 풀어 준다)
+    N0 = normals(V, tris); z0 = F["hair"]["left"][0]
+    stay_y = np.maximum(stay_y, F["arm_y"] * ((N0[:, 1] > 0.2) & tp.body) * np.clip((V[:, 2] - z0) / 0.05, 0, 1))
     for it in range(F["iterations"]):
         N = normals(V, tris); rows = {0: [], 1: [], 2: []}
         for view in ("front", "left", "back"):
             cal = see["cal." + view]; ax, sg = C.view_axis(view); pm = picture_mask(see, view)
-            idx, q, _ = rim_vertices(V, tris, N, view, cal, see["mask." + view].shape, skips(V, N, tp, hk, view, F))
+            idx, q, _ = rim_vertices(V, tris, N, view, cal, see["mask." + view].shape, skips(V, N, tp, hk, view, F, "hair.front" in see))
             d, n2 = march(V, N, idx, q, view, cal, pm, F["reach"] * 0.5)
             ok = np.isfinite(d); idx, dd = idx[ok], d[ok, None] * n2[ok]; s = cal[0] / 0.5
             rows[ax].append((idx, sg * dd[:, 0] * s)); rows[2].append((idx, -dd[:, 1] * s))
@@ -255,23 +258,28 @@ def neck_pin(head, F):
 
 
 def picture_mask(see, view):
-    """그림의 몸 (반 배율). 수영복의 끈과 매듭은 지운다"""
-    return nd.binary_opening(see["mask." + view], structure=np.ones((11, 11)))[::2, ::2]
+    """그림의 몸 (반 배율). 수영복의 끈과 매듭은 지운다. 앞 그림에서는 머리카락을 뺀다: 머리카락은 어깨 뒤에 있어서, 살과 머리카락의 경계가 목과 승모근의 윤곽이다"""
+    m = see["mask." + view]
+    if view == "front" and "hair.front" in see: m = m & ~see["hair.front"]
+    return nd.binary_opening(m, structure=np.ones((11, 11)))[::2, ::2]
 
 
-def skips(V, N, tp, hk, view, F):
-    """윤곽으로 당기지 않는 점: 머리와 목, 손과 발, 머리카락이 가리는 곳, 옆 그림의 팔"""
+def skips(V, N, tp, hk, view, F, hair_known=False):
+    """윤곽으로 당기지 않는 점: 머리와 목, 손과 발, 머리카락이 가리는 곳, 옆 그림의 팔.
+    앞 그림은 머리카락의 자리를 알면(hair_known) 머리카락을 뺀 윤곽에 맞추므로, 어깨 위의 칸을 비우지 않는다"""
     sk = hk | ~tp.body | (tp.weight(("wrist", "metacarpal", "finger", "foot", "toe")) > 0.5)
     hz = F["hair"]
-    if view in ("front", "back"): sk |= (V[:, 2] > hz["front_back"][0]) & (np.abs(V[:, 0]) < hz["front_back"][1])
-    else: sk |= ((V[:, 2] > hz["left"][0]) & (N[:, 1] > 0.2)) | (tp.weight(("upperarm", "lowerarm", "shoulder01")) > 0.5)
+    if view == "back" or (view == "front" and not hair_known): sk |= (V[:, 2] > hz["front_back"][0]) & (np.abs(V[:, 0]) < hz["front_back"][1])
+    else:
+        b0, b1 = F["bust_edge"]                                   # 수영복 윗도리의 아랫단이 옆 윤곽에 만드는 턱: 이 띠의 앞쪽은 당기지 않고 위아래에서 매끄럽게 잇는다
+        sk |= ((V[:, 2] > hz["left"][0]) & (N[:, 1] > 0.2)) | (tp.weight(("upperarm", "lowerarm", "shoulder01")) > 0.5) | ((V[:, 2] > b0) & (V[:, 2] < b1) & (N[:, 1] < -0.2))
     return sk
 
 
 def error(V, tris, tp, head, see, view, F):
     """윤곽의 어긋남(mm): 당기는 점마다 법선을 따라 그림의 윤곽까지 잰 거리. 못 찾은 점은 한계 거리로 센다"""
     cal = see["cal." + view]; N = normals(V, tris); hk = neck_pin(head, F) > 0
-    idx, q, mk = rim_vertices(V, tris, N, view, cal, see["mask." + view].shape, skips(V, N, tp, hk, view, F))
+    idx, q, mk = rim_vertices(V, tris, N, view, cal, see["mask." + view].shape, skips(V, N, tp, hk, view, F, "hair.front" in see))
     d, _ = march(V, N, idx, q, view, cal, picture_mask(see, view), F["reach"] * 0.5)
     d = np.where(np.isfinite(d), np.abs(d), F["reach"] * 0.5) * cal[0] * 2000
     return mk, d
