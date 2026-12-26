@@ -31,7 +31,7 @@ uniform vec3 shallow : source_color = vec3(0.235, 0.270, 0.215); // 얕은 물: 
 uniform float body_gain = 1.0;    // 물속에서 되돌아 나오는 빛의 배율 (은빛 물의 시험 값 2.0)
 global uniform vec4 sky_night;    // z: 오로라의 세기 (#41)
 uniform vec2 aurora_floor = vec2(0.05, 0.70); // 오로라가 뜬 밤에 비친 그림을 덧보태는 몫 (둘레, 초록빛이 어린 자리). 실제의 비율(내려다볼 때 2%)로는 검은 물에 오로라가 어리지 않는다
-uniform float sheen_k = 0.4;      // 바람이 거친 물이 하늘을 넓게 비추는 몫. 가까운 물까지 넣고 빨리 흘리면 비친 모양의 떨림이 0.015에서 0.85 화소로 커진다. 그래서 먼 물에만 넣고 거의 세워 둔다 (#29)
+uniform float sheen_k = 0.3;      // 바람이 거친 물이 하늘을 넓게 비추는 몫. 가까운 물까지 넣고 빨리 흘리면 비친 모양의 떨림이 0.015에서 0.85 화소로 커진다. 그래서 먼 물에만 넣고 거의 세워 둔다 (#29)
 // 잔물결의 밝기 (#29, Claude가 정한 결정): 이쪽으로 기운 면은 물속의 빛을, 저쪽으로 누운 면은 하늘을 더 보인다. 그 차이를 하늘의
 // 평균색으로만 더해서, 비친 그림의 자리는 옮기지 않는다. 보이는 잔물결(nw)로 정하면 폭포 쪽의 가장자리 떨림이 0에서 0.53 화소로
 // 늘었다. 비친 그림을 미는 느린 물결(d1, d2)로 정하면 떨림이 그대로다(폭포 쪽 0, 해 쪽 0.48에서 0.39 화소).
@@ -47,11 +47,13 @@ uniform float fine_lod2 = 0.4;    // 23 m 그림에서 읽는 가장 고운 단�
 uniform float fine_soft = 1.6;    // 화소보다 이만큼(밉맵 단계) 굵은 물결까지만 읽는다. 키우면 시야를 돌릴 때 덜 반짝인다
 uniform float fine_far = 0.14;    // 화소가 덮는 물이 이만큼(m) 커지면 고운 잔물결을 읽지 않는다
 uniform float lane_bend = 0.08;   // 바람결이 굽는 정도
-uniform float lane_drift = 0.08;  // 바람결이 흘러가는 빠르기 (m/s)
+uniform float lane_drift = 0.03;  // 바람결이 흘러가는 빠르기 (m/s)
 uniform float lane_gust = 0.0;   // 바람결에 섞는 센 바람 얼룩의 몫
-uniform float lane_from = 60.0;  // 이 거리(m)부터 바람결이 보인다. 0이면 화소의 크기로 정한다
-uniform float lane_lo = 0.42;     // 바람결이 어두운 물에서 은빛 띠로 바뀌는 범위
-uniform float lane_hi = 0.60;
+uniform float lane_from = 10.0;  // 이 거리(m)부터 바람결이 보인다. 0이면 화소의 크기로 정한다
+uniform float lane_lo = 0.36;     // 바람결이 어두운 물에서 은빛 띠로 바뀌는 범위
+uniform float lane_hi = 0.66;
+uniform float lane_wide = 12.0;    // 바람결의 가로 무늬를 촘촘하게 하는 배율. 1이면 결 하나가 수백 m라서, 멀리 비스듬히 보면 화면을 가로지르는 곧은 줄이 된다(독립 평가자 둘이 꼽은 첫째 흠)
+uniform vec3 lane_mix = vec3(0.55, 0.30, 0.15); // 큰 결, 중간 결, 잔결의 몫
 uniform vec3 sheen_col = vec3(0.35, 0.42, 0.50); // 거친 물에 비치는 하늘의 평균 빛 (선형, world.gd가 날씨마다 넣는다)
 uniform float slope_rms = 0.11;   // 물결의 기울기 RMS (초속 2~3 m의 바람)
 uniform float wave_bias = 2.0;    // 물결 그림을 이만큼(두 단계) 흐린 밉맵에서 읽는다
@@ -334,8 +336,8 @@ void fragment() {
 	// 바람이 스친 거친 물은 여러 방향으로 기운 면이 섞여서, 건너편의 어두운 벽 대신 하늘의 평균 빛을 띤다. 그래서 피요르드의
 	// 물에는 어두운 거울과 은빛 띠가 갈마든다. 띠는 바람을 따라 길고, 가장자리가 넓고 느려서 움직여도 떨리지 않는다 (#29)
 	vec2 lp = p + vec2(-t * lane_drift, 0.0);
-	float lane = texture(noise_b, vec2(lp.x * 0.0007, lp.y * 0.0042 + texture(noise_a, lp * 0.0009).r * lane_bend)).r * 0.55
-		+ texture(noise_a, vec2(lp.x * 0.0031, lp.y * 0.0170 + 0.37)).r * 0.30 + texture(noise_b, vec2(lp.x * 0.011, lp.y * 0.046)).r * 0.15;
+	float lane = texture(noise_b, vec2(lp.x * 0.0007 * lane_wide, lp.y * 0.0042 + texture(noise_a, lp * 0.0009).r * lane_bend)).r * lane_mix.x
+		+ texture(noise_a, vec2(lp.x * 0.0031 * lane_wide, lp.y * 0.0170 + 0.37)).r * lane_mix.y + texture(noise_b, vec2(lp.x * 0.011 * lane_wide, lp.y * 0.046)).r * lane_mix.z;
 	float ruffle = smoothstep(lane_lo, lane_hi, lane * (1.0 - lane_gust) + gust * lane_gust);
 	refl = mix(refl, sheen_col, sheen_k * ruffle * (lane_from > 0.0 ? smoothstep(lane_from, lane_from * 3.0, length(wpos - CAMERA_POSITION_WORLD)) : smoothstep(0.004, 0.06, pix_m)) * refl_on);
 

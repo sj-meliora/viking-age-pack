@@ -14,6 +14,10 @@ uniform float vary = 0.2;     // 뭉치마다의 빛깔과 밝기의 차이
 uniform float cut = 0.6;      // 잎 그림을 자르는 문턱: 높일수록 잎 사이의 틈이 벌어진다
 uniform vec3 tint = vec3(1.0);  // 종마다의 빛깔: 가문비나무는 구운 색이 거의 검어서 밝힌다
 uniform float sway = 1.0;     // 바람에 흔들리는 정도
+uniform float crumb = 0.8;    // 멀리서 잎 뭉치의 그림을 잘게 부수는 정도 (시험용: --leaf=crumb:0,crumb_low:0,fleck:0이면 전의 잎)
+uniform float crumb_low = 0.04; // 그때 문턱을 낮추는 몫. 높이면 갓이 두꺼워진다
+uniform float fleck = 0.8;    // 잎 한 장만 한 칸마다 밝기를 달리하는 정도
+uniform float fleck_px = 26.0; // 그 칸의 크기 (그림의 텍셀)
 
 #include "res://shaders/review_mask.gdshaderinc"
 #include "res://shaders/snow.gdshaderinc"
@@ -63,7 +67,23 @@ void fragment() {
 		float hs = fract(sin(dot(tx, vec2(12.9898, 78.233))) * 43758.5453);
 		ALPHA_SCISSOR_THRESHOLD = mix(0.40, 0.06 + 0.62 * hs, smoothstep(0.5, 2.0, lv));
 	}
-	vec3 col = c.rgb * tint * mix(vec3(1.0), COLOR.rgb, shade_k);
+	// 멀어지면 밉맵이 잎과 잎 사이의 틈과 잎마다의 밝기를 섞어서, 뭉치 하나가 매끈한 덩어리로 잘린다. 겨울의 잔가지처럼 카드에 붙은 칸마다
+	// 문턱을 달리해서 틈을 되살리고, 잎 한 장만 한 칸마다 밝기를 달리해서 겹친 잎으로 보이게 한다 (#28)
+	float leaf_l = 1.0;
+	if (!bare) {
+		vec2 sz = vec2(textureSize(color_tex, 0));
+		vec2 fw = max(fwidth(UV) * sz, vec2(1.0));
+		float lm = log2(max(fw.x, fw.y));
+		float lv = floor(lm + 0.5);
+		vec2 tx = floor(UV * sz / exp2(lv));
+		float hs = fract(sin(dot(tx, vec2(12.9898, 78.233))) * 43758.5453);
+		ALPHA_SCISSOR_THRESHOLD = mix(cut, clamp(cut - crumb_low + crumb * (hs - 0.5), 0.08, 0.97), smoothstep(0.5, 2.0, lv) * step(0.001, crumb));
+		vec2 cell = UV * sz / fleck_px;
+		cell.x += 0.5 * mod(floor(cell.y), 2.0); // 벽돌처럼 엇갈려서 바둑판으로 보이지 않게 한다
+		float hl = fract(sin(dot(floor(cell), vec2(39.346, 11.135))) * 24634.6345);
+		leaf_l = 1.0 + fleck * (hl - 0.5) * smoothstep(1.0, 2.5, lm) * smoothstep(fleck_px, fleck_px * 0.4, exp2(lm)); // 칸이 화소보다 작아지면 끈다
+	}
+	vec3 col = c.rgb * tint * leaf_l * mix(vec3(1.0), COLOR.rgb, shade_k);
 	// 뭉치마다 빛깔이 조금씩 다르다: 어떤 가지는 누렇고 어떤 가지는 푸르다
 	float n = sin(v_wp.x * 1.7 + v_wp.y * 1.1) * sin(v_wp.y * 1.9 - v_wp.z * 1.3) * 0.5 + sin(v_wp.x * 0.6 - v_wp.z * 0.8 + v_wp.y * 0.5) * 0.5;
 	col *= 1.0 + n * vary;

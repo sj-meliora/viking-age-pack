@@ -49,6 +49,7 @@ void fragment() {
 	vec3 even = mix(textureLod(top_b, vec2(0.5), 12.0).rgb, textureLod(top_o, vec2(0.5), 12.0).rgb, kind);
 	c = mix(c, even, edge_on * smoothstep(20.0, 34.0, cd));
 	c = field_tint(c, kind, p) * mix(1.0, far_gain, edge_on * smoothstep(14.0, 24.0, cd));
+	c = far_tone(c, cd * edge_on);
 	// 띠 사이로 보이는 속은 띠보다 어둡다
 	c *= 1.0 - 0.22 * edge_on * smoothstep(17.0, 23.0, cd) * row_k(cd, abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y * 0.5);
 	// 가장자리의 비탈은 줄기의 옆면이라 어둡다. 가까이에서는 속이 보인다

@@ -106,6 +106,10 @@ func _ready() -> void:
 	for kv in String(args.get("sparam", "")).split(",", false):
 		var sv: PackedStringArray = kv.split(":")
 		main.world.sky_mat.set_shader_parameter(sv[0], float(sv[1]))
+	# --leaf=이름:값,이름:값: 가까운 나무의 잎의 셰이더 값을 바꾼다 (#28)
+	for kv in String(args.get("leaf", "")).split(",", false):
+		var lv: PackedStringArray = kv.split(":")
+		for m: ShaderMaterial in main.world.leaf_mats: m.set_shader_parameter(lv[0], float(lv[1]))
 	# --fparam=이름:값,이름:값: 숲(멀리서 쓰는 그림)의 셰이더 값을 바꾼다 (#27, #28)
 	for kv in String(args.get("fparam", "")).split(",", false):
 		var fv: PackedStringArray = kv.split(":")

@@ -22,7 +22,7 @@ var _centers := PackedVector2Array()
 var _counts := PackedInt32Array()
 var _cam := Vector2(INF, INF)
 var mats := []
-var _shells: Array[MeshInstance3D] = [] # 멀리서 본 밭의 윗면
+var _shells: Array[GeometryInstance3D] = [] # 멀리서 본 밭의 윗면
 var _level := 1.0
 
 func _at(x: float, z: float) -> Color:
@@ -126,6 +126,8 @@ func _edges(lo: Vector2, hi: Vector2) -> void:
 	mat.set_shader_parameter("top_b", load("res://assets/farm/crops_barley.png"))
 	mat.set_shader_parameter("top_o", load("res://assets/farm/crops_oats.png"))
 	mats.append(mat)
+	if OS.get_cmdline_user_args().has("--far_rows=0"): # 시험용
+		for m in [mats[0], mat]: m.set_shader_parameter("far_rows", 0.0)
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE
 	quad.material = mat
@@ -158,7 +160,7 @@ func _edges(lo: Vector2, hi: Vector2) -> void:
 		mi.position = at
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.extra_cull_margin = 2.0
-		mi.visibility_range_end = 78.0 + SHELL * 0.75
+		mi.visibility_range_end = 126.0 + SHELL * 0.75
 		w._add("crops", mi)
 		_shells.append(mi)
 

@@ -120,19 +120,19 @@ def daisy(p, r):
 
 
 def sorrel(p, r):
-    tuft(p, r, 14, 0.27)
-    for _ in range(5):
-        x0 = r.normal(0, 0.05)
-        c = pick(r, ((112, 78, 52), (122, 90, 58), (102, 70, 48)))
-        L = r.uniform(0.44, 0.66)
-        a = r.normal(0, 0.10)
-        p.blade(x0, 0, L, a, 0.0042, shade((128, 98, 56), r.uniform(0.9, 1.1)), tip=0.7)
-        for q in np.linspace(0.52, 1.0, 11):
+    # 이삭을 가운데로 모아 아래를 넓게 그리면 멀리서 주황색 원뿔 표지처럼 보였다(독립 평가자 둘). 대를 벌리고, 짧고 성긴 이삭을 어둡게 그린다
+    tuft(p, r, 16, 0.30)
+    for k in range(4):
+        x0 = r.normal(0, 0.03)
+        c = pick(r, ((86, 60, 46), (96, 70, 50), (78, 56, 44)))
+        L = r.uniform(0.40, 0.60)
+        a = (k - 1.5) * 0.13 + r.normal(0, 0.05)
+        p.blade(x0, 0, L, a, 0.0046, shade((104, 92, 52), r.uniform(0.9, 1.1)), bow=0.0, tip=0.7)
+        for q in np.linspace(0.66, 1.0, 9):
             bx, by = x0 + np.sin(a) * L * q, np.cos(a) * L * q
             for s in (-1, 1):
-                b = 0.026 * (1.15 - q) * r.uniform(0.4, 1.3)
-                for v in np.linspace(0.3, 1, 3):
-                    p.dot(bx + s * b * v * 0.75, by + b * v, 0.0030, 0.0046, shade(c, r.uniform(0.82, 1.18)))
+                b = 0.011 * r.uniform(0.3, 1.3)
+                p.dot(bx + s * b, by + b * 0.8, 0.0028, 0.0050, shade(c, r.uniform(0.82, 1.20)))
 
 
 def cranesbill(p, r):
@@ -231,9 +231,9 @@ def main(out):
     r = np.random.default_rng(845)
     rows = [strip(np.random.default_rng(1), False), strip(np.random.default_rng(2), True)]
     cells = []
-    for fn in (bent, foxtail, buttercup, daisy, sorrel, cranesbill, yarrow, clover):
+    for i, fn in enumerate((bent, foxtail, buttercup, daisy, sorrel, cranesbill, yarrow, clover)):
         p = Pad(128, 256, 128 / 0.42)
-        fn(p, r)
+        fn(p, r if i < 4 else np.random.default_rng((0, 0, 0, 0, 5, 36, 12, 23)[i]))  # 한 식물을 고쳐도 다른 식물이 바뀌지 않는다
         c = down(p)
         c[:, :2, 3] = c[:, -2:, 3] = 0
         c[:2, :, 3] = 0

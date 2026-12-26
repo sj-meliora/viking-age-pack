@@ -678,6 +678,23 @@ def sheet(pairs, labels, out, width=1600, title=None):
     return out
 
 
+def engine_errors(run):
+    """로그에 적힌 엔진과 스크립트의 오류를 종류마다 센다. 그림에 드러나지 않는 고장을 찾는다: 먼 밭의 이삭 띠가 여름에만 보이는 것의
+    목록에 들어가지 못했는데, 그 오류는 로그에만 있었다 (#25)"""
+    import re
+    found = {}
+    for n in ("review", "perf", "motion"):
+        p = run / f"{n}.log"
+        if not p.exists():
+            continue
+        for ln in p.read_text(errors="ignore").splitlines():
+            t = ln.strip()
+            if t.startswith(("ERROR:", "SCRIPT ERROR:", "SHADER ERROR:", "USER ERROR:")):
+                k = re.sub(r"0x[0-9a-f]+|\d+", "#", t)[:200]
+                found[k] = found.get(k, 0) + 1
+    return found
+
+
 def compare(base, new, out):
     base, new, out = Path(base), Path(new), Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -690,6 +707,10 @@ def compare(base, new, out):
     flags = []
     if not N["meta"]["motion_ok"]:
         flags.append("동작 시험 실패")
+    old = engine_errors(base)
+    for k, v in engine_errors(new).items():
+        if k not in old:
+            flags.append(f"새 오류가 로그에 {v}번: `{k}`")
     # 움직이는 구간의 깜박임
     lines += ["## 움직이는 구간의 깜박임 (2차 차분 > 0.04인 화소의 비율)", "",
               "| 구간 | 묶음 | 기준 | 새 판 | 판정 |", "|---|---|---|---|---|"]

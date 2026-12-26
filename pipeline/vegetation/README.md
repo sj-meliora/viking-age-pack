@@ -47,6 +47,7 @@ python3 pipeline/vegetation/preview.py sheet   $R $R/atlas-sheet.jpg            
 | `tree_tex.py` | 껍질과 잎 카드의 텍스처를 numpy와 PIL로 그린다. bpy를 쓰지 않는다 |
 | `trees.py` | 나무의 메시(줄기, 가지, 잎 카드)를 만들고 GLB와 `trees.json`으로 내보낸다. 다른 스크립트가 `trees.build(종, 번호, tex_dir)`로 한 그루씩 만든다 |
 | `impostor.py` | 먼 나무의 아틀라스(색, 노멀)와 `impostor.json`을 굽는다. 사람이 보는 한 장(`sheet`)도 여기에 있다 |
+| `fleck.py` | 먼 나무의 그림에 잎 한 줌(18 cm)만 한 명암을 넣는다. 멀리서 밉맵이 잎의 밝기를 섞어 갓이 매끈한 덩어리로 보이는 것을 막는다. `impostor.py`가 끝에 부른다. 같은 그림에 두 번 넣지 않게 `impostor.json`의 `fleck`에 적는다 |
 | `preview.py` | 판정용 그림: 줄 세운 그림, 가까이에서 본 그림, 숲 가장자리, 아틀라스의 한 장 |
 
 ## 결과 ([`../results/vegetation/`](../results/vegetation))
@@ -57,7 +58,7 @@ python3 pipeline/vegetation/preview.py sheet   $R $R/atlas-sheet.jpg            
 | `spruce.glb` | 3.55 MB | 가문비나무 셋(`spruce-a`, `spruce-b`, `spruce-c`)과 어린 가문비나무(`spruce-s1`) |
 | `birch.glb` | 2.76 MB | 자작나무 셋(`birch-a`, `birch-b`, `birch-c`), 활엽 덤불 둘(`birch-s1`, `birch-s2`), 어린 자작나무(`birch-s3`) |
 | `trees.json` | 5 KB | 그루마다 키, 수관의 폭, 삼각형 수, 노드 이름, 경계 상자(glTF의 축) |
-| `impostor-color.png` | 4.19 MB | 먼 나무의 바탕색 아틀라스, 2048 × 2048, RGBA |
+| `impostor-color.png` | 5.25 MB | 먼 나무의 바탕색 아틀라스, 2048 × 2048, RGBA |
 | `impostor-normal.png` | 1.39 MB | 먼 나무의 노멀 아틀라스, 1024 × 1024, RGB |
 | `impostor.json` | 7 KB | 아틀라스의 칸 (아래의 형식) |
 | `tex/` | 6.3 MB | GLB에 들어간 텍스처의 원본 (종마다 넷) |

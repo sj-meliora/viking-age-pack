@@ -19,6 +19,7 @@ uniform float near_gain = 0.95;
 uniform float band_gain = 0.84;
 uniform float root_k = 0.55;   // 띠의 밑동이 땅의 색에 녹는 몫
 uniform float cut = 0.42;
+uniform float low_far = 0.72;  // 20 m 밖에서 포기의 높이의 몫
 
 varying vec2 v_q;    // 띠 안의 자리: x는 가운데에서 끝까지 -1~1, y는 위에서 아래로 0~1
 varying vec3 v_tint; // 풀빛에 곱하는 자리마다의 빛깔
@@ -42,7 +43,8 @@ void vertex() {
 		grow = (1.0 - smoothstep(22.0 + 6.0 * rnd, 28.0 + 6.0 * rnd, d)) * smoothstep(0.7, 1.3, d);
 		float s = INSTANCE_CUSTOM.a;
 		p = root + right * side * 0.42 * s * (INSTANCE_CUSTOM.b < 0.5 ? -1.0 : 1.0);
-		p.y += up * 0.84 * s * grow;
+		// 멀어지면 풀잎이 낮아지므로 꽃과 이삭도 함께 낮춘다: 그대로 두면 울타리 앞의 허공에 떠 보인다
+		p.y += up * 0.84 * s * grow * mix(1.0, low_far, smoothstep(9.0, 20.0, d));
 		float bend = sway * 2.2 + sin(TIME * 1.7 + rnd * 6.28 + dot(root.xz, vec2(0.35, 0.22))) * 0.22;
 		p.xz += WIND_DIR * bend * wind_strength * 0.085 * up * up;
 		vec2 away = root.xz - hero_pos.xz; // 주인공이 지나가면 바깥으로 눕는다

@@ -26,19 +26,21 @@ varying vec3 v_w;
 varying vec2 v_q; // 띠 안의 자리: x는 가운데에서 끝까지 -1~1, y는 위에서 아래로 0~1
 varying flat float v_kind;
 varying flat float v_cd;
+varying flat float v_own; // 띠마다 다른 밝기
 
 void vertex() {
 	vec3 root = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	vec2 to = root.xz - CAMERA_POSITION_WORLD.xz;
 	float d = length(to);
 	// 거리에 맞춰 성기게: 30 m까지는 모두, 60 m에서는 절반이 선다
-	float grow = smoothstep(15.0, 21.0, d) * (1.0 - smoothstep(60.0, 78.0, d)) * smoothstep(0.0, 0.12, 30.0 / d - INSTANCE_CUSTOM.r);
+	float grow = smoothstep(15.0, 21.0, d) * (1.0 - smoothstep(mix(60.0, 108.0, far_rows), mix(78.0, 126.0, far_rows), d)) * smoothstep(0.0, 0.12, 30.0 / d - INSTANCE_CUSTOM.r);
 	float side = UV.x - 0.5;
+	float big = far_big(d);
 	float up = 1.0 - UV.y;
 	vec3 right = normalize(vec3(-to.y, 0.0, to.x));
 	float top_y = root.y + crop_h * (0.94 + 0.12 * texture(noise_a, root.xz * 0.05).r);
-	vec3 p = vec3(root.x, top_y - sunk, root.z) + right * side * wide;
-	p.y += up * tall * INSTANCE_CUSTOM.a * grow;
+	vec3 p = vec3(root.x, top_y - sunk * big, root.z) + right * side * wide * big;
+	p.y += up * tall * big * INSTANCE_CUSTOM.a * grow;
 	float blow = gust_wave(noise_a, root.xz) + breeze(noise_a, root.xz);
 	p.xz += vec2(0.872, 0.490) * blow * wind_strength * 0.16 * up;
 	VERTEX = grow < 0.01 ? root : p;
@@ -47,6 +49,7 @@ void vertex() {
 	v_q = vec2(side * 2.0, UV.y);
 	v_kind = INSTANCE_CUSTOM.g;
 	v_cd = d;
+	v_own = 1.0 + far_rows * (fract(INSTANCE_CUSTOM.r * 7.31 + INSTANCE_CUSTOM.b * 3.7) - 0.55) * 0.34 * smoothstep(26.0, 60.0, d);
 	// 윗줄이 보리, 뒤집은 아랫줄이 귀리
 	UV.x = UV.x * wide / 3.2 + INSTANCE_CUSTOM.b;
 }
@@ -58,7 +61,7 @@ void fragment() {
 	vec4 t = texture(tex, vec2(UV.x, v_kind < 0.5 ? y * 0.5 : 1.0 - y * 0.5), fsr_bias);
 	if (t.a < 0.42) discard;
 	vec3 c = mix(textureLod(top_b, vec2(0.5), 12.0).rgb, textureLod(top_o, vec2(0.5), 12.0).rgb, v_kind);
-	c = field_tint(c, v_kind, v_w.xz) * far_gain;
+	c = far_tone(field_tint(c, v_kind, v_w.xz) * far_gain, v_cd) * v_own;
 	float k = row_k(v_cd, abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y * 0.5);
 	c *= mix(vec3(1.0), t.rgb * 2.0, k);
 	c *= 1.0 - cloud_shadow(v_w) * smoothstep(90.0, 220.0, v_cd) * cloud_shadow_k;

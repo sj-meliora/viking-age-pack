@@ -22,6 +22,7 @@
 import json
 import math
 import os
+import subprocess
 import sys
 
 import numpy as np
@@ -273,6 +274,7 @@ def bake(tex_dir, out_dir, S=2048, NS=1024, samples=24):
     }
     with open(os.path.join(out_dir, "impostor.json"), "w") as fp:
         json.dump(meta, fp, ensure_ascii=False, indent=1)
+    subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "fleck.py"), out_dir], check=True)  # 잎의 명암 (#28)
     print("ppm", ppm)
 
 

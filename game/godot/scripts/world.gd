@@ -2658,7 +2658,7 @@ func _trees() -> void:
 		if it.size() > 3: continue # 밭과 다리 때문에 뺀 나무. 뒤의 나무가 바뀌지 않게 난수만 쓴다 (#19)
 		var mi := MeshInstance3D.new()
 		mi.mesh = tree_meshes[key]
-		mi.position = Vector3(x, height(x, z) - 0.15, z)
+		mi.position = Vector3(x, height(x, z) - _sink(x, z, s), z)
 		mi.rotation = rot
 		mi.scale = Vector3.ONE * s
 		_add("trees", mi)
@@ -2668,6 +2668,10 @@ func _trees() -> void:
 		stems.append([Vector2(x, z), sp, s])
 	_shrubs()
 	_forest()
+
+# 나무를 묻는 깊이: 비탈에서는 줄기의 아래쪽 절반이 드러나 허공에서 끊긴 것처럼 보였다(독립 평가자 둘). 줄기의 굵기에 기울기를 곱한 만큼 더 묻는다 (#28)
+func _sink(x: float, z: float, s: float) -> float:
+	return 0.15 + 0.42 * s * minf(_slope(x, z), 1.4)
 
 var stems := [] # 가까운 나무: [자리 (x, z), 종, 크기]
 
@@ -2739,7 +2743,7 @@ func _shrubs() -> void:
 			if _shrub_free(q, 1.0, p) and not in_bounds(q.x, q.y):
 				var mi := MeshInstance3D.new()
 				mi.mesh = tree_meshes["%s-%s" % [t[1], ["a", "b", "c"][r.randi() % 3]]]
-				mi.position = Vector3(q.x, height(q.x, q.y) - 0.15, q.y)
+				mi.position = Vector3(q.x, height(q.x, q.y) - _sink(q.x, q.y, float(t[2]) * 0.6), q.y)
 				mi.rotation = Vector3(r.randf_range(-0.05, 0.05), r.randf() * TAU, r.randf_range(-0.05, 0.05))
 				mi.scale = Vector3.ONE * float(t[2]) * r.randf_range(0.42, 0.72)
 				_add("trees", mi)
@@ -2778,8 +2782,40 @@ func _shrubs() -> void:
 		var s := r.randf_range(0.6, 1.15)
 		put.append([kind, p, r.randf() * TAU, s])
 		if can_be(p): (obstacles if in_bounds(p.x, p.y) else _late).append({"seg": true, "a": p, "b": p, "r": 0.32 * s})
+	# 개울 서쪽의 둔덕: 비탈의 숲이 여기까지 내려오지 않아서, 매끈한 풀 비탈의 가장자리가 하늘과 숲을 자로 그은 사선으로 갈랐다(독립 평가자 둘).
+	# 어린 나무를 무리로 심고, 개울로 떨어지는 가장자리에는 더 심어서 윤곽을 깬다. 따로 뽑은 난수라 다른 덤불의 자리는 그대로다 (#30)
+	var r2 := RandomNumberGenerator.new()
+	r2.seed = 5731
+	var mound := not OS.get_cmdline_user_args().has("--mound=0") # 시험용
+	# 가파른 비탈에 선 나무의 밑동 곁: 매끈한 풀 비탈에 줄기만 서면 밑동이 허공에서 끊긴 것처럼 보인다. 내려다보이는 쪽에 붙여 심는다 (#28)
+	for t in stems.duplicate() if mound else []:
+		var p: Vector2 = t[0]
+		if in_bounds(p.x, p.y) or _slope(p.x, p.y) < 0.55: continue
+		var dn := Vector2(height(p.x - 1.0, p.y) - height(p.x + 1.0, p.y), height(p.x, p.y - 1.0) - height(p.x, p.y + 1.0)).normalized()
+		for k in 3:
+			var q := p + dn.rotated(r2.randf_range(-1.3, 1.3)) * r2.randf_range(0.7, 1.5)
+			var u := r2.randi() % 5
+			if in_bounds(q.x, q.y): continue
+			_sapling(put, ["pine-s1", "birch-s3", "pine-s2", "spruce-s1", "spruce-s1"][u], q, r2.randf() * TAU, r2.randf_range(0.45, 0.8))
+	for k in 620 if mound else 0:
+		var p := Vector2(r2.randf_range(12.0, 58.0), r2.randf_range(-77.0, -55.0))
+		var u := r2.randf()
+		var s := r2.randf_range(0.65, 1.45)
+		var yaw := r2.randf() * TAU
+		var rim := smoothstep(6.0, 1.5, absf(p.x - 50.5)) # 비탈이 개울 쪽으로 꺾이는 자리
+		if in_bounds(p.x, p.y) or _slope(p.x, p.y) > 1.5: continue
+		if clump.get_noise_2d(p.x, p.y) < 0.10 - 0.42 * rim: continue
+		if _near_stream(p, 1.2): continue
+		var crowd := false
+		for q in put:
+			if (q[1] as Vector2).distance_to(p) < 1.5: crowd = true
+		if crowd: continue
+		var kind: String = "spruce-s1" if u < 0.42 else (["pine-s1", "pine-s2"][int(u * 100.0) % 2] if u < 0.70 else ["birch-s1", "birch-s2", "birch-s3"][int(u * 100.0) % 3])
+		_sapling(put, kind, p, yaw, s)
+		if can_be(p): _late.append({"seg": true, "a": p, "b": p, "r": 0.32 * s})
 	var tiles := {}
 	for q in put:
+		if not tree_meshes.has(q[0]) or (q.size() > 4 and not q[4]): continue
 		var key := [q[0], floori(q[1].x / SHRUB_TILE), floori(q[1].y / SHRUB_TILE)]
 		if not tiles.has(key): tiles[key] = []
 		tiles[key].append(q)
@@ -2792,13 +2828,35 @@ func _shrubs() -> void:
 		var c := Vector3((key[1] + 0.5) * SHRUB_TILE, 0.0, (key[2] + 0.5) * SHRUB_TILE)
 		for i in tiles[key].size():
 			var q: Array = tiles[key][i]
-			var y := height(q[1].x, q[1].y) - 0.06
+			var y := height(q[1].x, q[1].y) - 0.06 - 0.14 * float(q[3]) * _slope(q[1].x, q[1].y)
 			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, q[2]).scaled(Vector3.ONE * float(q[3])), Vector3(q[1].x, y, q[1].y) - c))
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = mm
 		mi.position = c
 		mi.visibility_range_end = SHRUB_FAR
 		_add("shrubs", mi)
+
+# 갈 수 있는 땅에서 떨어진 어린 나무는 메시(그루마다 삼각형 350개) 대신 먼 나무의 그림(2개)을 작게 줄여 심는다 (#26)
+var _mini := PackedFloat32Array() # 숲의 자료와 같은 차례(x, y, z, 칸, 크기)
+func _sapling(put: Array, kind: String, p: Vector2, yaw: float, s: float) -> void:
+	var near := can_be(p)
+	for k in 8:
+		if near: break
+		var q := p + Vector2.from_angle(k * TAU / 8.0) * 7.0
+		near = in_bounds(q.x, q.y)
+	put.append([kind, p, yaw, s, near])
+	if near: return
+	var v := int(yaw / TAU * 6.0) % 6
+	var y := height(p.x, p.y)
+	if kind == "spruce-s1": _mini.append_array(PackedFloat32Array([p.x, y - 0.1, p.y, 6 + v, 0.155 * s]))
+	elif kind.begins_with("pine"): _mini.append_array(PackedFloat32Array([p.x, y - 0.1, p.y, 6 + v, 0.10 * s])) # 키 작은 노간주나무
+	elif kind == "birch-s3": _mini.append_array(PackedFloat32Array([p.x, y - 0.3, p.y, 12 + v, 0.33 * s]))
+	else: _mini.append_array(PackedFloat32Array([p.x, y - 1.15 * s, p.y, 12 + v, 0.27 * s])) # 줄기는 땅에 묻고 잎만 남긴다
+
+func _near_stream(p: Vector2, gap: float) -> bool:
+	for q in terrain.stream:
+		if absf(q[0] - p.x) < 5.0 and Vector2(q[0], q[1]).distance_to(p) < float(q[3]) + gap: return true
+	return false
 
 # 덤불을 놓을 수 있는 자리인가: 울타리와 물건에서 떨어지고, 길과 밭과 우리가 아니고, 물가와 바위 벼랑이 아닌 곳
 func _shrub_free(p: Vector2, gap: float, but := Vector2(INF, INF)) -> bool:
@@ -2918,13 +2976,16 @@ func _wall_shrubs(data: PackedFloat32Array, n: int) -> PackedFloat32Array:
 const GRAZE_FROM := [Vector3(8, 3, 30), Vector3(-10, 4, -5), Vector3(-45, 3, 24), Vector3(60, 3, 2), Vector3(110, 3, 4)] # 주인공이 서는 자리
 var SLOPE_WOODS := 34000 # 심어 보는 수
 func _slope_woods(data: PackedFloat32Array, n: int) -> PackedFloat32Array:
-	var out := PackedFloat32Array()
+	var out := _mini.duplicate()
 	var r := RandomNumberGenerator.new()
 	r.seed = 9021
 	var f1 := FastNoiseLite.new()
 	f1.seed = 63
 	f1.frequency = 1.0 / 46.0
 	f1.fractal_octaves = 3
+	var rb := RandomNumberGenerator.new()
+	rb.seed = 9022
+	var bush := not OS.get_cmdline_user_args().has("--mound=0") # 시험용
 	var occ := {}
 	for t in n:
 		if data[t * 5 + 2] < -55.0: occ[Vector2i(floori(data[t * 5] / 5.0), floori(data[t * 5 + 2] / 5.0))] = true
@@ -2958,7 +3019,24 @@ func _slope_woods(data: PackedFloat32Array, n: int) -> PackedFloat32Array:
 		if sp == 2: s *= 0.85
 		if fmod(pick * 97.0, 1.0) < 0.28: s *= 0.55 # 어린 나무와 덤불
 		out.append_array(PackedFloat32Array([x, y - 0.4, z, sp * 6 + v, s]))
+		# 줄기가 드러난 나무의 밑동 곁에는 키 작은 덤불을 붙인다. 매끈한 비탈에 줄기만 서면 밑동이 허공에서 끊긴 것처럼 보였다(독립 평가자 둘).
+		# 나무의 그림을 작게 줄여서 줄기를 땅에 묻는다. 난수를 따로 뽑아서 나무의 자리는 그대로다 (#28)
+		if bush and sp != 1 and y < 90.0: _undergrow(out, rb, x, z)
+	# 처음부터 있던 숲의 나무도 농장에서 가까운 비탈에서는 밑동이 보인다
+	for t in n if bush else 0:
+		var fx := data[t * 5]
+		var fz := data[t * 5 + 2]
+		if fx < -100.0 or fx > 200.0 or fz < -130.0 or fz > -50.0 or int(data[t * 5 + 3]) / 6 == 1: continue
+		if _slope(fx, fz) > 0.45: _undergrow(out, rb, fx, fz)
 	return out
+
+func _undergrow(out: PackedFloat32Array, rb: RandomNumberGenerator, x: float, z: float) -> void:
+	var dn := Vector2(height(x - 1.0, z) - height(x + 1.0, z), height(x, z - 1.0) - height(x, z + 1.0)).normalized() # 비탈의 아래쪽
+	for b in 1 + rb.randi() % 2:
+		var bp := Vector2(x, z) + dn.rotated(rb.randf_range(-1.2, 1.2)) * rb.randf_range(0.3, 1.3)
+		var bs := rb.randf_range(0.15, 0.27)
+		var leaf := rb.randf() < 0.72
+		out.append_array(PackedFloat32Array([bp.x, height(bp.x, bp.y) - (4.2 * bs if leaf else 0.25), bp.y, (12 if leaf else 6) + rb.randi() % 6, bs]))
 
 func _forest() -> void:
 	if not terrain.has("forest") or not FileAccess.file_exists("res://data/impostor.json"): return
