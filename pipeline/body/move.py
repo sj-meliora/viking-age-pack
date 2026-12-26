@@ -149,6 +149,17 @@ def center_head(rig, Rw, share):
     return np.degrees(np.linalg.norm(C.as_rotvec()))
 
 
+def upright_neck(rig, Rw):
+    """목뼈가 옆으로 기운 각의 평균만 쉬는 자세(그림의 자세)로 되돌린다. 앞뒤로 숙인 각과 흔들림은 모션 캡처의 것을 지킨다.
+    서 있기의 모션 캡처 사람은 목을 오른쪽으로 9도 기울인 채 서 있었다. center_head가 머리만 똑바로 세우니 머리가 몸의 가운데보다
+    1.7 cm 오른쪽에 놓이고 목의 선이 휘어 보였다 (12-27, 사용자: "오른쪽 어깨부터 목 라인이 휘어져있어"). 반환: 되돌린 각(도)"""
+    n = rig.idx["neck"]; a = Rw[:, n][:, :, 1]; r = rig.down[n][:3, 1]
+    phi = np.arctan2(r[0], r[2]) - np.arctan2(a[:, 0], a[:, 2]).mean()          # 앞(-y) 축을 도는 기울기: x(옆)와 z(위)의 평면에서 잰다
+    c, s = np.cos(phi), np.sin(phi); Ry = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+    Rw[:, n] = Ry[None] @ Rw[:, n]
+    return float(np.degrees(phi))
+
+
 def steady_head(rig, Rw, rng):
     """머리의 세계 회전이 평균에서 벗어나는 폭을 축마다 rng(도, [숙임, 돌림, 기울임]) 안으로 줄인다. 목은 그대로 흔들리고 머리만 제자리를 지킨다.
     모션 캡처의 사람은 서서 두리번거려서(숙임 9.6, 돌림 17.8, 기울임 13.1도), 찍을 때마다 얼굴의 각도가 달라졌다. 반환: 줄이기 전과 뒤의 폭"""
@@ -405,6 +416,7 @@ def main(cfg_path, out):
             print("서 있기: %s의 %.2f~%.2f초 (%d프레임), 몸이 향한 쪽을 %.1f도 돌림" % (m["file"].split("/")[-1], m["from"], m["to"], len(hp), np.degrees(-ang)))
         print("  골반이 향한 쪽의 평균을 그림의 자세로 옮김: %.1f도" % center_to_pose(rig, Rw, ["hips"])[0])
         print("  등뼈의 굽은 모양을 그림의 것으로 옮김: " + ", ".join("%s %.1f도" % x for x in zip(m["spine_to_picture"], center_local(rig, Rw, m["spine_to_picture"]))))
+        if m.get("neck_upright"): print("  목이 옆으로 기운 평균을 그림의 자세로 되돌림: %.1f도" % upright_neck(rig, Rw))
         print("  머리를 앞으로 %.1f도 되돌림" % center_head(rig, Rw, m["neck_share"]))
         if "head_range" in m:
             b, a = steady_head(rig, Rw, m["head_range"])

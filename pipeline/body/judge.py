@@ -11,6 +11,7 @@
 - 머리카락의 튐: 흘러내린 머리카락의 뼈가 가슴뼈 기준으로 움직이는 가속의 최대(m/s²)
 - 무릎과 발끝: 무릎이 굽는 쪽이 발끝의 방향보다 바깥으로 돈 각(도). 크면 안짱다리로 보인다
 - 겨드랑이의 틈: 앞에서 본 윤곽에서 어깨관절부터 팔과 몸통 사이로 배경이 처음 보이는 깊이(cm). 그림의 값과 견준다
+- 목의 옆 기울기: 서 있기에서 목 관절에서 머리 관절로 가는 선이 옆으로 기운 평균 각(도)과, 머리 관절이 골반의 가운데에서 옆으로 벗어난 평균(mm)
 - 굴곡의 울퉁불퉁함: 서 있기의 가운데 장면에서 몸(limb)의 점이 스스로를 고르게 편 면에서 법선 방향으로 벗어난 거리의 95%, 99% 값(mm).
   목 아래와 발목 위의 몸통, 팔, 다리만 재고 손은 뺀다. 같은 바탕에서 나온 파일끼리만 견준다
 """
@@ -277,6 +278,8 @@ def main(args):
         r["idle_head_deg"] = head_motion(gl, W)
         r["idle_loop_seam"] = loop_seam(gl, W); r["idle_hair_acc"] = hair_accel(gl, W); r["idle_knee_vs_toe"] = knee_vs_toe(gl, W)
         r["idle_bump_mm"] = bumpiness(gl, W)
+        d = gl.joint(W, "head") - gl.joint(W, "neck"); r["idle_neck_lean_deg"] = round(float(np.degrees(np.arctan2(d[:, 0], d[:, 1])).mean()), 1)
+        r["idle_head_off_mm"] = round(float((gl.joint(W, "head")[:, 0] - gl.joint(W, "hips")[:, 0]).mean() * 1000), 1)
         allv = np.concatenate([gl.skin(W[:1], p)[0] for p in gl.prims]); r["height_m"] = round(float(allv[:, 1].max() - allv[:, 1].min()), 3)
         t, W = gl.sample("walk"); to = toe_out(gl, W); st = stance(gl, W, 30)
         r["walk_toe_out"] = [round(float(to[st[:, k], k].mean()), 1) if st[:, k].any() else None for k in range(2)]
