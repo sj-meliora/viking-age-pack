@@ -7,6 +7,7 @@
 - 두 발의 간격: 서 있기의 발목 사이(좌우), 걷기에서 가장 가까울 때(음수면 엇갈려 딛는다)
 - 팔이 몸을 파고든 깊이: 아래팔과 손의 점이 몸통과 넓적다리의 면 안으로 들어간 깊이(mm). 동작의 모든 장면에서
 - 앞모습의 윤곽: 서 있기의 가운데 장면을 앞에서 그린 윤곽과, 팔을 내린 그림의 윤곽이 겹친 비율(IoU)
+- 고리의 이음매: 끝에서 처음으로 넘어갈 때 건너뛰는 거리를 한 장면 사이의 가장 큰 움직임으로 나눈 몫(1을 넘으면 튄다)
 """
 import json, os, sys
 import numpy as np
@@ -123,6 +124,24 @@ def silhouette(gl, W, f, cal, shape):
     return np.asarray(im) > 0
 
 
+def loop_seam(gl, W):
+    """고리의 이음매: 끝 장면에서 첫 장면으로 넘어갈 때 손, 발, 머리, 머리카락 끝이 가슴뼈 기준으로 건너뛰는 거리(mm)를,
+    그 점이 장면 안에서 한 장면 사이에 가장 크게 움직인 거리(2 mm보다 작으면 2 mm)로 나눈 몫. 1을 크게 넘으면 고리를 돌 때 튄다.
+    [몸의 가장 큰 몫, 그 점의 건너뛴 거리 mm, 머리카락의 가장 큰 몫, 그 점의 거리 mm]. 장면 안만 재던 지표가 이음매의 튐을 못 보았다(12-27)"""
+    ch = W[:, gl.joints[gl.jname.index("upper_chest")]]
+    rel = lambda n: np.einsum("fji,fj->fi", ch[:, :3, :3], gl.joint(W, n) - ch[:, :3, 3])
+    def worst(names):
+        best = (0.0, 0.0)
+        for n in names:
+            P = rel(n); seam = np.linalg.norm(P[0] - P[-1]); step = np.linalg.norm(np.diff(P, axis=0), axis=-1).max()
+            r = seam / max(step, 0.002)                                          # 거의 움직이지 않는 점(머리)이 1~2 mm로 크게 나오지 않게 2 mm를 바닥으로
+            if r > best[0]: best = (r, seam)
+        return [round(float(best[0]), 2), round(float(best[1] * 1000), 1)]
+    body = [n for n in ("hand.L", "hand.R", "foot.L", "foot.R", "head") if n in gl.jname]
+    hair = [n for n in gl.jname if n.startswith("hair.") and n.endswith(".3")]
+    return worst(body) + (worst(hair) if hair else [None, None])
+
+
 def hair_fit(gl, W, step=3):
     """흘러내린 머리카락(뼈 hair.<줄>.<단>)의 아래 두 단에서 몸의 겉까지의 거리 중앙값(mm)과, 가슴뼈 기준으로 아래 끝이 흔들리는 폭(가장 큰 줄, mm)"""
     names = [n for n in gl.jname if n.startswith("hair.")]
@@ -193,6 +212,7 @@ def main(args):
         r["idle_hair_gap_mm"], r["idle_hair_sway_mm"] = hair_fit(gl, W)
         r["idle_foot_lift_mm"] = foot_lift(gl, W)
         r["idle_head_deg"] = head_motion(gl, W)
+        r["idle_loop_seam"] = loop_seam(gl, W)
         allv = np.concatenate([gl.skin(W[:1], p)[0] for p in gl.prims]); r["height_m"] = round(float(allv[:, 1].max() - allv[:, 1].min()), 3)
         t, W = gl.sample("walk"); to = toe_out(gl, W); st = stance(gl, W, 30)
         r["walk_toe_out"] = [round(float(to[st[:, k], k].mean()), 1) if st[:, k].any() else None for k in range(2)]
@@ -200,6 +220,7 @@ def main(args):
         r["walk_arm_in_mm"] = round(float(penetration(gl, W).max() * 1000), 1)
         r["walk_hair_gap_mm"], r["walk_hair_sway_mm"] = hair_fit(gl, W)
         r["walk_head_deg"] = head_motion(gl, W)
+        r["walk_loop_seam"] = loop_seam(gl, W)
         res[nm] = r; print(nm, r, flush=True)
     json.dump(res, open(os.path.join(work, "judge.json"), "w"), ensure_ascii=False, indent=1)
 
