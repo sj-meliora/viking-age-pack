@@ -25,7 +25,7 @@
 | 6 | 체형 참고, 수영복, T 자세, 앞모습 (사용자가 만들어 옴, Claude가 머리와 키, 살결을 고침) | 없음 | 원본 `lady-body-t-raw.png` |
 | 6-0 | 6번의 몸을 가늘게, 살빛을 고르게, 이어서 수영복을 고침 (만듦, Claude가 얼굴을 다시 붙임) | 6번을 다듬은 그림(커밋 `0cdc2ea`의 `lady-body-t.png`) | `lady-body-t-edit.png`, 얼굴을 붙여 `lady-body-t.png` |
 | 6-1 | 체형 참고, 수영복, T 자세, 왼쪽 옆모습 (만듦) | 6번, Claude가 옆얼굴에서 머리만 자르고 주근깨를 지운 `lady-head-left.png` | `lady-body-t-left.png` |
-| 6-2 | 체형 참고, 수영복, T 자세, 뒷모습 (아직 받지 않음) | 6번 `lady-body-t.png`, 6-1번 `lady-body-t-left.png` | `lady-body-t-back.png` |
+| 6-2 | 체형 참고, 수영복, T 자세, 뒷모습 (만듦) | 6번 `lady-body-t.png`, 6-1번 `lady-body-t-left.png` | `lady-body-t-back.png` |
 
 **1번이 가장 중요하다.** 얼굴이 마음에 들 때까지 1번만 여러 장 만들고, 하나를 고른 뒤에 2번으로 넘어간다. 농부의 아내 그림은 첨부하지 않는다. 얼굴과 체형이 닮아 간다.
 
@@ -614,7 +614,9 @@ python3 pipeline/people/despot.py /tmp/h.png inputs/people/lady-head-left.png /t
 
 ## 6-2. 체형 참고, 수영복, T 자세, 뒷모습 (2026-12-26)
 
-첨부: 6번 그림 [`lady-body-t.png`](people/lady-body-t.png), 6-1번 그림 [`lady-body-t-left.png`](people/lady-body-t-left.png) (이 순서로). 아직 그림을 받지 않았다. 저장할 이름: `lady-body-t-back.png`
+첨부: 6번 그림 [`lady-body-t.png`](people/lady-body-t.png), 6-1번 그림 [`lady-body-t-left.png`](people/lady-body-t-left.png) (이 순서로). 나온 그림: [`lady-body-t-back.png`](people/lady-body-t-back.png)
+
+**써 본 결과 (2026-12-26):** 앞모습의 좌우를 뒤집어 겹치면 손끝의 자리가 같고(손끝 사이 170.4 cm), 팔의 높이는 0.5 cm 안, 가슴 아래와 허리, 엉덩이의 폭은 0.5 cm 안, 두 다리의 바깥 폭은 1.2 cm 안에서 같다(키를 172 cm로 놓고 쟀다). 정수리는 앞모습보다 3화소, 발끝은 9화소(1 cm) 높다. 뒤에서는 발뒤꿈치가 바닥에 닿는 자리가 보여서다. 머리카락은 어깨뼈 아래에서 끝나고 두 어깨를 덮지 않는다. 등에 점은 없다. 고치지 않고 그대로 올렸다.
 
 4번의 프롬프트와 농부의 아내의 수영복 뒷모습([`wife.md`](wife.md)의 2-1번)을 합쳤다. 6-1번에서 다리를 고친 것처럼, 카메라가 등의 한가운데를 마주 본다고 못 박았다(2026-12-26).
 
