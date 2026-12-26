@@ -36,6 +36,15 @@ uniform float sheen_k = 0.4;      // 바람이 거친 물이 하늘을 넓게 �
 // 평균색으로만 더해서, 비친 그림의 자리는 옮기지 않는다. 보이는 잔물결(nw)로 정하면 폭포 쪽의 가장자리 떨림이 0에서 0.53 화소로
 // 늘었다. 비친 그림을 미는 느린 물결(d1, d2)로 정하면 떨림이 그대로다(폭포 쪽 0, 해 쪽 0.48에서 0.39 화소).
 uniform float ripple_k = 2.0;
+// 가까운 물의 고운 잔물결 (#29, Claude가 정한 결정): 위의 밝기를 파장 55 cm까지만 읽어서, 선착장에서 내려다본 물이 문지른 듯 흐렸다.
+// 가까이에서만 더 고운 단계(파장 약 11 cm)까지 읽되, 비친 그림을 미는 물결보다도 느리게(초속 약 6 cm) 흘린다. 가장 고운 물결도 한
+// 자리를 1초에 0.6번쯤 지나가서, 눈에 떨림으로 보이는 빠르기(1.5 Hz)에 닿지 않는다. 비친 그림의 자리는 옮기지 않는다.
+uniform float fine_k = 1.0;       // 고운 잔물결의 몫 (0이면 전과 같다)
+uniform float fine_gain = 1.5;    // 고운 잔물결의 밝기 배율
+uniform float fine_time = 0.6;    // 비친 그림을 미는 물결에 더해 흐르는 빠르기의 배율
+uniform float fine_lod1 = 1.6;    // 9 m 그림에서 읽는 가장 고운 단계
+uniform float fine_lod2 = 0.4;    // 23 m 그림에서 읽는 가장 고운 단계
+uniform float fine_far = 0.14;    // 화소가 덮는 물이 이만큼(m) 커지면 고운 잔물결을 읽지 않는다
 uniform float lane_bend = 0.08;   // 바람결이 굽는 정도
 uniform float lane_drift = 0.08;  // 바람결이 흘러가는 빠르기 (m/s)
 uniform float lane_gust = 0.0;   // 바람결에 섞는 센 바람 얼룩의 몫
@@ -321,8 +330,14 @@ void fragment() {
 
 	// 잔물결의 밝기: 느린 물결의 기울기를 줄이지 않고(disp_amp 없이) 읽은 면의 프레넬과, 비친 그림에 쓴 면의 프레넬의 차이
 	vec2 srp = (d1 * 0.70 + d2 * 0.72) * slope_rms * wind;
+	float fine = fine_k * (1.0 - smoothstep(fine_far * 0.3, fine_far, pix_m));
+	if (fine > 0.01) {
+		vec2 f1 = (textureLod(waves, p / 9.0 + vec2(tw * 0.040 * disp_time * fine_time, 0.0), max(n1 + 0.8, fine_lod1) + fsr_bias).rg * 2.0 - 1.0) * 4.0;
+		vec2 f2 = transpose(r2) * (textureLod(waves, (r2 * p) / 23.0 + vec2(tw * 0.013 * disp_time * fine_time, 0.31), max(n2 + 0.8, fine_lod2) + fsr_bias).rg * 2.0 - 1.0) * 4.0;
+		srp = mix(srp, (f1 * 0.70 + f2 * 0.72) * slope_rms * wind, fine);
+	}
 	float fw = 0.02 + 0.98 * pow(1.0 - clamp(dot(normalize(vec3(-srp.x, 1.0, -srp.y)), v), 0.0, 1.0), 5.0);
-	float ripple = (fw - fres) * ripple_k * (0.35 + 0.65 * ruffle) * (1.0 - foam) + ring * 0.16;
+	float ripple = (fw - fres) * ripple_k * mix(1.0, fine_gain, fine) * (0.35 + 0.65 * ruffle) * (1.0 - foam) + ring * 0.16;
 	float rf = (fres + (1.0 - fres) * smoothstep(0.0, 0.2, sky_night.z) * mix(aurora_floor.x, aurora_floor.y, smoothstep(0.08, 0.55, (refl.g - refl.r) / max(refl.g, 1e-3)))) * (1.0 - foam);
 	ALBEDO = mix(body * (1.0 - rf * refl_on), foam_col, foam);
 	vec3 mir = max(refl * rf + sheen_col * ripple, refl * rf * 0.25);
