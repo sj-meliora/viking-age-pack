@@ -10,6 +10,7 @@
 - 고리의 이음매: 끝에서 처음으로 넘어갈 때 건너뛰는 거리를 한 장면 사이의 가장 큰 움직임으로 나눈 몫(1을 넘으면 튄다)
 - 머리카락의 튐: 흘러내린 머리카락의 뼈가 가슴뼈 기준으로 움직이는 가속의 최대(m/s²)
 - 무릎과 발끝: 무릎이 굽는 쪽이 발끝의 방향보다 바깥으로 돈 각(도). 크면 안짱다리로 보인다
+- 겨드랑이의 틈: 앞에서 본 윤곽에서 어깨관절부터 팔과 몸통 사이로 배경이 처음 보이는 깊이(cm). 그림의 값과 견준다
 """
 import json, os, sys
 import numpy as np
@@ -140,6 +141,19 @@ def silhouette(gl, W, f, cal, shape):
     return np.asarray(im) > 0
 
 
+def armpit_gap(mask, cal, zj, x0=0.08, x1=0.22, down=0.2):
+    """앞에서 본 윤곽에서 어깨관절의 높이 zj(m)부터 내려가며, 팔과 몸통 사이로 배경이 처음 보이는 줄까지의 깊이(cm), [L, R].
+    겨드랑이 바로 아래부터 틈이 보이면 구멍처럼 보인다. 고치기 전 2 cm, 팔을 내린 그림은 팔 안쪽이 몸통에 붙어 내려간다(12-27)"""
+    s, u0, v0 = cal; out = []
+    for sg in (1, -1):
+        ua, ub = sorted((int(u0 + sg * x0 / s), int(u0 + sg * x1 / s))); vj = int(v0 - zj / s); found = None
+        for v in range(vj, int(v0 - (zj - down) / s)):
+            row = mask[v, ua:ub]; on = np.nonzero(row)[0]
+            if len(on) and (~row[on.min():on.max() + 1]).any(): found = v; break
+        out.append(round(float((found - vj) * s * 100), 1) if found is not None else None)
+    return out
+
+
 def loop_seam(gl, W):
     """고리의 이음매: 끝 장면에서 첫 장면으로 넘어갈 때 손, 발, 머리, 머리카락 끝이 가슴뼈 기준으로 건너뛰는 거리(mm)를,
     그 점이 장면 안에서 한 장면 사이에 가장 크게 움직인 거리(2 mm보다 작으면 2 mm)로 나눈 몫. 1을 크게 넘으면 고리를 돌 때 튄다.
@@ -234,6 +248,8 @@ def main(args):
         r["idle_feet_gap_cm"] = round(float(np.abs(gl.joint(W, "foot.L")[:, 0] - gl.joint(W, "foot.R")[:, 0]).mean() * 100), 1)
         r["idle_arm_in_mm"] = round(float(penetration(gl, W).max() * 1000), 1)
         sil = silhouette(gl, W, len(W) // 2, cal, fg.shape); r["front_iou"] = round(float((sil & fg).sum() / (sil | fg).sum()), 3)
+        zj = float(np.mean([gl.joint(W[len(W) // 2:len(W) // 2 + 1], "upper_arm." + s)[0, 1] for s in "LR"]))
+        r["idle_armpit_gap_cm"] = armpit_gap(sil, cal, zj); r["picture_armpit_gap_cm"] = armpit_gap(fg, cal, zj)
         rows = np.nonzero(fg.any(1))[0]; crotch = rows[0] + int(0.52 * (rows[-1] - rows[0]))   # 가랑이 높이쯤(키의 52%)보다 위만: 다리의 길이는 사용자가 정한 것이라 빼고 잰다
         up = np.zeros_like(fg); up[:crotch] = True
         r["front_iou_upper"] = round(float((sil & fg & up).sum() / ((sil | fg) & up).sum()), 3)

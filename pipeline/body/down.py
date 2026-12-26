@@ -10,6 +10,8 @@
    어깨가 판처럼 찢어지지만, 바탕에서 35도만 내리면 덜 찌그러진다. T 자세에서 윤곽에 맞춘 차이와 다리를 늘인 차이는 그 위에 더한다.
 4. 앞 그림의 윤곽에 어깨와 팔의 바깥쪽을 맞춘다. 팔과 몸통 사이에는 그림에 틈이 없어서 안쪽은 맞추지 않는다.
 5. 손이 넓적다리에 들어가면 아래팔을 바깥으로 더 벌리고(clear), 남은 곳은 높이마다 단면을 잘라 안팎을 세어 바깥으로 밀어낸다(push).
+6. 겨드랑이의 빈틈을 메운다(close). 바탕에서 팔을 내리면 겨드랑이 꼭대기는 얇은 막으로만 이어지고, 그 아래로 가슴 옆에서 다시 닿을 때까지
+   팔과 몸통 사이에 1.5~1.8 cm의 틈이 남아 앞과 뒤에서 구멍처럼 보였다(사용자: "겨드랑이 찌그러졌고", 12-27). 팔을 내린 그림에서는 팔 안쪽이 겨드랑이 바로 아래부터 몸통에 붙어 있다.
 """
 import os, sys, io, contextlib
 import numpy as np
@@ -108,6 +110,7 @@ def main(cfg_path, out):
     Vd = from_template(cfg, tp, head, see, sh, names, rest, G); V_bind = Vd.copy()
     Vd, info = fit_front(Vd, tris, tp, head, bn, names, body, cal, D, SH.neck_pin(head, cfg["shape"]["fit"]))
     Vd, pen = push_out(Vd, tris, tp, bn, names, D, min(G[idx["upper_arm." + s]][2, 3] for s in SIDES))
+    if "close" in D: Vd = close_pit(Vd, tris, tp, bn, names, D, G)          # 밀어내기 뒤에 둔다: 앞에 두면 밀어내기가 팔 전체를 옮겨 틈이 10~13 mm 다시 벌어졌다
     np.savez_compressed(os.path.join(out, "down.npz"), v=Vd, v_bind=V_bind, rest=G, cal=np.array(cal))
     check(Vd, tris, img, mask, cal, out)
     return Vd, G
@@ -296,6 +299,66 @@ def slice_inside(V, tris, z, P):
     ab = b - a; t = np.clip(((P[:, None] - a[None]) * ab[None]).sum(2) / np.maximum((ab * ab).sum(1), 1e-12)[None], 0, 1)
     cp = a[None] + t[..., None] * ab[None]; d = np.linalg.norm(cp - P[:, None], axis=2); k = np.argmin(d, 1)
     return inside, cp[np.arange(len(P)), k]
+
+
+def section(V, T, z):
+    """높이 z에서 삼각형 T의 단면 선분 (k, 2, 2)"""
+    zt = V[T, 2]; T = T[(zt.min(1) < z) & (zt.max(1) > z)]; out = []
+    for a, b in ((0, 1), (1, 2), (2, 0)):
+        za, zb = V[T[:, a], 2], V[T[:, b], 2]; cr = (za < z) != (zb < z); u = np.where(cr, (z - za) / np.where(cr, zb - za, 1), np.nan)
+        out.append(V[T[:, a], :2] + (V[T[:, b], :2] - V[T[:, a], :2]) * u[:, None])
+    P = np.stack(out, 1); ok = np.isfinite(P[:, :, 0]); keep = ok.sum(1) == 2
+    return np.stack([P[k][ok[k]] for k in np.nonzero(keep)[0]]) if keep.any() else np.zeros((0, 2, 2))
+
+
+def nearest_on(seg, P):
+    """선분들 위에서 점 P(xy)마다 가장 가까운 점과 거리"""
+    if not len(seg): return np.full(len(P), np.inf), P.copy()
+    a, b = seg[:, 0], seg[:, 1]; ab = b - a
+    t = np.clip(((P[:, None] - a[None]) * ab[None]).sum(2) / np.maximum((ab * ab).sum(1), 1e-12)[None], 0, 1)
+    cp = a[None] + t[..., None] * ab[None]; d = np.linalg.norm(cp - P[:, None], axis=2); k = np.argmin(d, 1)
+    return d[np.arange(len(P)), k], cp[np.arange(len(P)), k]
+
+
+def close_pit(V, tris, tp, bn, names, D, G):
+    """겨드랑이 꼭대기에서 가슴 옆의 닿는 곳까지, 높이마다 몸통 옆과 팔 안쪽 가운데 틈을 건너 마주 보는 점을 서로 당겨 틈을 margin으로 줄인다.
+    몸통이 share, 팔이 나머지를 옮기고, 꼭대기와 닿는 곳에서는 taper(m)에 걸쳐 줄인다. 옮긴 거리는 겨드랑이 둘레(region) 안에서 매끄럽게 편다"""
+    K = D["close"]; n = len(V); tgt = {}; near = np.zeros(n, bool); body = tp.body
+    idx = {m: i for i, m in enumerate(names)}
+    for s, sg in (("L", 1), ("R", -1)):
+        aw = arm_weight(bn, names, s, shoulder=False); side = (V[:, 0] * sg > 0.03) & body; js = G[idx["upper_arm." + s]][:3, 3]
+        arm_t = tris[(aw[tris] > 0.5).all(1)]; tor_t = tris[(aw[tris].mean(1) < 0.5) & side[tris].all(1)]
+        av = np.nonzero(side & (aw > 0.5))[0]; tv = np.nonzero(side & (aw < 0.5))[0]
+        z_top = js[2] - K["top"]; z = z_top; prof = []
+        while z > js[2] - K["down_to"]:
+            sa, st = section(V, arm_t, z), section(V, tor_t, z)
+            if len(sa) and len(st):
+                g = min(nearest_on(st, sa[:, 0])[0].min(), nearest_on(st, sa[:, 1])[0].min()); prof.append((z, g))
+                if g < K["contact"] and z < z_top - 0.02: break               # 가슴 옆에서 다시 닿았다
+            z -= K["step"]
+        z_low = prof[-1][0] if prof else z_top
+        print("%s: 겨드랑이 %.3f m에서 가슴 옆의 닿는 곳 %.3f m까지, 가장 넓은 틈 %.1f mm" % (s, z_top, z_low, max([g for _, g in prof], default=0) * 1000))
+        for z, g in prof:
+            f = np.clip((z_top - z) / K["taper"], 0, 1) * np.clip((z - z_low) / K["taper"] + 0.5, 0, 1)
+            if f <= 0: continue
+            sa, st = section(V, arm_t, z), section(V, tor_t, z)
+            for vs, other, share, want in ((tv, sa, K["share"], 1), (av, st, 1 - K["share"], -1)):
+                m = vs[np.abs(V[vs, 2] - z) <= K["step"] / 2]
+                if not len(m): continue
+                d, cp = nearest_on(other, V[m, :2])
+                for v, dd, c in zip(m, d, cp):
+                    u = (c - V[v, :2]) / max(dd, 1e-9)
+                    if K["margin"] < dd < K["reach"] and u[0] * sg * want > 0.3:      # 틈을 건너 마주 보는 점만 (몸통은 바깥으로, 팔은 안으로)
+                        tgt[v] = u * (dd - K["margin"]) * share * f
+        near |= (np.linalg.norm(V[:, [0, 2]] - np.array([js[0] - sg * 0.02, js[2] - 0.05]), axis=1) < K["region"]) & body
+    if not tgt: return V
+    vi = np.array(list(tgt)); b = np.array(list(tgt.values()))
+    L = laplacian(n, tris); LL = (L.T @ L).tocsc(); Dn = np.zeros_like(V)
+    for c in range(2):
+        A = sparse.coo_matrix((np.ones(len(vi)), (vi, vi)), (n, n)).tocsr(); rhs = np.bincount(vi, weights=b[:, c], minlength=n)
+        Dn[:, c] = splu((LL * K["smooth"] + A + sparse.diags((~near) * 100.0) + sparse.identity(n) * 1e-6).tocsc()).solve(rhs)
+    print("겨드랑이의 틈을 메움: 당긴 점 %d개, 옮긴 거리 최대 %.1f mm" % (len(vi), np.abs(Dn).max() * 1000))
+    return V + Dn
 
 
 def push_out(V, tris, tp, bn, names, D, shoulder_z):
