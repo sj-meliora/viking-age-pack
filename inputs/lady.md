@@ -24,8 +24,8 @@
 | 5-1 | 얼굴이 정면에서 오른쪽 옆까지 도는 영상 (만듦) | 5번과 같은 첫 장면 `lady-face-turn-start.png` | `lady-face-turn-right.mp4` |
 | 6 | 체형 참고, 수영복, T 자세, 앞모습 (사용자가 만들어 옴, Claude가 머리와 키, 살결을 고침) | 없음 | 원본 `lady-body-t-raw.png` |
 | 6-0 | 6번의 몸을 가늘게, 살빛을 고르게, 이어서 수영복을 고침 (만듦, Claude가 얼굴을 다시 붙임) | 6번을 다듬은 그림(커밋 `0cdc2ea`의 `lady-body-t.png`) | `lady-body-t-edit.png`, 얼굴을 붙여 `lady-body-t.png` |
-| 6-1 | 체형 참고, 수영복, T 자세, 왼쪽 옆모습 (아직 받지 않음) | 6번, Claude가 옆얼굴에서 머리만 자르고 주근깨를 지운 `lady-head-left.png` | `lady-body-t-left.png` |
-| 6-2 | 체형 참고, 수영복, T 자세, 뒷모습 (아직 받지 않음) | 6번, 6-1번 | `lady-body-t-back.png` |
+| 6-1 | 체형 참고, 수영복, T 자세, 왼쪽 옆모습 (만듦) | 6번, Claude가 옆얼굴에서 머리만 자르고 주근깨를 지운 `lady-head-left.png` | `lady-body-t-left.png` |
+| 6-2 | 체형 참고, 수영복, T 자세, 뒷모습 (아직 받지 않음) | 6번 `lady-body-t.png`, 6-1번 `lady-body-t-left.png` | `lady-body-t-back.png` |
 
 **1번이 가장 중요하다.** 얼굴이 마음에 들 때까지 1번만 여러 장 만들고, 하나를 고른 뒤에 2번으로 넘어간다. 농부의 아내 그림은 첨부하지 않는다. 얼굴과 체형이 닮아 간다.
 
@@ -562,7 +562,9 @@ python3 pipeline/people/bodyref.py inputs/people/lady-body-t-edit.png inputs/peo
 
 ## 6-1. 체형 참고, 수영복, T 자세, 왼쪽 옆모습 (2026-12-26)
 
-첨부: 6번 그림 [`lady-body-t.png`](people/lady-body-t.png), 옆얼굴 [`lady-head-left.png`](people/lady-head-left.png) (이 순서로). 아직 그림을 받지 않았다. 앞모습은 6-0번의 결과(A)다. 저장할 이름: `lady-body-t-left.png`
+첨부: 6번 그림 [`lady-body-t.png`](people/lady-body-t.png), 옆얼굴 [`lady-head-left.png`](people/lady-head-left.png) (이 순서로). 앞모습은 6-0번의 결과(A)다. 나온 그림: [`lady-body-t-left.png`](people/lady-body-t-left.png)
+
+**써 본 결과 (2026-12-26):** 다리를 고친 프롬프트로 받은 그림이다. 두 다리가 하나로 겹치고, 오른팔은 몸에 가려졌다. 정수리와 발끝의 높이가 앞모습과 2화소(0.2 cm) 안에서 같고, 키는 머리 7.6개다(턱은 옆 윤곽에서 쟀다). 윗도리의 아랫단도 앞모습과 4화소 안에서 같다. 얼굴은 옆얼굴 사진과 거의 같고, 이마와 볼에 크게 키워야 보이는 옅은 주근깨가 몇 개 있다. 체형을 재는 그림이라 살결을 여기서 가져오지 않으므로 지우지 않았다. 다른 점: 머리띠의 무늬가 흰 덩굴무늬로 바뀌었다. 어깨 뒤에서는 머리카락이 등의 윤곽보다 5 cm쯤 뒤로 나와서 어깨뼈 부근의 등 선을 가린다. 등에 묶은 윗도리의 끈이 아래로 늘어진다. 고치지 않고 그대로 올렸다.
 
 3번의 프롬프트와 농부의 아내의 수영복 옆모습([`wife.md`](wife.md)의 2번)을 합쳤다. 3번에 첨부한 `lady-face-left.png`에는 포도주색 옷깃과 주근깨가 찍혀 있다. 2-1번에서 배운 대로, 첨부한 그림에 있는 것은 글로 빼라고 해도 남는다. 그래서 Claude가 옷깃이 나오기 전의 줄(1325번째 줄)까지만 자르고, [`despot.py`](../pipeline/people/despot.py)로 볼과 관자놀이, 이마의 주근깨 282개를 지웠다. 코끝에는 작은 점이 몇 개 남았다.
 
@@ -606,7 +608,7 @@ python3 pipeline/people/despot.py /tmp/h.png inputs/people/lady-head-left.png /t
 
 ## 6-2. 체형 참고, 수영복, T 자세, 뒷모습 (2026-12-26)
 
-첨부: 6번 그림 [`lady-body-t.png`](people/lady-body-t.png), 6-1번 그림 `lady-body-t-left.png` (이 순서로). 6-1번을 받은 뒤에 쓴다. 저장할 이름: `lady-body-t-back.png`
+첨부: 6번 그림 [`lady-body-t.png`](people/lady-body-t.png), 6-1번 그림 [`lady-body-t-left.png`](people/lady-body-t-left.png) (이 순서로). 아직 그림을 받지 않았다. 저장할 이름: `lady-body-t-back.png`
 
 4번의 프롬프트와 농부의 아내의 수영복 뒷모습([`wife.md`](wife.md)의 2-1번)을 합쳤다.
 
