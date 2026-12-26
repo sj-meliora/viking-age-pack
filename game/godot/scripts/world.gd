@@ -3255,13 +3255,16 @@ func _grass() -> void:
 				var ub := Basis(Vector3.UP, under_rng.randf() * TAU).scaled(Vector3(us, us * under_rng.randf_range(0.4, 0.75), us))
 				keep.append([Transform3D(ub, Vector3(ux, height(ux, uz), uz)), under_rng.randf()])
 			grass_base.append(nbase)
+			# 평평한 덩어리에서는 기울기를 재지 않는다. 풀을 심는 시간이 늘어나지 않게 한다
+			var steep := false
+			for a in 9: steep = steep or _slope(x0 + chunk * 0.5 * (a % 3), z0 + chunk * 0.5 * (a / 3)) > 0.12
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
 			mm.use_custom_data = true
 			mm.mesh = mesh
 			mm.instance_count = keep.size()
 			for i in keep.size():
-				mm.set_instance_transform(i, keep[i][0])
+				mm.set_instance_transform(i, lay(keep[i][0]) if steep else keep[i][0])
 				mm.set_instance_custom_data(i, Color(keep[i][1], 0, 0, 0))
 			var mi := MultiMeshInstance3D.new()
 			mi.multimesh = mm
@@ -3272,6 +3275,21 @@ func _grass() -> void:
 			grass_counts.append(keep.size())
 			grass_centers.append(Vector2(x0 + chunk / 2.0, z0 + chunk / 2.0))
 	if nx > 18: rng.state = old_state
+
+# 다발을 땅의 기울기에 맞춰 눕힌다: 수평으로 심으면 비탈 아래쪽 잎의 밑동이 허공에 떠서, 어두운 밑동이 매달린 뭉치로 보였다.
+# 줄기는 그대로 곧게 서고 밑면만 기운다. 평평한 땅의 다발은 바뀌지 않는다 (#31, Claude가 정한 결정)
+var lay_on := not OS.get_cmdline_user_args().has("--lay=0") # 시험용
+func lay(t: Transform3D, k := 1.0) -> Transform3D:
+	if not lay_on: return t
+	var o := t.origin
+	var y := height(o.x, o.z)
+	var gx := (height(o.x + 0.5, o.z) - y) * 2.0 * k
+	var gz := (height(o.x, o.z + 0.5) - y) * 2.0 * k
+	if gx * gx + gz * gz < 0.01: return t
+	var b := t.basis
+	b.x.y += gx * b.x.x + gz * b.x.z
+	b.z.y += gx * b.z.x + gz * b.z.z
+	return Transform3D(b, o)
 
 # 숲 비탈의 고사리 (undergrowth.gdshader): 비탈을 덮은 이끼와 덤불은 칠이라서 윤곽이 없다. 잎 일곱에서 아홉 장(삼각형 14~18개)의
 # 고사리를 무리 지어 심어서 윤곽을 세운다. (히스의 둔덕도 메시로 만들어 보았지만, 멀리서 접시처럼 떠 보여서 칠에 맡겼다.) (#28, Claude가 정한 결정)
@@ -3340,7 +3358,8 @@ func _undergrowth() -> void:
 		mm.instance_count = tiles[key].size()
 		for i in tiles[key].size():
 			var q: Array = tiles[key][i]
-			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, q[1]).scaled(Vector3(q[2], q[2] * q[4], q[2])), q[0] - at))
+			var ft := lay(Transform3D(Basis(Vector3.UP, q[1]).scaled(Vector3(q[2], q[2] * q[4], q[2])), q[0]), 0.7)
+			mm.set_instance_transform(i, Transform3D(ft.basis, ft.origin - at))
 			mm.set_instance_custom_data(i, Color(q[3], 0, 0, 0))
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = mm
@@ -3424,7 +3443,8 @@ func _tall_tufts() -> void:
 		mm.instance_count = tiles[key].size()
 		for i in tiles[key].size():
 			var q: Array = tiles[key][i]
-			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, q[1]).scaled(Vector3(q[2], q[2] * q[3], q[2])), q[0] - at))
+			var bt := lay(Transform3D(Basis(Vector3.UP, q[1]).scaled(Vector3(q[2], q[2] * q[3], q[2])), q[0]))
+			mm.set_instance_transform(i, Transform3D(bt.basis, bt.origin - at))
 			mm.set_instance_custom_data(i, Color(q[4], 0, 0, 0))
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = mm
