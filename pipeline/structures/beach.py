@@ -28,6 +28,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "terrain"))
 import fjord as F  # noqa: E402
 import longhouse as lh  # noqa: E402
+import rope as rope_wrap  # noqa: E402
 import yard as Y  # noqa: E402
 from yard import Part, box, fieldstone, g, lerp, log, poly, quad, rnd  # noqa: E402
 
@@ -50,7 +51,16 @@ def rope(part, a, b, sag, r=0.014, n=8):
 
 
 def coil(part, c, r, turns, th=0.016, col=0.68):
-    """감아 둔 밧줄이나 기둥에 두른 매듭."""
+    """감아 둔 밧줄이나 기둥에 두른 매듭. 줄 무늬는 그림이다 (rope.py). part에 "rope"의 Part를 넣는다."""
+    k0, old = Vector(c), Part("fresh")  # 뒤에 만드는 것의 난수가 바뀌지 않게, 줄을 한 바퀴씩 만들던 난수를 그대로 쓴다
+    _strands(old, c, r, turns, th, col)
+    if turns < 4:
+        rope_wrap.sleeve(part, k0 - Vector((0, 0, th)), r - th * 0.8, turns * th * 2.1, th=th * 1.7)
+    else:
+        rope_wrap.heap(part, k0, r + th * 0.7, 0.027 * 4 + th * 1.4, th * (1.6 * ((turns - 1) // 5) + 1.8))
+
+
+def _strands(part, c, r, turns, th, col):
     n, c = 10, Vector(c)
     for k in range(turns):
         rr, z = r - (0.0 if turns < 4 else 0.027 * (k % 5)), th * (1.7 * k if turns < 4 else 1.6 * (k // 5) + 1)
@@ -90,7 +100,7 @@ def plank(part, c, dx, dy, t, k, warm):
 
 
 def jetty():
-    wood, stone, fresh = Part("wood"), Part("field"), Part("fresh")
+    wood, stone, fresh, hemp_p = Part("wood"), Part("field"), Part("fresh"), Part("rope")
     HW, T = 1.0, 0.024
     bed = lambda s, x: float(F.ground(np.array(JX + x), np.array(JY - s)))
     # 널: 폭과 길이, 바랜 정도가 다르고 발에 밟히는 가운데가 닳았다
@@ -125,7 +135,7 @@ def jetty():
             wet = lambda t, a=zb, b=zt: g(lerp(0.16, 0.30, min(1, max(0, lerp(a, b, t) + 0.6) / 0.6)) if lerp(a, b, t) < 0.05 else lerp(0.34, 0.92, min(1, (lerp(a, b, t) - 0.05) / 0.45)))
             log(wood, (x + rnd(-0.05, 0.05), -s + rnd(-0.03, 0.03), zb), (x + rnd(-0.02, 0.02), -s, zt), 0.115, 0.098, wet, sides=9, segs=7, bow=0.012)
             if i in (2, 4) and sx > 0:
-                coil(fresh, (x, -s, deck_z(s) + 0.20), 0.118, 3)
+                coil(hemp_p, (x, -s, deck_z(s) + 0.20), 0.118, 3)
     # 뭍 쪽 끝을 누르는 큰 돌
     for x, s, r in ((-1.32, 0.9, 0.34), (-1.42, 1.75, 0.24), (1.36, 0.75, 0.27), (1.45, 1.6, 0.38), (1.30, 2.45, 0.22), (-1.30, 2.6, 0.27)):
         z = max(bed(s, x), -0.25)
@@ -138,12 +148,12 @@ def jetty():
         tip = (bx + math.sin(BOAT[2]) * L * -sy, by + math.cos(BOAT[2]) * L * sy, 0.92)
         rope(fresh, (1.10, -s, deck_z(s) + 0.23), tip, 0.20)
     # 널 위에 감아 둔 밧줄과 들통
-    coil(fresh, (-0.62, -(JL - 1.4), deck_z(JL)), 0.19, 10)
+    coil(hemp_p, (-0.62, -(JL - 1.4), deck_z(JL)), 0.19, 10)
     Y.bucket(wood, (-0.60, -(JL - 2.3), deck_z(JL)), 0.17, 0.27)
     walls = []
     for sx in (-1, 1):  # 뭍 가까이에서 널의 옆으로 오르내리지 못하게 막는다. 물 위는 걸을 수 있는 범위의 테두리가 막는다
         walls.append([sx * 1.02, -0.45, sx * 1.02, -3.3])
-    return [wood, stone, fresh], dict(walls=walls, r=0.04, level=True, height=round(deck_z(JL), 2))
+    return [wood, stone, fresh, hemp_p], dict(walls=walls, r=0.04, level=True, height=round(deck_z(JL), 2))
 
 
 # ---------------------------------------------------------------- 배
@@ -265,8 +275,9 @@ def boat():
         box(fresh, b + d * 0.32, Vector((d.y, -d.x, 0)) * 0.062, d * 0.36, (0, 0, 0.010), g(0.54), grain=1)
     # 그물과 물고기를 담는 들통, 물 퍼내는 바가지
     Y.bucket(wood, (0.24, 0.55, zf), 0.16, 0.25)
-    coil(fresh, (0.05, -1.55, zf + 0.02), 0.17, 10)
-    return [tar, wood, fresh], dict(walls=[], level=True, bob=True, height=1.1)
+    hemp_p = Part("rope")
+    coil(hemp_p, (0.05, -1.55, zf + 0.02), 0.17, 10)
+    return [tar, wood, fresh, hemp_p], dict(walls=[], level=True, bob=True, height=1.1)
 
 
 # ---------------------------------------------------------------- 덕장과 말린 대구
@@ -378,8 +389,9 @@ def barrels():
     # 누운 통과 굄돌
     staves(wood, (0.35, -0.42, 0.315), (0.92, -0.38, 0.0), 0.27, 0.78, 0.13)
     box(wood, (0.56, -0.80, 0.035), Vector((0.92, -0.38, 0)).normalized() * 0.16, Vector((0.38, 0.92, 0)).normalized() * 0.05, (0, 0, 0.045), g(0.6), grain=0)
-    coil(fresh, (-0.38, -0.62, 0.0), 0.25, 15, th=0.018)
-    return [wood, fresh], dict(walls=[[-0.52, 0.10, 0.18, 0.42], [0.40, -0.44, 1.0, -0.69]], r=0.36, height=0.9)
+    hemp_p = Part("rope")
+    coil(hemp_p, (-0.38, -0.62, 0.0), 0.25, 15, th=0.018)
+    return [wood, fresh, hemp_p], dict(walls=[[-0.52, 0.10, 0.18, 0.42], [0.40, -0.44, 1.0, -0.69]], r=0.36, height=0.9)
 
 
 def tubs():
@@ -472,7 +484,7 @@ def merge_wood(parts):
     return out
 
 
-def export(out, stem, build, seed, reflect=(), mats_used=("wood", "turf", "grass", "stone", "field", "fish", "cod", "hay")):
+def export(out, stem, build, seed, reflect=(), mats_used=("wood", "turf", "grass", "stone", "field", "fish", "cod", "hay", "rope")):
     """물체마다 메시 하나로 <stem>.glb와 <stem>.json을 쓴다. 수련장(training.py)도 함께 쓴다."""
     os.makedirs(out, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)

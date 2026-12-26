@@ -63,6 +63,12 @@ func _materials() -> void:
 		var fresh: BaseMaterial3D = mats.wood.duplicate()
 		fresh.albedo_color = Color(1.30, 1.16, 0.92)
 		mats["fresh"] = fresh
+	# 감긴 밧줄: 줄과 꼬임을 그림에 둔다 (rope.py). 줄을 하나씩 모형으로 만들면 멀리서 화소보다 가늘어져 일렁인다 (#22)
+	if ResourceLoader.exists("res://assets/farm/rope.png"):
+		var rp: ShaderMaterial = w._shader_mat("res://shaders/rope.gdshader")
+		rp.set_shader_parameter("color_tex", load("res://assets/farm/rope.png"))
+		rp.set_shader_parameter("normal_tex", load("res://assets/farm/rope_nrm.png"))
+		mats["rope"] = rp
 	# 창고 안의 고기, 치즈, 자루, 낟알 (larder.png의 칸). 카메라 가까이 온 것은 비쳐 보이게 한다. 천장에 걸린 고기가
 	# 주인공을 가리지 않게 하기 위해서다 (롱하우스의 안 기둥과 같은 방법)
 	if ResourceLoader.exists("res://assets/farm/larder.png"):

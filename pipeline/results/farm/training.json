@@ -19,8 +19,8 @@
   "tris": {
    "wood": 116,
    "hay": 1324,
-   "fresh": 222,
-   "all": 1662
+   "fresh": 62,
+   "all": 1502
   }
  },
  "axe_log": {
@@ -52,8 +52,9 @@
   ],
   "tris": {
    "wood": 96,
-   "fresh": 1004,
-   "all": 1100
+   "fresh": 44,
+   "rope": 168,
+   "all": 308
   }
  },
  "pell_small": {
@@ -67,8 +68,9 @@
   ],
   "tris": {
    "wood": 96,
-   "fresh": 764,
-   "all": 860
+   "fresh": 44,
+   "rope": 168,
+   "all": 308
   }
  },
  "bench": {
@@ -123,5 +125,5 @@
    "all": 267
   }
  },
- "glb_kb": 384.8
+ "glb_kb": 237.7
 }

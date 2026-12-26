@@ -45,7 +45,7 @@ cp "$farm/farm.json" "$here/data/farm.json"
 cp "$farm/yard.json" "$here/data/yard.json"
 cp "$farm/beach.glb" "$farm/fish.png" "$here/assets/farm/"
 cp "$farm/beach.json" "$here/data/beach.json"
-cp "$farm/training.glb" "$here/assets/farm/"
+cp "$farm/training.glb" "$farm/rope.png" "$farm/rope_nrm.png" "$here/assets/farm/" # 감긴 밧줄의 그림은 해변도 쓴다 (rope.py)
 cp "$farm/training.json" "$here/data/training.json"
 # 돼지와 양 (#23, pipeline/animals): 모델과 동작(glb), 그림 두 장씩. 그림은 폰의 압축 형식으로 불러들인다
 anim="$here/../../pipeline/results/animals"
@@ -119,7 +119,7 @@ IMP
 if [ -f "$1.import" ] && grep -q "^compress/mode=$2" "$1.import" && grep -q "^mipmaps/generate=true" "$1.import"; then rm "$1.import.new"; else mv "$1.import.new" "$1.import"; fi
 }
 for t in farm_ground farm_crops; do tex_import "$here/assets/farm/$t.png" 0; done
-for t in crops crops_barley crops_oats crops_edge veg hay_col hay_nrm hay_card fish larder; do tex_import "$here/assets/farm/$t.png" 2; done
+for t in crops crops_barley crops_oats crops_edge veg hay_col hay_nrm hay_card fish larder rope rope_nrm; do tex_import "$here/assets/farm/$t.png" 2; done
 # 먼 땅의 상세 지도: 멀리서 보므로 밉맵을 만든다
 mkdir -p "$here/assets/terrain"
 cp "$terr/far.png" "$here/assets/terrain/"

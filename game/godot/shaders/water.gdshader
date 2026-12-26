@@ -46,14 +46,13 @@ uniform float fine_lod1 = 1.6;    // 9 m 그림에서 읽는 가장 고운 단�
 uniform float fine_lod2 = 0.4;    // 23 m 그림에서 읽는 가장 고운 단계
 uniform float fine_soft = 1.6;    // 화소보다 이만큼(밉맵 단계) 굵은 물결까지만 읽는다. 키우면 시야를 돌릴 때 덜 반짝인다
 uniform float fine_far = 0.14;    // 화소가 덮는 물이 이만큼(m) 커지면 고운 잔물결을 읽지 않는다
-uniform float lane_bend = 0.08;   // 바람결이 굽는 정도
 uniform float lane_drift = 0.03;  // 바람결이 흘러가는 빠르기 (m/s)
-uniform float lane_gust = 0.0;   // 바람결에 섞는 센 바람 얼룩의 몫
 uniform float lane_from = 10.0;  // 이 거리(m)부터 바람결이 보인다. 0이면 화소의 크기로 정한다
-uniform float lane_lo = 0.36;     // 바람결이 어두운 물에서 은빛 띠로 바뀌는 범위
-uniform float lane_hi = 0.66;
-uniform float lane_wide = 12.0;    // 바람결의 가로 무늬를 촘촘하게 하는 배율. 1이면 결 하나가 수백 m라서, 멀리 비스듬히 보면 화면을 가로지르는 곧은 줄이 된다(독립 평가자 둘이 꼽은 첫째 흠)
-uniform vec3 lane_mix = vec3(0.55, 0.30, 0.15); // 큰 결, 중간 결, 잔결의 몫
+uniform float lane_size = 1.8;   // 60 m 앞에서 바람결 하나의 크기 (m)
+uniform float lane_pow = 1.4;    // 바람결의 크기가 거리를 따라 커지는 정도. 비스듬히 보는 물은 깊이가 거리의 제곱으로 눌려서 1보다 크게 둔다
+uniform float lane_big = 0.35;   // 수십 m짜리 넓은 바람 자국의 몫
+uniform float lane_mid = 0.55;   // 바람결의 평균
+uniform float lane_amp = 1.8;    // 바람결의 진하기
 uniform vec3 sheen_col = vec3(0.35, 0.42, 0.50); // 거친 물에 비치는 하늘의 평균 빛 (선형, world.gd가 날씨마다 넣는다)
 uniform float slope_rms = 0.11;   // 물결의 기울기 RMS (초속 2~3 m의 바람)
 uniform float wave_bias = 2.0;    // 물결 그림을 이만큼(두 단계) 흐린 밉맵에서 읽는다
@@ -335,10 +334,26 @@ void fragment() {
 
 	// 바람이 스친 거친 물은 여러 방향으로 기운 면이 섞여서, 건너편의 어두운 벽 대신 하늘의 평균 빛을 띤다. 그래서 피요르드의
 	// 물에는 어두운 거울과 은빛 띠가 갈마든다. 띠는 바람을 따라 길고, 가장자리가 넓고 느려서 움직여도 떨리지 않는다 (#29)
+	// 무늬 하나의 크기는 거리의 lane_pow 제곱에 비례해 커진다. 크기를 하나로 두면 30~150 m 앞에서 화면의 큰 얼룩이 된다(폰에서
+	// 사용자가 찾음). 두 배씩 큰 그림 둘을 거리로 섞고, 섞는 가운데에서 옅어지는 만큼 되돌린다
 	vec2 lp = p + vec2(-t * lane_drift, 0.0);
-	float lane = texture(noise_b, vec2(lp.x * 0.0007 * lane_wide, lp.y * 0.0042 + texture(noise_a, lp * 0.0009).r * lane_bend)).r * lane_mix.x
-		+ texture(noise_a, vec2(lp.x * 0.0031 * lane_wide, lp.y * 0.0170 + 0.37)).r * lane_mix.y + texture(noise_b, vec2(lp.x * 0.011 * lane_wide, lp.y * 0.046)).r * lane_mix.z;
-	float ruffle = smoothstep(lane_lo, lane_hi, lane * (1.0 - lane_gust) + gust * lane_gust);
+	float ld = length(wpos - CAMERA_POSITION_WORLD);
+	float lo = max(lane_pow * log2(max(ld, 1.0) / 60.0), -4.0);
+	float lk = floor(lo);
+	float lw = smoothstep(0.0, 1.0, lo - lk);
+	float ls = exp2(-lk) / (lane_size * 8.0); // 노이즈 그림 한 장에 덩어리가 여덟 개쯤 있다
+	// 단계마다 다른 각도로 돌리고 조금 휘어서 읽는다. 돌리지 않으면 되풀이되는 무늬의 줄이 시선과 나란해져서 소실점으로 모이는 빛줄기가 된다
+	vec2 wq = lp * 0.0061;
+	lp += (vec2(textureLod(noise_b, wq, 5.0).r, textureLod(noise_b, wq + 0.37, 5.0).r) - 0.5) * lane_size * 5.0; // 잔 노이즈로 휘면 대리석 무늬가 된다
+	vec2 lpx = dFdx(lp), lpy = dFdy(lp);
+	float a0 = lk * 2.4 + 0.6, a1 = a0 + 2.4;
+	mat2 m0 = mat2(vec2(cos(a0), sin(a0)), vec2(-sin(a0), cos(a0))) * ls;
+	mat2 m1 = mat2(vec2(cos(a1), sin(a1)), vec2(-sin(a1), cos(a1))) * (ls * 0.5);
+	float n0 = textureGrad(noise_a, m0 * lp + lk * 0.37, m0 * lpx, m0 * lpy).r - 0.5;
+	float n1b = textureGrad(noise_a, m1 * lp + (lk + 1.0) * 0.37, m1 * lpx, m1 * lpy).r - 0.5;
+	float lane = mix(n0, n1b, lw) / sqrt(lw * lw + (1.0 - lw) * (1.0 - lw));
+	lane += (texture(noise_b, lp * vec2(0.0021, 0.0042)).r - 0.5) * lane_big; // 바람이 넓게 스친 자리
+	float ruffle = clamp(lane_mid + lane * lane_amp, 0.0, 1.0);
 	refl = mix(refl, sheen_col, sheen_k * ruffle * (lane_from > 0.0 ? smoothstep(lane_from, lane_from * 3.0, length(wpos - CAMERA_POSITION_WORLD)) : smoothstep(0.004, 0.06, pix_m)) * refl_on);
 
 	// 잔물결의 밝기: 느린 물결의 기울기를 줄이지 않고(disp_amp 없이) 읽은 면의 프레넬과, 비친 그림에 쓴 면의 프레넬의 차이
