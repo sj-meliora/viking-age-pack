@@ -1,0 +1,196 @@
+// 원해의 물 (#75, Claude가 정한 결정): sea.gd의 물결 열둘로 물의 면을 실제로 솟게 하고, 하늘빛을 비춘다.
+// - 면의 기울기는 화소마다 같은 식에서 바로 얻는다. 그물의 칸이 커도 가까운 물결의 빛은 뭉개지지 않는다.
+// - 화소보다 짧은 물결은 그리지 않고, 그 기울기의 몫을 거칠기로 옮긴다. 남겨 두면 먼 물이 지글거린다. 화소가 덮는 넓이는
+//   보는 쪽으로 길고 옆으로 좁으므로, 물결의 방향마다 따로 셈한다.
+// - 비스듬히 보면 나를 향한 물결의 면만 보인다. 그래서 먼 바다는 수평선의 밝은 하늘이 아니라 그보다 높은 하늘을 비춰 어둡다.
+shader_type spatial;
+render_mode cull_back, diffuse_burley, specular_schlick_ggx, shadows_disabled; // 깊은 물에는 배의 그림자가 맺힐 바닥이 없다
+#include "haze.gdshaderinc"
+
+const int WAVES = 12;
+uniform vec4 wave[WAVES]; // 파수 x, z, 위상, 진폭
+uniform float crisp = 1.0;  // 마루가 뾰족한 정도. 1이면 물의 알갱이가 원을 그리는 실제의 물결이다
+uniform sampler2D waves : repeat_enable, filter_linear_mipmap_anisotropic; // 잔물결의 기울기 (tools/make_waves.py)
+uniform sampler2D noise_a : repeat_enable, filter_linear_mipmap;
+uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap;
+uniform vec3 deep : source_color = vec3(0.030, 0.105, 0.135);   // 물속에서 되돌아 나오는 빛
+uniform vec3 thin : source_color = vec3(0.120, 0.420, 0.400);   // 햇빛이 비쳐 든 얇은 마루
+uniform float thin_k = 0.55;
+uniform float ripple_rms = 0.105; // 잔물결의 기울기
+uniform float foam_from = 0.30;   // 마루가 이만큼 접히면 흰 물이 인다
+uniform float foam_k = 0.85;
+global uniform float fsr_bias;
+global uniform vec3 sun_dir;
+// 배 (yard.gd)
+uniform mat4 hull_inv;
+uniform vec4 hull_dim = vec4(0.0); // 물선의 반길이, 반폭(m), 빠르기(m/s), 거품이 뒤로 흐른 거리(m)
+uniform float hull_shade = 0.62;
+uniform float hull_foam = 0.40;
+uniform float hull_line = 0.045;
+// 항적 (wake.gd)
+uniform sampler2D wake_tex : filter_linear, repeat_disable;
+uniform vec4 wake_box = vec4(0.0);
+uniform float wake_k = 2.2;
+uniform float wake_foam = 0.55;
+
+uniform sampler2D land_map : repeat_disable, filter_linear_mipmap; // A: 물가에 가까운 정도 (60 m 밖은 0, 뭍은 1)
+uniform vec4 land_rect = vec4(0.0, 0.0, 1.0, 1.0);
+
+varying vec2 x0;    // 물의 알갱이의 처음 자리
+varying float rise; // 솟은 높이
+
+void vertex() {
+	x0 = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
+	float cell = max(length(VERTEX.xz) * 0.030, 0.03);
+	vec3 o = vec3(0.0);
+	for (int i = 0; i < WAVES; i++) {
+		vec2 k = wave[i].xy;
+		float kl = length(k);
+		float len = TAU / kl;
+		float a = wave[i].w * (1.0 - smoothstep(len * 0.14, len * 0.30, cell));
+		float th = dot(k, x0) + wave[i].z;
+		o.y += a * sin(th);
+		o.xz += k / kl * (crisp * a * cos(th));
+	}
+	rise = o.y;
+	VERTEX += o;
+	NORMAL = vec3(0.0, 1.0, 0.0);
+}
+
+void fragment() {
+	vec3 wpos = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 to = CAMERA_POSITION_WORLD - wpos;
+	float dist = length(to);
+	vec3 v = to / dist;
+	vec2 vh = normalize(v.xz + vec2(1e-5, 0.0));
+	vec2 vs = vec2(-vh.y, vh.x);
+	// 화소 하나가 덮는 물의 넓이 (m): 옆으로 gl, 보는 쪽으로 gv
+	float gl = dist * 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+	float gv = gl / max(v.y, 0.02);
+
+	vec2 sl = vec2(0.0);
+	float jxx = 0.0, jzz = 0.0, jxz = 0.0, lost = 0.0;
+	for (int i = 0; i < WAVES; i++) {
+		vec2 k = wave[i].xy;
+		float kl = length(k);
+		float a = wave[i].w;
+		float step_px = abs(dot(k, vh)) * gv + abs(dot(k, vs)) * gl; // 화소 하나를 지날 때의 위상
+		float w = 1.0 - smoothstep(0.8, 2.4, step_px);
+		lost += 0.5 * a * a * kl * kl * (1.0 - w * w);
+		if (w < 0.004) continue;
+		float th = dot(k, x0) + wave[i].z;
+		float s = sin(th) * a * w * crisp / kl;
+		sl += k * (a * w * cos(th));
+		jxx += k.x * k.x * s;
+		jzz += k.y * k.y * s;
+		jxz += k.x * k.y * s;
+	}
+	// 잔물결: 바람이 스친 곳은 거칠고, 사이는 매끈하다
+	vec2 p = wpos.xz;
+	float gust = smoothstep(0.30, 0.72, texture(noise_a, p * 0.0016 + vec2(-haze_time * 0.0010, 0.0)).r * 0.65 + texture(noise_a, p * 0.0051 + vec2(-haze_time * 0.0022, 0.3)).r * 0.35);
+	float rms = ripple_rms * mix(0.55, 1.35, gust);
+	vec2 u1 = x0 / 5.3 + vec2(-haze_time * 0.115, haze_time * 0.018);
+	mat2 r2 = mat2(vec2(0.83, 0.56), vec2(-0.56, 0.83));
+	vec2 u2 = (r2 * x0) / 13.7 + vec2(-haze_time * 0.062, 0.31 - haze_time * 0.021);
+	float sharp = exp2(fsr_bias); // 0.5배로 그릴 때 엔진이 더 고운 그림을 읽지 않게 되돌린다
+	vec2 du = vh * gv * sharp, dv = vs * gl * sharp;
+	vec2 n1 = (textureGrad(waves, u1, du / 5.3, dv / 5.3).rg * 2.0 - 1.0) * 4.0;
+	vec2 n2 = transpose(r2) * ((textureGrad(waves, u2, r2 * du / 13.7, r2 * dv / 13.7).rg * 2.0 - 1.0) * 4.0);
+	// 화소가 덮는 길이가 그림의 물결보다 길어지면 그 층을 거두고 거칠기로 옮긴다. 남겨 두면 보는 쪽으로 번진 줄이 해를 향해 모인다
+	float k1 = 1.0 - smoothstep(0.12, 0.9, gv);
+	float k2 = 1.0 - smoothstep(0.35, 2.6, gv);
+	// 중간 거리의 물결: 같은 그림을 크게 펴서, 잔물결이 사라진 자리가 매끈한 판으로 보이지 않게 한다
+	mat2 r3 = mat2(vec2(0.96, -0.28), vec2(0.28, 0.96));
+	vec2 u3 = (r3 * x0) / 47.0 + vec2(-haze_time * 0.030, 0.63);
+	vec2 u4 = x0 / 171.0 + vec2(0.17 - haze_time * 0.012, 0.29);
+	vec2 n3 = transpose(r3) * ((textureGrad(waves, u3, r3 * du / 47.0, r3 * dv / 47.0).rg * 2.0 - 1.0) * 4.0);
+	vec2 n4 = (textureGrad(waves, u4, du / 171.0, dv / 171.0).rg * 2.0 - 1.0) * 4.0;
+	float k3 = smoothstep(0.10, 0.8, gv) * (1.0 - smoothstep(1.2, 9.0, gv));
+	float k4 = smoothstep(0.6, 4.0, gv) * (1.0 - smoothstep(5.0, 34.0, gv));
+	sl += (n1 * 0.62 * k1 + n2 * 0.78 * k2 + n3 * 0.60 * k3 + n4 * 0.50 * k4) * rms;
+	lost += rms * rms * (1.0 - 0.40 * k1 * k1 - 0.55 * k2 * k2);
+
+	// 배의 항적
+	vec3 wake = vec3(0.0);
+	if (wake_box.w > 0.5) {
+		vec2 wu = (p - wake_box.xy) * wake_box.z;
+		vec2 we2 = smoothstep(vec2(0.5), vec2(0.44), abs(wu));
+		float we = we2.x * we2.y;
+		if (we > 0.0) {
+			float wd = max(0.075, gl);
+			vec2 h = vec2(wd * wake_box.z, 0.0);
+			wu += 0.5;
+			wake = texture(wake_tex, wu).rgb * we;
+			sl += vec2(texture(wake_tex, wu + h.xy).r - texture(wake_tex, wu - h.xy).r, texture(wake_tex, wu + h.yx).r - texture(wake_tex, wu - h.yx).r)
+				* 0.1 / (2.0 * wd) * we * wake_k;
+		}
+	}
+
+	// 비스듬히 보면 나를 향한 면만 보인다: 그리지 않은 물결의 기울기 가운데 보이는 몫의 평균
+	float sg = sqrt(lost);
+	float lean = lost / (max(v.y, 0.0) / max(length(v.xz), 0.05) + 0.8 * sg + 1e-4);
+	vec3 tx = vec3(1.0 - jxx, sl.x, -jxz);
+	vec3 tz = vec3(-jxz, sl.y, 1.0 - jzz);
+	vec3 n = normalize(cross(tz, tx));
+	n = normalize(n + vec3(vh.x, 0.0, vh.y) * lean);
+	// 비친 방향이 물 밑으로 가지 않게 한다: 물결의 뒷면은 다음 물결의 하늘빛을 비춘다
+	n = normalize(n + v * max(0.04 - dot(n, v), 0.0)); // 등진 면은 돌려세운다
+	vec3 r = reflect(-v, n);
+	r.y = 0.05 + 0.5 * (r.y + sqrt(r.y * r.y + 0.012)); // 0 밑으로는 가지 않는 매끈한 최댓값. 밑으로 가면 땅의 어두운 빛이 검은 줄로 비친다
+	n = normalize(v + normalize(r));
+	float nv = clamp(dot(n, v), 0.0, 1.0);
+	float fres = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
+
+	// 흰 물: 마루가 접히는 곳
+	float fold = 1.0 - (1.0 - jxx) * (1.0 - jzz) + jxz * jxz;
+	float lace = texture(noise_b, x0 * 0.115).r * 0.55 + texture(noise_b, x0 * 0.37 + 0.4).r * 0.45;
+	float foam = smoothstep(foam_from, foam_from + 0.16, fold + (lace - 0.5) * 0.55) * smoothstep(0.35, 0.65, lace) * foam_k * (0.4 + 0.6 * gust);
+	if (wake.g > 0.004) foam = max(foam, clamp(wake.g, 0.0, 1.0) * wake_foam * smoothstep(0.25, 0.75, texture(noise_b, p * 0.32).r * 0.6 + texture(noise_b, p * 0.75 + 0.3).r * 0.4 + wake.g * 0.25));
+
+	// 바위에 부딪는 흰 물: 너울의 마루가 닿을 때마다 부서지고, 사이에는 성긴 거품이 남는다
+	float land = texture(land_map, (p - land_rect.xy) * land_rect.zw).a;
+	if (land > 0.45) {
+		float gap = (1.0 - land) * 60.0; // 물가까지의 거리 (m)
+		float hit = smoothstep(-0.1, 0.5, rise + (lace - 0.5) * 0.5);
+		float surf = smoothstep(4.0 + 9.0 * hit, 1.0, gap) * (0.35 + 0.65 * hit) + 0.45 * smoothstep(22.0, 6.0, gap);
+		foam = max(foam, clamp(surf, 0.0, 1.0) * smoothstep(0.62, 0.30, 1.0 - lace) * 0.9);
+	}
+
+	// 배의 물선 (water.gdshader와 같은 식): 배 안의 물은 그리지 않는다
+	float hull_ao = 0.0;
+	if (hull_dim.x > 0.0) {
+		vec3 q = (hull_inv * vec4(wpos, 1.0)).xyz;
+		vec2 hq = abs(q.xz);
+		if (hq.x < hull_dim.y + 1.2 && hq.y < hull_dim.x + 1.2) {
+			float sunk = clamp(q.y, -0.30, 0.60); // 이 자리의 배가 잠긴 깊이
+			float hs = clamp(hq.y / hull_dim.x, 0.0, 0.995);
+			float hb = 1.0 - pow(hs, 2.3);
+			float hk = hull_dim.y / hull_dim.x * 1.84 * pow(hs, 1.3) * pow(hb, -0.2);
+			float he = max((hq.x - hull_dim.y * pow(hb, 0.8)) / sqrt(1.0 + hk * hk), hq.y - hull_dim.x) - sunk * 0.95;
+			if (he < -0.06) discard;
+			hull_ao = exp(-max(he, 0.0) / 0.20) * hull_shade;
+			float run = clamp(hull_dim.z / 2.0, 0.0, 1.0);
+			float bow = smoothstep(-0.6, 1.0, q.z / hull_dim.x);
+			vec2 bq = vec2(q.x, q.z + hull_dim.w);
+			float bw = texture(noise_b, bq * 0.45).r;
+			float bit = texture(noise_b, bq * 1.2 + 0.37).r * 0.65 + bw * 0.45;
+			float hw = hull_line * (0.35 + 1.5 * bw) * mix(1.0, 1.0 + 1.6 * bow, run);
+			foam = max(foam, (1.0 - smoothstep(hw * 0.15, hw, he)) * smoothstep(0.36, 0.86, bit) * hull_foam * mix(0.25, 0.45 + 0.55 * bow, run));
+		}
+	}
+
+	// 얇은 마루: 해를 마주 볼 때, 솟은 물의 나를 향한 면으로 햇빛이 비쳐 나온다
+	float back = pow(clamp(dot(-v, normalize(vec3(sun_dir.x, 0.12, sun_dir.z))), 0.0, 1.0), 3.0);
+	float glow = thin_k * clamp(rise * 0.9 + 0.35, 0.0, 1.4) * (0.25 + 0.75 * back) * clamp(dot(sl, -vh) * 2.2 + 0.25, 0.0, 1.0);
+	vec3 body = mix(deep, thin, clamp(glow, 0.0, 1.0) * 0.6);
+
+	ALBEDO = mix(body * (1.0 - fres), vec3(0.80, 0.84, 0.86), foam) * (1.0 - hull_ao * (1.0 - foam * 0.7));
+	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	ROUGHNESS = mix(clamp(sqrt(1.42 * sg * 0.75 + 0.0036), 0.10, 0.62), 0.9, foam);
+	SPECULAR = mix(0.26, 0.1, foam) * (1.0 - hull_ao * 0.8);
+	METALLIC = 0.0;
+	float hz = sea_haze(wpos, CAMERA_POSITION_WORLD);
+	ALBEDO *= 1.0 - hz;
+	SPECULAR *= 1.0 - hz;
+	EMISSION = haze_rgb(wpos, CAMERA_POSITION_WORLD, 1.0) * hz;
+}

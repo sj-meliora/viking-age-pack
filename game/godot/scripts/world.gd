@@ -63,6 +63,7 @@ var animals: Animals # 우리의 돼지와 방목지의 양 (#23)
 var people: People # 농장의 식구: 아내 (#46)
 var perf_groups := {} # 시험(--test=perf)에서 하나씩 숨겨 보는 묶음: 이름 → 노드 목록
 
+var bare := "--bare=1" in OS.get_cmdline_user_args() # 시험용: 바다(#75)만 볼 때 풀, 숲, 짐승, 식구를 만들지 않아 빨리 켠다
 func build() -> void:
 	rng.seed = 20261217
 	hnoise.seed = 11
@@ -98,6 +99,9 @@ func build() -> void:
 	dusk = DuskLights.new()
 	add_child(dusk)
 	dusk.build(self)
+	if bare:
+		_apply_far_light()
+		return
 	_rocks()
 	_trees()
 	obstacles.append_array(_late)

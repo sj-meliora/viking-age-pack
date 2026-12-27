@@ -75,3 +75,9 @@ vec3 haze_rgb(vec3 wp, vec3 cam, float lit) {
 	}
 	return c;
 }
+
+// 원해의 공기 (#76): 집의 공기는 1 km 앞의 벽에 맞춰 짙다. 원해의 산은 4~9 km 밖이라 같은 짙기로는 하얗게 묻힌다
+const float SEA_AIR = 0.42;
+float sea_haze(vec3 wp, vec3 cam) {
+	return 1.0 - pow(1.0 - haze_amount(wp, cam), SEA_AIR);
+}

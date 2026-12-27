@@ -1,0 +1,273 @@
+class_name Sea
+extends Node3D
+# 원해 (#75, Claude가 정한 결정): 집에서 멀리 나온 바다. 물의 면이 실제로 솟고 꺼진다.
+# - 물결: 먼바다에서 온 긴 너울 셋과 바람이 일으킨 물결 아홉을 더한다. 마루는 뾰족하고 골은 넓은 게르스트너 물결이다. 배와
+#   카메라가 읽는 높이(height)와 셰이더(sea.gdshader)가 그리는 면이 같은 식을 쓴다.
+# - 물결의 빠르기는 깊은 물의 식을 따른다: 각진동수 = sqrt(g × 2π / 길이).
+# - 물의 판: 카메라를 가운데에 둔 둥근 그물이다. 멀수록 칸이 커지고, 칸보다 짧은 물결은 그물에서 빼고 화소마다의 기울기로만 그린다.
+# - 비친 그림(평면 반사)을 쓰지 않고 하늘빛을 비춘다. 그래서 반사 카메라가 쉬고, 비친 모양이 떨릴 일도 없다.
+# - 집의 땅과 물건은 숨긴다. 배와 사람만 옮겨 온다.
+
+const G := 9.81
+const WIND := Vector2(0.96, 0.28) # 먼바다에서 뭍으로 분다 (피요르드를 따라 동쪽으로)
+# 길이(m), 바람에서 벗어난 각(도), 세기가 1일 때의 진폭(m). 앞의 셋은 너울이다. 세기 1이면 물결의 높이(유의파고)는 1.4 m쯤이다
+const WAVES := [[78.0, -8.0, 0.34], [61.0, 12.0, 0.24], [47.0, -20.0, 0.15],
+	[24.0, 15.0, 0.130], [17.5, -25.0, 0.100], [12.7, 32.0, 0.075], [9.1, -6.0, 0.055], [6.7, 24.0, 0.042],
+	[4.9, -38.0, 0.030], [3.6, 10.0, 0.022], [2.6, 44.0, 0.016], [1.9, -19.0, 0.011]]
+const SWELLS := 3
+const RINGS := 1.030 # 고리마다 반지름이 커지는 비율
+const NEAR := 0.8    # 카메라 밑의 가장 안쪽 고리 (m)
+const DENSE := 600.0 # 여기까지는 촘촘한 고리
+const FAR := 9000.0
+const TURNS := 256   # 한 바퀴를 나눈 수
+# 카메라는 물이 오르내리는 만큼을 다 따라가지 않고, 배처럼 기울지도 않는다. 다 따라가면 어지럽다
+static var EYE_K := 0.55 # 따라가는 몫
+static var EYE_T := 0.45 # 늦게 따라가는 시간 (초)
+const PARTS := 8     # 화면 밖의 조각은 그리지 않게 나눈다
+
+var main
+var world: World
+var on := false
+var heave := 0.62    # 너울의 세기
+var breeze := 0.62   # 바람 물결의 세기
+var packed := PackedVector4Array() # 셰이더에 넘기는 값: 파수 x, z, 위상, 진폭
+var mat: ShaderMaterial
+var coast_mat: ShaderMaterial
+var parts: Array[MeshInstance3D] = []
+var hidden := []
+var menu: SeaMenu
+var _told := 9.0 # 어장의 끝을 알린 뒤로 흐른 시간(초)
+var _k := []
+var _w := []
+var _ph := []
+var _dir := []
+
+func setup(m) -> void:
+	main = m
+	world = m.world
+	for i in WAVES.size():
+		var k: float = TAU / WAVES[i][0]
+		var d := WIND.normalized().rotated(deg_to_rad(WAVES[i][1]))
+		_dir.append(d)
+		_k.append(d * k)
+		_w.append(sqrt(G * k))
+		_ph.append(fposmod(2.4 * i * i + 0.7, TAU))
+		packed.append(Vector4.ZERO)
+	tick(0.0)
+
+func tick(dt: float) -> void:
+	for i in _k.size():
+		_ph[i] = fposmod(_ph[i] - _w[i] * dt, TAU)
+		packed[i] = Vector4(_k[i].x, _k[i].y, _ph[i], WAVES[i][2] * (heave if i < SWELLS else breeze))
+	if mat != null: mat.set_shader_parameter("wave", packed)
+	if not on: return
+	menu.step()
+	_told += dt
+	if main.ride.blocked and _told > 6.0 and outside(main.ride.at) > -8.0:
+		_told = 0.0
+		main.show_toast("어장의 끝")
+
+# 그 자리의 물의 높이(m). 물의 알갱이가 옆으로도 움직이므로, 이 자리로 온 알갱이의 처음 자리를 세 번 되짚어 찾는다
+func height(p: Vector2) -> float:
+	var q := p
+	for n in 3:
+		var o := Vector2.ZERO
+		for i in packed.size():
+			var w: Vector4 = packed[i]
+			o += _dir[i] * (w.w * cos(w.x * q.x + w.y * q.y + w.z))
+		q = p - o
+	var h := 0.0
+	for w in packed: h += w.w * sin(w.x * q.x + w.y * q.y + w.z)
+	return h
+
+# 배가 물결을 탄다: 배 밑의 물이 이루는 평면을 무거운 배가 조금 늦게 따라간다.
+# 돌려주는 값: 이물이 숙는 각, 옆으로 기우는 각, 떠오르는 높이(m)
+var _at := Vector3.ZERO
+var _v := Vector3.ZERO
+const STIFF := 6.0
+const DAMP := 0.75
+func ride(tf: Transform3D, dt: float) -> Vector3:
+	var c := Vector2(tf.origin.x, tf.origin.z)
+	var f := Vector2(tf.basis.z.x, tf.basis.z.z).normalized()
+	var r := Vector2(tf.basis.x.x, tf.basis.x.z).normalized()
+	var bow := height(c + f * 1.9)
+	var stern := height(c - f * 1.9)
+	var one := height(c + r * 0.6)
+	var two := height(c - r * 0.6)
+	var want := Vector3(-atan2(bow - stern, 3.8), atan2(one - two, 1.2) * 0.85, (bow + stern + one + two) * 0.25)
+	if dt <= 0.0:
+		_at = want
+		_v = Vector3.ZERO
+		return _at
+	var left := dt
+	while left > 0.0: # 큰 걸음에서도 튀지 않게 나눠 센다
+		var h := minf(left, 1.0 / 60.0)
+		_v += ((want - _at) * STIFF * STIFF - _v * 2.0 * DAMP * STIFF) * h
+		_at += _v * h
+		left -= h
+	return _at
+
+# ---------------------------------------------------------------- 오가기
+
+var _far := 2500.0
+func enter() -> void:
+	if on: return
+	if parts.is_empty(): _build()
+	on = true
+	_clear(world)
+	world.refl_wanted = false
+	world.update_reflection(main.camera)
+	world.yard.sea = self
+	visible = true
+	_far = main.camera.far
+	main.camera.far = 14000.0
+	var w: Wake = main.ride.wake
+	w.water = mat
+	mat.set_shader_parameter("wake_tex", w.vp.get_texture())
+	main.ride.sail(Vector2(info.enter[0], info.enter[1]), PI - deg_to_rad(info.enter[2])) # 뱃머리는 북쪽, 바위섬 뒤의 산을 본다
+	if menu == null:
+		menu = SeaMenu.new()
+		menu.setup(main, self)
+	menu.open()
+	follow(main.camera)
+
+func leave() -> void:
+	if not on: return
+	on = false
+	visible = false
+	menu.hide()
+	for n in hidden: if is_instance_valid(n): n.visible = true
+	hidden.clear()
+	world.refl_wanted = true
+	world.yard.sea = null
+	main.camera.far = _far
+	main.ride.wake.water = world.water_mat
+
+# 배와 해만 남기고 집의 것을 모두 숨긴다. 배를 품은 마디는 그 안을 다시 고른다
+func _clear(top: Node) -> void:
+	var boat: Node3D = world.yard.boats[0][0]
+	for n in top.get_children():
+		if n == boat or n is Light3D: continue
+		if n.is_ancestor_of(boat): _clear(n)
+		elif n is Node3D: _put_away(n)
+
+func _put_away(n: Node3D) -> void:
+	if not n.visible: return
+	n.visible = false
+	hidden.append(n)
+
+# 물의 판을 카메라 밑으로 옮긴다
+func follow(cam: Camera3D) -> void:
+	for p in parts: p.position = Vector3(cam.position.x, 0.0, cam.position.z)
+
+# ---------------------------------------------------------------- 물의 판
+
+func _build() -> void:
+	mat = world._shader_mat("res://shaders/sea.gdshader")
+	mat.set_shader_parameter("waves", load("res://assets/water/waves.png"))
+	mat.set_shader_parameter("wave", packed)
+	var radii := PackedFloat32Array([0.0])
+	var r := NEAR
+	while r < DENSE:
+		radii.append(r)
+		r *= RINGS
+	while r < FAR:
+		radii.append(r)
+		r *= 1.2
+	radii.append(FAR)
+	var per := TURNS / PARTS
+	for s in PARTS:
+		var vs := PackedVector3Array()
+		var ix := PackedInt32Array()
+		for j in per + 1:
+			var a := TAU * (s * per + j) / TURNS
+			for q in radii: vs.append(Vector3(sin(a) * q, 0.0, cos(a) * q))
+		var n := radii.size()
+		for j in per:
+			for i in n - 1:
+				var o := j * n + i
+				if i > 0: ix.append_array([o, o + n, o + 1])
+				ix.append_array([o + 1, o + n, o + n + 1])
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = vs
+		arr[Mesh.ARRAY_INDEX] = ix
+		var am := ArrayMesh.new()
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		var mi := MeshInstance3D.new()
+		mi.mesh = am
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.extra_cull_margin = 4.0
+		add_child(mi)
+		parts.append(mi)
+	_coast()
+
+# ---------------------------------------------------------------- 뭍과 섬 (pipeline/terrain/bake_offshore.py)
+
+var info := {}        # data/offshore.json
+var _deep := PackedFloat32Array() # 다닐 범위의 땅의 높이. 물 밑은 음수다
+
+func _coast() -> void:
+	info = JSON.parse_string(FileAccess.get_file_as_string("res://data/offshore.json"))
+	var raw := FileAccess.get_file_as_bytes("res://data/offshore.bin")
+	coast_mat = world._shader_mat("res://shaders/coast.gdshader")
+	var map: Texture2D = load("res://assets/terrain/offshore-map.png")
+	var rect := Vector4(info.map.x0, info.map.z0, 1.0 / float(info.map.w), 1.0 / float(info.map.h))
+	coast_mat.set_shader_parameter("cliff_map", load("res://assets/ground/cliff.png"))
+	for m in [coast_mat, mat]:
+		m.set_shader_parameter("land_map", map)
+		m.set_shader_parameter("land_rect", rect)
+	for p in info.parts:
+		var nv := int(p.verts)
+		var at := int(p.off)
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		var f := raw.slice(at, at + nv * 20).to_float32_array()
+		var vs := PackedVector3Array()
+		var ns := PackedVector3Array()
+		vs.resize(nv)
+		ns.resize(nv)
+		for i in nv:
+			var o := i * 5
+			vs[i] = Vector3(f[o], f[o + 1], f[o + 2])
+			ns[i] = Vector3(f[o + 3], sqrt(maxf(1.0 - f[o + 3] * f[o + 3] - f[o + 4] * f[o + 4], 0.0)), f[o + 4])
+		arr[Mesh.ARRAY_VERTEX] = vs
+		arr[Mesh.ARRAY_NORMAL] = ns
+		arr[Mesh.ARRAY_INDEX] = raw.slice(at + nv * 20, at + nv * 20 + int(p.tris) * 12).to_int32_array()
+		var am := ArrayMesh.new()
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		var mi := MeshInstance3D.new()
+		mi.mesh = am
+		mi.material_override = coast_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+	var g: Dictionary = info.depth
+	_deep = raw.slice(int(g.off), int(g.off) + int(g.nx) * int(g.nz) * 4).to_float32_array()
+
+# 어장의 밖으로 나간 거리(m쯤). 안이면 음수다. 모서리가 둥근 네모다 (offshore.py의 outside와 같은 식)
+func outside(p: Vector2) -> float:
+	var r: Array = info.range
+	var a := Vector2((p.x - float(r[0])) / float(r[2]), (p.y - float(r[1])) / float(r[3]))
+	return (pow(pow(absf(a.x), 4.0) + pow(absf(a.y), 4.0), 0.25) - 1.0) * minf(float(r[2]), float(r[3]))
+
+# 어장의 가장자리 (지도에 그린다)
+func rim(a: float) -> Vector2:
+	var r: Array = info.range
+	var c := Vector2(cos(a), sin(a))
+	return Vector2(float(r[0]) + float(r[2]) * signf(c.x) * sqrt(absf(c.x)), float(r[1]) + float(r[3]) * signf(c.y) * sqrt(absf(c.y)))
+
+# 원해의 땅의 높이 (m). 다닐 범위 밖은 깊은 바다로 본다
+func ground(p: Vector2) -> float:
+	if _deep.is_empty(): return -60.0
+	var g: Dictionary = info.depth
+	var u := (p.x - float(g.x0)) / float(g.step)
+	var v := (p.y - float(g.z0)) / float(g.step)
+	var nx := int(g.nx)
+	if u < 0.0 or v < 0.0 or u >= nx - 1 or v >= int(g.nz) - 1: return -60.0
+	var i := int(u)
+	var j := int(v)
+	var a := u - i
+	var b := v - j
+	var k := j * nx + i
+	return lerpf(lerpf(_deep[k], _deep[k + 1], a), lerpf(_deep[k + nx], _deep[k + nx + 1], a), b)

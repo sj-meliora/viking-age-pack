@@ -113,7 +113,7 @@ func busy() -> bool:
 
 # 줄을 내릴 수 있는가: 젓지 않고 있고, 배가 거의 멈췄고, 물이 깊다
 func can() -> bool:
-	return sinker != null and not ride.auto and _stick < 0.05 and absf(ride.v) < 1.3 and -world.height(ride.at.x, ride.at.y) > 2.5
+	return sinker != null and not ride.auto and _stick < 0.05 and absf(ride.v) < 1.3 and -ride.ground(ride.at) > 2.5
 
 func labels() -> Array:
 	match phase:
@@ -149,7 +149,7 @@ func _to(p: String) -> void:
 	phase = p
 	t = 0.0
 	if p == "sink":
-		bottom = clampf(-world.height(ride.at.x, ride.at.y) - 0.5, 3.0, 16.0)
+		bottom = clampf(-ride.ground(ride.at) - 0.5, 3.0, 16.0)
 		wait = rng.randf_range(5.0, 13.0)
 
 func _hook() -> void:
@@ -171,7 +171,7 @@ func stop() -> void:
 	line.visible = false
 	sinker.visible = false
 	drops.clear()
-	world.water_mat.set_shader_parameter("drops", 0)
+	ride.wake.water.set_shader_parameter("drops", 0)
 	splash.emitting = false
 	drip.emitting = false
 	_unload()
@@ -350,8 +350,8 @@ func _rings(dt: float) -> void:
 	drops = a
 	var u := []
 	for i in 8: u.append(Vector4(a[i][0].x, a[i][0].y, a[i][1], a[i][2]) if i < a.size() else Vector4.ZERO)
-	world.water_mat.set_shader_parameter("drop", u)
-	world.water_mat.set_shader_parameter("drops", a.size())
+	ride.wake.water.set_shader_parameter("drop", u)
+	ride.wake.water.set_shader_parameter("drops", a.size())
 
 # ---------------------------------------------------------------- 자세
 

@@ -73,6 +73,7 @@ var bench: Bench
 var interact: Interact # 가까이 있는 사람이나 물건 고르기 (#66)
 var cam_look := 0.0 # 이번 프레임에 손가락으로 화면을 돌린 크기
 var ride: BoatRide # 배에 앉아 물 위를 미끄러지는 시험 (#59)
+var sea: Sea # 원해 (sea.gd, #75)
 var use: FurnitureUse # 가구 쓰기: 앉기, 눕기, 전리품 보기 (#47)
 var use_box: HBoxContainer
 var btn_use: Button
@@ -111,6 +112,10 @@ func _ready() -> void:
 	use.setup(self)
 	ride = BoatRide.new()
 	ride.setup(self)
+	sea = Sea.new()
+	sea.visible = false
+	add_child(sea)
+	sea.setup(self)
 	camera = Camera3D.new()
 	camera.fov = 48
 	camera.near = 0.1
@@ -582,6 +587,7 @@ func step(dt: float) -> void:
 	hero.set_bounce(lerpf(world.bounce, 0.012, hero_in_k))
 	var look := input.take_look()
 	var stick := input.vector()
+	if sea.on: sea.tick(dt)
 	if not ride.step(dt, stick) and not use.step(dt, stick): hero.step(dt, stick, cam.yaw)
 	interact.step(dt, not use.busy() and not ride.busy())
 	_use_ui()
@@ -644,6 +650,7 @@ func _follow(dt: float, snap: bool) -> Vector2:
 
 # 카메라가 내려갈 수 있는 가장 낮은 높이: 땅과 물의 위. 물 위에서 해변을 볼 때 카메라가 물속으로 들어가지 않는다
 func _cam_floor(p: Vector3) -> float:
+	if sea.on: return sea.height(Vector2(p.x, p.z)) + 0.55
 	return maxf(world.height(p.x, p.z), 0.0) + CAM_GROUND
 
 func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom": 1.0}) -> void:
@@ -691,6 +698,10 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	if p.distance_squared_to(cam.target) < 1e-4: p = cam.target + Vector3(sin(cam.yaw), 0.0, cos(cam.yaw)) * 0.05 # 벽에 막혀 물러날 곳이 없을 때
 	camera.look_at_from_position(p, cam.target)
 	if tilt > 0.0: camera.rotate_object_local(Vector3.RIGHT, tilt)
+	if sea != null and sea.on:
+		sea.follow(camera)
+		return
+	if world.bare: return
 	world.update_reflection(camera)
 	world.update_grass(p)
 	world.farm.update(p)

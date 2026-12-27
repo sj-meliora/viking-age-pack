@@ -328,6 +328,7 @@ func _ride_swell(tf: Transform3D) -> Vector3:
 	var two := sw.height(c - r * 0.55)
 	return Vector3(-atan2(bow - stern, 3.8) * 0.75, atan2(one - two, 1.1) * 0.70, (bow + stern + one + two) * 0.25 * 0.6) * deep
 
+var sea: Sea # 원해에 나가 있으면 그 바다 (#75)
 func rock(dt: float) -> void:
 	_bob_t += dt
 	_drift = fposmod(_drift + glide * 0.25 * dt, 200.0) # 노이즈 그림이 되풀이되는 거리(0.45와 1.2의 배수)에서 처음으로 돌아간다
@@ -337,9 +338,12 @@ func rock(dt: float) -> void:
 	var pitch := deg_to_rad(0.4 * sin(t * 0.61 + 2.0))
 	for b in boats:
 		var tf: Transform3D = b[1]
-		var s := _ride_swell(tf)
+		var s := _ride_swell(tf) if sea == null else sea.ride(tf, dt)
 		b[0].transform = Transform3D(tf.basis * Basis.from_euler(Vector3(pitch + heel.x + s.x, 0, roll + heel.y + s.y)), tf.origin + Vector3(0, y - heel.z + s.z, 0))
-	if w.water_mat != null and not boats.is_empty():
+	if sea != null:
+		sea.mat.set_shader_parameter("hull_inv", boats[0][0].global_transform.affine_inverse())
+		sea.mat.set_shader_parameter("hull_dim", Vector4(WATERLINE.x, WATERLINE.y, maxf(glide, 0.0), _drift))
+	elif w.water_mat != null and not boats.is_empty():
 		var at: Transform3D = boats[0][1]
 		w.water_mat.set_shader_parameter("hull_pos", Vector4(at.origin.x, at.origin.z, at.basis.z.x, at.basis.z.z))
 		var now: Transform3D = boats[0][0].transform

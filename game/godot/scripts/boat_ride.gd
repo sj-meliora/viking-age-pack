@@ -93,7 +93,8 @@ func setup(m) -> void:
 func offer() -> void:
 	if offered: return
 	offered = true
-	main.interact.add({"id": "boat", "name": "낚싯배", "at": stand, "look": home * Vector3(0, 0.9, 0), "acts": [{"id": "ride", "text": "배 타기"}], "run": func(_a): start()})
+	main.interact.add({"id": "boat", "name": "낚싯배", "at": stand, "look": home * Vector3(0, 0.9, 0),
+		"acts": [{"id": "sea", "text": "원해로 나가기"}, {"id": "ride", "text": "배 타기"}], "run": func(a): start(a == "sea")})
 
 func busy() -> bool:
 	return phase != ""
@@ -101,13 +102,16 @@ func busy() -> bool:
 func labels() -> Array:
 	if phase != "go": return ["", ""]
 	if fish.busy(): return fish.labels()
+	if yard.sea != null: return ["줄 내리기" if fish.can() else "", ""] # 집으로 돌아가는 것은 빠른 메뉴에 있다 (sea_menu.gd)
 	return ["내리기" if _by_jetty() else "선착장으로 돌아가기", "줄 내리기" if fish.can() else ""]
 
 func _by_jetty() -> bool:
 	var p: Vector3 = yard.boats[0][1].origin
 	return Vector2(p.x - home.origin.x, p.z - home.origin.z).length() < NEAR
 
-func start() -> void:
+var away := false # 원해로 나간다
+func start(far := false) -> void:
+	away = far
 	phase = "in"
 	t = 0.0
 
@@ -116,9 +120,14 @@ func press(i := 0) -> void:
 	if fish.busy():
 		fish.press(i)
 		return
-	if i == 1:
+	if i == 1 or yard.sea != null:
 		if fish.can(): fish.start()
 		return
+	go_home()
+
+# 화면이 어두워졌다 밝아지면 선착장에 서 있다
+func go_home() -> void:
+	if phase != "go": return
 	phase = "out"
 	t = 0.0
 
@@ -164,12 +173,21 @@ func _board(p: Vector2, y: float) -> void:
 	main.world.shadow_reach(maxf(SHADE, main.cam.dist + 7.0))
 	_put(0.0)
 
+# 원해의 p에서 노를 잡는다 (#75). 뱃머리는 y를 본다
+var lift := 0.0 # 카메라가 따라 오르내리는 물의 높이 (m)
+func sail(p: Vector2, y: float) -> void:
+	auto = false
+	v = 0.0
+	vel = Vector2.ZERO
+	_board(p, y)
+
 # 배에서 내려 선착장에 선다
 func cancel() -> void:
 	if phase == "": return
 	phase = ""
 	dark = 0.0
 	fish.stop()
+	if yard.sea != null: main.sea.leave()
 	yard.riding = false
 	hero.afloat = false
 	hero.mirror(false)
@@ -200,7 +218,8 @@ func step(dt: float, stick := {}) -> bool:
 			dark = smoothstep(0.0, FADE, t)
 			hero.glide(hero.position, hero.yaw, 0.0, dt)
 			if t < FADE: return true
-			embark()
+			if away: main.sea.enter()
+			else: embark()
 			main.cam.yaw = yaw + PI
 			main.cam.pitch = 0.20
 			main.cam.dist = maxf(main.cam.dist, 5.4)
@@ -286,8 +305,13 @@ func _stroke(dt: float, pull: float, veer: float, haste: bool) -> Vector2:
 	push *= PERIOD.y * rate # 빨리 저으면 더 세게 민다
 	return Vector2(row.amp.x + row.amp.y, (row.amp.y - row.amp.x) * 1.2) * 0.5 * push
 
+# 그 자리의 땅의 높이(m). 물 밑은 음수다. 집 앞과 원해가 다른 땅을 읽는다
+func ground(p: Vector2) -> float:
+	return yard.sea.ground(p) if yard.sea != null else world.height(p.x, p.y)
+
 # 막힌 정도(m): 0보다 크면 배가 있을 수 없는 자리다
 func block(p: Vector2) -> float:
+	if yard.sea != null: return maxf(yard.sea.ground(p) + NEED, yard.sea.outside(p))
 	var b := world.height(p.x, p.y) + NEED
 	for k in world.decks: # 선착장
 		var l: Vector2 = p - k.a
@@ -373,4 +397,6 @@ func _put(dt: float) -> void:
 	_eye_v = _eye_v.lerp(vel, 1.0 - exp(-dt / 1.2))
 	_eye_p += (_eye_v + (at - _eye_p) * 1.3) * dt
 	if auto: _eye_p = at
-	eye = Vector3(_eye_p.x, home.origin.y, _eye_p.y) + Basis(Vector3.UP, yaw) * EYE.lerp(Fishing.EYE, smoothstep(0.0, 1.0, fish.w))
+	if yard.sea != null: lift = lerpf(lift, yard.sea.height(_eye_p) * Sea.EYE_K, 1.0 - exp(-dt / Sea.EYE_T)) if dt > 0.0 else yard.sea.height(_eye_p) * Sea.EYE_K
+	else: lift = 0.0
+	eye = Vector3(_eye_p.x, home.origin.y + lift, _eye_p.y) + Basis(Vector3.UP, yaw) * EYE.lerp(Fishing.EYE, smoothstep(0.0, 1.0, fish.w))

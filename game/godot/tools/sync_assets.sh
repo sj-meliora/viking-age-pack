@@ -33,6 +33,7 @@ cp "$furn"/*.glb "$here/assets/furniture/"
 cp "$furn/furniture.json" "$here/data/furniture.json"
 terr="$here/../../pipeline/results/terrain"
 cp "$terr/terrain.json" "$terr/terrain.bin" "$here/data/"
+cp "$terr/offshore.json" "$terr/offshore.bin" "$here/data/" # 원해의 땅 (#76)
 # 바자울과 길: 메시(wattle.glb), 자리(farm.json), 땅에 칠할 그림(farm_ground.png). 다리(bridge.glb)와 밭(farm_crops.png, crops*.png)
 farm="$here/../../pipeline/results/farm"
 mkdir -p "$here/assets/farm"
@@ -123,8 +124,10 @@ for t in farm_ground farm_crops; do tex_import "$here/assets/farm/$t.png" 0; don
 for t in crops crops_barley crops_oats crops_edge veg hay_col hay_nrm hay_card fish catch larder rope rope_nrm; do tex_import "$here/assets/farm/$t.png" 2; done
 # 먼 땅의 상세 지도: 멀리서 보므로 밉맵을 만든다
 mkdir -p "$here/assets/terrain"
-cp "$terr/far.png" "$here/assets/terrain/"
+cp "$terr/far.png" "$terr/offshore-map.png" "$terr/offshore-chart.png" "$here/assets/terrain/"
 tex_import "$here/assets/terrain/far.png" 2
+tex_import "$here/assets/terrain/offshore-map.png" 2
+tex_import "$here/assets/terrain/offshore-chart.png" 0
 # 나무: 가까이 심는 모델(GLB)과 숲에 심는 멀리서 쓰는 그림(아틀라스)을 pipeline/results/vegetation에서 가져온다
 veg="$here/../../pipeline/results/vegetation"
 if [ -f "$veg/impostor.json" ]; then
