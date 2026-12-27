@@ -73,7 +73,8 @@ uniform float swash_h = 0.055;  // 밀려오는 물결이 자갈 위로 오르�
 uniform float swash_under = 0.0; // 시험용: 1이면 전처럼 물속 12 cm까지 칠한다
 uniform float swash_t = 5.6;    // 한 번 밀려왔다 물러나는 시간 (초)
 uniform vec3 swash_water : source_color = vec3(0.235, 0.270, 0.215); // water.gdshader의 shallow와 같은 빛
-uniform vec3 swash_foam : source_color = vec3(0.78, 0.80, 0.79);     // water.gdshader의 foam_col과 같은 빛
+uniform vec3 swash_foam : source_color = vec3(0.72, 0.74, 0.73);     // water.gdshader의 foam_col과 같은 빛
+uniform float froth_net = 1.0; // 밀려온 거품을 돌 틈을 따라 성긴 그물로 그린다 (0이면 전의 흰 조각)
 uniform sampler2D far_map : repeat_disable, filter_linear_mipmap_anisotropic;
 uniform vec4 far_rect = vec4(-2048.0, -2048.0, 4096.0, 4096.0);
 // 폭포: 건너편 벽의 골(x = wf.x)을 따라 물까지 내리는 흰 물줄기. 땅의 겉면에 직접 그려서 늘 골에 붙어 흐른다.
@@ -448,6 +449,13 @@ void fragment() {
 				gloss = max(film, smoothstep(0.0, 0.008, amp * up - wpos.y) * (1.0 - smoothstep(0.45, 0.95, ph)) * sfade);
 				float front = smoothstep(-0.001, 0.003, fd) * (1.0 - smoothstep(0.007, mix(0.030, 0.016, back), fd));
 				float froth = front * smoothstep(0.50, 0.80, lace + front * 0.17) * up * mix(1.0, 0.25, back) * (1.0 - smoothstep(0.85, 1.0, ph)) * sfade;
+				// 얇은 거품은 돌의 꼭대기를 비켜 틈을 따라 고인다: 돌의 틈(pc.g)과 고운 얼룩으로 성긴 그물을 만든다 (#32)
+				if (froth_net > 0.0 && front > 0.002) {
+					float dens = 0.70 * sqrt(front) * up * mix(1.0, 0.45, back) * smoothstep(0.32, 0.95, lace + front * 0.17) * (1.0 - smoothstep(0.85, 1.0, ph)) * sfade;
+					float gap = clamp(0.5 + (0.52 - pc.g) * 0.9 + (texture(noise_b, p * 3.9 + 0.4).r - 0.5) * 1.3, 0.0, 1.0);
+					float fs = mix(0.16, 0.50, smoothstep(0.006, 0.035, max(length(dFdx(p)), length(dFdy(p)))));
+					froth = mix(froth, smoothstep(1.0 - dens - fs, 1.0 - dens + fs, gap), froth_net);
+				}
 				pstone *= mix(1.0, 0.86, gloss);
 				pstone = mix(pstone, swash_water, film * 0.36 * smoothstep(0.0, 0.035, fd));
 				pstone = mix(pstone, swash_foam, froth * 0.78);

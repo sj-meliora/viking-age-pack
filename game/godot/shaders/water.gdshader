@@ -76,7 +76,9 @@ uniform float foam_k = 1.0;       // 시험용: 물거품의 세기 (0이면 끈
 uniform float refl_min = 0.003;   // 비친 그림을 위아래로 흐리는 폭의 아래 끝 (반사 그림의 세로 길이에 대한 비율)
 uniform float wave_near = 0.0;    // 시험용: 가까운 물은 물결 그림을 이만큼 더 흐린 밉맵에서 읽는다 (화소가 덮는 물이 5 cm에서 60 cm로 커지며 0이 된다). 1이면 떨림이 줄지만 비친 폭포가 끈 같은 실선이 되어 쓰지 않는다 (#27)
 uniform float foam_patch = 1.0;  // 물가의 거품을 군데군데 모으는 몫 (#31)
-uniform vec3 foam_col : source_color = vec3(0.78, 0.80, 0.79); // 물거품의 빛 (#31: 0.70 선형(밝은 흰빛)에서 낮췄다)
+uniform vec3 foam_col : source_color = vec3(0.72, 0.74, 0.73); // 물거품의 빛 (#31: 0.70 선형(밝은 흰빛)에서 낮췄다)
+uniform float foam_net = 1.0;    // 거품을 방울이 엮인 그물(waves.png의 B)로 그린다 (0이면 전의 납작한 흰 조각)
+uniform float foam_dens = 0.72;   // 가장 짙은 거품이 물을 덮는 몫
 uniform float foam_soft = 0.15;   // 물거품의 가장자리를 이만큼 넓게 흐린다 (#27)
 uniform float wave_time = 1.0;    // 시험용: 물결이 흐르는 빠르기의 배율 (0이면 물결이 멈춘다)
 // 비친 그림의 좌우 떨림 (#27 셋째 판, Claude가 정한 결정): 사용자는 "물에 비친 모양이 잘게 떨리는 거야. 좌우로 떨리는
@@ -278,6 +280,15 @@ void fragment() {
 	// 물가를 따라 거품이 모인 곳과 빠진 곳이 갈마든다: 한 줄로 고르게 이어진 흰 띠가 되지 않게 한다 (#31)
 	float fpatch = smoothstep(0.5, 0.85, texture(noise_a, p * 0.13 + vec2(t * 0.003, 0.0)).r * 0.75 + texture(noise_b, p * 0.21).r * 0.25 + swash * 0.2);
 	float foam = edge * mix(1.0, fpatch, foam_patch) * smoothstep(0.55 - foam_soft, 0.8 + foam_soft, lace + edge * 0.25) * 0.85 * foam_k;
+	// 흰 조각 하나로 칠하면 종이를 오려 붙인 것처럼 보인다. 거품이 짙은 정도를 정하고, 방울의 벽부터 차오르게 한다.
+	// 화소가 방울보다 커지면 그물을 읽지 못하므로 짙은 정도만 남긴다 (#32, Claude가 정한 결정)
+	if (foam_net > 0.0 && edge > 0.002) {
+		float dens = foam_dens * sqrt(edge * mix(1.0, fpatch, foam_patch)) * smoothstep(0.15, 0.95, lace + edge * 0.25);
+		vec2 fq = p / 2.4 + (vec2(texture(noise_a, p * 0.21).r, texture(noise_b, p * 0.17).r) - 0.5) * 0.18 + vec2(t * 0.004, -t * 0.003);
+		float fs = mix(0.12, 0.50, smoothstep(0.006, 0.035, max(length(dFdx(p)), length(dFdy(p)))));
+		float net = smoothstep(1.0 - dens - fs, 1.0 - dens + fs, texture(waves, fq, 0.8).b);
+		foam = mix(foam, net * mix(0.55, 0.80, dens) * foam_k, foam_net);
+	}
 	// 밀려온 얇은 물이 자갈을 덮은 동안에는 거품이 그 앞머리에 있다(terrain.gdshader의 run과 같은 식). 그동안 물의 판의 가장자리에는
 	// 거품을 남기지 않는다: 거품이 나란한 두 줄로 보였다 (#32, Claude가 정한 결정)
 	if (edge > 0.001 && swash_k > 0.0) {
