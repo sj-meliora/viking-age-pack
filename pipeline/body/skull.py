@@ -176,7 +176,9 @@ def _field(cfg):
     d_ear = np.full(len(A), 1.0); d_ear[on] = cKDTree(Tgt[ear]).query(Tgt[on])[0]   # 귀에서 떨어진 거리(m). 칸 수로 재면 귀 둘레의 칸이 촘촘해서 좁게 잡힌다
     front = Tgt[:, 1] < Q["front"]
     ws = np.where(on & ~front & (A[:, 2] > K["neck_z"]), 1 - smoothstep(Q["reach"][0], Q["reach"][1], d_ear), 0.0); ws[ear] = 1
-    core_e = ws > 0.5; d_core = np.full(len(A), 1.0); d_core[on] = cKDTree(Tgt[core_e]).query(Tgt[on])[0]
+    # 0.1.102의 귀를 지킬 때(keep): 귀 뒤와 위, 머리카락에 가려지는 곳(zone)만 다시 짠다. 그 앞의 볼과 구레나룻은 그림이 보이는 곳이라 옆에서 본 자리를 그대로 둔다
+    zone = (ws > 0) & ~ear & (A[:, 1] > Q["visible"]) if Q.get("keep") else np.zeros(len(A), bool)
+    core_e = ear.copy() if Q.get("keep") else ws > 0.5; d_core = np.full(len(A), 1.0); d_core[on] = cKDTree(Tgt[core_e]).query(Tgt[on])[0]
     scalp = scalp & ~ear
     neck = on & (A[:, 2] < K["neck_z"])
     face = on & ~scalp & ~ear
@@ -184,7 +186,7 @@ def _field(cfg):
     dist_s = ring_dist(len(A), e, scalp, K["band"]); dist_f = ring_dist(len(A), e, face & ~neck, K["band"])
     fix_t = scalp & (dist_f > K["band"])
     fix_0 = (face & ~neck & (dist_s > K["band"])) | neck
-    fix_t = fix_t | core_e; fix_0 = fix_0 & ~fix_t & (neck | (d_core > Q["band"]))
+    fix_t = fix_t | core_e; fix_0 = fix_0 & ~fix_t & (neck | (A[:, 1] < Q["visible"] if Q.get("keep") else d_core > Q["band"]))
     free = on & ~fix_t & ~fix_0
     # 이마 쪽 두피는 0.1.102의 이마를 지키도록 바탕 머리로 옮기는 몫을 앞으로 갈수록 줄인다(바탕 머리의 이마는 1.2 cm 앞에 있다)
     wy = smoothstep(K["front_fade"][0], K["front_fade"][1], A[:, 1])
@@ -205,7 +207,8 @@ def _field(cfg):
     fix_t = fix_t | nape; fix_0 = fix_0 & ~nape; free = free & ~nape
     Sur = surface_target(A, np.nonzero(fix_t)[0], Tg_tri, Tgt, nrm, K["reach"])
     D = Dn.copy(); pull = fix_t & scalp; D[pull] += (Sur[pull] - A[pull]) * wy[pull, None]
-    # 귀와 그 뒤, 위: 같은 번호의 바탕 점을 그대로 쓴다. 앞뒤와 위아래(at)는 옆모습 사진의 귀에 맞추고, 옆으로는 귀가 붙는 살의 겉에 뿌리가 닿게 옮긴다
+    # 귀의 자리: 앞뒤와 위아래(at)는 옆모습 사진의 귀에 맞추고, 옆으로는 귀가 붙는 살의 겉에 뿌리가 닿게 옮긴다. 귀 뒤와 위의 살은 같은 번호의 바탕 점을 쓴다.
+    # 귓바퀴는 0.1.102의 모양 그대로 자리만 옮긴다(keep). 0.1.102의 귀는 영상에 맞춰 모양과 그림을 함께 만든 것이라, 바탕 머리의 귀로 바꾸면 그려진 주름이 어긋나서 깨져 보였다
     # 새 머리의 겉(귀를 뺀 것): 앞은 0.1.102, 뒤는 바탕 머리이고, 관자놀이에서 넓게 섞는다. 좁게 이으면 관자놀이에 세로 골이 졌다
     B = K["blend"]; sh = Shell(mid, B["center"][0], B["center"][1], B["z0"]); An = A + Dn; X = Q["cut"]
     hurt = (np.abs(A[:, 0] - mid) > X["x"]) & (A[:, 1] > X["y"][0]) & (A[:, 1] < X["y"][1]) & (A[:, 2] > X["z"][0]) & (A[:, 2] < X["z"][1])      # 0.1.102의 귀와 늘어난 살
@@ -214,11 +217,19 @@ def _field(cfg):
     el = np.maximum(si - sh.o[2], 0) / sh.R0; gy = sh.o[1] + Ga * np.cos(el) * np.cos(ti); gz = np.minimum(si, sh.o[2]) + Ga * np.sin(el)
     gw = smoothstep(B["y"][0], B["y"][1], gy) * smoothstep(B["z"][0], B["z"][1], gz)
     Gs = sh.smooth(Ga * (1 - gw) + Gb * gw, *B["smooth"])
-    shift = {}; fade = 1 - smoothstep(Q["fade"][0], Q["fade"][1], d_ear); goal = Tgt.copy(); goal[:, 1:] += fade[:, None] * np.array(Q["at"])
+    shift = {}; torn = []; loose_e = np.zeros(len(A), bool); fade = 1 - smoothstep(Q["fade"][0], Q["fade"][1], d_ear); goal = Tgt.copy()
+    at = np.array(Q["at"]) if Q.get("at") else (A - Tgt)[ear][:, 1:].mean(0)      # at이 없으면 귀의 앞뒤와 위아래를 0.1.102의 자리에 둔다
+    goal[:, 1:] += fade[:, None] * at
     for s in (1, -1):
         on_s = on & (np.sign(Tgt[:, 0] - mid) == s); root = on_s & ~ear & (d_ear < Q["root"])          # 귀의 뿌리가 겉에 닿게 옆으로 옮긴다
-        dx = np.median(sh.put(goal[root], sh.at(Gs, goal[root]))[:, 0] - goal[root, 0]); shift[s] = np.array([dx, *Q["at"]]); goal[on_s & ear, 0] += dx
+        dx = np.median(sh.put(goal[root], sh.at(Gs, goal[root]))[:, 0] - goal[root, 0]); shift[s] = np.array([dx, *at]); goal[on_s & ear, 0] += dx
+        if Q.get("keep"):
+            m = on_s & ear; t = A[m] + (goal[m].mean(0) - A[m].mean(0)); off = np.linalg.norm(t - goal[m], axis=1); goal[m] = t
+            root_e = ring_dist(len(A), e_uv, on & ~ear, 3); drop = np.nonzero(m)[0][(off > Q["tol"]) & (root_e[m] <= 3) & (Tgt[m, 1] > Tgt[m, 1].mean() + 0.002)]      # 귓바퀴 뒤쪽 뿌리에서 늘어난 점은 놓아주고 둘레에서 고르게 잇는다
+            torn.append((len(drop), np.round(np.percentile(off, [50, 90, 100]) * 1000, 1).tolist())); loose_e[drop] = True
     near = fix_t & (ws > 0)
+    if Q.get("keep"):                                                           # 귓바퀴의 뿌리 둘레(gap)는 비워 두고 고르게 잇는다
+        zone |= loose_e; near = ear & ~loose_e; fix_t &= ~zone; fix_0 &= ~zone; free |= zone
     D[near] = ws[near, None] * (goal - A)[near] + (1 - ws[near, None]) * D[near]
     # 라플라스 방정식: 자유로운 점은 이웃의 평균이 된다
     L = (sparse.diags(deg) - Lu).tocsr()
@@ -230,11 +241,16 @@ def _field(cfg):
         for k in range(3): D[fi, k] = spsolve(Lff, -Lfc @ D[ci, k])
         return D
     D = solve(D, free)
+    if Q.get("keep"):
+        # zone의 0.1.102 메시는 찢어지고 늘어나 있어서, 옮기는 양을 고르게 해도 찢어진 채로 남는다. 바탕 머리(찢어지지 않은 메시)에서 벗어난 양을 고르게 이어서 새로 짠다
+        E = A + D - Tgt; E = solve(E, zone); D[zone] = (Tgt + E - A)[zone]
     # 귀를 뺀 살을 새 머리의 겉 위에 눕힌다. 얼굴 쪽과 목 쪽으로는 고르게 줄인다
     P1 = A + D; lay = smoothstep(B["lay_y"][0], B["lay_y"][1], P1[:, 1]) * smoothstep(B["lay_z"][0], B["lay_z"][1], P1[:, 2]) * (on & ~ear)
     P2 = sh.put(P1, sh.at(Gs, P1)); P2 = np.where((lay > 0)[:, None], P1 + (P2 - P1) * lay[:, None], P1)
     # 겹쳐서 뒤집히거나 바늘처럼 가는 삼각형의 둘레는 겉을 따라 고르게 편다
-    mov = (lay > 0.5) & ~ear; tm = Tg_tri[mov[Tg_tri].any(1) & ~ear[Tg_tri].any(1)]; nflip = []
+    mov = (lay > 0.5) & ~ear
+    if Q.get("keep"): mov &= A[:, 1] > Q["visible"]                              # 펴면 점이 겉을 따라 미끄러져 그림이 뭉개진다. 보이는 앞쪽은 펴지 않는다
+    tm = Tg_tri[mov[Tg_tri].any(1) & ~ear[Tg_tri].any(1)]; nflip = []
     for it in range(B["relax"]):
         n = np.cross(P2[tm[:, 1]] - P2[tm[:, 0]], P2[tm[:, 2]] - P2[tm[:, 0]]); out_n = P2[tm].mean(1) - [mid, B["center"][0], B["center"][1]]; out_n[:, 2] = np.maximum(out_n[:, 2], 0)
         cs = (n * out_n).sum(1) / np.maximum(np.linalg.norm(n, axis=1) * np.linalg.norm(out_n, axis=1), 1e-15); badt = cs < B["relax_cos"]; nflip.append(int(badt.sum()))
@@ -253,7 +269,7 @@ def _field(cfg):
     D = P2 - A
     D[~on] = 0
     info = dict(scale=sc, pitch=pitch, err_mm=err * 1000, mid_cm=mid * 100, scalp=int(scalp.sum()), face=int(face.sum()), ear=int(ear.sum()),
-                fix_t=int(fix_t.sum()), fix_0=int(fix_0.sum()), free=int(free.sum()), flipped=nflip[:1] + nflip[-1:], relax=len(nflip), ear_shift_cm=[np.round(shift[s] * 100, 2).tolist() for s in (1, -1)], max_cm=float(np.linalg.norm(D, axis=1).max() * 100))
+                fix_t=int(fix_t.sum()), fix_0=int(fix_0.sum()), free=int(free.sum()), ear_torn=torn, flipped=nflip[:1] + nflip[-1:], relax=len(nflip), ear_shift_cm=[np.round(shift[s] * 100, 2).tolist() for s in (1, -1)], max_cm=float(np.linalg.norm(D, axis=1).max() * 100))
     return D, info, Tgt, dict(scalp=scalp, face=face, ear=ear, fix_t=fix_t, fix_0=fix_0, free=free)
 
 
@@ -297,14 +313,24 @@ def move_skin(cfg, sk, body_of):
     return int(moved.sum())
 
 
+def follow(cfg, P):
+    """머리카락, 땋은 머리, 머리띠를 바로 밑의 두피가 옮겨진 만큼 함께 옮긴다. 0.1.102는 두피뿐 아니라 머리카락도 우리 사진의 바깥선보다 0.5~1.7 cm 높이 떠 있었고,
+    두피만 내리면 머리띠 밑이 벌어져서 가려져 있던 회색 살이 보였다. 머리에서 흘러내린 아래쪽(z)으로 갈수록 줄여서, 등에 닿는 머리카락은 그대로 둔다"""
+    Q = cfg["head"]["skull"]["follow"]; D, info, _, cls = _all(cfg); h = C.Head(C.at(cfg["head"]["from"])); A = h.v
+    src = np.nonzero((cls["scalp"] | cls["free"] | cls["face"]) & ~cls["ear"] & (A[:, 2] > Q["z"][0]))[0]; P = np.asarray(P, np.float64)
+    d, k = cKDTree(A[src]).query(P, k=Q["k"]); w = np.exp(-(d ** 2 - d[:, :1] ** 2) / (2 * Q["sigma"] ** 2)); w /= w.sum(1, keepdims=True)
+    return P + (D[src][k] * w[..., None]).sum(1) * smoothstep(Q["z"][0], Q["z"][1], P[:, 2])[:, None]
+
+
 def lift_hair(cfg, P):
-    """머리카락의 점이 새 두피 밑으로 들어가지 않게 바깥으로 민다. 머리 모양(바깥선)은 그림에 맞춘 것이라 그 밖의 점은 그대로 둔다"""
-    K = cfg["head"]["skull"]; D, info, _, cls = _all(cfg); h = C.Head(C.at(cfg["head"]["from"])); A = h.v; B = K["blend"]
+    """머리카락을 새 두피에 맞춘다: 두피를 따라 옮기고(follow), 그래도 새 두피 밑으로 들어가는 점은 바깥으로 민다"""
+    K = cfg["head"]["skull"]; D, info, _, cls = _all(cfg); h = C.Head(C.at(cfg["head"]["from"])); A = h.v; B = K["blend"]; P0 = np.asarray(P, np.float64)
     on = np.zeros(len(A), bool); on[h.idx[A[h.idx, 2] > K["z_min"]]] = True; T = h.face_t[on[h.face_t].all(1)]; T = T[~cls["ear"][T].any(1)]
     sh = Shell(info["mid_cm"] / 100, *B["center"], B["z0"]); G0 = sh.smooth(sh.grid(tri_samples(A, T)), 1, 1); G1 = sh.smooth(sh.grid(tri_samples(A + D, T)), 1, 1)
-    P = np.asarray(P, np.float64); _, s, r = sh.to(P); g0, g1 = sh.at(G0, P), sh.at(G1, P); gap = K["hair_gap"]
-    inside = (s < sh.z0 + 0.01) | (r < g0 - 0.004)                               # 목 아래이거나, 처음부터 두피 밑에 묻힌 뿌리
-    want = np.where(inside, r, np.maximum(r, g1 + np.clip(r - g0, 0, gap)))
+    _, s0, r0 = sh.to(P0); g0 = sh.at(G0, P0); gap = K["hair_gap"]
+    P = follow(cfg, P0) if K.get("follow") else P0; _, s, r = sh.to(P); g1 = sh.at(G1, P)
+    inside = (s < sh.z0 + 0.01) | (r0 < g0 - 0.004)                              # 목 아래이거나, 처음부터 두피 밑에 묻힌 뿌리
+    want = np.where(inside, r, np.maximum(r, g1 + np.clip(r0 - g0, 0, gap)))
     out = sh.put(P, want); out[want <= r + 1e-9] = P[want <= r + 1e-9]
     return out
 

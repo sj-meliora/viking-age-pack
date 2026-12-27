@@ -319,6 +319,8 @@ def main(cfg_path, out):
     band = has & skin & (d < Pt["neck_blend"]) & (d > Pt["neck_blend"] * 0.4)
     band &= Nn[..., 1] < -Pt["ratio_front"]                                       # 목의 앞쪽에서만 잰다: 0.1.102의 목덜미는 머리카락 밑이라 아틀라스가 어둡고 노랗다
     ratio = np.median(acol[k[band]], 0) / np.maximum(np.median(col[band], 0), 1)
+    if Pt.get("head_ratio"):                                                      # 이미 고른 비를 쓴다. 목 옆의 점이 조금만 옮겨져도 가장 가까운 점이 바뀌어 비가 0.63에서 0.72로 튀고 몸 전체가 밝아졌다
+        print("목에서 잰 비 %s 대신 정해 둔 비 %s를 쓴다" % (np.round(ratio, 3).tolist(), Pt["head_ratio"])); ratio = np.array(Pt["head_ratio"])
     col = np.where(suit[..., None], col, col * ratio)                             # 몸 전체의 살빛을 목에서 잰 비로 머리에 맞춘다
     x = np.clip(d / Pt["neck_blend"], 0, 1); s = x * x * (3 - 2 * x)
     col = np.where((has & ~suit)[..., None], acol[k] * (1 - s[..., None]) + col * s[..., None], col)
