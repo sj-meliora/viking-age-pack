@@ -19,6 +19,7 @@ from scipy.spatial.transform import Rotation
 
 sys.path.insert(0, os.path.dirname(__file__))
 import common as C
+import skull as SK
 
 SIDES = ("L", "R")
 
@@ -732,7 +733,7 @@ def round_bust(V, tris, nip, allp, npl):
 
 def main(cfg_path, out):
     cfg = C.config(cfg_path); see = np.load(os.path.join(out, "see.npz"))
-    head = C.Head(C.at(cfg["head"]["from"])); tp = Template.of(cfg)
+    head = SK.reuse_head(cfg); tp = Template.of(cfg)
     if "no_pull" in cfg["shape"]["fit"]: tp.nipple, tp.no_pull = bust_sets(cfg, tp)      # 옆 윤곽의 앞 끝에 놓이는 젖꼭지만 뒤로 당기면 둘레의 면이 접힌다: 주변을 따라가게 둔다 (12-27)
     imgs = {v: np.asarray(Image.open(C.at(cfg["pictures"][v])).convert("RGB")) for v in ("front", "left", "back")}
     T = targets(see, cfg); floor = float(see["floor"])

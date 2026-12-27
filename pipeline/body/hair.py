@@ -26,6 +26,7 @@ from scipy.spatial.transform import Rotation
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common as C          # noqa: E402
 import head as HD           # noqa: E402
+import skull as SK          # noqa: E402
 from move import Rig, skin, rot_between   # noqa: E402
 
 
@@ -38,7 +39,7 @@ def vertex_normals(V, f):
 
 def hair_rest(cfg, rig):
     """0.1.102의 머리카락 메시에서 줄마다 뿌리의 자리, 뼈마다 머리카락 안쪽의 두께"""
-    p = HD.primitives(C.at(cfg["head_reuse"]["glb"]))["hair"]; pos, J, Wt = p["pos"], p["joints"].astype(str), p["weights"]
+    p = HD.primitives(C.at(cfg["head_reuse"]["glb"]))["hair"]; pos, J, Wt = (p["pos"] if SK.field(cfg) is None else SK.lift_hair(cfg, p["pos"])), p["joints"].astype(str), p["weights"]
     head = np.where(J == "head", Wt, 0).sum(1); hairw = np.where(np.char.startswith(J, "hair."), Wt, 0).sum(1)
     cols = sorted({n.split(".")[1] for n in rig.names if n.startswith("hair.")}); rows = sorted({int(n.split(".")[2]) for n in rig.names if n.startswith("hair.")})
     root, thick = {}, {}

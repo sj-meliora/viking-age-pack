@@ -18,6 +18,7 @@ from scipy import sparse
 
 sys.path.insert(0, os.path.dirname(__file__))
 import common as C
+import skull as SK
 from shape import Template
 
 # 게임의 뼈: (머리, 꼬리). 값은 바탕 메시의 뼈 이름과 "h"(머리) 또는 "t"(꼬리). Claude가 정했다
@@ -186,7 +187,7 @@ def draw(V, tris, names, parent, rest, out):
 
 def main(cfg_path, out):
     cfg = C.config(cfg_path); sh = np.load(os.path.join(out, "shape.npz"))
-    head = C.Head(C.at(cfg["head"]["from"])); tp = Template.of(cfg)
+    head = SK.reuse_head(cfg); tp = Template.of(cfg)
     names, parent, rest = skeleton(head, sh, tp)
     J = cfg.get("joints", {}).get("neck")
     if J:

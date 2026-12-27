@@ -11,8 +11,11 @@
 - MakeHuman 바탕 메시(점의 번호가 0.1.102 머리와 같다)의 머리를 얼굴 가운데(눈에서 입까지)에 맞춘다. 배율, 위아래 기울기(pitch), 자리만 맞추고,
   좌우로 돌리거나 기울이지 않아서 두개골이 얼굴의 가운데 면에 대칭으로 놓이게 한다.
 - 0.1.102의 살 아틀라스에서 머리카락을 칠한 곳을 두피로 본다. 두피의 점은 바탕 머리의 자리로 옮기고, 얼굴(눈, 코, 입, 볼, 이마의 맨살)은 그대로 둔다.
-  두 곳 사이의 띠와 귀, 목은 옮기는 양을 메시 위에서 고르게 잇는다(라플라스 방정식). 귀는 둘레의 옆머리를 따라 함께 옮겨 간다.
-- 0.1.102의 게임 파일 속 살(잘게 나눈 메시), 머리카락, 머리카락 가닥은 가까운 머리 점의 옮긴 양을 섞어서 같이 옮긴다.
+  두 곳 사이의 띠와 목은 옮기는 양을 메시 위에서 고르게 잇는다(라플라스 방정식을 두 번 겹친 것).
+- 귀와 그 뒤, 위의 살은 바탕 머리의 같은 번호의 점을 그대로 쓴다. 0.1.102는 귀 위에 틈이 있고 귀 뒤의 살이 늘어나 있었다.
+- 새 머리의 겉(Shell)을 하나의 매끈한 면으로 만들고, 귀를 뺀 살을 그 위에 눕힌다. 관자놀이에서 두 머리를 넓게 섞어서 골이 지지 않게 한다.
+- 귀의 자리는 옆모습 사진의 귀에 맞춘다(0.1.102의 귀는 사진보다 1 cm쯤 앞에 있고 높았다).
+- 0.1.102의 게임 파일 속 살(잘게 나눈 메시)은 head.py가 move_skin으로 같이 옮긴다. 머리카락은 새 두피 밑으로 들어가는 점만 바깥으로 민다(lift_hair).
 
 설정(lady.json의 head.skull)이 없으면 아무것도 하지 않는다. 값은 모두 Claude가 정했다.
 """
@@ -20,6 +23,7 @@ import os
 import sys
 import numpy as np
 from scipy import sparse
+from scipy.sparse import csgraph  # noqa: F401
 from scipy.sparse.linalg import spsolve
 from scipy.spatial import cKDTree
 
@@ -83,6 +87,54 @@ def ring_dist(n, edges, seeds, steps):
     return d
 
 
+def tri_samples(V, tri, n=7):
+    """삼각형마다 겉의 점을 고르게 뽑는다"""
+    g = np.linspace(0, 1, n); u, v = np.meshgrid(g, g); m = (u + v) <= 1; u, v = u[m], v[m]
+    return (V[tri[:, 0]][:, None] * (1 - u - v)[None, :, None] + V[tri[:, 1]][:, None] * u[None, :, None] + V[tri[:, 2]][:, None] * v[None, :, None]).reshape(-1, 3)
+
+
+class Shell:
+    """머리의 겉을 (둘레 각도, 높이)의 함수인 반지름으로 나타낸다. 가운데 높이(zc) 아래는 원기둥, 위는 공처럼 잰다. 귀가 있던 구멍은 둘레의 겉으로 메워진다"""
+    NT, DS, R0 = 180, 0.002, 0.095
+
+    def __init__(self, x, y, zc, z0):
+        self.o = np.array([x, y, zc]); self.z0 = z0; self.s1 = zc + self.R0 * np.pi / 2; self.ns = int(np.ceil((self.s1 - z0) / self.DS)) + 1
+
+    def to(self, P):
+        d = P - self.o; h = np.hypot(d[:, 0], d[:, 1]); up = d[:, 2] > 0
+        r = np.where(up, np.linalg.norm(d, axis=1), h); s = self.o[2] + np.where(up, self.R0 * np.arctan2(np.maximum(d[:, 2], 0), h), d[:, 2])
+        return np.arctan2(d[:, 0], d[:, 1]), s, r                                # 각도 0은 뒤(+y)
+
+    def grid(self, P):
+        """겉의 점들에서 칸마다 가장 바깥의 반지름을 잡고, 빈 칸은 이웃으로 잇는다"""
+        from scipy.interpolate import LinearNDInterpolator
+        t, s, r = self.to(P); m = (s >= self.z0) & (s <= self.s1); t, s, r = t[m], s[m], r[m]
+        i = ((t + np.pi) / (2 * np.pi) * self.NT).astype(int) % self.NT; j = np.clip(np.round((s - self.z0) / self.DS).astype(int), 0, self.ns - 1)
+        G = np.full((self.NT, self.ns), -1.0); np.maximum.at(G, (i, j), r)
+        pole = r[s > self.s1 - 0.006]; G[:, -1] = pole.mean() if len(pole) else r[np.argmax(s)]
+        a, b = np.nonzero(G > 0); W = self.NT
+        pts = np.concatenate([np.c_[(a + k * W) * 3.3, b * 2.0] for k in (-1, 0, 1)]); val = np.tile(G[a, b], 3)     # 한 칸의 크기(mm)로 재서 잇는다
+        gi, gj = np.meshgrid(np.arange(W), np.arange(self.ns), indexing="ij"); G2 = LinearNDInterpolator(pts, val)(gi * 3.3, gj * 2.0)
+        bad = np.isnan(G2)
+        if bad.any(): G2[bad] = val[cKDTree(pts).query(np.c_[gi[bad] * 3.3, gj[bad] * 2.0])[1]]
+        return G2
+
+    def smooth(self, G, st, ss):
+        from scipy import ndimage as nd
+        return nd.gaussian_filter1d(nd.gaussian_filter1d(G, st, axis=0, mode="wrap"), ss, axis=1, mode="nearest")
+
+    def at(self, G, P):
+        from scipy import ndimage as nd
+        t, s, _ = self.to(P); i = (t + np.pi) / (2 * np.pi) * self.NT - 0.5; j = (s - self.z0) / self.DS
+        return nd.map_coordinates(np.concatenate([G[-2:], G, G[:2]]), [i + 2, np.clip(j, 0, self.ns - 1)], order=1, mode="nearest")
+
+    def put(self, P, r):
+        """각도와 높이는 그대로 두고 반지름만 바꾼다"""
+        d = P - self.o; up = d[:, 2] > 0; q = P.copy(); h = np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-9); n = np.maximum(np.linalg.norm(d, axis=1), 1e-9)
+        q[up] = self.o + d[up] * (r / n)[up, None]; q[~up, :2] = self.o[:2] + d[~up, :2] * (r / h)[~up, None]
+        return q
+
+
 _CACHE = {}
 
 
@@ -105,12 +157,12 @@ def _field(cfg):
     # 여성의 머리 치수로: 바탕 머리는 길이가 19.3 cm로 길다. 얼굴의 가운데 면과 머리 길이의 가운데(yc)를 중심으로 너비(sx)와 길이(sy)를 맞춘다
     sx, sy = K.get("scale", [1.0, 1.0]); yc = K.get("scale_y0", -0.03)
     Tgt[:, 0] = mid + (Tgt[:, 0] - mid) * sx; Tgt[:, 1] = yc + (Tgt[:, 1] - yc) * sy
-    import skull as _s                                                           # noqa: F401 (같은 모듈: 법선 함수)
     nrm = vertex_normals_tri(A, Tg_tri)
     # 두피: 아틀라스에서 머리카락을 칠한 곳(어두운 곳). 눈썹과 눈, 입은 얼굴의 아래쪽이라 높이로 뺀다
     col = vertex_colors(h, atlas); lum = col @ [0.3, 0.59, 0.11]
     hairy = smoothstep(K["lum"][1], K["lum"][0], lum)
     e = np.concatenate([T3[:, [0, 1]], T3[:, [1, 2]], T3[:, [2, 0]]]); e = np.unique(np.sort(e, 1), axis=0)
+    e_uv = e
     Lu = sparse.coo_matrix((np.ones(len(e) * 2), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), (len(A), len(A))).tocsr()
     deg = np.asarray(Lu.sum(1)).ravel()
     for _ in range(K["smooth_class"]): hairy = np.where(on, (Lu @ hairy + hairy) / (deg + 1), 0)
@@ -118,13 +170,21 @@ def _field(cfg):
     back = A[:, 1] > K["back_y"]
     side = (A[:, 1] > K["side"]["y"]) & (A[:, 2] > K["side"]["z"])              # 귀 위의 옆머리(관자놀이 뒤): 이마보다 낮게까지 두피다
     scalp = on & (((hairy > 0.5) & (high | side)) | (back & (A[:, 2] > K["neck_z"])))
-    ear = on & (np.abs(A[:, 0]) > K["ear"]["x"]) & (A[:, 1] > K["ear"]["y"][0]) & (A[:, 1] < K["ear"]["y"][1]) & (A[:, 2] > K["ear"]["z"][0]) & (A[:, 2] < K["ear"]["z"][1]) & ~scalp
+    # 귀: 바탕 머리의 자리로 고른다. 0.1.102는 귀 둘레의 점이 제자리에서 벗어나 귀 위에 틈이 있고 귀 뒤의 살이 길게 늘어나 있어서, 그 자리로는 고를 수 없다
+    Q = K["ear"]; qx = np.abs(Tgt[:, 0] - mid)
+    ear = on & (qx > Q["x"]) & (Tgt[:, 1] > Q["y"][0]) & (Tgt[:, 1] < Q["y"][1]) & (Tgt[:, 2] > Q["z"][0]) & (Tgt[:, 2] < Q["z"][1])
+    d_ear = np.full(len(A), 1.0); d_ear[on] = cKDTree(Tgt[ear]).query(Tgt[on])[0]   # 귀에서 떨어진 거리(m). 칸 수로 재면 귀 둘레의 칸이 촘촘해서 좁게 잡힌다
+    front = Tgt[:, 1] < Q["front"]
+    ws = np.where(on & ~front & (A[:, 2] > K["neck_z"]), 1 - smoothstep(Q["reach"][0], Q["reach"][1], d_ear), 0.0); ws[ear] = 1
+    core_e = ws > 0.5; d_core = np.full(len(A), 1.0); d_core[on] = cKDTree(Tgt[core_e]).query(Tgt[on])[0]
+    scalp = scalp & ~ear
     neck = on & (A[:, 2] < K["neck_z"])
     face = on & ~scalp & ~ear
     # 두피와 얼굴 사이에 band칸의 띠를 비워서, 옮기는 양이 띠 안에서 고르게 바뀌게 한다
     dist_s = ring_dist(len(A), e, scalp, K["band"]); dist_f = ring_dist(len(A), e, face & ~neck, K["band"])
     fix_t = scalp & (dist_f > K["band"])
     fix_0 = (face & ~neck & (dist_s > K["band"])) | neck
+    fix_t = fix_t | core_e; fix_0 = fix_0 & ~fix_t & (neck | (d_core > Q["band"]))
     free = on & ~fix_t & ~fix_0
     # 이마 쪽 두피는 0.1.102의 이마를 지키도록 바탕 머리로 옮기는 몫을 앞으로 갈수록 줄인다(바탕 머리의 이마는 1.2 cm 앞에 있다)
     wy = smoothstep(K["front_fade"][0], K["front_fade"][1], A[:, 1])
@@ -145,6 +205,21 @@ def _field(cfg):
     fix_t = fix_t | nape; fix_0 = fix_0 & ~nape; free = free & ~nape
     Sur = surface_target(A, np.nonzero(fix_t)[0], Tg_tri, Tgt, nrm, K["reach"])
     D = Dn.copy(); pull = fix_t & scalp; D[pull] += (Sur[pull] - A[pull]) * wy[pull, None]
+    # 귀와 그 뒤, 위: 같은 번호의 바탕 점을 그대로 쓴다. 앞뒤와 위아래(at)는 옆모습 사진의 귀에 맞추고, 옆으로는 귀가 붙는 살의 겉에 뿌리가 닿게 옮긴다
+    # 새 머리의 겉(귀를 뺀 것): 앞은 0.1.102, 뒤는 바탕 머리이고, 관자놀이에서 넓게 섞는다. 좁게 이으면 관자놀이에 세로 골이 졌다
+    B = K["blend"]; sh = Shell(mid, B["center"][0], B["center"][1], B["z0"]); An = A + Dn; X = Q["cut"]
+    hurt = (np.abs(A[:, 0] - mid) > X["x"]) & (A[:, 1] > X["y"][0]) & (A[:, 1] < X["y"][1]) & (A[:, 2] > X["z"][0]) & (A[:, 2] < X["z"][1])      # 0.1.102의 귀와 늘어난 살
+    Ga = sh.grid(tri_samples(An, Tg_tri[~(hurt | ear)[Tg_tri].any(1)])); Gb = sh.grid(tri_samples(Tgt, Tg_tri[~ear[Tg_tri].any(1)]))
+    ti, si = np.meshgrid((np.arange(sh.NT) + 0.5) / sh.NT * 2 * np.pi - np.pi, sh.z0 + np.arange(sh.ns) * sh.DS, indexing="ij")
+    el = np.maximum(si - sh.o[2], 0) / sh.R0; gy = sh.o[1] + Ga * np.cos(el) * np.cos(ti); gz = np.minimum(si, sh.o[2]) + Ga * np.sin(el)
+    gw = smoothstep(B["y"][0], B["y"][1], gy) * smoothstep(B["z"][0], B["z"][1], gz)
+    Gs = sh.smooth(Ga * (1 - gw) + Gb * gw, *B["smooth"])
+    shift = {}; fade = 1 - smoothstep(Q["fade"][0], Q["fade"][1], d_ear); goal = Tgt.copy(); goal[:, 1:] += fade[:, None] * np.array(Q["at"])
+    for s in (1, -1):
+        on_s = on & (np.sign(Tgt[:, 0] - mid) == s); root = on_s & ~ear & (d_ear < Q["root"])          # 귀의 뿌리가 겉에 닿게 옆으로 옮긴다
+        dx = np.median(sh.put(goal[root], sh.at(Gs, goal[root]))[:, 0] - goal[root, 0]); shift[s] = np.array([dx, *Q["at"]]); goal[on_s & ear, 0] += dx
+    near = fix_t & (ws > 0)
+    D[near] = ws[near, None] * (goal - A)[near] + (1 - ws[near, None]) * D[near]
     # 라플라스 방정식: 자유로운 점은 이웃의 평균이 된다
     L = (sparse.diags(deg) - Lu).tocsr()
     if K.get("solve") == "biharmonic":                                          # 두 번 겹친 라플라스: 경계에서 기울기까지 이어져 접힌 곳이 생기지 않는다
@@ -155,42 +230,82 @@ def _field(cfg):
         for k in range(3): D[fi, k] = spsolve(Lff, -Lfc @ D[ci, k])
         return D
     D = solve(D, free)
-    # 귀는 옆머리에 붙어 있으므로 둘레의 옆머리가 옮긴 만큼 통째로 옮긴다(풀어 두면 귀 뒤가 접혔다)
-    for s in (1, -1):
-        e = ear & (np.sign(A[:, 0]) == s)
-        if not e.any(): continue
-        lo, hi = A[e].min(0) - K["ear_ring"], A[e].max(0) + K["ear_ring"]
-        ringp = on & ~ear & ~fix_0 & (A > lo).all(1) & (A < hi).all(1) & (A[:, 1] > A[e, 1].mean())
-        if ringp.any(): D[e] = D[ringp].mean(0)
-    D = solve(D, free & ~ear)
+    # 귀를 뺀 살을 새 머리의 겉 위에 눕힌다. 얼굴 쪽과 목 쪽으로는 고르게 줄인다
+    P1 = A + D; lay = smoothstep(B["lay_y"][0], B["lay_y"][1], P1[:, 1]) * smoothstep(B["lay_z"][0], B["lay_z"][1], P1[:, 2]) * (on & ~ear)
+    P2 = sh.put(P1, sh.at(Gs, P1)); P2 = np.where((lay > 0)[:, None], P1 + (P2 - P1) * lay[:, None], P1)
+    # 겹쳐서 뒤집히거나 바늘처럼 가는 삼각형의 둘레는 겉을 따라 고르게 편다
+    mov = (lay > 0.5) & ~ear; tm = Tg_tri[mov[Tg_tri].any(1) & ~ear[Tg_tri].any(1)]; nflip = []
+    for it in range(B["relax"]):
+        n = np.cross(P2[tm[:, 1]] - P2[tm[:, 0]], P2[tm[:, 2]] - P2[tm[:, 0]]); out_n = P2[tm].mean(1) - [mid, B["center"][0], B["center"][1]]; out_n[:, 2] = np.maximum(out_n[:, 2], 0)
+        cs = (n * out_n).sum(1) / np.maximum(np.linalg.norm(n, axis=1) * np.linalg.norm(out_n, axis=1), 1e-15); badt = cs < B["relax_cos"]; nflip.append(int(badt.sum()))
+        if not badt.any(): break
+        seed = np.zeros(len(A), bool); seed[np.unique(tm[badt])] = True; w = np.clip(1.25 - ring_dist(len(A), e_uv, seed, 3) / 4.0, 0, 1) * mov
+        avg = (Lu @ P2) / np.maximum(deg, 1)[:, None]; P3 = P2 + (avg - P2) * 0.5 * w[:, None]; r3 = sh.at(Gs, P3); P4 = sh.put(P3, r3)
+        P2 = np.where((w > 0)[:, None], P3 + (P4 - P3) * lay[:, None], P2)
+    # 정수리를 낮춘다. 0.1.102의 두피는 머리카락의 꼭대기까지 부풀어 있어서, 삭발한 머리 사진 다섯 장에 같은 각도로 겹치면 정수리가 0~1.6 cm(가운데값 1.0) 높고,
+    # 이마 위 모서리가 1 cm쯤 나와 있었다(사용자, 12-28: "윗통수가 너무 높지 않아?"). 돔 전체를 위아래로 눌러서 둥근 모양을 지키고, 보이는 이마(z[0] 아래)는 그대로 둔다
+    R = K.get("crown")
+    if R:
+        d3 = P2 - sh.o; hd = np.maximum(np.hypot(d3[:, 0], d3[:, 1]), 1e-9); fr = smoothstep(0.2, 0.9, -d3[:, 1] / hd); z0 = R["z"][0] * fr + R["z"][1] * (1 - fr); top2 = P2[on & ~ear, 2].max()
+        u = np.clip((P2[:, 2] - z0) / (top2 - z0), 0, 1) * (on & ~ear); ang = np.degrees(np.arctan2(d3[:, 2], hd)); c0, c1, c2 = R["corner"]["ang"]
+        q = R["corner"]["pull"] * fr * smoothstep(c0, c1, ang) * (1 - smoothstep(c1, c2, ang)) * (on & ~ear)
+        P2 = P2 - d3 * q[:, None]; P2[:, 2] -= R["drop"] * u ** R["power"]
+    D = P2 - A
     D[~on] = 0
     info = dict(scale=sc, pitch=pitch, err_mm=err * 1000, mid_cm=mid * 100, scalp=int(scalp.sum()), face=int(face.sum()), ear=int(ear.sum()),
-                fix_t=int(fix_t.sum()), fix_0=int(fix_0.sum()), free=int(free.sum()), max_cm=float(np.linalg.norm(D, axis=1).max() * 100))
+                fix_t=int(fix_t.sum()), fix_0=int(fix_0.sum()), free=int(free.sum()), flipped=nflip[:1] + nflip[-1:], relax=len(nflip), ear_shift_cm=[np.round(shift[s] * 100, 2).tolist() for s in (1, -1)], max_cm=float(np.linalg.norm(D, axis=1).max() * 100))
     return D, info, Tgt, dict(scalp=scalp, face=face, ear=ear, fix_t=fix_t, fix_0=fix_0, free=free)
+
+
+def _all(cfg):
+    import json
+    key = json.dumps([cfg["head"], cfg["head_reuse"]["atlas"]], sort_keys=True, default=str)
+    if key not in _CACHE: _CACHE[key] = _field(cfg)
+    return _CACHE[key]
 
 
 def field(cfg):
     """(D, info): 0.1.102 머리의 바탕 메시 점마다 옮길 양(m). 설정이 없으면 None"""
     K = cfg["head"].get("skull")
     if not K: return None
-    import json
-    key = json.dumps([cfg["head"], cfg["head_reuse"]["atlas"]], sort_keys=True)
-    if key not in _CACHE: _CACHE[key] = _field(cfg)
-    D, info, _, _ = _CACHE[key]
-    return D, info
+    return _all(cfg)[:2]
 
 
-def move_points(cfg, P, Vbase=None, k=6):
-    """아무 점(P, 0.1.102의 좌표)이나 가까운 머리 점 k개의 옮긴 양을 거리로 섞어 옮긴다. 설정이 없으면 그대로"""
-    F = field(cfg)
-    if F is None: return P
-    D = F[0]; h = C.Head(C.at(cfg["head"]["from"])); V = h.v if Vbase is None else Vbase
-    src = h.idx[V[h.idx, 2] > cfg["head"]["skull"]["z_min"]]
-    d, j = cKDTree(V[src]).query(P, k=k); j = src[j]
-    exact = d[:, 0] < 1e-7
-    w = 1 / np.maximum(d, 1e-6) ** 2; w /= w.sum(1, keepdims=True)
-    out = P + (w[..., None] * D[j]).sum(1)
-    out[exact] = P[exact] + D[j[exact, 0]]
+def reuse_head(cfg):
+    """다시 쓰는 머리(C.Head). 설정에 head.skull이 있으면 두개골을 손본 자리(v)로 낸다. 그림에 맞추는 see.py는 손보지 않은 머리를 쓴다(축척이 바뀌지 않게)"""
+    h = C.Head(C.at(cfg["head"]["from"])); F = field(cfg)
+    if F is not None: h.v = h.v + F[0]
+    return h
+
+
+def move_skin(cfg, sk, body_of):
+    """0.1.102의 게임 파일 속 살(잘게 나눈 메시)을 두개골의 옮긴 양만큼 옮긴다. 바탕 메시와 같은 점은 그대로 옮기고, 그 사이의 점은 이웃한 점의 평균만큼 옮긴다(라플라스 방정식).
+    바탕 점과 이어지지 않은 조각(눈알, 입속)은 옮기지 않는다. 옮긴 점의 둘레만 법선을 다시 셈한다"""
+    D = field(cfg)[0]; pos = sk["pos"].astype(np.float64); tri = sk["tri"]; n = len(pos)
+    _, w = np.unique(np.round(pos / 1e-6).astype(np.int64), axis=0, return_inverse=True); w = w.ravel(); m = w.max() + 1
+    known = np.zeros(m, bool); X = np.zeros((m, 3)); b = body_of >= 0; known[w[b]] = True; X[w[b]] = D[body_of[b]]
+    e = np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]); e = np.unique(np.sort(w[e], 1), axis=0); e = e[e[:, 0] != e[:, 1]]
+    Lu = sparse.coo_matrix((np.ones(len(e) * 2), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), (m, m)).tocsr()
+    _, comp = sparse.csgraph.connected_components(Lu, directed=False); has = np.zeros(comp.max() + 1, bool); has[comp[known]] = True
+    free = np.nonzero(~known & has[comp])[0]; L = (sparse.diags(np.asarray(Lu.sum(1)).ravel()) - Lu).tocsr(); fix = np.nonzero(known)[0]
+    A = L[free][:, free].tocsc(); B = L[free][:, fix]
+    for k in range(3): X[free, k] = spsolve(A, -B @ X[fix, k])
+    new = pos + X[w]; moved = np.linalg.norm(X[w], axis=1) > 1e-6
+    N0 = vertex_normals_tri(pos, tri); N1 = vertex_normals_tri(new, tri); touch = np.zeros(m, bool); touch[w[np.unique(tri[moved[tri].any(1)])]] = True; touch = touch[w]
+    nrm = sk["nrm"].astype(np.float64).copy(); nrm[touch] = N1[touch]
+    sk["pos"] = new.astype(sk["pos"].dtype); sk["nrm"] = nrm.astype(sk["nrm"].dtype)
+    return int(moved.sum())
+
+
+def lift_hair(cfg, P):
+    """머리카락의 점이 새 두피 밑으로 들어가지 않게 바깥으로 민다. 머리 모양(바깥선)은 그림에 맞춘 것이라 그 밖의 점은 그대로 둔다"""
+    K = cfg["head"]["skull"]; D, info, _, cls = _all(cfg); h = C.Head(C.at(cfg["head"]["from"])); A = h.v; B = K["blend"]
+    on = np.zeros(len(A), bool); on[h.idx[A[h.idx, 2] > K["z_min"]]] = True; T = h.face_t[on[h.face_t].all(1)]; T = T[~cls["ear"][T].any(1)]
+    sh = Shell(info["mid_cm"] / 100, *B["center"], B["z0"]); G0 = sh.smooth(sh.grid(tri_samples(A, T)), 1, 1); G1 = sh.smooth(sh.grid(tri_samples(A + D, T)), 1, 1)
+    P = np.asarray(P, np.float64); _, s, r = sh.to(P); g0, g1 = sh.at(G0, P), sh.at(G1, P); gap = K["hair_gap"]
+    inside = (s < sh.z0 + 0.01) | (r < g0 - 0.004)                               # 목 아래이거나, 처음부터 두피 밑에 묻힌 뿌리
+    want = np.where(inside, r, np.maximum(r, g1 + np.clip(r - g0, 0, gap)))
+    out = sh.put(P, want); out[want <= r + 1e-9] = P[want <= r + 1e-9]
     return out
 
 

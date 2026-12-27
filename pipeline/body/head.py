@@ -11,6 +11,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 sys.path.insert(0, os.path.dirname(__file__))
 import common as C
+import skull as SK
 
 G2B = np.array([[1.0, 0, 0], [0, 0, -1.0], [0, 1.0, 0]])                   # glTF (x, y 위, z 앞) → 모형 (x, -y 앞, z 위)
 COMP = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
@@ -73,7 +74,7 @@ def head_parts(cfg, out):
     from shape import Template
     tp = Template.of(cfg); dn = np.load(os.path.join(out, "down.npz")); H = cfg["head_reuse"]
     old = np.load(C.at(H["rig"])); P = HD_primitives(C.at(H["glb"])); V = dn["v"]; Vo = old["body.v"]
-    same = np.linalg.norm(Vo - V, axis=1) < 1e-6
+    F = SK.field(cfg); same = np.linalg.norm((Vo if F is None else Vo + F[0]) - V, axis=1) < 1e-6      # 두개골을 손봤으면(skull.py) 손본 자리와 견준다
     f = tp.f; qa = [q[q >= 0] for q in f]; isbody = tp.body[np.maximum(f, 0)].all(1)
     fixed = isbody & np.array([same[q].all() for q in qa])
     vq = {}
@@ -119,6 +120,10 @@ def head_parts(cfg, out):
     aid = np.array([not tp.body[t[t >= 0]].any() for t in bt])                  # 눈알, 이, 혀 (바탕 메시의 도우미 메시이거나 0.1.102가 더한 것)
     keep = np.array([(aid[i] and (helper[i] or (bt[i] >= 0).any())) or (owner[i] >= 0 and hq[owner[i]]) for i in range(len(bt))])
     keep &= np.array([same[t[t >= 0]].all() for t in bt])
+    if F is not None:
+        n = SK.move_skin(cfg, sk, body_of)
+        for k in ("hair", "strand"): P[k]["pos"] = SK.lift_hair(cfg, P[k]["pos"]).astype(P[k]["pos"].dtype)
+        print("두개골을 손본 만큼 살의 점 %d개를 옮기고, 새 두피에 닿는 머리카락을 밖으로 밀었다" % n)
     return {"parts": P, "skin_keep": keep, "skin_body": body_of, "limb_quads": limb_q, "head_quads": hq, "ring": ring, "sink": sink, "same": same}
 
 
