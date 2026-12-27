@@ -6,7 +6,9 @@
   "front": "inputs/people/lady-body-t.png",
   "left": "inputs/people/lady-body-t-left.png",
   "back": "inputs/people/lady-body-t-back.png",
-  "down": "inputs/people/lady-body-down.png", "down_left": "inputs/people/lady-body-down-left.png", "down_back": "inputs/people/lady-body-down-back.png"
+  "down": "inputs/people/lady-body-down.png",
+  "down_left": "inputs/people/lady-body-down-left.png",
+  "down_back": "inputs/people/lady-body-down-back.png"
  },
  "head": {
   "note": "0.1.102의 머리를 그대로 쓴다(사용자의 결정 12-26). 작업 폴더의 skin.npz(머리와 목의 점, 머리카락과 속눈썹, 가중치), tex.npz(살 아틀라스의 좌표)를 읽는다",
@@ -81,7 +83,11 @@
     "fade": 0.06,
     "hair_to": 1.33,
     "hair_window": 0.04,
-    "note": "옆 그림의 등을 살이 끝나는 곳까지만 앞뒤로 옮긴다(12-27, 사용자가 고른 방법: 살이 배경이나 끈의 안쪽에 닿는 높이에서만, 살이 끝나는 곳까지만). start: 모형의 등보다 이만큼(m) 안쪽에서 뒤로 걷기 시작한다. bg_lum: 흰 배경으로 보는 밝기의 아래 끝. suit_lum, suit_blue: 수영복과 끈으로 보는 밝기의 위 끝과 푸른 정도. string_w: 가로로 이보다 좁은 수영복 색은 끈으로 보고 그 안쪽 면까지 쓰며, 넓으면 가슴띠로 보고 그 줄을 버린다. window, outlier: 둘레의 중앙값에서 벗어난 줄을 버린다. torso_x: 등의 앞뒤를 잴 몸통의 폭. smooth: 높이마다의 차이를 펴는 폭. fade: 위아래에서 0으로 줄이는 폭. hair_to, hair_window: 이 높이 아래에서는 살이 머리카락에서 끝난 줄도 '등은 적어도 거기까지'로 쓰고(뒤로 미는 데만), 머리카락 물결은 이 창의 낮은 백분위로 거른다. 초록 점 높이(1.03~1.23 m)에서만 옮기면 어깨뼈 아래(1.25 m)에 0.8 cm의 턱이 생겨서 사용자가 이 판을 골랐다(12-27). 1.33 m 위는 위팔이 보일 수 있어 쓰지 않는다(Claude가 정한 값)."
+    "note": "옆 그림의 등을 살이 끝나는 곳까지만 앞뒤로 옮긴다(12-27, 사용자가 고른 방법: 살이 배경이나 끈의 안쪽에 닿는 높이에서만, 살이 끝나는 곳까지만). start: 모형의 등보다 이만큼(m) 안쪽에서 뒤로 걷기 시작한다. bg_lum: 흰 배경으로 보는 밝기의 아래 끝. suit_lum, suit_blue: 수영복과 끈으로 보는 밝기의 위 끝과 푸른 정도. string_w: 가로로 이보다 좁은 수영복 색은 끈으로 보고 그 안쪽 면까지 쓰며, 넓으면 가슴띠로 보고 그 줄을 버린다. window, outlier: 둘레의 중앙값에서 벗어난 줄을 버린다. torso_x: 등의 앞뒤를 잴 몸통의 폭. smooth: 높이마다의 차이를 펴는 폭. fade: 위아래에서 0으로 줄이는 폭. hair_to, hair_window: 이 높이 아래에서는 살이 머리카락에서 끝난 줄도 '등은 적어도 거기까지'로 쓰고(뒤로 미는 데만), 머리카락 물결은 이 창의 낮은 백분위로 거른다. 초록 점 높이(1.03~1.23 m)에서만 옮기면 어깨뼈 아래(1.25 m)에 0.8 cm의 턱이 생겨서 사용자가 이 판을 골랐다(12-27). 1.33 m 위는 위팔이 보일 수 있어 쓰지 않는다(Claude가 정한 값). pictures: 살이 끝나는 곳을 잴 옆 그림들(t = T 자세, down = 팔을 내린 자세). 높이마다 더 뒤에 있는 살을 따른다. 사용자가 게임 안의 팔 내린 옆모습을 보고 \"등은 좀 더 두꺼워져야해\"라고 했고(12-27), 팔을 내린 옆 그림의 등이 T 자세 옆 그림보다 0.4~1.1 cm 뒤에 있었다. 두꺼운 쪽을 따르는 것은 Claude가 정한 결정이고, 사용자가 후보를 보고 넣으라고 했다.",
+    "pictures": [
+     "t",
+     "down"
+    ]
    },
    "arm_y": 10.0,
    "bust_edge": [
@@ -100,6 +106,17 @@
     ],
     "grow": 2,
     "blend": 3
+   },
+   "skin_front": {
+    "from": 1.0,
+    "to": 1.24,
+    "pictures": [
+     "t",
+     "down"
+    ],
+    "smooth": 0.015,
+    "fade": 0.04,
+    "note": "몸통의 앞쪽 반을 옆 그림들의 앞선(머리카락을 뺀 몸의 가장 앞, 그림들의 평균)에 맞춘다. from~to(m)에서 재고, 위아래 fade(m)에 걸쳐 0으로 줄이고, 차이는 smooth(m)로 편다. 사용자: \"명치 아래의 복부 라인은 좀 더 들어가야\" (12-27). 가슴 밑(1.17~1.22 m)에서 모형이 두 그림보다 0.4~0.8 cm 앞이었다. 값은 Claude가 정했고, 사용자가 후보를 보고 넣으라고 했다."
    }
   }
  },
@@ -306,8 +323,20 @@
   "chroma_flatten": 0.8,
   "ratio_front": 0.5,
   "side_suit_yield": 0.5,
-  "armpit": {"below": 0.05, "forward": 0.03, "radius": 0.12, "sigma": 12, "max_gain": 1.8},
-  "fill_dark_pow": 2.0
+  "armpit": {
+   "below": 0.05,
+   "forward": 0.03,
+   "radius": 0.12,
+   "sigma": 12,
+   "max_gain": 1.8
+  },
+  "fill_dark_pow": 2.0,
+  "suit_vote": {
+   "sigma": 2,
+   "at": 0.5,
+   "hole_px": 800,
+   "note": "살과 수영복을 그림마다의 판정을 무게로 나눠 정한다. 어느 그림에도 없는 곳은 둘레의 판정으로 채우고, 판정의 몫을 sigma 화소로 펴서 at보다 크면 수영복으로 본다. 수영복 안의 hole_px 화소보다 작은 구멍은 메운다. 전에는 그림에 없는 곳을 모두 살로 채워서, 겨드랑이 옆 윗도리가 앞 그림의 조각과 옆 그림의 조각으로 갈라지고 사이로 살이 비쳤다(12-27). 값은 Claude가 정했고, 사용자가 후보를 보고 넣으라고 했다."
+  }
  },
  "hair": {
   "substeps": 4,
