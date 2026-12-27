@@ -11,11 +11,18 @@ extends RefCounted
 const SHOTS := {
 	"over": {"back": 1.15, "side": 0.62, "up": 0.10, "low": 0.16, "fov": 46.0},
 	"bust": {"dist": 1.20, "side": 32.0, "up": 0.03, "low": 0.13, "fov": 40.0},
-	"face": {"dist": 0.95, "side": 30.0, "up": 0.0, "low": 0.035, "fov": 31.0},
+	"face": {"dist": 1.10, "side": 18.0, "up": 0.0, "low": 0.035, "fov": 31.0, "aside": 0.05, "roam": true},
 }
+# 이야기하는 동안의 카메라 워킹(roam): 처음 9초 동안 천천히 다가가고, 그 뒤로도 얼굴을 축으로 느리게 돌며 조금씩 멀어졌다 다가온다.
+# 주기를 서로 다르게 두어서 되풀이가 눈에 띄지 않는다
+const PUSH := 0.24     # 다가가는 거리(m)
+const PUSH_S := 9.0
+const ARC := 15.0      # 옆으로 도는 폭(도)
+const ARC_S := 24.0
+const HERO_GAP := 0.36 # 카메라가 주인공의 몸의 가운데에 이보다 가까워지지 않는다(m)
 # 할 수 있는 일. shot: 고르면 갈 자리, secs: 이만큼 뒤에 어깨 너머로 돌아온다(0이면 돌아가기를 누를 때까지), nod: 상대가 고개를 숙이는 정도(rad)
 const ACTS := [
-	{"id": "greet", "text": "인사하기", "shot": "bust", "secs": 3.2, "nod": 0.42},
+	{"id": "greet", "text": "인사하기", "shot": "bust", "secs": 3.2, "nod": 0.30},
 	{"id": "chat", "text": "이야기하기", "shot": "face", "secs": 0.0, "nod": 0.0},
 ]
 const NAME := {"wife": "아내", "lady": "영주의 아내"}
@@ -38,7 +45,17 @@ var from := {}
 var align_s := 0.4
 var turning := false  # 상대가 몸을 돌리는 중
 var home_yaw := 0.0   # 끝난 뒤에 돌아갈 평소 카메라의 방향
-var orbit := Vector2.ZERO # 손가락으로 조금 돌려 본 각도
+var orbit := Vector2.ZERO # 손가락으로 돌려 본 각도. 옆으로는 끝없이 돈다
+var zoom := 1.0           # 두 손가락으로 당기고 민 비율
+var roam := 0.0           # 카메라 워킹의 시계(초). 손가락으로 돌리는 동안에는 멈춘다
+var roam_k := 1.0
+# 상대의 주목
+var head := Vector2.ZERO   # 고개에 더하는 각도 (옆, 위아래)
+var lens := 0.0            # 주인공의 눈(0)과 카메라(1) 사이의 어디를 보는지
+var flick := Vector2.ZERO  # 눈과 입 사이를 옮겨 다니는 작은 눈짓
+var flick_t := 0.0
+var hum_t := 0.0           # 다음에 고개를 끄덕일 때까지의 시간
+var hum := 0.0             # 끄덕이는 크기
 
 # 카메라: 자리, 보는 점, 화각과 그 빠르기
 var cam_on := false
@@ -75,7 +92,9 @@ func press(i: int) -> void:
 	if p == null or labels()[i] == "": return
 	act = null if act != null else ACTS[i]
 	act_t = 0.0
+	roam = 0.0
 	orbit = Vector2.ZERO
+	zoom = 1.0
 
 func start(q: Dictionary) -> void:
 	if p != null: return
@@ -84,6 +103,10 @@ func start(q: Dictionary) -> void:
 	t = 0.0
 	armed = false
 	orbit = Vector2.ZERO
+	zoom = 1.0
+	head = Vector2(q.gaze, q.nod)
+	lens = 0.0
+	hum_t = 4.0
 	var h := Vector2(hero.position.x, hero.position.z)
 	var d: Vector2 = q.pos - h
 	var u := d.normalized() if d.length() > 0.05 else Vector2(sin(hero.yaw), cos(hero.yaw))
@@ -158,6 +181,10 @@ func _settle() -> void:
 func _face() -> Vector3:
 	return (p.sk as Skeleton3D).global_transform * (p.sk as Skeleton3D).get_bone_global_pose(p.head).origin + Vector3(0, 0.07, 0)
 
+func hero_face() -> Vector3:
+	var sk: Skeleton3D = hero.rig.sk
+	return sk.global_transform * sk.get_bone_global_pose(sk.find_bone("head")).origin + Vector3(0, 0.07, 0)
+
 # 한 프레임. 주인공을 움직였으면 참을 돌려준다
 func step(dt: float, stick: Dictionary) -> bool:
 	if p == null: return false
@@ -185,15 +212,48 @@ func step(dt: float, stick: Dictionary) -> bool:
 		if absf(a) < 0.12: _settle()
 	if act != null:
 		act_t += dt
-		if act.nod > 0.0: p.nod -= act.nod * sin(PI * clampf((act_t - 0.55) / 1.0, 0.0, 1.0)) * dt * 4.0 # 카메라가 다가간 뒤에 고개를 숙인다
 		if act.secs > 0.0 and act_t > act.secs: act = null
-	# 이쪽을 본다. 쉬지 않고 쳐다보면 섬뜩하므로(#44) 눈을 돌리는 것은 그대로 두고, 그 시간만 줄인다
-	if p.met or t > 0.4:
-		if not p.met: p.meet = minf(p.meet, 0.8)
-	else:
-		p.met = false
-		p.meet = 0.0
+	_attend(dt)
 	return true
+
+# 상대가 이쪽에 주목한다. 처음 판은 눈을 자주 돌리게 두었는데, 사용자가 이야기 중에 시선이 다른 데로 간다고 했다.
+# people.gd는 서 있는 동작에 고개를 더 돌리기만 하므로, 동작이 고개를 돌린 만큼 시선이 빗나간다. 그래서 지난 프레임의 고개를 재서
+# 그만큼 되돌리고, 남는 것은 눈동자가 메운다. 굳은 얼굴로 쏘아보지 않도록(#44) 눈과 입 사이의 작은 눈짓과 끄덕임을 넣는다.
+# 카메라가 두 사람 사이로 들어오면 주인공과 카메라의 사이를 봐서, 화면을 보는 사람과 눈이 맞는다
+func _attend(dt: float) -> void:
+	var sk: Skeleton3D = p.sk
+	var f := ((sk.global_transform.basis * sk.get_bone_global_pose(p.head).basis).orthonormalized() * sk.get_bone_global_rest(p.head).basis.orthonormalized().inverse()) * Vector3.BACK
+	var sway := Vector2(angle_difference(p.yaw, atan2(f.x, f.z)) - p.gaze, asin(clampf(f.y, -1.0, 1.0)) - p.nod) # 동작이 돌린 고개
+	var e := _face()
+	var him := hero_face() - e
+	var cam: Vector3 = main.camera.position - e
+	var near := 0.0
+	if act != null: near = 0.7 * (1.0 - smoothstep(0.45, 0.95, him.angle_to(cam)))
+	lens = lerpf(lens, near, 1.0 - exp(-dt * 2.5))
+	var d := him.normalized().slerp(cam.normalized(), lens) if him.angle_to(cam) < 3.0 else him.normalized()
+	var to := Vector2(angle_difference(p.yaw, atan2(d.x, d.z)), asin(clampf(d.y, -1.0, 1.0)))
+	flick_t -= dt
+	if flick_t <= 0.0:
+		flick_t = randf_range(0.5, 1.6)
+		flick = [Vector2(0.017, 0.0), Vector2(-0.017, 0.0), Vector2(0.0, -0.03)][randi() % 3]
+	# 듣는 동안 가끔 고개를 작게 끄덕인다. 인사할 때는 카메라가 다가간 뒤에 깊이 숙인다
+	hum_t -= dt
+	if hum_t < -0.8:
+		hum_t = randf_range(3.0, 6.5)
+		hum = randf_range(0.06, 0.11)
+	var bow := hum * sin(PI * clampf(-hum_t / 0.8, 0.0, 1.0)) if act != null and act.nod <= 0.0 else 0.0
+	if act != null and act.nod > 0.0: bow = act.nod * sin(PI * clampf((act_t - 0.55) / 1.1, 0.0, 1.0))
+	var want := to * 0.9 - sway * 0.85
+	head = head.lerp(Vector2(clampf(want.x, -0.92, 0.92), clampf(want.y, -0.3, 0.3)), 1.0 - exp(-dt * 3.5))
+	p.gaze = head.x
+	p.nod = head.y - bow
+	# people.gd는 눈동자를 "바라볼 쪽 + 눈짓 - 고개"로 돌린다. 눈짓의 자리에 모자란 만큼을 넣는다
+	var o: Vector3 = hero.position - p.node.position
+	var aim_at := Vector2(clampf(angle_difference(p.yaw, atan2(o.x, o.z)), -1.05, 1.05), clampf(atan2(o.y + 0.10, Vector2(o.x, o.z).length()), -0.3, 0.3))
+	p.met = true
+	p.meet = 1.0
+	p.dart = 1.0
+	p.glance = to + flick - sway - aim_at
 
 # 고른 자리의 카메라 [자리, 보는 점, 화각]
 func _shot() -> Array:
@@ -207,15 +267,23 @@ func _shot() -> Array:
 		c = Vector3(q.x, maxf(face.y, hero.position.y + 1.62) + float(s.up), q.y)
 	else:
 		var b := deg_to_rad(float(s.side))
-		var q: Vector2 = Vector2(face.x, face.z) + (-u * cos(b) + right * sin(b)) * float(s.dist)
-		c = Vector3(q.x, face.y + float(s.up), q.y)
+		var far := float(s.dist)
+		var up := float(s.up)
+		if s.has("roam"):
+			var k := smoothstep(0.0, PUSH_S, roam)
+			far += -PUSH * k + 0.06 * sin(TAU * roam / 31.0) * k
+			b += deg_to_rad(ARC) * sin(TAU * roam / ARC_S)
+			up += 0.02 * sin(TAU * roam / 17.0)
+		var q: Vector2 = Vector2(face.x, face.z) + (-u * cos(b) + right * sin(b)) * far
+		c = Vector3(q.x, face.y + up, q.y)
 	var look := face - Vector3(0, float(s.low), 0)
 	if s.has("back"): look += Vector3(right.x, 0, right.y) * 0.12
-	# 손가락으로 끌면 보는 점을 축으로 조금 돌아 본다
-	var arm := (c - look).rotated(Vector3.UP, orbit.x)
+	# 손가락으로 끌면 보는 점을 축으로 돈다
+	var arm := (c - look).rotated(Vector3.UP, orbit.x) * zoom
 	arm = arm.rotated(arm.cross(Vector3.UP).normalized(), orbit.y)
 	c = look + arm * world.camera_clear(look, look + arm)
 	c.y = maxf(c.y, main._cam_floor(c))
+	if s.has("aside"): look += (look - c).cross(Vector3.UP).normalized() * float(s.aside) # 오른쪽의 버튼을 비켜, 얼굴을 조금 왼쪽에 둔다
 	return [c, look, float(s.fov)]
 
 # 멈춰 있다가 떠나 멈추며 닿는 움직임(임계 감쇠). [새 값, 새 빠르기]
@@ -226,13 +294,36 @@ static func _glide(x, v, to, dt: float) -> Array:
 	var n = (v + d * w) * dt
 	return [to + (d + n) * e, (v - n * w) * e]
 
+# 손가락으로 돌리고 당긴다. 가려는 자리와 지금의 자리를 함께 돌려서, 손가락을 바로 따라온다
+func _drag(look: Dictionary) -> void:
+	var px := 720.0 / maxf(main.get_viewport().get_visible_rect().size.y, 1.0)
+	var was := orbit
+	orbit.x -= look.x * 0.0065 * px
+	orbit.y = clampf(orbit.y + look.y * 0.004 * px, -0.35, 0.8)
+	zoom = clampf(zoom * look.zoom, 0.75, 2.2)
+	if orbit == was: return
+	var arm := (pos - eye).rotated(Vector3.UP, orbit.x - was.x)
+	pos = eye + arm.rotated(arm.cross(Vector3.UP).normalized(), orbit.y - was.y)
+
+# 카메라가 주인공의 몸을 지나가지 않게 옆으로 비킨다
+func _clear_hero() -> void:
+	if pos.y > hero.position.y + 2.05: return
+	var h := Vector2(hero.position.x, hero.position.z)
+	var d := Vector2(pos.x, pos.z) - h
+	if d.length() >= HERO_GAP: return
+	d = (d.normalized() if d.length() > 0.01 else Vector2(1, 0)) * HERO_GAP + h
+	pos.x = d.x
+	pos.z = d.y
+
 # 평소의 카메라를 놓은 뒤에 부른다. 집중하는 동안과 돌아가는 동안에는 카메라를 이쪽에서 정한다
 func aim(dt: float, look: Dictionary) -> void:
 	if not cam_on: return
 	var cam: Camera3D = main.camera
 	var base := [cam.position, cam.position - cam.global_basis.z * 3.0, 48.0]
 	if p != null:
-		orbit = Vector2(clampf(orbit.x - look.x * 0.004, -0.35, 0.35), clampf(orbit.y + look.y * 0.003, -0.12, 0.2))
+		_drag(look)
+		roam_k = 0.0 if look.x != 0.0 or look.y != 0.0 else move_toward(roam_k, 1.0, dt / 2.5) # 손가락으로 돌리면 멈췄다가 천천히 잇는다
+		roam += dt * roam_k
 		face = face.lerp(_face(), 1.0 - exp(-dt * 3.0))
 		var s := _shot()
 		var a := _glide(pos, pos_v, s[0], dt)
@@ -244,6 +335,7 @@ func aim(dt: float, look: Dictionary) -> void:
 		a = _glide(fov, fov_v, s[2], dt)
 		fov = a[0]
 		fov_v = a[1]
+		_clear_hero()
 		# 평소의 카메라도 같은 쪽 뒤에 두어, 끝났을 때 조금만 물러나면 되게 한다
 		main.cam.yaw += angle_difference(main.cam.yaw, home_yaw) * (1.0 - exp(-dt * 3.0))
 		main.cam.pitch = lerpf(main.cam.pitch, 0.14, 1.0 - exp(-dt * 3.0))

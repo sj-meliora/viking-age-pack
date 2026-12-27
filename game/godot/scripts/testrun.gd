@@ -964,6 +964,18 @@ func _interact() -> void:
 	if l1 != ["인사", ""] or l2 != ["인사", "건네기"] or not none or said != ["hi"]: bad.append("조건")
 	print("상호 작용 시험: ", "통과" if bad.is_empty() else "::error::실패 " + ", ".join(bad))
 
+# 상대의 시선(고개와 눈동자)이 주인공의 얼굴과 카메라 사이에서 벗어난 각(도)
+func _gaze_off(p: Dictionary) -> float:
+	var sk: Skeleton3D = p.sk
+	var f := ((sk.global_transform.basis * sk.get_bone_global_pose(p.head).basis).orthonormalized() * sk.get_bone_global_rest(p.head).basis.orthonormalized().inverse()) * Vector3.BACK
+	var g := Vector2(atan2(f.x, f.z) + p.eyes.x, asin(f.y) + p.eyes.y)
+	var e := sk.global_transform * sk.get_bone_global_pose(p.head).origin + Vector3(0, 0.07, 0)
+	var pts := []
+	for q in [main.talk.hero_face(), main.camera.position]:
+		var d: Vector3 = (q - e).normalized()
+		pts.append(Vector2(g.x + angle_difference(g.x, atan2(d.x, d.z)), asin(d.y)))
+	return rad_to_deg(g.distance_to(Geometry2D.get_closest_point_to_segment(g, pts[0], pts[1])))
+
 # 말을 걸 사람의 둘레에서 설 수 있는 자리. 상대의 앞에서 off(도)만큼 돈 쪽부터 찾는다
 func _beside(p: Dictionary, off: float, away: float) -> Vector2:
 	for k in 24:
@@ -1059,15 +1071,49 @@ func _talk() -> void:
 		main._press(1)
 		go.call(60, IDLE, true)
 		see.call("이야기하기", 0.30)
+		# 20초 동안: 시선이 주인공과 카메라 사이에서 벗어난 각, 카메라가 움직인 길이, 주인공의 몸과의 거리
+		var off_sum := 0.0
+		var off_max := 0.0
+		var road := 0.0
+		var gap := INF
+		for i in 600:
+			var c0: Vector3 = main.camera.position
+			go.call(1, IDLE, true)
+			road += c0.distance_to(main.camera.position)
+			gap = minf(gap, Vector2(main.camera.position.x - h.position.x, main.camera.position.z - h.position.z).length())
+			var o := _gaze_off(p)
+			off_sum += o
+			off_max = maxf(off_max, o)
+		print("  이야기 20초: 시선이 벗어난 각 평균 %.1f도, 가장 클 때 %.1f도, 카메라가 움직인 길이 %.2f m, 주인공과 %.2f m" % [off_sum / 600.0, off_max, road, gap])
+		if off_sum / 600.0 > 2.5 or off_max > 7.0: bad.append(name + ": 이야기 중에 시선이 벗어남")
+		if road < 0.4 or road > 4.0: bad.append(name + ": 카메라 워킹")
+		if gap < 0.33: bad.append(name + ": 카메라가 주인공에게 닿음")
+		# 손가락으로 끌면 한 바퀴를 돈다
+		var turned := 0.0
+		var last := 0.0
+		var fc: Vector3 = tk.face
+		for i in 90:
+			var a0 := atan2(main.camera.position.x - fc.x, main.camera.position.z - fc.z)
+			main.input.look_delta = Vector2(12, 0) * get_viewport().get_visible_rect().size.y / 720.0
+			_step(dt, IDLE)
+			last = angle_difference(a0, atan2(main.camera.position.x - fc.x, main.camera.position.z - fc.z))
+			turned += last
+		print("  끌어서 돈 각 %d도" % rad_to_deg(absf(turned)))
+		if absf(turned) < 4.0 and not w.indoors(p.pos.x, p.pos.y): bad.append(name + ": 끌어도 돌지 않음")
+		main.input.look_delta = Vector2.ZERO
+		for i in 30: _step(dt, IDLE)
+		was.p = main.camera.position
+		was.v = Vector3.ZERO
+		was.f = -main.camera.global_basis.z
 		if not (got[0] * 1.3 < got[1] and got[1] * 1.3 < got[2]): bad.append(name + ": 다가가는 차례 %s" % [got])
 		main._press(0)
 		go.call(60, IDLE, true)
 		if tk.act != null or not tk.busy(): bad.append(name + ": 돌아가기")
 		go.call(10, _stick(0, 1, 0.5), false)
-		var walked := h.speed
+		var walked := h.state == "walk" # 울타리 곁에서는 비켜 가느라 느리다
 		go.call(35, IDLE, false) # 계속 걸으면 벽에 막힌 평소의 카메라까지 함께 재게 된다
 		if tk.busy() or tk.cam_on or absf(main.camera.fov - 48.0) > 0.01: bad.append(name + ": 조이스틱으로 그만두지 못함")
-		if walked < 0.3 and c[1] != "night": bad.append(name + ": 그만둔 뒤 걷지 않음")
+		if not walked and c[1] != "night": bad.append(name + ": 그만둔 뒤 걷지 않음")
 		print("  카메라: 빠르기 %.1f m/s, 빠르기의 변화 %.0f m/s², 도는 빠르기 %.0f도/초, 선 채로 주인공이 밀린 거리 %.1f mm" % [top.v, top.a, top.turn, top.slide])
 		if top.v > 11.0 or top.a > 130.0 or top.turn > 160.0: bad.append(name + ": 카메라가 튐")
 		if top.slide > 0.5: bad.append(name + ": 주인공이 밀림")
@@ -1163,14 +1209,15 @@ func _talkfilm() -> void:
 	_set_cam(main.hero.yaw + PI + float(args.get("yaw", "0.4")), 0.14, 4.2)
 	for i in 30: _step(dt, IDLE)
 	var tag := "%s-%s" % [args.get("who", "wife"), args.get("time", "late")]
-	for s in String(args.get("shots", "near,over,bust,face")).split(","):
+	for sh in String(args.get("shots", "near,over,bust,face")).split(","): # face:12는 이야기를 고르고 12초 뒤
+		var s := sh.get_slice(":", 0)
 		if s != "near" and not main.talk.busy():
 			main.interact.run(0)
 			for i in 75: _step(dt, IDLE)
 		if s == "bust" or s == "face":
 			main.talk.act = null
 			main.talk.press(0 if s == "bust" else 1)
-			for i in (50 if s == "bust" else 65): _step(dt, IDLE)
+			for i in (int(float(sh.get_slice(":", 1)) * 30.0) if ":" in sh else (50 if s == "bust" else 65)): _step(dt, IDLE)
 		elif s == "over":
 			main.talk.act = null
 			for i in 60: _step(dt, IDLE)
@@ -1178,7 +1225,7 @@ func _talkfilm() -> void:
 		for i in 3:
 			_step(0.0001, IDLE)
 			await RenderingServer.frame_post_draw
-		_save(out.path_join("%s-%s.png" % [tag, s]))
+		_save(out.path_join("%s-%s.png" % [tag, sh.replace(":", "")]))
 		RenderingServer.render_loop_enabled = false
 	RenderingServer.render_loop_enabled = true
 
