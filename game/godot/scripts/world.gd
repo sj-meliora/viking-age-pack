@@ -3953,7 +3953,9 @@ func update_grass(cam_pos: Vector3, force := false) -> void:
 			var back: bool = l.y < 0.0 and l.y > -house_half().y - 6.0 and absf(l.x) < house_half().x + 3.0
 			if not (front or back): f = 0.0
 		var u := 1.0 - smoothstep(6.0, 13.0, d) if f > 0.0 else 0.0
-		grass_chunks[i].multimesh.visible_instance_count = int((grass_base[i] * f + (grass_counts[i] - grass_base[i]) * u) * grass_level * season_grass)
+		var n := int((grass_base[i] * f + (grass_counts[i] - grass_base[i]) * u) * grass_level * season_grass)
+		grass_chunks[i].multimesh.visible_instance_count = n
+		grass_chunks[i].visible = n > 0 # 빈 덩어리도 보이면 그리기 호출이 나간다. 처음 화면에서 406개 가운데 355개가 비어 있다
 
 # ---------------------------------------------------------------- 개울과 다리 (#19)
 

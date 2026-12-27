@@ -55,7 +55,7 @@ var _swing := 0.0 # 화면이 스스로 도는 빠르기 (rad/s)
 var _calm := 9.0 # 손가락으로 화면을 돌린 뒤로 흐른 시간(초)
 # 집 앞에서 노를 젓고 낚시하는 것을 게임에서 보일지. 사용자가 2026-12-28에 집 앞에는 넣지 않기로 했다. 원해(#77)가 될 때까지, 원해를 만드는
 # 브랜치의 사전 릴리즈에서만 켜서 조작을 해 보는 자리로 쓴다. main에 병합하는 판에서는 끈다
-const AT_HOME := false
+const AT_HOME := true
 var offered := false
 var tilt_test := Vector3.ZERO # 시험용: 배를 이만큼 기운 채로 둔다 (testrun.gd의 --tilt=이물,옆,깊이)
 var settle := 0.0 # 배에 탄 뒤로 흐른 시간(초)

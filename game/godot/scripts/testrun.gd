@@ -128,6 +128,8 @@ func _ready() -> void:
 		main.world.env.fog_light_color = Color(float(c[0]), float(c[1]), float(c[2]))
 	# --grass=0: 풀을 숨겨서 신발처럼 풀에 가려지는 곳의 재질을 본다
 	if args.get("grass", "") == "0":
+		main.world.grass_base.fill(0) # 카메라가 움직여 풀을 다시 고를 때에도 돌아오지 않게 한다
+		main.world.grass_counts.fill(0)
 		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
 	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "ride", "row", "fish", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
