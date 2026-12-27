@@ -119,6 +119,12 @@ func build() -> void:
 	meadow = Meadow.new()
 	add_child(meadow)
 	meadow.build(self)
+	if not "--wrack=0" in OS.get_cmdline_user_args(): # 시험용
+		var wr := Wrack.build(self)
+		if wr != null:
+			_add("beach", wr)
+			summer_only.append(wr)
+			if terrain_mat != null: terrain_mat.set_shader_parameter("wrack_k", 0.30) # 해초 밑의 돌에 남은 부스러기와 물기
 
 # ---------------------------------------------------------------- 노이즈 그림
 

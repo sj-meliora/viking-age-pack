@@ -48,6 +48,7 @@ func _ready() -> void:
 	# --aniso=0~4: 비스듬히 본 텍스처를 몇 번까지 더 읽는지 (0은 1번, 처음 값 2는 4번) (#26)
 	if args.has("aniso"): get_viewport().anisotropic_filtering_level = int(args.aniso) as Viewport.AnisotropicFiltering
 	if args.get("fxaa", "") == "0": get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	if args.get("fxaa", "") == "smaa": get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA
 	if args.has("near"): main.camera.near = float(args.near)
 	if args.has("follow"): main.follow_rate = float(args.follow) # 카메라가 몸을 메우는 빠르기, -1이면 몸을 그대로 따라간다 (#27)
 	# --scale=0.6: 3D를 그리는 해상도의 비율을 정한다 (폰의 자동 화질이 낮춘 해상도를 흉내 낸다)
