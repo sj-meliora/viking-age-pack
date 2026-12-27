@@ -65,7 +65,7 @@ func step(dt: float, sea: Sea, tf: Transform3D, vel: Vector2, v: float, eye: Vec
 		var out := tf.basis * Vector3(sd, 0, 0.25)
 		var k := rng.randf_range(0.55, 1.0) * (0.55 + 0.45 * gun)
 		var fling := Vector3(out.x, 0, out.z) * k * rng.randf_range(1.0, 2.2) + Vector3.UP * k * rng.randf_range(1.8, 3.8)
-		bits.append([at, fling + Vector3(vel.x, 0, vel.y) * 0.72, 0.0, rng.randf_range(0.45, 0.85), rng.randf_range(0.10, 0.26), rng.randf(), k, sd])
+		bits.append([at, fling + Vector3(vel.x, 0, vel.y) * 0.72, 0.0, rng.randf_range(0.45, 0.85), rng.randf_range(0.10, 0.26) * (0.40 + 0.60 * gun), rng.randf(), k, sd]) # 약하게 튀면 작다. 크면 외따로 뜬 홀씨처럼 보인다
 		made += 1
 	var n := 0
 	var keep := []
@@ -87,7 +87,7 @@ func step(dt: float, sea: Sea, tf: Transform3D, vel: Vector2, v: float, eye: Vec
 		var x := y.cross((eye - b[0]).normalized())
 		x = x.normalized() if x.length() > 0.05 else Vector3.RIGHT
 		var s: float = b[4] * (0.7 + 1.3 * sqrt(age))
-		mm.set_instance_transform(n, Transform3D(Basis(x * s, y * s * (1.0 + 0.16 * go.length()), x.cross(y) * s), b[0] - tf.origin))
+		mm.set_instance_transform(n, Transform3D(Basis(x * s, y * s * (1.15 + 0.22 * go.length()), x.cross(y) * s), b[0] - tf.origin))
 		mm.set_instance_custom_data(n, Color(age, b[5], b[6], 0))
 		n += 1
 	bits = keep

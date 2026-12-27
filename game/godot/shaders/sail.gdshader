@@ -52,6 +52,8 @@ void vertex() {
 	VERTEX = p;
 	NORMAL = normalize(cross(b - p, a - p) * -1.0);
 	if (NORMAL.z < 0.0) NORMAL = -NORMAL;
+	// 부푼 돛의 위쪽은 아래를 보아서, 해가 높으면 그을린 것처럼 검어진다. 얇은 양털은 빛이 비치므로 위아래의 기울기를 줄여서 셈한다
+	NORMAL = normalize(NORMAL * vec3(1.0, 0.40, 1.0));
 }
 
 void fragment() {

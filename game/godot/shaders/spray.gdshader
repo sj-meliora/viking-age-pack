@@ -13,8 +13,10 @@ void vertex() {
 
 void fragment() {
 	vec2 q = UV * 2.0 - 1.0;
-	float r = length(q);
-	float n = texture(noise_b, UV * 0.16 + vec2(bit.y * 7.1, bit.y * 3.3)).r * 0.45 + texture(noise_b, UV * 0.62 + vec2(bit.y * 2.7, bit.y * 9.1)).r * 0.55;
+	// 테두리를 조각마다 다르게 일그러뜨리고, 무늬는 튀는 쪽(UV.y)으로 늘인다. 고른 원이면 민들레 홀씨처럼 보인다
+	float w = texture(noise_b, UV * 0.09 + vec2(bit.y * 5.3, bit.y * 1.7)).r;
+	float r = length(q) * (0.70 + 1.10 * w);
+	float n = texture(noise_b, UV * 0.16 + vec2(bit.y * 7.1, bit.y * 3.3)).r * 0.45 + texture(noise_b, UV * vec2(0.58, 0.24) + vec2(bit.y * 2.7, bit.y * 9.1)).r * 0.55;
 	float edge = mix(0.38, 0.60, bit.x) + 0.20 * r;
 	float a = smoothstep(edge, edge + 0.22, n) * smoothstep(1.0, 0.45, r);
 	ALBEDO = vec3(0.62, 0.67, 0.70);
