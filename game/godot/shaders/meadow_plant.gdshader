@@ -14,8 +14,10 @@ global uniform float fsr_bias;
 uniform sampler2D noise_a : repeat_enable, filter_linear_mipmap;
 uniform sampler2D tex : source_color, repeat_enable, filter_linear_mipmap;
 uniform float band = 0.0;
+uniform vec3 cell = vec3(0.42, 0.84, 0.5); // 가까운 포기의 판의 폭과 높이 (m), 그림에서 칸이 시작하는 세로 자리
 uniform float wide = 1.9;      // 띠의 폭 (m)
 uniform float near_gain = 0.95;
+uniform float bloom_gain = 1.0; // 꽃잎의 밝기의 몫
 uniform float band_gain = 0.84;
 uniform float root_k = 0.55;   // 띠의 밑동이 땅의 색에 녹는 몫
 uniform float cut = 0.42;
@@ -42,16 +44,16 @@ void vertex() {
 		// 멀어지며 한 포기씩 땅으로 줄어든다. 카메라에 바짝 붙은 포기는 화면을 가려서 세우지 않는다
 		grow = (1.0 - smoothstep(22.0 + 6.0 * rnd, 28.0 + 6.0 * rnd, d)) * smoothstep(0.7, 1.3, d);
 		float s = INSTANCE_CUSTOM.a;
-		p = root + right * side * 0.42 * s * (INSTANCE_CUSTOM.b < 0.5 ? -1.0 : 1.0);
+		p = root + right * side * cell.x * s * (INSTANCE_CUSTOM.b < 0.5 ? -1.0 : 1.0);
 		// 멀어지면 풀잎이 낮아지므로 꽃과 이삭도 함께 낮춘다: 그대로 두면 울타리 앞의 허공에 떠 보인다
-		p.y += up * 0.84 * s * grow * mix(1.0, low_far, smoothstep(9.0, 20.0, d));
+		p.y += up * cell.y * s * grow * mix(1.0, low_far, smoothstep(9.0, 20.0, d));
 		float bend = sway * 2.2 + sin(TIME * 1.7 + rnd * 6.28 + dot(root.xz, vec2(0.35, 0.22))) * 0.22;
 		p.xz += WIND_DIR * bend * wind_strength * 0.085 * up * up;
 		vec2 away = root.xz - hero_pos.xz; // 주인공이 지나가면 바깥으로 눕는다
 		float push = 1.0 - smoothstep(0.15, 0.62, length(away));
 		p.xz += normalize(away + vec2(1e-4)) * push * 0.24 * up;
 		p.y -= push * 0.20 * up;
-		UV = vec2((floor(INSTANCE_CUSTOM.g * 8.0) + UV.x) / 8.0, 0.5 + UV.y * 0.5);
+		UV = vec2((floor(INSTANCE_CUSTOM.g * 8.0) + UV.x) / 8.0, cell.z + UV.y * (1.0 - cell.z));
 	} else {
 		// 풀잎이 옅어지는 자리에서 자라 나오고, 멀수록 성기게 선다 (겹쳐 그리는 화소가 늘지 않게)
 		grow = smoothstep(13.0 + 3.0 * rnd, 19.0 + 3.0 * rnd, d) * (1.0 - smoothstep(48.0, 62.0, d)) * smoothstep(0.0, 0.12, 28.0 / d - rnd);
@@ -81,7 +83,8 @@ void fragment() {
 	if (t.a < cut) discard;
 	// 풀빛만 자리의 빛깔을 따른다. 흰 꽃과 보라 꽃, 노란 꽃, 수영의 붉은 이삭은 제 빛깔을 지킨다
 	float bloom = max(smoothstep(0.55, 0.85, t.b / max(t.g, 1e-3)), smoothstep(1.35, 1.65, t.r / max(t.g, 1e-3)));
-	vec3 c = t.rgb * mix(v_tint, vec3(1.0), bloom) * (band > 0.5 ? band_gain : near_gain);
+	bloom = max(bloom, smoothstep(0.42, 0.56, t.g)); // 앵초의 옅은 노랑
+	vec3 c = t.rgb * mix(v_tint, vec3(bloom_gain), bloom) * (band > 0.5 ? band_gain : near_gain);
 	c *= mix(1.0, 0.62, (band > 0.5 ? root_k : 0.7) * smoothstep(0.55, 1.0, v_q.y)); // 밑동은 서로 가려 어둡다
 	ALBEDO = c;
 	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);

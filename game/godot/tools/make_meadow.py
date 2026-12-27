@@ -9,6 +9,9 @@
 
 식물은 노르웨이 서부의 건초를 베는 풀밭에 나는 종으로 골랐다. (Claude가 정한 결정, #31, game/README.md)
 
+봄의 꽃은 meadow_spring.png(1024x256)에 따로 담는다. 한 칸(128x256)이 가로 0.24 m, 세로 0.48 m다.
+  0~2 숲바람꽃, 3~4 서양민들레, 5 앵초, 6 노루귀, 7 꽃냉이. 노르웨이 서부에서 4~5월에 피는 종으로 골랐다. (Claude가 정한 결정, #33)
+
 쓰는 법: python3 game/godot/tools/make_meadow.py [출력 폴더 (기본: game/godot/assets/ground)]
 """
 import sys
@@ -180,6 +183,107 @@ def clover(p, r):
             p.dot(x + np.cos(t) * q * 0.0100, y + 0.008 + np.sin(t) * q * 0.0095, 0.0022, 0.0044, shade(c, r.uniform(0.95, 1.30)))
 
 
+FRESH = ((84, 106, 44), (96, 118, 50), (74, 98, 40), (104, 120, 56))
+
+
+def petals(p, r, x, y, R, f, n, c, long=0.60, fat=0.44):
+    """비스듬히 본 꽃잎 n장. f는 납작한 정도(1이면 바로 위, 0.3이면 거의 옆). 뒤쪽 꽃잎이 조금 어둡다"""
+    t0 = r.uniform(0, 2 * np.pi)
+    for k in sorted(range(n), key=lambda k: -np.sin(t0 + 2 * np.pi * k / n)):
+        t = t0 + 2 * np.pi * k / n + r.normal(0, 0.06)
+        ux, uy = np.cos(t), np.sin(t) * f
+        L = R * long
+        th = np.linspace(0, 2 * np.pi, 14, endpoint=False)
+        ax, ay = np.cos(th) * R * (1 - long), np.sin(th) * R * fat
+        # 꽃잎은 바깥으로 길쭉한 타원: 꽃의 평면에서 그린 뒤 세로만 납작하게 누른다
+        px = np.cos(t) * (L + ax) - np.sin(t) * ay
+        py = (np.sin(t) * (L + ax) + np.cos(t) * ay) * f
+        k_ = r.uniform(0.95, 1.03) * (0.90 if uy > 0 else 1.0)
+        p.poly(list(zip(x + px, y + py)), shade(c, k_))
+        p.poly([(x, y), (x + ux * R * 0.8 + 0.0005, y + uy * R * 0.8), (x + ux * R * 0.8 - 0.0005, y + uy * R * 0.8)], shade(c, k_ * 0.88))
+
+
+def anemone(p, r):
+    """숲바람꽃: 갈라진 잎 세 장이 돌려난 위로 흰 꽃 한 송이가 선다"""
+    tuft(p, r, 5, 0.14, 0.05, 0.004)
+    for _ in range(int(r.integers(4, 7))):
+        x, y, a = p.blade(r.normal(0, 0.045), 0, r.uniform(0.13, 0.25), r.normal(0, 0.20), 0.0030, shade((116, 104, 62), r.uniform(0.9, 1.1)), tip=0.9)
+        for s in (-1, 0, 1):
+            for q in (-0.35, 0.0, 0.35):
+                p.blade(x, y, 0.030 * r.uniform(0.8, 1.15), s * 1.25 + q + r.normal(0, 0.06), 0.0085, pick(r, FRESH), bow=0.1)
+        b = r.uniform(0.030, 0.055)
+        fx, fy, _ = p.blade(x, y, b, r.normal(0, 0.35), 0.0022, (134, 112, 74), tip=0.9)
+        R, f = r.uniform(0.0165, 0.0215), r.uniform(0.35, 0.85)
+        petals(p, r, fx, fy, R, f, int(r.integers(6, 8)), (226, 226, 220))
+        for _ in range(12):
+            t, q = r.uniform(0, 2 * np.pi), r.uniform(0.5, 1)
+            p.dot(fx + np.cos(t) * R * 0.30 * q, fy + np.sin(t) * R * 0.30 * q * f + 0.0008, 0.0011, 0.0011, (222, 190, 74))
+        p.dot(fx, fy + 0.0006, R * 0.15, R * 0.15 * f + 0.0006, (150, 160, 62))
+
+
+def dandelion(p, r):
+    for _ in range(11):  # 땅에 붙은 톱니 잎
+        a, L = r.uniform(-1.45, 1.45), r.uniform(0.07, 0.13)
+        c = pick(r, FRESH)
+        x, y, aa = p.blade(r.normal(0, 0.008), 0, L, a, 0.013, c, bow=0.25, tip=0.35)
+        for q in (0.4, 0.6, 0.8):
+            for s in (-1, 1):
+                p.blade(np.sin(a) * L * q, np.cos(a) * L * q * 0.9, 0.013, a + s * 1.9, 0.007, c, bow=0.0)
+    for _ in range(int(r.integers(2, 5))):
+        x, y, a = p.blade(r.normal(0, 0.02), 0, r.uniform(0.12, 0.25), r.normal(0, 0.22), 0.0040, shade((146, 138, 78), r.uniform(0.9, 1.1)), tip=0.9)
+        R, f = r.uniform(0.0165, 0.0205), r.uniform(0.40, 0.75)
+        p.dot(x, y - 0.003, R * 0.45, 0.007, (96, 116, 48))
+        for ring, k in ((1.0, 0.86), (0.72, 1.0), (0.42, 0.94)):
+            n = int(26 * ring) + 6
+            for j in range(n):
+                t = 2 * np.pi * j / n + r.normal(0, 0.05)
+                p.dot(x + np.cos(t) * R * ring * 0.72, y + np.sin(t) * R * ring * 0.72 * f + (1 - ring) * 0.003, 0.0011 + R * 0.26 * abs(np.cos(t)), 0.0011 + R * 0.26 * f * abs(np.sin(t)), shade((236, 186, 32), k * r.uniform(0.93, 1.05)))
+
+
+def primrose(p, r):
+    for _ in range(10):  # 주름진 넓은 잎
+        a, L = r.uniform(-1.35, 1.35), r.uniform(0.06, 0.11)
+        c = pick(r, FRESH)
+        p.dot(np.sin(a) * L * 0.55, np.cos(a) * L * 0.45, 0.015, L * 0.5, c, a)
+        p.blade(0, 0, L, a, 0.0018, shade(c, 1.25), bow=0.0, tip=0.7)
+    for _ in range(8):
+        x, y, a = p.blade(r.normal(0, 0.012), 0, r.uniform(0.09, 0.18), r.normal(0, 0.45), 0.0026, shade((150, 146, 92), r.uniform(0.9, 1.1)), tip=0.9)
+        R, f = r.uniform(0.0145, 0.0180), r.uniform(0.45, 0.90)
+        petals(p, r, x, y, R, f, 5, (232, 222, 148), long=0.56, fat=0.50)
+        p.dot(x, y, R * 0.26, R * 0.26 * f, (222, 182, 62))
+
+
+def hepatica(p, r):
+    for _ in range(9):  # 세 갈래 잎
+        a = r.uniform(-1.3, 1.3)
+        x, y, _ = p.blade(r.normal(0, 0.03), 0, r.uniform(0.04, 0.08), a, 0.0022, (122, 98, 66), tip=0.9)
+        for s in (-1, 0, 1):
+            p.dot(x + s * 0.010, y + (s == 0) * 0.008, 0.0095, 0.0085, pick(r, ((84, 104, 50), (98, 116, 56))), s * 0.8)
+    for _ in range(9):
+        x, y, a = p.blade(r.normal(0, 0.045), 0, r.uniform(0.10, 0.18), r.normal(0, 0.28), 0.0024, shade((130, 98, 72), r.uniform(0.9, 1.1)), tip=0.9)
+        R, f = r.uniform(0.0125, 0.0160), r.uniform(0.40, 0.90)
+        petals(p, r, x, y, R, f, int(r.integers(6, 9)), shade((118, 118, 182), r.uniform(0.92, 1.08)))
+        for _ in range(8):
+            t = r.uniform(0, 2 * np.pi)
+            p.dot(x + np.cos(t) * R * 0.28, y + np.sin(t) * R * 0.28 * f, 0.0010, 0.0010, (226, 222, 216))
+
+
+def cuckooflower(p, r):
+    """꽃냉이: 물기 있는 풀밭에서 옅은 연보라 꽃이 대 끝에 모여 핀다"""
+    tuft(p, r, 7, 0.18, 0.05, 0.004)
+    for _ in range(4):
+        x0 = r.normal(0, 0.04)
+        x, y, a = p.blade(x0, 0, r.uniform(0.24, 0.37), r.normal(0, 0.12), 0.0032, pick(r, FRESH), tip=0.8)
+        for q in (0.35, 0.55, 0.75):
+            for s in (-1, 1):
+                p.blade(x0 + (x - x0) * q, y * q, 0.022, s * r.uniform(0.7, 1.1), 0.0030, pick(r, FRESH), bow=0.1, tip=0.5)
+        for _ in range(9):
+            dx, dy = r.uniform(-0.024, 0.024), r.uniform(-0.024, 0.016)
+            p.blade(x, y - 0.03, np.hypot(dx, dy + 0.03), np.arctan2(dx, dy + 0.03), 0.0014, (126, 134, 78), bow=0.0, tip=0.9)
+            petals(p, r, x + dx, y + dy, r.uniform(0.0085, 0.0105), r.uniform(0.45, 0.9), 4, shade((212, 194, 214), r.uniform(0.92, 1.04)), long=0.55, fat=0.46)
+            p.dot(x + dx, y + dy, 0.0014, 0.0013, (206, 200, 96))
+
+
 def strip(r, flowers):
     """먼 풀밭의 띠: 15 m 밖에서 화소 하나가 2~8 cm라서, 잎 한 올이 아니라 한 뼘 남짓한 무더기로 그린다."""
     W = 6.4
@@ -244,5 +348,24 @@ def main(out):
     print(f, f.stat().st_size // 1000, "KB", "덮은 몫", [round(float(c[..., 3].mean()), 3) for c in cells])
 
 
+def spring(out):
+    cells = []
+    for i, fn in enumerate((anemone, anemone, anemone, dandelion, dandelion, primrose, hepatica, cuckooflower)):
+        for seed in range(700 + i, 900, 8):  # 꽃이 칸의 가장자리에서 잘리지 않는 첫 그림을 쓴다
+            p = Pad(128, 256, 128 / 0.24)
+            fn(p, np.random.default_rng(seed))
+            a = np.asarray(p.im)[..., 3]
+            if not (a[:180 * SS, :3 * SS].any() or a[:180 * SS, -3 * SS:].any()): break
+        c = down(p)
+        c[:, :2, 3] = c[:, -2:, 3] = 0
+        c[:2, :, 3] = 0
+        cells.append(c)
+    f = Path(out) / "meadow_spring.png"
+    Image.fromarray((np.concatenate(cells, 1) * 255).round().astype(np.uint8), "RGBA").save(f, optimize=True)
+    print(f, f.stat().st_size // 1000, "KB", "덮은 몫", [round(float(c[..., 3].mean()), 3) for c in cells])
+
+
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent / "assets/ground")
+    to = sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent / "assets/ground"
+    main(to)
+    spring(to)

@@ -647,7 +647,7 @@ func set_season(s: String) -> void:
 	for n in blooms_only: n.visible = s in ["summer", "spring"]
 	if meadow != null:
 		meadow.visible = meadow.ready_for(s)
-		if meadow.visible: meadow_flowers.visible = false # 여름에는 그림으로 심은 들꽃이 메시로 만든 꽃을 대신한다
+		if meadow.visible or (s == "spring" and not meadow.mats.is_empty()): meadow_flowers.visible = false # 그림으로 심은 들꽃이 메시로 만든 꽃을 대신한다
 	if snow_mat == null:
 		snow_mat = _shader_mat("res://shaders/snow_cap.gdshader")
 	for m in snow_on: m.next_pass = snow_mat if w else null
@@ -3737,6 +3737,11 @@ func _add(group: String, n: Node) -> void:
 # 봄에만 피는 낮은 꽃: 풀밭에 흰 바람꽃과 노란 민들레가 무리 지어 핀다 (#33). 봄을 처음 켤 때 만든다
 var spring_only: Array[Node3D] = []
 func _spring_flowers() -> void:
+	if meadow != null:
+		var pic := meadow.spring() # 그림으로 심은 봄꽃. 없으면(--meadow=0) 전의 메시 꽃을 심는다
+		if pic != null:
+			spring_only.append(pic)
+			return
 	var r := RandomNumberGenerator.new()
 	r.seed = 505
 	var nz := FastNoiseLite.new()

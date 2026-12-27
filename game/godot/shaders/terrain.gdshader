@@ -597,7 +597,7 @@ void fragment() {
 				// 줄을 지운 먼 밭이 고른 연두색 한 장이 되지 않게, 이랑을 따라 길게 늘인 얼룩(싹이 성긴 자리)을 둔다.
 				// 얼룩은 텍스처라서 멀어지면 밉맵이 알아서 고르게 만든다
 				float thin = texture(noise_b, vec2(p.x * 0.011, p.y * 0.075)).r * 0.6 + texture(noise_b, vec2(p.x * 0.05 + 0.3, p.y * 0.21)).r * 0.4;
-				float even = mix(0.40, 0.70, smoothstep(25.0, 70.0, cam_d)) * mix(0.35, 1.35, smoothstep(0.34, 0.66, thin));
+				float even = mix(0.40, 0.70, smoothstep(25.0, 70.0, cam_d)) * mix(mix(0.35, 0.72, smoothstep(28.0, 60.0, cam_d)), mix(1.35, 1.14, smoothstep(28.0, 60.0, cam_d)), smoothstep(0.34, 0.66, thin)); // 비껴 본 얼룩은 가로로 눌려 붓 자국이 되므로 멀수록 옅게
 				float sprout = mix(even, full, rows) * mix(0.10, 1.0, smoothstep(12.0, 25.0, cam_d));
 				till_col = mix(till_col, vec3(0.105, 0.150, 0.040) * (0.7 + 0.6 * n3), spring_amount * 0.62 * sprout * (1.0 - inpen));
 			}
