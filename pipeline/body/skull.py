@@ -117,8 +117,7 @@ def _field(cfg):
     high = A[:, 2] > top - K["scalp_below"]                                      # 이 높이 아래의 앞쪽(눈썹, 눈, 속눈썹 그림자)은 두피로 보지 않는다
     back = A[:, 1] > K["back_y"]
     side = (A[:, 1] > K["side"]["y"]) & (A[:, 2] > K["side"]["z"])              # 귀 위의 옆머리(관자놀이 뒤): 이마보다 낮게까지 두피다
-    nape_col = (np.abs(A[:, 0] - 0.0) < K["nape_x"]) & (A[:, 2] > K["neck_z"])   # 목덜미 가운데: 바탕 머리의 목덜미는 몸의 목덜미 채우기의 목표와 2 mm 안에서 같다
-    scalp = on & (((hairy > 0.5) & (high | side)) | (back & ((A[:, 2] > K["occiput_z"]) | nape_col)))
+    scalp = on & (((hairy > 0.5) & (high | side)) | (back & (A[:, 2] > K["neck_z"])))
     ear = on & (np.abs(A[:, 0]) > K["ear"]["x"]) & (A[:, 1] > K["ear"]["y"][0]) & (A[:, 1] < K["ear"]["y"][1]) & (A[:, 2] > K["ear"]["z"][0]) & (A[:, 2] < K["ear"]["z"][1]) & ~scalp
     neck = on & (A[:, 2] < K["neck_z"])
     face = on & ~scalp & ~ear
@@ -129,8 +128,23 @@ def _field(cfg):
     free = on & ~fix_t & ~fix_0
     # 이마 쪽 두피는 0.1.102의 이마를 지키도록 바탕 머리로 옮기는 몫을 앞으로 갈수록 줄인다(바탕 머리의 이마는 1.2 cm 앞에 있다)
     wy = smoothstep(K["front_fade"][0], K["front_fade"][1], A[:, 1])
+    # 뒤통수 아래는 바탕 머리를 따르지 않는다: 바탕 머리의 아래 뒤통수가 0.1.102의 목보다 좁아서, 따르면 목 뒤에 V자 주름이 졌다
+    wy = wy * np.where(back, smoothstep(K["occiput_fade"][0], K["occiput_fade"][1], A[:, 2]), 1.0)
+    # 목덜미: 가운데 등선이 목표(몸의 목덜미 채우기와 같은 목표)보다 들어간 만큼, 뒤를 향한 살을 통째로 뒤로 민다(앞뒤로만).
+    # 옆으로는 살이 뒤를 향하는 정도(법선)로 줄이고, 아래로는 몸에 묶이지 않는 높이까지 이어서 줄인다(끊으면 계단이 졌다)
+    N = K["nape"]; tz, ty = np.array(N["target"]).T
+    zs = np.arange(N["z"][0], N["z"][1], 0.004); prof = []
+    for z in zs:
+        m = on & back & (np.abs(A[:, 0] - mid) < 0.012) & (np.abs(A[:, 2] - z) < 0.004)
+        prof.append(A[m, 1].max() if m.any() else np.nan)
+    prof = np.array(prof); ok = ~np.isnan(prof); deficit = np.clip(np.interp(zs, tz, ty) - np.interp(zs, zs[ok], prof[ok]), 0, None)
+    deficit = np.convolve(np.pad(deficit, 3, mode="edge"), np.ones(7) / 7, "valid")
+    wn = smoothstep(N["normal"][0], N["normal"][1], nrm[:, 1]) * smoothstep(N["z"][0], N["z"][0] + N["ramp"], A[:, 2])
+    Dn = np.zeros_like(A); Dn[:, 1] = np.interp(A[:, 2], zs, deficit, left=0, right=0) * wn * (on & back)
+    nape = Dn[:, 1] > 1e-4
+    fix_t = fix_t | nape; fix_0 = fix_0 & ~nape; free = free & ~nape
     Sur = surface_target(A, np.nonzero(fix_t)[0], Tg_tri, Tgt, nrm, K["reach"])
-    D = np.zeros_like(A); D[fix_t] = (Sur[fix_t] - A[fix_t]) * wy[fix_t, None]
+    D = Dn.copy(); pull = fix_t & scalp; D[pull] += (Sur[pull] - A[pull]) * wy[pull, None]
     # 라플라스 방정식: 자유로운 점은 이웃의 평균이 된다
     L = (sparse.diags(deg) - Lu).tocsr()
     if K.get("solve") == "biharmonic":                                          # 두 번 겹친 라플라스: 경계에서 기울기까지 이어져 접힌 곳이 생기지 않는다
