@@ -373,7 +373,12 @@ def stand(rig, Rw, hp, m, pitch=None):
     a = np.linalg.norm(rig.off[rig.idx["shin.L"]]); b = np.linalg.norm(rig.off[rig.idx["foot.L"]])
     d_max = np.sqrt(a * a + b * b + 2 * a * b * np.cos(np.radians(m["knee"])))  # 무릎이 m['knee']도 굽었을 때 엉덩관절에서 발목까지
     for _ in range(3):
-        W = rig.fk(Rw, hp); far = max(np.linalg.norm(W[:, legs(rig)[s][0], :3, 3] - target[s], axis=1).max() for s in "LR")
+        W = rig.fk(Rw, hp); dist = np.stack([np.linalg.norm(W[:, legs(rig)[s][0], :3, 3] - target[s], axis=1) for s in "LR"])
+        if m.get("lock_knee"):
+            # 장면마다 더 곧은 다리의 무릎이 m['knee']도가 되게 엉덩이의 높이를 정한다. 한 번에 내리면 골반이 옆으로 기울고 오르내리는 장면마다
+            # 무릎이 3~12도로 굽어서(평균 8~10도) 넓적다리가 앞으로 4~5도 기울고, 옆에서 다리가 구부러져 보였다(사용자, 12-27)
+            far = gaussian_filter1d(dist.max(0), m["lock_knee"], mode="nearest")
+        else: far = dist.max()
         hp[:, 2] -= far - d_max
     if "knee_out" in m: straight_knees(rig, Rw, hp, target, m["knee_out"])
     else: ik_legs(rig, Rw, hp, target)
@@ -420,6 +425,16 @@ def main(cfg_path, out):
             Rz = Rotation.from_rotvec([0, 0, -ang]).as_matrix(); Rw = np.einsum("ij,fnjk->fnik", Rz, Rw)
             hp[:, :2] = (hp[:, :2] - hp[:, :2].mean(0)) @ Rz[:2, :2].T
             speed = 0.0
+            if m.get("hips_first"):
+                # 골반의 방향을 다리의 IK를 풀기 전에 그림의 자세로 옮긴다. 풀고 나서 옮기면(아래의 같은 줄) IK를 푼 골반과 실제 골반이 달라서,
+                # 엉덩관절이 한쪽은 낮게 잡혀 그 무릎이 더 굽고(왼쪽 평균 5.8도, 오른쪽 3.0도), 옮긴 뒤에는 그 다리가 0.9 mm 떠 있었다(12-27)
+                print("  다리를 풀기 전에 골반이 향한 쪽의 평균을 그림의 자세로 옮김: %.1f도" % center_to_pose(rig, Rw, ["hips"])[0])
+            if "hips_range" in m:
+                # 골반이 옆으로 기울면(-0.7~0.9도) 엉덩관절의 높이가 -2.1~2.9 mm 달라져서, 발을 딛은 채로는 낮아진 쪽의 무릎이 10도까지 굽었다(12-27)
+                D = Rotation.from_matrix(Rw[:, rig.idx["hips"]]); rv = (D * D.mean().inv()).as_rotvec(); b = np.degrees(np.ptp(rv, 0))
+                steady_bones(rig, Rw, ("hips",), m["hips_range"])
+                D = Rotation.from_matrix(Rw[:, rig.idx["hips"]]); rv = (D * D.mean().inv()).as_rotvec(); a = np.degrees(np.ptp(rv, 0))
+                print("  골반이 흔들리는 폭(숙임, 기울임, 돌림): %.1f, %.1f, %.1f도 → %.1f, %.1f, %.1f도" % (b[0], b[1], b[2], a[0], a[1], a[2]))
             R0, h0 = stand(rig, Rw.copy(), hp.copy(), m); W0 = rig.fk(R0, h0)[0]
             pitch = {s: heel_pitch(bn, dn, rig, s, W0) for s in "LR"}
             Rw, hp = stand(rig, Rw, hp, m, pitch); W1 = rig.fk(Rw, hp)[0]

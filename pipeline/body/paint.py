@@ -107,6 +107,8 @@ def main(cfg_path, out):
             seen &= ~cover[yi, xi] | arm_px
             seen &= ~arm_px                                                       # 팔은 옆 그림에서 끝만 보인다(카메라 쪽으로 뻗었다). 팔은 앞과 뒤 그림으로만 칠한다
             thin = (img.mean(-1) < Pt["suit_lum"]) & (img[..., 2] > img[..., 0]); thin &= ~nd.binary_opening(thin, iterations=Pt["string_px"])
+            if Pt.get("body_string"):                                             # 몸 위에 놓인 끈(윗도리의 띠가 옆구리를 돌아 등으로 가는 끈, 아랫도리의 허리끈)은 남긴다:
+                thin &= nd.binary_dilation((img.mean(-1) > 238) | see["hair." + view], iterations=Pt["body_string"])   # 배경이나 머리카락에서 이 화소 안에 있는 끈만 늘어진 끈이다
             seen &= ~nd.binary_dilation(thin, iterations=2)[yi, xi]              # 옆 그림의 늘어진 끈은 몸에 칠하지 않는다
         if mirror: seen &= P[..., 0] < 0
         elif view == "left": seen &= P[..., 0] > 0
@@ -169,6 +171,38 @@ def main(cfg_path, out):
         sok = (suit & (wn_sum > 0)).astype(float); scol = push_pull(np.where(sok[..., None] > 0, accn / np.maximum(wn_sum, 1e-9)[..., None], 0), sok)
         col = np.where(suit[..., None], np.where((wn_sum > 0)[..., None], accn / np.maximum(wn_sum, 1e-9)[..., None], scol), col)
     else: col = np.where(suit[..., None], np.where(wsum[..., None] > 0, acc / np.maximum(wsum, 1e-9)[..., None], col), col)
+    BZ = Pt.get("band_zone")
+    if BZ:
+        # 윗도리의 띠 밑: 그림에는 띠 바로 밑에 짙은 그늘과 스튜디오 빛이 밝게 비친 살이 함께 구워져 있어서, 게임에서 검은 톱니와 밝은 얼룩으로 보였다(12-27).
+        # 띠에서 BZ["px"] 화소 안의 살을 그 바깥(더 밑)의 살빛으로 다시 칠한다. 가슴 밑의 높이(z)와 앞과 옆(y)에서만 한다
+        box = (P[..., 2] > BZ["z"][0]) & (P[..., 2] < BZ["z"][1]) & (P[..., 1] < BZ["y_max"]) & (np.abs(P[..., 0]) < BZ["x_max"])
+        if BZ.get("smooth_mm"):
+            # 띠의 아래 끝이 게임에서 계단처럼 보였다. 컵 밑에서는 텍스처 좌표가 삼각형마다 크게 꺾여 있어서, 텍스처에서 고른 경계도 몸 위에서는 계단이 된다(12-27, 격자로 확인).
+            # 그래서 경계를 몸의 3차원 자리에서 다듬는다: 화소를 1 mm 칸에 모아 흐린 뒤 다시 읽는다
+            wide = nd.binary_dilation(box, iterations=BZ["px"]) & (P[..., 2] < BZ["z"][1] + BZ["smooth_z"]) & has
+            r = BZ["strap_px"]; disk = np.add.outer(np.arange(-r, r + 1) ** 2, np.arange(-r, r + 1) ** 2) <= r * r
+            thick = nd.binary_opening(suit, structure=disk)                       # 가는 끈(가운데 끈, 옆구리를 도는 끈)은 다듬지 않는다: 흐리면 끊어졌다
+            lab, n = nd.label(suit & ~thick); size = np.bincount(lab.ravel()); strap = (size >= BZ["strap_min"]); strap[0] = False
+            Pm = P[wide]; vox = 0.001; lo = Pm.min(0) - 0.01; ix = np.floor((Pm - lo) / vox).astype(int); shp = tuple(ix.max(0) + 12)
+            a3 = np.zeros(shp, np.float32); w3 = np.zeros(shp, np.float32); np.add.at(a3, tuple(ix.T), thick[wide].astype(np.float32)); np.add.at(w3, tuple(ix.T), 1.0)
+            s3 = BZ["smooth_mm"]; a3 = nd.gaussian_filter(a3, s3); w3 = nd.gaussian_filter(w3, s3)
+            fv = thick.astype(np.float32); fv[wide] = a3[tuple(ix.T)] / np.maximum(w3[tuple(ix.T)], 1e-6); fv = np.where(strap[lab], 1.0, fv)
+            s2 = np.where(wide, fv > 0.5, suit) & has
+            sok = (suit & (wn_sum > 0)).astype(float); scol = push_pull(np.where(sok[..., None] > 0, accn / np.maximum(wn_sum, 1e-9)[..., None], 0), sok)
+            col = np.where((s2 & ~suit)[..., None], scol, col); print("띠의 가장자리를 다듬음: 수영복이 된 화소 %d, 살이 된 화소 %d" % ((s2 & ~suit).sum(), (suit & ~s2).sum())); suit = s2
+        near = nd.binary_dilation(suit, iterations=BZ["px"])
+        soft = nd.gaussian_filter(box.astype(float), BZ["px"] / 2)                 # 구역의 위아래, 옆 끝에서도 원래 색으로 부드럽게 잇는다(곧은 경계선이 보였다)
+        zone = has & ~suit & near & (soft > 0.02); ring = has & ~suit & ~near & nd.binary_dilation(zone, iterations=BZ["ring_px"])
+        fz = push_pull(np.where(ring[..., None], col, 0), ring.astype(float))
+        t = (np.clip((BZ["px"] - nd.distance_transform_edt(~suit)) / (BZ["blend"] * BZ["px"]), 0, 1) * np.clip(soft * 2, 0, 1))[..., None]   # 띠 가까이는 다시 칠한 색, 구역의 바깥 끝은 원래 색
+        col = np.where(zone[..., None], col * (1 - t) + fz * t, col)
+        if BZ.get("smooth_mm"):
+            # 컵 위의 텍스처 칸은 갈비뼈 위보다 4배쯤 크다(약 2 mm, 바탕 메시의 UV가 가슴이 작은 몸에 맞춰져 있다). 경계의 칸은 3차원에서 다듬은 몫으로
+            # 수영복과 살의 색을 섞어서, 게임이 칸 사이를 겹선형으로 이을 때 경계가 칸의 계단 대신 고른 선으로 보이게 한다
+            al = np.clip((fv - 0.5) * BZ["edge_k"] + 0.5, 0, 1)[..., None]; tr = (wide & (al[..., 0] > 0) & (al[..., 0] < 1))[..., None]
+            col = np.where(tr, al * np.where(suit[..., None], col, scol) + (1 - al) * fz, col)
+            print("띠의 경계에서 색을 섞은 칸: %d" % tr.sum())
+        print("윗도리의 띠 밑을 그 밑의 살빛으로 다시 칠함: 화소 %d" % zone.sum())
     # 목의 경계: 머리의 살빛(0.1.102의 살 아틀라스)으로 잇는다. 경계 안쪽 한 칸(살 밑에 깔리는 곳)은 아틀라스의 색 그대로다
     sk = hp["parts"]["skin"]; kt = sk["tri"][hp["skin_keep"]]; kv = np.unique(kt); kv = kv[(sk["pos"][kv, 2] < Pt["seam_top"])]
     atlas = np.asarray(Image.open(C.at(cfg["head_reuse"]["atlas"])).convert("RGB"), np.float32); Ha, Wa = atlas.shape[:2]

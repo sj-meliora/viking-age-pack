@@ -42,13 +42,23 @@ class Template:
         """설정의 바탕 메시에 shape.morph의 MakeHuman 변형(target)을 비율대로 더한 것. 모든 단계가 같은 바탕을 쓰도록 여기서만 만든다"""
         tp = cls(C.at(cfg["shape"]["template"])); m = cfg["shape"].get("morph")
         if m:
+            fwd = m.get("forward", 1.0)   # 앞으로 나오는 몫만 줄이는 배율: 옆 그림의 윤곽이 나머지를 눌러 납작하게 만들지 않게 한다
             inv = np.full(int(tp.base.max()) + 1, -1); inv[tp.base] = np.arange(len(tp.base))
             for name, w in m["targets"].items():
                 for line in open(C.at(os.path.join(m["dir"], name))):
                     if line.startswith("#") or not line.strip(): continue
                     t = line.split(); k = int(t[0]); i = inv[k] if k < len(inv) else -1
-                    if i >= 0: x, y, z = map(float, t[1:4]); tp.v[i] += w * m["scale"] * np.array([x, -z, y])   # MakeHuman: dm, Y가 위, +Z가 앞
+                    if i >= 0: x, y, z = map(float, t[1:4]); tp.v[i] += w * m["scale"] * np.array([x, -z * fwd, y])   # MakeHuman: dm, Y가 위, +Z가 앞
         return tp
+
+    def moved(self, cfg, name, frac):
+        """MakeHuman 변형 파일(name)이 가장 많이 옮기는 점의 frac배 넘게 옮기는 점 (가슴의 봉긋한 곳만 고른다: 파일은 빗장뼈까지 조금씩 옮긴다)"""
+        m = cfg["shape"]["morph"]; inv = np.full(int(self.base.max()) + 1, -1); inv[self.base] = np.arange(len(self.base))
+        rows = [l.split() for l in open(C.at(os.path.join(m["dir"], name))) if l.strip() and not l.startswith("#")]
+        k = np.array([int(r[0]) for r in rows]); d = np.linalg.norm(np.array([[float(x) for x in r[1:4]] for r in rows]), axis=1)
+        ok = (k < len(inv)); k, d = k[ok], d[ok]; i = inv[k]; ok = i >= 0
+        sel = np.zeros(len(self.v), bool); sel[i[ok][d[ok] >= frac * d.max()]] = True
+        return sel
 
     def listed(self, cfg, name, grow=0):
         """MakeHuman 변형 파일(name)이 옮기는 점 (바탕 메시의 번호로), grow 고리만큼 넓힌 것"""
@@ -422,6 +432,8 @@ def skin_front(pics, F):
             if len(c): zs.append((v0 - v) * s); ys.append(((c.min() if sg > 0 else c.max()) - u0) * s * sg)
         o = np.argsort(zs); Y.append(np.interp(g, np.array(zs)[o], np.array(ys)[o]))
     P = np.c_[g, np.mean(Y, 0), np.zeros(len(g))]
+    if F.get("inset"):   # 그림의 앞선보다 inset(m)만큼 더 들인다. inset_top(m) 위로 4 cm에 걸쳐 0으로 줄여 가슴 밑은 그대로 둔다 (사용자: "배는 좀 덜 들어간 것 같네", 12-27)
+        P[:, 1] += F["inset"] * np.clip((F["inset_top"] + 0.04 - g) / 0.04, 0, 1)
     print("  배: 그림 %d장의 앞선을 평균함 (%.2f~%.2f m, 두 그림의 차이 가장 크게 %.1f mm)" % (len(Y), g[0], g[-1], (np.ptp(Y, 0).max() if len(Y) > 1 else 0) * 1000))
     return P
 
@@ -480,6 +492,49 @@ def follow_affine(V0, V, tris, core, blend):
     return V0 + D
 
 
+def follow_smooth(V0, V, tris, core):
+    """core 점들의 움직임을 둘레 움직임의 매끈한 이음(라플라시안이 0인 움직임)으로 바꾼다. 가슴의 모양은 그대로 두고, 가슴이 얹힌 몸통이 움직인 만큼만 함께 옮긴다.
+    가슴을 옆 윤곽으로 당기면 앞만 4 cm 눌려 납작해지고 끝이 뾰족해졌다(12-27, 사용자). 둘레 고리의 아핀 변환을 따르게 하면 가슴의 위 가장자리에 턱이 졌다"""
+    from scipy import sparse
+    from scipy.sparse.linalg import spsolve
+    n = len(V); D = V - V0
+    e = np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]]); e = np.concatenate([e, e[:, ::-1]])
+    A = sparse.coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(n, n)).tocsr(); A.data[:] = 1.0
+    deg = np.asarray(A.sum(1)).ravel(); L = (sparse.identity(n) - sparse.diags(1 / np.maximum(deg, 1)) @ A).tocsr()
+    U = np.nonzero(core)[0]; K = np.nonzero(~core)[0]; MU = L[U][:, U].tocsc(); rhs = -L[U][:, K] @ D[K]
+    for c in range(3): D[U, c] = spsolve(MU, rhs[:, c])
+    return V0 + D
+
+
+def smooth_cap(V, tris, core, grow):
+    """core를 grow 고리 넓힌 곳의 점을 둘레의 곡률을 잇는 매끈한 면(겹라플라시안이 0인 면)으로 바꾼다. 둘레 밖의 점은 그대로다.
+    수영복의 컵은 천이 젖꼭지를 덮어 매끈하다. 바탕의 젖꼭지가 남으면 컵의 끝이 뾰족하게 솟았다(12-27, 사용자).
+    가슴을 옆 윤곽으로 누르던 때에는 둘레의 비탈이 가팔라서 이 면이 14 mm 더 솟았다. 가슴이 몸통을 따라가게 한 뒤(follow_smooth)에는 둥글게 잇는다.
+    버린 방법: 팽팽한 면(라플라시안)은 앞이 평평하게 잘린 듯 보였고, 타우빈 평활 60번은 젖꼭지를 다 지우지 못했다"""
+    from scipy import sparse
+    from scipy.sparse.linalg import spsolve
+    n = len(V); m = core.copy()
+    for _ in range(grow): m[np.unique(tris[m[tris].any(1)])] = True
+    e = np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]]); e = np.concatenate([e, e[:, ::-1]])
+    A = sparse.coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(n, n)).tocsr(); A.data[:] = 1.0
+    deg = np.asarray(A.sum(1)).ravel(); L = sparse.identity(n) - sparse.diags(1 / np.maximum(deg, 1)) @ A
+    M = (L @ L).tocsr(); U = np.nonzero(m)[0]; K = np.nonzero(~m)[0]
+    X = V.copy(); rhs = -M[U][:, K] @ V[K]; MU = M[U][:, U].tocsc()
+    for c in range(3): X[U, c] = spsolve(MU, rhs[:, c])
+    # 점을 면을 따라 옮기면 1 mm쯤인 작은 면이 접혀 줄이 생겼다: 둘레 고리가 이루는 면의 법선 방향으로만 옮긴다 (cap마다 따로)
+    lab = np.zeros(n, int); lab[m] = 1; rest = m.copy(); k = 0
+    while rest.any():
+        k += 1; g = np.zeros(n, bool); g[np.nonzero(rest)[0][0]] = True
+        while True:
+            nb = np.zeros(n, bool); nb[np.unique(tris[g[tris].any(1)])] = True; nb &= m
+            if (nb & ~g).sum() == 0: break
+            g |= nb
+        rest &= ~g; ring = np.zeros(n, bool); ring[np.unique(tris[g[tris].any(1)])] = True; ring &= ~m
+        P = V[ring] - V[ring].mean(0); nrm = np.linalg.svd(P, full_matrices=False)[2][2]
+        d = (X[g] - V[g]) @ nrm; X[g] = V[g] + d[:, None] * nrm
+    return X, m
+
+
 def skips(V, N, tp, hk, view, F, hair_known=False):
     """윤곽으로 당기지 않는 점: 머리와 목, 손과 발, 머리카락이 가리는 곳, 옆 그림의 팔, 젖꼭지(tp.no_pull).
     앞 그림은 머리카락의 자리를 알면(hair_known) 머리카락을 뺀 윤곽에 맞추므로, 어깨 위의 칸을 비우지 않는다"""
@@ -522,6 +577,8 @@ def main(cfg_path, out):
     if "no_pull" in cfg["shape"]["fit"]:                                                # 옆 윤곽의 앞 끝에 놓이는 젖꼭지만 뒤로 당기면 둘레의 면이 접힌다: 주변을 따라가게 둔다 (12-27)
         npl = cfg["shape"]["fit"]["no_pull"]; tp.no_pull = np.zeros(len(tp.v), bool)
         for name in npl["targets"]: tp.no_pull |= tp.listed(cfg, name, npl["grow"])
+        tp.nipple = tp.no_pull.copy()
+        for name, frac in npl.get("moved", {}).items(): tp.no_pull |= tp.moved(cfg, name, frac)
     imgs = {v: np.asarray(Image.open(C.at(cfg["pictures"][v])).convert("RGB")) for v in ("front", "left", "back")}
     T = targets(see, cfg); floor = float(see["floor"])
     V, used, (BH, BT), _ = pose(tp, head, T, see, floor, cfg["shape"]["toe_out"])
@@ -532,7 +589,13 @@ def main(cfg_path, out):
     print("자세만 맞춘 뒤 윤곽의 어긋남(mm, 중앙/95%):", {k: tuple(round(float(x), 1) for x in v) for k, v in s0.items()})
     V_before = V.copy(); V, log = fit(V, tp.tris, tp, head, see, imgs, cfg, out)
     if getattr(tp, "no_pull", None) is not None:
-        V = follow_affine(V_before, V, tp.tris, tp.no_pull, cfg["shape"]["fit"]["no_pull"]["blend"]); print("젖꼭지 %d점의 움직임을 둘레의 아핀 변환으로 바꿈" % tp.no_pull.sum())
+        if cfg["shape"]["fit"]["no_pull"].get("follow") == "smooth":
+            V = follow_smooth(V_before, V, tp.tris, tp.no_pull); print("가슴 %d점의 움직임을 둘레 움직임의 매끈한 이음으로 바꿈" % tp.no_pull.sum())
+        else:
+            V = follow_affine(V_before, V, tp.tris, tp.no_pull, cfg["shape"]["fit"]["no_pull"]["blend"]); print("젖꼭지 %d점의 움직임을 둘레의 아핀 변환으로 바꿈" % tp.no_pull.sum())
+        if "cap" in cfg["shape"]["fit"]["no_pull"]:
+            front0 = V[tp.nipple, 1].min(); V, capm = smooth_cap(V, tp.tris, tp.nipple, cfg["shape"]["fit"]["no_pull"]["cap"])
+            print("젖꼭지 둘레 %d점을 매끈한 면으로 바꿈: 가장 앞의 점이 %.1f mm 들어감" % (capm.sum(), (V[tp.nipple, 1].min() - front0) * 1000))
     if "skin_back" in cfg["shape"]["fit"]:                                             # 윤곽 맞추기가 비워 둔 옆 그림의 등(머리카락 높이)을 살이 끝나는 곳으로
         B = cfg["shape"]["fit"]["skin_back"]; hk = neck_pin(head, cfg["shape"]["fit"]) > 0
         Fr = cfg["shape"]["fit"].get("skin_front"); names = sorted(set(B.get("pictures", ["t"])) | set(Fr.get("pictures", ["t"]) if Fr else []))
