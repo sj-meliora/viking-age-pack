@@ -30,6 +30,8 @@ var blade := [Vector3.ZERO, Vector3.ZERO] # 날의 가운데 (월드)
 var wet := [0.0, 0.0] # 날이 물에 잠긴 몫 (0~1)
 var gap := [0.0, 0.0] # 손과 손잡이 사이 (m). 시험이 읽는다
 var _hands := {}
+var drips := [] # 노마다: 젖은 날에서 떨어지는 방울, 날이 물에 들 때 튀는 방울
+var _dry := [1.0, 1.0] # 날이 물에서 나온 뒤로 지난 시간 (초)
 
 func setup(h: Hero, node: Node3D, boat_info: Dictionary, mesh: Mesh, mat: Material) -> void:
 	hero = h
@@ -51,11 +53,65 @@ func setup(h: Hero, node: Node3D, boat_info: Dictionary, mesh: Mesh, mat: Materi
 		o.mesh = mesh
 		for k in mesh.get_surface_count(): o.set_surface_override_material(k, mat)
 		o.transform = lay[i]
+		o.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF # 노는 그림자 지도의 화소보다 가늘어서 물 위에 점선이 생긴다
 		boat.add_child(o)
 		oars.append(o)
+		drips.append([_drops(22, 0.24, 0.30, 0.0), _drops(14, 0.42, 0.16, 1.25)])
+
+# 물방울을 뿌리는 것 하나. n 방울의 수, life 사라지는 시간, wide 날을 따라 퍼진 반폭(m), up 위로 튀는 빠르기(m/s)
+func _drops(n: int, life: float, wide: float, up: float) -> CPUParticles3D:
+	var c := CPUParticles3D.new()
+	var m := SphereMesh.new()
+	m.radius = 0.0075
+	m.height = 0.030 if up == 0.0 else 0.018
+	m.radial_segments = 5
+	m.rings = 2
+	var mt := StandardMaterial3D.new()
+	mt.albedo_color = Color(0.52, 0.60, 0.64)
+	mt.roughness = 0.25
+	m.material = mt
+	c.mesh = m
+	c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	c.amount = n
+	c.lifetime = life
+	c.local_coords = false
+	c.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	c.emission_box_extents = Vector3(wide, 0.01, 0.01)
+	c.gravity = Vector3(0.0, -9.8, 0.0)
+	c.direction = Vector3.UP
+	c.spread = 38.0 if up > 0.0 else 8.0
+	c.initial_velocity_min = up * 0.5
+	c.initial_velocity_max = up
+	c.scale_amount_min = 0.5
+	c.scale_amount_max = 1.0
+	c.emitting = false
+	c.one_shot = up > 0.0
+	c.explosiveness = 0.85 if up > 0.0 else 0.0
+	c.top_level = true
+	boat.add_child(c)
+	return c
+
+# 젖은 날에서 방울이 떨어지다가 줄어든다. 날이 물에 들어갈 때에는 조금 튄다
+func water(dt: float) -> void:
+	for i in 2:
+		var x := (oars[i] as Node3D).global_basis.x.normalized()
+		var flat := Vector3(x.x, 0.0, x.z).normalized()
+		var b := Basis(flat, Vector3.UP, flat.cross(Vector3.UP))
+		var was: float = _dry[i]
+		_dry[i] = 0.0 if wet[i] > 0.3 else was + dt
+		var drip: CPUParticles3D = drips[i][0]
+		drip.global_transform = Transform3D(b, blade[i] - Vector3(0.0, 0.02, 0.0))
+		drip.emitting = _dry[i] > 0.0 and _dry[i] < 0.75 and absf(amp[i]) > 0.1
+		if _dry[i] == 0.0 and was > 0.15 and absf(amp[i]) > 0.3:
+			var splash: CPUParticles3D = drips[i][1]
+			splash.global_transform = Transform3D(b, Vector3(blade[i].x, 0.02, blade[i].z))
+			splash.restart()
 
 func stow() -> void:
-	for i in 2: oars[i].transform = lay[i]
+	for i in 2:
+		oars[i].transform = lay[i]
+		for c in drips[i]: (c as CPUParticles3D).emitting = false
+	_dry = [1.0, 1.0]
 	wet = [0.0, 0.0]
 
 # 한 번 젓기 안의 앞뒤 자리: 1이면 이물 쪽 끝(잡는 때), -1이면 고물 쪽 끝

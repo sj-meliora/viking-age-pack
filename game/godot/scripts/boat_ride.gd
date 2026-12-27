@@ -44,6 +44,8 @@ var yaw := 0.0
 var vel := Vector2.ZERO # 배가 미끄러지는 빠르기 (x, z, m/s)
 var auto := false # 정해 둔 길을 간다 (시험과 "재기")
 var row := Rowing.new()
+var wake: Wake
+var _dipped := [false, false]
 var rocks := [] # 물에 잠긴 바위: [자리, 반지름]
 var blocked := false # 이번 프레임에 뭍이나 선착장에 밀렸다
 var _eye_v := Vector2.ZERO
@@ -76,6 +78,9 @@ func setup(m) -> void:
 	for r in world.terrain.rocks:
 		if world.height(r[0], r[1]) < 0.3 and r[1] > 20.0: rocks.append([Vector2(r[0], r[1]), float(r[2]) * 0.95])
 	row.setup(hero, yard.boats[0][0], yard.boat_info, yard.oar_mesh, yard.mats.get("oar", yard.mats.wood))
+	wake = Wake.new()
+	main.add_child(wake)
+	wake.setup(world)
 	main.interact.add({"id": "boat", "name": "낚싯배", "at": stand, "look": home * Vector3(0, 0.9, 0), "acts": [{"id": "ride", "text": "배 타기"}], "run": func(_a): start()})
 
 func busy() -> bool:
@@ -125,6 +130,7 @@ func _board(p: Vector2, y: float) -> void:
 	_swing = 0.0
 	row.phase = REST
 	row.amp = Vector2.ZERO
+	wake.clear()
 	_eye_p = p
 	_eye_v = Vector2(sin(yaw), cos(yaw)) * v
 	yard.riding = true
@@ -149,6 +155,7 @@ func cancel() -> void:
 	hero.mirror(false)
 	for o in row.oars: o.layers &= ~World.REFLECT_LAYER
 	row.stow()
+	wake.clear()
 	yard.aboard = Vector3.ZERO
 	yard.heel = Vector3.ZERO
 	yard.glide = 0.0
@@ -325,7 +332,15 @@ func _put(dt: float) -> void:
 	hero.rotation.y = hero.yaw
 	hero.hold_use(dt)
 	row.pose(tf)
+	row.water(dt)
 	if yard.mats.has("oar"): yard.mats.oar.set_shader_parameter("soak", 1.0)
+	# 노가 물에서 나올 때 그 자리에 소용돌이가 남는다
+	for i in 2:
+		var deep: bool = row.wet[i] > 0.5
+		if _dipped[i] and not deep: wake.puddle(Vector2(row.blade[i].x, row.blade[i].z), absf(row.amp[i]))
+		elif deep and not _dipped[i]: wake.puddle(Vector2(row.blade[i].x, row.blade[i].z), absf(row.amp[i]) * 0.35, 0.55)
+		_dipped[i] = deep
+	wake.step(dt, at, yaw, v)
 	# 당길 때마다 배가 울컥 나아가는 것을 카메라가 다 따라가면 화면이 출렁인다. 카메라는 고른 빠르기로 따라간다
 	_eye_v = _eye_v.lerp(vel, 1.0 - exp(-dt / 1.2))
 	_eye_p += (_eye_v + (at - _eye_p) * 1.3) * dt

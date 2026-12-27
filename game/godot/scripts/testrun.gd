@@ -1168,6 +1168,16 @@ func _rowfilm() -> void:
 			await RenderingServer.frame_post_draw
 			await RenderingServer.frame_post_draw
 			_save(out.path_join("c%d-%02d.png" % [c, i]))
+		if args.get("wake", "") == "1": # 자취의 그림을 따로 저장하고 값의 범위를 적는다
+			var wi: Image = r.wake.vp.get_texture().get_image()
+			var hi := Vector3(-1e9, -1e9, -1e9)
+			for y in range(0, wi.get_height(), 4):
+				for x in range(0, wi.get_width(), 4):
+					var cc := wi.get_pixel(x, y)
+					hi = Vector3(maxf(hi.x, cc.r), maxf(hi.y, cc.g), maxf(hi.z, cc.b))
+			print("자취 on %s 점 %d 고리 %d 형식 %d 큰 값 %s" % [r.wake.on, r.wake.pts.size(), r.wake.rings.size(), wi.get_format(), hi])
+			wi.convert(Image.FORMAT_RGB8)
+			wi.save_png(out.path_join("wake-%02d.png" % i))
 		print("%02d phase %.2f amp %.2f %.2f v %.2f turn %.2f gap %.3f %.3f" % [i, r.row.phase, r.row.amp.x, r.row.amp.y, r.v, r.turn, r.row.gap[0], r.row.gap[1]])
 
 # 가구를 쓰는 모습을 굽는다: --spot=lie|sit|look, --every=몇 프레임마다, --cam=game(게임의 카메라, --yaw로 방향) 또는

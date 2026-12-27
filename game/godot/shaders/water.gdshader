@@ -75,6 +75,12 @@ uniform float hull_near = 1.0;     // 0이면 배의 비친 모양도 먼 산처
 uniform float hull_shade = 0.62;   // 뱃전에 붙은 물에서 덜어내는 빛의 몫
 uniform float hull_foam = 0.40;    // 달리는 배의 이물 둘레에 이는 거품의 진하기. 멈춘 배에는 이것의 1/4만 남긴다
 uniform float hull_line = 0.045;   // 그 거품의 폭 (m)
+// 배의 항적과 노의 소용돌이 (#61, wake.gd): R 솟은 높이(0.1 m가 1), G 거품, B 잔물결이 죽은 몫
+uniform sampler2D wake_tex : filter_linear, repeat_disable;
+uniform vec4 wake_box = vec4(0.0);  // 그림의 가운데 x, z, 1/폭, 자취가 있는지(1)
+uniform float wake_k = 2.2;         // 항적의 물결의 세기 (0이면 끈다)
+uniform float wake_push = 0.35;     // 항적의 물결이 비친 그림을 미는 몫
+uniform float wake_foam = 0.55;     // 항적의 거품의 진하기
 uniform float clear_depth = 0.5; // 시선이 닿는 바닥이 이 깊이(m)일 때 바닥이 63% 가려진다
 uniform float swash_h = 0.055;     // terrain.gdshader의 swash_h, swash_t와 같은 값
 uniform float swash_t = 5.6;
@@ -274,11 +280,27 @@ void fragment() {
 	float gust = smoothstep(0.30, 0.74, texture(noise_a, p * 0.0042 - vec2(t * 0.0021, t * 0.0004)).r * 0.75
 		+ texture(noise_b, p * 0.0011 + vec2(t * 0.0003, 0.0)).r * 0.45);
 	float wind = mix(0.30, 1.25, gust);
-	vec2 sl = (s1 * 0.70 + s2 * 0.72) * slope_rms * wind;
+	// 배의 자취: 높이의 차이에서 기울기를 얻는다. 화소가 크면 그만큼 넓게 재서 먼 자취가 자글거리지 않게 한다 (#61)
+	vec3 wake = vec3(0.0);
+	vec2 wake_sl = vec2(0.0);
+	if (wake_box.w > 0.5) {
+		vec2 wu = (p - wake_box.xy) * wake_box.z;
+		float we = 1.0 - smoothstep(0.44, 0.495, max(abs(wu.x), abs(wu.y)));
+		if (we > 0.001) {
+			float wd = max(0.11, pix_m * 0.75);
+			vec2 h = vec2(wd * wake_box.z, 0.0);
+			wu += 0.5;
+			wake = texture(wake_tex, wu).rgb * we;
+			wake_sl = vec2(texture(wake_tex, wu + h.xy).r - texture(wake_tex, wu - h.xy).r, texture(wake_tex, wu + h.yx).r - texture(wake_tex, wu - h.yx).r)
+				* 0.1 / (2.0 * wd) * we * wake_k;
+			wind *= 1.0 - 0.6 * clamp(wake.b, 0.0, 1.0);
+		}
+	}
+	vec2 sl = (s1 * 0.70 + s2 * 0.72) * slope_rms * wind + wake_sl;
 	vec3 nw = normalize(vec3(-sl.x, 1.0, -sl.y));
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 	float damp_near = mix(disp_amp, 1.0, smoothstep(0.02, 0.25, pix_m)); // 먼 물은 그대로 둔다
-	vec2 sd = (d1 * 0.70 + d2 * 0.72) * slope_rms * wind * damp_near;
+	vec2 sd = (d1 * 0.70 + d2 * 0.72) * slope_rms * wind * damp_near + wake_sl * wake_push;
 	vec3 nr = normalize(vec3(-sd.x, 1.0, -sd.y)); // 비친 그림과 프레넬에 쓰는 면 (고운 물결을 뺀 면)
 
 	// 화소보다 작아서 그림에 담기지 못한 물결의 기울기: 화소가 덮는 물의 넓이가 클수록 많다
@@ -342,6 +364,8 @@ void fragment() {
 		ring = sin(hd * 12.0 - t * 6.0) * exp(-hd * 1.5) * (0.15 + 0.85 * hero_wake);
 		foam = max(foam, (1.0 - smoothstep(0.18, 0.52, hd + (lace - 0.55) * 0.35)) * 0.45 * hero_wake);
 	}
+
+	if (wake.g > 0.004) foam = max(foam, clamp(wake.g, 0.0, 1.0) * wake_foam * smoothstep(0.25, 0.75, texture(noise_b, p * 0.32).r * 0.6 + texture(noise_b, p * 0.75 + 0.3).r * 0.4 + wake.g * 0.25));
 
 	// 배의 물선: 앞뒤가 뾰족한 배의 반폭은 반폭 × (1 - |길이의 비율|^2.3)^0.8이다 (beach.py의 boat와 같은 식)
 	float hull_ao = 0.0, hull_cut = 1.0;
@@ -451,6 +475,7 @@ void fragment() {
 		vec2 f2 = transpose(r2) * (textureLod(waves, (r2 * p) / 23.0 + vec2(tw * 0.013 * disp_time * fine_time, 0.31), max(n2 + fine_soft, fine_lod2) + fsr_bias).rg * 2.0 - 1.0) * 4.0;
 		srp = mix(srp, (f1 * 0.70 + f2 * 0.72) * slope_rms * wind, fine);
 	}
+	srp += wake_sl;
 	float fw = 0.02 + 0.98 * pow(1.0 - clamp(dot(normalize(vec3(-srp.x, 1.0, -srp.y)), v), 0.0, 1.0), 5.0);
 	float ripple = (fw - fres) * ripple_k * mix(1.0, fine_gain, fine) * (0.35 + 0.65 * ruffle) * (1.0 - foam) + ring * 0.16;
 	float rf = (fres + (1.0 - fres) * smoothstep(0.0, 0.2, sky_night.z) * mix(aurora_floor.x, aurora_floor.y, smoothstep(0.08, 0.55, (refl.g - refl.r) / max(refl.g, 1e-3)))) * (1.0 - foam);
