@@ -215,12 +215,53 @@ func _probe_start() -> void:
 		_hide("배와 사람", [[main.hero, main.world.yard.boats[0][0]]]),
 		{"name": "원해 전체", "off": nop, "on": func(): main.ride.cancel()},
 	]
+	probes = _with_base(probes, "전체")
 	probe_out = []
 	probe = 0
 	probe_f = 0
 	probe_ms.clear()
 	probing = true
 	probes[0].off.call()
+
+# 아무것도 숨기지 않은 "전체"를 셋마다 한 번씩 끼운다. S24+의 0.1.144 결과에서 재는 동안 전체가 18.0 ms에서 24.0 ms로 늘었다(부하가 줄면
+# GPU가 스스로 느려지는 탓으로 본다). 처음과 끝의 평균에서 빼면 앞에서 잰 것은 부풀고 뒤에서 잰 것은 줄어서, 바로 앞뒤의 전체에서 뺀다 (#26)
+static func _with_base(a: Array, base: String) -> Array:
+	var nop := func(): pass
+	var out := []
+	var n := 0
+	for p in a:
+		if p.name == base: n = 0
+		elif String(p.name).begins_with("원해") or n < 0: n = -1
+		elif n == 3:
+			out.append({"name": base, "off": nop, "on": nop})
+			n = 0
+		out.append(p)
+		if p.name != base and n >= 0: n += 1
+	return out
+
+# 숨겨서 줄어든 시간: 바로 앞과 뒤에서 잰 전체를 그 사이의 차례에 맞춰 이은 값에서 뺀다. [[줄어든 ms, 이름], …]
+static func savings(a: Array, base: String) -> Array:
+	var at := []
+	for i in a.size():
+		if a[i][0] == base: at.append(i)
+	var out := []
+	for i in a.size():
+		if a[i][0] == base or at.is_empty(): continue
+		var lo: int = at[0]
+		var hi: int = at[-1]
+		for k in at:
+			if k < i: lo = k
+		for k in range(at.size() - 1, -1, -1):
+			if at[k] > i: hi = at[k]
+		var w := float(i - lo) / (hi - lo) if hi != lo else 0.0
+		out.append([lerpf(float(a[lo][1]), float(a[hi][1]), w) - float(a[i][1]), a[i][0]])
+	return out
+
+static func _base_range(a: Array, base: String) -> Array:
+	var v := []
+	for x in a:
+		if x[0] == base: v.append(float(x[1]))
+	return [v.min(), v.max()]
 
 func _probe_step() -> void:
 	probe_f += 1
@@ -268,6 +309,9 @@ func _finish() -> void:
 	r["uneven"] = _uneven(raws)
 	r["goal"] = Engine.max_fps
 	r["hz"] = main.screen_hz
+	r["told"] = Pace.told
+	r["pick"] = main.pace_pick
+	r["why"] = main.pace_why
 	var rs := raws.duplicate()
 	rs.sort()
 	r["raw_low1"] = 1000.0 / rs[int(floor(0.99 * (rs.size() - 1)))] if rs.size() > 0 else 0.0
@@ -315,7 +359,9 @@ func _mean(a: Array) -> float:
 # 결과를 화면에 띄울 글: 사용자가 그대로 읽어 주거나 사진으로 보낸다
 static func text(r: Dictionary) -> String:
 	var lines := [
-		"평균 %.1f fps   느린 1%% %.1f fps   (목표 %d장, 화면 %.0f Hz)" % [r.fps, r.low1, r.get("goal", 0), r.get("hz", 0.0)],
+		"평균 %.1f fps   느린 1%% %.1f fps   (목표 %d장%s, 화면 %.0f Hz%s)" % [r.fps, r.low1, r.get("goal", 0),
+			(", 고른 것은 %d장" % r.pick) if r.get("why", "") != "" else "", r.get("hz", 0.0),
+			(", 앱에 알려진 값 %.0f" % r.told) if absf(r.get("told", 0.0) - r.get("hz", 0.0)) > 1.0 else ""],
 		"고르지 않은 프레임 %.1f%%   실제 간격의 느린 1%% %.1f fps (가장 긴 간격 %.0f ms)   Swappy %d" % [
 			r.get("uneven", 0.0), r.get("raw_low1", 0.0), r.get("raw_max", 0.0), r.get("swappy", -1)],
 		"해상도 평균 %d%% (가장 낮을 때 %d%%)   GPU %s" % [int(round(r.scale * 100)), int(round(r.scale_min * 100)),
@@ -325,6 +371,7 @@ static func text(r: Dictionary) -> String:
 	for s in r.segments: parts.append("%s %.1f/%.0f/%.0f%% (%.1f)" % [s.name, s.fps, s.get("low1", 0.0), s.get("uneven", 0.0), s.get("gpu", 0.0)])
 	lines.append("자리마다 평균/느린 1%% fps/고르지 않은 몫 (GPU ms): %s," % ", ".join(parts.slice(0, 3)))
 	lines.append("    " + ", ".join(parts.slice(3)))
+	if r.get("why", "") != "": lines.append("%d장에서 낮춘 까닭: %s" % [r.pick, r.why])
 	if r.get("breaks", 0) > 0: lines.append("재는 도중에 멈춘 횟수 %d (멈춘 동안은 세지 않음)" % r.breaks)
 	var all: Array = r.get("probe", [])
 	var cut := all.size()
@@ -335,19 +382,17 @@ static func text(r: Dictionary) -> String:
 	var pr := all.slice(0, cut)
 	var out := all.slice(cut)
 	if pr.size() > 2 and float(pr[0][1]) > 0.0:
-		var base: float = (float(pr[0][1]) + float(pr[-1][1])) * 0.5
-		var q := []
-		for x in pr.slice(1, -1): q.append([base - float(x[1]), x[0]])
+		var q := savings(pr, "전체")
+		var b := _base_range(pr, "전체")
 		q.sort_custom(func(a, b): return a[0] > b[0])
 		var words := []
 		for x in q: words.append("%s %.1f" % [x[1], x[0]])
-		lines.append("무거운 차례 (전체 %.1f~%.1f ms에서 빼면 줄어드는 ms):" % [pr[0][1], pr[-1][1]])
+		lines.append("무거운 차례 (전체 %.1f~%.1f ms에서 빼면 줄어드는 ms):" % b)
 		lines.append("  " + ", ".join(words.slice(0, 6)))
 		lines.append("  " + ", ".join(words.slice(6)))
 	if out.size() > 2 and float(out[0][1]) > 0.0:
-		var b0 := (float(out[0][1]) + float(out[-1][1])) * 0.5
 		var w := []
-		for x in out.slice(1, -1): w.append("%s %.1f" % [x[0], b0 - float(x[1])])
+		for x in savings(out, "원해 전체"): w.append("%s %.1f" % [x[1], x[0]])
 		lines.append("원해 (전체 %.1f~%.1f ms): %s" % [out[0][1], out[-1][1], ", ".join(w)])
 	lines.append("CPU: 계산 %.1f ms (느린 1%% %.1f ms), 그리기 준비 %.1f ms" % [r.get("step_ms", 0.0), r.get("step_p99", 0.0), r.get("cpu_ms", 0.0)])
 	lines.append("%s   화질 %s   화면 %s   %d프레임, %.0f초" % [r.get("when", ""), r.quality, r.screen, r.frames, r.seconds])

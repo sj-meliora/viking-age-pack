@@ -16,7 +16,8 @@ const SETTINGS_PATH := "user://settings.cfg"
 # 나가서, 게임 안의 시계로는 고른 30 fps인데도 화면이 떨린다. 그래서 1초마다 다시 알린다(#27, Claude가 정한 결정).
 var pace_fps := 40 # 지금의 장수. 시험(testrun.gd)은 0으로 두고 프레임을 하나씩 넘긴다
 var pace_pick := 40 # 사용자가 고른 장수. 화면이 고르게 낼 수 없으면 pace_fps만 30으로 낮춘다
-var pace_note := "" # 낮춘 까닭
+var pace_note := "" # 버튼에 덧붙이는 글
+var pace_why := "" # 낮춘 까닭. "재기"의 결과에 적는다
 var pace_bad := 0 # 고르게 내지 못한 시간(초)
 var screen_hz := 0.0
 var clock := Pace.new()
@@ -481,6 +482,7 @@ func _on_smooth() -> void:
 func _set_smooth(fps: int, save: bool) -> void:
 	pace_pick = fps
 	pace_note = ""
+	pace_why = ""
 	pace_bad = 0
 	if pace_fps > 0: pace_fps = fps
 	pace_ints.clear()
@@ -505,22 +507,30 @@ func _check_pace() -> void:
 	pace_bad = pace_bad + 1 if not fit or pace_uneven() > 50.0 else 0
 	var floor_scale := Settings.level != "auto" or render_scale <= 0.501
 	if pace_bad < (6 if not fit or floor_scale else 30): return
+	var was := pace_fps
+	pace_why = ("화면 %.0f Hz에 맞지 않음" % screen_hz) if not fit else "고르지 않은 장 %d%%, 해상도 %d%%, GPU %.0f ms" % [
+		int(pace_uneven()), int(round(render_scale * 100)), gpu_ms]
 	pace_fps = 40 if pace_fps == 60 and Pace.fits(40.0, screen_hz) else 30
 	pace_note = " → %d" % pace_fps
 	pace_bad = 0
 	pace_ints.clear()
 	_smooth_label()
+	# 한 장에 쓸 시간이 늘었으므로 해상도도 이 장수의 자리에서 다시 시작한다. 하지 않으면 40장에서 낮춘 배율과, 다시 올리지 않게 막는
+	# 표시(auto_ceiling)가 남아서 30장에서도 50%에 머문다 (S24+의 0.1.144 결과)
+	if Settings.level == "auto": _auto_start(render_scale * sqrt(float(was) / pace_fps))
 
 func _scale_key() -> String:
 	return "scale" if pace_fps <= 30 else "scale%d" % pace_fps
 
 # 자동 화질: 지난번에 자리 잡은 배율에서 시작한다. 처음 켤 때는 가장 낮은 배율에서 시작해 천천히 올린다. 새로 고른 장수에는
 # 30장에서 자리 잡은 배율을 한 장의 시간에 맞춰 낮춰 쓴다
-func _auto_start() -> void:
+# guess: 장수가 낮아질 때 지금의 배율에서 어림한 값. 이 장수에서 자리 잡은 적이 없을 때 쓴다
+func _auto_start(guess := 0.0) -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS_PATH)
 	var base := float(cfg.get_value("auto", "scale", AUTO_START))
 	if pace_fps > 30: base = floorf(base * sqrt(30.0 / pace_fps) * 20.0 + 0.5) / 20.0
+	if guess > 0.0: base = floorf(guess * 20.0 + 0.001) / 20.0
 	render_scale = clampf(float(cfg.get_value("auto", _scale_key(), base)), 0.5, 1.0)
 	auto_heavy = 0
 	auto_light = 0

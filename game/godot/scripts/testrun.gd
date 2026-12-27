@@ -3082,6 +3082,18 @@ func _pace() -> void:
 			last = seen
 		print("%d장: 걸음의 폭이 어긋난 정도(한 장의 %%) 재던 대로 %s | 새 시계 %s | 쌓인 어긋남 %.1f ms" % [fps, _mean99(raw_err), _mean99(new_err), game * 1000.0])
 		if _avg(new_err) > _avg(raw_err) * 0.2 or absf(game) > 0.1: ok = false
+	# 120 Hz 화면을 30 Hz로 알고 세면, 한 칸씩 늦은 몫이 쌓였다가 한 장에 두 장만큼 나아간다 (S24+의 0.1.144)
+	for hz in [30.0, 120.0]:
+		var r := RandomNumberGenerator.new()
+		r.seed = 5
+		var c := Pace.new()
+		var shown := 0.0
+		var jumps := 0
+		for i in 1800:
+			shown += (5.0 if r.randf() < 0.045 else 4.0) / 120.0
+			if c.take(int(shown * 1e6) + 1000, 30.0, hz) > 0.06: jumps += 1
+		print("화면을 %.0f Hz로 알 때 1분 동안 두 장만큼 나아간 횟수: %d" % [hz, jumps])
+		if hz > 100.0 and jumps > 0: ok = false
 	for q in [[40, 120.0, true], [40, 60.0, false], [40, 59.94, false], [60, 60.0, true], [30, 60.0, true], [60, 119.88, true], [40, 96.0, false], [40, 0.0, true]]:
 		if Pace.fits(q[0], q[1]) != q[2]:
 			ok = false
@@ -3101,6 +3113,40 @@ func _pace() -> void:
 		if main.pace_fps != q[4]:
 			ok = false
 			print("::error::장수가 %d이 아니라 %d" % [q[4], main.pace_fps])
+	# 40장에서 해상도를 낮추고 다시 올리지 않기로 한 뒤에 30장으로 내려가면, 30장의 자리에서 다시 시작하고 올리는 것도 다시 허락한다
+	Settings.level = "auto"
+	main._set_smooth(40, false)
+	main.pace_fps = 40
+	main.render_scale = 0.5
+	main.auto_ceiling = 0.5
+	Engine.max_fps = 40
+	for i in 6:
+		main.pace_ints.clear()
+		for j in 60: main.pace_ints.append(33.3)
+		main._check_pace()
+	print("30장으로 내려간 뒤: 해상도 %d%%, 올릴 수 있는 끝 %d%%, 까닭 '%s'" % [main.render_scale * 100, main.auto_ceiling * 100, main.pace_why])
+	if main.pace_fps != 30 or main.render_scale < 0.549 or main.auto_ceiling < 1.0 or main.pace_why == "":
+		ok = false
+		print("::error::낮은 장수에서 해상도를 다시 잡지 않음")
+	# 재는 동안 전체의 시간이 18 ms에서 24 ms로 늘어도, 숨긴 것의 몫은 참값(1, 2, …, 7 ms)에 가깝게 나와야 한다
+	var fake := []
+	for i in 7: fake.append({"name": "무리%d" % (i + 1)})
+	fake.push_front({"name": "전체"})
+	fake.append({"name": "전체"})
+	fake = Bench._with_base(fake, "전체")
+	var told := []
+	for i in fake.size():
+		var full := lerpf(18.0, 24.0, pow(float(i) / (fake.size() - 1), 0.7))
+		told.append([fake[i].name, full - (float(String(fake[i].name).substr(2)) if fake[i].name != "전체" else 0.0)])
+	var worst := 0.0
+	for x in Bench.savings(told, "전체"): worst = maxf(worst, absf(x[0] - float(String(x[1]).substr(2))))
+	var ends := 0.0 # 예전처럼 처음과 끝의 평균에서 뺀 값
+	for x in told:
+		if x[0] != "전체": ends = maxf(ends, absf((told[0][1] + told[-1][1]) * 0.5 - x[1] - float(String(x[0]).substr(2))))
+	print("숨긴 것의 몫이 참값에서 가장 어긋난 정도 %.2f ms, 처음과 끝의 평균에서 빼면 %.2f ms" % [worst, ends])
+	if worst > 0.5:
+		ok = false
+		print("::error::숨긴 것의 몫을 잘못 셈")
 	print("시계 시험: ", "통과" if ok else "::error::실패")
 	get_tree().quit(0 if ok else 1)
 

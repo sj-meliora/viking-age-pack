@@ -27,9 +27,30 @@ func take(now_us: int, fps: float, hz: float) -> float:
 	return n * unit
 
 # 화면의 주사율. 알려 주지 않는 화면(-1이나 무한대)에서는 0
+# 안드로이드는 앱이 30장을 청하면 앱에는 30 Hz라고 알려 주는 것으로 보인다: S24+의 0.1.144 결과에 화면이 30 Hz로 적혔는데, 늦은 장은
+# 41 ms(120 Hz의 다섯 칸)였다. 이 값을 그대로 쓰면 칸을 33.3 ms로 세어서, 8.3 ms씩 늦은 몫이 쌓였다가 두 장만큼 한꺼번에 나아갈 수 있다.
+# 그래서 화면의 모드에 적힌 주사율도 물어서 큰 쪽을 쓴다. 폰에서 맞는지는 "재기"가 두 값을 함께 적어 확인한다 (#26, Claude가 정한 결정)
+static var told := 0.0 # 앱에 알려진 값
+static var _display = null
+static var _asked := false
+
 static func screen() -> float:
 	var hz := DisplayServer.screen_get_refresh_rate()
-	return hz if is_finite(hz) and hz > 1.0 else 0.0
+	told = hz if is_finite(hz) and hz > 1.0 else 0.0
+	return maxf(told, _panel())
+
+static func _panel() -> float:
+	if not _asked:
+		_asked = true
+		if Engine.has_singleton("AndroidRuntime"):
+			var act = Engine.get_singleton("AndroidRuntime").getActivity()
+			var wm = act.getWindowManager() if act != null else null
+			if wm != null: _display = wm.getDefaultDisplay()
+	if _display == null: return 0.0
+	var mode = _display.getMode()
+	if mode == null: return 0.0
+	var v = mode.getRefreshRate()
+	return v if v is float and is_finite(v) and v > 1.0 else 0.0
 
 # 이 주사율에서 이 장수를 고른 간격으로 낼 수 있는가
 static func fits(fps: float, hz: float) -> bool:
