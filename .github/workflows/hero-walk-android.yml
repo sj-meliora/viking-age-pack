@@ -183,14 +183,30 @@ jobs:
         working-directory: game/godot
         run: |
           set -eu
-          ~/godot/godot --headless --path . -- --test=motion --out="$PWD/../motion.json" > ../motion.log 2>&1 || true
+          # 시험마다 시간의 한도를 둔다. 끝나지 않는 시험이 빌드를 붙잡지 않게 한다
+          run() { timeout 300 ~/godot/godot --headless --path . -- "$@" || true; }
+          run --test=motion --out="$PWD/../motion.json" > ../motion.log 2>&1
           python3 tools/check_motion.py ../motion.json
-          ~/godot/godot --headless --path . -- --test=use --out="$PWD/../use.json" > ../use.log 2>&1 || true
+          run --test=use --out="$PWD/../use.json" > ../use.log 2>&1
           python3 tools/check_use.py ../use.json
-          ~/godot/godot --headless --path . -- --test=interact > ../interact.log 2>&1 || true
-          grep "상호 작용 시험" ../interact.log && grep -q "상호 작용 시험: 통과" ../interact.log
-          ~/godot/godot --headless --path . -- --test=ride > ../ride.log 2>&1 || true
-          grep "배 시험" ../ride.log && grep -q "배 시험: 통과" ../ride.log
+          # 이름과, 통과했을 때 적는 글
+          while IFS=: read -r t name; do
+            run "--test=$t" > "../$t.log" 2>&1 < /dev/null
+            if ! grep "$name: 통과" "../$t.log"; then
+              echo "::error::$name(--test=$t)이 통과하지 못함"
+              grep -E "::error::|SCRIPT ERROR|$name" "../$t.log" | head -20 || true
+              exit 1
+            fi
+          done <<'TESTS'
+          interact:상호 작용 시험
+          seaboat:원해 시험
+          seatrip:원해 다녀오기 시험
+          row:노 젓기 시험
+          sail:돛 시험
+          flock:새 떼 시험
+          fish:낚시 시험
+          pace:시계 시험
+          TESTS
 
       - name: APK 내보내기
         id: export

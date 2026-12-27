@@ -129,6 +129,13 @@ func _ready() -> void:
 		main.world.grass_base.fill(0) # 카메라가 움직여 풀을 다시 고를 때에도 돌아오지 않게 한다
 		main.world.grass_counts.fill(0)
 		for c in main.world.grass_chunks: c.visible = false
+	# 없는 시험의 이름이면 바로 끝낸다. 화면 없이 돌면 아래에서 그려지기를 기다리다가 끝나지 않는다: 없앤 시험(ride)을 부르던 APK 빌드가
+	# 40분의 한도까지 붙잡혀 있었다
+	var test := String(args.get("test", ""))
+	if test != "camera" and not has_method("_" + test.replace("-", "_")):
+		print("::error::'%s'라는 시험이 없음" % test)
+		get_tree().quit(2)
+		return
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
 	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "row", "fish", "sail", "flock", "seaboat", "seatrip", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
 		for i in 30: await RenderingServer.frame_post_draw
