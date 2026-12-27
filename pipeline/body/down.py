@@ -111,6 +111,9 @@ def main(cfg_path, out):
     Vd, info = fit_front(Vd, tris, tp, head, bn, names, body, cal, D, SH.neck_pin(head, cfg["shape"]["fit"]))
     Vd, pen = push_out(Vd, tris, tp, bn, names, D, min(G[idx["upper_arm." + s]][2, 3] for s in SIDES))
     if "close" in D: Vd = close_pit(Vd, tris, tp, bn, names, D, G)          # 밀어내기 뒤에 둔다: 앞에 두면 밀어내기가 팔 전체를 옮겨 틈이 10~13 mm 다시 벌어졌다
+    npl = cfg["shape"]["fit"].get("no_pull", {})
+    if npl.get("down_again"):                  # 바탕의 젖꼭지는 작은 면이라 T 자세에서 덮은 면이 팔을 내리며 다시 접혔다(꺾인 각 85 → 125도, 12-27): 팔을 내린 몸에도 같은 덮개를 씌운다
+        nip, allp = SH.bust_sets(cfg, tp); Vd = SH.round_bust(Vd, tris, nip, allp, npl)
     np.savez_compressed(os.path.join(out, "down.npz"), v=Vd, v_bind=V_bind, rest=G, cal=np.array(cal))
     check(Vd, tris, img, mask, cal, out)
     return Vd, G

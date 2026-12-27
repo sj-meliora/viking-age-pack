@@ -506,6 +506,46 @@ def follow_smooth(V0, V, tris, core):
     return V0 + D
 
 
+def spread_cap(V, tris, core, grow):
+    """젖꼭지 둘레를 덮는 면을, 점을 고르게 펼친 뒤 만든다. 바탕 메시는 젖꼭지 끝을 0.3 mm 크기의 작은 면으로 만들어 두어서,
+    점을 법선으로만 옮기는 smooth_cap 뒤에도 작은 면들이 140도까지 접혀 가슴 끝에 검은 홈이 보였다(12-27).
+    core를 grow 고리 넓힌 곳을 둘레 고리가 이루는 평면에 내려 놓고, 평면 위의 자리는 이웃의 가운데로 푼다(Tutte의 방법: 둘레가 볼록하면 면이 접히지 않는다).
+    평면에서의 높이는 둘레 바깥 고리들에 맞춘 2차 곡면에 둘레에서 남는 차이를 고르게 이어 더해 정한다. 덮이는 곳은 수영복의 컵이라 텍스처의 자리가 바뀌어도 그림을 다시 비춰 칠한다"""
+    from scipy import sparse
+    from scipy.sparse.linalg import spsolve
+    n = len(V); m = core.copy()
+    for _ in range(grow): m[np.unique(tris[m[tris].any(1)])] = True
+    e = np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]]); e = np.concatenate([e, e[:, ::-1]])
+    A = sparse.coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(n, n)).tocsr(); A.data[:] = 1.0
+    deg = np.asarray(A.sum(1)).ravel(); L = (sparse.identity(n) - sparse.diags(1 / np.maximum(deg, 1)) @ A).tocsr(); M = (L @ L).tocsr()
+    X = V.copy(); lab, k = np.zeros(n, int), 0; rest = m.copy()
+    while rest.any():
+        k += 1; g = np.zeros(n, bool); g[np.nonzero(rest)[0][0]] = True
+        while True:
+            nb = np.zeros(n, bool); nb[np.unique(tris[g[tris].any(1)])] = True; nb &= m
+            if (nb & ~g).sum() == 0: break
+            g |= nb
+        rest &= ~g; ring = np.zeros(n, bool); ring[np.unique(tris[g[tris].any(1)])] = True; ring &= ~m
+        c = V[ring].mean(0); _, _, vt = np.linalg.svd(V[ring] - c, full_matrices=False); e1, e2, nrm = vt
+        if (nrm * (V[g].mean(0) - c)).sum() < 0: nrm = -nrm
+        Q = np.c_[(V - c) @ e1, (V - c) @ e2, (V - c) @ nrm]
+        U = np.nonzero(g)[0]; Kx = np.nonzero(~g)[0]
+        LU = L[U][:, U].tocsc(); MU = M[U][:, U].tocsc()
+        Q2 = Q.copy()
+        for j in range(2): Q2[U, j] = spsolve(LU, -L[U][:, Kx] @ Q[Kx, j])
+        # 높이: 둘레 고리와 그 밖 두 고리의 높이에 맞춘 2차 곡면에, 둘레 고리에서 남는 차이만 고르게 이어 더한다.
+        # 높이도 이웃 관계(겹라플라시안)로 풀면, 펼친 뒤에도 가운데에 몰린 작은 면들 때문에 끝이 뾰족하고 둘레에 고리 같은 턱이 졌다(12-27)
+        outer = ring.copy()
+        for _ in range(2): outer[np.unique(tris[outer[tris].any(1)])] = True
+        outer &= ~g; u, v, h = Q[outer, 0], Q[outer, 1], Q[outer, 2]
+        Aq = np.c_[np.ones_like(u), u, v, u * u, u * v, v * v]; cq = np.linalg.lstsq(Aq, h, rcond=None)[0]
+        quad = lambda u, v: np.c_[np.ones_like(u), u, v, u * u, u * v, v * v] @ cq
+        res = Q[:, 2] - quad(Q[:, 0], Q[:, 1]); rr = res.copy(); rr[U] = spsolve(LU, -L[U][:, Kx] @ res[Kx])
+        Q2[U, 2] = quad(Q2[U, 0], Q2[U, 1]) + rr[U]
+        X[U] = c + Q2[U, 0:1] * e1 + Q2[U, 1:2] * e2 + Q2[U, 2:3] * nrm
+    return X, m
+
+
 def smooth_cap(V, tris, core, grow):
     """core를 grow 고리 넓힌 곳의 점을 둘레의 곡률을 잇는 매끈한 면(겹라플라시안이 0인 면)으로 바꾼다. 둘레 밖의 점은 그대로다.
     수영복의 컵은 천이 젖꼭지를 덮어 매끈하다. 바탕의 젖꼭지가 남으면 컵의 끝이 뾰족하게 솟았다(12-27, 사용자).
@@ -571,14 +611,28 @@ def check(V, tris, tp, head, see, imgs, F, out, name):
     return stats
 
 
+def bust_sets(cfg, tp):
+    """젖꼭지(no_pull.targets를 grow 고리 넓힌 곳)와, 그것에 가슴 변형이 많이 옮기는 점(moved)을 더한 곳"""
+    npl = cfg["shape"]["fit"]["no_pull"]; nip = np.zeros(len(tp.v), bool)
+    for name in npl["targets"]: nip |= tp.listed(cfg, name, npl["grow"])
+    allp = nip.copy()
+    for name, frac in npl.get("moved", {}).items(): allp |= tp.moved(cfg, name, frac)
+    return nip, allp
+
+
+def round_bust(V, tris, nip, allp, npl):
+    """젖꼭지 둘레를 매끈한 면으로 덮는다(cap_mode, cap). shape.py의 T 자세와 down.py의 팔을 내린 몸에 똑같이 쓴다.
+    가슴 전체를 법선 방향으로 고르게 펴는 방법(겹라플라시안)도 시험했지만, 두 번 펴면 아래쪽이 납작해지고 팔 내린 앞 선이 0.7~1.4 cm 들어가서 버렸다(12-27)"""
+    capf = spread_cap if npl.get("cap_mode") == "spread" else smooth_cap
+    front0 = V[nip, 1].min(); V, capm = capf(V, tris, nip, npl["cap"])
+    print("젖꼭지 둘레 %d점을 매끈한 면으로 바꿈: 가장 앞의 점이 %.1f mm 들어감" % (capm.sum(), (V[nip, 1].min() - front0) * 1000))
+    return V
+
+
 def main(cfg_path, out):
     cfg = C.config(cfg_path); see = np.load(os.path.join(out, "see.npz"))
     head = C.Head(C.at(cfg["head"]["from"])); tp = Template.of(cfg)
-    if "no_pull" in cfg["shape"]["fit"]:                                                # 옆 윤곽의 앞 끝에 놓이는 젖꼭지만 뒤로 당기면 둘레의 면이 접힌다: 주변을 따라가게 둔다 (12-27)
-        npl = cfg["shape"]["fit"]["no_pull"]; tp.no_pull = np.zeros(len(tp.v), bool)
-        for name in npl["targets"]: tp.no_pull |= tp.listed(cfg, name, npl["grow"])
-        tp.nipple = tp.no_pull.copy()
-        for name, frac in npl.get("moved", {}).items(): tp.no_pull |= tp.moved(cfg, name, frac)
+    if "no_pull" in cfg["shape"]["fit"]: tp.nipple, tp.no_pull = bust_sets(cfg, tp)      # 옆 윤곽의 앞 끝에 놓이는 젖꼭지만 뒤로 당기면 둘레의 면이 접힌다: 주변을 따라가게 둔다 (12-27)
     imgs = {v: np.asarray(Image.open(C.at(cfg["pictures"][v])).convert("RGB")) for v in ("front", "left", "back")}
     T = targets(see, cfg); floor = float(see["floor"])
     V, used, (BH, BT), _ = pose(tp, head, T, see, floor, cfg["shape"]["toe_out"])
@@ -593,9 +647,7 @@ def main(cfg_path, out):
             V = follow_smooth(V_before, V, tp.tris, tp.no_pull); print("가슴 %d점의 움직임을 둘레 움직임의 매끈한 이음으로 바꿈" % tp.no_pull.sum())
         else:
             V = follow_affine(V_before, V, tp.tris, tp.no_pull, cfg["shape"]["fit"]["no_pull"]["blend"]); print("젖꼭지 %d점의 움직임을 둘레의 아핀 변환으로 바꿈" % tp.no_pull.sum())
-        if "cap" in cfg["shape"]["fit"]["no_pull"]:
-            front0 = V[tp.nipple, 1].min(); V, capm = smooth_cap(V, tp.tris, tp.nipple, cfg["shape"]["fit"]["no_pull"]["cap"])
-            print("젖꼭지 둘레 %d점을 매끈한 면으로 바꿈: 가장 앞의 점이 %.1f mm 들어감" % (capm.sum(), (V[tp.nipple, 1].min() - front0) * 1000))
+        if "cap" in cfg["shape"]["fit"]["no_pull"]: V = round_bust(V, tp.tris, tp.nipple, tp.no_pull, cfg["shape"]["fit"]["no_pull"])
     if "skin_back" in cfg["shape"]["fit"]:                                             # 윤곽 맞추기가 비워 둔 옆 그림의 등(머리카락 높이)을 살이 끝나는 곳으로
         B = cfg["shape"]["fit"]["skin_back"]; hk = neck_pin(head, cfg["shape"]["fit"]) > 0
         Fr = cfg["shape"]["fit"].get("skin_front"); names = sorted(set(B.get("pictures", ["t"])) | set(Fr.get("pictures", ["t"]) if Fr else []))

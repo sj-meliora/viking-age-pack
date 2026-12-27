@@ -73,6 +73,82 @@ def push_pull(img, w):
     return img * w[..., None] + up * (1 - w[..., None])
 
 
+def torso_mid(P, torso):
+    """높이마다 몸통의 앞뒤 끝의 가운데(y). 몸을 도는 방위(앞 0도, 옆 90도, 등 180도)의 축이다"""
+    zz = P[..., 2]; zs = np.round(zz[torso] / 0.01).astype(int); ys = P[..., 1][torso]; yc_t = {}
+    for k in np.unique(zs):
+        m = zs == k
+        if m.sum() > 50: yc_t[k] = 0.5 * (np.percentile(ys[m], 1) + np.percentile(ys[m], 99))
+    ks = np.array(sorted(yc_t)); return np.interp(zz / 0.01, ks, [yc_t[k] for k in ks])
+
+
+def cup_hull(CH, P, torso, suit, st, saw):
+    """윗도리의 컵을 볼록한 한 장으로 채운다. 앞 그림과 옆 그림이 컵의 바깥 끝을 다르게 그려서 컵 위쪽에 살빛이 V자로 파고들었고(방위 50~57도),
+    어느 그림에도 없는 곳(옆 그림에서 T 자세의 손이 가린 컵의 뒤쪽 위)은 둘레에서 채워서 가장자리가 울퉁불퉁했다(사용자: "상식적으로", 12-27).
+    몸을 도는 방위와 높이로 펼친 면에서, 그림이 수영복으로 본 컵 화소(saw)의 볼록 껍질 안을 수영복으로, 밖의 컵 화소는 살로 바꾼다. 끈은 건드리지 않는다"""
+    from matplotlib.path import Path
+    r = CH.get("disk", 4); disk = np.add.outer(np.arange(-r, r + 1) ** 2, np.arange(-r, r + 1) ** 2) <= r * r
+    zz = P[..., 2]; yc = torso_mid(P, torso); add = np.zeros_like(suit); kill = np.zeros_like(suit)
+    for sg in (1, -1):
+        win = torso & (P[..., 0] * sg > 0) & (zz > CH["z"][0]) & (zz < CH["z"][1]) & (np.abs(P[..., 0]) < CH["x_max"]) & (P[..., 1] < CH["y_max"])
+        th = np.degrees(np.arctan2(P[..., 0] * sg, -(P[..., 1] - yc)))
+        cup = nd.binary_opening(suit & ~st & win, structure=disk); lab, n = nd.label(cup)
+        if n == 0: continue
+        size = np.bincount(lab.ravel()); size[0] = 0; cup = lab == size.argmax()
+        pts = np.c_[th[cup & saw], zz[cup & saw] * 100]                            # 높이는 cm로(방위 1도는 옆구리에서 약 1.5 mm)
+        from scipy.spatial import ConvexHull
+        hv = pts[ConvexHull(pts).vertices]; inside = np.zeros_like(suit)
+        q = np.c_[th[win], zz[win] * 100]; inside[win] = Path(hv).contains_points(q)
+        a = inside & ~suit & ~st; k = win & cup & ~inside & ~saw
+        add |= a; kill |= k
+        print("  컵(%s): 볼록 껍질의 꼭짓점 %d, 수영복으로 채운 화소 %d, 살로 바꾼 화소 %d" % ("LR"[sg < 0], len(hv), a.sum(), k.sum()))
+    return (suit | add) & ~kill, kill
+
+
+def string_curves(ST, P, torso, suit, st):
+    """몸을 도는 끈(윗도리의 띠, 아랫도리의 허리끈)을 매끈한 곡선으로 다시 칠한다. 그림마다 끈을 그린 높이가 달라서(엉덩이의 허리끈은 앞 그림과 옆 그림이
+    5 cm 어긋났다), 그림의 화소를 옮기면 두 그림이 만나는 곳에서 끈이 끊기거나 계단이 졌다(사용자: "옆구리의 수영복 띠는 끊어지면 안돼", 12-27).
+    몸통의 가운데를 축으로 한 방위(앞 0도, 옆 90도, 등 180도)마다 그림들이 끈으로 본 화소의 높이를 모아, 방위에 대한 3차 곡선으로 맞춘다(어긋난 점은 덜어 낸다).
+    곡선의 양 끝은 끈이 이어지는 천(컵, 아랫도리의 앞판과 뒤판)에 닿을 때까지 늘인다. 곡선에서 width_mm 안을 수영복으로 칠하고, 곡선 둘레 clear_mm 안의 옛 끈 화소는 지운다.
+    엉덩이에서는 앞 그림의 끈이 앞판의 모서리에서, 옆 그림의 끈이 5 cm 아래에서 시작했다. 맞춘 곡선은 텍스처에 칠해진 앞판과 뒤판의 모서리를 잇는다"""
+    r = ST.get("disk", 4); disk = np.add.outer(np.arange(-r, r + 1) ** 2, np.arange(-r, r + 1) ** 2) <= r * r
+    thick = nd.binary_opening(suit & ~st, structure=disk)                         # 끈이 이어지는 천
+    zz = P[..., 2]; band = np.zeros_like(suit); kill = np.zeros_like(suit); yc = torso_mid(P, torso)
+    for c in ST["curves"]:
+        for sg in (1, -1):
+            side = torso & (P[..., 0] * sg > 0.01) & (zz > c["z"][0]) & (zz < c["z"][1])
+            th = np.degrees(np.arctan2(P[..., 0] * sg, -(P[..., 1] - yc)))
+            data = st & side & (th > c["deg"][0]) & (th < c["deg"][1])
+            t, z = th[data], zz[data]; b = np.round(t / 3).astype(int); bt, bz, bw = [], [], []
+            for k in np.unique(b):
+                m = b == k
+                if m.sum() >= 4: bt.append(np.median(t[m])); bz.append(np.median(z[m])); bw.append(np.sqrt(m.sum()))
+            bt, bz, bw = map(np.array, (bt, bz, bw))
+            if len(bt) < 5: print("  %s(%s): 끈으로 본 화소가 모자라 그대로 둠" % (c["name"], "LR"[sg < 0])); continue
+            w = bw.copy()
+            for _ in range(4):                                                      # 어긋난 점(가운데 끈, 매듭, 잘못 본 화소)을 덜어 내며 맞춘다
+                co = np.polyfit(bt, bz, 3, w=w); res = np.abs(np.polyval(co, bt) - bz); w = bw * (res < max(3 * np.median(res), 0.008))
+            lo, hi = bt[w > 0].min(), bt[w > 0].max()
+            near = lambda a: side & (np.abs(th - a) < 1.5) & (np.abs(zz - np.polyval(co, a)) < 0.006)
+            for _ in range(int(c.get("reach", 20) / 1.0)):                          # 앞쪽 끝을 천에 닿을 때까지 늘인다
+                if (thick & near(lo)).any(): break
+                lo -= 1.0
+            for _ in range(int(c.get("reach", 20) / 1.0)):
+                if c.get("end") is not None or (thick & near(hi)).any(): break
+                hi += 1.0
+            if c.get("end") is not None: hi = c["end"]
+            on = side & (th >= lo) & (th <= hi); dz = np.abs(zz - np.polyval(co, th))
+            new = on & (dz < c["width_mm"] / 2000) & ~thick
+            wide = side & (th >= lo - 15) & (th <= hi + 5)                          # 그림이 다르게 그린 옛 끈(가는 수영복 화소)은 곡선 둘레에서 지운다. 천(굵은 수영복)은 남긴다
+            old = wide & (dz < c["clear_mm"] / 1000) & (st | suit) & ~thick & ~new
+            old = nd.binary_dilation(old, iterations=c.get("halo_px", 3)) & wide & ~thick & ~new   # 끈의 테두리(그림에서 살과 섞인 화소)도 지운다: 옅은 자국이 남았다
+            band |= new; kill |= old
+            print("  %s(%s): 방위 %.0f~%.0f도, 높이 %.3f~%.3f m, 맞춘 점 %d/%d, 새로 칠한 화소 %d, 지운 옛 끈 화소 %d" % (c["name"], "LR"[sg < 0], lo, hi,
+                  np.polyval(co, np.linspace(lo, hi, 50)).min(), np.polyval(co, np.linspace(lo, hi, 50)).max(), (w > 0).sum(), len(bt), new.sum(), old.sum()))
+    suit = (suit & ~kill) | band; st = (st & ~kill) | band
+    return suit, st, kill
+
+
 def main(cfg_path, out):
     cfg = C.config(cfg_path); Pt = cfg["paint"]; N = Pt["size"]
     tp = Template.of(cfg); sh = np.load(os.path.join(out, "shape.npz")); see = np.load(os.path.join(out, "see.npz"))
@@ -91,6 +167,8 @@ def main(cfg_path, out):
     arm_v = (bn["w"] * armb[bn["j"].astype(int)]).sum(1); arm_t = arm_v[T].min(1) > 0.5
     arm_px = arm_v[T].max(1)[np.maximum(tid, 0)] > 0.5
     acc = np.zeros((N, N, 3)); wsum = np.zeros((N, N)); fb_skin = np.zeros((N, N)); accn = np.zeros((N, N, 3)); wn_sum = np.zeros((N, N))
+    ST = Pt.get("strings"); ws_str = np.zeros((N, N)); st = np.zeros((N, N), bool)    # 그림마다 몸 위의 가는 끈으로 본 몫
+    EV = Pt.get("suit_even"); ev_target = None
     for view, mirror in (("front", False), ("back", False), ("left", False), ("left", True)):    # 앞과 뒤를 먼저 본다: 옆 그림은 그 둘이 살로 본 곳에 수영복을 칠하지 않는다
         img = np.asarray(Image.open(C.at(cfg["pictures"][view])).convert("RGB"), np.float32); H, W = img.shape[:2]
         cal = see["cal." + view]; ok = see["mask." + view] & ~see["hair." + view]
@@ -101,6 +179,14 @@ def main(cfg_path, out):
         Pm = P * [-1, 1, 1] if mirror else P; Nm = Nn * [-1, 1, 1] if mirror else Nn
         q = C.to_pixel(view, Pm.reshape(-1, 3), cal).reshape(N, N, 2); xi = np.clip(q[..., 0].astype(int), 0, W - 1); yi = np.clip(q[..., 1].astype(int), 0, H - 1)
         seen = has & (np.abs((Pm @ vd) - zb[yi, xi]) < Pt["depth_tol"]) & ok[yi, xi]
+        if ST:
+            # 몸 위의 가는 끈(윗도리의 띠가 옆구리를 돌아 등으로 가는 끈, 아랫도리의 허리끈, 가운데 끈): 수영복과 살의 판정은 둘레의 몫으로 흐리고
+            # 가는 것을 지워서 3~4화소 폭의 끈이 끊어졌다(사용자: "옆구리의 수영복 띠는 끊어지면 안돼", 12-27). 끈은 그림의 화소에서 따로 찾아 판정한다
+            npx = (img.mean(-1) < Pt["suit_lum"]) & (img[..., 2] > img[..., 0])
+            bs = npx & ~nd.binary_opening(npx, iterations=ST["px"])
+            if view == "left": bs &= ~nd.binary_dilation((img.mean(-1) > 238) | see["hair." + view], iterations=Pt["body_string"])   # 배경이나 머리카락 곁의 끈은 늘어진 끈이다
+            bs = nd.binary_dilation(bs, iterations=ST["grow"]).astype(np.float32)
+            bss = nd.map_coordinates(bs, [q[..., 1] - 0.5, q[..., 0] - 0.5], order=1, mode="constant") > 0.5
         if view == "left":                                                        # 카메라 쪽 팔이 그림에서 가리는 곳(조금 넓혀서)은 팔이 아닌 살에 쓰지 않는다
             near = arm_t & ((Vm[T][:, :, 0].mean(1)) > 0)
             cover = raster(P2, T[near], W, H)[0] >= 0; cover = nd.binary_dilation(cover, iterations=Pt["arm_px"])
@@ -118,9 +204,21 @@ def main(cfg_path, out):
         if view == "left":                                                        # 옆 그림의 수영복 앞판은 비스듬히 비쳐서 엉덩이 옆의 살에 얹혔다(앞 그림은 살로 본다)
             seen &= ~(navy & (fb_skin > facing * Pt["side_suit_yield"]))          # 앞이나 뒤 그림이 그 자리를 옆 그림보다 정면으로 보면서 살로 볼 때만 뺀다
         wv = np.where(seen, facing, 0.0)
+        if EV:
+            # 컵의 천: 그림마다 빛을 받은 쪽이 달라서, 앞 그림이 끝나고 옆 그림이 이어받는 57도 둘레에 세로 명암 경계가 섰다(앞 그림의 남색 밝기 50대, 옆 그림 20~30대, 12-27).
+            # 그림마다 자기가 본 컵 화소만으로 큰 명암과 색을 재서(빛깔마다 가중 평균으로 흐림) 같은 색으로 맞춘 뒤 섞는다. 옆 그림의 남색이 더 파래서 밝기만 맞추면 색의 경계가 남았다.
+            # 잔결은 남는다. 그림자는 게임의 빛이 다시 드리운다
+            ev = has & (P[..., 2] > EV["z"][0]) & (P[..., 2] < EV["z"][1]) & (np.abs(P[..., 0]) < EV["x_max"]) & (P[..., 1] < EV["y_max"]) & navy & (wv > 0)
+            if ev.any():
+                den = nd.gaussian_filter(np.where(ev, wv, 0.0), EV["sigma"])
+                low = np.stack([nd.gaussian_filter(np.where(ev, col[..., c] * wv, 0.0), EV["sigma"]) for c in range(3)], -1) / np.maximum(den, 1e-9)[..., None]
+                if ev_target is None: ev_target = np.median(col[ev], 0)                      # 맞출 색: 처음 보는 그림(앞 그림)이 본 컵의 가운데 값
+                g = np.where(ev[..., None], (ev_target / np.maximum(low, 1.0)) ** EV["power"], 1.0); col = col * g
+                print("  %s%s: 컵의 큰 명암과 색을 (%.0f, %.0f, %.0f)에 맞춤 (화소 %d, 밝기의 배율 %.2f~%.2f)" % (view, "(뒤집음)" if mirror else "", *ev_target, ev.sum(), g[ev].mean(-1).min(), g[ev].mean(-1).max()))
         if view in ("front", "back"): fb_skin = np.maximum(fb_skin, np.where(navy, 0.0, wv))
         acc += col * wv[..., None]; wsum += wv
         wn = wv * navy; accn += col * wn[..., None]; wn_sum += wn                  # 그림마다 수영복으로 본 몫을 따로 모은다
+        if ST: ws_str += wv * bss
         print("  %s%s: 비친 화소 %d개" % (view, "(뒤집음)" if mirror else "", (wv > 0).sum()))
     col = np.where(wsum[..., None] > 0, acc / np.maximum(wsum, 1e-9)[..., None], 0); conf = np.clip(wsum / Pt["sure"], 0, 1)
     # 살과 수영복: 수영복은 짙은 남색이다
@@ -135,8 +233,17 @@ def main(cfg_path, out):
         suit = nd.binary_opening(has & (vote > SV["at"]), iterations=1); ws = wsum - wn_sum
         hole, nh = nd.label(nd.binary_fill_holes(suit) & ~suit); size = np.bincount(hole.ravel())      # 수영복 안의 작은 구멍(옆 그림의 수영복을 앞 그림의 살 때문에 뺀 자리)은 메운다
         small = (size < SV["hole_px"]); small[0] = False; suit |= small[hole]
+        if ST:
+            st = has & seen_any & (ws_str / np.maximum(wsum, 1e-9) > ST["at"]) & ~suit
+            lab, n = nd.label(st, structure=np.ones((3, 3))); size = np.bincount(lab.ravel()); keep = size >= ST["min_px"]; keep[0] = False
+            st = keep[lab]; suit |= st; print("몸 위의 가는 끈으로 본 화소 %d (덩이 %d)" % (st.sum(), keep.sum()))
+        kill = np.zeros((N, N), bool)
+        if ST and ST.get("curves"): suit, st, kill = string_curves(ST, P, has & ~arm_px, suit, st)
+        if Pt.get("cup_hull"):
+            suit, k2 = cup_hull(Pt["cup_hull"], P, has & ~arm_px, suit, st, wn_sum > 0.05 * Pt["sure"]); kill |= k2
         col = np.where(suit[..., None], accn / np.maximum(wn_sum, 1e-9)[..., None], (acc - accn) / np.maximum(ws, 1e-9)[..., None])   # 수영복은 수영복으로 본 색만, 살은 살로 본 색만 섞는다
         conf = np.clip(np.where(suit, wn_sum, ws) / Pt["sure"], 0, 1); skin = has & ~suit & (ws > 0); lum = col.mean(-1)
+        conf = np.where(kill, 0.0, conf); skin &= ~kill                          # 지운 옛 끈 화소는 둘레의 살빛으로 채운다
         print("수영복의 판정: 그림에 없던 곳 중 수영복으로 채운 화소 %d, 살 %d" % ((suit & ~seen_any).sum(), (has & ~suit & ~seen_any).sum()))
     else:
         lum = col.mean(-1); suit = (wsum > 0) & (lum < Pt["suit_lum"]) & (col[..., 2] > col[..., 0])
@@ -186,7 +293,7 @@ def main(cfg_path, out):
             Pm = P[wide]; vox = 0.001; lo = Pm.min(0) - 0.01; ix = np.floor((Pm - lo) / vox).astype(int); shp = tuple(ix.max(0) + 12)
             a3 = np.zeros(shp, np.float32); w3 = np.zeros(shp, np.float32); np.add.at(a3, tuple(ix.T), thick[wide].astype(np.float32)); np.add.at(w3, tuple(ix.T), 1.0)
             s3 = BZ["smooth_mm"]; a3 = nd.gaussian_filter(a3, s3); w3 = nd.gaussian_filter(w3, s3)
-            fv = thick.astype(np.float32); fv[wide] = a3[tuple(ix.T)] / np.maximum(w3[tuple(ix.T)], 1e-6); fv = np.where(strap[lab], 1.0, fv)
+            fv = thick.astype(np.float32); fv[wide] = a3[tuple(ix.T)] / np.maximum(w3[tuple(ix.T)], 1e-6); fv = np.where(strap[lab] | st, 1.0, fv)
             s2 = np.where(wide, fv > 0.5, suit) & has
             sok = (suit & (wn_sum > 0)).astype(float); scol = push_pull(np.where(sok[..., None] > 0, accn / np.maximum(wn_sum, 1e-9)[..., None], 0), sok)
             col = np.where((s2 & ~suit)[..., None], scol, col); print("띠의 가장자리를 다듬음: 수영복이 된 화소 %d, 살이 된 화소 %d" % ((s2 & ~suit).sum(), (suit & ~s2).sum())); suit = s2
