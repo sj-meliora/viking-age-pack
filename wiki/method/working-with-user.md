@@ -29,6 +29,21 @@ sources:
 - 사용자는 매번 점검하기 어렵다고 했다("이제 내가 매번 점검을 하기 어려워", 2026-12-21). 그래서 Claude가 스스로 시험할 수 있는 구조(자가 점검)를 만들고, 그 구조로 판정하며 진행한다.
 - 다만 자가 점검의 지표는 사용자의 눈을 대신하지 못할 때가 있다([지표가 줄었는데 사용자는 나아진 것을 못 느꼈다](metric-vs-perception.md)). 그래서 점검 시각의 사용자 판정이 지표를 보정하는 기준이다([자연스러움을 찾는 방법](naturalness-method.md)).
 
+## 세션을 나눠서 일하기 (2026-12-28)
+
+사용자가 새 마일스톤 가운데 나란히 할 수 있는 둘을 골라, 하나는 하던 세션이 맡고 하나는 새 세션을 열라고 했다. 세션은 셋이 됐다. 나눈 기준은 Claude가 정했다: **같은 파일을 고치지 않고, 서로의 결과를 기다리지 않는 것**.
+
+| 세션 | 브랜치 | 맡은 것 | 고치는 파일 |
+|---|---|---|---|
+| 원해 항해 | `claude/festive-ritchie-b0srf9` | 마일스톤 9 (#75~#80, #64), 폰의 속도 | `world.gd`, `boat_ride.gd`, `rowing.gd`, `fishing.gd`, `wake.gd`, `swell.gd`, `boat_sounds.gd`, 물의 셰이더, 새로 만드는 바다의 파일 |
+| 상호 작용 | `claude/interact` | 마일스톤 7 (#65, #67~#69) | `interact.gd`, `furniture_use.gd`, `main.gd`의 버튼(`_use_ui` 둘레), 새로 만드는 동작과 화면의 파일 |
+| 영주의 아내 | `claude/admiring-thompson-02p4va` | 영주의 아내의 모델 | `pipeline/people/`, `pipeline/body/`, `pipeline/characters/lady.json`, `pipeline/results/lady/`, `inputs/lady.md`, `skin.gdshader`, `hair.gdshaderinc`, `turn.gdshaderinc` |
+
+- **함께 고치게 되는 파일:** `testrun.gd`, `game/README.md`, `wiki/log.md`, `wiki/index.md`. 자기 시험의 함수와 자기 절에만 더하고, 부딪치면 두 쪽을 모두 남긴다. `wiki/index.md`는 `lint.py --index`로 다시 만든다.
+- **`people.gd`:** 영주의 아내도 이 파일로 움직인다. 고쳐야 하면 가장 작게 고치고, 사용자에게 먼저 알린다.
+- **배의 버튼:** 원해 항해가 `main.interact.add()`로 한 줄을 넣고, 보이는 모습은 상호 작용이 정한다.
+- **음성 대사(마일스톤 8)를 고르지 않은 까닭:** 사용자의 목소리 견본을 기다리고, 사람에게 말을 거는 화면(#67, #69)이 먼저 있어야 한다.
+
 ## 관련된 쪽
 
 - [자가 점검 구조](../game/review-harness.md)

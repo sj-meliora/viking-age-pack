@@ -36,6 +36,12 @@ var w := {"idle": 1.0, "walk": 0.0, "run": 0.0}
 var phase := 0.0
 var moving := "" # 걷거나 뛰는 중이면 그 동작
 var stop_wait := 0.0
+# 디딘 발이 몸을 이끄는 빠르기가 고른 걸음(pace)에서 벗어나는 만큼(m/s, x와 z). 발꿈치가 닿는 순간의 발은 아직 앞으로 가고 있어서,
+# 그대로 따르면 달릴 때 한 걸음마다 몸이 한 장 동안 9.9 cm에서 6.4 cm로 멈칫했다(40장 기준). 그래서 벗어나는 만큼이 갑자기 바뀌지 않게
+# DEV_ACC(m/s², 걷기와 뛰기)로 묶는다. 걷는 발은 미끄러지지 않고, 달리는 발은 초속 3.9 m로 가는 동안 초속 0.14 m쯤 미끄러진다. 사용자가 본 "약간 버벅이는 느낌"의
+# 한 원인으로 본다 (#26, Claude가 정한 결정)
+const DEV_ACC := [16.0, 10.0]
+var dev := Vector2.ZERO
 var lock = null # {key, world}: 지난 프레임에 고정한 디딘 점
 var outfit := "outfit"
 var kind := "full"
@@ -54,6 +60,7 @@ func set_bounce(v: float) -> void:
 var world # World: 바위와 울타리
 var safe_pos := Vector3.ZERO # 갈 수 있는 범위 안에 있던 마지막 자리
 var safe_t := 0.0
+var afloat := false # 배에 타고 있으면 발밑에 땅의 그늘을 그리지 않는다 (boat_ride.gd)
 var wade := 0.0 # 몸이 잠긴 깊이(m). 0이면 땅 위다
 signal stepped(part: String, at: Vector3, run: float) # 발꿈치(heel)나 발끝(toe)이 닿거나, 서면서 발을 내려놓는(settle) 때 (발소리, #42)
 var lead := 0.0 # 소리가 늦게 들리는 시간(초). life_sounds.gd가 넣는다
@@ -438,12 +445,15 @@ func step(dt: float, stick: Dictionary, cam_yaw: float) -> void:
 	pace = (w.walk * speeds.walk * RATE.walk + w.run * speeds.run * RATE.run) * drag
 	var before := position
 	var plant = _planted_point("")
-	if plant != null and lock != null and lock.key == plant.key:
-		position.x += lock.world.x - plant.world.x
-		position.z += lock.world.z - plant.world.z
-	else:
-		position.x += sin(yaw) * pace * dt
-		position.z += cos(yaw) * pace * dt
+	var even := Vector2(sin(yaw), cos(yaw)) * pace
+	var acc := lerpf(DEV_ACC[0], DEV_ACC[1], clampf(w.run, 0.0, 1.0)) * dt
+	if plant != null and lock != null and lock.key[0] == plant.key[0]: # 같은 발을 디디고 있다. 발꿈치에서 발끝으로 옮겨 간 장에서도 그 점의 앞 장 자리에 맞춘다
+		var was: Vector3 = lock.all[plant.key]
+		dev = dev.move_toward(Vector2(was.x - plant.world.x, was.z - plant.world.z) / maxf(dt, 1e-6) - even, acc)
+	elif plant == null: # 두 발이 다 떴을 때. 발이 막 닿은 장에서는 앞 장의 값을 그대로 쓴다
+		dev = dev.move_toward(Vector2.ZERO, acc * 0.3)
+	position.x += (even.x + dev.x) * dt
+	position.z += (even.y + dev.y) * dt
 	if world:
 		var p2: Vector2 = world.move(Vector2(before.x, before.z), Vector2(position.x, position.z), BODY_RADIUS)
 		position.x = p2.x
@@ -451,7 +461,9 @@ func step(dt: float, stick: Dictionary, cam_yaw: float) -> void:
 		_update_indoors()
 	lock = null
 	if plant != null:
-		lock = {"key": plant.key, "world": _planted_point(plant.key).world}
+		var all := {}
+		for q in ["Lheel", "Ltoe", "Rheel", "Rtoe"]: all[q] = _planted_point(q).world
+		lock = {"key": plant.key, "world": all[plant.key], "all": all}
 	var moved := Vector2(position.x - before.x, position.z - before.z).length() / maxf(dt, 1e-6)
 	speed += (moved - speed) * (1.0 - exp(-dt / 0.25))
 	_tell_steps(dt, adv)
@@ -649,6 +661,7 @@ func place(x: float, z: float, y: float) -> void:
 	target_yaw = y
 	rotation.y = y
 	lock = null
+	dev = Vector2.ZERO
 	safe_t = 0.0
 	if world: _update_indoors()
 
@@ -673,7 +686,26 @@ func _apply_layers() -> void:
 	var mask := 1 | (2 if inside else 0) # 2: world.INTERIOR_LAYER
 	for k in rigs:
 		for m in rigs[k].root.find_children("*", "MeshInstance3D", true, false):
-			(m as MeshInstance3D).layers = mask
+			if not m.has_meta("mirror"): (m as MeshInstance3D).layers = mask
+
+# 물에 비치는 몸 (#60): 가벼운 판의 메시를 반사 카메라만 보는 층에 하나 더 둔다. 배에 탄 동안에만 그린다
+func mirror(on: bool) -> void:
+	var sk: Skeleton3D = rig.sk
+	var made := false
+	for m in sk.get_children():
+		if m.has_meta("mirror"):
+			(m as MeshInstance3D).visible = on
+			made = true
+	if made or not on: return
+	var from := sk.get_children().filter(func(m): return m is MeshInstance3D)
+	var light := from.filter(func(m): return m.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
+	for m in (from if light.is_empty() else light):
+		var c: MeshInstance3D = m.duplicate()
+		c.set_meta("mirror", true)
+		sk.add_child(c)
+		c.skeleton = NodePath("..")
+		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		c.layers = 1 << 19 if world == null else world.REFLECT_LAYER
 
 func feet() -> Dictionary:
 	var out := {}

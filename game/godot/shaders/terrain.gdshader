@@ -26,6 +26,8 @@ uniform float mead_on = 1.0;   // 시험용: 0이면 풀잎이 끝난 뒤의 땅
 uniform vec3 mead_tip : source_color = vec3(0.312, 0.332, 0.136); // 무더기의 밝은 끝
 uniform float mead_spec = 0.08; // 풀밭의 반사 (풀잎과 같게)
 uniform vec3 mead_lo : source_color = vec3(0.176, 0.200, 0.084);  // 무더기 사이의 그늘
+uniform float close_on = 1.0; // 농장에서 가까운 벼랑에 가까운 바위의 판과 틈을 잇는 정도 (시험용: 0이면 먼 벽의 칠)
+uniform float turf_low = 0.35; // 해가 6도보다 낮을 때 남기는 굴곡의 몫
 uniform float turf_nk = 0.8;   // 잎의 굴곡의 세기
 uniform float turf_bias = 0.0; // 자갈처럼 조금 흐린 밉맵에서 읽어 폰에서 반짝이지 않게 한다
 uniform float turf_fade = 26.0; // 이 거리(m)에서 풀 그림이 사라지고 풀밭 전체의 색만 남는다
@@ -68,9 +70,11 @@ uniform vec3 snow_col : source_color = vec3(0.90, 0.92, 0.95);
 global uniform float wind_strength;
 uniform float wind_k = 0.60;    // 바람이 지나가는 풀밭이 밝아지는 정도 (#32)
 uniform float swash_h = 0.055;  // 밀려오는 물결이 자갈 위로 오르는 높이 (m). 해변의 기울기가 0.06이라 1 m 안팎을 덮는다 (#32)
+uniform float swash_under = 0.0; // 시험용: 1이면 전처럼 물속 12 cm까지 칠한다
 uniform float swash_t = 5.6;    // 한 번 밀려왔다 물러나는 시간 (초)
 uniform vec3 swash_water : source_color = vec3(0.235, 0.270, 0.215); // water.gdshader의 shallow와 같은 빛
-uniform vec3 swash_foam : source_color = vec3(0.78, 0.80, 0.79);     // water.gdshader의 foam_col과 같은 빛
+uniform vec3 swash_foam : source_color = vec3(0.72, 0.74, 0.73);     // water.gdshader의 foam_col과 같은 빛
+uniform float froth_net = 1.0; // 밀려온 거품을 돌 틈을 따라 성긴 그물로 그린다 (0이면 전의 흰 조각)
 uniform sampler2D far_map : repeat_disable, filter_linear_mipmap_anisotropic;
 uniform vec4 far_rect = vec4(-2048.0, -2048.0, 4096.0, 4096.0);
 // 폭포: 건너편 벽의 골(x = wf.x)을 따라 물까지 내리는 흰 물줄기. 땅의 겉면에 직접 그려서 늘 골에 붙어 흐른다.
@@ -241,6 +245,9 @@ void fragment() {
 	vec2 edge = min(suv, 1.0 - suv) * splat_rect.zw; // 가장자리까지의 거리(m)
 	// 서쪽 끝(x -96)은 바위 비탈 뒤라서 5 m만에 넘어간다 (#30)
 	float w_near = smoothstep(0.0, 10.0, min(min(suv.x * splat_rect.z * 2.0, (1.0 - suv.x) * splat_rect.z), edge.y));
+#ifdef DEEP_PASS
+	w_near = 0.0; // 깊은 바닥은 가까운 격자의 밖에만 있다
+#endif
 	float cam_d = distance(CAMERA_POSITION_WORLD, wpos);
 	// 가까운 칠과 먼 칠이 끝에 넘기는 값. 한쪽만 셈하면 다른 쪽은 이 값으로 남고, 섞는 몫이 0이라 화면에 나오지 않는다 (#26)
 	vec4 sp = vec4(0.0);
@@ -279,6 +286,7 @@ void fragment() {
 	float rib = 0.0;
 	float thin = 0.0;
 	float homely = 0.0;
+	float close_w = 0.0;
 	float gw = 0.0;
 	vec3 cliff_d = vec3(0.0);
 	float cliff_w = 0.0;
@@ -318,8 +326,7 @@ void fragment() {
 		float mw = smoothstep(8.0, 24.0, cam_d) * mead_on;
 		if (mw > 0.01) {
 			float t1 = texture(noise_b, p * 0.115 + 0.41).r;
-			float t2 = texture(noise_b, p * 0.37 + 0.17).r;
-			float ts = t1 * 0.5 + t2 * 0.5;
+			float ts = pw0 < 1.0 ? t1 * 0.5 + texture(noise_b, p * 0.37 + 0.17).r * 0.5 : 0.0; // 1이면 아래의 무더기로 모두 바뀐다 (#26)
 			float te = 0.0;
 			if (pw0 > 0.01) {
 				vec2 m1 = plant_tex(noise_b, gq, gqx, gqy, 0.21, 0.41);
@@ -360,16 +367,28 @@ void fragment() {
 		pside = smoothstep(0.007, 0.028, slope);
 		if (sp.a > 0.002) { // 숲의 바닥이 없는 화소에서는 셈하지 않는다 (#26)
 			// 숲의 바닥: 이끼와 떨어진 바늘잎, 어두운 블루베리 덤불이 얼룩진다. 나무는 world.gd가 심는다.
-			float shrub = smoothstep(0.5, 0.7, texture(noise_b, p * 0.55 + 0.13).r * 0.7 + n2 * 0.4);
 			// 이끼와 풀의 무더기(1~3 m)를 바탕으로, 마른 바늘잎과 블루베리 덤불을 얼룩으로 섞는다. 밝기의 차이를 작게 둔다. (처음에는 이끼가 거의
 			// 검고 덤불의 색을 선형 값으로 적어 이끼보다 밝아서, 비탈이 검은 바탕의 연두색 점무늬로 보였다.) (#30, Claude가 정한 결정)
-			float ft = smoothstep(0.24, 0.74, texture(noise_b, p * 0.13 + 0.61).r * 0.5 + texture(noise_b, p * 0.41 + 0.09).r * 0.5);
+			float ft = 0.0;
+			float shrub = 0.0;
 			float bush_e = 0.0;
 			float pslope = max(pw0, pside * smoothstep(6.0, 18.0, cam_d) * plant_on);
+			if (pslope < 1.0) { // 1이면 아래의 무더기로 모두 바뀌므로 읽지 않는다 (#26)
+				ft = smoothstep(0.24, 0.74, texture(noise_b, p * 0.13 + 0.61).r * 0.5 + texture(noise_b, p * 0.41 + 0.09).r * 0.5);
+				shrub = smoothstep(0.5, 0.7, texture(noise_b, p * 0.55 + 0.13).r * 0.7 + n2 * 0.4);
+			}
 			if (pslope * sp.a > 0.01) {
-				vec2 f1v = mix(plant_tex(noise_b, gq, gqx, gqy, 0.17, 0.61), plant_side(noise_b, wpos, nw, 0.17, 0.61), pside);
-				vec2 f2v = mix(plant_tex(noise_b, gq, gqx, gqy, 0.53, 0.09), plant_side(noise_b, wpos, nw, 0.53, 0.09), pside);
-				vec2 f3v = mix(plant_tex(noise_b, gq, gqx, gqy, 0.29, 0.13), plant_side(noise_b, wpos, nw, 0.29, 0.13), pside);
+				vec2 f1v = vec2(0.0), f2v = vec2(0.0), f3v = vec2(0.0);
+				if (pside < 1.0) { // 비탈에서는 아래의 옆면만 쓴다: 몫이 0인 쪽은 읽지 않는다 (#26)
+					f1v = plant_tex(noise_b, gq, gqx, gqy, 0.17, 0.61) * (1.0 - pside);
+					f2v = plant_tex(noise_b, gq, gqx, gqy, 0.53, 0.09) * (1.0 - pside);
+					f3v = plant_tex(noise_b, gq, gqx, gqy, 0.29, 0.13) * (1.0 - pside);
+				}
+				if (pside > 0.0) {
+					f1v += plant_side(noise_b, wpos, nw, 0.17, 0.61) * pside;
+					f2v += plant_side(noise_b, wpos, nw, 0.53, 0.09) * pside;
+					f3v += plant_side(noise_b, wpos, nw, 0.29, 0.13) * pside;
+				}
 				ft = mix(ft, smoothstep(0.24, 0.74, f1v.x * 0.5 + f2v.x * 0.5), pslope);
 				shrub = mix(shrub, smoothstep(0.50, 0.62, f3v.x * 0.62 + f2v.x * 0.38), pslope);
 				bush_e = (f1v.y * 0.8 + f2v.y + f3v.y * 1.4) * pslope;
@@ -387,7 +406,7 @@ void fragment() {
 		near_col = mix(near_col, soil * (0.7 + 0.6 * n4), sp.b);
 		if (sp.r > 0.002) { // 자갈이 없는 화소에서는 셈하지 않는다 (#26)
 			// 자갈: 잿빛 돌이 박힌 해변. 물가는 젖어서 어둡다.
-			float pebble = smoothstep(0.45, 0.7, texture(noise_b, p * 3.1).r);
+			float pebble = peb_on < 1.0 ? smoothstep(0.45, 0.7, texture(noise_b, p * 3.1).r) : 0.0; // 옛 자갈에만 쓴다
 			vec3 grav_col = gravel * (0.62 + 0.55 * pebble) * (0.85 + 0.3 * n3);
 			wet = 1.0 - smoothstep(0.05, 0.45 + n3 * 0.2, wpos.y);
 			// 물에 닳은 둥근 자갈: 2 m 한 장을 두 번(돌려서 크기를 달리해) 읽고, 큰 얼룩마다 한쪽을 골라 되풀이가 덜 보이게 한다 (#31)
@@ -414,8 +433,11 @@ void fragment() {
 			film = 0.0;
 			gloss = 0.0;
 #ifndef REFLECT_PASS
-			if (swash_h > 0.0 && sp.r > 0.02 && wpos.y < 0.12 && wpos.y > -0.12 && cam_d < 80.0 && snow_amount < 0.99) {
+			if (swash_h > 0.0 && sp.r > 0.02 && wpos.y < 0.12 && wpos.y > -0.12 * swash_under && cam_d < 80.0 && snow_amount < 0.99) {
 				float sfade = (1.0 - smoothstep(45.0, 80.0, cam_d)) * (1.0 - snow_amount);
+				// 물속의 자갈은 물의 판이 덮는다. 칠이 물속까지 내려가면 물빛이 두 번 겹친 초록 띠가 생기고, 칠이 끝나는 12 cm 깊이에서
+				// 자갈이 도로 나타났다 (#32)
+				sfade *= max(smoothstep(-0.004, 0.0, wpos.y), swash_under);
 				float ph = fract(TIME / swash_t + p.x * 0.021 + texture(noise_a, p * 0.012).r * 1.3); // 자리마다 다른 때에 밀려온다
 				float amp = swash_h * (0.35 + 1.3 * texture(noise_a, p * 0.045 + 0.3).r);
 				float up = smoothstep(0.0, 0.34, ph);
@@ -427,6 +449,13 @@ void fragment() {
 				gloss = max(film, smoothstep(0.0, 0.008, amp * up - wpos.y) * (1.0 - smoothstep(0.45, 0.95, ph)) * sfade);
 				float front = smoothstep(-0.001, 0.003, fd) * (1.0 - smoothstep(0.007, mix(0.030, 0.016, back), fd));
 				float froth = front * smoothstep(0.50, 0.80, lace + front * 0.17) * up * mix(1.0, 0.25, back) * (1.0 - smoothstep(0.85, 1.0, ph)) * sfade;
+				// 얇은 거품은 돌의 꼭대기를 비켜 틈을 따라 고인다: 돌의 틈(pc.g)과 고운 얼룩으로 성긴 그물을 만든다 (#32)
+				if (froth_net > 0.0 && front > 0.002) {
+					float dens = 0.70 * sqrt(front) * up * mix(1.0, 0.45, back) * smoothstep(0.32, 0.95, lace + front * 0.17) * (1.0 - smoothstep(0.85, 1.0, ph)) * sfade;
+					float gap = clamp(0.5 + (0.52 - pc.g) * 0.9 + (texture(noise_b, p * 3.9 + 0.4).r - 0.5) * 1.3, 0.0, 1.0);
+					float fs = mix(0.16, 0.50, smoothstep(0.006, 0.035, max(length(dFdx(p)), length(dFdy(p)))));
+					froth = mix(froth, smoothstep(1.0 - dens - fs, 1.0 - dens + fs, gap), froth_net);
+				}
 				pstone *= mix(1.0, 0.86, gloss);
 				pstone = mix(pstone, swash_water, film * 0.36 * smoothstep(0.0, 0.035, fd));
 				pstone = mix(pstone, swash_foam, froth * 0.78);
@@ -529,10 +558,14 @@ void fragment() {
 			float ragged = pu + (n3 - 0.5) * 0.75 + (n4 - 0.5) * 0.5;
 			trod = 1.0 - smoothstep(0.62, 1.12, ragged);
 			trod *= mix(1.0, smoothstep(0.30, 0.52, n2 * 0.6 + n3 * 0.4), 0.55 * smoothstep(0.1, 0.8, pu));
-			float grit = smoothstep(0.56, 0.74, texture(noise_b, p * 3.1).r) * smoothstep(0.35, 0.6, texture(noise_b, p * 0.5 + 0.2).r);
-			vec3 pc2 = path_col * (0.72 + 0.56 * n4) * (0.86 + 0.28 * n3);
-			pc2 = mix(pc2, gravel * (0.75 + 0.5 * n4), grit * 0.7);
-			pc2 *= mix(0.86, 1.0, smoothstep(0.0, 0.5, pu)); // 가운데가 더 다져져 짙다
+			float grit = 0.0;
+			vec3 pc2 = path_col;
+			if (trod > 0.0 && (dirt_on <= 0.5 || trod <= 0.003)) { // 아래의 흙 그림이 덮는 자리에서는 셈하지 않는다 (#26)
+				grit = smoothstep(0.56, 0.74, texture(noise_b, p * 3.1).r) * smoothstep(0.35, 0.6, texture(noise_b, p * 0.5 + 0.2).r);
+				pc2 = path_col * (0.72 + 0.56 * n4) * (0.86 + 0.28 * n3);
+				pc2 = mix(pc2, gravel * (0.75 + 0.5 * n4), grit * 0.7);
+				pc2 *= mix(0.86, 1.0, smoothstep(0.0, 0.5, pu)); // 가운데가 더 다져져 짙다
+			}
 			if (dirt_on > 0.5 && trod > 0.003) {
 				// 두 번(돌려서 크기를 달리해) 읽고, 큰 얼룩마다 한쪽을 골라 되풀이가 덜 보이게 한다
 				dsel = smoothstep(0.46, 0.54, texture(noise_a, p * 0.11 + 0.2).r);
@@ -544,7 +577,6 @@ void fragment() {
 				sc *= mix(1.0, 0.74, smoothstep(0.56, 0.72, n2) * (1.0 - 0.4 * n4)); // 물기가 남은 자리는 짙다
 				vec3 st = gravel * vec3(1.03, 1.0, 0.95) * (0.30 + 0.85 * dc.g);
 				pc2 = mix(sc, st, lay) * (0.55 + 0.50 * dc.b);
-				grit = 0.0;
 				// 가운데에 풀이 남은 구간. 눈길에서는 두 줄이 바퀴 자국처럼 보여서 겨울에는 거의 없앤다
 				trod *= 1.0 - 0.80 * (1.0 - 0.9 * snow_amount) * path_strip(p) * (1.0 - smoothstep(0.10, 0.34, pu + (n3 - 0.5) * 0.3 + (n4 - 0.5) * 0.2));
 			}
@@ -565,7 +597,7 @@ void fragment() {
 				// 줄을 지운 먼 밭이 고른 연두색 한 장이 되지 않게, 이랑을 따라 길게 늘인 얼룩(싹이 성긴 자리)을 둔다.
 				// 얼룩은 텍스처라서 멀어지면 밉맵이 알아서 고르게 만든다
 				float thin = texture(noise_b, vec2(p.x * 0.011, p.y * 0.075)).r * 0.6 + texture(noise_b, vec2(p.x * 0.05 + 0.3, p.y * 0.21)).r * 0.4;
-				float even = mix(0.40, 0.70, smoothstep(25.0, 70.0, cam_d)) * mix(0.35, 1.35, smoothstep(0.34, 0.66, thin));
+				float even = mix(0.40, 0.70, smoothstep(25.0, 70.0, cam_d)) * mix(mix(0.35, 0.72, smoothstep(28.0, 60.0, cam_d)), mix(1.35, 1.14, smoothstep(28.0, 60.0, cam_d)), smoothstep(0.34, 0.66, thin)); // 비껴 본 얼룩은 가로로 눌려 붓 자국이 되므로 멀수록 옅게
 				float sprout = mix(even, full, rows) * mix(0.10, 1.0, smoothstep(12.0, 25.0, cam_d));
 				till_col = mix(till_col, vec3(0.105, 0.150, 0.040) * (0.7 + 0.6 * n3), spring_amount * 0.62 * sprout * (1.0 - inpen));
 			}
@@ -639,6 +671,12 @@ void fragment() {
 		vec4 fms = texture(far_map, clamp(fuv, 0.0, 1.0), 2.0);
 		vec2 fxs = fms.rg * 2.0 - 1.0;
 		fns = normalize(mix(nw, vec3(fxs.x, sqrt(max(1.0 - dot(fxs, fxs), 0.0)), fxs.y), w_map));
+#ifdef DEEP_PASS
+		// 물 밑의 깊은 바닥 (#26): 어떤 무늬도 진흙색(아래의 h < -2)에 덮이므로 셈하지 않는다. 물에 가려 거의 보이지 않지만,
+		// 물가의 얕은 띠에서는 시선이 여기까지 닿아서 색과 빛은 그대로 둔다. (한 가지 색으로 칠하면 물가의 띠가 최대 62/255 어두워졌다)
+		far_col = vec3(0.12, 0.11, 0.09) * mix(1.0, clamp(0.8 + mix(0.0, (fms.b - 0.5) * 16.0, w_map) * 0.06, 0.62, 1.0), w_map);
+		far_col *= (1.0 - cloud_shadow(wpos) * smoothstep(90.0, 220.0, cam_d) * cloud_shadow_k) * far_light;
+#else
 		// 빙하가 깎은 벽은 45~65도라서, 위에서 내려다본 좌표로 노이즈를 읽으면 무늬가 세로로 늘어나 번져 보였다.
 		// 벽의 결과 얼룩은 세 방향(동서를 보는 면, 땅, 남북을 보는 면)으로 읽어 법선으로 섞는다. (Claude가 정한 결정)
 		vec2 vr = p - VIEW_C;
@@ -684,12 +722,14 @@ void fragment() {
 
 		// 바위 벽: 편마암의 잿빛에 녹물의 갈색 얼룩, 골에는 물이 흘러 젖은 검은 줄, 갈비뼈에는 밝은 지의류
 		vec3 cl = cliff * (0.78 + 0.4 * f3) * mix(0.9, 1.08, f2);
-		float strata = texture(noise_b, vec2(p.x * 0.004 + p.y * 0.002, h * 0.045)).r;
-		cl *= 0.86 + 0.24 * strata;
-		cl = mix(cl, rust, smoothstep(0.55, 0.8, far_tex(noise_a, wpos, fns, vq, vqx, vqy, vw, 0.017, 0.2)) * 0.45);
-		float streak = texture(noise_b, vec2(p.x * 0.06 + p.y * 0.03, h * 0.0035)).r;
-		float wetline = smoothstep(-0.5, -2.5, cav) * 0.7 + smoothstep(0.62, 0.8, streak) * 0.45;
-		cl = mix(cl, cliff * 0.42, clamp(wetline, 0.0, 0.85));
+		if (thin < 1.0) { // 갓이 모두 덮은 숲에서는 바위의 색이 쓰이지 않는다 (#26)
+			float strata = texture(noise_b, vec2(p.x * 0.004 + p.y * 0.002, h * 0.045)).r;
+			cl *= 0.86 + 0.24 * strata;
+			cl = mix(cl, rust, smoothstep(0.55, 0.8, far_tex(noise_a, wpos, fns, vq, vqx, vqy, vw, 0.017, 0.2)) * 0.45);
+			float streak = texture(noise_b, vec2(p.x * 0.06 + p.y * 0.03, h * 0.0035)).r;
+			float wetline = smoothstep(-0.5, -2.5, cav) * 0.7 + smoothstep(0.62, 0.8, streak) * 0.45;
+			cl = mix(cl, cliff * 0.42, clamp(wetline, 0.0, 0.85));
+		}
 		cl = mix(cl, lichen_col, smoothstep(0.6, 2.4, cav) * 0.25 * (1.0 - rib_soft * rib * 0.7));
 		// 덜 가파른 턱에는 풀과 히스가 앉는다
 		vec3 ground_far = mix(hdry * (0.8 + 0.4 * f3), hgreen * (0.85 + 0.3 * f2), smoothstep(0.4, 0.7, f2));
@@ -734,6 +774,27 @@ void fragment() {
 			cl *= mix(1.0, clamp(1.0 + (bt.x - 0.47) * 3.4, 0.35, 1.7), cliff_tk * cliff_w);
 			cliff_ledge = bt.y * cliff_w;
 			cl = mix(cl, hgreen * 0.9, clamp(bt.y * 1.6, 0.0, 1.0) * 0.55 * cliff_w * (1.0 - smoothstep(tl, tl + 300.0, h)));
+		}
+#endif
+		// 농장을 둘러싼 비탈의 벼랑은 50~90 m 앞에 있는데도 먼 벽의 칠(판 하나가 128 m)로 그려져 흙을 문지른 벽처럼 보였다.
+		// 가까운 격자의 바위와 같은 판과 틈(19 m와 5.3 m), 같은 색으로 잇는다. 가까운 격자가 끝나는 z -70 m의 이음매도 사라진다 (#30, Claude가 정한 결정)
+#ifndef REFLECT_PASS
+		close_w = close_on * (1.0 - smoothstep(95.0, 150.0, cam_d)) * smoothstep(0.22, 0.36, fslope + (f3 - 0.5) * 0.10);
+		if (close_w > 0.01) {
+			vec2 jb = vec2(0.47, 0.0);
+			vec3 jd = rock_joints(wpos, fns, jb);
+			float r1 = far_tex(noise_a, wpos, fns, vq, vqx, vqy, 0.0, 0.11, 0.21);
+			float r2 = far_tex(noise_b, wpos, fns, vq, vqx, vqy, 0.0, 0.43, 0.0);
+			vec3 rc = mix(rock * 0.90, rock * 1.26, smoothstep(0.25, 0.8, r1 * 0.6 + r2 * 0.5));
+			rc = mix(rc, rc * vec3(0.80, 0.90, 0.62), smoothstep(0.48, 0.70, r1 * 0.6 + f3 * 0.5) * 0.85 * rock_age);
+			rc = mix(rc, rc * vec3(1.12, 0.94, 0.74), smoothstep(0.52, 0.72, (1.0 - r1) * 0.6 + f3 * 0.5) * 0.6 * rock_age);
+			rc *= clamp(1.0 + (jb.x - 0.47) * 3.6, 0.3, 1.25);
+			// 틈과 턱에 고인 흙에는 이끼와 풀이 앉는다
+			rc = mix(rc, mix(hgreen, moss_floor, 0.45) * (0.8 + 0.4 * r2), clamp(jb.y * 1.7, 0.0, 1.0) * smoothstep(0.3, 0.6, r1) * 0.8);
+			cl = mix(cl, rc / max(far_light, 0.1), close_w);
+			gw *= 1.0 - 0.85 * close_w;
+			cliff_d = mix(cliff_d, jd, close_w);
+			cliff_w = mix(cliff_w, 1.0, close_w);
 		}
 #endif
 		// 덤불과 너덜: 나무 사이의 비탈이 흐린 얼룩뿐이면 붓으로 문지른 그림처럼 보인다. 2~6 m의 덤불(윗머리는 밝고 밑은 그늘)과
@@ -825,6 +886,7 @@ void fragment() {
 		far_col *= 1.0 - cshade * cloud_shadow_k;
 
 		far_col *= mix(far_light, 1.12, snow_amount * sn); // 숲과 바위를 누르는 값(far_light)을 눈에까지 곱하면 겨울 산이 잿빛이 된다 (#33)
+#endif
 	}
 	vec3 col = mix(far_col, near_col, w_near);
 	ALBEDO = col;
@@ -846,6 +908,9 @@ void fragment() {
 	// 윤만 덜면 하늘빛을 되비추던 몫이 빠져 젖은 돌처럼 어두워진다. 그만큼 돌의 색을 밝힌다 (독립 평가)
 	float dry_peb = w_near * sp.r * peb_on * (1.0 - wet) * (1.0 - film) * (1.0 - snw);
 	SPECULAR = mix(SPECULAR, 0.26, dry_peb);
+	// 물에 잠긴 돌은 물과 빛을 꺾는 정도가 비슷해서 번들거리지 않고, 물이 빛을 흩어 굴곡도 옅다 (#32)
+	float sunk = w_near * sp.r * peb_on * smoothstep(0.0, -0.03, wpos.y) * (1.0 - swash_under);
+	SPECULAR *= 1.0 - sunk;
 	ALBEDO *= 1.0 + 0.24 * dry_peb;
 	SPECULAR = mix(SPECULAR, SNOW_SPEC, max(snw * w_near, snow_amount * sn * (1.0 - w_near)));
 	// 폭포의 흰 물은 그늘에서도 조금 밝다 (물보라가 하늘빛을 흩뿌린다)
@@ -869,7 +934,9 @@ void fragment() {
 	if (tw > 0.01) {
 		vec2 h1 = texture(turf_nrm, tu1, turf_bias).rg * 2.0 - 1.0;
 		vec2 h2 = mat2(vec2(0.6, -0.8), vec2(0.8, 0.6)) * (texture(turf_nrm, tu2, turf_bias).rg * 2.0 - 1.0);
-		vec2 hn = mix(h1, h2, tsel) * turf_nk;
+		// 해가 낮으면 굴곡의 한쪽은 볕을 정면으로 받고 다른 쪽은 까매져서, 마른 풀밭이 산호 껍질처럼 보였다. 실제 풀은 볕이 잎을 뚫고
+		// 옆으로 퍼져서 낮은 해에도 그렇게 갈라지지 않는다 (#31, Claude가 정한 결정)
+		vec2 hn = mix(h1, h2, tsel) * turf_nk * mix(turf_low, 1.0, smoothstep(0.10, 0.50, sun_dir.y));
 		NORMAL_MAP = mix(NORMAL_MAP, vec3(hn, sqrt(max(1.0 - dot(hn, hn), 0.05))) * 0.5 + 0.5, tw);
 		NORMAL_MAP_DEPTH = mix(NORMAL_MAP_DEPTH, 1.0, tw);
 	}
@@ -903,6 +970,7 @@ void fragment() {
 		NORMAL_MAP = mix(NORMAL_MAP, pn, pw);
 		NORMAL_MAP_DEPTH = mix(NORMAL_MAP_DEPTH, 1.0, pw);
 	}
+	NORMAL_MAP_DEPTH *= 1.0 - 0.55 * sunk;
 	NORMAL_MAP_DEPTH *= 1.0 - (0.35 * gloss + 0.5 * film) * sp.r; // 얇은 물이 돌의 굴곡을 덮는다
 	// 눈은 풀과 자갈의 굴곡을 덮는다: 바람이 만든 완만한 둔덕(1~3 m)만 남긴다 (#33)
 	if (snw > 0.01) {

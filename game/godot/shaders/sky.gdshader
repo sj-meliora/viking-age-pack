@@ -11,6 +11,7 @@ shader_type sky;
 render_mode use_debanding;
 
 global uniform float cloud_time;
+global uniform vec3 sky_eye;      // 카메라의 자리. 엔진의 값(POSITION)을 읽으면 큐브맵을 프레임마다 다시 굽는다 (haze.gdshaderinc의 haze_time)
 #include "res://shaders/review_mask.gdshaderinc"
 
 // 시각에 따라 바뀌는 값은 전역 값이다 (#37). 전역 값은 바뀌어도 큐브맵을 다시 굽지 않으므로, 눈에 보이는 하늘은 프레임마다
@@ -146,13 +147,13 @@ void sky() {
 		// 구름
 		// 구름의 면은 땅처럼 둥글게 휜다. 평평한 면에 거리의 끝만 두면(d.y를 0.035에서 자르면) 수평선 바로 위의 구름이
 		// 세로 막대로 늘어났다(사용자가 보낸 폰의 사진에서 찾음). 0.005는 2 * 높이 / 반지름이고, 수평선에서 약 62 km 앞까지 본다.
-		float t = 2.0 * (cloud_height - POSITION.y) / (d.y + sqrt(d.y * d.y + 0.005));
-		vec2 wp = POSITION.xz + d.xz * t;
+		float t = 2.0 * (cloud_height - sky_eye.y) / (d.y + sqrt(d.y * d.y + 0.005));
+		vec2 wp = sky_eye.xz + d.xz * t;
 		if (!AT_CUBEMAP_PASS) wp -= cloud_wind * cloud_time;
 		vec2 uv = wp / cloud_scale;
 		float th = 1.0 - cloud_cover + sky_night.w;
 		if (cloud_vol > 0.5 && !AT_CUBEMAP_PASS) {
-			vec4 v = d.y > 0.004 ? cloud_volume(d, POSITION, col, sd) : vec4(0.0);
+			vec4 v = d.y > 0.004 ? cloud_volume(d, sky_eye, col, sd) : vec4(0.0);
 			float far = smoothstep(0.32, 0.0, d.y);
 			dens = v.a * smoothstep(0.0, 0.06, d.y) * cloud_opacity;
 			col = mix(col, mix(v.rgb, sky_horizon * 1.02, far * 0.55), dens);
@@ -208,13 +209,13 @@ void sky() {
 			vec4 mn = sky_moon.w > 0.0 ? night_moon(d, px) : vec4(0.0);
 			float open = 1.0 - dens;
 			if (sky_night.x > 0.0) col += night_stars(d, px) * sky_night.x * open * smoothstep(0.03, 0.30, d.y) * (1.0 - mn.a);
-			if (sky_night.z > 0.0) col += night_aurora(d, TIME, cloud_tex) * sky_night.z * (0.15 + 0.85 * open);
+			if (sky_night.z > 0.0) col += night_aurora(d, haze_time, cloud_tex) * sky_night.z * (0.15 + 0.85 * open);
 			vec3 hl = night_halo(d) * sky_moon.w * (1.0 + 1.2 * dens);
 			// 달의 원반에는 달무리를 더하지 않는다. 더하면 어두운 바다의 무늬가 하얗게 묻힌다. 이지러진 쪽은 둘레의 하늘빛으로 둔다
 			col = mix(col + hl, mn.rgb * 0.17 * sky_moon.w + col * 0.30, mn.a * (1.0 - 0.45 * dens));
 		}
 		if (mist.a > 0.0) { // 낮은 하늘도 물안개에 잠긴다. 빛줄기는 산과 이어진다 (#40)
-			float mt = mist.a * MIST_H * exp(-max(POSITION.y, 0.0) / MIST_H) / max(d.y, 0.003);
+			float mt = mist.a * MIST_H * exp(-max(sky_eye.y, 0.0) / MIST_H) / max(d.y, 0.003);
 			col = mix(col, mist_rgb(d, sky_sun), 1.0 - exp(-min(mt, mist.a * 3000.0)));
 			col += mist_shafts(d, sky_sun);
 		}

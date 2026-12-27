@@ -8,7 +8,7 @@
   bench(목검과 도끼를 놓은 걸상), chop(장작 패는 받침).
 - training.json: 크기, 삼각형 수, 길을 막는 선, 기대 놓은 방패의 자리.
 
-재질은 wood와 hay 둘이고, 게임(yard.gd)이 롱하우스와 건초더미의 재질을 입힌다. 새 그림은 없다.
+재질은 wood, hay, rope 셋이고, 게임(yard.gd)이 롱하우스와 건초더미의 재질, 감긴 밧줄의 그림(rope.py)을 입힌다.
 모양의 기준은 references/work-training.jpg다. 아이 셋이 있는 집이라 말뚝을 어른과 아이의 키로 둘 두었다. (Claude가 정한 결정)
 좌표는 yard.py와 같다: x 오른쪽, 앞이 -y, z 위.
 """
@@ -23,6 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import beach as B  # noqa: E402
 import longhouse as lh  # noqa: E402
+import rope as rope_wrap  # noqa: E402
 from yard import Part, box, g, lerp, log, poly, quad, rnd  # noqa: E402
 
 Z = Vector((0, 0, 1))
@@ -122,7 +123,8 @@ def butt():
         log(fresh, q + Vector((-s * 0.02, -0.02, 0)), q + Vector((-s * 0.02, -0.26, -0.02)), 0.020, 0.017, g(0.60), sides=5, segs=1)
     log(wood, (0.02, 1.12, -0.08), top + Vector((0.0, -0.03, 0.06)), 0.040, 0.032, g(0.72), sides=6, segs=2, bow=0.015)
     log(wood, (-0.60, 0.05, 0.47), (0.60, 0.04, 0.49), 0.030, 0.026, g(0.74), sides=6, segs=1)
-    B.coil(fresh, top + Vector((0, -0.02, -0.06)), 0.055, 2, th=0.011)
+    hemp = Part("rope")
+    B.coil(hemp, top + Vector((0, -0.02, -0.06)), 0.055, 2, th=0.011)
     # 꽂힌 화살 셋
     for rr, a, yaw, lift in ((0.09, 0.7, 0.05, 0.03), (0.21, 2.9, -0.08, 0.06), (0.33, 5.2, 0.03, 0.01)):
         p = P(rr, a, -0.03)
@@ -188,17 +190,21 @@ def _pell(h, r, z0, z1):
     log(wood, (0, 0, -0.25), (0.015, 0.01, h), r, r * 0.92, lambda t: g(lerp(0.46, 0.88, min(1, t * 2.0))), sides=10, segs=4, bow=0.012)
     k = 0
     z = z0
-    while z < z1:  # 손상을 막으려고 감은 삼줄
-        B.coil(fresh, (0.008, 0.005, z), r + 0.012, 1, th=0.0125, col=0.62 + 0.07 * math.sin(k * 2.1))
+    while z < z1:  # 아래의 칼자국이 전과 같은 자리에 나게 난수를 쓴다
+        B._strands(Part("fresh"), (0.008, 0.005, z), r + 0.012, 1, 0.0125, 0.62)
         z += 0.0235
         k += 1
+
+    # 손상을 막으려고 감은 삼줄. 줄을 하나씩 만들면 멀리서 일렁여서, 무늬를 그림에 둔 띠로 감싼다 (rope.py)
+    hemp = Part("rope")
+    rope_wrap.sleeve(hemp, (0.008, 0.005, z0 - 0.0125), r * 0.965, z - z0, th=0.026)
 
     def side():
         a, zz = rnd(-2.6, -0.5), (rnd(z1 + 0.05, h - 0.08) if rnd(0, 1) < 0.55 else rnd(z0 - 0.32, z0 - 0.04))
         n = Vector((math.cos(a), math.sin(a), 0))
         return Vector((0.008, 0.005, zz)) + n * (r * 0.985), n
     cuts(fresh, side, None, 22, r * 0.36, 0.9, 0.62)
-    return [wood, fresh], dict(walls=[], r=0.12, height=h, block=[0.0, 0.0, r + 0.08])
+    return [wood, fresh, hemp], dict(walls=[], r=0.12, height=h, block=[0.0, 0.0, r + 0.08])
 
 
 def pell():

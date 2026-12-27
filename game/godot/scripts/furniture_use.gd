@@ -1,14 +1,13 @@
 class_name FurnitureUse
 extends RefCounted
 # 가구를 쓰기 (#47, Claude가 정한 결정): 긴 의자에 앉고, 침대에 눕고, 전리품을 가까이 본다.
-# - 가구 가까이 가면 화면에 버튼이 하나 뜬다. 누르면 주인공이 그 자리로 걸어가 돌아서고(go, align), 동작을 튼다(in).
+# - 쓸 수 있는 자리를 interact.gd의 대상으로 넣는다. 가까이 가서 버튼을 누르면 주인공이 그 자리로 걸어가 돌아서고(go, align), 동작을 튼다(in).
 #   그 뒤에는 앉거나 누운 채로 숨 쉬는 동작을 되풀이하고(stay), 버튼을 누르거나 조이스틱을 밀면 일어난다(out).
 # - 동작은 pipeline/humanoid/furniture_motion.py가 만든다. 원점은 서 있을 때의 두 발 사이이고, 가구는 등 뒤에 있다.
 #   주인공의 자리(position)는 동작을 하는 동안 원점에 머물고, 몸은 뼈로만 움직인다. 그래서 디딘 발이 미끄러지지 않는다.
 # - 침대에 오를 때에는 신을 벗어 침대 옆에 두고, 일어날 때 그 신을 다시 신는다 (사용자의 결정: 누울 때만 맨발).
 # - 침대에서 자면 화면이 어두워졌다가 아침이 되고, 주인공이 일어난다.
 
-const REACH := 1.7      # 설 자리까지 이만큼 안에 있어야 버튼이 뜬다(m)
 const GO_STOP := 0.34   # 설 자리까지 이만큼 남으면 걷기를 멈추고, 남은 거리는 돌아서면서 마저 옮긴다
 const GO_MAX := 5.0     # 이보다 오래 걸리면 그만둔다(초)
 const CAM_S := 1.5      # 카메라가 가구를 쓰는 자리로 옮겨 가는 시간(초)
@@ -17,6 +16,7 @@ const DARK := 1.2       # 어두운 채로 있는 시간. 이동안 시각을 �
 const WAKE := 1.6       # 밝아진 뒤 일어나기까지의 시간
 
 const TEXT := {"sit": "앉기", "lie": "눕기", "look": "보기"}
+const NAME := {"sit": "긴 의자", "lie": "침대", "look": "전리품"}
 const STATE_TEXT := {"sit": "앉아 있기", "lie": "누워 있기", "look": "보기"}
 
 var main
@@ -24,7 +24,6 @@ var world: World
 var hero: Hero
 var info := {}          # furniture-motion.json: 앉는 자리와 침대가 원점에서 떨어진 거리, 동작의 길이
 var spots: Array = []   # {kind, slot, stand: Vector2, yaw, focus: Vector3}
-var near = null         # 지금 쓸 수 있는 자리
 var spot = null         # 쓰고 있는 자리
 var phase := ""         # go, align, in, stay, out
 var t := 0.0
@@ -64,6 +63,9 @@ func setup(m) -> void:
 			var c3 := tf * Vector3(0, 0, 0)
 			spots.append({"kind": "look", "slot": slot, "stand": Vector2(side.x, side.z), "yaw": atan2(c3.x - side.x, c3.z - side.z),
 				"focus": tf * Vector3(-0.06, 1.42, 0.42), "cam_yaw": atan2(tf.basis.z.x, tf.basis.z.z), "dist": 1.45, "pitch": 0.02})
+	for s in spots:
+		main.interact.add({"id": s.slot, "name": NAME[s.kind], "at": s.stand, "look": s.focus, "spot": s, "acts": [{"id": s.kind, "text": TEXT[s.kind]}],
+			"run": func(_a): start(s)})
 
 # 바깥의 앉는 자리도 넣을 수 있다: c는 앉는 자리의 가운데(세계), yaw는 앉아서 보는 방향
 func _seat(slot: String, c: Vector3, yaw: float) -> void:
@@ -77,32 +79,9 @@ func busy() -> bool:
 func sleeping() -> bool:
 	return sleep_t >= 0.0
 
-# 설 자리까지 곧게 걸어갈 수 있는가
-func _open(a: Vector2, b: Vector2) -> bool:
-	var n := int(a.distance_to(b) / 0.1) + 1
-	for i in range(1, n + 1):
-		var q := a.lerp(b, float(i) / n)
-		for o in world.obstacles + world.near_walk(q):
-			if o.has("person") or o.has("animal"): continue
-			var nr := world._nearest(o, q)
-			if nr[2] or (nr[0] as Vector2).distance_to(q) < nr[1] + Hero.BODY_RADIUS * 0.55: return false # 모서리를 스치는 만큼은 걸으면서 비켜 간다
-	return true
-
-func _find() -> void:
-	near = null
-	var h := Vector2(hero.position.x, hero.position.z)
-	var best := REACH
-	for s in spots:
-		var d: float = h.distance_to(s.stand)
-		if d < best and _open(h, s.stand):
-			best = d
-			near = s
-
-# 버튼을 눌렀을 때
+# 앉거나 누워 있을 때 버튼을 눌렀을 때
 func press() -> void:
-	if phase == "":
-		if near != null: start(near)
-	elif phase == "stay" and not sleeping(): leave()
+	if phase == "stay" and not sleeping(): leave()
 
 func start(s: Dictionary) -> void:
 	spot = s
@@ -135,7 +114,6 @@ func cancel() -> void:
 func _end() -> void:
 	phase = ""
 	spot = null
-	near = null
 	sleep_t = -1.0
 	dark = 0.0
 	hero.drive = null
@@ -149,7 +127,6 @@ func step(dt: float, stick: Dictionary) -> bool:
 	cam_k = smoothstep(0.0, 1.0, cam_u)
 	cam_turn = maxf(cam_turn - dt, 0.0)
 	if phase == "":
-		_find()
 		hero.blend_use(dt)
 		return false
 	t += dt
@@ -230,10 +207,9 @@ func _to_morning() -> void:
 		main.time_pick = "morning"
 		main._time_label()
 
-# 버튼에 적을 글: [첫 버튼, 둘째 버튼]. 빈 글이면 숨긴다
+# 가구를 쓰는 동안 버튼에 적을 글: [첫 버튼, 둘째 버튼]. 빈 글이면 숨긴다
 func labels() -> Array:
 	if sleeping(): return ["", ""]
-	if phase == "" and near != null: return [TEXT[near.kind], ""]
 	if phase == "stay":
 		if spot.kind == "look": return ["돌아가기", ""]
 		return ["일어나기", "아침까지 자기" if spot.kind == "lie" else ""]

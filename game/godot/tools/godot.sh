@@ -9,5 +9,10 @@ GODOT=${GODOT:-/opt/godot-dl/Godot_v4.8-stable_linux.x86_64}
 if [ -f /opt/lavapipe/lvp_icd.json ]; then
   export VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json GALLIVM_PERF=no_aos_sampling LP_PERF=no_rast_linear
 fi
+# 그래픽 캐시에는 이 프로세서에 맞춘 기계어가 들어 있다. 실행 환경이 다른 프로세서로 옮겨지면 "Illegal instruction"으로 멈추므로 프로세서마다 따로 둔다
+if [ -z "${MESA_SHADER_CACHE_DIR:-}" ] && [ -r /proc/cpuinfo ]; then
+  export MESA_SHADER_CACHE_DIR="${HOME:-/root}/.cache/mesa-$(grep -m1 -E '^(flags|Features)' /proc/cpuinfo | md5sum | cut -c1-8)"
+  mkdir -p "$MESA_SHADER_CACHE_DIR"
+fi
 SCREEN=${SCREEN:-1600x720}
 exec xvfb-run -a -s "-screen 0 ${SCREEN}x24" "$GODOT" --path "$here" --resolution "$SCREEN" "$@"

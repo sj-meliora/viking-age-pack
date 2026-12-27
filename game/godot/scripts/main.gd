@@ -2,8 +2,8 @@ extends Node3D
 # 주인공을 띄워서 걷고 뛰게 하는 가로 화면 게임. (만드는 방법과 수치는 Claude가 정한 결정이다. game/README.md)
 
 const LABEL := {"idle": "서 있기", "walk": "걷기", "run": "뛰기"}
-const AUTO_LOW_MS := 18.0 # 자동 화질: GPU 시간이 이보다 짧으면 해상도를 올린다
-const AUTO_HIGH_MS := 27.0 # 이보다 길면 내린다 (30 fps의 한 프레임은 33 ms)
+const AUTO_LOW := 0.54 # 자동 화질: GPU 시간이 한 장의 시간의 이만큼보다 짧으면 해상도를 올린다 (30장에서 18 ms, 40장에서 13.5 ms)
+const AUTO_HIGH := 0.84 # 이보다 길면 내린다 (30장에서 28 ms, 40장에서 21 ms)
 # 자동 화질은 해상도를 바꿀 때마다 물결과 먼 숲의 잔무늬가 한 번에 바뀌어 화면이 떨린다(#27). 그래서 드물게만 바꾼다.
 # (Claude가 정한 결정)
 const AUTO_START := 0.5 # 처음 켤 때의 배율. 예전에는 1.0에서 시작해 켜자마자 10초 동안 매초 해상도를 낮췄다.
@@ -11,11 +11,15 @@ const AUTO_DOWN_S := 2 # 이만큼 잇달아 무거우면 낮춘다(초)
 const AUTO_UP_S := 6 # 이만큼 잇달아 가벼우면 올린다(초). 올리는 것은 주인공이 움직일 때만 한다.
 const AUTO_HOLD_S := 15.0 # 한 번 바꾼 뒤에는 이만큼 바꾸지 않는다(초)
 const SETTINGS_PATH := "user://settings.cfg"
-# 30 fps 제한. Godot 4.8은 안드로이드에서 화면 버퍼를 다시 만들 때(켤 때, 다른 앱에서 돌아올 때) 이 제한을
+# 한 초에 그리는 장수의 제한(pace.gd). Godot 4.8은 안드로이드에서 화면 버퍼를 다시 만들 때(켤 때, 다른 앱에서 돌아올 때) 이 제한을
 # 프레임 간격 조정기(Swappy)에 다시 알리지 않는다. 그러면 120 Hz 화면에서 프레임이 25, 33, 42 ms 간격으로 들쑥날쑥
 # 나가서, 게임 안의 시계로는 고른 30 fps인데도 화면이 떨린다. 그래서 1초마다 다시 알린다(#27, Claude가 정한 결정).
-const MAX_FPS := 30
-var pace_fps := MAX_FPS # 시험(testrun.gd)은 0으로 두고 프레임을 하나씩 넘긴다
+var pace_fps := 40 # 지금의 장수. 시험(testrun.gd)은 0으로 두고 프레임을 하나씩 넘긴다
+var pace_pick := 40 # 사용자가 고른 장수. 화면이 고르게 낼 수 없으면 pace_fps만 30으로 낮춘다
+var pace_note := "" # 낮춘 까닭
+var pace_bad := 0 # 고르게 내지 못한 시간(초)
+var screen_hz := 0.0
+var clock := Pace.new()
 const PHOTO_ALBUM := "HeroWalk" # 사진을 모으는 앨범(Pictures/HeroWalk)
 const FSR_SHARPNESS := 1.0 # FSR 선명화의 세기: 0이 가장 날카롭고 2가 가장 무르다 (Godot의 기본은 0.2)
 
@@ -51,6 +55,7 @@ var hint: Label
 var btn_outfit: Button
 var btn_model: Button
 var btn_quality: Button
+var btn_smooth: Button
 var btn_swap: Button
 var btn_mood: Button
 var btn_season: Button
@@ -65,6 +70,9 @@ var result_panel: PanelContainer
 var result_label: Label
 var result_buttons: HBoxContainer
 var bench: Bench
+var interact: Interact # 가까이 있는 사람이나 물건 고르기 (#66)
+var cam_look := 0.0 # 이번 프레임에 손가락으로 화면을 돌린 크기
+var ride: BoatRide # 배에 앉아 물 위를 미끄러지는 시험 (#59)
 var use: FurnitureUse # 가구 쓰기: 앉기, 눕기, 전리품 보기 (#47)
 var use_box: HBoxContainer
 var btn_use: Button
@@ -97,8 +105,12 @@ func _ready() -> void:
 	var st: Dictionary = world.terrain.start
 	hero.place(st.pos[0], st.pos[1], st.hero_yaw)
 	cam.yaw = st.cam_yaw
+	interact = Interact.new()
+	interact.setup(self)
 	use = FurnitureUse.new()
 	use.setup(self)
+	ride = BoatRide.new()
+	ride.setup(self)
 	camera = Camera3D.new()
 	camera.fov = 48
 	camera.near = 0.1
@@ -106,6 +118,12 @@ func _ready() -> void:
 	camera.cull_mask = 0xFFFFF & ~world.REFLECT_LAYER # 물에 비친 그림만 그리는 판은 반사 카메라만 본다
 	add_child(camera)
 	_build_ui()
+	var vc := ConfigFile.new()
+	vc.load(SETTINGS_PATH)
+	var pick := int(vc.get_value("view", "fps", Pace.ORDER[0]))
+	_set_smooth(pick if pick in Pace.ORDER else Pace.ORDER[0], false)
+	screen_hz = Pace.screen()
+	_reapply_pace()
 	_apply_quality()
 	_update_camera(0.0, true)
 	_start_sound()
@@ -181,6 +199,7 @@ func _build_ui() -> void:
 	spacer2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer2.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row2.add_child(spacer2)
+	btn_smooth = _button(row2, "", _on_smooth)
 	btn_season = _button(row2, "", _on_season)
 	btn_time = _button(row2, "", _on_time)
 	_season_label()
@@ -188,15 +207,15 @@ func _build_ui() -> void:
 	btn_sound = _button(row2, "", _on_sound)
 	btn_photo = _button(row2, "사진", func(): take_photo(false))
 	btn_bench = _button(row2, "재기 (45초)", start_bench)
-	input.blockers = [btn_outfit, btn_model, btn_quality, btn_mood, btn_swap, btn_season, btn_time, btn_sound, btn_photo, btn_bench]
+	input.blockers = [btn_outfit, btn_model, btn_quality, btn_smooth, btn_mood, btn_swap, btn_season, btn_time, btn_sound, btn_photo, btn_bench]
 
-	# 가구 가까이에서만 뜨는 버튼. 화면을 돌리는 엄지손가락 가까이에 둔다
+	# 사람이나 물건 가까이에서만 뜨는 버튼. 화면을 돌리는 엄지손가락 가까이에 둔다
 	use_box = HBoxContainer.new()
 	use_box.add_theme_constant_override("separation", 14)
 	use_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(use_box)
-	btn_sleep = _button(use_box, "", func(): use.press_sleep())
-	btn_use = _button(use_box, "", func(): use.press())
+	btn_sleep = _button(use_box, "", func(): _press(1))
+	btn_use = _button(use_box, "", func(): _press(0))
 	for b in [btn_sleep, btn_use]:
 		b.add_theme_font_size_override("font_size", 32)
 		b.custom_minimum_size = Vector2(150, 76)
@@ -449,20 +468,66 @@ func _on_quality() -> void:
 	Settings.next_level()
 	_apply_quality()
 
+# 달릴 때의 부드러움: 한 초에 그리는 장수 (pace.gd). 장수가 늘면 한 장에 쓸 시간이 줄어서, 자동 화질이 장수마다 따로 자리를 잡는다
+func _on_smooth() -> void:
+	_set_smooth(Pace.ORDER[(Pace.ORDER.find(pace_pick) + 1) % Pace.ORDER.size()], true)
+
+func _set_smooth(fps: int, save: bool) -> void:
+	pace_pick = fps
+	pace_note = ""
+	pace_bad = 0
+	if pace_fps > 0: pace_fps = fps
+	pace_ints.clear()
+	if save:
+		var cfg := ConfigFile.new()
+		cfg.load(SETTINGS_PATH)
+		cfg.set_value("view", "fps", fps)
+		cfg.save(SETTINGS_PATH)
+		_reapply_pace()
+		if Settings.level == "auto": _auto_start()
+	_smooth_label()
+
+func _smooth_label() -> void:
+	btn_smooth.text = "프레임: %d%s" % [pace_pick, pace_note]
+
+# 고른 장수를 고르게 낼 수 없으면 한 단계 낮춘다(60 → 40 → 30). 60 Hz로 도는 화면에서 40장은 17 ms와 33 ms를 오가고, GPU가 벅차면
+# 늦은 장이 섞여서, 둘 다 낮은 장수보다 더 버벅인다. 자동 화질이 해상도를 낮출 틈은 먼저 준다
+func _check_pace() -> void:
+	screen_hz = Pace.screen()
+	if pace_fps <= 30: return
+	var fit := Pace.fits(pace_fps, screen_hz)
+	pace_bad = pace_bad + 1 if not fit or pace_uneven() > 50.0 else 0
+	var floor_scale := Settings.level != "auto" or render_scale <= 0.501
+	if pace_bad < (6 if not fit or floor_scale else 30): return
+	pace_fps = 40 if pace_fps == 60 and Pace.fits(40.0, screen_hz) else 30
+	pace_note = " → %d" % pace_fps
+	pace_bad = 0
+	pace_ints.clear()
+	_smooth_label()
+
+func _scale_key() -> String:
+	return "scale" if pace_fps <= 30 else "scale%d" % pace_fps
+
+# 자동 화질: 지난번에 자리 잡은 배율에서 시작한다. 처음 켤 때는 가장 낮은 배율에서 시작해 천천히 올린다. 새로 고른 장수에는
+# 30장에서 자리 잡은 배율을 한 장의 시간에 맞춰 낮춰 쓴다
+func _auto_start() -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	var base := float(cfg.get_value("auto", "scale", AUTO_START))
+	if pace_fps > 30: base = floorf(base * sqrt(30.0 / pace_fps) * 20.0 + 0.5) / 20.0
+	render_scale = clampf(float(cfg.get_value("auto", _scale_key(), base)), 0.5, 1.0)
+	auto_heavy = 0
+	auto_light = 0
+	auto_hold = 0.0
+	auto_ceiling = 1.0
+	_set_scale(render_scale)
+
 func _apply_quality() -> void:
 	var q := Settings.preset()
 	world.apply_quality(q)
 	render_scale = q.scale
-	if Settings.level == "auto":
-		# 자동: 지난번에 자리 잡은 배율에서 시작한다. 처음 켤 때는 가장 낮은 배율에서 시작해 천천히 올린다.
-		var cfg := ConfigFile.new()
-		cfg.load(SETTINGS_PATH)
-		render_scale = clampf(float(cfg.get_value("auto", "scale", AUTO_START)), 0.5, 1.0)
-		auto_heavy = 0
-		auto_light = 0
-		auto_hold = 0.0
-		auto_ceiling = 1.0
-	_set_scale(render_scale)
+	if Settings.level == "auto": _auto_start()
+	else: _set_scale(render_scale)
 	btn_quality.text = "화질: " + Settings.LABEL[Settings.level]
 	# 피부의 빛 번짐(SSS)을 화질에 맞춰 켜고 끈다
 	hero.set_sss(Settings.sss)
@@ -479,6 +544,7 @@ func _set_scale(s: float) -> void:
 
 func _process(dt: float) -> void:
 	_track_pace()
+	if pace_fps > 0: dt = clock.take(Time.get_ticks_usec(), pace_fps, screen_hz)
 	if paused: return
 	var t0 := Time.get_ticks_usec()
 	step(minf(dt, 0.05))
@@ -516,7 +582,8 @@ func step(dt: float) -> void:
 	hero.set_bounce(lerpf(world.bounce, 0.012, hero_in_k))
 	var look := input.take_look()
 	var stick := input.vector()
-	if not use.step(dt, stick): hero.step(dt, stick, cam.yaw)
+	if not ride.step(dt, stick) and not use.step(dt, stick): hero.step(dt, stick, cam.yaw)
+	interact.step(dt, not use.busy() and not ride.busy())
 	_use_ui()
 	world.wind_at = Vector2(hero.position.x, hero.position.z)
 	world.tick(dt)
@@ -529,8 +596,14 @@ func step(dt: float) -> void:
 	_update_hud(dt)
 	if input.used: _hide_hint()
 
+func _press(i: int) -> void:
+	if ride.busy(): ride.press(i)
+	elif not use.busy(): interact.run(i)
+	elif i == 0: use.press()
+	else: use.press_sleep()
+
 func _use_ui() -> void:
-	var l: Array = use.labels()
+	var l: Array = ride.labels() if ride.busy() else (use.labels() if use.busy() else interact.labels())
 	if bench and bench.running: l = ["", ""]
 	for i in 2:
 		var b: Button = [btn_use, btn_sleep][i]
@@ -540,8 +613,9 @@ func _use_ui() -> void:
 		use_box.reset_size()
 		var s := ui_root.size
 		use_box.position = Vector2(56.0 if input.swapped else s.x - use_box.size.x - 56.0, s.y * 0.66 - use_box.size.y / 2.0)
-	dark_rect.visible = use.dark > 0.0
-	dark_rect.color.a = use.dark
+	var dk := maxf(use.dark, ride.dark)
+	dark_rect.visible = dk > 0.0
+	dark_rect.color.a = dk
 
 # 카메라가 따라가는 자리 (#27 넷째 판, Claude가 정한 결정): 디딘 발을 땅에 고정하느라 몸은 발을 디디는 순간마다 한 프레임에
 # 옆으로 1.4 cm, 앞뒤로 2.5 cm씩 튄다. 카메라가 이것을 따라가면 가까운 물과 땅이 걸음마다 좌우로 떨려 보인다.
@@ -574,6 +648,7 @@ func _cam_floor(p: Vector3) -> float:
 
 func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom": 1.0}) -> void:
 	var px := 720.0 / maxf(get_viewport().get_visible_rect().size.y, 1.0) # 화면의 크기와 상관없이 같은 빠르기로 돈다
+	cam_look = absf(look.x) + absf(look.y)
 	cam.yaw -= look.x * 0.0065 * px
 	cam.pitch = clampf(cam.pitch + look.y * 0.004 * px, PITCH_MIN, 1.1)
 	cam.dist = clampf(cam.dist * look.zoom, 2.0, 9.0)
@@ -583,6 +658,7 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	if use.cam_k > 0.001: want = want.lerp(use_focus.focus, use.cam_k) # 앉거나 누우면 몸을 본다
 	else: use_focus = {}
 	cam.target = want if snap else cam.target.lerp(want, 1.0 - exp(-dt * 9.0))
+	if ride.phase in ["go", "out"]: cam.target = ride.eye # 배는 고르게 나아가므로 늦추지 않고 그대로 따라간다
 	# 집 안에서는 카메라를 조금 당기고 조금 높여서, 좁은 칸에서도 주인공의 어깨 너머로 방을 내려다보게 한다
 	var in_k := 1.0 if hero.inside else 0.0
 	hero_in_k = in_k if snap else lerpf(hero_in_k, in_k, 1.0 - exp(-dt * 2.0))
@@ -621,6 +697,7 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	world.crops.update(p, world.grass_level)
 	world.animals.step(dt, hero.position, p)
 	world.people.step(dt, hero.position, p)
+	if world.foot_shade != null: world.foot_shade.step(hero, p)
 	var want_in := 1.0 if world.camera_inside(p) or world.yard.room_of(p) != null else 0.0
 	indoor_k = want_in if snap else lerpf(indoor_k, want_in, 1.0 - exp(-dt * 2.5))
 	world.env.tonemap_exposure = lerpf(world.exposure_out, EXPOSURE_IN / world.hall_k * lerpf(EXPOSURE_NIGHT_IN, 1.0, smoothstep(0.12, 0.75, world.day_k)), indoor_k)
@@ -643,6 +720,7 @@ func _update_auto(dt: float) -> void:
 	auto_hold += dt
 	if auto_t < 1.0: return
 	auto_t = 0.0
+	if pace_fps > 0: _check_pace()
 	_reapply_pace()
 	if gpu_n > 0:
 		gpu_ms = gpu_acc / gpu_n
@@ -650,11 +728,12 @@ func _update_auto(dt: float) -> void:
 	gpu_n = 0
 	if Settings.level != "auto" or (bench and bench.probing): return
 	var fps := Engine.get_frames_per_second()
-	var heavy := gpu_ms > AUTO_HIGH_MS if gpu_ms > 0.0 else fps < 27 # GPU 시간을 잴 수 없는 기기에서는 fps를 본다
-	var light := gpu_ms > 0.0 and gpu_ms < AUTO_LOW_MS and fps >= 29
+	var goal := float(pace_fps if pace_fps > 0 else 30)
+	var heavy := gpu_ms > AUTO_HIGH * 1000.0 / goal if gpu_ms > 0.0 else fps < goal * 0.9 # GPU 시간을 잴 수 없는 기기에서는 fps를 본다
+	var light := gpu_ms > 0.0 and gpu_ms < AUTO_LOW * 1000.0 / goal and fps >= goal * 0.96
 	auto_heavy = auto_heavy + 1 if heavy else 0
 	auto_light = auto_light + 1 if light else 0
-	if auto_hold < AUTO_HOLD_S: return
+	if auto_hold < (4.0 if gpu_ms > 950.0 / goal else AUTO_HOLD_S): return # 한 장의 시간을 넘길 만큼 무거우면 기다리지 않고 낮춘다
 	var s := render_scale
 	if auto_heavy >= AUTO_DOWN_S:
 		s -= 0.05
@@ -670,7 +749,7 @@ func _update_auto(dt: float) -> void:
 	auto_light = 0
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS_PATH)
-	cfg.set_value("auto", "scale", render_scale)
+	cfg.set_value("auto", _scale_key(), render_scale)
 	cfg.save(SETTINGS_PATH)
 
 # 소리 (#38). 켜고 끈 것을 기억한다. 시험에서는 --test=sound일 때만 켠다

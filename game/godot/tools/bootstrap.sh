@@ -39,4 +39,5 @@ if [ -n "$pkgs" ]; then echo "pip 설치:$pkgs"; python3 -m pip install -q $pkgs
 cd "$here"
 sh tools/sync_assets.sh
 "$GODOT" --headless --path . --import >/dev/null 2>&1 || true
+python3 tools/phone_textures.py   # 시험이 폰과 같은 텍스처를 빠르게 그리게 한다
 echo "준비 끝"

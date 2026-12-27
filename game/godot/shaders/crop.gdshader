@@ -15,6 +15,7 @@ uniform sampler2D noise_a : repeat_enable, filter_linear_mipmap;
 uniform float fade_start = 17.0;
 uniform float fade_end = 25.0;
 uniform float gain = 0.82;
+uniform vec3 night_tone = vec3(1.0); // 밤에 어둡게 하는 정도 (world.gd의 _night_lift, #41)
 
 varying float v_h;
 varying float v_k;
@@ -76,10 +77,10 @@ void fragment() {
 	// 멀리서는 줄기가 화소보다 가늘어서 밉맵의 알파가 옅어진다. 자르는 값을 낮춰 성기지 않게 한다
 	if (c.a < mix(0.42, 0.14, smoothstep(3.0, 16.0, v_d))) discard;
 	float ao = max(mix(0.35, 1.0, smoothstep(0.1, 0.8, v_h)), snow_amount);
-	ALBEDO = c.rgb * v_k * gain;
+	ALBEDO = c.rgb * v_k * gain * night_tone;
 	// 그루터기는 바랜 짚빛이고 밑동은 눈에 묻힌다. 그림의 밑동은 잎의 그늘이라 거의 검어서 그대로 쓰지 않는다
 	if (snow_amount > 0.5) ALBEDO = mix(vec3(0.36, 0.31, 0.225) * v_k, SNOW_COL * 0.9, 1.0 - smoothstep(0.02, 0.07, v_h));
-	if (autumn_amount > 0.5) ALBEDO = vec3(0.335, 0.240, 0.112) * v_k * mix(0.55, 1.0, smoothstep(0.0, 0.12, v_h));
+	if (autumn_amount > 0.5) ALBEDO = vec3(0.335, 0.240, 0.112) * v_k * mix(0.55, 1.0, smoothstep(0.0, 0.12, v_h)) * night_tone;
 	AO = ao;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.08; // 기본값이면 비껴 본 먼 밭에 하늘빛이 얹혀 모래밭처럼 허옇게 보인다 (#19)

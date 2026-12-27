@@ -20,6 +20,7 @@ GLB와 텍스처, `photo-vs-model.jpg`, `skin-vis.*`는 발을 사진에 다시 
 | `hero-outfit.glb` | 게임의 원본 모델. 옷에 덮인 살을 지운 몸(삼각형 29,462), 튜닉(20,000), 허리띠(3,452), 바지와 각반(14,000), 신발(6,000)을 뼈 68개에 묶고, 동작(idle, walk, run)을 넣었다. 튜닉과 바지는 2048, 허리띠와 신발은 1024 텍스처(색, 노멀, AO)다. 신발에는 거칠기 그림이 더 있다. 29.1 MB |
 | `hero-outfit-lod.glb` | 게임의 가벼운 판. 몸 4,500, 튜닉 6,000, 허리띠 3,452, 바지 4,999, 신발 2,500 삼각형이다. 몸은 2048, 튜닉과 바지와 허리띠는 1024, 신발은 512 텍스처다. 14.8 MB |
 | `photo-vs-model.jpg` | 옷 입은 그림(A 자세의 앞, 왼쪽 옆)과 텍스처를 입힌 모델(앞, 왼쪽 옆, 뒤). 그늘이 옅은 밝은 빛으로 구웠다 ([`garment_photo.py`](../../../humanoid/garment_photo.py), 표본 128) |
+| `sole-before-after.jpg` | 뒤에서 본 걷기의 신발 바닥. 거의 검은 밑창이 새까만 구멍처럼 보이던 것을 닳은 가죽으로 칠했다 ([`sole_paint.py`](../../../humanoid/sole_paint.py)). 폰과 같은 조건으로 구웠다 |
 | `detail-photo-vs-model.jpg` | 목깃, 허리띠, 가슴의 천을 그림과 모델에서 같은 크기로 잘라 나란히 놓은 것 |
 | `chest-bridge-before-after.jpg` | 텍스처 없이 구운 앞가슴. 윗줄은 고치기 전, 아랫줄은 앞가슴의 오목한 곳을 메운 판이다. 왼쪽부터 앞, 비스듬한 앞, 왼쪽 옆 ([`garment.py`](../../../humanoid/garment.py)의 `bridge`) |
 | `game-full-vs-lod.jpg` | 게임 화면에서 원본과 가벼운 판을 같은 자리와 빛에서 견준 것 |

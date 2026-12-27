@@ -58,6 +58,7 @@ var _scan := 0.0
 var rng := RandomNumberGenerator.new()
 var bus_world := 0
 var life: LifeSounds # 발소리와 새, 짐승 (#42)
+var boat: BoatSounds # 노와 뱃전의 물 (#63)
 var bus_out := 0
 var bus_in := 0
 var lp_out: AudioEffectLowPassFilter
@@ -112,6 +113,10 @@ func setup(m: Node3D) -> void:
 	life = LifeSounds.new()
 	add_child(life)
 	life.setup(self)
+	if main.ride != null:
+		boat = BoatSounds.new()
+		add_child(boat)
+		boat.setup(self, main.ride)
 	_last_ms = Time.get_ticks_msec()
 
 func _bus(name: String, to: String) -> int:
@@ -235,7 +240,9 @@ func _process(dt: float) -> void:
 		if not winter: k = 0.0
 		p_gust[i].volume_db = lerpf(p_gust[i].volume_db, db(k * k * 1.25), 1.0 - exp(-dt * 6.0)) if k > 0.0 else move_toward(p_gust[i].volume_db, -80.0, dt * 40.0)
 	p_wind.volume_db = -18.0 + 15.0 * here if winter else -30.0 + 7.0 * here # 잔잔할 때에는 거의 들리지 않는다
+	if main.ride != null and main.ride.busy(): p_wind.volume_db += 8.0 * world.swell.chop # 물 위에서는 바람을 막아 줄 것이 없다 (#63)
 	_rustle(winter)
+	if boat != null: boat.step(dt)
 	# 물
 	_scan -= dt
 	if _scan <= 0.0:

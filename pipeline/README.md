@@ -1809,6 +1809,8 @@ python3 pipeline/humanoid/use_merge.py        out/hero-shoes.blend out/hero-use-
 python3 pipeline/humanoid/lap.py              out/hero-shoes.blend out/hero-use.blend out/lap.npz   # 앉은 튜닉의 모양을 만든다 (15초). 그 뒤에 strap.json에 "lap": "out/lap.npz"를 넣고 위의 두 줄을 한 번 더 돌린다
 python3 pipeline/humanoid/use_export.py       out/hero-use.blend out/hero-body.blend pipeline/results/hero/use/hero-use.glb   # 동작과 맨발을 GLB로 내보낸다
 python3 pipeline/humanoid/glb_lap.py          out/lap.npz pipeline/results/hero/outfit/hero-outfit.glb pipeline/results/hero/outfit/hero-outfit-lod.glb   # 새로 내보낸 옷 GLB에 앉은 모양을 넣는다
+python3 pipeline/humanoid/sole_paint.py       pipeline/results/hero/outfit/hero-outfit.glb pipeline/results/hero/outfit/hero-outfit.glb   # 신발 바닥을 닳은 가죽으로 다시 칠한다
+python3 pipeline/humanoid/sole_paint.py       pipeline/results/hero/outfit/hero-outfit-lod.glb pipeline/results/hero/outfit/hero-outfit-lod.glb   # 가벼운 판도 같게
 ```
 
 garment_eval.py는 `OUTER`(바깥 옷, 기본 tunic)와 `INNER`(그 안에 있어야 하는 것, 기본 hero-body)로 다른 짝을 잰다. garment_vis_eval.py는 `INNER=trousers`로 튜닉 밖으로 보이는 바지를 센다. 옷의 파일에서는 옷에 덮인 살을 지웠으므로, 살이 바지를 뚫는지 재려면 가리지 않은 몸을 `bare`라는 이름으로 같은 뼈대에 묶은 파일에 `OUTER=trousers INNER=bare`를 준다.
@@ -1859,6 +1861,7 @@ rig.py는 evaluate.py가 쓴 `analysis.json`의 관절을 읽는다. export.py�
 | [`humanoid/shoes.py`](humanoid/shoes.py) | 발을 복셀로 채워 거리장을 만들고, 메우고 펴서 신발의 겉면을 뽑는다. 끈을 엮고, 뼈대에 묶고, 신발에 덮인 살을 지운다. scikit-image를 쓴다. |
 | [`humanoid/shoe_eval.py`](humanoid/shoe_eval.py) | 동작 중에 발의 살과 각반이 신발을 뚫는지와 가죽이 늘어나고 줄어든 비율을 잰다. |
 | [`humanoid/outfit_export.py`](humanoid/outfit_export.py) | 튜닉, 허리띠, 바지와 각반, 신발에 텍스처(천의 결, 목깃과 소맷부리의 띠, 각반의 띠, 가죽, 놋쇠, 끈)를 입히고, 면을 줄인 게임용 옷에 주름을 노멀 맵으로 구워서, 몸과 함께 GLB 하나로 내보낸다. |
+| [`humanoid/sole_paint.py`](humanoid/sole_paint.py) | 완성된 옷 GLB의 신발 바닥을, 닳고 흙이 묻은 갈색 가죽으로 다시 칠한다 (Blender 없이 돈다) |
 | [`humanoid/furniture_motion.py`](humanoid/furniture_motion.py) | 의자에 앉고 일어서기(CMU 143_18, 14_31), 침대에 눕고 일어나기(손으로 잡은 열쇠 자세)를 만든다. (#47) |
 | [`humanoid/use_merge.py`](humanoid/use_merge.py) | 가구를 쓰는 동작을 옷 입은 파일에 넣는다. |
 | [`humanoid/lap.py`](humanoid/lap.py) | 앉은 자세에서 튜닉의 아랫자락을 넓적다리와 의자 위에 천으로 펴고 가라앉혀, 앉은 모양 둘(왼쪽, 오른쪽)을 만든다. |

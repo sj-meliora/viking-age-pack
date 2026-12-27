@@ -21,6 +21,9 @@
 | `step_water` | EminYILDIRIM, [freesound 608663](https://freesound.org/people/EminYILDIRIM/sounds/608663/)과 swuing 38873 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), CC BY 3.0 | 한 걸음씩 자름 |
 | `step_snow` | Ryding, [freesound 94337](https://freesound.org/people/Ryding/sounds/94337/) | CC0 1.0 | 한 걸음씩 자름 |
 | `bird_*` | kvgarlic, [freesound 156826](https://freesound.org/people/kvgarlic/sounds/156826/) | CC0 1.0 | 울음 열넷을 잘라 냄 |
+| `oar_stroke_*`, `hull_lap_*`, `splash_*` | AGFX, [freesound 꾸러미 1253](https://freesound.org/people/AGFX/packs/1253/) (minetest-game의 `default_water_footstep`) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | 빠르기를 바꾸고, 날이 드는 때에 맞게 앞을 자름. 뱃전의 물결은 낮은 쪽을 남김 |
+| `oar_creak_*`, `oar_back_0` | Falcet, [freesound 439365](https://freesound.org/people/Falcet/sounds/439365/) | CC0 1.0 | 삐걱이는 자리만 잘라 바탕의 잡음을 줄임 |
+| `oar_drip_*` | Yuval, freesound 197023 (위의 개울) | CC0 1.0 | 높은 소리만 남겨 1초씩 자름 |
 | `sheep_*` | Unknown Horizons Team | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | 울음 여섯을 잘라 냄 |
 | `pig_*` | MegaGlest (Titus Tscharntke) | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | 앞뒤를 자르고 크기를 맞춤 |
 
@@ -28,13 +31,14 @@
 
 - 녹음은 freesound에서 바로 받지 않고, 우분투 저장소의 `blanket` 0.8.0, `minetest-data` 5.6.1, `cdogs-sdl-data` 2.0.0, `unknown-horizons` 2019.1, `megaglest-data` 3.13.0, `0ad-data` 0.0.26 꾸러미에서 받는다. 만든 사람과 조건은 꾸러미의 문서(`SOUNDS_LICENSING.md`, 모드마다의 `README.txt`, `copyright`)에서 옮겼다.
 - CC BY와 CC BY-SA인 녹음은 만든 사람을 적어야 쓸 수 있다. 그래서 이 표와 릴리즈의 설명에 이름을 적는다. 소리를 바꾸면 두 곳을 함께 고친다.
-- 받은 꾸러미는 저장소에 넣지 않는다. [`make_sounds.py`](make_sounds.py)와 [`make_life.py`](make_life.py)가 받아서 지문(SHA-256)을 확인한다.
+- 받은 꾸러미는 저장소에 넣지 않는다. [`make_sounds.py`](make_sounds.py), [`make_life.py`](make_life.py), [`make_boat.py`](make_boat.py)가 받아서 지문(SHA-256)을 확인한다.
 
 ## 쓰는 법
 
 ```sh
 python3 pipeline/sound/make_sounds.py                       # 모두 다시 만든다 (약 20초. 처음에는 0 A.D.의 꾸러미 1.4 GB를 받아 풀 자리 5 GB가 든다. numpy, scipy, ffmpeg, dpkg-deb)
 python3 pipeline/sound/make_life.py                         # 발소리와 짐승의 소리 (약 1분, 꾸러미 500 MB를 임시 폴더에 받는다)
+python3 pipeline/sound/make_boat.py                         # 배의 소리 (#63, 약 10초)
 python3 pipeline/sound/listen.py <yamnet.tflite> <파일> ...  # 분류기가 무엇으로 듣는지
 ```
 
@@ -53,6 +57,11 @@ python3 pipeline/sound/listen.py <yamnet.tflite> <파일> ...  # 분류기가 �
 | `torch.ogg` | 22초, 되풀이 | 횃불의 작은 불 |
 | `step_{grass,path,gravel,wood,water,snow}_*.ogg` | 0.2~0.4초, 한 번 | 한 걸음. 땅마다 다섯에서 일곱 가지 |
 | `bird_0~13.ogg` | 1~3초, 한 번 | 작은 새의 울음 하나 |
+| `oar_stroke_0~5.ogg` | 1.5초, 한 번 | 노의 날이 물에 들어 물을 미는 소리 |
+| `oar_drip_0~3.ogg` | 1초, 한 번 | 날에서 떨어지는 물 |
+| `oar_creak_0~2.ogg`, `oar_back_0.ogg` | 0.4~1초, 한 번 | 당길 때와 되돌릴 때 노걸이의 삐걱임 |
+| `hull_lap_0~5.ogg` | 1.4초, 한 번 | 뱃전에 닿는 잔물결 하나 |
+| `splash_0~2.ogg` | 0.8초, 한 번 | 물고기가 물을 치는 소리 |
 | `sheep_0~5.ogg`, `pig_0~5.ogg` | 0.3~1.7초, 한 번 | 양과 돼지의 울음 하나 |
 
 갈매기와 까마귀는 사용 조건이 맞는 녹음을 찾지 못해서 넣지 않았다. `tuxpaint-stamps`의 갈매기와 까마귀는 GPL-2라서 쓰지 않는다. 새의 녹음은 북아메리카에서 한 것이라, 노르웨이의 새로 바꾸는 것이 낫다.
@@ -64,3 +73,19 @@ python3 pipeline/sound/listen.py <yamnet.tflite> <파일> ...  # 분류기가 �
 ## 처음에는 합성했다
 
 첫 판(0.1.81)은 모든 소리를 난수와 식으로 만들었다. 사용자가 "공통적으로 배경에 들리는 지지직거리는 노이즈가 엄청 크고 거슬려"라고 판정해서 버렸다. 바람과 폭포, 물가의 소리가 모두 잡음을 걸러 만든 것이라 빈틈없는 바닥이 늘 깔렸다. 낮은 소리를 못 내는 폰 스피커에서는 그 바닥만 남는다.
+
+## 배의 소리 (#63)
+
+[`make_boat.py`](make_boat.py)가 만들고, 게임의 `boat_sounds.gd`가 낸다. 아래는 모두 Claude가 정한 결정이다.
+
+- **배의 녹음을 통째로 되풀이하지 않는다.** 바탕에 고른 잡음이 깔려 있다. 사용자가 거슬린다고 판정한 것과 같은 종류라서, 소리 하나하나만 잘라 쓴다.
+- **삐걱임은 나무로 들리는 자리만 쓴다.** 녹음에는 열네 군데가 있는데, 짧게 자르면 분류기가 대부분을 돼지나 트림으로 들었다. 빠르기 여섯과 거르는 높이 셋을 바꿔 가며 찾았고, 두 자리와 되돌릴 때의 한 자리만 남겼다. 게임에서는 노가 물에 들 때 절반이 안 되게만 난다.
+- **뱃전의 물결은 천천히 커지게 자른다.** 처음에는 앞이 급하고 어두워서, 바람이 센 날에 분류기가 "폭발"과 "총소리"로 들었다. 1.4초로 늘리고 높은 소리를 남기고, 둘레의 물결(`swash`)을 작게 섞으니 "배"로 바뀌었다.
+
+| 게임에서 받아 적은 소리 (`--test=sound --spots=…`) | 분류기가 듣는 것 |
+|---|---|
+| `row`: 잔잔한 날 끝까지 밀어 젓기 | 배 0.43, 노 젓는 배 0.36 |
+| `row-gale`: 바람이 센 날 젓기 | 배 0.49, 노 젓는 배 0.38 |
+| `drift-gale`: 바람이 센 날 떠 있기 | 배 0.30, 노 젓는 배 0.23 |
+
+듣기 좋은지는 사용자의 판정을 기다린다.

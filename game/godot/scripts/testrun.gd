@@ -27,19 +27,31 @@ func _ready() -> void:
 	# 가끔 부는 바람은 시험에서 저절로 불지 않는다: 그림이 돌릴 때마다 달라지지 않게, 바람을 보는 구간에서만 일으킨다
 	main.world.gust_wait = INF
 	main.world.gust_rng.seed = 32
+	# --chop=0~1: 물 위의 바람의 세기 (#63). 적지 않으면 0이라서 앞의 판과 같은 물이다
+	main.world.chop_fix = float(args.get("chop", "0"))
+	if main.ride != null: main.ride.offer() # 게임에서 감춘 "배 타기"도 시험에서는 본다
 	if args.has("quality"):
 		while Settings.level != args.quality: Settings.next_level()
 		main._apply_quality()
 	if args.has("model") and args.model == "lod": main._on_model()
 	# --ssao=0, --glow=0, --fxaa=0: 화면 효과를 하나씩 끄고 무엇이 깜박이는지 본다
 	if args.get("ui", "") == "0" or args.get("test", "") == "review": _hide_ui()
-	if args.get("ssao", "") == "0": main.world.env.ssao_enabled = false
+	if args.has("ssao"): main.world.env.ssao_enabled = args.ssao == "1"
 	# --ssaoq=품질,흐림: 구석 그늘을 셈하는 촘촘함(0~4, 처음 값 2)과 흐리는 횟수(처음 값 2)를 바꿔 견준다 (#26)
 	if args.has("ssaoq"):
 		var sq: PackedStringArray = str(args["ssaoq"]).split(",")
 		RenderingServer.environment_set_ssao_quality(int(sq[0]) as RenderingServer.EnvironmentSSAOQuality, true, 0.5, int(sq[1]), 50.0, 300.0)
+	if args.get("sss", "") == "0": # 살의 빛 번짐을 끈다 (#26)
+		main.hero.set_sss(false)
+		for mi in main.world.people.find_children("*", "MeshInstance3D", true, false):
+			for k in mi.get_surface_override_material_count():
+				for m in [mi.get_active_material(k), mi.material_override]:
+					if m is BaseMaterial3D: m.subsurf_scatter_enabled = false
 	if args.get("glow", "") == "0": main.world.env.glow_enabled = false
+	# --aniso=0~4: 비스듬히 본 텍스처를 몇 번까지 더 읽는지 (0은 1번, 처음 값 2는 4번) (#26)
+	if args.has("aniso"): get_viewport().anisotropic_filtering_level = int(args.aniso) as Viewport.AnisotropicFiltering
 	if args.get("fxaa", "") == "0": get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	if args.get("fxaa", "") == "smaa": get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA
 	if args.has("near"): main.camera.near = float(args.near)
 	if args.has("follow"): main.follow_rate = float(args.follow) # 카메라가 몸을 메우는 빠르기, -1이면 몸을 그대로 따라간다 (#27)
 	# --scale=0.6: 3D를 그리는 해상도의 비율을 정한다 (폰의 자동 화질이 낮춘 해상도를 흉내 낸다)
@@ -51,6 +63,7 @@ func _ready() -> void:
 	for g in String(args.get("hide", "")).split(",", false):
 		for n in main.world.perf_groups.get(g, []): n.visible = false
 	# --fog=0: 안개를 끄고 먼 산의 색을 본다. --fog=값: 안개의 짙기를 바꿔 본다.
+	if args.has("softq"): RenderingServer.directional_soft_shadow_filter_set_quality(int(args.softq)) # 해의 그림자를 거르는 표본의 수 (0이면 거르지 않음)
 	if args.get("fog", "") == "0": main.world.env.fog_enabled = false
 	elif args.has("fog"): main.world.env.fog_density = float(args.fog)
 	if args.has("aerial"): main.world.env.fog_aerial_perspective = float(args.aerial)
@@ -88,7 +101,7 @@ func _ready() -> void:
 	# --tparam=이름:값,이름:값: 땅의 셰이더 값을 바꾼다 (#31)
 	for kv in String(args.get("tparam", "")).split(",", false):
 		var tv: PackedStringArray = kv.split(":")
-		main.world.terrain_mat.set_shader_parameter(tv[0], float(tv[1]))
+		for m: ShaderMaterial in [main.world.terrain_mat, main.world.terrain_far_mat]: m.set_shader_parameter(tv[0], float(tv[1]))
 	# --night=별:달:오로라: 밤하늘의 세 가지에 곱하는 값 (#41)
 	if args.has("night"):
 		var nv := str(args.night).split(":")
@@ -97,6 +110,10 @@ func _ready() -> void:
 	for kv in String(args.get("sparam", "")).split(",", false):
 		var sv: PackedStringArray = kv.split(":")
 		main.world.sky_mat.set_shader_parameter(sv[0], float(sv[1]))
+	# --leaf=이름:값,이름:값: 가까운 나무의 잎의 셰이더 값을 바꾼다 (#28)
+	for kv in String(args.get("leaf", "")).split(",", false):
+		var lv: PackedStringArray = kv.split(":")
+		for m: ShaderMaterial in main.world.leaf_mats: m.set_shader_parameter(lv[0], float(lv[1]))
 	# --fparam=이름:값,이름:값: 숲(멀리서 쓰는 그림)의 셰이더 값을 바꾼다 (#27, #28)
 	for kv in String(args.get("fparam", "")).split(",", false):
 		var fv: PackedStringArray = kv.split(":")
@@ -111,9 +128,11 @@ func _ready() -> void:
 		main.world.env.fog_light_color = Color(float(c[0]), float(c[1]), float(c[2]))
 	# --grass=0: 풀을 숨겨서 신발처럼 풀에 가려지는 곳의 재질을 본다
 	if args.get("grass", "") == "0":
+		main.world.grass_base.fill(0) # 카메라가 움직여 풀을 다시 고를 때에도 돌아오지 않게 한다
+		main.world.grass_counts.fill(0)
 		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "escape", "sound", "soles", "waterview"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "ride", "row", "fish", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -125,7 +144,13 @@ func _ready() -> void:
 		"animals": _animals()
 		"people": _people()
 		"use": _use()
+		"interact": _interact()
+		"ride": _ride()
+		"row": _row()
+		"fish": _fish()
 		"usefilm": await _usefilm()
+		"rowfilm": await _rowfilm()
+		"fishfilm": await _fishfilm()
 		"film": await _film()
 		"face": await _face()
 		"camera": _camera_sway()
@@ -135,6 +160,8 @@ func _ready() -> void:
 		"shore-run": await _shore_run()
 		"review": await _review()
 		"bench": await _bench()
+		"hitch": _hitch()
+		"pace": _pace()
 		"sound": await _sound()
 		"soles": _soles()
 		"waterview": _waterview()
@@ -287,6 +314,21 @@ func _view_list() -> Array:
 		views.append([f[0], Vector3(float(f[1]), 0, float(f[2])), float(f[3]), [float(f[4]), float(f[5]), float(f[6])], IDLE, 1.0])
 	return views
 
+func _tvar(tv: String, base: String) -> void:
+	var f := tv.split(";", false)
+	var old := {}
+	var mats: Array = [main.world.terrain_mat, main.world.terrain_far_mat]
+	for kv in f.slice(1):
+		var x := kv.split("=")
+		for i in mats.size():
+			old[[i, x[0]]] = mats[i].get_shader_parameter(x[0])
+			mats[i].set_shader_parameter(x[0], float(x[1]))
+	for i in 2:
+		_step(0.0001, IDLE)
+		await RenderingServer.frame_post_draw
+	_save(base + "-" + f[0] + ".png")
+	for k in old: mats[k[0]].set_shader_parameter(k[1], old[k])
+
 # 장면의 자리에 주인공과 카메라를 놓고, 정한 시간만큼 움직인 뒤 그림이 자리를 잡을 때까지 그린다
 # 주인공을 서 있는 처음 상태로 되돌린다. place()는 자리와 방향만 옮기고 빠르기와 걸음의 상태는 남겨서,
 # 앞에 어떤 장면이나 구간을 구웠는지에 따라 주인공과 카메라의 자리가 달라졌다 (#27에서 찾음: 0.44 m).
@@ -331,6 +373,24 @@ func _shots() -> void:
 		if only != "" and not only.split(",").has(v[0]): continue
 		await _pose_view(v)
 		_save(out.path_join(v[0] + ".png"))
+		# --tvars=이름;값이름=값;…|이름2;…: 같은 장면을 땅의 셰이더 값만 바꿔 가며 굽는다 (<장면>-<이름>.png)
+		for tv in String(args.get("tvars", "")).split("|", false):
+			await _tvar(tv, out.path_join(v[0]))
+		# --ray=x:y,…(0~1): 화면의 그 점에서 시선이 땅에 닿는 자리를 적는다
+		for r in String(args.get("ray", "")).split(",", false):
+			var f := r.split_floats(":")
+			var px := Vector2(f[0], f[1]) * Vector2(main.get_viewport().get_visible_rect().size)
+			var o: Vector3 = main.camera.project_ray_origin(px)
+			var d: Vector3 = main.camera.project_ray_normal(px)
+			var t := 1.0
+			while t < 3000.0 and (o + d * t).y > main.world.height((o + d * t).x, (o + d * t).z): t += maxf(0.25, t * 0.004)
+			var hit := o + d * t
+			var e := 3.0
+			var nn := Vector3(main.world.height(hit.x - e, hit.z) - main.world.height(hit.x + e, hit.z), 2.0 * e, main.world.height(hit.x, hit.z - e) - main.world.height(hit.x, hit.z + e)).normalized()
+			print("ray ", v[0], " ", r, " 자리 ", hit.snapped(Vector3.ONE * 0.1), " 거리 ", snappedf(t, 0.1), " 기울기 ", snappedf(rad_to_deg(acos(nn.y)), 0.1), "도, 시선과 면의 각 ", snappedf(90.0 - rad_to_deg(acos(clampf(absf(nn.dot(d)), 0.0, 1.0))), 0.1), "도")
+		if args.has("campos"): # 카메라의 자리와 화각: 화면 밖에서 같은 장면을 셈할 때 쓴다 (#26)
+			var ct: Transform3D = main.camera.global_transform
+			print("campos ", v[0], " ", [ct.origin.x, ct.origin.y, ct.origin.z, ct.basis.x.x, ct.basis.x.y, ct.basis.x.z, ct.basis.y.x, ct.basis.y.y, ct.basis.y.z, ct.basis.z.x, ct.basis.z.y, ct.basis.z.z, main.camera.fov])
 		if args.get("mask", "") == "1" and v[0].begins_with("house"):
 			await _house_mask(out.path_join(v[0] + "-mask.png"))
 	# 물 위에서 본 양안: 주인공은 마당에 두고, 카메라만 피요르드의 물 위(높이 8 m)에 띄운다. 게임에서는 갈 수 없는
@@ -544,7 +604,7 @@ func _motion() -> void:
 			if s[0] != "circle": main.cam.yaw = h.yaw + PI
 			h.step(dt, s[1], main.cam.yaw)
 			var f = h.feet()
-			frames.append({"state": h.state, "speed": h.speed, "feet": f, "prev": prev, "y": h.position.y})
+			frames.append({"state": h.state, "speed": h.speed, "feet": f, "prev": prev, "y": h.position.y, "xz": Vector2(h.position.x, h.position.z)})
 			if (s[0].begins_with("fence") or s[0].begins_with("yard") or s[0].begins_with("store")): min_clear = minf(min_clear, _fence_clear(Vector2(h.position.x, h.position.z)))
 			if s[0].begins_with("house"): min_clear = minf(min_clear, _house_clear(Vector2(h.position.x, h.position.z)))
 			if args.get("trace", "") == s[0] and frames.size() % 10 == 0:
@@ -574,6 +634,10 @@ func _motion() -> void:
 		var gabs := []
 		for e in gerr: gabs.append(absf(e))
 		gabs.sort()
+		# 몸이 나아가는 빠르기가 한 장 사이에 바뀐 가장 큰 폭(m/s). 크면 걸음마다 몸이 멈칫하는 것으로 보인다 (#26). 떠날 때와 멈출 때는 뺀다
+		var jolt := 0.0
+		for i in range(int(1.0 / dt) + 2, frames.size()):
+			jolt = maxf(jolt, absf(frames[i].xz.distance_to(frames[i - 1].xz) - frames[i - 1].xz.distance_to(frames[i - 2].xz)) / dt)
 		var states := {}
 		for fr in frames: states[fr.state] = states.get(fr.state, 0) + 1
 		report[s[0]] = {
@@ -582,6 +646,7 @@ func _motion() -> void:
 			"slip_median": snappedf(slips[slips.size() / 2], 0.001) if slips.size() > 0 else 0.0,
 			"slip_p90": snappedf(slips[int(slips.size() * 0.9)], 0.001) if slips.size() > 0 else 0.0,
 			"planted_frames": slips.size(),
+			"jolt_m_s": snappedf(jolt, 0.001),
 			"ground_err_p95_cm": snappedf(gabs[int(gabs.size() * 0.95)], 0.01) if gabs.size() > 0 else 0.0,
 			"ground_err_max_cm": snappedf(gabs[-1], 0.01) if gabs.size() > 0 else 0.0,
 		}
@@ -689,13 +754,13 @@ func _use() -> void:
 		for k in 8:
 			var a := TAU * k / 8.0
 			var p: Vector2 = s.stand + Vector2(cos(a), sin(a)) * 1.2
-			if not w.can_be(p) or not w.indoors(p.x, p.y) or not u._open(p, s.stand): continue
+			if not w.can_be(p) or not w.indoors(p.x, p.y) or not main.interact.open_way(p, s.stand): continue
 			w.set_time("night" if s.kind == "lie" else "late")
 			h.place(p.x, p.y, a)
 			main._update_camera(0.0, true)
 			main.input.override = rest
 			for j in 6: main.step(dt)
-			if u.near == null:
+			if main.interact.pick == null:
 				out.fail.append([i, k, "버튼이 뜨지 않음", snappedf(h.position.x - p.x, 0.01), snappedf(h.position.z - p.y, 0.01)])
 				continue
 			r.tries += 1
@@ -764,6 +829,569 @@ func _use() -> void:
 	var fa := FileAccess.open(args.get("out", "user://use.json"), FileAccess.WRITE)
 	fa.store_string(JSON.stringify(out, "  "))
 
+# 가까이 간 것을 고르는 구조 (#66): 나란히 있는 것들 옆을 지나갈 때 고른 것이 되돌아가지 않는지, 둘 사이에 서 있을 때
+# 바뀌지 않는지, 벽 너머의 것을 고르지 않는지, 움직이는 대상과 조건(밤, 계절, 든 것)이 맞는지를 본다
+func _interact() -> void:
+	var w: World = main.world
+	var it: Interact = main.interact
+	var h: Hero = main.hero
+	var dt := 1.0 / 30.0
+	var bad := []
+	main.input.override = {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
+	for t in it.list:
+		if t.acts.is_empty(): t.acts = [{"id": "try", "text": "시험"}]
+	var to := func(p: Vector2, yaw: float) -> void:
+		h.place(p.x, p.y, yaw)
+		main.cam.yaw = yaw + PI
+		main._update_camera(0.0, true)
+		it.step(dt, true)
+	# 곧은 길을 초속 1.4 m로 지나가며 고른 것의 차례를 적는다. 놓았던 것을 다시 고르면 떨린 것이다
+	var walk := func(name: String, a: Vector2, b: Vector2, turn: float) -> void:
+		var n := int(a.distance_to(b) / (1.4 * dt))
+		var seen := []
+		it.choose(null)
+		for i in n + 1:
+			var d := b - a
+			to.call(a.lerp(b, float(i) / n), atan2(d.x, d.y) + turn)
+			var id := "" if it.pick == null else "%s %d" % [it.pick.id, it.list.find(it.pick)]
+			if seen.is_empty() or seen[-1] != id: seen.append(id)
+		var picks := seen.filter(func(x): return x != "")
+		var again := 0
+		for i in picks.size():
+			if picks.find(picks[i]) < i: again += 1
+		print("%s: 고른 것 %s, 다시 고른 것 %d" % [name, " > ".join(seen.map(func(x): return x if x != "" else "없음")), again])
+		if again > 0 or picks.is_empty(): bad.append(name)
+	# 한자리에 서서 몸이 2 cm, 카메라가 2도쯤 흔들리는 10초 동안 고른 것이 바뀐 횟수
+	var still := func(name: String, p: Vector2, yaw: float, must: bool) -> void:
+		var r := RandomNumberGenerator.new()
+		r.seed = 3
+		it.choose(null)
+		for i in 300:
+			if it.pick != null and i < 60 and it.changes > 0: it.changes = 0
+			to.call(p + Vector2(r.randfn(0, 0.02), r.randfn(0, 0.02)), yaw + r.randfn(0, 0.03))
+		print("%s에 10초: 바뀐 횟수 %d, 고른 것 %s" % [name, it.changes, "없음" if it.pick == null else it.pick.id])
+		if it.changes > 0 or (must and it.pick == null): bad.append(name)
+	for turn in [0.0, 0.6, -0.6]:
+		walk.call("덕장과 통 앞 (%.1f)" % turn, Vector2(-17.0, 22.3), Vector2(-0.5, 22.3), turn)
+	var seats: Array = it.list.filter(func(t): return t.has("spot") and t.spot.kind == "sit")
+	var row := {} # 긴 의자마다 앉는 자리들의 줄
+	for t in seats:
+		if not row.has(t.id): row[t.id] = []
+		row[t.id].append(t.at)
+	for id in row:
+		if row[id].size() < 2: continue
+		var a: Vector2 = row[id][0]
+		var b: Vector2 = row[id][-1]
+		var d := (b - a).normalized()
+		for turn in [0.0, 0.6, -0.6]: walk.call("의자 %s (%.1f)" % [id, turn], a - d * 0.4, b + d * 0.4, turn)
+		# 두 자리의 꼭 가운데에서 의자를 똑바로 보면 두 자리의 점수가 같다. 숨 쉬듯 조금씩 흔들려도 고른 것이 바뀌지 않아야 한다
+		var mid: Vector2 = (a + row[id][1]) * 0.5
+		var pair: Array = seats.filter(func(t): return t.id == id)
+		var c0: Vector3 = (pair[0].look + pair[1].look) * 0.5
+		var look := Vector2(c0.x, c0.z) - mid
+		still.call("의자 %s의 두 자리 사이" % id, mid, atan2(look.x, look.y) if look.length() > 0.05 else atan2(-d.y, d.x), true)
+	# 닿는 거리의 끝에서 흔들려도 버튼이 깜박이지 않아야 한다
+	var tub: Dictionary = it.list.filter(func(t): return t.id == "tubs")[0]
+	var edge: Vector2 = tub.at + Vector2(0, -1) * (float(tub.r) + Interact.REACH - 0.02)
+	still.call("통에서 닿는 거리의 끝", edge, 0.0, false)
+	# 집의 벽 안쪽에 바짝 붙인 대상을 바깥에서 고르는지, 벽이 없는 쪽에 똑같이 놓은 대상은 고르는지 본다
+	var half := w.house_half()
+	var inner := Vector2(w.house_info.inner[0], w.house_info.inner[1])
+	var n_out := 0
+	var through := 0
+	var seen_out := 0
+	for i in 60:
+		var u := TAU * i / 60.0
+		var e := Vector2(cos(u), sin(u))
+		var kin := minf(inner.x / maxf(absf(e.x), 1e-4), inner.y / maxf(absf(e.y), 1e-4))
+		var kout := minf(half.x / maxf(absf(e.x), 1e-4), half.y / maxf(absf(e.y), 1e-4))
+		var q := w.from_house(e.x * (kout + 0.45), e.y * (kout + 0.45))
+		var into := w.from_house(e.x * (kin - 0.1), e.y * (kin - 0.1))
+		if not w.can_be(q) or w.indoors(q.x, q.y) or q.distance_to(into) > Interact.REACH - 0.05: continue
+		n_out += 1
+		var c := into - q
+		var t := it.add({"id": "wall", "name": "벽 안", "at": into, "acts": [{"id": "try", "text": "시험"}]})
+		it.choose(null)
+		it.left = 0.0
+		to.call(q, atan2(c.x, c.y))
+		if it.pick != null and is_same(it.pick, t): # 열린 문을 똑바로 지나는 것은 벽 너머가 아니다
+			var door := w.from_house(w.house_info.door[0], half.y)
+			if Geometry2D.get_closest_point_to_segment(door, q, into).distance_to(door) > 0.45: through += 1
+			print("  안의 것을 고름: 집에서 %s, 문까지 %.2f m" % [w.to_house(q.x, q.y), Geometry2D.get_closest_point_to_segment(door, q, into).distance_to(door)])
+		var out_at := q - c.normalized() * 0.8
+		if w.can_be(out_at) and it.open_way(q, out_at):
+			t.at = out_at
+			it.choose(null)
+			it.left = 0.0
+			to.call(q, atan2(-c.x, -c.y))
+			if it.pick != null and is_same(it.pick, t): seen_out += 1
+			else: seen_out -= 1000
+		it.list.erase(t)
+	print("집 바깥 %d곳: 벽 너머의 것을 고름 %d, 벽이 없는 쪽의 것을 고름 %d" % [n_out, through, seen_out])
+	if through > 0 or n_out < 15 or seen_out < 10: bad.append("벽 너머")
+	# 움직이는 대상과 조건
+	var body := {"pos": Vector2.ZERO}
+	var said := []
+	var one := it.add({"id": "mover", "name": "사람", "follow": body, "r": 0.25, "acts": [{"id": "hi", "text": "인사", "when": {"night": false}},
+		{"id": "give", "text": "건네기", "when": {"hold": "fish"}}, {"id": "ski", "text": "눈", "when": {"season": ["winter"]}}], "run": func(id): said.append(id)})
+	var base := Vector2(-4.0, -10.0)
+	var got := [INF, 0.0]
+	for i in 160:
+		var x := -4.0 + i * 0.05
+		body.pos = base + Vector2(x, 0.9)
+		to.call(base, 0.0)
+		if it.pick != null and is_same(it.pick, one): got = [minf(got[0], x), maxf(got[1], x)]
+	print("지나가는 사람: %.2f m에서 고르고 %.2f m에서 놓음" % got)
+	if got[0] < -2.0 or got[0] > -1.0 or got[1] < 1.0 or got[1] > 2.3: bad.append("움직이는 대상")
+	body.pos = base + Vector2(0, 0.9)
+	w.set_time("late")
+	it.left = 0.0
+	to.call(base, 0.0)
+	var l1 := it.labels()
+	it.run(0)
+	it.hold = "fish"
+	var l2 := it.labels()
+	it.hold = ""
+	w.set_time("night")
+	it.left = 0.0
+	to.call(base, 0.0)
+	var none: bool = it.pick == null or not is_same(it.pick, one)
+	w.set_time("late")
+	print("낮 %s, 생선을 들면 %s, 밤에는 고르지 않음 %s, 누른 것 %s" % [l1, l2, none, said])
+	if l1 != ["인사", ""] or l2 != ["인사", "건네기"] or not none or said != ["hi"]: bad.append("조건")
+	print("상호 작용 시험: ", "통과" if bad.is_empty() else "::error::실패 " + ", ".join(bad))
+
+# 배를 타는 시험 (#59): 길이 뭍과 바위에서 떨어져 있는지, 배와 사람과 카메라가 어긋나거나 튀지 않는지, 손과 발이 제자리에 있는지,
+# 내린 뒤 다시 걸을 수 있는지를 잰다. --out=<파일>에 길을 적는다 (지도를 그릴 때 쓴다)
+func _ride() -> void:
+	var w: World = main.world
+	var r: BoatRide = main.ride
+	var h: Hero = main.hero
+	var dt := 1.0 / 30.0
+	var bad := []
+	var path := []
+	var shallow := INF
+	var where := Vector2.ZERO
+	for i in int(r.curve.get_baked_length()):
+		var p := r.curve.sample_baked(i, true)
+		path.append([snappedf(p.x, 0.1), snappedf(p.y, 0.1)])
+		if i < 6 or i > r.curve.get_baked_length() - 6: continue # 매인 자리 둘레는 얕다
+		for k in 12:
+			var q := p + Vector2(cos(TAU * k / 12.0), sin(TAU * k / 12.0)) * 3.2
+			var d := -w.height(q.x, q.y)
+			if d < shallow:
+				shallow = d
+				where = q
+	print("길 %.0f m, 배 둘레 3.2 m에서 가장 얕은 물 %.2f m (%.0f, %.0f)" % [r.curve.get_baked_length(), shallow, where.x, where.y])
+	if shallow < 0.6: bad.append("얕은 물")
+	h.place(r.stand.x, r.stand.y - 0.6, 0.0)
+	main.input.override = {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
+	main._update_camera(0.0, true)
+	for i in 12: main.step(dt)
+	print("버튼: ", main.interact.labels(), " 설 수 있는 자리 ", w.can_be(r.stand))
+	if main.interact.labels()[0] == "" or not w.can_be(r.stand): bad.append("버튼")
+	main._press(0)
+	for i in 20: main.step(dt)
+	r.begin(0.0, 0.0) # 정해 둔 길로 간다. 조이스틱으로 모는 시험은 --test=row다 (#61)
+	var n := 0
+	var prev = null
+	var jerk := 0.0
+	var jerk_at := 0.0
+	var last_v = null
+	var slip := 0.0
+	var foot0 = null
+	var turn := 0.0
+	var ty := 0.0
+	while n < 9000:
+		main.step(dt)
+		n += 1
+		if r.phase != "go": continue
+		var c: Vector3 = main.camera.position
+		if prev != null:
+			var vel: Vector3 = (c - prev) / dt
+			if last_v != null and (vel - last_v).length() > jerk:
+				jerk = (vel - last_v).length()
+				jerk_at = r.s
+			last_v = vel
+			turn = maxf(turn, absf(wrapf(r.yaw - ty, -PI, PI)) / dt)
+		prev = c
+		ty = r.yaw
+		var tf: Transform3D = w.yard.boats[0][0].transform
+		var f: Vector3 = tf.affine_inverse() * h.bone_world("foot.L")
+		if foot0 == null: foot0 = f
+		slip = maxf(slip, f.distance_to(foot0))
+		if r.v <= 0.001 and r.s > 10.0: break
+	var tf2: Transform3D = w.yard.boats[0][0].transform.affine_inverse()
+	var sk: Skeleton3D = h.rig.sk
+	for b in ["hips", "shin.L", "foot.L", "toe.L", "shin.R", "foot.R", "hand.L", "hand.R", "head"]:
+		print("  %s 배에서 " % b, (tf2 * (sk.global_transform * sk.get_bone_global_pose(sk.find_bone(b)).origin)).snapped(Vector3.ONE * 0.01))
+	print("한 바퀴 %.0f초, 카메라의 빠르기가 한 장 사이에 바뀐 폭 %.3f m/s (길의 %.0f m), 배에서 발이 움직인 거리 %.1f cm, 가장 빨리 돈 것 %.1f도/초" % [n * dt, jerk, jerk_at, slip * 100.0, rad_to_deg(turn)])
+	if r.v > 0.001 or jerk > 0.12 or slip > 0.03: bad.append("움직임")
+	main._press(0)
+	for i in 40: main.step(dt)
+	var p0 := h.position
+	print("내린 자리 ", p0.snapped(Vector3.ONE * 0.01), " 배는 ", w.yard.boats[0][0].transform.origin.snapped(Vector3.ONE * 0.01))
+	main.input.override = {"x": 0.0, "y": -1.0, "m": 0.5, "run": false}
+	main.cam.yaw = 0.0
+	for i in 60: main.step(dt)
+	if h.position.distance_to(p0) < 0.8 or h.use_on or h.afloat: bad.append("내린 뒤")
+	if args.has("out"):
+		var fa := FileAccess.open(args.out, FileAccess.WRITE)
+		fa.store_string(JSON.stringify(path))
+	print("배 시험: ", "통과" if bad.is_empty() else "::error::실패 " + ", ".join(bad))
+
+# 노 젓기의 조작을 시험한다 (#61): 빨라지고 느려지는 시간, 도는 시간, 손과 노의 사이, 아무렇게나 몰 때 뭍과 선착장과 바위를 뚫거나
+# 끼지 않는지, 카메라가 튀지 않는지, 돌아와 내릴 수 있는지. --minutes=아무렇게나 모는 시간(분), --out=<파일>에 다닌 자리를 적는다
+func _row() -> void:
+	var r: BoatRide = main.ride
+	var h: Hero = main.hero
+	var dt := 1.0 / 30.0
+	var bad := []
+	var stick := {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
+	h.place(r.stand.x, r.stand.y - 0.6, 0.0)
+	main.input.override = stick
+	main._update_camera(0.0, true)
+	for i in 12: main.step(dt)
+	main._press(0)
+	for i in 30: main.step(dt)
+	if r.phase != "go" or r.auto: bad.append("타기")
+	var s := {"gap": 0.0, "deep": -INF, "deep_at": Vector2.ZERO, "jerk": 0.0, "jerk_at": "", "prev": null, "vel": null, "far": 0.0}
+	var track := []
+	var go := func(x: float, y: float, run: bool, secs: float) -> void:
+		stick.x = x
+		stick.y = y
+		stick.m = minf(Vector2(x, y).length(), 1.0)
+		stick.run = run
+		for i in int(secs / dt):
+			main.step(dt)
+			s.gap = maxf(s.gap, maxf(r.row.gap[0], r.row.gap[1]))
+			for q in BoatRide.HULL:
+				var p: Vector2 = r.at + Vector2(q.x * cos(r.yaw) + q.y * sin(r.yaw), -q.x * sin(r.yaw) + q.y * cos(r.yaw))
+				var b: float = r.block(p)
+				if b > s.deep:
+					s.deep = b
+					s.deep_at = p
+			var c: Vector3 = main.camera.position
+			if s.prev != null:
+				var vel: Vector3 = (c - s.prev) / dt
+				if s.vel != null and (vel - s.vel).length() > s.jerk:
+					s.jerk = (vel - s.vel).length()
+					s.jerk_at = "%.0f, %.0f 막힘 %s yaw %.2f cam %.2f dist %.2f clear %.2f ground %.2f eye %s v %.2f" % [r.at.x, r.at.y, r.blocked, r.yaw, main.cam.yaw, main.cam.dist, main.cam_clear, main.cam_ground, r.eye, r.v]
+				s.vel = vel
+			s.prev = c
+			s.far = maxf(s.far, r.at.distance_to(r.stand))
+			if i % 15 == 0: track.append([snappedf(r.at.x, 0.1), snappedf(r.at.y, 0.1)])
+	# 곧장 나아가기
+	go.call(0.0, -1.0, false, 1.0)
+	var t0 := 1.0
+	while r.v < 1.5 and t0 < 30.0:
+		go.call(0.0, -1.0, false, 0.1)
+		t0 += 0.1
+	go.call(0.0, -1.0, false, 6.0)
+	var a := r.at
+	go.call(0.0, -1.0, false, 8.0)
+	var mean := r.at.distance_to(a) / 8.0
+	go.call(0.0, -1.0, true, 8.0)
+	a = r.at
+	go.call(0.0, -1.0, true, 8.0)
+	var fast := r.at.distance_to(a) / 8.0
+	a = r.at
+	var t1 := 0.0
+	while r.v > 0.4 and t1 < 60.0:
+		go.call(0.0, 0.0, false, 0.1)
+		t1 += 0.1
+	print("1.5 m/s까지 %.1f초, 끝까지 밀 때 %.2f m/s, 달리기 %.2f m/s, 손을 놓고 0.4 m/s까지 %.1f초 %.0f m" % [t0, mean, fast, t1, r.at.distance_to(a)])
+	# 제자리에서 반 바퀴
+	go.call(0.0, 0.0, false, 6.0)
+	var y0 := r.yaw
+	var tt := 0.0
+	while absf(wrapf(r.yaw - y0, -PI, PI)) < 2.6 and tt < 40.0:
+		go.call(0.0, 1.0, false, 0.1)
+		tt += 0.1
+	print("뒤로 돌기 %.1f초, 그동안 옮겨 간 거리와 빠르기 %.2f m/s" % [tt, r.vel.length()])
+	print("벌어진 손 %.1f cm, 카메라의 빠르기가 한 장 사이에 바뀐 폭 %.3f m/s (%s)" % [s.gap * 100.0, s.jerk, s.jerk_at])
+	if s.gap > 0.02: bad.append("손")
+	if s.jerk > 0.25: bad.append("카메라")
+	# 아무렇게나 몰기: 2~9초마다 방향을 바꾼다. 다섯 번에 두 번은 뭍을 향한다
+	var g := RandomNumberGenerator.new()
+	g.seed = 61
+	var left := float(args.get("minutes", "12")) * 60.0
+	var stuck := []
+	while left > 0.0:
+		var secs := g.randf_range(2.0, 9.0)
+		var an := g.randf() * TAU
+		if g.randf() < 0.4: # 뭍이나 선착장 쪽
+			var to: Vector2 = Vector2(g.randf_range(-70.0, 60.0), 18.0) - r.at if g.randf() < 0.6 else r.stand - r.at
+			an = wrapf(main.cam.yaw + PI - atan2(to.x, to.y), -PI, PI)
+		var p0 := r.at
+		var y1 := r.yaw
+		go.call(sin(an), -cos(an), g.randf() < 0.3, secs)
+		left -= secs
+		if secs > 6.0 and p0.distance_to(r.at) < 0.3 and absf(wrapf(r.yaw - y1, -PI, PI)) < 0.1: stuck.append(r.at.snapped(Vector2.ONE * 0.1))
+	print("아무렇게나 몰기: 막힌 곳으로 들어간 깊이 %.3f m (%.1f, %.1f), 가장 먼 곳 %.0f m, 벌어진 손 %.1f cm, 카메라 %.3f m/s (%s), 끼인 자리 %d %s" % [s.deep, s.deep_at.x, s.deep_at.y, s.far, s.gap * 100.0, s.jerk, s.jerk_at, stuck.size(), stuck.slice(0, 6)])
+	if s.deep > 0.02: bad.append("뚫음")
+	if s.gap > 0.02: bad.append("손(아무렇게나)")
+	main._press(0)
+	for i in 40: main.step(dt)
+	var p1 := h.position
+	stick.x = 0.0
+	stick.y = -1.0
+	stick.m = 0.5
+	stick.run = false
+	main.cam.yaw = 0.0
+	for i in 60: main.step(dt)
+	if h.position.distance_to(p1) < 0.8 or h.use_on or h.afloat or r.phase != "": bad.append("내린 뒤")
+	if args.has("out"):
+		var fa := FileAccess.open(args.out, FileAccess.WRITE)
+		fa.store_string(JSON.stringify(track))
+	print("노 젓기 시험: ", "통과" if bad.is_empty() else "::error::실패 " + ", ".join(bad))
+
+# 노를 젓는 모습을 굽는다 (#61): --cams=방위:거리:높낮이,... (뱃머리에서 잰 도, m, 도), --n=장 수, --every=몇 프레임마다, --stick=x:y(세기 1), --at=길의 몇 m, --warm=굽기 전에 젓는 초
+# --look=hand이면 +x 쪽 손을, oar이면 +x 쪽 날을 본다
+func _rowfilm() -> void:
+	var out: String = args.get("out", "user://row")
+	DirAccess.make_dir_recursive_absolute(out)
+	var r: BoatRide = main.ride
+	var st := String(args.get("stick", "0:-1")).split_floats(":")
+	var stick := {"x": st[0], "y": st[1], "m": minf(Vector2(st[0], st[1]).length(), 1.0), "run": args.get("run", "") == "1"}
+	r.begin(float(args.get("at", "60")), float(args.get("v0", "1.6")))
+	r.auto = false
+	main.cam.yaw = r.yaw + PI
+	var dt := 1.0 / 30.0
+	for i in int(float(args.get("warm", "4")) * 30.0): _step(dt, stick)
+	var cams := String(args.get("cams", "150:5:12")).split(",")
+	for i in int(args.get("n", "8")):
+		for j in int(args.get("every", "8")): _step(dt, stick)
+		for c in cams.size():
+			var q := cams[c].split_floats(":")
+			var tf: Transform3D = main.world.yard.boats[0][0].transform
+			var to: Vector3 = tf * Vector3(0, 0.75, -0.3)
+			var what := String(args.get("look", ""))
+			if what == "hand": to = main.hero.rig.sk.global_transform * main.hero.rig.sk.get_bone_global_pose(main.hero.rig.sk.find_bone("middle.01.R")).origin
+			if what == "oar": to = r.row.blade[0]
+			var a := r.yaw + deg_to_rad(q[0])
+			main.camera.look_at_from_position(to + Vector3(sin(a) * cos(deg_to_rad(q[2])), sin(deg_to_rad(q[2])), cos(a) * cos(deg_to_rad(q[2]))) * q[1], to)
+			main.world.update_reflection(main.camera)
+			await RenderingServer.frame_post_draw
+			await RenderingServer.frame_post_draw
+			_save(out.path_join("c%d-%02d.png" % [c, i]))
+		if args.get("wake", "") == "1": # 자취의 그림을 따로 저장하고 값의 범위를 적는다
+			var wi: Image = r.wake.vp.get_texture().get_image()
+			var hi := Vector3(-1e9, -1e9, -1e9)
+			for y in range(0, wi.get_height(), 4):
+				for x in range(0, wi.get_width(), 4):
+					var cc := wi.get_pixel(x, y)
+					hi = Vector3(maxf(hi.x, cc.r), maxf(hi.y, cc.g), maxf(hi.z, cc.b))
+			print("자취 on %s 점 %d 고리 %d 형식 %d 큰 값 %s" % [r.wake.on, r.wake.pts.size(), r.wake.rings.size(), wi.get_format(), hi])
+			wi.convert(Image.FORMAT_RGB8)
+			wi.save_png(out.path_join("wake-%02d.png" % i))
+		print("%02d phase %.2f amp %.2f %.2f v %.2f turn %.2f gap %.3f %.3f" % [i, r.row.phase, r.row.amp.x, r.row.amp.y, r.v, r.turn, r.row.gap[0], r.row.gap[1]])
+
+# 낚시(#62)의 시험. 배를 물 가운데에 세우고 줄을 내려 여러 마리를 낚는다. 줄이 손에서 끊기거나 배를 뚫지 않는지, 놓쳤을 때와 그만둘 때,
+# 낚아 온 것이 덕장에 걸리는지 본다
+func _fish() -> void:
+	var r: BoatRide = main.ride
+	var f: Fishing = r.fish
+	var dt := 1.0 / 30.0
+	var bad := []
+	var stick := {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
+	main.input.override = stick
+	r.begin(60.0, 0.6)
+	r.auto = false
+	f.rng.seed = int(args.get("seed", "62"))
+	var s := {"gap": 0.0, "gap_at": "", "hull": 0.0, "hull_at": "", "deck": 0.0, "deck_at": "", "jump": 0.0, "jump_at": "", "cam": 0.0, "prev": null, "was": null, "vel": null}
+	var boat: Dictionary = main.world.yard.boat_info
+	var tick := func() -> void:
+		main.step(dt)
+		if not f.busy() or f.w < 1.0: 
+			s.prev = null
+			s.was = null
+			return
+		var at := "%s %.2f" % [f.phase, f.t]
+		var g := maxf(r.row.gap[0], r.row.gap[1])
+		if g > s.gap:
+			s.gap = g
+			s.gap_at = "%s 손 %d" % [at, 0 if r.row.gap[0] > r.row.gap[1] else 1]
+		# 줄의 점이 배의 널보다 안쪽에 들어갔는지: 물낯과 뱃전 사이에서 뱃전의 바깥면까지 잰다
+		var inv: Transform3D = main.world.yard.boats[0][0].transform.affine_inverse()
+		for i in range(0, 14):
+			for k in 4:
+				var q: Vector3 = inv * (f.pts[i] as Vector3).lerp(f.pts[i + 1], k / 4.0)
+				if q.y < 0.40 and q.y > -0.24 and not (f.phase == "lift" and f.t > 0.6):
+					var wide := lerpf(0.665, 0.813, clampf(q.y / 0.40, 0.0, 1.0)) if q.y > 0.0 else 0.665 * sqrt(1.0 + q.y / 0.31)
+					if wide - q.x > s.hull:
+						s.hull = wide - q.x
+						s.hull_at = "%s 점 %d %s" % [at, i, q]
+		# 낚은 것이 배의 널을 뚫지 않는지: 뱃전을 넘는 동안 꼬리가 뱃전보다 위에 있어야 한다
+		if f.phase == "lift" and not f.live.is_empty():
+			var n: MeshInstance3D = f.live.node
+			for z in [-0.5, -0.35, -0.2, 0.0, 0.3, 0.5]:
+				var q: Vector3 = inv * (n.global_transform * Vector3(0, 0, z))
+				if q.x > 0.72 and q.x < 0.90 and 0.43 - q.y > s.deck:
+					s.deck = 0.43 - q.y
+					s.deck_at = "%s z %.2f" % [at, z]
+			var c: Vector3 = inv * n.global_position
+			if s.prev != null and c.distance_to(s.prev) > s.jump:
+				s.jump = c.distance_to(s.prev)
+				s.jump_at = at
+			s.prev = c
+		else: s.prev = null
+		var cp: Vector3 = main.camera.position
+		if s.was != null:
+			var v: Vector3 = (cp - s.was) / dt
+			if s.vel != null: s.cam = maxf(s.cam, (v - (s.vel as Vector3)).length())
+			s.vel = v
+		else: s.vel = null
+		s.was = cp
+	var till := func(p: String, most: float) -> float:
+		var n := 0.0
+		while f.phase != p and n < most:
+			tick.call()
+			n += dt
+		if f.phase != p: bad.append("%s에 이르지 못함 (%s)" % [p, f.phase])
+		return n
+	for i in 30: tick.call()
+	if not f.can(): bad.append("줄 내리기의 단추가 뜨지 않음 (빠르기 %.2f, 깊이 %.1f)" % [r.v, -main.world.height(r.at.x, r.at.y)])
+	if main.ride.labels()[1] != "줄 내리기": bad.append("단추 %s" % [main.ride.labels()])
+	main._press(1)
+	var names := []
+	var times := []
+	for k in int(args.get("n", "6")):
+		if k > 0:
+			till.call("hold", 10.0)
+			main._press(0)
+		var a: float = till.call("jig", 20.0)
+		var b := 0.0
+		if k == 1: # 한 번은 놓친다
+			while f.bite <= 0.0 and b < 40.0:
+				tick.call()
+				b += dt
+			while f.bite > 0.0: tick.call()
+			if f.phase != "jig": bad.append("놓친 뒤 %s" % f.phase)
+		while f.bite <= 0.0 and b < 60.0:
+			tick.call()
+			b += dt
+		for i in 20: tick.call()
+		main._press(0)
+		if f.phase != "haul": bad.append("당겼는데 %s" % f.phase)
+		names.append("%s %.0f cm" % [f.live.get("kind", "?"), 100.0 * float(f.live.get("len", 0.0))])
+		var c: float = till.call("lift", 40.0)
+		var d: float = till.call("land", 5.0)
+		times.append("%.0f/%.0f/%.0f/%.1f" % [a, b, c, d])
+	till.call("hold", 10.0)
+	print("낚은 것 %s, 가라앉기/기다리기/끌어올리기/들이기 %s초" % [names, times])
+	if f.caught.size() != int(args.get("n", "6")): bad.append("배에 실린 수 %d" % f.caught.size())
+	# 줄을 내린 채로 조이스틱을 밀면 줄을 걷고 젓는다
+	main._press(0)
+	till.call("jig", 20.0)
+	stick.y = -1.0
+	stick.m = 1.0
+	var e := 0.0
+	while f.busy() and e < 20.0:
+		main.step(dt)
+		e += dt
+	for i in 90: main.step(dt)
+	print("줄을 걷고 노를 잡기까지 %.1f초, 3초 뒤의 빠르기 %.2f m/s, 줄 %s 추 %s" % [e, r.v, f.line.visible, f.sinker.visible])
+	if f.busy() or r.v < 0.3: bad.append("노로 돌아가기")
+	if f.line.visible or f.sinker.visible: bad.append("줄이 남음")
+	stick.y = 0.0
+	stick.m = 0.0
+	main._press(0)
+	for i in 60: main.step(dt)
+	var hung := 0
+	for q in main.world.perf_groups.beach:
+		if q is MeshInstance3D and q.material_override == f.dry_mat: hung += 1
+	print("덕장에 걸린 수 %d, 배에 남은 수 %d" % [hung, f.caught.size()])
+	if hung != int(args.get("n", "6")): bad.append("덕장")
+	print("벌어진 손 %.1f cm (%s), 줄이 널로 파고든 깊이 %.1f cm (%s), 꼬리가 뱃전에 걸린 깊이 %.1f cm (%s)" % [s.gap * 100.0, s.gap_at, s.hull * 100.0, s.hull_at, s.deck * 100.0, s.deck_at])
+	print("물고기가 한 장에 옮겨 간 거리 %.1f cm (%s), 카메라의 빠르기가 한 장 사이에 바뀐 폭 %.3f m/s" % [s.jump * 100.0, s.jump_at, s.cam])
+	if s.gap > 0.02: bad.append("손")
+	if s.hull > 0.02: bad.append("줄이 배를 뚫음")
+	if s.deck > 0.02: bad.append("꼬리")
+	if s.jump > 0.12: bad.append("물고기가 튐")
+	if s.cam > 0.25: bad.append("카메라")
+	print("낚시 시험: %s" % ("통과" if bad.is_empty() else "실패 %s" % [bad]))
+
+# 낚시의 모습을 굽는다. --shots=단계:그 단계에서 흐른 초,… (bite는 물기 시작한 뒤로), --cams=game 또는 방위:거리:높낮이,… --look=hand|water|deck
+func _fishfilm() -> void:
+	var out: String = args.get("out", "user://fish")
+	DirAccess.make_dir_recursive_absolute(out)
+	var r: BoatRide = main.ride
+	var f: Fishing = r.fish
+	var stick := {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
+	r.begin(float(args.get("at", "60")), 0.3)
+	r.auto = false
+	f.rng.seed = int(args.get("seed", "62"))
+	main.cam.yaw = r.yaw + PI + float(args.get("yaw", "0"))
+	main.cam.pitch = 0.20
+	main.cam.dist = 5.4
+	var dt := 1.0 / 30.0
+	main.input.override = stick
+	for i in 60: _step(dt, stick)
+	f.start()
+	var n := 0
+	for sh in String(args.get("shots", "set:0.6,sink:0.8,jig:2,bite:0.3,haul:2,lift:0.4,lift:1,land:0.5")).split(",", false):
+		var q := sh.split(":")
+		var guard := 0
+		while guard < 4000:
+			var on: bool = (f.bite > 0.0 and Fishing.NIBBLE - f.bite >= float(q[1])) if q[0] == "bite" else ((f.phase == "haul" and f.depth < float(q[1])) if q[0] == "deep" else (f.phase == q[0] and f.t >= float(q[1]) - 1e-4))
+			if on: break
+			if f.phase == "hold": f.press(0)
+			if f.phase == "jig" and f.wait > 4.0: f.wait = 4.0
+			if f.bite > 0.0 and f.bite < 1.2 and q[0] != "bite": f.press(0)
+			_step(dt, stick)
+			if f.phase in ["lift", "land"]: await RenderingServer.frame_post_draw # 튀는 물방울은 그린 장마다 나아간다
+			guard += 1
+		for k in (int(q[2]) if q.size() > 2 else 0): # 이어진 장: 깜박임을 잴 때 쓴다
+			_step(dt, stick)
+			await RenderingServer.frame_post_draw
+			_save(out.path_join("s%03d.png" % k))
+		for c in String(args.get("cams", "game")).split(","):
+			if c != "game":
+				var e := c.split_floats(":")
+				var tf: Transform3D = main.world.yard.boats[0][0].transform
+				var to: Vector3 = tf * Vector3(0.30, 0.55, -0.45)
+				match String(args.get("look", "")):
+					"hand": to = r.row.grip[0]
+					"left": to = r.row.grip[1]
+					"water": to = tf * f.enter
+					"deck": to = tf * Vector3(0.05, 0.15, -1.0)
+				var a := r.yaw + deg_to_rad(e[0])
+				main.camera.look_at_from_position(to + Vector3(sin(a) * cos(deg_to_rad(e[2])), sin(deg_to_rad(e[2])), cos(a) * cos(deg_to_rad(e[2]))) * e[1], to)
+				main.world.update_reflection(main.camera)
+			await RenderingServer.frame_post_draw
+			await RenderingServer.frame_post_draw
+			_save(out.path_join("f%02d.png" % n))
+			print("%02d %s %s t %.2f depth %.2f wait %.1f gap %.3f %.3f enter %s" % [n, sh, f.phase, f.t, f.depth, f.wait, r.row.gap[0], r.row.gap[1], f.enter])
+			n += 1
+	if args.has("haul"): await _fishhaul(out, int(args.haul))
+
+# 배의 바닥에 쌓인 고기와 덕장에 건 고기를 굽는다: --test=fishfilm --shots= --haul=마릿수
+func _fishhaul(out: String, count: int) -> void:
+	var r: BoatRide = main.ride
+	var f: Fishing = r.fish
+	if f.phase == "": f.start()
+	for i in 40: _step(1.0 / 30.0, {"x": 0.0, "y": 0.0, "m": 0.0, "run": false})
+	for i in count:
+		f._hook()
+		f.live.node.visible = true
+		f._land()
+	for i in 260: _step(1.0 / 30.0, {"x": 0.0, "y": 0.0, "m": 0.0, "run": false})
+	var tf: Transform3D = main.world.yard.boats[0][0].transform
+	await _shot_at(tf * Vector3(0.9, 1.7, -2.5), tf * Vector3(0.0, 0.1, -1.05), out.path_join("h0.png"))
+	r.cancel()
+	var k: Transform3D = main.world.yard.rack_at
+	await _shot_at(k * Vector3(2.0, 1.9, 5.2), k * Vector3(0.0, 1.2, 0.0), out.path_join("h1.png"))
+	await _shot_at(k * Vector3(-0.8, 1.6, 2.4), k * Vector3(0.2, 1.4, 0.0), out.path_join("h2.png"))
+	print("덕장의 빈 자리 %d, 건 수 %d" % [main.world.yard.rack_gaps.size(), f.total])
+
+func _shot_at(from: Vector3, to: Vector3, file: String) -> void:
+	main.camera.look_at_from_position(from, to)
+	main.world.update_reflection(main.camera)
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	_save(file)
+
 # 가구를 쓰는 모습을 굽는다: --spot=lie|sit|look, --every=몇 프레임마다, --cam=game(게임의 카메라, --yaw로 방향) 또는
 # 방위:거리:높이(가구를 옆에서 본 고정 카메라), --sleep=1이면 아침까지 잔다, --time=시각, --stay=머무는 초, --ui=1이면 버튼도 보인다
 func _usefilm() -> void:
@@ -780,7 +1408,7 @@ func _usefilm() -> void:
 	var a := deg_to_rad(float(args.get("from", "60")))
 	var p: Vector2 = s.stand + Vector2(sin(a), cos(a)) * float(args.get("away", "1.2"))
 	for i in 24: # 벽 속이면 설 수 있는 쪽으로 돌려 세운다
-		if main.world.can_be(p) and main.world.indoors(p.x, p.y) and u._open(p, s.stand): break
+		if main.world.can_be(p) and main.world.indoors(p.x, p.y) and main.interact.open_way(p, s.stand): break
 		a += TAU / 24.0
 		p = s.stand + Vector2(sin(a), cos(a)) * float(args.get("away", "1.2"))
 	h.place(p.x, p.y, a + PI)
@@ -1311,13 +1939,45 @@ func _cost() -> void:
 		main.hero.place(v[1].x, v[1].z, v[2])
 		_set_cam(v[3][0], v[3][1], v[3][2])
 		for h in str(args.get("hides", "all,no-terrain,no-ssao,no-reflect")).split(","):
-			var g: String = h.substr(3)
 			var env: Environment = main.world.env
 			var was := env.ssao_enabled
-			if g == "ssao": env.ssao_enabled = false
-			elif g == "reflect": main.world.refl_wanted = false
-			elif h != "all":
-				for q in main.world.perf_groups.get(g, []): q.visible = false
+			var hid := []
+			var mats := []
+			var vals := []
+			var flat := StandardMaterial3D.new()
+			flat.albedo_color = Color(0.2, 0.25, 0.1)
+			# no-ssao+terrain처럼 여럿을 함께 뺄 수 있다. 구석 그늘을 끈 때와 켠 때의 땅의 몫을 견준다
+			for g in (h.substr(3).split("+") if h != "all" else PackedStringArray()):
+				if g == "ssao": env.ssao_enabled = false
+				elif g == "rest": # 땅만 남긴다
+					for k in main.world.perf_groups:
+						if k == "terrain": continue
+						for q in main.world.perf_groups[k]:
+							if q.visible:
+								q.visible = false
+								hid.append(q)
+					for q in main.world.grass_chunks + [main.hero]:
+						if q.visible:
+							q.visible = false
+							hid.append(q)
+				elif g == "ground": # 땅의 셰이더를 한 가지 색으로 바꾼다
+					for q in main.world.perf_groups.terrain:
+						mats.append([q, q.material_override])
+						q.material_override = flat
+				elif "=" in g: # 땅의 셰이더의 값
+					for m in [main.world.terrain_mat, main.world.terrain_far_mat, main.world.terrain_deep_mat, main.world.terrain_refl_mat]:
+						var key: String = g.get_slice("=", 0)
+						vals.append([m, key, m.get_shader_parameter(key)])
+						m.set_shader_parameter(key, float(g.get_slice("=", 1)))
+				elif g == "reflect": main.world.refl_wanted = false
+				elif g == "glow": env.glow_enabled = false
+				elif g == "sss": RenderingServer.sub_surface_scattering_set_quality(RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_DISABLED)
+				elif g == "shadow": main.world.sun.shadow_enabled = false
+				else:
+					for q in (main.world.grass_chunks if g == "grass" else main.world.perf_groups.get(g, [])):
+						if q.visible:
+							q.visible = false
+							hid.append(q)
 			for i in 3: await _draw_frame(0.0001, IDLE)
 			var ms := []
 			for i in n:
@@ -1329,8 +1989,12 @@ func _cost() -> void:
 			print("cost ", v[0], " ", h, " ", "%.0f ms" % ms[ms.size() / 2], "  ", ms.map(func(x): return int(x)))
 			env.ssao_enabled = was
 			main.world.refl_wanted = true
-			if h != "all" and not g in ["ssao", "reflect"]:
-				for q in main.world.perf_groups.get(g, []): q.visible = true
+			env.glow_enabled = Settings.preset().glow
+			main.world.sun.shadow_enabled = true
+			RenderingServer.sub_surface_scattering_set_quality(int(ProjectSettings.get_setting("rendering/environment/subsurface_scattering/subsurface_scattering_quality")) as RenderingServer.SubSurfaceScatteringQuality)
+			for q in hid: q.visible = true
+			for q in mats: q[0].material_override = q[1]
+			for q in vals: q[0].set_shader_parameter(q[1], q[2])
 	var f := FileAccess.open(args.get("out", "user://cost.json"), FileAccess.WRITE)
 	f.store_string(JSON.stringify(rep, " "))
 
@@ -1461,8 +2125,12 @@ func _review_seqs() -> Array:
 		# 마당에서 개울 너머의 밭과 울타리를 천천히 훑는다: 되풀이되는 무늬가 멀리서 지글거리는지 (#19, 사용자가 0.1.76에서 찾음).
 		# 봄의 이랑이 가장 잘 드러나므로 --season=spring으로 본다. 자가 점검의 기본 구간은 아니다
 		["pan-field", Vector2(14, -5), 1.75, [4.86, 0.18, 4.6], IDLE, 24, 0.002],
+		# 보리밭 가운데에서 먼 밭을 천천히 훑는다: 25 m 밖에 세운 이삭 띠가 지글거리는지 (#19). 자가 점검의 기본 구간은 아니다
+		["pan-crop", Vector2(84, -19.0), 1.9, [1.9 + PI + 0.25, 0.14, 4.4], IDLE, 24, 0.002],
 		# 개울을 걸어서 건넌다: 발 둘레의 물결 (#19). 자가 점검의 기본 구간은 아니다. --seq-step=8로 건너는 동안을 짧게 본다
 		["brook-wade", Vector2(52.5, 8.5), PI / 2.0, [PI / 2.0 + PI + 0.45, 0.30, 3.8], _stick(0, -1, 0.5), 24, 0.0],
+		# 수련장의 말뚝 앞에서 천천히 훑는다: 감긴 밧줄이 일렁이는지 (#22, 사용자가 0.1.121에서 찾음). 자가 점검의 기본 구간은 아니다
+		["pan-pell", Vector2(19.0, -6.6), 2.55, [2.55 + PI, 0.14, 4.2], IDLE, 20, 0.0023],
 		# 마당을 걷는다: 풀과 가까운 땅
 		["yard-walk", S, hy, [cy, 0.16, 4.2], _stick(0, -1, 0.5), 36, 0.0],
 		# 처음 화면을 멈춘 채로 본다: 물결, 구름, 풀의 바람처럼 저절로 움직이는 것만 남는다
@@ -1478,6 +2146,12 @@ func _review_seqs() -> Array:
 		["shore-still-down", W, 0.0, [PI - 0.35, 0.30, 3.0], IDLE, 30, 0.0],
 		# 물가에 서서 폭포 쪽을 천천히 돌아본다(프레임마다 0.01 rad, 손가락으로 천천히 끄는 빠르기): "시야에 따라 떨린다" (#27)
 		["shore-pan", W, 0.0, [-2.89, 0.14, 4.2], IDLE, 36, 0.01],
+		# 배를 타고 나아간다 (#59): 먼 물을 앞으로 보기, 폭포 쪽을 옆으로 보기, 농장을 돌아보기. 자가 점검의 기본 구간은 아니다
+		["boat-out", Vector2(24.0, 2.0), 0.0, [0.0, 0.16, 4.6], IDLE, 36, 0.0],
+		["boat-side", Vector2(70.0, 2.0), 0.0, [1.35, 0.14, 4.6], IDLE, 36, 0.0],
+		["boat-home", Vector2(34.0, 2.0), 0.0, [PI - 0.5, 0.14, 4.6], IDLE, 36, 0.0],
+		["boat-down", Vector2(50.0, 2.0), 0.0, [0.5, 0.42, 3.4], IDLE, 36, 0.0],
+		["boat-low", Vector2(60.0, 2.0), 0.0, [1.9, 0.03, 10.0], IDLE, 36, 0.0], # 물에 비친 배와 사람
 		# 밤하늘을 천천히 훑는다: 별이 켜졌다 꺼지는지 (#41). --times=night --time-seqs=night-pan으로 본다. 자가 점검의 기본 구간은 아니다
 		["night-pan", Vector2(6.9, 36.5), 1.30, [4.34, -0.10, 4.6], IDLE, 30, 0.003],
 		# 가끔 부는 센 바람의 앞머리가 풀밭과 보리밭을 쓸고 지나간다. 마지막 값은 앞머리가 시작하는 자리(주인공에서 바람이 오는 쪽으로 몇 m)다.
@@ -1713,8 +2387,14 @@ func _review_seq(sq: Array, dir: String, every: int) -> void:
 	for pass_i in 2:
 		# 가림 그림을 그리는 둘째 걸음도 첫째와 같은 상태에서 시작해야 그림과 가림 그림이 맞는다
 		_reset_hero()
-		main.hero.place(sq[1].x, sq[1].y, sq[2])
-		_set_cam(sq[3][0], sq[3][1], sq[3][2])
+		if not String(sq[0]).begins_with("boat-"): main.hero.place(sq[1].x, sq[1].y, sq[2])
+		main.ride.cancel()
+		if String(sq[0]).begins_with("boat-"): # 배를 타는 구간: 둘째 값은 [길의 몇 m, 빠르기], 카메라의 방향은 뱃머리에서 잰 각이다
+			main.ride.begin(sq[1].x, sq[1].y)
+			var tl := String(args.get("tilt", "")).split_floats(",", false) # --tilt=이물,옆,깊이 (도, 도, m): 배를 기울여 놓고 안에 물이 보이는지 본다 (#60)
+			if tl.size() == 3: main.ride.tilt_test = Vector3(deg_to_rad(tl[0]), deg_to_rad(tl[1]), tl[2])
+			_set_cam(main.ride.yaw + PI + sq[3][0], sq[3][1], sq[3][2])
+		else: _set_cam(sq[3][0], sq[3][1], sq[3][2])
 		for i in 20: _step(dt, sq[4])
 		# --pass=1: 시각이 흐를 때 해를 지나가는 구름을 바로 띄운다 (#37)
 		if args.get("pass", "") == "1" and main.world.time_name == "flow": main.world.start_pass()
@@ -1868,6 +2548,11 @@ const SOUND_SPOTS := [
 	["birds", -10.0, 5.0, -1.25, 1.89, 40.0, "life"],
 	["sty", -18.6, -13.2, -1.57, 1.47, 30.0, "life"],
 	["pasture", 4.4, -33.6, 2.7, 5.5, 40.0, "life"],
+	# 배 (#63): 끝까지 밀어 젓기, 바람이 셀 때 젓기, 노를 들고 떠 있기
+	["row", 9.0, 34.0, 0.0, 3.14, 24.0, "row"],
+	["row-gale", 9.0, 34.0, 0.0, 3.14, 24.0, "row"],
+	["drift", 9.0, 34.0, 0.0, 3.14, 24.0, "drift"],
+	["drift-gale", 9.0, 34.0, 0.0, 3.14, 24.0, "drift"],
 ]
 # 켠 직후: 땅과 셰이더를 만드느라 화면이 멈춰 있는 것을 3초 동안 흉내 내고, 그동안 조용한지 받아 적는다
 func _sound_start(rec: AudioEffectRecord, out: String) -> Dictionary:
@@ -1911,6 +2596,15 @@ func _sound() -> void:
 			main.hero.place(q[1], q[2], q[3])
 			main.cam.yaw = q[4]
 		var feet_only := str(q[6]) in ["walk", "run"]
+		main.ride.cancel()
+		if str(q[6]) in ["row", "drift"]:
+			main.world.chop_fix = 1.0 if str(q[0]).ends_with("gale") else 0.0
+			main.ride.begin(40.0, 0.0) # 물가의 소리에서 벗어난 자리
+			main.ride.auto = false
+			main.cam.yaw = main.ride.yaw + PI
+			if q[6] == "row": stick = {"x": 0.0, "y": -1.0, "m": 1.0, "run": false}
+			main.sound.boat.keep_log = true
+			main.sound.boat.notes = []
 		if feet_only: stick = _stick(sin(q[3]), cos(q[3]), 0.55 if q[6] == "walk" else 1.0)
 		AudioServer.set_bus_mute(AudioServer.get_bus_index("Outside"), feet_only)
 		main.sound.life.quiet_animals = feet_only
@@ -1947,7 +2641,101 @@ func _sound() -> void:
 		for l in main.sound.life.log_steps: steps.append([snappedf((l[0] - t0) / 1e6, 0.001), l[1], l[2], snappedf(l[3], 0.01), l[4], snappedf(l[5] - c0, 0.0001), snappedf(l[6], 0.0001)])
 		var calls := []
 		for l in main.sound.life.log_calls: calls.append([snappedf((l[0] - t0) / 1e6, 0.01), l[1], snappedf(l[2], 0.1)])
-		info.append({"name": q[0], "track": track, "calls": calls, "clock": main.world.clock, "steps": steps, "lead": snappedf(main.hero.lead, 0.0001), "rate": AudioServer.get_mix_rate()})
+		info.append({"name": q[0], "track": track, "calls": calls, "clock": main.world.clock, "steps": steps, "boat": main.sound.boat.notes.duplicate(), "lead": snappedf(main.hero.lead, 0.0001), "rate": AudioServer.get_mix_rate()})
 	var f := FileAccess.open(out.path_join("sound.json"), FileAccess.WRITE)
 	f.store_string(JSON.stringify(info))
 	f.close()
+
+# --test=hitch: 달리는 동안 게임의 셈이 한 프레임에 몰리는지 잰다 (#26). 프레임마다 든 시간의 가운데 값, 느린 1%, 가장 느린 값과,
+# 카메라가 움직이면 다시 고르는 일(풀, 울타리, 밭) 하나하나에 드는 시간을 적는다. 화면 없이(--headless) 돌려도 셈의 몫은 나온다.
+func _hitch() -> void:
+	var fps := float(args.get("fps", "40"))
+	var dt := 1.0 / fps
+	var all := []
+	for leg in [["마당에서 물가로", -4.0, -6.0, 0.0], ["물가를 따라 동쪽으로", -20.0, 17.0, PI / 2.0], ["마당에서 비탈로", 6.0, -14.0, PI]]:
+		main.hero.place(leg[1], leg[2], leg[3])
+		main.cam.yaw = leg[3] + PI
+		main._update_camera(0.0, true)
+		main.input.override = {"x": 0.0, "y": -1.0, "m": 1.0, "run": true}
+		var ms := []
+		for i in int(4.0 * fps):
+			var t0 := Time.get_ticks_usec()
+			main.step(dt)
+			ms.append((Time.get_ticks_usec() - t0) / 1000.0)
+		ms = ms.slice(int(fps * 0.5))
+		all.append_array(ms)
+		print("달리기 ", leg[0], ": ", _spread(ms))
+	main.input.override = null
+	print("달리기 전체: ", _spread(all))
+	var p: Vector3 = main.camera.global_position
+	for job in [["풀", func(): main.world.update_grass(p, true)], ["울타리", func(): main.world.farm.update(p, true)], ["밭", func(): main.world.crops.update(p, main.world.grass_level, true)]]:
+		var one := []
+		for i in 30:
+			var t0 := Time.get_ticks_usec()
+			job[1].call()
+			one.append((Time.get_ticks_usec() - t0) / 1000.0)
+		print("다시 고르기 ", job[0], ": ", _spread(one))
+	get_tree().quit()
+
+func _spread(a: Array) -> String:
+	var b := a.duplicate()
+	b.sort()
+	return "가운데 %.2f, 느린 1%% %.2f, 가장 느림 %.2f ms (%d번)" % [b[b.size() / 2], b[int(0.99 * (b.size() - 1))], b[-1], b.size()]
+
+# --test=pace: 장마다 게임이 나아가는 시간이 얼마나 고른지, 폰과 비슷하게 흔들리는 시각을 만들어 잰다 (pace.gd, #26).
+# 화면은 120 Hz의 칸에 맞춰 바뀌고, 재는 시각은 그 둘레에서 흔들리며(표준편차 1.2 ms), 스무 장에 한 장은 한 칸 늦는다(0.1.121의 고르지 않은 몫 4.7%)
+func _pace() -> void:
+	var ok := true
+	for fps in [30, 40, 60]:
+		var r := RandomNumberGenerator.new()
+		r.seed = 5
+		var hz := 120.0
+		var c := Pace.new()
+		var shown := 0.0
+		var game := 0.0
+		var last := 0.0
+		var raw_err := []
+		var new_err := []
+		for i in 4000:
+			var n := roundf(hz / fps) + (1.0 if r.randf() < 0.05 else 0.0)
+			shown += n / hz
+			var seen := shown + clampf(r.randfn(0.0, 0.0012), -0.0035, 0.0035)
+			var dt := c.take(int(seen * 1e6) + 1000, fps, hz)
+			if i > 5:
+				raw_err.append(absf((seen - last) - n / hz) * fps * 100.0) # 화면에 떠 있던 시간과 게임이 나아간 시간의 차이, 한 장의 시간에 대한 %
+				new_err.append(absf(dt - n / hz) * fps * 100.0)
+				game += dt - n / hz
+			last = seen
+		print("%d장: 걸음의 폭이 어긋난 정도(한 장의 %%) 재던 대로 %s | 새 시계 %s | 쌓인 어긋남 %.1f ms" % [fps, _mean99(raw_err), _mean99(new_err), game * 1000.0])
+		if _avg(new_err) > _avg(raw_err) * 0.2 or absf(game) > 0.1: ok = false
+	for q in [[40, 120.0, true], [40, 60.0, false], [40, 59.94, false], [60, 60.0, true], [30, 60.0, true], [60, 119.88, true], [40, 96.0, false], [40, 0.0, true]]:
+		if Pace.fits(q[0], q[1]) != q[2]:
+			ok = false
+			print("::error::장수 %d와 %.2f Hz의 판정이 틀림" % [q[0], q[1]])
+	# 고른 장수를 버티지 못하면 한 단계씩 낮아지고, 버티면 그대로 있다. 버튼을 다시 누르면 처음부터 다시 해 본다
+	for q in [[60, 33.3, 0.5, 6, 40], [40, 33.3, 0.5, 6, 30], [40, 33.3, 0.7, 6, 40], [40, 33.3, 0.7, 31, 30], [40, 25.0, 0.5, 40, 40], [30, 41.7, 0.5, 40, 30]]:
+		main.pace_fps = q[0]
+		main._set_smooth(q[0], false)
+		main.render_scale = q[2]
+		Engine.max_fps = q[0]
+		for i in q[3]:
+			main.pace_ints.clear()
+			for j in 60: main.pace_ints.append(q[1])
+			main._check_pace()
+			if main.pace_fps != q[0]: break
+		print("%d장, 실제 간격 %.1f ms, 해상도 %d%%, %d초 뒤: %s" % [q[0], q[1], q[2] * 100, q[3], main.btn_smooth.text])
+		if main.pace_fps != q[4]:
+			ok = false
+			print("::error::장수가 %d이 아니라 %d" % [q[4], main.pace_fps])
+	print("시계 시험: ", "통과" if ok else "::error::실패")
+	get_tree().quit(0 if ok else 1)
+
+func _avg(a: Array) -> float:
+	var s := 0.0
+	for x in a: s += x
+	return s / maxf(a.size(), 1.0)
+
+func _mean99(a: Array) -> String:
+	var b := a.duplicate()
+	b.sort()
+	return "평균 %.2f, 느린 1%% %.2f" % [_avg(a), b[int(0.99 * (b.size() - 1))]]
