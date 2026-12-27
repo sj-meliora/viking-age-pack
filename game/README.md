@@ -1498,6 +1498,7 @@ python3 tools/review.py run                   # 자가 점검: 지금의 판을 
   - **색:** 겉면마다 Lab의 밝기(L), 채도(C), 색상의 중앙값을 잰다. 참고 그림(`references/farm-spring.jpg`, `farm-summer.jpg`)의 같은 겉면을 상자로 정해 두고(`game/review/reference_regions.json`) 그 값과 견준다.
   - **그 밖의 지표:** 결(라플라시안의 평균), 하얗게 날아간 화소와 검게 뭉개진 화소, 하늘의 띠 무늬, 벼랑에서 결이 없는 타일의 비율을 잰다.
   - **그리는 양과 동작:** `--test=perf`의 삼각형과 그리기 호출, 동작 시험(`check_motion.py`)의 통과 여부도 담는다.
+  - **놀이의 시험:** 화면 없이 도는 일곱 가지(`interact`, `row`, `fish`, `sail`, `flock`, `seatrip`, `seaboat`)를 셋씩 나란히 돌린다(1분 안쪽). 실패하거나 끝까지 돌지 못하면 나빠진 지표로 알린다.
 - **견주기 (`compare`):** 기준선(`game/review/baseline.json`이 가리키는 커밋)과 견줘서 `report.md`를 쓴다. 나빠진 지표를 맨 앞에 모은다. 장면마다 기준과 새 판을 나란히 놓은 그림과, 깜박이는 자리를 견준 그림을 만든다.
   - 깜박임은 0.3%p와 10%를 함께 넘게 늘면 나빠졌다고 본다.
   - 그리는 양은 10% 넘게 늘면 나빠졌다고 본다.

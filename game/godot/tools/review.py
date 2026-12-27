@@ -123,7 +123,8 @@ def check_specular(root=None):
 
 # 폰의 GPU가 압축된 채로 읽지 못해도 되는 그림: 게임이 화소를 읽는 것(farm_ground, farm_crops, 각도의 명암), 물결과 별처럼
 # 값이 조금만 어긋나도 보이는 것, 작은 것
-RAW_OK = NO_MIPMAP_OK | {"farm_ground.png", "farm_crops.png", "waves.png", "clouds.png", "moon.png"}
+RAW_OK = NO_MIPMAP_OK | {"farm_ground.png", "farm_crops.png", "waves.png", "clouds.png", "moon.png",
+                          "offshore-chart.png"}  # 원해의 작은 지도(480x460): 글자처럼 또렷해야 하고, 0.7 MB뿐이다
 
 
 def check_raw_textures(root=None):
@@ -213,6 +214,31 @@ def render(out, sha=None, quick=False):
 
 # 폰 조건에서 굽는 구간: 발밑의 물을 서서 보기, 물가로 달리기, 마당을 걷기. 물가의 떨림과 풀의 깜박임은 이 조건에서만 나빠진 적이 있다
 PHONE_SEQS = ["shore-still-down", "shore-run", "yard-walk"]
+
+
+# 화면 없이 도는 놀이의 시험. 그림을 견주는 것만으로는 고장 난 조작과 바다의 배를 알 수 없다
+PLAY_TESTS = {"interact": [], "row": ["--minutes=1"], "fish": ["--n=2"], "sail": [], "flock": [], "seatrip": [],
+              "seaboat": ["--n=900", "--sail=1"]}
+
+
+def play(run, gdir=None):
+    """놀이의 시험을 셋씩 나란히 돌려 tests.json에 적는다. 로그에 '시험: 통과'가 있어야 통과다(멈추거나 스크립트가 깨진 것도 잡는다)."""
+    run, gdir = Path(run).resolve(), Path(gdir or GODOT_DIR)
+    if (run / "tests.json").exists():
+        return
+    text = (gdir / "scripts" / "testrun.gd").read_text()
+    names = [n for n in PLAY_TESTS if f'"{n}": _' in text]
+
+    def one(n):
+        log = run / f"test-{n}.log"
+        sh([GODOT, "--headless", "--path", ".", "--", f"--test={n}", *PLAY_TESTS[n]], cwd=gdir, log=log, check=False, timeout=420)
+        last = [l for l in log.read_text(errors="ignore").splitlines() if "시험: " in l]
+        return n, {"ok": bool(last) and "시험: 통과" in " ".join(last[-1].split()), "last": last[-1] if last else "끝까지 돌지 못함"}
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
+        res = dict(ex.map(one, names))
+    json.dump(res, open(run / "tests.json", "w"), indent=1, ensure_ascii=False)
+    print("놀이의 시험: " + ", ".join(f"{n} {'통과' if v['ok'] else '실패'}" for n, v in res.items()))
 
 
 def phone(run, gdir=None):
@@ -805,6 +831,10 @@ def compare(base, new, out):
         sheet([h[0] for h in heat], [h[1] for h in heat], out / "flicker-heat.jpg",
               title="깜박이는 자리 (밝을수록 많이 깜박임): 왼쪽 기준, 오른쪽 새 판")
         imgs.append("flicker-heat.jpg")
+    if (new / "tests.json").exists():
+        t = json.load(open(new / "tests.json"))
+        flags += [f"놀이의 시험 {n}: {v['last']}" for n, v in t.items() if not v["ok"]]
+        lines += ["", "## 놀이의 시험", ""] + [f"- {n}: {'통과' if v['ok'] else '**실패** ' + v['last']}" for n, v in t.items()]
     lines = lines[:6] + ["## 나빠진 지표", ""] + ([f"- {f}" for f in flags] or ["- 없음"]) + [""] + lines[6:]
     lines += ["", "## 그림", ""] + [f"- `{i}`" for i in imgs]
     (out / "report.md").write_text("\n".join(lines) + "\n")
@@ -879,6 +909,7 @@ def run_all(report=None, quick=False, on_phone=True):
     new = CACHE / "runs" / (wid + ("-quick" if quick else ""))
     if not (new / "meta.json").exists():
         render(new, quick=quick)
+    play(new)
     if on_phone and not quick:
         phone(new)
     get_metrics(new)
