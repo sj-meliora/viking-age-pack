@@ -7,7 +7,11 @@
   다 찍으면 assets/people/의 두 파일을 저장소의 결과(설정의 views.restore)로 되돌린다.
 - 카메라는 9 m 떨어져 배꼽 높이에서 수평으로, 세로 화각 12도로 찍는다: 원근이 거의 없는 입력 그림과 같게 하려는 것이다.
 - 그림은 게임의 카메라와 같은 축척으로 다시 그려서, 원본 그림의 칸과 게임의 칸에 겹쳐 그린 원본의 윤곽(빨강)이 같은 자리에 온다.
-  앞은 팔을 내린 그림(down)과, 옆과 뒤는 T 자세 그림과 견준다 (팔을 내린 옆과 뒤 그림은 없다). 게임의 인물은 서 있기 동작의 2.6초 장면이다.
+  세 방향 모두 팔을 내린 그림과 견준다(pictures.down, down_left, down_back). 설정에 down_left나 down_back이 없으면 그 방향은 T 자세 그림과 견준다.
+  게임의 인물은 서 있기 동작의 2.6초 장면이다.
+- 팔을 내린 옆과 뒤 그림의 축척과 자리는 같은 방향의 T 자세 그림(see.py가 정함)에서 옮겨 온다: 키(정수리에서 발바닥)의 비로 축척을,
+  발바닥으로 높이를, 두 그림에서 같은 모습인 다리(무릎 아래에서 발목 위)의 가운데로 가로의 자리를 맞춘다.
+  (사용자: "결과가 나올때마다 인게임 내에서, 팔 내린 앞 옆 뒤랑 비교한 스크린샷을 첨부해", 12-27)
 """
 import os, sys, json, shutil, subprocess, glob
 import numpy as np
@@ -42,23 +46,43 @@ def restore(cfg):
         os.remove(os.path.join(GAME, f))                               # 가져오기가 만든 셰이더의 .uid (저장소에 넣지 않는다)
 
 
+def calibrate_like(view, mask, mask_t, cal_t, legs=(0.08, 0.42)):
+    """같은 방향의 T 자세 그림(mask_t, cal_t)에서 팔을 내린 그림(mask)의 축척과 자리를 옮겨 온다"""
+    def ends(m):
+        rows = np.nonzero(m.any(1))[0]; return rows.min(), rows.max()
+    s_t, u0_t, v0_t = cal_t; top_t, sole_t = ends(mask_t); top, sole = ends(mask)
+    s = s_t * (sole_t - top_t) / (sole - top); v0 = sole + (v0_t - sole_t) * s_t / s
+    off = []
+    for z in np.linspace(legs[0], legs[1], 40):                         # 무릎 아래에서 발목 위: 두 그림에서 같은 모습
+        rt, r = int(round(v0_t - z / s_t)), int(round(v0 - z / s)); ct, c = np.nonzero(mask_t[rt])[0], np.nonzero(mask[r])[0]
+        if len(ct) and len(c): off.append((c.min() + c.max()) / 2 - ((ct.min() + ct.max()) / 2 - u0_t) * s_t / s)
+    return (s, float(np.median(off)), v0)
+
+
 def pictures(cfg, work):
-    """방향마다 (그림, 실루엣, 축척, 축의 이름)"""
-    see = np.load(os.path.join(work, "see.npz")); P = cfg["pictures"]; out = {}
-    img = np.asarray(Image.open(C.at(P["down"])).convert("RGB")); m = SEE.silhouette(img, cfg["see"]["shadow"])
-    out["front"] = (img, m, calibrate(img, m, float(see["height"]), float(see["floor"])), "front")
+    """방향마다 (그림, 실루엣, 축척, 축의 이름, 그림의 이름)"""
+    see = np.load(os.path.join(work, "see.npz")); P = cfg["pictures"]; sh = cfg["see"]["shadow"]; out = {}
+    img = np.asarray(Image.open(C.at(P["down"])).convert("RGB")); m = SEE.silhouette(img, sh)
+    out["front"] = (img, m, calibrate(img, m, float(see["height"]), float(see["floor"])), "front", "팔을 내린 앞 그림")
     for k in ("left", "back"):
-        img = np.asarray(Image.open(C.at(P[k])).convert("RGB")); out[k] = (img, see["mask." + k], see["cal." + k], k)
+        img_t = np.asarray(Image.open(C.at(P[k])).convert("RGB")); mt = see["mask." + k]
+        if mt.shape != img_t.shape[:2]: mt = np.asarray(Image.fromarray(mt.astype(np.uint8) * 255).resize((img_t.shape[1], img_t.shape[0]), Image.NEAREST)) > 127
+        name = {"left": "옆", "back": "뒤"}[k]
+        if P.get("down_" + k):
+            img = np.asarray(Image.open(C.at(P["down_" + k])).convert("RGB")); m = SEE.silhouette(img, sh)
+            out[k] = (img, m, calibrate_like(k, m, mt, see["cal." + k]), k, "팔을 내린 %s 그림" % name)
+        else:
+            out[k] = (img_t, mt, see["cal." + k], k, "T 자세 %s 그림" % name)
     return out
 
 
 def board(cfg, work, shots, out_path):
     V = cfg["views"]; size = V["size"]; pics = pictures(cfg, work); x0, x1, y0, y1 = V["box"]
     f_big = ImageFont.truetype(FONT, 26); f_small = ImageFont.truetype(FONT, 20)
-    titles = {"front": "앞 (원본: 팔을 내린 앞 그림)", "left": "왼쪽 옆 (원본: T 자세 옆 그림)", "back": "뒤 (원본: T 자세 뒤 그림)"}
     rows = []
     for view in V["angles"]:
-        img, mask, cal, axis = pics[view]; tiles = []
+        img, mask, cal, axis, src = pics[view]; tiles = []
+        title = {"front": "앞", "left": "왼쪽 옆", "back": "뒤"}[view] + " (원본: %s)" % src
         first = Image.open(shots[0][1][view]); W, H = first.size
         ppm = (H / 2) / (V["distance"] * np.tan(np.radians(V["fov"] / 2)))                    # 화소/m (몸의 가운데를 지나는 면)
         r_node = H / 2 + V["height"] * ppm                                                     # 발이 딛는 땅의 줄
@@ -74,7 +98,7 @@ def board(cfg, work, shots, out_path):
         for name, sh in shots:
             g = np.asarray(Image.open(sh[view]).convert("RGB"))[rs[0]:rs[-1] + 1, cs[0]:cs[-1] + 1].copy()
             g[rim] = (235, 40, 40); tiles.append((name, Image.fromarray(g)))
-        rows.append((titles[view], tiles))
+        rows.append((title, tiles))
     tw, th = rows[0][1][0][1].size; gap = 10; head = 36; lab = 28
     o = Image.new("RGB", (len(rows[0][1]) * (tw + gap) - gap, len(rows) * (th + head + lab)), "white"); d = ImageDraw.Draw(o)
     for ri, (title, tiles) in enumerate(rows):

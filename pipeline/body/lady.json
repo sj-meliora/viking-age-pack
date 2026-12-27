@@ -2,18 +2,19 @@
  "name": "lady",
  "note": "영주의 아내의 몸. 값마다 어디서 왔는지 적는다: '그림'은 세 장의 그림에서 잰 값, '자료'는 실제 사람의 자료, 'Claude'는 Claude가 정한 결정이다. 농부 아내의 설정(wife.json)에서 가져온 값은 없다.",
  "pictures": {
-  "note": "그림: 사용자가 제미나이로 만들고 Claude가 얼굴과 키를 다듬은 수영복 차림의 체형 참고 그림 (inputs/lady.md 6-0~6-2번). down: 팔을 내린 자세의 앞모습(7-2번, 사용자가 어깨의 참고로 골랐다)",
+  "note": "그림: 사용자가 제미나이로 만들고 Claude가 얼굴과 키를 다듬은 수영복 차림의 체형 참고 그림 (inputs/lady.md 6-0~6-2번). down: 팔을 내린 자세의 앞모습(7-2번, 사용자가 어깨의 참고로 골랐다). down_left, down_back: 팔을 내린 자세의 옆과 뒤(9-1, 9-2번). views.py가 게임 안에서 찍은 그림과 견줄 때에만 쓴다",
   "front": "inputs/people/lady-body-t.png",
   "left": "inputs/people/lady-body-t-left.png",
   "back": "inputs/people/lady-body-t-back.png",
-  "down": "inputs/people/lady-body-down.png"
+  "down": "inputs/people/lady-body-down.png", "down_left": "inputs/people/lady-body-down-left.png", "down_back": "inputs/people/lady-body-down-back.png"
  },
  "head": {
   "note": "0.1.102의 머리를 그대로 쓴다(사용자의 결정 12-26). 작업 폴더의 skin.npz(머리와 목의 점, 머리카락과 속눈썹, 가중치), tex.npz(살 아틀라스의 좌표)를 읽는다",
   "from": "pipeline/results/lady/work/rig"
  },
  "see": {
-  "note": "shadow: 발밑의 그림자를 가르는 채도의 한계(0~255)와, 아래에서 잴 높이의 몫. 그림을 보고 Claude가 정했다",
+  "note": "shadow: 발밑의 그림자를 가르는 채도의 한계(0~255)와, 아래에서 잴 높이의 몫. 그림을 보고 Claude가 정했다. picture_height: 그림의 정수리에서 발바닥까지를 머리의 좌표(m)로 잰 키. 옆 그림의 축척을 이 값으로 정하고 옆선으로는 자리만 맞춘다. 1.605 m는 게임에 들어간 판(12-26의 옆 그림)을 옆선으로 맞췄을 때의 값이고, 그림의 머리로 7.5등신이다. 옆선만으로 정한 축척은 그림마다 흔들려서(12-26의 옆 그림 1.0145, 12-27의 옆 그림 1.0733 mm/px인데, 두 그림의 머리 크기는 키에 대해 0.7% 안에서 같다) 키를 고정했다(Claude가 정한 결정, 12-27)",
+  "picture_height": 1.605,
   "shadow": [
    18,
    0.06

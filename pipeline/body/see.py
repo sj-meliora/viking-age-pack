@@ -5,6 +5,8 @@
 
 1. 윤곽: 흰 배경과 다른 화소. 발밑의 그림자(채도가 낮은 회색)는 뺀다.
 2. 옆 그림: 얼굴의 옆선(이마부터 턱까지)을 머리의 옆선에 겹쳐 축척과 자리를 구한다. 옆 그림의 얼굴은 머리를 만든 옆얼굴 사진을 붙인 것이다.
+   설정의 see.picture_height가 있으면 축척은 그 키(정수리에서 발바닥까지, m)로 정하고, 옆선으로는 자리만 맞춘다.
+   옆선만으로 정한 축척은 ±3% 안에서 옆선의 차이가 0.4 mm도 달라지지 않아서 그림마다 흔들렸다(12-27).
 3. 앞과 뒤 그림: 머리 꼭대기부터 발바닥까지가 옆 그림과 같은 키가 되게 축척을 맞추고, 목의 가운데를 x = 0에 둔다.
 4. 관절: MediaPipe의 자세 모델로 그림마다 어깨, 팔꿈치, 손목, 엉덩이, 무릎, 발목, 뒤꿈치, 발끝을 찾는다.
 5. 머리카락: MediaPipe의 사람 부위 나누기 모델로 그림마다 머리카락의 자리를 찾는다. 앞 그림에서는 머리카락이 어깨 뒤에 있어서,
@@ -67,8 +69,9 @@ def profile_mesh(head):
     return nose, zs, np.array(y)
 
 
-def fit_side(mask, top, head):
-    """옆 그림의 얼굴 옆선을 머리의 옆선에 겹친다. 축척(m/px)마다 코끝을 맞추고, 옆선의 차이가 가장 작은 축척을 고른다"""
+def fit_side(mask, top, head, s_fixed=None):
+    """옆 그림의 얼굴 옆선을 머리의 옆선에 겹친다. 축척(m/px)마다 코끝을 맞추고, 옆선의 차이가 가장 작은 축척을 고른다.
+    s_fixed를 주면 축척은 그 값으로 두고 위아래 자리만 고른다"""
     nose, zs, ym = profile_mesh(head); htop = head.top()
     rows = np.nonzero(mask.any(1))[0]; sole = rows.max()
     left = np.array([np.nonzero(r)[0].min() if r.any() else 99999 for r in mask])
@@ -76,7 +79,7 @@ def fit_side(mask, top, head):
     band = np.arange(int(top + (htop - nose[2] - 0.03) / s0), int(top + (htop - nose[2] + 0.03) / s0))
     vn = band[np.argmin(left[band])]; un = left[vn]              # 그림의 코끝: 얼굴 높이에서 가장 앞(왼쪽)의 화소
     best = None
-    for s in np.linspace(s0 * 0.9, s0 * 1.1, 401):
+    for s in ([s_fixed] if s_fixed else np.linspace(s0 * 0.9, s0 * 1.1, 401)):
         for dv in np.arange(-3, 3.5, 0.5):
             v0 = vn + dv + nose[2] / s; u0 = un - nose[1] / s
             r = np.round(v0 - zs / s).astype(int); ok = ~np.isnan(ym)
@@ -103,7 +106,8 @@ def main(cfg_path, out, models):
     img = {v: np.asarray(Image.open(C.at(P[v])).convert("RGB")) for v in ("front", "left", "back")}
     mask = {v: silhouette(img[v], sh) for v in img}
     top = {v: int(np.nonzero(mask[v].any(1))[0].min()) for v in img}; sole = {v: int(np.nonzero(mask[v].any(1))[0].max()) for v in img}
-    (err, s, u0, v0), nose = fit_side(mask["left"], top["left"], head)
+    ph = cfg["see"].get("picture_height")
+    (err, s, u0, v0), nose = fit_side(mask["left"], top["left"], head, ph / (sole["left"] - top["left"]) if ph else None)
     floor = (v0 - sole["left"]) * s                            # 머리의 좌표에서 발바닥의 높이. 0이 아니면 몸 전체를 옮긴다
     height = htop - floor
     cal = {"left": (s, u0, v0)}
