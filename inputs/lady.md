@@ -818,6 +818,13 @@ python3 pipeline/people/sidehead.py inputs/people/lady-body-t-left-raw3.png inpu
 
 앞선 두 판(12-26의 6-1, 6-1b)과 같은 키와 발뒤꿈치로 맞춰 윤곽을 겹치면, 몸의 윤곽은 가슴과 발을 빼고 거의 그대로다. 가슴 끝에서 배의 앞까지는 6-1이 2.3 cm, 6-1b가 1.5 cm, 이번 판이 1.3 cm다. 골반이 앞으로 밀린 자세도 세 판이 같다. 새로 만들게 해도 제미나이가 앞모습의 몸을 거의 그대로 옮긴다.
 
+**6-1b의 가슴을 옮겨 붙임 (2026-12-27):** 사용자가 "새 판은 턱이 점 덜해. 대신 6-1b 는 가슴 정렬이 맞으니 이걸 새 판에 옮겨오면 어때? 가슴 부분만."이라고 했다. Claude가 [`pipeline/people/patch.py`](../pipeline/people/patch.py)로 6-1b(`lady-body-t-left-raw2.png`)의 컵부터 아래띠, 등 뒤의 끈과 매듭까지를 새 판(raw3)에 옮겼다. 6-1b는 새 판보다 2화소 위에 있어서 그만큼 내려 맞췄다. 끈과 매듭까지 옮긴 것은 6-1b의 끈이 6~8화소 낮게 지나가서, 컵만 옮기면 이음매에서 끈이 꺾이기 때문이다(Claude가 정한 결정). 엄지의 둘레는 새 판의 것을 남겼다. 이음매에서 두 그림의 살빛 차이는 Lab으로 0.7이었다. 사용자가 견준 그림을 보고 "그 판으로 바꿔줘"라고 해서 `lady-body-t-left.png`를 아래 두 명령의 결과로 바꿨다. 크게 키우면 엄지 끝과 컵 꼭대기 바로 위에 1~2화소의 이음매가 남는다. 손 뒤의 반투명한 둥근 판은 새 판에도 6-1b에도 옅게 남아 있다.
+
+```sh
+python3 pipeline/people/patch.py inputs/people/lady-body-t-left-raw3.png inputs/people/lady-body-t-left-raw2.png /tmp/side-chest.png --shift=0,-2 "--poly=990,392;1140,392;1140,456;1120,456;1122,480;1140,520;1160,545;1268,545;1268,715;990,715" --feather=3 "--keep=1135,428,23.5,10;1138,437,23,9" --clean=1090,392,1140,456
+python3 pipeline/people/sidehead.py /tmp/side-chest.png inputs/people/lady-head-left.png inputs/people/lady-body-t-left.png
+```
+
 ## 6-2. 체형 참고, 수영복, T 자세, 뒷모습 (2026-12-26)
 
 첨부: 6번 그림 [`lady-body-t.png`](people/lady-body-t.png), 6-1번 그림 [`lady-body-t-left.png`](people/lady-body-t-left.png) (이 순서로). 나온 그림: [`lady-body-t-back.png`](people/lady-body-t-back.png)
