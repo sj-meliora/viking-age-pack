@@ -11,7 +11,7 @@ from scipy.sparse.linalg import splu
 
 
 def level(S, col, skin, suit, tid, bary, T, Tt, V, uv_px):
-    """S: 설정, col: 그림(N, N, 3), skin: 살 화소, T/Tt: 삼각형의 점과 텍스처 점, V: 몸의 점(T 자세), uv_px: 텍스처 점의 화소 자리"""
+    """S: 설정, col: 그림(N, N, 3), skin: 살 화소 모두(메운 살도), T/Tt: 삼각형의 점과 텍스처 점, V: 몸의 점(T 자세), uv_px: 텍스처 점의 화소 자리"""
     N = col.shape[0]; n = len(uv_px); has = tid >= 0; used = np.unique(Tt); v_of = np.full(n, -1); v_of[Tt.ravel()] = T.ravel()
     E = np.unique(np.sort(np.concatenate([Tt[:, [0, 1]], Tt[:, [1, 2]], Tt[:, [2, 0]]]), 1), axis=0)
     isl = connected_components(coo_matrix((np.ones(len(E)), (E[:, 0], E[:, 1])), (n, n)), False)[1]
@@ -42,19 +42,27 @@ def level(S, col, skin, suit, tid, bary, T, Tt, V, uv_px):
     return out
 
 
-def inner_leg(S, col, skin, tid, bary, T, V, P, Nn, fill):
+def inner_leg(S, col, skin, seen, tid, bary, T, V, P, Nn, fill):
     """다리 안쪽: 앞 그림에서는 윤곽의 끝이라 붉은 띠가 구워져 있고, 옆 그림에서는 다른 다리에 가려 보이지 않는다. 넓은 명암과 색을 앞과 뒤에서 잘 보인 살 사이에서
-    몸의 겉을 따라 고르게 잇고, 잔결만 남긴다. fill: paint.mesh_fill"""
+    몸의 겉을 따라 고르게 잇고, 잔결만 남긴다. skin: 살 화소 모두(어느 그림에도 보이지 않아 메운 살도 넣는다. 처음에는 보인 살만 고쳐서 메운 살과의 경계가
+    톱니로 남았다), seen: 그림에서 보인 살(색을 여기에서만 모은다), fill: paint.mesh_fill"""
     z0, z1, soft = S["z"][0], S["z"][1], S["soft"]
     leg = skin & (P[..., 2] > z0 - soft) & (P[..., 2] < z1 + soft); inw = -Nn[..., 0] * np.sign(P[..., 0])            # 다른 다리를 보는 몫
     x = np.clip((inw - S["from"]) / (S["to"] - S["from"]), 0, 1); y = np.clip(np.minimum(P[..., 2] - z0, z1 - P[..., 2]) / soft + 1, 0, 1)
-    t = np.where(leg, x * x * (3 - 2 * x) * y, 0.0); src = skin & (t <= 0)
+    t = np.where(leg, x * x * (3 - 2 * x) * y, 0.0); src = seen & (t <= 0)
     lw = src.astype(float); low = np.stack([nd.gaussian_filter(col[..., c] * lw, S["sigma"]) for c in range(3)], -1) / np.maximum(nd.gaussian_filter(lw, S["sigma"]), 1e-3)[..., None]
     tgt = fill(V, T, tid, bary, low, lw)
     lk = skin.astype(float); own = np.stack([nd.gaussian_filter(col[..., c] * lk, S["sigma"]) for c in range(3)], -1) / np.maximum(nd.gaussian_filter(lk, S["sigma"]), 1e-3)[..., None]
     det = np.clip(col / np.maximum(own, 1), 1 - S["detail"], 1 + S["detail"])
     print("다리 안쪽의 넓은 색을 앞과 뒤의 살에서 고르게 이음: 화소 %d" % (t > 0.5).sum())
     return col * (1 - t[..., None]) + tgt * det * t[..., None]
+
+
+def pad(col, old, has):
+    """색을 바꾼 살의 바깥 여백을 가장 가까운 살의 색으로 채운다. 여백에 옛 색이 남으면 게임이 이웃한 칸을 섞을 때 이음매를 따라 점과 가는 선이 보인다"""
+    near = nd.distance_transform_edt(~has, return_distances=False, return_indices=True); new = col[near[0], near[1]]
+    ch = ~has & (np.abs(new - old[near[0], near[1]]).max(-1) > 0.5)
+    return np.where(ch[..., None], new, col)
 
 
 def suit_navy(S, col, suit):

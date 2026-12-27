@@ -421,8 +421,9 @@ def main(cfg_path, out):
         m1 = np.clip(nd.gaussian_filter(sp.astype(float), 1.0) * 1.6, 0, 1)[..., None] * ok[..., None]; col = col * (1 - m1) + fl * m1; print("작은 점 %d개를 둘레의 살빛으로 덮음" % hit.sum())
     if Pt.get("legs_even"):                                                          # 다리 안쪽의 살색: 앞 그림과 뒤 그림이 만나는 선(seam.py)
         import seam
-        if "inner" in Pt["legs_even"]: col = seam.inner_leg(Pt["legs_even"]["inner"], col, skin & has & ~arm_px, tid, bary, T, V, P, Nn, mesh_fill)
-        col = seam.level(Pt["legs_even"], col, skin & has, suit, tid, bary, T, Tt, V, uv)
+        flesh = has & ~suit; old = col                                                # skin은 그림에서 보인 살만이다. 메운 살도 함께 고쳐야 그 경계가 남지 않는다
+        if "inner" in Pt["legs_even"]: col = seam.inner_leg(Pt["legs_even"]["inner"], col, flesh & ~arm_px, skin & flesh & ~arm_px, tid, bary, T, V, P, Nn, mesh_fill)
+        col = seam.level(Pt["legs_even"], col, flesh, suit, tid, bary, T, Tt, V, uv); col = seam.pad(col, old, has)
     if Pt.get("suit_navy"): import seam; col = seam.suit_navy(Pt["suit_navy"], col, suit)
     if Pt.get("hands"): col = hand_skin(Pt["hands"], col, P, has & arm_px & ~suit, bn, nm)
     out_img = np.clip(col, 0, 255).astype(np.uint8)
