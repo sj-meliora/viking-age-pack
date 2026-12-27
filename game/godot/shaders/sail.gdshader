@@ -15,6 +15,8 @@ uniform float spread = 1.0;
 uniform float clock = 0.0;
 uniform vec3 wool_a : source_color = vec3(0.585, 0.515, 0.405);
 uniform vec3 wool_b : source_color = vec3(0.485, 0.405, 0.300);
+uniform float cloths = 5.0; // 이어 붙인 천의 폭 수
+uniform float band = 1.0;   // 한 빛깔이 이어지는 폭 수. 물들인 줄무늬 돛은 여러 폭이 한 줄이다 (#64)
 uniform float through = 0.42; // 비쳐 나오는 빛의 몫
 global uniform float fsr_bias;
 
@@ -53,13 +55,13 @@ void vertex() {
 }
 
 void fragment() {
-	float x = UV.x * 5.0;
+	float x = UV.x * cloths;
 	float f = fract(x);
 	float w = max(fwidth(x), 1e-4);
 	float seam = 1.0 - smoothstep(0.022, 0.022 + w, min(f, 1.0 - f));
 	vec2 m = vec2(UV.x * size.x, UV.y * size.y);
 	float rim = 1.0 - smoothstep(0.022, 0.022 + fwidth(m.x) + fwidth(m.y), min(min(m.x, size.x - m.x), min(m.y, size.y - m.y)));
-	float odd = mod(floor(x), 2.0);
+	float odd = mod(floor(x / band), 2.0);
 	float cloud = texture(noise_a, m * 0.23 + vec2(floor(x) * 0.37, 0.0)).r;
 	float weave = texture(noise_b, m * vec2(1.3, 0.35)).r;
 	vec3 c = mix(wool_a, wool_b, odd);

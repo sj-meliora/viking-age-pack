@@ -1325,6 +1325,7 @@ func _to_sea() -> void:
 		s.heave = q[0]
 		s.breeze = q[1]
 		s.fixed = true
+	if args.has("ship"): RaidShip.fit(main) # 낚싯배 대신 레이드 배 (#64의 싼 확인)
 	s.enter()
 	for kv in String(args.get("sea", "")).split(",", false):
 		var pv: PackedStringArray = kv.split(":")

@@ -35,6 +35,9 @@ NS, NT = 13, 28  # 널의 수(한쪽), 길이의 칸
 PAIRS, ROOM = 15, 0.96  # 노의 쌍, 노 사이의 거리
 DECK = 0.10  # 갑판이 물보다 높은 정도. 배 안으로 물이 비쳐 보이지 않게 한다
 MAST_Y, MAST = -0.35, 10.0
+# 키잡이: 게임은 낚싯배의 키를 잡은 자세를 그대로 옮겨 쓴다. 낚싯배에서 잰 앉는 자리와 키의 축, 바닥 (beach.py, sailing.gd의 좌표를 이 스크립트의 좌표로)
+BOAT_SEAT, BOAT_SHAFT, BOAT_FLOOR = Vector((0, 1.515, 0.331)), Vector((-0.655, 1.75, 0.76)), 0.06
+HELM_T, AFT = 0.80, 0.98  # 키를 거는 자리, 고물의 높은 갑판. 뱃전이 높아서 바닥을 높여야 손이 키에 닿는다
 
 
 def stem_y(z):
@@ -141,14 +144,23 @@ def stems(part):
         bar(part, [Vector((0, sg * p.y, p.z)) for p in P], W, H, lambda p, i: g(0.82 * wet(p.z)))
 
 
+def half_at(t, z):
+    """배 안쪽 바닥의 반폭: 높이 z에서 널까지, 그리고 그 자리의 y."""
+    lo, hi = 0.0, 1.0
+    for _ in range(24):
+        m = (lo + hi) / 2
+        lo, hi = (m, hi) if hull(m, t).z < z else (lo, m)
+    return hull(lo, t).x - 0.02, hull(lo, t).y
+
+
+def helm_at():
+    """키의 축: 오른쪽 뱃전(이물이 -y라서 -x 쪽) 바깥, 높은 갑판에서 낚싯배와 같은 높이."""
+    p = hull(0.93, HELM_T)
+    return Vector((-(p.x + 0.15), p.y, AFT + BOAT_SHAFT.z - BOAT_FLOOR))
+
+
 def deck(wood, ts):
-    """배를 가로질러 깐 갑판 널과, 노 젓는 사람이 앉는 궤짝."""
-    def half_at(t, z):
-        lo, hi = 0.0, 1.0
-        for _ in range(24):
-            m = (lo + hi) / 2
-            lo, hi = (m, hi) if hull(m, t).z < z else (lo, m)
-        return hull(lo, t).x - 0.02, hull(lo, t).y
+    """배를 가로질러 깐 갑판 널."""
     row = [half_at(t, DECK) for t in ts]
     at = lambda y: next((lerp(a[0], b[0], (y - a[1]) / (b[1] - a[1])) for a, b in zip(row[:-1], row[1:]) if a[1] <= y <= b[1]), 0.0)
     y, end = row[0][1] + 0.05, row[-1][1] - 0.05
@@ -208,7 +220,7 @@ def ship():
         # 궤짝: 노를 당기면 몸이 이물 쪽으로 눕는다. 앉는 사람은 고물을 본다
         y = hull(u, t).y - 0.50
         w = at(y) - 0.42
-        if w > 0.45:
+        if w > 0.45 and y < helm_at().y - 2.5:  # 맨 뒤의 한 쌍은 높은 갑판에 오르는 디딤 자리다
             seats.append(Vector((w, y, DECK + 0.36)))
             for sx in (1, -1):
                 k = rnd(0.62, 0.92)
@@ -227,28 +239,57 @@ def ship():
     box(wood, (0, MAST_Y, DECK + 0.13), (0.20, 0, 0), (0, 1.55, 0), (0, 0, 0.13), g(0.72), grain=1)
     box(wood, (0, MAST_Y, DECK + 0.28), (0.15, 0, 0), (0, 0.95, 0), (0, 0, 0.07), g(0.80), grain=1)
     log(wood, (0, MAST_Y, DECK), (0, MAST_Y, MAST), 0.135, 0.075, g(0.74), sides=9, segs=4)
-    # 키: 오른쪽 뱃전의 고물 쪽에 건 큰 노 (이물을 볼 때의 오른쪽)
-    t = 0.80
-    p = hull(0.93, t)
-    k = Vector((-(p.x + 0.13), p.y, 0))  # 이물이 -y라서 오른쪽은 -x다
-    log(tar, k + Vector((0, 0.10, 1.95)), k + Vector((0, 0, 0.35)), 0.055, 0.075, g(0.80), sides=7, segs=1)
-    B_ = [(-0.10, 0.45), (0.11, 0.45), (0.30, -0.35), (0.34, -1.05), (0.10, -1.28), (-0.08, -1.05), (-0.12, -0.35)]
-    for s in (1, -1):
-        poly(tar, [k + Vector((s * 0.03, y, z)) for y, z in B_], (s, 0, 0), g(0.62))
-    for (y0, z0), (y1, z1) in zip(B_, B_[1:] + B_[:1]):
-        mid = Vector((0, (y0 + y1) / 2 - 0.08, (z0 + z1) / 2 + 0.4))
-        poly(tar, [k + Vector((s, y, z)) for s, y, z in ((-0.03, y0, z0), (0.03, y0, z0), (0.03, y1, z1), (-0.03, y1, z1))], tuple(mid), g(0.50))
-    tip = k + Vector((0.62, -0.05, 1.86))
-    log(tar, k + Vector((0, 0.09, 1.86)), tip, 0.026, 0.022, g(0.86), sides=6, segs=1)
+    # 고물의 높은 갑판과 키잡이의 궤짝
+    shaft = helm_at()
+    d = shaft - BOAT_SHAFT
+    y0 = shaft.y - 1.55
+    rows = [half_at(t, AFT) for t in ts]
+    rows = [(w, y) for w, y in rows if y > y0]
+    wid = lambda y: next((lerp(a[0], b[0], (y - a[1]) / (b[1] - a[1])) for a, b in zip(rows[:-1], rows[1:]) if a[1] <= y <= b[1]), rows[0][0] if y < rows[0][1] else 0.0)
+    y = y0
+    while y < rows[-1][1] - 0.1:
+        y1, k, v = y + rnd(0.20, 0.28), rnd(0.52, 0.80), rnd(0, 1)
+        a, b = wid(y + 0.012), wid(min(y1, rows[-1][1]))
+        quad(wood, [(-a, y + 0.012, AFT), (a, y + 0.012, AFT), (b, y1, AFT), (-b, y1, AFT)], [(v, 0), (v, a / 2), (v + 0.13, b / 2), (v + 0.13, 0)], [g(k)] * 4)
+        y = y1
+    a = wid(y0)
+    under = [(a, y0 + 0.02)] + [(w - 0.02, y) for w, y in rows]
+    poly(wood, [(w * s, y, AFT - 0.012) for s, seq in ((1, under), (-1, under[::-1])) for w, y in seq], (0, 0, 1), g(0.10))
+    n = 13
+    for i in range(n):  # 높은 갑판의 앞을 막은 널
+        x0, x1 = -a + 2 * a * i / n + 0.006, -a + 2 * a * (i + 1) / n - 0.006
+        z0 = DECK
+        while z0 < AFT - 0.1 and half_at(y0 / stem_y(z0), z0)[0] < max(abs(x0), abs(x1)) + 0.02:
+            z0 += 0.02  # 배가 아래로 좁아지므로, 옆의 널은 뱃전에 닿는 높이에서 끝난다
+        box(wood, ((x0 + x1) / 2, y0, (z0 + AFT) / 2), ((x1 - x0) / 2, 0, 0), (0, 0.016, 0), (0, 0, (AFT - z0) / 2), g(rnd(0.50, 0.74)), grain=2)
+    box(wood, (0, y0 - 0.45, DECK + 0.22), (0.42, 0, 0), (0, 0.20, 0), (0, 0, 0.22), g(0.66), grain=0)  # 오르는 디딤
+    c, h = BOAT_SEAT + d, BOAT_SEAT.z - BOAT_FLOOR
+    box(wood, (c.x, c.y, AFT + h / 2 - 0.018), (0.29, 0, 0), (0, 0.17, 0), (0, 0, h / 2 - 0.018), g(0.80), grain=0)
+    box(wood, (c.x, c.y, AFT + h - 0.018), (0.305, 0, 0), (0, 0.185, 0), (0, 0, 0.018), g(0.92), grain=0)
+    p = hull(0.93, HELM_T)
     box(tar, Vector((-(p.x + 0.045), p.y + 0.02, p.z)), (0.07, 0, 0), (0, 0.09, 0), (0, 0, 0.09), g(0.55), grain=1)
-    B.coil(ropes, (0.55, -7.2, DECK + 0.02), 0.30, 10)
-    B.coil(ropes, (-0.5, 7.0, DECK + 0.02), 0.26, 10)
+    B.coil(ropes, (0.0, -6.9, DECK + 0.02), 0.28, 10)
+    B.coil(ropes, (0.5, 7.4, AFT + 0.02), 0.24, 10)
     xyz = lambda p: [round(p.x, 3), round(p.z, 3), round(-p.y, 3)]
     wl = [hull(u / 60, 0) for u in range(61)]
     beam = min(wl, key=lambda q: abs(q.z)).x
     return [tar, wood, ropes], dict(level=True, bob=True, locks=[xyz(c) for c in locks], seats=[xyz(c) for c in seats], floor=DECK,
-                                    mast=xyz(Vector((0, MAST_Y, MAST))), helm=xyz(tip), water=[round(stem_y(0.0), 3), round(beam, 3)],
+                                    mast=xyz(Vector((0, MAST_Y, MAST))), shaft=xyz(shaft), shift=xyz(d), aft=AFT, water=[round(stem_y(0.0), 3), round(beam, 3)],
                                     size=[round(2 * END, 2), round(2 * HALF, 2)])
+
+
+def rudder():
+    """키: 뱃전에 건 큰 노. 원점은 도는 축이고 게임이 돌린다. 손잡이는 게임이 만든다."""
+    tar = Part("tar")
+    top = helm_at().z
+    log(tar, (0, 0.0, 0.10), (0, 0.0, 0.35 - top), 0.050, 0.075, g(0.80), sides=8, segs=2)
+    out = [(-0.10, 0.45), (0.11, 0.45), (0.30, -0.35), (0.34, -1.05), (0.10, -1.28), (-0.08, -1.05), (-0.12, -0.35)]
+    pt = lambda s, y, z: Vector((s, y, z - top))
+    for s_ in (1, -1):
+        poly(tar, [pt(s_ * 0.03, y, z) for y, z in out], (s_, 0, 0), g(0.62))
+    for (y0, z0), (y1, z1) in zip(out, out[1:] + out[:1]):
+        poly(tar, [pt(-0.03, y0, z0), pt(0.03, y0, z0), pt(0.03, y1, z1), pt(-0.03, y1, z1)], (0, (y0 + y1) / 2 - 0.08, (z0 + z1) / 2 + 0.4), g(0.50))
+    return [tar], {}
 
 
 def shields():
@@ -297,7 +338,7 @@ def ship_oar():
     return [fresh], {}
 
 
-BUILD = {"ship": ship, "shields": shields, "ship_oar": ship_oar}
+BUILD = {"ship": ship, "rudder": rudder, "shields": shields, "ship_oar": ship_oar}
 
 if __name__ == "__main__":
     B.export(sys.argv[1], "raidship", BUILD, seed=845, reflect={"ship": -0.03}, mats_used=("wood", "rope"))

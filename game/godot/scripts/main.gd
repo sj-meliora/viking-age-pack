@@ -27,6 +27,7 @@ var world: World
 var hero: Hero
 var camera: Camera3D
 var input: PlayerInput
+var cam_far := 9.0 # 카메라가 물러나는 가장 먼 거리 (m)
 var cam := {"yaw": 0.55, "pitch": 0.14, "dist": 4.2, "target": Vector3(0, 1.1, 0)}
 var paused := false # 시험에서 한 프레임씩 넘길 때 멈춘다
 var cam_clear := 1.0 # 카메라가 집에 막혀 당겨진 비율 (1이면 막히지 않음)
@@ -658,7 +659,7 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	cam_look = absf(look.x) + absf(look.y)
 	cam.yaw -= look.x * 0.0065 * px
 	cam.pitch = clampf(cam.pitch + look.y * 0.004 * px, PITCH_MIN, 1.1)
-	cam.dist = clampf(cam.dist * look.zoom, 2.0, 9.0)
+	cam.dist = clampf(cam.dist * look.zoom, 2.0, cam_far)
 	var at := _follow(dt, snap)
 	var want := Vector3(at.x, hero.position.y + 1.1, at.y)
 	if use.cam_k > 0.001 and use.spot != null: use_focus = use.spot

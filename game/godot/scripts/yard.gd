@@ -312,7 +312,7 @@ var rack_gaps := []
 var glide := 0.0 # 배의 빠르기 (m/s)
 var _drift := 0.0 # 뱃전의 거품이 배에 대해 뒤로 흐른 거리 (m)
 var aboard := Vector3.ZERO # 배에 앉은 사람의 자리(배의 x, z)와 1. 아무도 없으면 0
-const WATERLINE := Vector2(2.665, 0.665) # 물선의 반길이와 반폭 (m). 배의 모형에서 물의 높이를 잘라 쟀다
+var waterline := Vector2(2.665, 0.665) # 물선의 반길이와 반폭 (m). 배의 모형에서 물의 높이를 잘라 쟀다
 
 var sea: Sea # 원해에 나가 있으면 그 바다 (#75)
 func rock(dt: float) -> void:
@@ -328,7 +328,7 @@ func rock(dt: float) -> void:
 		b[0].transform = Transform3D(tf.basis * Basis.from_euler(Vector3(pitch + heel.x + s.x, 0, roll + heel.y + s.y)), tf.origin + Vector3(0, y - heel.z + s.z, 0))
 	if sea != null:
 		sea.mat.set_shader_parameter("hull_inv", boats[0][0].global_transform.affine_inverse())
-		sea.mat.set_shader_parameter("hull_dim", Vector4(WATERLINE.x, WATERLINE.y, maxf(glide, 0.0), _drift))
+		sea.mat.set_shader_parameter("hull_dim", Vector4(waterline.x, waterline.y, maxf(glide, 0.0), _drift))
 		# 배 둘레의 물낯을 평면으로 본다: 젖은 띠와 되비친 빛이 이 면에서 잰 높이를 쓴다
 		var o: Vector3 = boats[0][0].global_position
 		var c := Vector2(o.x, o.z)
@@ -340,7 +340,7 @@ func rock(dt: float) -> void:
 		var now: Transform3D = boats[0][0].transform
 		w.water_mat.set_shader_parameter("hull_tilt", Vector3(-now.basis.x.y, -now.basis.z.y, at.origin.y - now.origin.y))
 		w.water_mat.set_shader_parameter("hull_man", aboard)
-		w.water_mat.set_shader_parameter("hull_dim", Vector4(WATERLINE.x, WATERLINE.y, maxf(glide, 0.0), _drift))
+		w.water_mat.set_shader_parameter("hull_dim", Vector4(waterline.x, waterline.y, maxf(glide, 0.0), _drift))
 
 const SEA_LIGHT := 1.6 # 원해에서 물이 뱃전에 되비추는 빛의 세기 (집 앞은 1)
 func _water(at: Vector3, sl: Vector2, k: float) -> void:

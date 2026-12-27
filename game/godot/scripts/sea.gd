@@ -100,17 +100,19 @@ func height(p: Vector2) -> float:
 # 돌려주는 값: 이물이 숙는 각, 옆으로 기우는 각, 떠오르는 높이(m)
 var _at := Vector3.ZERO
 var _v := Vector3.ZERO
-const STIFF := 6.0
+var stiff := 6.0            # 물을 따라가는 세기. 무거운 배일수록 작다 (#64)
+var look := {}              # 배마다 다른 물의 값 (sea.gdshader의 이름): 뱃전의 거품의 폭과 세기
+var arms := Vector2(1.9, 0.6) # 물의 높이를 재는 자리: 가운데에서 앞뒤와 옆으로 (m)
 const DAMP := 0.75
 func ride(tf: Transform3D, dt: float) -> Vector3:
 	var c := Vector2(tf.origin.x, tf.origin.z)
 	var f := Vector2(tf.basis.z.x, tf.basis.z.z).normalized()
 	var r := Vector2(tf.basis.x.x, tf.basis.x.z).normalized()
-	var bow := height(c + f * 1.9)
-	var stern := height(c - f * 1.9)
-	var one := height(c + r * 0.6)
-	var two := height(c - r * 0.6)
-	var want := Vector3(-atan2(bow - stern, 3.8), atan2(one - two, 1.2) * 0.85, (bow + stern + one + two) * 0.25)
+	var bow := height(c + f * arms.x)
+	var stern := height(c - f * arms.x)
+	var one := height(c + r * arms.y)
+	var two := height(c - r * arms.y)
+	var want := Vector3(-atan2(bow - stern, arms.x * 2.0), atan2(one - two, arms.y * 2.0) * 0.85, (bow + stern + one + two) * 0.25)
 	if dt <= 0.0:
 		_at = want
 		_v = Vector3.ZERO
@@ -118,7 +120,7 @@ func ride(tf: Transform3D, dt: float) -> Vector3:
 	var left := dt
 	while left > 0.0: # 큰 걸음에서도 튀지 않게 나눠 센다
 		var h := minf(left, 1.0 / 60.0)
-		_v += ((want - _at) * STIFF * STIFF - _v * 2.0 * DAMP * STIFF) * h
+		_v += ((want - _at) * stiff * stiff - _v * 2.0 * DAMP * stiff) * h
 		_at += _v * h
 		left -= h
 	return _at
@@ -148,6 +150,7 @@ func enter() -> void:
 	var w: Wake = main.ride.wake
 	w.water = mat
 	mat.set_shader_parameter("wake_tex", w.vp.get_texture())
+	for k in look: mat.set_shader_parameter(k, look[k])
 	main.ride.sail(Vector2(info.enter[0], info.enter[1]), PI - deg_to_rad(info.enter[2])) # 뱃머리는 북쪽, 바위섬 뒤의 산을 본다
 	if menu == null:
 		menu = SeaMenu.new()
