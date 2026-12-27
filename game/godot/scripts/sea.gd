@@ -34,7 +34,10 @@ var main
 var world: World
 var on := false
 var heave := 0.62    # 너울의 세기
-var breeze := 0.62   # 바람 물결의 세기
+var breeze := 0.62   # 바람 물결의 세기. 바람을 따라 천천히 달라진다
+var _air := 0.0      # 바람의 시계 (초)
+var fixed := false   # 시험에서 바람의 세기를 정해 두면 달라지지 않는다
+const BREEZE := Vector2(0.72, 0.20) # 가운데와 폭: 0.52~0.92
 var packed := PackedVector4Array() # 셰이더에 넘기는 값: 파수 x, z, 위상, 진폭
 var mat: ShaderMaterial
 var coast_mat: ShaderMaterial
@@ -63,10 +66,13 @@ func setup(m) -> void:
 	tick(0.0)
 
 func tick(dt: float) -> void:
+	_air += dt
+	if not fixed: breeze = BREEZE.x + BREEZE.y * (0.6 * sin(_air * TAU / 97.0 - 0.6) + 0.4 * sin(_air * TAU / 41.0))
 	for i in _k.size():
 		_ph[i] = fposmod(_ph[i] - _w[i] * dt, TAU)
 		packed[i] = Vector4(_k[i].x, _k[i].y, _ph[i], WAVES[i][2] * (heave if i < SWELLS else breeze))
 	if mat != null: mat.set_shader_parameter("wave", packed)
+	if coast_mat != null: coast_mat.set_shader_parameter("swell", packed[0])
 	if not on: return
 	menu.step()
 	coast_mat.set_shader_parameter("snow_line", SNOW_LINE[world.season])
@@ -151,6 +157,7 @@ func leave() -> void:
 	hidden.clear()
 	world.refl_wanted = true
 	world.yard.sea = null
+	world.yard._water(Vector3.ZERO, Vector2.ZERO, 1.0)
 	main.camera.far = _far
 
 # 배와 해만 남기고 집의 것을 모두 숨긴다. 배를 품은 마디는 그 안을 다시 고른다

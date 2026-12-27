@@ -1,5 +1,5 @@
 // 물에 뜬 배의 널: 롱하우스의 널과 같은 그림에, 물에 닿아 젖은 띠와 물에서 되비친 빛을 더한다. (#60, Claude가 정한 결정)
-// 젖은 띠는 배가 기울어도 물의 높이(월드의 y = 0)를 따라간다. 배 안쪽의 널에는 넣지 않는다
+// 젖은 띠는 배가 기울어도 물낯을 따라간다. 물낯은 배 둘레를 평면으로 본 것이다(집 앞의 물은 y = 0). 배 안쪽의 널에는 넣지 않는다
 shader_type spatial;
 render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 
@@ -13,6 +13,9 @@ uniform float wet_top = 0.075;  // 물 위로 젖어 있는 높이 (m)
 uniform float oar = 0.0;         // 1이면 노: 날 쪽(+x)이 젖고, 물에 잠긴 몫은 그리지 않는다 (#61)
 uniform float soak = 0.0;        // 노의 날이 젖은 정도. 저을 때에만 젖는다
 uniform vec3 sea_light = vec3(0.0); // 물에서 되비친 하늘의 빛. world.gd가 시각과 날씨에 맞춰 넣는다
+uniform vec3 water_at = vec3(0.0);  // 배가 있는 자리의 물낯 (월드, yard.gd)
+uniform vec2 water_sl = vec2(0.0);  // 물낯의 기울기
+uniform float sea_k = 1.0;          // 되비친 빛의 세기. 원해에서는 둘레가 모두 밝은 물이라 세다
 global uniform float fsr_bias;
 
 #include "res://shaders/review_mask.gdshaderinc"
@@ -24,13 +27,13 @@ varying float outer;
 varying vec3 lpos;
 
 void vertex() {
-	wy = (MODEL_MATRIX * vec4(VERTEX, 1.0)).y;
+	vec3 wv = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wy = wv.y - water_at.y - dot(water_sl, wv.xz - water_at.xz); // 물낯에서 잰 높이
 	lpos = VERTEX;
 	outer = smoothstep(0.0, 0.25, NORMAL.x * sign(VERTEX.x) + 0.35 * NORMAL.z * sign(VERTEX.z)) * (1.0 - oar); // 바깥을 보는 널
 }
 
 void fragment() {
-	if (oar > 0.5 && wy < -0.015) discard; // 비친 그림에서 물 밑의 날이 물 위로 뒤집혀 보이지 않게 한다
 	vec3 c = texture(color_tex, UV, fsr_bias).rgb * COLOR.rgb * tint;
 	float up = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y;
 	float edge = wet_top * (0.55 + 0.9 * texture(noise_b, vec2(lpos.z * 0.55, 0.3)).r);
@@ -43,6 +46,6 @@ void fragment() {
 	if (snow_amount > 0.001) ALBEDO = mix(ALBEDO, SNOW_COL, snow_on(up, dot(c, vec3(0.4)), 0.5, 0.8) * (1.0 - wet) * (1.0 - swept));
 	ROUGHNESS = mix(rough, 0.32, wet * 0.8);
 	SPECULAR = mix(0.2, 0.5, wet);
-	EMISSION = ALBEDO * sea_light * outer * (0.62 - 0.38 * up) * (1.0 - smoothstep(0.0, 0.9, wy) * 0.6);
+	EMISSION = ALBEDO * sea_light * sea_k * outer * (0.62 - 0.38 * up) * (1.0 - smoothstep(0.0, 0.9, wy) * 0.6);
 	if (review_mask > 0.5) { ALBEDO = vec3(0.0); ROUGHNESS = 1.0; METALLIC = 0.0; SPECULAR = 0.0; EMISSION = rm_color(RM_STRUCTURE); }
 }

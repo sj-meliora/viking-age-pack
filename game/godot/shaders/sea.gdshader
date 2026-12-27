@@ -17,8 +17,9 @@ uniform vec3 deep : source_color = vec3(0.030, 0.105, 0.135);   // 물속에서 
 uniform vec3 thin : source_color = vec3(0.120, 0.420, 0.400);   // 햇빛이 비쳐 든 얇은 마루
 uniform float thin_k = 0.55;
 uniform float ripple_rms = 0.105; // 잔물결의 기울기
-uniform float foam_from = 0.30;   // 마루가 이만큼 접히면 흰 물이 인다
+uniform float foam_from = 0.20;   // 마루가 이만큼 접히면 흰 물이 인다
 uniform float foam_k = 0.85;
+uniform float surf_k = 1.0;       // 바위에 부서지는 흰 물의 폭
 global uniform float fsr_bias;
 global uniform vec3 sun_dir;
 // 배 (yard.gd)
@@ -59,6 +60,12 @@ void vertex() {
 	rise = o.y;
 	VERTEX += o;
 	NORMAL = vec3(0.0, 1.0, 0.0);
+}
+
+float lattice(float net, float cover, float px) {
+	float wide = 0.012 + 0.30 * cover * cover;
+	float web = 1.0 - smoothstep(wide * 0.35, wide, net);
+	return mix(web, cover * cover, smoothstep(0.25, 1.2, px)); // 그물의 줄이 화소보다 가늘면 덮인 몫으로 바꾼다
 }
 
 void fragment() {
@@ -161,16 +168,30 @@ void fragment() {
 	// 흰 물: 마루가 접히는 곳
 	float fold = 1.0 - (1.0 - jxx) * (1.0 - jzz) + jxz * jxz;
 	float lace = texture(noise_b, x0 * 0.115).r * 0.55 + texture(noise_b, x0 * 0.37 + 0.4).r * 0.45;
-	float foam = smoothstep(foam_from, foam_from + 0.16, fold + (lace - 0.5) * 0.55) * smoothstep(0.35, 0.65, lace) * foam_k * (0.4 + 0.6 * gust);
+	// 거품의 그물: 덮은 몫이 크면 메워지고, 작으면 가는 줄만 남는다. 문턱 하나로 끊으면 물에 뜬 흰 조각처럼 보인다
+	float crest = smoothstep(foam_from - 0.10, foam_from + 0.42, fold + (lace - 0.5) * 0.40) * (0.4 + 0.6 * gust);
+	float land = texture(land_map, (p - land_rect.xy) * land_rect.zw).a;
+	float net = 0.0;
+	if (crest > 0.02 || land > 0.72) { // 거품이 있는 곳에서만 읽는다
+		float lod = log2(max(sqrt(gl * gv) * sharp, 1e-3) * 512.0);
+		net = abs(textureLod(noise_b, x0 * 0.105 + 0.2, max(lod - 3.25, 0.0)).r - 0.5) * 0.55 + abs(textureLod(noise_b, x0 * 0.31 + vec2(0.7, haze_time * 0.006), max(lod - 1.69, 0.0)).r - 0.5) * 0.45;
+	}
+	float foam = lattice(net, crest, gl * 2.0) * smoothstep(0.03, 0.30, crest) * foam_k;
 	if (wake.g > 0.004) foam = max(foam, clamp(wake.g, 0.0, 1.0) * wake_foam * smoothstep(0.25, 0.75, texture(noise_b, p * 0.32).r * 0.6 + texture(noise_b, p * 0.75 + 0.3).r * 0.4 + wake.g * 0.25));
 
-	// 바위에 부딪는 흰 물: 너울의 마루가 닿을 때마다 부서지고, 사이에는 성긴 거품이 남는다
-	float land = texture(land_map, (p - land_rect.xy) * land_rect.zw).a;
-	if (land > 0.45) {
+	// 바위에 부딪는 흰 물: 너울을 맞는 쪽에서 마루가 닿을 때마다 부서지고, 물러난 자리에는 거품이 그물처럼 남아 흩어진다
+	vec2 lu = (p - land_rect.xy) * land_rect.zw;
+	if (land > 0.72) {
 		float gap = (1.0 - land) * 60.0; // 물가까지의 거리 (m)
-		float hit = smoothstep(-0.1, 0.5, rise + (lace - 0.5) * 0.5);
-		float surf = smoothstep(4.0 + 9.0 * hit, 1.0, gap) * (0.35 + 0.65 * hit) + 0.45 * smoothstep(22.0, 6.0, gap);
-		foam = max(foam, clamp(surf, 0.0, 1.0) * smoothstep(0.62, 0.30, 1.0 - lace) * 0.9);
+		vec2 e = 9.0 * land_rect.zw;
+		vec2 in_land = vec2(texture(land_map, lu + vec2(e.x, 0.0)).a - texture(land_map, lu - vec2(e.x, 0.0)).a, texture(land_map, lu + vec2(0.0, e.y)).a - texture(land_map, lu - vec2(0.0, e.y)).a);
+		float face = 0.30 + 0.70 * smoothstep(-0.3, 0.7, dot(in_land, normalize(wave[0].xy)) / (length(in_land) + 0.02));
+		float hit = smoothstep(-0.15, 0.40, rise);
+		float reach = (0.8 + 3.2 * hit * face) * surf_k;
+		float fill = 1.0 - smoothstep(reach * 0.5, reach + 0.4, gap + (lace - 0.5) * 2.4);
+		float rest = (1.0 - smoothstep(reach, reach + 9.0 * face, gap)) * 0.50;
+		float cover = max(fill, rest);
+		foam = max(foam, lattice(net, cover, gl) * smoothstep(0.0, 0.25, cover) * mix(0.50, 0.62 + 0.36 * lace, fill));
 	}
 
 	// 배의 물선 (water.gdshader와 같은 식): 배 안의 물은 그리지 않는다
@@ -201,7 +222,7 @@ void fragment() {
 	float glow = thin_k * clamp(rise * 0.9 + 0.35, 0.0, 1.4) * (0.25 + 0.75 * back) * clamp(dot(sl, -vh) * 2.2 + 0.25, 0.0, 1.0);
 	vec3 body = mix(deep, thin, clamp(glow, 0.0, 1.0) * 0.6);
 
-	ALBEDO = mix(body * (1.0 - fres), vec3(0.80, 0.84, 0.86), foam) * (1.0 - hull_ao * (1.0 - foam * 0.7));
+	ALBEDO = mix(body * (1.0 - fres), vec3(0.70, 0.74, 0.76), foam) * (1.0 - hull_ao * (1.0 - foam * 0.7));
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	ROUGHNESS = mix(clamp(sqrt(1.42 * sg * 0.75 + 0.0036), 0.10, 0.62), 0.9, foam);
 	SPECULAR = mix(0.26, 0.1, foam) * (1.0 - hull_ao * 0.8);

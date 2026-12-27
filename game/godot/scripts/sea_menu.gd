@@ -64,6 +64,14 @@ func setup(m, s) -> void:
 	tally.add_theme_font_size_override("font_size", 22)
 	tally.add_theme_color_override("font_color", INK)
 	col.add_child(tally)
+	var gap := Control.new()
+	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(gap)
+	var from := Label.new() # 구운 땅의 높이 자료의 사용 조건 (CC BY 4.0)
+	from.text = "땅의 높이 자료\n© Kartverket, CC BY 4.0"
+	from.add_theme_font_size_override("font_size", 14)
+	from.add_theme_color_override("font_color", Color(INK, 0.75))
+	col.add_child(from)
 	main.input.blockers.append_array([button, panel])
 	hide()
 

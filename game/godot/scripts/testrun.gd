@@ -1322,6 +1322,7 @@ func _to_sea() -> void:
 		var q := str(args.rough).split_floats(":")
 		s.heave = q[0]
 		s.breeze = q[1]
+		s.fixed = true
 	s.enter()
 	for kv in String(args.get("sea", "")).split(",", false):
 		var pv: PackedStringArray = kv.split(":")

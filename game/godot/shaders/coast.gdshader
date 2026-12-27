@@ -18,6 +18,7 @@ uniform vec3 rust : source_color = vec3(0.36, 0.30, 0.24);
 uniform vec3 wet : source_color = vec3(0.12, 0.12, 0.115);
 uniform vec3 snow : source_color = vec3(0.90, 0.92, 0.95);
 uniform float snow_line = 700.0;
+uniform vec4 swell = vec4(0.0); // 가장 긴 너울 (sea.gd의 wave[0]): 파수 x, z, 위상, 진폭
 global uniform vec3 day_tint;
 
 varying vec3 wp;
@@ -26,6 +27,14 @@ varying vec3 mesh_n; // 가까운 바위섬은 메시가 촘촘해서 점의 법
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	mesh_n = NORMAL;
+}
+
+vec4 plate(float k, float off, vec3 w, vec3 gx, vec3 gy) {
+	vec4 c = vec4(0.0);
+	if (w.x > 0.03) c += textureGrad(cliff_map, wp.zy * k + off, gx.zy * k, gy.zy * k) * w.x;
+	if (w.y > 0.03) c += textureGrad(cliff_map, wp.xz * k + off, gx.xz * k, gy.xz * k) * w.y;
+	if (w.z > 0.03) c += textureGrad(cliff_map, wp.xy * k + off, gx.xy * k, gy.xy * k) * w.z;
+	return c / (w.x * step(0.03, w.x) + w.y * step(0.03, w.y) + w.z * step(0.03, w.z));
 }
 
 void fragment() {
@@ -38,12 +47,16 @@ void fragment() {
 	float b = texture(noise_b, wp.xz * 0.0061 + wp.y * 0.0021).r;
 	float c = texture(noise_b, wp.xz * 0.047).r;
 	// 바위의 판과 틈: 비탈이 서 있는 쪽으로 붙인다
-	vec2 side = abs(n.x) > abs(n.z) ? vec2(wp.z, wp.y) : vec2(wp.x, wp.y);
 	float slope = 1.0 - n.y;
-	vec2 uv = mix(wp.xz, side, step(0.25, slope));
-	vec4 k0 = texture(cliff_map, uv / 11.0 + 0.17);
-	vec4 k1 = texture(cliff_map, uv / 34.0);
-	vec4 k2 = texture(cliff_map, uv / 173.0 + 0.3);
+	// 세 쪽에서 붙인 그림을 섞는다. 한 쪽만 고르면 쪽이 바뀌는 자리에 V자의 이음매가 보인다
+	vec3 tw = abs(n) * vec3(1.0, 0.75, 1.0);
+	tw *= tw;
+	tw *= tw;
+	tw /= tw.x + tw.y + tw.z;
+	vec3 gx = dFdx(wp), gy = dFdy(wp);
+	vec4 k0 = plate(1.0 / 11.0, 0.17, tw, gx, gy);
+	vec4 k1 = plate(1.0 / 34.0, 0.0, tw, gx, gy);
+	vec4 k2 = plate(1.0 / 173.0, 0.3, tw, gx, gy);
 	float near = 1.0 - smoothstep(250.0, 1400.0, dist);
 	float close = 1.0 - smoothstep(60.0, 260.0, dist);
 	float grain = mix(mix(k2.b, k1.b, near * 0.6), k0.b, close * 0.4);
@@ -60,7 +73,9 @@ void fragment() {
 	// 파도가 닿는 바위는 젖어 검고, 그 위의 띠는 풀이 없는 맨 바위다
 	float line = wp.y + (b - 0.5) * 2.2 + (c - 0.5) * 1.2;
 	col = mix(stone * 1.05, col, smoothstep(2.6, 5.4, line));
-	col = mix(wet, col, smoothstep(0.9, 2.1, line));
+	vec3 soaked = mix(wet, stone * 0.55, 0.45) * mix(0.75, 1.25, grain); // 검은 이끼가 앉은 젖은 바위
+	soaked = mix(vec3(0.066, 0.059, 0.043), soaked, smoothstep(0.25, 0.95, line)); // 물낯 바로 위의 갈색 해초
+	col = mix(soaked, col, smoothstep(0.9, 2.3, line));
 	float white = smoothstep(snow_line - 60.0, snow_line + 60.0, wp.y + (b - 0.5) * 260.0 + (grain - 0.5) * 160.0) * (1.0 - smoothstep(0.30, 0.52, slope));
 	col = mix(col, snow, white);
 	if (snow_amount > 0.001) { // 겨울: 물보라가 닿지 않는 높이부터 눕고 우묵한 곳에 눈이 앉고, 바람 맞는 등과 벼랑은 검게 남는다
@@ -70,6 +85,14 @@ void fragment() {
 		white = max(white, sw);
 	}
 	n = normalize(n + vec3((k0.r - 0.5) * close + (k1.r - 0.5) * near + (k2.r - 0.5), 0.0, (k0.g - 0.5) * close + (k1.g - 0.5) * near + (k2.g - 0.5)) * 0.62 * (0.35 + 0.65 * bare) * (1.0 - 0.6 * white));
+	// 물마루가 핥고 지나간 자리의 흰 거품. 물의 셰이더와 같은 너울을 따라 오르내린다
+	if (wp.y < 2.2 && dist < 900.0) {
+		float up = swell.w * sin(dot(swell.xy, wp.xz) + swell.z);
+		float top = up * 1.1 + 0.16 + (c - 0.5) * 0.35 + (texture(noise_b, wp.xz * 0.21).r - 0.5) * 0.5;
+		float low_k = smoothstep(top, top - 0.42, wp.y);
+		float froth = texture(noise_b, wp.xz * 0.83).r; // 흘러내리는 거품의 결. 문턱으로 끊으면 바위에 앉은 눈처럼 보인다
+		col = mix(col, vec3(0.58, 0.62, 0.64), low_k * mix(0.35, 0.95, smoothstep(0.30, 0.68, froth + low_k * 0.18)) * (1.0 - smoothstep(500.0, 900.0, dist)));
+	}
 	float hz = sea_haze(wp, CAMERA_POSITION_WORLD);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	ALBEDO = col * (1.0 - hz);

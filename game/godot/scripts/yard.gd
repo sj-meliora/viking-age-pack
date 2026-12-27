@@ -74,6 +74,7 @@ func _materials() -> void:
 		hm.set_shader_parameter("nrm", wm.normal_scale)
 		hm.set_shader_parameter("rough", wm.roughness)
 		hm.set_shader_parameter("tint", Vector3(wm.albedo_color.srgb_to_linear().r, wm.albedo_color.srgb_to_linear().g, wm.albedo_color.srgb_to_linear().b))
+		hm.set_shader_parameter("sea_light", w.hull_light)
 		mats["hull"] = hm
 		var om: ShaderMaterial = hm.duplicate()
 		om.set_shader_parameter("oar", 1.0)
@@ -328,6 +329,11 @@ func rock(dt: float) -> void:
 	if sea != null:
 		sea.mat.set_shader_parameter("hull_inv", boats[0][0].global_transform.affine_inverse())
 		sea.mat.set_shader_parameter("hull_dim", Vector4(WATERLINE.x, WATERLINE.y, maxf(glide, 0.0), _drift))
+		# 배 둘레의 물낯을 평면으로 본다: 젖은 띠와 되비친 빛이 이 면에서 잰 높이를 쓴다
+		var o: Vector3 = boats[0][0].global_position
+		var c := Vector2(o.x, o.z)
+		_water(Vector3(o.x, sea.height(c), o.z), Vector2(sea.height(c + Vector2(1.5, 0.0)) - sea.height(c - Vector2(1.5, 0.0)),
+			sea.height(c + Vector2(0.0, 1.5)) - sea.height(c - Vector2(0.0, 1.5))) / 3.0, SEA_LIGHT)
 	elif w.water_mat != null and not boats.is_empty():
 		var at: Transform3D = boats[0][1]
 		w.water_mat.set_shader_parameter("hull_pos", Vector4(at.origin.x, at.origin.z, at.basis.z.x, at.basis.z.z))
@@ -335,6 +341,14 @@ func rock(dt: float) -> void:
 		w.water_mat.set_shader_parameter("hull_tilt", Vector3(-now.basis.x.y, -now.basis.z.y, at.origin.y - now.origin.y))
 		w.water_mat.set_shader_parameter("hull_man", aboard)
 		w.water_mat.set_shader_parameter("hull_dim", Vector4(WATERLINE.x, WATERLINE.y, maxf(glide, 0.0), _drift))
+
+const SEA_LIGHT := 1.6 # 원해에서 물이 뱃전에 되비추는 빛의 세기 (집 앞은 1)
+func _water(at: Vector3, sl: Vector2, k: float) -> void:
+	for n in ["hull", "oar"]:
+		if not mats.has(n): continue
+		mats[n].set_shader_parameter("water_at", at)
+		mats[n].set_shader_parameter("water_sl", sl)
+		mats[n].set_shader_parameter("sea_k", k)
 
 # 카메라가 들어가면 안 되는 곳인가: 창고의 벽과 지붕
 func solid(p: Vector3) -> bool:

@@ -214,6 +214,8 @@ func _sit(tf: Transform3D, hold: Array, to: Dictionary) -> void:
 		_turn(sk, q[0], Basis(fwd, -tilt * 0.7 * q[1]) * Basis(side, (to.look.y - lean) * q[1]) * Basis(up, (to.look.x - twist * 0.8) * q[1]))
 	var foot_at: Vector3 = inv * (tf * Vector3(seat.x + to.feet, floor_y, seat.z))
 	var ground: Vector3 = inv * hero.position
+	var deck := (inv.basis * tf.basis.y).normalized() # 발은 기운 배의 바닥을 따라간다. 윗몸처럼 곧추세우면 바닥에서 미끄러진다
+	var abeam := deck.cross(fwd).normalized()
 	for q in [["L", 1.0, 1], ["R", -1.0, 0]]:
 		var n: String = q[0]
 		var s := float(q[1])
@@ -221,7 +223,7 @@ func _sit(tf: Transform3D, hold: Array, to: Dictionary) -> void:
 		var ids := [sk.find_bone("thigh." + n), sk.find_bone("shin." + n), sk.find_bone("foot." + n)]
 		var foot := sk.get_bone_global_pose(ids[2])
 		var ankle := (foot.origin - ground).dot(up)
-		two(sk, ids, foot_at + fwd * FEET.x + side * (FEET.y * s) + up * (ankle + 0.035), up + side * (0.16 * s), Basis(side, -deg_to_rad(FEET.z)) * foot.basis)
+		two(sk, ids, foot_at + fwd * FEET.x + abeam * (FEET.y * s) + deck * (ankle + 0.035), up + side * (0.16 * s), Basis(abeam, -deg_to_rad(FEET.z)) * foot.basis)
 		# 팔: 손목을 손잡이에 맞춘다. 손의 방향은 아래팔을 따르므로 두 번 되풀이한다
 		var arm := [sk.find_bone("upper_arm." + n), sk.find_bone("forearm." + n), sk.find_bone("hand." + n)]
 		var at: Vector3 = inv * (hold[q[2]][0] as Vector3)

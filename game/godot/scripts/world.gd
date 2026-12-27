@@ -708,6 +708,7 @@ var exposure_out := 1.0
 var saturation_out := 1.0
 var contrast_out := 1.0
 
+var hull_light := Vector3.ZERO # 배의 널이 만들어지기 전에 빛이 먼저 정해지므로 적어 두고 yard.gd가 읽는다
 func apply_mood(name: String) -> void:
 	mood = name
 	if time_name != "flow": clock = Daylight.clock_of(time_name, season, _late_rot())
@@ -765,9 +766,10 @@ func apply_mood(name: String) -> void:
 			gl *= Vector3(lc.r / l0.r, lc.g / l0.g, lc.b / l0.b) * key
 		water_mat.set_shader_parameter("sun_col", gl)
 	var sky_mean: Color = ((m.zenith as Color).srgb_to_linear() * 0.45 + (m.horizon as Color).srgb_to_linear() * 0.55) * float(m.air)
+	var hl := sky_mean * 0.65 # 물이 되비추는 하늘의 몫
+	hull_light = Vector3(hl.r, hl.g, hl.b)
 	if yard != null and yard.mats.has("hull"):
-		var hl := sky_mean * 0.65 # 물이 되비추는 하늘의 몫
-		for k in ["hull", "oar"]: yard.mats[k].set_shader_parameter("sea_light", Vector3(hl.r, hl.g, hl.b))
+		for k in ["hull", "oar"]: yard.mats[k].set_shader_parameter("sea_light", hull_light)
 	for sm_ in smoke_mats:
 		# 연기는 하늘빛을 받아 옅은 푸른 잿빛이다. 해가 나면 볕을 조금 더 받는다
 		var sl := sky_mean.get_luminance()
