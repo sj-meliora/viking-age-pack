@@ -621,6 +621,7 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	world.crops.update(p, world.grass_level)
 	world.animals.step(dt, hero.position, p)
 	world.people.step(dt, hero.position, p)
+	if world.foot_shade != null: world.foot_shade.step(hero, p)
 	var want_in := 1.0 if world.camera_inside(p) or world.yard.room_of(p) != null else 0.0
 	indoor_k = want_in if snap else lerpf(indoor_k, want_in, 1.0 - exp(-dt * 2.5))
 	world.env.tonemap_exposure = lerpf(world.exposure_out, EXPOSURE_IN / world.hall_k * lerpf(EXPOSURE_NIGHT_IN, 1.0, smoothstep(0.12, 0.75, world.day_k)), indoor_k)

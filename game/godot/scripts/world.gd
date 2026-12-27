@@ -108,6 +108,10 @@ func build() -> void:
 	people = People.new()
 	add_child(people)
 	people.build(self)
+	if not "--footshade=0" in OS.get_cmdline_user_args(): # 시험용
+		foot_shade = FootShade.new()
+		_add("footshade", foot_shade)
+		foot_shade.build(self)
 	_apply_far_light()
 	_apply_hall_light(mood_values(mood).get("sky_light", 1.0))
 	_grass()
@@ -3742,6 +3746,7 @@ func _add(group: String, n: Node) -> void:
 
 # 봄에만 피는 낮은 꽃: 풀밭에 흰 바람꽃과 노란 민들레가 무리 지어 핀다 (#33). 봄을 처음 켤 때 만든다
 var spring_only: Array[Node3D] = []
+var foot_shade: FootShade # 발밑의 그늘
 func _spring_flowers() -> void:
 	if meadow != null:
 		var pic := meadow.spring() # 그림으로 심은 봄꽃. 없으면(--meadow=0) 전의 메시 꽃을 심는다
