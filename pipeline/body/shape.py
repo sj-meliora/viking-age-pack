@@ -382,8 +382,53 @@ def skin_back(see, img, sil, B):
     return P
 
 
-def move_back(V, tris, tp, hk, see, P, B):
-    """등(몸통의 뒤쪽 반)을 앞뒤로만 옮겨, 옆에서 본 윤곽이 그림의 살이 끝나는 곳(P)에 닿게 한다. P가 있는 높이에서만 옮기고,
+def side_pictures(cfg, out, names):
+    """옆 그림들: 이름("t" = T 자세, "down" = 팔을 내린 자세)마다 (그림(float), 실루엣, 머리카락, 축척, 그림의 이름).
+    팔을 내린 옆 그림의 축척은 views.py와 같게 T 자세 옆 그림과 모습이 같은 정강이로 옮긴다(두 그림의 다리, 엉덩이, 배는 0.4 cm 안에서 겹친다)"""
+    import views as VW
+    res = {}
+    for n in names:
+        img, m, hair, cal, _, title = VW.pictures(cfg, out, n, only=("left",))["left"]
+        if hair.shape != m.shape: hair = np.asarray(Image.fromarray(hair.astype(np.uint8) * 255).resize(m.shape[::-1], Image.NEAREST)) > 127
+        res[n] = (img.astype(np.float32), m, hair, cal, title)
+    return res
+
+
+def skin_back_all(V, tris, pics, B):
+    """그림마다 skin_back으로 등이 끝나는 곳을 재고, 높이(2 mm)마다 가장 뒤의 값을 고른다: 등은 어느 그림에서 보이는 살보다 앞에 있지 않다.
+    T 자세 옆 그림과 팔을 내린 옆 그림은 허리와 등에서 0.4~1.1 cm 다르다(팔을 내린 쪽이 두껍다). 사용자가 게임 안의 팔 내린 옆모습을 보고
+    "등은 좀 더 두꺼워져야해"라고 해서(12-27), 두꺼운 쪽을 따른다(Claude가 정한 결정)"""
+    Ps = []
+    for n in B.get("pictures", ["t"]):
+        img, m, hair, cal, title = pics[n]; sil = render(V, tris, "left", cal, m.shape, scale=1.0)
+        print("  [%s]" % title, end=" "); Ps.append(skin_back({"cal.left": cal, "hair.left": hair}, img, sil, B))
+    if len(Ps) == 1: return Ps[0]
+    A = np.concatenate(Ps); key = np.round(A[:, 0] / 0.002).astype(int)
+    P = np.array([A[key == k][np.argmax(A[key == k][:, 1])] for k in np.unique(key)])
+    print("  등: 그림 %d장에서 높이마다 가장 뒤의 살을 고름 (%d줄, 그중 적어도 거기까지 %d줄)" % (len(Ps), len(P), (P[:, 2] == 1).sum()))
+    return P
+
+
+def skin_front(pics, F):
+    """옆 그림마다 몸의 앞선(머리카락을 뺀 실루엣의 가장 앞)을 F["from"]~F["to"] m에서 재고, 그림들의 평균을 낸다: [(z, y, 0)].
+    사용자: "명치 아래의 복부 라인은 좀 더 들어가야" (12-27). 잰 값: 가슴 밑(1.17~1.22 m)에서 모형이 두 그림보다 0.4~0.8 cm 앞이었다.
+    윤곽 맞추기는 넓은 면을 고르게 펴는 힘 때문에 가슴 밑의 오목한 곳을 다 따라가지 못한다"""
+    ax, sg = C.view_axis("left"); sg = int(np.sign(sg)); g = np.arange(F["from"], F["to"] + 1e-9, 0.002); Y = []
+    for n in F.get("pictures", ["t"]):
+        img, m, hair, cal, title = pics[n]; s, u0, v0 = cal
+        body = nd.binary_opening(m & ~nd.binary_opening(hair, iterations=2), iterations=2); zs, ys = [], []
+        for v in range(int(round(v0 - F["to"] / s)) - 2, int(round(v0 - F["from"] / s)) + 3):
+            c = np.nonzero(body[v])[0]
+            if len(c): zs.append((v0 - v) * s); ys.append(((c.min() if sg > 0 else c.max()) - u0) * s * sg)
+        o = np.argsort(zs); Y.append(np.interp(g, np.array(zs)[o], np.array(ys)[o]))
+    P = np.c_[g, np.mean(Y, 0), np.zeros(len(g))]
+    print("  배: 그림 %d장의 앞선을 평균함 (%.2f~%.2f m, 두 그림의 차이 가장 크게 %.1f mm)" % (len(Y), g[0], g[-1], (np.ptp(Y, 0).max() if len(Y) > 1 else 0) * 1000))
+    return P
+
+
+def move_back(V, tris, tp, hk, see, P, B, side="back"):
+    """side가 "front"면 몸통의 앞쪽 반을 같은 방법으로 앞선(P)에 맞춘다.
+    등(몸통의 뒤쪽 반)을 앞뒤로만 옮겨, 옆에서 본 윤곽이 그림의 살이 끝나는 곳(P)에 닿게 한다. P가 있는 높이에서만 옮기고,
     그 위아래 B["fade"] m에 걸쳐 0으로 줄인다. 줄 사이는 곧게 잇고, 차이는 B["smooth"] m로 편다. 몸통의 앞뒤 끝은 그림과 같게 옆에서 비춘
     윤곽으로 잰다(점의 높이 띠로 재면 메시의 가로 고리 때문에 고른 면도 2 cm씩 들쭉날쭉하다). 팔과 손, 머리와 목은 옮기지 않는다"""
     cal = see["cal.left"]; s, u0, v0 = cal; ax, sg = C.view_axis("left")
@@ -396,18 +441,21 @@ def move_back(V, tris, tp, hk, see, P, B):
         c = np.nonzero(sil[int(round(v0 - z / s))])[0]
         if len(c): a, b = (c.max() - u0) * s * sg, (c.min() - u0) * s * sg; yb[i], yf[i] = max(a, b), min(a, b)
     ok = np.isfinite(yb); yb = np.interp(g, g[ok], yb[ok]); yf = np.interp(g, g[ok], yf[ok])
-    o = np.argsort(P[:, 0]); need = P[o, 1] - np.interp(P[o, 0], g, yb)
+    edge = yb if side == "back" else yf
+    o = np.argsort(P[:, 0]); need = P[o, 1] - np.interp(P[o, 0], g, edge)
     need = np.where(P[o, 2] == 1, np.maximum(need, 0), need); dy = np.interp(g, P[o, 0], need)                       # 머리카락에 닿은 줄은 뒤로 미는 데만
     dy = np.where(g < z0, dy[np.searchsorted(g, z0)], np.where(g > z1, dy[np.searchsorted(g, z1) - 1], dy))
     dy = nd.gaussian_filter1d(dy, B["smooth"] / s, mode="nearest")
     t = np.clip(np.minimum(g - (z0 - B["fade"]), (z1 + B["fade"]) - g) / B["fade"], 0, 1); dy *= t * t * (3 - 2 * t)
     ybs, yfs = nd.gaussian_filter1d(yb, B["smooth"] / s), nd.gaussian_filter1d(yf, B["smooth"] / s)
-    ybv = np.interp(V[:, 2], g, ybs); ycv = (ybv + np.interp(V[:, 2], g, yfs)) / 2
-    w = np.clip((V[:, 1] - ycv) / np.maximum(ybv - ycv, 1e-3), 0, 1); w = w * w * (3 - 2 * w)
+    ybv = np.interp(V[:, 2], g, ybs); yfv = np.interp(V[:, 2], g, yfs); ycv = (ybv + yfv) / 2
+    if side == "back": w = np.clip((V[:, 1] - ycv) / np.maximum(ybv - ycv, 1e-3), 0, 1)
+    else: w = np.clip((ycv - V[:, 1]) / np.maximum(ycv - yfv, 1e-3), 0, 1)
+    w = w * w * (3 - 2 * w)
     out = V.copy(); move = tp.body & ~hk & (arm < 0.5); out[move, 1] += (w * np.interp(V[:, 2], g, dy))[move]
-    e = P[P[:, 2] == 0]; over = np.interp(e[:, 0], g, yb + dy) - e[:, 1]
-    print("등을 살이 끝나는 곳으로 옮김: %.2f~%.2f m에서 %+.1f~%+.1f cm, 옮긴 뒤 그림의 살보다 뒤로 나간 곳 가장 크게 %.1f mm, 앞에 남은 곳 가장 크게 %.1f mm"
-          % (z0, z1, dy.min() * 100, dy.max() * 100, max(over.max(), 0) * 1000, max(-over.min(), 0) * 1000))
+    e = P[P[:, 2] == 0]; over = np.interp(e[:, 0], g, edge + dy) - e[:, 1]
+    print("%s: %.2f~%.2f m에서 %+.1f~%+.1f cm(+는 뒤로), 옮긴 뒤 그림보다 뒤에 있는 곳 가장 크게 %.1f mm, 앞에 있는 곳 가장 크게 %.1f mm"
+          % ("등을 살이 끝나는 곳으로 옮김" if side == "back" else "배를 그림의 앞선으로 옮김", z0, z1, dy.min() * 100, dy.max() * 100, max(over.max(), 0) * 1000, max(-over.min(), 0) * 1000))
     return out
 
 
@@ -487,8 +535,10 @@ def main(cfg_path, out):
         V = follow_affine(V_before, V, tp.tris, tp.no_pull, cfg["shape"]["fit"]["no_pull"]["blend"]); print("젖꼭지 %d점의 움직임을 둘레의 아핀 변환으로 바꿈" % tp.no_pull.sum())
     if "skin_back" in cfg["shape"]["fit"]:                                             # 윤곽 맞추기가 비워 둔 옆 그림의 등(머리카락 높이)을 살이 끝나는 곳으로
         B = cfg["shape"]["fit"]["skin_back"]; hk = neck_pin(head, cfg["shape"]["fit"]) > 0
-        sil = render(V, tp.tris, "left", see["cal.left"], see["mask.left"].shape, scale=1.0)
-        V = move_back(V, tp.tris, tp, hk, see, skin_back(see, imgs["left"].astype(np.float32), sil, B), B)
+        Fr = cfg["shape"]["fit"].get("skin_front"); names = sorted(set(B.get("pictures", ["t"])) | set(Fr.get("pictures", ["t"]) if Fr else []))
+        pics = side_pictures(cfg, out, names)
+        V = move_back(V, tp.tris, tp, hk, see, skin_back_all(V, tp.tris, pics, B), B)
+        if Fr: V = move_back(V, tp.tris, tp, hk, see, skin_front(pics, Fr), dict(B, **Fr), side="front")
     s1 = check(V, tp.tris, tp, head, see, imgs, cfg["shape"]["fit"], out, "shape.jpg")
     print("윤곽에 맞춘 뒤 윤곽의 어긋남(mm, 중앙/95%):", {k: tuple(round(float(x), 1) for x in v) for k, v in s1.items()})
     span = leg_span(used); A = cfg.get("arms", {}); ka = A.get("scale", 1.0)

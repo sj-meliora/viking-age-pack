@@ -90,7 +90,7 @@ def main(cfg_path, out):
     armb = np.array([any(n.startswith(p) for p in ("upper_arm", "forearm", "hand", "thumb", "index", "middle", "ring", "pinky")) for n in nm])
     arm_v = (bn["w"] * armb[bn["j"].astype(int)]).sum(1); arm_t = arm_v[T].min(1) > 0.5
     arm_px = arm_v[T].max(1)[np.maximum(tid, 0)] > 0.5
-    acc = np.zeros((N, N, 3)); wsum = np.zeros((N, N)); fb_skin = np.zeros((N, N))
+    acc = np.zeros((N, N, 3)); wsum = np.zeros((N, N)); fb_skin = np.zeros((N, N)); accn = np.zeros((N, N, 3)); wn_sum = np.zeros((N, N))
     for view, mirror in (("front", False), ("back", False), ("left", False), ("left", True)):    # 앞과 뒤를 먼저 본다: 옆 그림은 그 둘이 살로 본 곳에 수영복을 칠하지 않는다
         img = np.asarray(Image.open(C.at(cfg["pictures"][view])).convert("RGB"), np.float32); H, W = img.shape[:2]
         cal = see["cal." + view]; ok = see["mask." + view] & ~see["hair." + view]
@@ -118,11 +118,27 @@ def main(cfg_path, out):
         wv = np.where(seen, facing, 0.0)
         if view in ("front", "back"): fb_skin = np.maximum(fb_skin, np.where(navy, 0.0, wv))
         acc += col * wv[..., None]; wsum += wv
+        wn = wv * navy; accn += col * wn[..., None]; wn_sum += wn                  # 그림마다 수영복으로 본 몫을 따로 모은다
         print("  %s%s: 비친 화소 %d개" % (view, "(뒤집음)" if mirror else "", (wv > 0).sum()))
     col = np.where(wsum[..., None] > 0, acc / np.maximum(wsum, 1e-9)[..., None], 0); conf = np.clip(wsum / Pt["sure"], 0, 1)
     # 살과 수영복: 수영복은 짙은 남색이다
-    lum = col.mean(-1); suit = (wsum > 0) & (lum < Pt["suit_lum"]) & (col[..., 2] > col[..., 0])
-    suit = nd.binary_opening(suit, iterations=1); skin = (wsum > 0) & ~suit
+    SV = Pt.get("suit_vote")
+    if SV:
+        # 그림마다의 판정을 무게로 나눠 가진다(수영복의 몫). 어느 그림에도 없는 곳(앞 그림은 비스듬하고, 옆 그림은 T 자세의 팔이 가린 윗도리의 바깥 끝)은
+        # 둘레의 몫으로 채운다. 전에는 그런 곳을 모두 살로 채워서, 앞 그림이 칠한 윗도리와 옆 그림이 칠한 윗도리 사이가 살로 갈라져 보였다
+        # (사용자: 겨드랑이 옆 윗도리의 가장자리가 들쭉날쭉하다, 12-27). 판정의 몫은 SV["sigma"] 화소로 펴서 가장자리를 고르게 한다
+        seen_any = wsum > 0; vote = np.where(seen_any, wn_sum / np.maximum(wsum, 1e-9), 0.0)
+        vote = push_pull(vote[..., None], seen_any.astype(float))[..., 0]; hf = has.astype(float)
+        vote = nd.gaussian_filter(vote * hf, SV["sigma"]) / np.maximum(nd.gaussian_filter(hf, SV["sigma"]), 1e-6)
+        suit = nd.binary_opening(has & (vote > SV["at"]), iterations=1); ws = wsum - wn_sum
+        hole, nh = nd.label(nd.binary_fill_holes(suit) & ~suit); size = np.bincount(hole.ravel())      # 수영복 안의 작은 구멍(옆 그림의 수영복을 앞 그림의 살 때문에 뺀 자리)은 메운다
+        small = (size < SV["hole_px"]); small[0] = False; suit |= small[hole]
+        col = np.where(suit[..., None], accn / np.maximum(wn_sum, 1e-9)[..., None], (acc - accn) / np.maximum(ws, 1e-9)[..., None])   # 수영복은 수영복으로 본 색만, 살은 살로 본 색만 섞는다
+        conf = np.clip(np.where(suit, wn_sum, ws) / Pt["sure"], 0, 1); skin = has & ~suit & (ws > 0); lum = col.mean(-1)
+        print("수영복의 판정: 그림에 없던 곳 중 수영복으로 채운 화소 %d, 살 %d" % ((suit & ~seen_any).sum(), (has & ~suit & ~seen_any).sum()))
+    else:
+        lum = col.mean(-1); suit = (wsum > 0) & (lum < Pt["suit_lum"]) & (col[..., 2] > col[..., 0])
+        suit = nd.binary_opening(suit, iterations=1); skin = (wsum > 0) & ~suit
     # 구워진 명암을 편다: 살의 밝기를 크게 흐린 것으로 나누고 살 전체의 가운데 밝기를 곱한다
     sl = np.where(skin, lum, 0); sw = skin.astype(float)
     low = nd.gaussian_filter(sl, Pt["shade_sigma"]) / np.maximum(nd.gaussian_filter(sw, Pt["shade_sigma"]), 1e-6)
@@ -149,7 +165,10 @@ def main(cfg_path, out):
     fillw = np.where(skin, conf, 0) ** 0.5 * np.clip(col.mean(-1) / mid, 0, 1) ** Pt["fill_dark_pow"]
     filled = push_pull(np.where(skin[..., None], col, 0), fillw)
     col = np.where((conf[..., None] > 0) & (suit[..., None] | skin[..., None]), col * conf[..., None] + filled * (1 - conf[..., None]), filled)
-    col = np.where(suit[..., None], np.where(wsum[..., None] > 0, acc / np.maximum(wsum, 1e-9)[..., None], col), col)
+    if SV:
+        sok = (suit & (wn_sum > 0)).astype(float); scol = push_pull(np.where(sok[..., None] > 0, accn / np.maximum(wn_sum, 1e-9)[..., None], 0), sok)
+        col = np.where(suit[..., None], np.where((wn_sum > 0)[..., None], accn / np.maximum(wn_sum, 1e-9)[..., None], scol), col)
+    else: col = np.where(suit[..., None], np.where(wsum[..., None] > 0, acc / np.maximum(wsum, 1e-9)[..., None], col), col)
     # 목의 경계: 머리의 살빛(0.1.102의 살 아틀라스)으로 잇는다. 경계 안쪽 한 칸(살 밑에 깔리는 곳)은 아틀라스의 색 그대로다
     sk = hp["parts"]["skin"]; kt = sk["tri"][hp["skin_keep"]]; kv = np.unique(kt); kv = kv[(sk["pos"][kv, 2] < Pt["seam_top"])]
     atlas = np.asarray(Image.open(C.at(cfg["head_reuse"]["atlas"])).convert("RGB"), np.float32); Ha, Wa = atlas.shape[:2]

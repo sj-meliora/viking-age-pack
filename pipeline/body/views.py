@@ -114,19 +114,20 @@ def strings_off(img, mask, s, width=0.008):
     return m
 
 
-def pictures(cfg, work, pose="down"):
-    """방향마다 (그림, 실루엣, 머리카락, 축척, 축의 이름, 그림의 이름). pose가 "t"면 T 자세 그림 세 장(see.py가 정한 축척)"""
+def pictures(cfg, work, pose="down", only=None):
+    """방향마다 (그림, 실루엣, 머리카락, 축척, 축의 이름, 그림의 이름). pose가 "t"면 T 자세 그림 세 장(see.py가 정한 축척). only: 이 방향들만"""
     see = np.load(os.path.join(work, "see.npz")); P = cfg["pictures"]; sh = cfg["see"]["shadow"]; out = {}
     fit = lambda m, img: m if m.shape == img.shape[:2] else np.asarray(Image.fromarray(m.astype(np.uint8) * 255).resize((img.shape[1], img.shape[0]), Image.NEAREST)) > 127
     seg = lambda img: SEE.hair(img, SEE.model_file(os.path.join(work, "models"), "selfie_multiclass.tflite", SEE.SEG_URL))
     if pose == "t":
-        for k in ("front", "left", "back"):
+        for k in only or ("front", "left", "back"):
             img = np.asarray(Image.open(C.at(P[k])).convert("RGB"))
             out[k] = (img, strings_off(img, fit(see["mask." + k], img), see["cal." + k][0]), fit(see["hair." + k], img), see["cal." + k], k, "T 자세 %s 그림" % {"front": "앞", "left": "옆", "back": "뒤"}[k])
         return out
-    img = np.asarray(Image.open(C.at(P["down"])).convert("RGB")); m = SEE.silhouette(img, sh)
-    cal = calibrate(img, m, float(see["height"]), float(see["floor"])); out["front"] = (img, strings_off(img, m, cal[0]), seg(img), cal, "front", "팔을 내린 앞 그림")
-    for k in ("left", "back"):
+    if not only or "front" in only:
+        img = np.asarray(Image.open(C.at(P["down"])).convert("RGB")); m = SEE.silhouette(img, sh)
+        cal = calibrate(img, m, float(see["height"]), float(see["floor"])); out["front"] = (img, strings_off(img, m, cal[0]), seg(img), cal, "front", "팔을 내린 앞 그림")
+    for k in [k for k in ("left", "back") if not only or k in only]:
         img_t = np.asarray(Image.open(C.at(P[k])).convert("RGB")); mt = fit(see["mask." + k], img_t)
         name = {"left": "옆", "back": "뒤"}[k]
         if P.get("down_" + k):
