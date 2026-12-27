@@ -1788,6 +1788,7 @@ func _review_seqs() -> Array:
 		["boat-side", Vector2(70.0, 2.0), 0.0, [1.35, 0.14, 4.6], IDLE, 36, 0.0],
 		["boat-home", Vector2(34.0, 2.0), 0.0, [PI - 0.5, 0.14, 4.6], IDLE, 36, 0.0],
 		["boat-down", Vector2(50.0, 2.0), 0.0, [0.5, 0.42, 3.4], IDLE, 36, 0.0],
+		["boat-low", Vector2(60.0, 2.0), 0.0, [1.9, 0.03, 10.0], IDLE, 36, 0.0], # 물에 비친 배와 사람
 		# 밤하늘을 천천히 훑는다: 별이 켜졌다 꺼지는지 (#41). --times=night --time-seqs=night-pan으로 본다. 자가 점검의 기본 구간은 아니다
 		["night-pan", Vector2(6.9, 36.5), 1.30, [4.34, -0.10, 4.6], IDLE, 30, 0.003],
 		# 가끔 부는 센 바람의 앞머리가 풀밭과 보리밭을 쓸고 지나간다. 마지막 값은 앞머리가 시작하는 자리(주인공에서 바람이 오는 쪽으로 몇 m)다.
@@ -2027,6 +2028,8 @@ func _review_seq(sq: Array, dir: String, every: int) -> void:
 		main.ride.cancel()
 		if String(sq[0]).begins_with("boat-"): # 배를 타는 구간: 둘째 값은 [길의 몇 m, 빠르기], 카메라의 방향은 뱃머리에서 잰 각이다
 			main.ride.begin(sq[1].x, sq[1].y)
+			var tl := String(args.get("tilt", "")).split_floats(",", false) # --tilt=이물,옆,깊이 (도, 도, m): 배를 기울여 놓고 안에 물이 보이는지 본다 (#60)
+			if tl.size() == 3: main.ride.tilt_test = Vector3(deg_to_rad(tl[0]), deg_to_rad(tl[1]), tl[2])
 			_set_cam(main.ride.yaw + PI + sq[3][0], sq[3][1], sq[3][2])
 		else: _set_cam(sq[3][0], sq[3][1], sq[3][2])
 		for i in 20: _step(dt, sq[4])

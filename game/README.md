@@ -401,7 +401,7 @@ CPU로 그린 값이라 폰의 시간과는 다르다. 폰에서는 아직 재�
 - **배 타기 시험 (`boat_ride.gd`, #59, Claude가 정한 결정):** 낚시(마일스톤 6)를 만들기 전에 물 위의 흔들림과 폰의 시간을 보려고 넣은 시험용이다. 선착장의 배 옆에서 "배 타기 (시험)"를 누르면 주인공이 배에 앉고, 배가 농장 앞의 물을 266 m 돌아 돌아온다. "내리기"를 누르면 바로 선착장에 선다. 조작은 없다.
   - **길과 범위:** 도는 길은 `boat_ride.gd`의 `PATH`이고, 앞으로 다닐 범위의 안은 [`design/boat-range.jpg`](design/boat-range.jpg)다(`python3 game/design/boat_range.py <게임의 data 폴더> <길.json> <출력.jpg>`).
   - **그림자:** 배를 탄 동안에는 그림자를 12 m까지만 촘촘하게 그린다(`world.gd`의 `shadow_reach`).
-  - **시험:** `--headless -- --test=ride`가 물의 깊이, 버튼, 한 바퀴 동안 화면의 빠르기가 튀지 않는지, 발이 배에 붙어 있는지, 내린 뒤에 걸을 수 있는지를 본다. 폰과 같은 조건의 구간은 `boat-out`, `boat-side`, `boat-home`, `boat-down`이다([`review/phone/`](review/phone)).
+  - **시험:** `--headless -- --test=ride`가 물의 깊이, 버튼, 한 바퀴 동안 화면의 빠르기가 튀지 않는지, 발이 배에 붙어 있는지, 내린 뒤에 걸을 수 있는지를 본다. 폰과 같은 조건의 구간은 `boat-out`, `boat-side`, `boat-home`, `boat-down`, `boat-low`(물에 비친 배와 사람)다. `--tilt=이물,옆,깊이`(도, 도, m)는 배를 기울인 채로 둬서 배 안에 물이 보이는지 본다 (#60)([`review/phone/`](review/phone)).
 - **가구를 쓰기 (`furniture_use.gd`, #47, Claude가 정한 결정):** 통로 쪽 긴 의자에 앉고, 부부 침대에 눕고, 전리품을 가까이 본다. 동작은 [`pipeline/humanoid/furniture_motion.py`](../pipeline/humanoid/furniture_motion.py)가 만든다.
   - **하는 법:** 가구에서 1.7 m 안에 들어가면 버튼(앉기, 눕기, 보기)이 뜬다(`interact.gd`가 고른다). 누르면 주인공이 그 자리로 걸어가 돌아서서 앉거나 눕는다. "일어나기"를 누르거나 조이스틱을 밀면 일어난다.
   - **신:** 침대에 오르기 전에 신을 벗어 침대 옆에 두고, 일어날 때 그 신을 신는다(누울 때만 맨발인 것은 사용자의 결정).

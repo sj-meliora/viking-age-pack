@@ -63,6 +63,16 @@ func _materials() -> void:
 		var fresh: BaseMaterial3D = mats.wood.duplicate()
 		fresh.albedo_color = Color(1.30, 1.16, 0.92)
 		mats["fresh"] = fresh
+	# 물에 뜬 배의 널: 같은 그림에 젖은 띠와 물에서 되비친 빛을 더한다 (#60)
+	if mats.get("wood") is BaseMaterial3D:
+		var hm: ShaderMaterial = w._shader_mat("res://shaders/hull.gdshader")
+		var wm: BaseMaterial3D = mats.wood
+		hm.set_shader_parameter("color_tex", wm.albedo_texture)
+		hm.set_shader_parameter("normal_tex", wm.normal_texture)
+		hm.set_shader_parameter("nrm", wm.normal_scale)
+		hm.set_shader_parameter("rough", wm.roughness)
+		hm.set_shader_parameter("tint", Vector3(wm.albedo_color.srgb_to_linear().r, wm.albedo_color.srgb_to_linear().g, wm.albedo_color.srgb_to_linear().b))
+		mats["hull"] = hm
 	# 감긴 밧줄: 줄과 꼬임을 그림에 둔다 (rope.py). 줄을 하나씩 모형으로 만들면 멀리서 화소보다 가늘어져 일렁인다 (#22)
 	if ResourceLoader.exists("res://assets/farm/rope.png"):
 		var rp: ShaderMaterial = w._shader_mat("res://shaders/rope.gdshader")
@@ -168,7 +178,9 @@ func _place(kind: String, items: Array) -> void:
 			mi.transform = tf
 			for i in mi.mesh.get_surface_count():
 				var bm: Material = mi.mesh.surface_get_material(i)
-				if bm != null and mats.has(bm.resource_name): mi.set_surface_override_material(i, mats[bm.resource_name])
+				if bm == null: continue
+				var bn := "hull" if bm.resource_name == "wood" and inf.get("bob", false) and not key.ends_with("_refl") and mats.has("hull") else bm.resource_name
+				if mats.has(bn): mi.set_surface_override_material(i, mats[bn])
 			# 지붕의 풀 카드는 그림자를 드리우지 않는다 (롱하우스와 같다)
 			if key.ends_with("_grass"): mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			# 물 밑을 뺀 판은 물에 비치는 그림에만 그린다
@@ -282,15 +294,30 @@ func _process(dt: float) -> void:
 func moor(tf: Transform3D) -> void:
 	for b in boats: b[1] = tf
 
+# 배가 기운 몫 (이물이 숙은 각, 옆으로 기운 각, 잠긴 깊이 m): 사람의 무게와 도는 힘. boat_ride.gd가 넣는다 (#60)
+var heel := Vector3.ZERO
+var glide := 0.0 # 배의 빠르기 (m/s)
+var _drift := 0.0 # 뱃전의 거품이 배에 대해 뒤로 흐른 거리 (m)
+var aboard := Vector3.ZERO # 배에 앉은 사람의 자리(배의 x, z)와 1. 아무도 없으면 0
+const WATERLINE := Vector2(2.665, 0.665) # 물선의 반길이와 반폭 (m). 배의 모형에서 물의 높이를 잘라 쟀다
+
 func rock(dt: float) -> void:
 	_bob_t += dt
+	_drift = fposmod(_drift + glide * 0.25 * dt, 200.0) # 노이즈 그림이 되풀이되는 거리(0.45와 1.2의 배수)에서 처음으로 돌아간다
 	var t := _bob_t
 	var y := 0.010 * sin(t * 1.05) + 0.005 * sin(t * 1.73 + 1.1)
 	var roll := deg_to_rad(0.7 * sin(t * 0.83 + 0.4) + 0.3 * sin(t * 1.51))
 	var pitch := deg_to_rad(0.4 * sin(t * 0.61 + 2.0))
 	for b in boats:
 		var tf: Transform3D = b[1]
-		b[0].transform = Transform3D(tf.basis * Basis.from_euler(Vector3(pitch, 0, roll)), tf.origin + Vector3(0, y, 0))
+		b[0].transform = Transform3D(tf.basis * Basis.from_euler(Vector3(pitch + heel.x, 0, roll + heel.y)), tf.origin + Vector3(0, y - heel.z, 0))
+	if w.water_mat != null and not boats.is_empty():
+		var at: Transform3D = boats[0][1]
+		w.water_mat.set_shader_parameter("hull_pos", Vector4(at.origin.x, at.origin.z, at.basis.z.x, at.basis.z.z))
+		var now: Transform3D = boats[0][0].transform
+		w.water_mat.set_shader_parameter("hull_tilt", Vector3(-now.basis.x.y, -now.basis.z.y, at.origin.y - now.origin.y))
+		w.water_mat.set_shader_parameter("hull_man", aboard)
+		w.water_mat.set_shader_parameter("hull_dim", Vector4(WATERLINE.x, WATERLINE.y, glide, _drift))
 
 # 카메라가 들어가면 안 되는 곳인가: 창고의 벽과 지붕
 func solid(p: Vector3) -> bool:

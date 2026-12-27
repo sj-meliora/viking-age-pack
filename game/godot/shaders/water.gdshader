@@ -65,6 +65,16 @@ uniform vec3 ice_col : source_color = vec3(0.66, 0.72, 0.76); // 물가의 얇�
 global uniform vec3 hero_pos;
 global uniform float hero_wake;   // 물속을 걷는 정도 (0~1, main.gd)
 global uniform float fsr_bias;    // FSR이 낮춘 밉맵의 치우침을 되돌린다 (main.gd)
+// 배 하나가 물과 만나는 선 (#60, Claude가 정한 결정). 배의 크기를 값으로 받아서 다른 배에도 쓴다. yard.gd의 rock()이 넣는다
+uniform vec4 hull_pos = vec4(0.0, 0.0, 0.0, 1.0); // 가운데의 x, z와 뱃머리 방향의 sin, cos
+uniform vec4 hull_dim = vec4(0.0); // 물선의 반길이, 반폭(m), 빠르기(m/s), 거품이 뒤로 흐른 거리(m). 반길이가 0이면 배가 없다
+uniform vec3 hull_tilt = vec3(0.0); // 기운 배가 잠긴 깊이: 옆으로 1 m마다, 앞뒤로 1 m마다, 가운데 (m)
+uniform vec4 hull_side = vec4(1.165, 1.20, 0.45, 0.55); // 뱃전의 길이와 폭이 물선의 몇 배인지, 가운데 뱃전의 높이(m), 양 끝에서 더 높은 만큼(m)
+uniform vec3 hull_man = vec3(0.0);  // 배에 앉은 사람의 자리(옆, 앞뒤)와, 사람이 탔는지(1)
+uniform float hull_near = 1.0;     // 0이면 배의 비친 모양도 먼 산처럼 읽는다 (견주기용)
+uniform float hull_shade = 0.62;   // 뱃전에 붙은 물에서 덜어내는 빛의 몫
+uniform float hull_foam = 0.40;    // 달리는 배의 이물 둘레에 이는 거품의 진하기. 멈춘 배에는 이것의 1/4만 남긴다
+uniform float hull_line = 0.045;   // 그 거품의 폭 (m)
 uniform float clear_depth = 0.5; // 시선이 닿는 바닥이 이 깊이(m)일 때 바닥이 63% 가려진다
 uniform float swash_h = 0.055;     // terrain.gdshader의 swash_h, swash_t와 같은 값
 uniform float swash_t = 5.6;
@@ -201,6 +211,29 @@ vec3 refl_blur(vec2 ruv, float sv, float hy, float up, float wide) {
 	return mix(soft_at(ruv, k, wide), soft_at(ruv, k + 1.0, wide), w);
 }
 
+// 물의 점 q(배의 좌표: 옆, 앞뒤)에서 수평으로 d 방향, 1 m마다 k m씩 오르는 반사된 빛이 배에 닿는 거리(x)와, 배를 비추는 몫(y).
+// 배의 둘레는 활 모양의 원호 둘이 만난 꼴로 본다. 뱃전을 넘어간 빛은 앉은 사람에 닿을 때만
+// 가까이 읽는다. 그 뒤의 하늘까지 가까이 읽으면, 산 사이의 밝은 하늘이 흩어지지 않은 네모로 비친다 (#60)
+vec2 hull_hit(vec2 q, vec2 d, float k) {
+	float ha = hull_dim.x * hull_side.x, hb = hull_dim.y * hull_side.y;
+	float cr = (ha * ha + hb * hb) / (2.0 * hb), cx = cr - hb;
+	float t0 = 0.0, t1 = 1e4;
+	for (int i = 0; i < 2; i++) {
+		vec2 o = vec2(q.x + (i == 0 ? cx : -cx), q.y);
+		float b = dot(o, d), disc = b * b - dot(o, o) + cr * cr;
+		if (disc <= 0.0) return vec2(0.0);
+		t0 = max(t0, -b - sqrt(disc));
+		t1 = min(t1, -b + sqrt(disc));
+	}
+	if (t1 <= t0) return vec2(0.0);
+	vec2 m = hull_man.xy - q;
+	float mid = clamp(dot(m, d), t0, t1);
+	float man = hull_man.z * (1.0 - smoothstep(0.12, 0.30, abs(m.x * d.y - m.y * d.x))) * (1.0 - smoothstep(1.3, 1.7, k * mid));
+	float ez = (q.y + d.y * t0) / ha;
+	float on = 1.0 - smoothstep(-0.04, 0.04, k * t0 - hull_side.z - hull_side.w * ez * ez);
+	return vec2(mix(mid, t0, on), smoothstep(0.0, 0.8, t1 - t0) * max(on, man));
+}
+
 void fragment() {
 	vec3 wpos = water_point(SCREEN_UV, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX, CAMERA_POSITION_WORLD);
 	vec2 p = wpos.xz;
@@ -310,6 +343,35 @@ void fragment() {
 		foam = max(foam, (1.0 - smoothstep(0.18, 0.52, hd + (lace - 0.55) * 0.35)) * 0.45 * hero_wake);
 	}
 
+	// 배의 물선: 앞뒤가 뾰족한 배의 반폭은 반폭 × (1 - |길이의 비율|^2.3)^0.8이다 (beach.py의 boat와 같은 식)
+	float hull_ao = 0.0, hull_cut = 1.0;
+	vec2 hpx = dFdx(p), hpy = dFdy(p);
+	if (hull_dim.x > 0.0) {
+		vec2 hq = p - hull_pos.xy;
+		float ahead = hq.x * hull_pos.z + hq.y * hull_pos.w; // 이물 쪽이 +
+		hq = vec2(hq.x * hull_pos.w - hq.y * hull_pos.z, ahead); // 옆, 앞뒤
+		float sunk = clamp(dot(vec3(hq, 1.0), hull_tilt), -0.25, 0.25); // 이 자리의 배가 잠긴 깊이
+		float hx = hq.x;
+		hq = abs(hq);
+		if (hq.x < hull_dim.y + 1.2 && hq.y < hull_dim.x + 1.2) {
+			float hs = clamp(hq.y / hull_dim.x, 0.0, 0.995);
+			float hb = 1.0 - pow(hs, 2.3);
+			float hk = hull_dim.y / hull_dim.x * 1.84 * pow(hs, 1.3) * pow(hb, -0.2); // 물선이 휜 정도
+			float he = max((hq.x - hull_dim.y * pow(hb, 0.8)) / sqrt(1.0 + hk * hk), hq.y - hull_dim.x); // 물선에서 바깥으로 잰 거리(m)
+			he -= sunk * 0.95; // 뱃전이 위로 갈수록 45도쯤 벌어져서, 잠긴 만큼 물선이 바깥으로 옮겨 간다
+			hull_ao = exp(-max(he, 0.0) / 0.20) * hull_shade;
+			float run = clamp(hull_dim.z / 2.0, 0.0, 1.0);
+			float bow = smoothstep(-0.6, 1.0, ahead / hull_dim.x);
+			// 거품의 무늬는 배에 붙어서 뒤로 천천히 흐른다. 물에 붙이면 배가 달릴 때 무늬가 한 장에 수십 화소씩 지나가 알갱이가 깜박인다
+			vec2 bq = vec2(hx, ahead + hull_dim.w);
+			float bw = textureGrad(noise_b, bq * 0.45, hpx * 0.9, hpy * 0.9).r;
+			float bit = textureGrad(noise_b, bq * 1.2 + 0.37, hpx * 3.0, hpy * 3.0).r * 0.65 + bw * 0.45;
+			float hw = hull_line * (0.35 + 1.5 * bw) * mix(1.0, 1.0 + 1.6 * bow, run);
+			foam = max(foam, (1.0 - smoothstep(hw * 0.15, hw, he)) * smoothstep(0.36, 0.86, bit) * hull_foam * mix(0.25, 0.45 + 0.55 * bow, run));
+			hull_cut = smoothstep(-0.08, -0.05, he); // 배 안의 물은 그리지 않는다
+		}
+	}
+
 	// 비친 산과 하늘: 물결에 기운 면에서 반사된 방향으로 refl_dist만큼 간 점을 반사 카메라에 투영한다.
 	// 잔잔한 면에서는 이 점이 물의 점과 같은 화소에 비치고, 기운 면에서는 그만큼 옆의 그림을 읽는다.
 	vec3 refl = vec3(0.0);
@@ -337,6 +399,19 @@ void fragment() {
 		if (m > 0.002) {
 			float ho = sqrt(max(dh * dh - soft_h * soft_h, 0.0));
 			refl = mix(refl, (refl_blur(ruv + vec2(ho, 0.0), sv, hy, up, 1.0) + refl_blur(ruv - vec2(ho, 0.0), sv, hy, up, 1.0)) * 0.5, m);
+		}
+		// 바로 옆의 배와 사람: refl_dist만큼 먼 것으로 읽으면 물결에 실제보다 크게 흩어져 사라진다. 빛이 배에 닿는 자리를 읽는다 (#60)
+		vec2 hr = p - hull_pos.xy;
+		if (hull_dim.x > 0.0 && hull_near > 0.0 && dot(hr, hr) < (hull_dim.x + 7.0) * (hull_dim.x + 7.0)) {
+			float rl = max(length(r.xz), 1e-3);
+			vec2 rd = r.xz / rl;
+			vec2 hit = hull_hit(vec2(hr.x * hull_pos.w - hr.y * hull_pos.z, hr.x * hull_pos.z + hr.y * hull_pos.w),
+				vec2(rd.x * hull_pos.w - rd.y * hull_pos.z, rd.x * hull_pos.z + rd.y * hull_pos.w), r.y / rl);
+			if (hit.y > 0.002) {
+				vec4 cp = refl_vp * vec4(wpos + vec3(rd.x, r.y / rl, rd.y) * hit.x, 1.0);
+				float part = hit.x / (hit.x + length(wpos - CAMERA_POSITION_WORLD)); // 가까운 것은 물결에 그만큼 덜 흩어진다
+				refl = mix(refl, refl_blur(vec2(cp.x / cp.w * 0.5 + 0.5, 0.5 - cp.y / cp.w * 0.5), sv * part, hy, up, 0.0), hit.y * hull_near);
+			}
 		}
 	}
 	// 해의 반짝임: 물결이 해를 비추는 자리. 화소보다 작은 물결이 많으면 넓고 약하게 퍼진다.
@@ -387,8 +462,9 @@ void fragment() {
 		float knee = mix(1.0, (min(ml, refl_knee) + over / (1.0 + over / refl_knee)) / max(ml, 1e-4), 1.0 - smoothstep(0.10, 0.6, pix_m));
 		mir *= knee;
 	}
-	EMISSION = (mir + sun_col * glint * (1.0 - foam)) * refl_on;
-	ALPHA = clamp(mix(a, 1.0, fres) + foam * 0.8, 0.0, 1.0);
+	EMISSION = (mir + sun_col * glint * (1.0 - foam)) * refl_on * (1.0 - hull_ao);
+	ALBEDO *= 1.0 - hull_ao * (1.0 - foam * 0.7);
+	ALPHA = clamp(mix(a, 1.0, fres) + foam * 0.8, 0.0, 1.0) * hull_cut;
 	// 겨울: 잔잔하고 얕은 물가에 얇은 얼음이 언다. 가장자리는 들쭉날쭉하고, 조각난 판 사이로 물이 보인다. 얼음은 물결이 없고
 	// 하늘을 흐리게만 비춘다. 물가에 붙은 쪽에는 눈이 얹힌다 (#33, Claude가 정한 결정)
 	float ice = 0.0;

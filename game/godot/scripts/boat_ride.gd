@@ -31,6 +31,8 @@ var t := 0.0
 var s := 0.0
 var v := 0.0
 var yaw := 0.0
+var tilt_test := Vector3.ZERO # 시험용: 배를 이만큼 기운 채로 둔다 (testrun.gd의 --tilt=이물,옆,깊이)
+var settle := 0.0 # 배에 탄 뒤로 흐른 시간(초)
 var turn := 0.0 # 뱃머리가 도는 빠르기(rad/s)
 var dark := 0.0
 var eye := Vector3.ZERO
@@ -78,6 +80,9 @@ func begin(s0: float, v0: float) -> void:
 	dark = 0.0
 	yard.riding = true
 	hero.afloat = true
+	hero.mirror(true)
+	yard.aboard = Vector3(SEAT.x, SEAT.z, 1.0)
+	settle = 0.0
 	hero.wade = 0.0
 	hero.speed = 0.0
 	hero.play_use("sit", 0.0)
@@ -94,6 +99,10 @@ func cancel() -> void:
 	dark = 0.0
 	yard.riding = false
 	hero.afloat = false
+	hero.mirror(false)
+	yard.aboard = Vector3.ZERO
+	yard.heel = Vector3.ZERO
+	yard.glide = 0.0
 	main.world.shadow_reach()
 	yard.moor(home)
 	yard.rock(0.0)
@@ -146,6 +155,12 @@ func step(dt: float) -> bool:
 func _put(dt: float) -> void:
 	var p := curve.sample_baked(s, false)
 	var base := Transform3D(Basis(Vector3.UP, yaw), Vector3(p.x, home.origin.y, p.y))
+	# 사람이 앉은 뒤쪽 왼편이 조금 잠기고, 막 탔을 때 두세 번 갸우뚱하다 가라앉는다. 돌 때에는 바깥으로 기운다
+	settle += dt
+	var sway := deg_to_rad(2.4) * exp(-settle / 1.7) * cos(settle * 3.3)
+	yard.heel = Vector3(-deg_to_rad(0.7), -deg_to_rad(1.1) - sway + turn * v * 0.10, 0.012)
+	if tilt_test != Vector3.ZERO: yard.heel = tilt_test
+	yard.glide = v
 	yard.moor(base)
 	yard.rock(dt)
 	var tf: Transform3D = yard.boats[0][0].transform
