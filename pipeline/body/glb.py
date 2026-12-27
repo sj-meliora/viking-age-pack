@@ -139,6 +139,8 @@ def main(cfg_path, out, dest):
     sk = hp["parts"]["skin"]; hp["fine_helper"] = np.zeros(len(sk["pos"]), bool)
     d, _ = cKDTree(dn["v"][tp.body]).query(sk["pos"]); hp["fine_helper"] = (hp["skin_body"] < 0) & (d > cfg["head_reuse"]["helper_gap"] * 2)
     limb = limb_mesh(cfg, tp, hp, dn, bn)
+    if "fine" in cfg:
+        import fine; limb = fine.refine(limb, cfg["fine"])
     skin = head_mesh(hp, names, "skin", bn, dn["v"])
     hair, strand, lash = (head_mesh(hp, names, k) for k in ("hair", "strand", "lash"))
     LC = cfg.get("hair", {}).get("lining_cut")

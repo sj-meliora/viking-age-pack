@@ -202,6 +202,10 @@ def main(cfg_path, out):
         i = names.index("neck"); before = rest[i][:3, 3].copy()
         rest[i][:3, 3] = before + np.array([0.0, -float(J.get("forward", 0.0)), float(J.get("up", 0.0))])
         print("목 관절을 옮김: (%.3f, %.3f, %.3f) → (%.3f, %.3f, %.3f) m" % (*before, *rest[i][:3, 3]))
+    K = cfg.get("joints", {}).get("clavicle")
+    if K:                                                          # 빗장뼈의 안쪽 끝을 가슴빗장 관절(목 아래 오목한 곳의 양옆)로: 바탕의 자리는 3 cm 뒤, 1 cm 아래였다
+        for s, sg in (("L", 1), ("R", -1)):
+            i, u = names.index("shoulder." + s), names.index("upper_arm." + s); rest[i] = frame(np.array(K["head"]) * [sg, 1, 1], rest[u][:3, 3])
     W, face = weights(names, tp, head, sh["tris"])
     if cfg.get("weights", {}).get("neck"): W = neck_blend(W, names, sh["v"], sh["tris"], tp.body, cfg["weights"]["neck"])
     j, w = top4(W); lost = 1 - np.sort(W, 1)[:, -4:].sum(1)

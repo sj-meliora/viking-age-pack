@@ -146,6 +146,8 @@ def make(rig, bn, dn, m, path, fps, floor):
     for s, q in (("L", 0.0), ("R", half)):
         a, e = lag(arm, q), lag(el, q); X = chest @ np.array([1.0, 0, 0])
         Rs = Rotation.from_rotvec(X * np.radians(-a)[:, None]).as_matrix(); Re = Rotation.from_rotvec(X * np.radians(-e)[:, None]).as_matrix()
+        kc = m.get("clavicle", 0.0)                                            # 팔이 앞뒤로 가는 만큼 빗장뼈도 그 몫만큼 앞뒤로 돌아 어깨가 따라간다. 어깨가 가슴에 붙박이면 팔만 떼어 흔드는 것처럼 보인다
+        if kc: i = rig.idx["shoulder." + s]; Z = chest @ np.array([0, 0, 1.0]); Rw[:, i] = Rotation.from_rotvec(Z * np.radians((a - a.mean()) * kc * (-1 if s == "L" else 1))[:, None]).as_matrix() @ Rw[:, i]
         for nm in ("upper_arm", "upper_arm_twist"): i = rig.idx[nm + "." + s]; Rw[:, i] = Rs @ Rw[:, i]
         for nm in ("forearm", "forearm_twist", "hand"): i = rig.idx[nm + "." + s]; Rw[:, i] = Re @ Rs @ Rw[:, i]
     # 발: 숙임만 기록에서. 발가락은 발뒤꿈치가 들릴 때 땅에 평평하게 남았다가(toe_bend도까지) 발이 떨어지면 돌아온다

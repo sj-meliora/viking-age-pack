@@ -1,0 +1,394 @@
+--- a/game/godot/scripts/people.gd
++++ b/game/godot/scripts/people.gd
+@@ -215,7 +215,7 @@
+ 		var limb: Material = _shaded("skin", who + "-night-limb") if carved else _plain(who + "-night-limb", false)
+ 		if carved: limb.set_shader_parameter("marked", false)
+ 		wear.night = _wear(who, "night", {"skin": mats.skin, "hair": mats.hair, "cloth": cloth, "limb": limb, "feet": limb, "shoes": cloth, "lash": mats.get("lash"), "strand": mats.get("strand")})
+-	var p := {"who": who, "idx": list.size(), "stops": f.stops, "nook": f.night, "size": f.size, "carved": carved, "wear": wear, "outfit": "day", "unseen": 0.0, "fresh": true,
++	var p := {"who": who, "idx": list.size(), "stops": f.stops, "nook": f.night, "size": f.size, "lift": float(info[who].get("step", {}).get("lift", 0.0)), "carved": carved, "wear": wear, "outfit": "day", "unseen": 0.0, "fresh": true,
+ 		"pos": Vector2.ZERO, "yaw": 0.0, "y": 0.0, "state": "stand", "left": rng.randf_range(6.0, 12.0), "node_at": node, "stop": f.stops.find(node), "route": [], "goal": node,
+ 		"phase": 0.0, "home": false, "inside": false, "gaze": 0.0, "nod": 0.0, "eyes": Vector2.ZERO, "glance": Vector2.ZERO, "dart": 0.0, "held": 0.0, "meet": 0.0, "met": false, "lid": 0.0, "blink": 2.0, "wait": 0.0, "speed": 0.0, "bounce": -1.0}
+ 	p.merge(wear.day)
+@@ -326,7 +326,13 @@
+ 			j = (j + 1) % n
+ 			if y[j][k + 1] - low[k + 1] < 0.030 and y[(j + 1) % n][k + 1] >= y[j][k + 1]: break
+ 		touch.append([float(j) / n, "toe", k + 1])
+-	return {"v": smooth, "pass": passes, "dur": dur, "touch": touch, "ids": ids, "low": low, "rise": rise}
++	# 서 있는 자세에서 두 발의 자리와 방향: 멈출 때 디딜 자리다
++	var still := []
++	ap.play("idle")
++	ap.seek(0.0, true)
++	for k in [0, 2]: still.append([sk.get_bone_global_pose(ids[k]).origin, sk.get_bone_global_pose(ids[k]).basis.get_rotation_quaternion(), sk.get_bone_pose_rotation(ids[k + 1])])
++	ap.stop()
++	return {"still": still, "v": smooth, "pass": passes, "dur": dur, "touch": touch, "ids": ids, "low": low, "rise": rise}
+ 
+ func _speed(p: Dictionary) -> float:
+ 	var v: Array = p.gait.v
+@@ -361,6 +367,11 @@
+ 	p.trod = p.pos
+ 	# 출발하는 첫걸음과 멈추는 마지막 걸음: 공중에 있어야 할 발을 정해서, 두 동작이 섞이는 동안 바닥을 쓸지 않게 든다
+ 	var walking: bool = p.state == "walk"
++	if not walking:
++		_halt(p, dt)
++		p.walked = false
++		return
++	p.erase("halt")
+ 	if walking != p.get("walked", walking) or not p.has("walked"):
+ 		p.step_t = 0.0 if p.has("walked") else 9.0
+ 		var hl: float = p.gait.rise[0][int(float(p.get("phase", 0.0)) * 64.0) % 64]
+@@ -368,17 +379,11 @@
+ 		p.step_foot = 0 if hl > hr else 1
+ 	p.walked = walking
+ 	p.step_t += dt
+-	if not walking and p.step_t >= 0.38:
+-		var far := 0
+-		var gap := [feet[0].off.length() + 0.12 * absf(feet[0].yaw), feet[1].off.length() + 0.12 * absf(feet[1].yaw)]
+-		if gap[1] > gap[0]: far = 1
+-		if gap[far] > 0.045:
+-			p.step_foot = far
+-			p.step_t = 0.0
+ 	var u: float = clampf(p.step_t / 0.36, 0.0, 1.0)
+ 	var goals := []
+ 	var legs := []
+ 	var need := 0.0
++	var rise: float = p.get("lift", 0.0)     # 걸음이 원래 동작보다 짧으면 다리가 접히지 않게 골반을 그만큼까지 올린다 (data/<이름>.json의 step.lift)
+ 	for i in 2:
+ 		var f: Dictionary = feet[i]
+ 		var a: Vector3 = gt * sk.get_bone_global_pose(p.gait.ids[i * 2]).origin
+@@ -394,16 +399,8 @@
+ 			on *= smoothstep(0.80, 1.0, u)
+ 			air = maxf(0.0, 0.035 * sin(PI * u) - maxf(h, 0.0))
+ 		f.yaw = clampf(f.yaw - turned * on, -HOLD_YAW, HOLD_YAW)
+-		if u < 1.0 and i == p.step_foot and not walking:
+-			# 디디는 동안 남은 거리를 고르게 줄인다
+-			var was := 1.0 - smoothstep(0.05, 0.85, maxf(p.step_t - dt, 0.0) / 0.36)
+-			var now := 1.0 - smoothstep(0.05, 0.85, u)
+-			var keep := now / was if was > 0.001 else 0.0
+-			f.yaw *= keep
+-			f.off *= keep
+-		else:
+-			f.yaw *= exp(-dt * 9.0 * (1.0 - on))
+-			f.off *= exp(-dt * 9.0 * (1.0 - on))
++		f.yaw *= exp(-dt * 9.0 * (1.0 - on))
++		f.off *= exp(-dt * 9.0 * (1.0 - on))
+ 		var r: Vector3 = (t - a).rotated(Vector3.UP, f.yaw)
+ 		var a1: Vector2 = Vector2(a.x, a.z) + f.off
+ 		var t1: Vector2 = a1 + Vector2(r.x, r.z)
+@@ -428,16 +425,15 @@
+ 		goals.append(Vector3(a1.x, a.y + up + air, a1.y))
+ 		var hip: Vector3 = gt * sk.get_bone_global_pose(sk.get_bone_parent(sk.get_bone_parent(p.gait.ids[i * 2]))).origin
+ 		var knee: Vector3 = gt * sk.get_bone_global_pose(sk.get_bone_parent(p.gait.ids[i * 2])).origin
+-		var reach := (hip.distance_to(knee) + knee.distance_to(a)) * 0.998
++		var own := hip.distance_to(a)      # 원래 동작에서 이 다리의 길이. 이만큼은 늘 닿는다
++		var reach := maxf((hip.distance_to(knee) + knee.distance_to(a)) * 0.998, own)
+ 		var flat := Vector2(goals[i].x - hip.x, goals[i].z - hip.z).length()
+ 		var tall := sqrt(maxf(reach * reach - flat * flat, 0.0))
+ 		need = maxf(need, (hip.y - goals[i].y - tall) * on)
++		rise = minf(rise, maxf(sqrt(maxf(own * own - flat * flat, 0.0)) - (hip.y - goals[i].y), 0.0) + (1.0 - on) * 0.2)
+ 		legs.append([hip, reach, t.y + up + air])
+-	need = clampf(need, 0.0, 0.035)
+-	p.drop = lerpf(p.drop, need, 1.0 - exp(-dt * (30.0 if need > p.drop else 7.0)))      # 낮출 때는 빠르게, 올릴 때는 천천히
+-	if p.drop > 0.0002:
+-		p.node.position.y = p.y - p.drop
+-		gt = sk.global_transform
++	_sink(p, clampf(need, 0.0, 0.035) if need > 0.0 else -rise, dt)
++	gt = sk.global_transform
+ 	for i in 2:
+ 		# 다리가 닿지 않는 자리: 발끝을 붙인 채 뒤꿈치를 들고, 그래도 모자라면 발을 몸 쪽으로 놓아준다
+ 		var hip: Vector3 = legs[i][0] - Vector3(0, p.drop, 0)
+@@ -446,9 +442,7 @@
+ 		var side := Vector3(heel.z, 0, -heel.x).normalized()
+ 		var pitch := 0.0
+ 		if goals[i].distance_to(hip) > legs[i][1]:
+-			for k in 24:
+-				pitch += 0.035
+-				if (toe + heel.rotated(side, -pitch)).distance_to(hip) <= legs[i][1]: break
++			pitch = _tiptoe(toe, heel, side, hip, legs[i][1])
+ 			goals[i] = toe + heel.rotated(side, -pitch)
+ 		var far: float = sqrt(maxf(pow(legs[i][1], 2.0) - pow(hip.y - goals[i].y, 2.0), 0.0))
+ 		var out := Vector2(goals[i].x - hip.x, goals[i].z - hip.z)
+@@ -459,20 +453,163 @@
+ 			feet[i].a += pull
+ 			feet[i].t += pull
+ 		_leg(sk, gt, p.gait.ids[i * 2], p.gait.ids[i * 2 + 1], goals[i], feet[i].yaw, side, pitch)
++		_keep(p, i, goals[i], dt)
++
++# 골반을 want만큼 낮춘다(음수면 올린다). 용수철처럼 따라가게 해서 속도가 끊기지 않는다
++func _sink(p: Dictionary, want: float, dt: float) -> void:
++	var h := minf(dt, 0.034)
++	p.sink = float(p.get("sink", 0.0)) + ((want - p.drop) * 13.0 * 13.0 - 2.0 * 13.0 * float(p.get("sink", 0.0))) * h
++	p.drop += p.sink * h
++	p.node.position.y = p.y - p.drop
++
++# 발끝을 붙인 채 다리가 딱 닿을 만큼만 뒤꿈치를 드는 각
++func _tiptoe(toe: Vector3, heel: Vector3, side: Vector3, hip: Vector3, reach: float) -> float:
++	var lo := 0.0
++	var hi := 0.84
++	for k in 12:
++		var mid := (lo + hi) * 0.5
++		if (toe + heel.rotated(side, -mid)).distance_to(hip) <= reach: hi = mid
++		else: lo = mid
++	return hi
++
++# 이번 장면에서 발이 놓인 자리, 빠르기, 방향을 적어 둔다: 멈추기 시작할 때 여기서 이어받는다
++func _keep(p: Dictionary, i: int, goal: Vector3, dt: float) -> void:
++	var f: Dictionary = p.feet[i]
++	var sk: Skeleton3D = p.sk
++	f.vel = ((goal - f.at) / dt).limit_length(3.0) if f.has("at") else Vector3.ZERO
++	f.at = goal
++	f.face = (sk.global_transform.basis.orthonormalized() * sk.get_bone_global_pose(p.gait.ids[i * 2]).basis.orthonormalized()).get_rotation_quaternion()
++	f.curl = sk.get_bone_pose_rotation(p.gait.ids[i * 2 + 1])
++
++# 멈추기: 설 자리를 먼저 정하고 두 걸음에 나눠 디딘다. 떠 있던 발이 앞에 내려앉고, 뒤에 남은 발이 그 옆으로 모인다. 몸은 그동안 고르게 느려진다.
++# 두 동작을 섞기만 했을 때는 앞으로 디딘 발을 다시 뒤로 끌고 왔다(12-28, 사용자: "걷던 자세에서 서는 자세로 돌아오는 과정이 부자연스러워").
++# 다 서면 아무것도 고치지 않는다: 거의 편 다리는 발목의 1 mm가 무릎의 20 mm가 되어서, 서 있는 동안 계산을 켜 두면 떨린다
++func _halt(p: Dictionary, dt: float) -> void:
++	if not p.has("halt"):
++		p.halt = {}
++		if not p.get("walked", false) or not p.feet[0].has("at"): return
++		var v: float = float(p.get("coast", 0.0))
++		var T: float = 0.95
++		var spin: float = float(p.get("spin", 0.0)) * T      # 돌던 빠르기도 이어받아 천천히 멎는다
++		var fw := Vector2(sin(p.yaw), cos(p.yaw))
++		var far: float = v * T * 0.45
++		var end: Vector2 = p.pos + fw * far
++		var turn := Quaternion(Vector3.UP, p.yaw + spin * 0.4)
++		var hl := {"t": -dt, "T": T, "yaw": p.yaw, "spin": spin, "v": v, "far": far, "from": p.pos, "fw": fw, "feet": []}
++		for i in 2:
++			var f: Dictionary = p.feet[i]
++			var o: Vector3 = turn * (p.gait.still[i][0] * float(p.size))
++			hl.feet.append({"p0": f.at, "v0": f.vel, "q0": f.face, "c0": f.curl, "p1": Vector3(end.x + o.x, p.y + o.y, end.y + o.z), "q1": turn * p.gait.still[i][1], "c1": p.gait.still[i][2]})
++		var up0: float = hl.feet[0].p0.y - hl.feet[0].p1.y
++		var up1: float = hl.feet[1].p0.y - hl.feet[1].p1.y
++		var back0: float = (hl.feet[0].p1 - hl.feet[0].p0).dot(Vector3(fw.x, 0, fw.y))
++		var back1: float = (hl.feet[1].p1 - hl.feet[1].p0).dot(Vector3(fw.x, 0, fw.y))
++		var one: int = (0 if up0 > up1 else 1) if absf(up0 - up1) > 0.03 else (0 if back0 > back1 else 1)
++		hl.one = one
++		var a: Dictionary = hl.feet[one]
++		var b: Dictionary = hl.feet[1 - one]
++		var go1: float = Vector2(a.p1.x - a.p0.x, a.p1.z - a.p0.z).length()
++		a.t0 = 0.0
++		a.T = clampf(2.4 * go1 / maxf(Vector2(a.v0.x, a.v0.z).length(), 0.5), 0.26, 0.44)
++		b.t0 = a.T - 0.05
++		b.T = 0.50
++		b.v0 = Vector3.ZERO
++		hl.end = maxf(b.t0 + b.T, T)
++		p.halt = hl
++	var hl: Dictionary = p.halt
++	if hl.is_empty():
++		if absf(p.drop) > 0.00005: _sink(p, 0.0, dt)
++		return
++	hl.t += dt
++	var sk: Skeleton3D = p.sk
++	# 몸: 처음 빠르기에서 시작해 정한 거리에서 멈춘다
++	var u: float = clampf(hl.t / hl.T, 0.0, 1.0)
++	p.pos = hl.from + hl.fw * _ease(0.0, hl.v * hl.T, hl.far, u)
++	p.yaw = wrapf(hl.yaw + _ease(0.0, hl.spin, hl.spin * 0.4, u), -PI, PI)
++	_place(p)
++	var gt: Transform3D = sk.global_transform
++	var fade := 1.0 - smoothstep(hl.end + 0.6, hl.end + 1.1, hl.t)      # 다 선 뒤에는 원래 동작으로 넘긴다
++	var set := []
++	var need := 0.0
++	var rise: float = p.get("lift", 0.0)
++	for i in 2:
++		var f: Dictionary = hl.feet[i]
++		var x: float = clampf((hl.t - f.t0) / f.T, 0.0, 1.0)
++		var g := Vector3(_ease(f.p0.x, f.v0.x * f.T, f.p1.x, x), _ease(f.p0.y, f.v0.y * f.T, f.p1.y, x), _ease(f.p0.z, f.v0.z * f.T, f.p1.z, x))
++		g.y = maxf(g.y, f.p1.y)
++		var s := smoothstep(0.0, 1.0, x)
++		var q: Quaternion = (f.q0 as Quaternion).slerp(f.q1, s)
++		var tip := 0.0
++		if i != hl.one: # 모으는 발: 뒤꿈치부터 들려서 낮게 지나와 평평하게 놓인다
++			var gap: float = Vector2(f.p1.x - f.p0.x, f.p1.z - f.p0.z).length()
++			tip = 0.42 * minf(gap / 0.25, 1.0) * pow(sin(PI * pow(x, 0.75)), 2.0)
++			g.y += 0.10 * sin(tip) + 0.012 * minf(gap / 0.10, 1.0) * pow(sin(PI * x), 2.0)
++		# 발끝이 땅을 스치지 않게, 떠 있는 동안 발끝의 높이를 지킨다
++		var ids: Array = p.gait.ids
++		var ball: Vector3 = sk.get_bone_pose_position(ids[i * 2 + 1]) * float(p.size)
++		var low: Vector3 = q * ball
++		var ax := Vector3(-low.z, 0, low.x).normalized()
++		var toe_y: float = g.y + low.rotated(ax, -tip).y
++		var keep: float = f.p1.y + (f.q1 * ball).y + 0.026 * pow(sin(PI * pow(x, 0.7)), 2.0)
++		g.y += maxf(keep - toe_y, 0.0)
++		var a: Vector3 = gt * sk.get_bone_global_pose(ids[i * 2]).origin
++		var shin := sk.get_bone_parent(ids[i * 2])
++		var hip: Vector3 = gt * sk.get_bone_global_pose(sk.get_bone_parent(shin)).origin
++		var knee: Vector3 = gt * sk.get_bone_global_pose(shin).origin
++		var own := hip.distance_to(a)
++		var full := hip.distance_to(knee) + knee.distance_to(a)
++		var flat := Vector2(g.x - hip.x, g.z - hip.z).length()
++		var tall := sqrt(maxf(pow(full * lerpf(0.997, 0.994, smoothstep(0.5, 1.0, x)), 2.0) - flat * flat, 0.0))
++		need = maxf(need, (hip.y - g.y - tall) * (0.35 if x <= 0.0 else smoothstep(0.5, 1.0, x)))      # 뒤에 남은 다리는 골반을 낮추기보다 뒤꿈치를 든다
++		var free: float = smoothstep(0.0, 0.35, x) * (1.0 - smoothstep(0.65, 1.0, x))      # 뜬 발은 골반의 높이를 정하지 않는다
++		rise = minf(rise, maxf(sqrt(maxf(pow(minf(own, full * 0.997), 2.0) - flat * flat, 0.0)) - (hip.y - g.y), 0.0) + 0.2 * free)
++		set.append([g, q, tip, hip, maxf(full * 0.9985, own), a, (f.c0 as Quaternion).slerp(f.c1, s)])
++	_sink(p, (clampf(need, 0.0, 0.03) if need > 0.0 else -rise) * fade, dt)
++	gt = sk.global_transform
++	for i in 2:
++		var c: Array = set[i]
++		var hip: Vector3 = c[3] - Vector3(0, p.drop, 0)
++		var q: Quaternion = c[1]
++		var toe_o: Vector3 = sk.get_bone_pose_position(p.gait.ids[i * 2 + 1]) * float(p.size)
++		var heel: Vector3 = -(q * toe_o)
++		var side := Vector3(heel.z, 0, -heel.x).normalized()
++		var goal: Vector3 = c[0]
++		var pitch: float = c[2]
++		if goal.distance_to(hip) > c[4]:
++			var more := _tiptoe(goal - heel, heel, side, hip, c[4])
++			goal = goal - heel + heel.rotated(side, -more)
++			pitch += more
++		if fade > 0.0: _leg(sk, gt, p.gait.ids[i * 2], p.gait.ids[i * 2 + 1], goal, 0.0, side, pitch, q, c[6], fade)
++		var f: Dictionary = p.feet[i]
++		f.at = goal
++		f.vel = Vector3.ZERO
++		f.a = Vector2(goal.x, goal.z)
++		var t: Vector3 = gt * sk.get_bone_global_pose(p.gait.ids[i * 2 + 1]).origin
++		f.t = Vector2(t.x, t.z)
++		f.off = Vector2(goal.x - c[5].x, goal.z - c[5].z)
++		f.yaw = 0.0
++		f.body = p.yaw
++	p.trod = p.pos
++	if fade <= 0.0: p.halt = {}
++
++# 5차 곡선: 처음의 빠르기(vT = 빠르기 x 시간)에서 시작해 b에서 빠르기 0으로 멈춘다
++func _ease(a: float, vT: float, b: float, u: float) -> float:
++	var u3 := u * u * u
++	return a + (b - a) * u3 * (10.0 - 15.0 * u + 6.0 * u * u) + vT * (u - 6.0 * u3 + 8.0 * u3 * u - 3.0 * u3 * u * u)
+ 
+ # 허벅지와 정강이를 접어 발목을 goal(세계 좌표)에 놓는다. 무릎은 지금 굽은 쪽을 지키고, 발은 원래의 방향에서 yaw만큼만 돈다
+-func _leg(sk: Skeleton3D, gt: Transform3D, foot: int, toe: int, goal: Vector3, yaw: float, side: Vector3, pitch: float) -> void:
++func _leg(sk: Skeleton3D, gt: Transform3D, foot: int, toe: int, goal: Vector3, yaw: float, side: Vector3, pitch: float, face = null, curl = null, part := 1.0) -> void:
+ 	var shin := sk.get_bone_parent(foot)
+ 	var thigh := sk.get_bone_parent(shin)
+ 	var A := sk.get_bone_global_pose(thigh)
+ 	var B := sk.get_bone_global_pose(shin)
+ 	var C := sk.get_bone_global_pose(foot)
+ 	var g: Vector3 = gt.affine_inverse() * goal
+-	if g.distance_to(C.origin) < 0.0003 and absf(yaw) < 0.001 and pitch == 0.0: return
++	if face == null and g.distance_to(C.origin) < 0.0003 and absf(yaw) < 0.001 and pitch == 0.0: return
+ 	var T := sk.get_bone_global_pose(toe)
+ 	var la := A.origin.distance_to(B.origin)
+ 	var lb := B.origin.distance_to(C.origin)
+-	var d := clampf(A.origin.distance_to(g), 0.2, (la + lb) * 0.9995)
++	var d := clampf(A.origin.distance_to(g), 0.2, maxf((la + lb) * 0.9995, A.origin.distance_to(C.origin)))
+ 	var u := (B.origin - A.origin).normalized()
+ 	var v := (C.origin - B.origin).normalized()
+ 	var axis := u.cross(v)
+@@ -487,12 +624,16 @@
+ 	var qa := sw * A.basis.get_rotation_quaternion()
+ 	var qb := sw * kn * B.basis.get_rotation_quaternion()
+ 	var tilt := Quaternion((gt.basis.inverse() * side).normalized(), -pitch)
+-	var qc := tilt * Quaternion(Vector3.UP, yaw) * C.basis.get_rotation_quaternion()
++	var was := C.basis.get_rotation_quaternion()
++	var qc := tilt * Quaternion(Vector3.UP, yaw) * was
++	if face != null: qc = was.slerp(tilt * gt.basis.orthonormalized().get_rotation_quaternion().inverse() * (face as Quaternion), 1.0)      # 발의 방향을 정해 준 대로 놓는다
+ 	var par := sk.get_bone_global_pose(sk.get_bone_parent(thigh)).basis.get_rotation_quaternion()
+-	sk.set_bone_pose_rotation(thigh, par.inverse() * qa)
+-	sk.set_bone_pose_rotation(shin, qa.inverse() * qb)
+-	sk.set_bone_pose_rotation(foot, qb.inverse() * qc)
+-	if pitch != 0.0: sk.set_bone_pose_rotation(toe, qc.inverse() * Quaternion(Vector3.UP, yaw) * T.basis.get_rotation_quaternion())
++	# part: 원래 동작으로 넘기는 몫. 발목의 자리로 섞으면 거의 편 다리의 무릎이 튀므로(1 mm가 20 mm) 뼈의 각으로 섞는다
++	sk.set_bone_pose_rotation(thigh, sk.get_bone_pose_rotation(thigh).slerp(par.inverse() * qa, part))
++	sk.set_bone_pose_rotation(shin, sk.get_bone_pose_rotation(shin).slerp(qa.inverse() * qb, part))
++	sk.set_bone_pose_rotation(foot, sk.get_bone_pose_rotation(foot).slerp(qb.inverse() * qc, part))
++	if curl != null: sk.set_bone_pose_rotation(toe, sk.get_bone_pose_rotation(toe).slerp(curl, part))
++	elif pitch != 0.0: sk.set_bone_pose_rotation(toe, qc.inverse() * Quaternion(Vector3.UP, yaw) * T.basis.get_rotation_quaternion())
+ 
+ # 자리의 그물에서 가장 짧은 길을 찾는다
+ func route(from: String, to: String) -> Array:
+@@ -544,7 +685,8 @@
+ func _stand(p: Dictionary, secs: float) -> void:
+ 	p.state = "stand"
+ 	p.left = secs
+-	(p.ap as AnimationPlayer).play("idle", 0.35)
++	p.rest = 0.0
++	(p.ap as AnimationPlayer).play("idle", 0.75)
+ 
+ # 지금 가 있어야 할 자리
+ func _want(p: Dictionary) -> String:
+@@ -583,17 +725,18 @@
+ 		if p.state == "walk": _walk(p, dt, h)
+ 		else:
+ 			p.going = 0.0
+-			if float(p.get("coast", 0.0)) > 0.0: # 멈추는 동안
+-				p.halt = float(p.get("halt", 0.0)) + dt / 0.35
+-				p.pos += Vector2(sin(p.yaw), cos(p.yaw)) * float(p.coast) * pow(maxf(1.0 - p.halt, 0.0), 2.0) * dt
+-				_place(p)
+-				if p.halt >= 1.0:
+-					p.coast = 0.0
+-					p.halt = 0.0
++			p.warm = 0.0
++			# 멈추는 동안 걷기 동작도 느려지며 사라진다(팔이 갑자기 서지 않게)
++			p.rest = minf(float(p.get("rest", 9.0)) + dt, 9.0)
++			(p.ap as AnimationPlayer).speed_scale = lerpf(float(p.get("pace", 1.0)), 0.3, smoothstep(0.0, 0.6, p.rest)) if p.rest < 0.8 else lerpf(0.3, 1.0, smoothstep(0.8, 1.8, p.rest))
+ 			p.left -= dt
+ 			if not p.route.is_empty(): # 주인공이 길을 막아서 서 있다
+ 				p.held += dt
+-				if p.left <= 0.0 and not _blocked(p, h):
++				if p.route.size() == 1 and p.pos.distance_to(at(p.route[0])) < 0.36:      # 막힌 자리가 이미 다 온 곳이면 걷지 않고 그대로 선다. 한 장면만 걷고 서면 몸이 튄다
++					p.node_at = p.route[0]
++					p.route = []
++					p.left = 0.6 if p.goal == "" else rng.randf_range(9.0, 22.0)
++				elif p.left <= 0.0 and not _blocked(p, h, 0.15):      # 막혔던 거리보다 조금 더 비켜야 다시 걷는다. 같은 거리로 보면 한 장면만 걷고 다시 선다
+ 					var to: String = p.goal if p.goal != "" else _want(p)
+ 					var rest: Array = p.route
+ 					p.state = "walk"
+@@ -652,18 +795,19 @@
+ 		if k == "cloth": m.set_shader_parameter("sunward", w.sun.global_basis.z)
+ 
+ # 가려는 쪽을 주인공이나 먼저 온 사람이 막고 있는가
+-func _blocked(p: Dictionary, h: Vector2) -> bool:
++func _blocked(p: Dictionary, h: Vector2, more := 0.0) -> bool:
+ 	for q in list: # 5초를 기다려도 비키지 않으면 그냥 지나간다. 서로 끝없이 기다리지 않게 한다
+-		if q.idx < p.idx and p.held < 5.0 and _in_way(p, q.pos): return true
+-	return _in_way(p, h)
++		if q.idx < p.idx and p.held < 5.0 and _in_way(p, q.pos, more): return true
++	return _in_way(p, h, more)
+ 
+-func _in_way(p: Dictionary, h: Vector2) -> bool:
++func _in_way(p: Dictionary, h: Vector2, more := 0.0) -> bool:
+ 	var to: Vector2 = h - p.pos
+ 	var d: Vector2 = at(p.route[0]) - p.pos if not p.route.is_empty() else Vector2(sin(p.yaw), cos(p.yaw))
+-	return to.length() < 0.95 and d.normalized().dot(to.normalized()) > 0.45
++	return to.length() < 0.95 + more and d.normalized().dot(to.normalized()) > 0.45
+ 
+ func _walk(p: Dictionary, dt: float, h: Vector2) -> void:
+ 	if _blocked(p, h):
++		if float(p.get("going", 0.0)) > 0.0: p.pos += Vector2(sin(p.yaw), cos(p.yaw)) * float(p.get("coast", 0.0)) * dt      # 이 장면의 몫은 마저 나아가고 멈춘다. 빼먹으면 몸이 한 장면 멎었다가 다시 나아간다
+ 		_stand(p, 0.8)
+ 		return
+ 	var last: bool = p.route.size() == 1
+@@ -684,11 +828,15 @@
+ 	var off := angle_difference(p.yaw, want)
+ 	# 크게 돌아설 때는 제자리에서 잔걸음으로 돈다
+ 	var ahead := smoothstep(1.9, 0.6, absf(off))
+-	p.yaw = wrapf(p.yaw + clampf(off * 6.0, -TURN, TURN) * dt, -PI, PI)
+-	var adv: float = dt / p.gait.dur * lerpf(0.85, 1.0, ahead)
++	p.warm = minf(float(p.get("warm", 0.0)) + dt / 0.6, 1.0)
++	var warm: float = lerpf(0.6, 1.0, smoothstep(0.0, 1.0, p.warm))
++	var near: float = smoothstep(0.2, 1.2, d.length()) if last else 1.0
++	p.spin = clampf(off * 6.0, -TURN, TURN) * lerpf(1.0, warm, ahead)      # 크게 돌아설 때까지 느리게 돌면 호가 커져서 옆의 물체를 밟는다
++	p.yaw = wrapf(p.yaw + p.spin * dt, -PI, PI)
++	var adv: float = dt / p.gait.dur * lerpf(0.85, 1.0, ahead) * warm * lerpf(0.80, 1.0, near)
+ 	var was: float = p.phase
+ 	p.going = minf(float(p.get("going", 0.0)) + dt / 0.40, 1.0)
+-	p.speed = _speed(p) * lerpf(0.55, 1.0, ahead) * (adv * p.gait.dur / dt) * smoothstep(0.0, 1.0, p.going)
++	p.speed = _speed(p) * lerpf(0.35, 1.0, ahead) * (adv * p.gait.dur / dt) * smoothstep(0.0, 1.0, p.going) * lerpf(0.85, 1.0, near)
+ 	p.coast = p.speed
+ 	(p.ap as AnimationPlayer).speed_scale = adv * p.gait.dur / dt
+ 	p.phase = fposmod(p.phase + adv, 1.0)
+@@ -701,12 +849,12 @@
+ 			if fposmod(float(t[0]) - was - lead / p.gait.dur, 1.0) <= adv:
+ 				var f: Vector3 = p.sk.global_transform * (p.sk as Skeleton3D).get_bone_global_pose(p.gait.ids[t[2]]).origin
+ 				stepped.emit(p, t[1], Vector3(f.x, p.y, f.z))
+-	if last and (d.length() < 0.30 or (d.length() < 0.8 and Vector2(sin(p.yaw), cos(p.yaw)).dot(d) < 0.0)):
++	if last and (d.length() < 0.36 or (d.length() < 0.8 and Vector2(sin(p.yaw), cos(p.yaw)).dot(d) < 0.0)):
+ 		for q in p.gait.pass:
+ 			if fposmod(q - was, 1.0) <= adv:
+ 				p.node_at = p.route[0]
+ 				p.route = []
+-				(p.ap as AnimationPlayer).speed_scale = 1.0
++				p.pace = (p.ap as AnimationPlayer).speed_scale
+ 				_stand(p, 0.6 if p.goal == "" else rng.randf_range(9.0, 22.0)) # 걷는 사이에 밤낮이 바뀌었으면 곧 다시 간다
+ 				return
+ 

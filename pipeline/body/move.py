@@ -44,7 +44,7 @@ class Rig:
         self.idx = {n: i for i, n in enumerate(self.names)}; n = len(self.names)
         self.off = np.zeros((n, 3))                                            # 부모 기준의 머리 자리 (T 자세의 부모 축)
         for i, p in enumerate(self.parent):
-            if p >= 0: self.off[i] = self.T[p][:3, :3].T @ (self.T[i][:3, 3] - self.T[p][:3, 3])
+            if p >= 0: self.off[i] = self.down[p][:3, :3].T @ (self.down[i][:3, 3] - self.down[p][:3, 3])      # 묶은 자세(팔을 내린 몸)에서 잰다: down.py가 위팔 관절을 옮긴다
         self.keep_local = {}                                                   # 손가락, 눈꺼풀, 머리카락: 쉬는 자세의 부모 기준 회전
         for i, nm in enumerate(self.names):
             if nm not in MAP and self.parent[i] >= 0:

@@ -419,6 +419,11 @@ def main(cfg_path, out):
             hit[q + 1] = e1[0] <= NS["mm"] / 1000 and e1[0] <= 2.6 * max(e1[1], 0.0008)
         sp = nd.binary_dilation(hit[lab], iterations=2); ws_ = (ok & ~sp).astype(float); fl = np.stack([nd.gaussian_filter(col[..., c] * ws_, 4) for c in range(3)], -1) / np.maximum(nd.gaussian_filter(ws_, 4), 1e-3)[..., None]
         m1 = np.clip(nd.gaussian_filter(sp.astype(float), 1.0) * 1.6, 0, 1)[..., None] * ok[..., None]; col = col * (1 - m1) + fl * m1; print("작은 점 %d개를 둘레의 살빛으로 덮음" % hit.sum())
+    if Pt.get("legs_even"):                                                          # 다리 안쪽의 살색: 앞 그림과 뒤 그림이 만나는 선(seam.py)
+        import seam
+        if "inner" in Pt["legs_even"]: col = seam.inner_leg(Pt["legs_even"]["inner"], col, skin & has & ~arm_px, tid, bary, T, V, P, Nn, mesh_fill)
+        col = seam.level(Pt["legs_even"], col, skin & has, suit, tid, bary, T, Tt, V, uv)
+    if Pt.get("suit_navy"): import seam; col = seam.suit_navy(Pt["suit_navy"], col, suit)
     if Pt.get("hands"): col = hand_skin(Pt["hands"], col, P, has & arm_px & ~suit, bn, nm)
     out_img = np.clip(col, 0, 255).astype(np.uint8)
     Image.fromarray(out_img).save(os.path.join(out, "limb.png"))
