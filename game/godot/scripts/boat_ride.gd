@@ -162,6 +162,7 @@ func _board(p: Vector2, y: float) -> void:
 	_eye_p = p
 	_eye_v = Vector2(sin(yaw), cos(yaw)) * v
 	yard.riding = true
+	_sweep(1.0)
 	hero.afloat = true
 	hero.mirror(true)
 	for o in row.oars: o.layers |= World.REFLECT_LAYER
@@ -181,6 +182,10 @@ func sail(p: Vector2, y: float) -> void:
 	vel = Vector2.ZERO
 	_board(p, y)
 
+func _sweep(k: float) -> void:
+	for m in ["hull", "oar"]:
+		if yard.mats.has(m): yard.mats[m].set_shader_parameter("swept", k)
+
 # 배에서 내려 선착장에 선다
 func cancel() -> void:
 	if phase == "": return
@@ -189,6 +194,7 @@ func cancel() -> void:
 	fish.stop()
 	if yard.sea != null: main.sea.leave()
 	yard.riding = false
+	_sweep(0.0)
 	hero.afloat = false
 	hero.mirror(false)
 	for o in row.oars: o.layers &= ~World.REFLECT_LAYER

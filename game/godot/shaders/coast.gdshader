@@ -3,6 +3,8 @@
 shader_type spatial;
 render_mode cull_back, diffuse_burley, specular_disabled;
 #include "haze.gdshaderinc"
+#include "season.gdshaderinc"
+#include "snow.gdshaderinc"
 
 uniform sampler2D noise_a : repeat_enable, filter_linear_mipmap;
 uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap;
@@ -52,6 +54,7 @@ void fragment() {
 	bare = max(bare, low * crown);
 	bare = max(bare, smoothstep(330.0, 620.0, wp.y + (a - 0.5) * 320.0) * 0.85);
 	vec3 soil = mix(grass, heath, smoothstep(0.38, 0.66, a * 0.55 + b * 0.45)) * mix(0.74, 1.20, c * 0.5 + b * 0.5);
+	soil = season_green(soil, a, 0.8);
 	vec3 stone = mix(rock, rust, smoothstep(0.52, 0.80, b) * 0.6) * mix(0.62, 1.22, grain);
 	vec3 col = mix(soil, stone, bare);
 	// 파도가 닿는 바위는 젖어 검고, 그 위의 띠는 풀이 없는 맨 바위다
@@ -60,7 +63,13 @@ void fragment() {
 	col = mix(wet, col, smoothstep(0.9, 2.1, line));
 	float white = smoothstep(snow_line - 60.0, snow_line + 60.0, wp.y + (b - 0.5) * 260.0 + (grain - 0.5) * 160.0) * (1.0 - smoothstep(0.30, 0.52, slope));
 	col = mix(col, snow, white);
-	n = normalize(n + vec3((k0.r - 0.5) * close + (k1.r - 0.5) * near + (k2.r - 0.5), 0.0, (k0.g - 0.5) * close + (k1.g - 0.5) * near + (k2.g - 0.5)) * 0.62 * (0.35 + 0.65 * bare));
+	if (snow_amount > 0.001) { // 겨울: 물보라가 닿지 않는 높이부터 눕고 우묵한 곳에 눈이 앉고, 바람 맞는 등과 벼랑은 검게 남는다
+		float lie = 1.0 - slope * 1.9 + (0.5 - grain) * 0.75 + (b - 0.5) * 0.45 + (0.5 - m.b) * 0.5 - low * crown * 0.10;
+		float sw = snow_amount * smoothstep(0.38, 0.62, lie) * smoothstep(3.0, 6.5, line);
+		col = mix(col * mix(1.0, 0.8, snow_amount), SNOW_COL, sw);
+		white = max(white, sw);
+	}
+	n = normalize(n + vec3((k0.r - 0.5) * close + (k1.r - 0.5) * near + (k2.r - 0.5), 0.0, (k0.g - 0.5) * close + (k1.g - 0.5) * near + (k2.g - 0.5)) * 0.62 * (0.35 + 0.65 * bare) * (1.0 - 0.6 * white));
 	float hz = sea_haze(wp, CAMERA_POSITION_WORLD);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	ALBEDO = col * (1.0 - hz);

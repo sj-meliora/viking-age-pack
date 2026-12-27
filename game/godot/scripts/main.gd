@@ -700,6 +700,10 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	if tilt > 0.0: camera.rotate_object_local(Vector3.RIGHT, tilt)
 	if sea != null and sea.on:
 		sea.follow(camera)
+		indoor_k = 0.0
+		world.env.tonemap_exposure = world.exposure_out * float(Sea.EXPOSURE.get(world.season, 1.0))
+		world.env.adjustment_saturation = world.saturation_out
+		world.env.adjustment_contrast = world.contrast_out
 		return
 	if world.bare: return
 	world.update_reflection(camera)

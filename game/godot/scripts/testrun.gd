@@ -1404,6 +1404,16 @@ func _seafilm() -> void:
 	var n := 0
 	# --spots=x:z:각,... : 여러 자리에서 게임의 카메라로 한 장씩 (불러오는 시간을 아낀다)
 	if args.has("menu"): main.sea.menu.toggle(true)
+	# --looks=계절:시각:날씨,... : 자리 하나(--at)를 여러 계절과 시각, 날씨에서 한 장씩
+	for look in String(args.get("looks", "")).split(",", false):
+		var e := look.split(":")
+		main.world.set_season(e[0])
+		main.world.apply_mood(e[2])
+		_set_time(e[1])
+		for i in 60: _step(dt, stick)
+		for i in 6: await RenderingServer.frame_post_draw # 하늘빛을 다시 굽는다
+		_save(out.path_join("f%02d.png" % n))
+		n += 1
 	for spot in String(args.get("spots", "")).split(",", false):
 		_sea_spot(spot)
 		for i in 60: _step(dt, stick)
@@ -1427,7 +1437,21 @@ func _seafilm() -> void:
 			n += 1
 		if k < int(args.get("count", "1")) - 1:
 			for i in int(float(args.get("every", "1")) * 30.0): _step(dt, stick)
-	for k in int(args.get("seq", "0")):
+	# --films=이름:x:z:뱃머리:카메라를 돌린 각:젓기,... : 자리마다 이어진 장면을 --seq장씩 굽는다 (번쩍임을 잰다)
+	for f in String(args.get("films", "")).split(",", false):
+		var e := f.split(":")
+		_sea_spot(":".join(e.slice(1, 4)))
+		var row := {"x": 0.0, "y": -float(e[5]), "m": float(e[5]), "run": false}
+		main.cam.yaw = main.ride.yaw + PI + deg_to_rad(float(e[4]))
+		for i in 90: _step(dt, row)
+		main.cam.yaw = main.ride.yaw + PI + deg_to_rad(float(e[4]))
+		for i in 20: _step(dt, row)
+		DirAccess.make_dir_recursive_absolute(out.path_join(e[0]))
+		for k in int(args.get("seq", "0")):
+			_step(dt, row)
+			await RenderingServer.frame_post_draw
+			_save(out.path_join(e[0]).path_join("s%03d.png" % k))
+	for k in (0 if args.has("films") else int(args.get("seq", "0"))):
 		_step(dt, stick)
 		await RenderingServer.frame_post_draw
 		_save(out.path_join("s%03d.png" % k))

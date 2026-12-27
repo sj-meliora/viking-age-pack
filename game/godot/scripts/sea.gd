@@ -25,6 +25,11 @@ static var EYE_K := 0.55 # 따라가는 몫
 static var EYE_T := 0.45 # 늦게 따라가는 시간 (초)
 const PARTS := 8     # 화면 밖의 조각은 그리지 않게 나눈다
 
+# 겨울의 노출은 눈 덮인 땅에 맞춰 낮다. 바다에는 흰 땅이 적어서 그대로 두면 물이 검게 보인다
+const EXPOSURE := {"winter": 1.30}
+# 산의 눈이 시작하는 높이 (m)
+const SNOW_LINE := {"summer": 700.0, "autumn": 620.0, "winter": 700.0, "spring": 330.0}
+
 var main
 var world: World
 var on := false
@@ -34,6 +39,7 @@ var packed := PackedVector4Array() # 셰이더에 넘기는 값: 파수 x, z, �
 var mat: ShaderMaterial
 var coast_mat: ShaderMaterial
 var parts: Array[MeshInstance3D] = []
+var lands: Array[MeshInstance3D] = []
 var hidden := []
 var menu: SeaMenu
 var _told := 9.0 # 어장의 끝을 알린 뒤로 흐른 시간(초)
@@ -62,6 +68,7 @@ func tick(dt: float) -> void:
 	if mat != null: mat.set_shader_parameter("wave", packed)
 	if not on: return
 	menu.step()
+	coast_mat.set_shader_parameter("snow_line", SNOW_LINE[world.season])
 	_told += dt
 	if main.ride.blocked and _told > 6.0 and outside(main.ride.at) > -8.0:
 		_told = 0.0
@@ -242,6 +249,7 @@ func _coast() -> void:
 		mi.material_override = coast_mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
+		lands.append(mi)
 	var g: Dictionary = info.depth
 	_deep = raw.slice(int(g.off), int(g.off) + int(g.nx) * int(g.nz) * 4).to_float32_array()
 

@@ -61,8 +61,8 @@ func start() -> void:
 		# 물가를 따라 6초 동안 줄곧 달린다: 물가 자리는 곧 물에 막혀 멈춰서, 달리는 동안의 끊김을 잴 수 없었다 (사용자, 2026-12-27)
 		{"name": "달리기", "pos": Vector2(-20, 17), "yaw": PI / 2.0, "cam": [PI * 1.5, 0.14, 4.2], "stick": RUN, "spin": 0.0},
 		{"name": "숲 비탈", "pos": Vector2(6, -26), "yaw": PI, "cam": [0.0, 0.2, 5.0], "stick": WALK, "spin": 0.0},
-		# 물 위: 화면의 절반이 물이고 비친 그림을 늘 그린다 (#59). ride는 배가 떠난 뒤의 거리(m)
-		{"name": "배", "ride": 60.0, "pos": Vector2(st.pos[0], st.pos[1]), "yaw": st.hero_yaw, "cam": [0.0, 0.14, 4.6], "stick": IDLE, "spin": 0.05},
+		# 원해: 솟는 물이 화면의 절반이고, 집의 것은 모두 숨는다. 노를 저으며 산 쪽으로 간다 (#75)
+		{"name": "원해", "sea": true, "pos": Vector2(st.pos[0], st.pos[1]), "yaw": st.hero_yaw, "cam": [0.0, 0.20, 5.4], "stick": WALK, "spin": 0.05},
 		{"name": "집 안", "pos": hall, "yaw": PI / 2.0 + hy, "cam": [-PI / 2.0 + 0.25 + hy, 0.18, 4.2], "stick": IDLE, "spin": 0.08},
 	]
 	saved = {"pos": main.hero.position, "yaw": main.hero.yaw, "cam": main.cam.duplicate()}
@@ -97,13 +97,19 @@ func _next() -> void:
 	main.ride.cancel()
 	main.hero.place(s.pos.x, s.pos.y, s.yaw)
 	main.cam.yaw = s.cam[0]
-	if s.has("ride") and main.ride.yard != null:
-		main.ride.begin(s.ride, BoatRide.TOP)
-		main.cam.yaw = main.ride.yaw + PI
+	if s.has("sea"): _to_sea()
 	main.cam.pitch = s.cam[1]
 	main.cam.dist = s.cam[2]
 	main._update_camera(0.0, true)
 	main.input.override = s.stick
+
+func _to_sea() -> void:
+	main.sea.enter()
+	main.cam.yaw = main.ride.yaw + PI
+	main.cam.pitch = 0.20
+	main.cam.dist = 5.4
+	main._update_camera(0.0, true)
+	main.input.override = IDLE
 
 func _process(delta: float) -> void:
 	if not running: return
@@ -202,6 +208,12 @@ func _probe_start() -> void:
 		{"name": "SMAA로 바꾸면", "off": func(): get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA, "on": func(): get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA},
 		{"name": "해상도 절반", "off": func(): main._set_scale(main.render_scale * 0.5), "on": func(): main._set_scale(main.render_scale)},
 		{"name": "전체", "off": nop, "on": nop},
+		# 원해에서 한 번 더 (#75): 집의 것이 없을 때 물과 뭍이 얼마나 드는지 잰다
+		{"name": "원해 전체", "off": _to_sea, "on": nop},
+		_hide("원해의 물", [main.sea.parts]),
+		_hide("원해의 뭍", [main.sea.lands]),
+		_hide("배와 사람", [[main.hero, main.world.yard.boats[0][0]]]),
+		{"name": "원해 전체", "off": nop, "on": func(): main.ride.cancel()},
 	]
 	probe_out = []
 	probe = 0
@@ -314,7 +326,14 @@ static func text(r: Dictionary) -> String:
 	lines.append("자리마다 평균/느린 1%% fps/고르지 않은 몫 (GPU ms): %s," % ", ".join(parts.slice(0, 3)))
 	lines.append("    " + ", ".join(parts.slice(3)))
 	if r.get("breaks", 0) > 0: lines.append("재는 도중에 멈춘 횟수 %d (멈춘 동안은 세지 않음)" % r.breaks)
-	var pr: Array = r.get("probe", [])
+	var all: Array = r.get("probe", [])
+	var cut := all.size()
+	for i in all.size():
+		if all[i][0] == "원해 전체":
+			cut = i
+			break
+	var pr := all.slice(0, cut)
+	var out := all.slice(cut)
 	if pr.size() > 2 and float(pr[0][1]) > 0.0:
 		var base: float = (float(pr[0][1]) + float(pr[-1][1])) * 0.5
 		var q := []
@@ -325,6 +344,11 @@ static func text(r: Dictionary) -> String:
 		lines.append("무거운 차례 (전체 %.1f~%.1f ms에서 빼면 줄어드는 ms):" % [pr[0][1], pr[-1][1]])
 		lines.append("  " + ", ".join(words.slice(0, 6)))
 		lines.append("  " + ", ".join(words.slice(6)))
+	if out.size() > 2 and float(out[0][1]) > 0.0:
+		var b0 := (float(out[0][1]) + float(out[-1][1])) * 0.5
+		var w := []
+		for x in out.slice(1, -1): w.append("%s %.1f" % [x[0], b0 - float(x[1])])
+		lines.append("원해 (전체 %.1f~%.1f ms): %s" % [out[0][1], out[-1][1], ", ".join(w)])
 	lines.append("CPU: 계산 %.1f ms (느린 1%% %.1f ms), 그리기 준비 %.1f ms" % [r.get("step_ms", 0.0), r.get("step_p99", 0.0), r.get("cpu_ms", 0.0)])
 	lines.append("%s   화질 %s   화면 %s   %d프레임, %.0f초" % [r.get("when", ""), r.quality, r.screen, r.frames, r.seconds])
 	lines.append("기기 %s   %s" % [r.device, r.os])

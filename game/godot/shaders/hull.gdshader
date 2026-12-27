@@ -17,6 +17,7 @@ global uniform float fsr_bias;
 
 #include "res://shaders/review_mask.gdshaderinc"
 #include "res://shaders/snow.gdshaderinc"
+uniform float swept = 0.0; // 사람이 타면 배와 노의 눈을 털어 낸다
 
 varying float wy;
 varying float outer;
@@ -39,7 +40,7 @@ void fragment() {
 	ALBEDO = c;
 	NORMAL_MAP = texture(normal_tex, UV, fsr_bias).rgb;
 	NORMAL_MAP_DEPTH = nrm * (1.0 - 0.5 * wet);
-	if (snow_amount > 0.001) ALBEDO = mix(ALBEDO, SNOW_COL, snow_on(up, dot(c, vec3(0.4)), 0.5, 0.8) * (1.0 - wet));
+	if (snow_amount > 0.001) ALBEDO = mix(ALBEDO, SNOW_COL, snow_on(up, dot(c, vec3(0.4)), 0.5, 0.8) * (1.0 - wet) * (1.0 - swept));
 	ROUGHNESS = mix(rough, 0.32, wet * 0.8);
 	SPECULAR = mix(0.2, 0.5, wet);
 	EMISSION = ALBEDO * sea_light * outer * (0.62 - 0.38 * up) * (1.0 - smoothstep(0.0, 0.9, wy) * 0.6);
