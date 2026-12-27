@@ -22,7 +22,7 @@ const WALK := {"x": 0.0, "y": -1.0, "m": 0.5, "run": false}
 const SKIP := 0.5 # 자리를 옮긴 뒤 세지 않는 시간(초)
 
 var main
-var seg_time := 7.5
+var seg_time := 6.0
 var running := false
 var segs: Array = []
 var seg := -1
@@ -30,6 +30,7 @@ var t := 0.0
 var dts: Array[float] = []
 var seg_dts: Array = []
 var seg_gpu: Array = []
+var seg_raw: Array = [] # 자리마다의 실제 간격(ms)
 var scales: Array[float] = []
 var gpus: Array[float] = []
 var raws: Array[float] = [] # 실제 시계로 잰 프레임 사이의 간격(ms)
@@ -55,6 +56,8 @@ func start() -> void:
 	segs = [
 		{"name": "처음 화면", "pos": Vector2(st.pos[0], st.pos[1]), "yaw": st.hero_yaw, "cam": [st.cam_yaw, 0.14, 4.2], "stick": IDLE, "spin": 0.10},
 		{"name": "물가", "pos": Vector2(0, 17.6), "yaw": 0.0, "cam": [PI, 0.14, 4.2], "stick": RUN, "spin": 0.0},
+		# 물가를 따라 6초 동안 줄곧 달린다: 물가 자리는 곧 물에 막혀 멈춰서, 달리는 동안의 끊김을 잴 수 없었다 (사용자, 2026-12-27)
+		{"name": "달리기", "pos": Vector2(-20, 17), "yaw": PI / 2.0, "cam": [PI * 1.5, 0.14, 4.2], "stick": RUN, "spin": 0.0},
 		{"name": "숲 비탈", "pos": Vector2(6, -26), "yaw": PI, "cam": [0.0, 0.2, 5.0], "stick": WALK, "spin": 0.0},
 		{"name": "집 안", "pos": hall, "yaw": PI / 2.0 + hy, "cam": [-PI / 2.0 + 0.25 + hy, 0.18, 4.2], "stick": IDLE, "spin": 0.08},
 	]
@@ -71,7 +74,9 @@ func start() -> void:
 	wait = 0.0
 	seg_dts = []
 	seg_gpu = []
+	seg_raw = []
 	for s in segs:
+		seg_raw.append([])
 		seg_dts.append([])
 		seg_gpu.append([])
 	seg = -1
@@ -114,7 +119,9 @@ func _process(delta: float) -> void:
 		wait -= delta
 		t -= delta # 못 센 만큼 그 자리에서 더 잰다
 		return
-	if t > SKIP and gap > 0.0: raws.append(gap)
+	if t > SKIP and gap > 0.0:
+		raws.append(gap)
+		seg_raw[seg].append(gap)
 	if t > SKIP:
 		dts.append(delta)
 		seg_dts[seg].append(delta)
@@ -227,7 +234,7 @@ func _finish() -> void:
 	r["low1"] = 1.0 / sorted[int(floor(0.99 * (sorted.size() - 1)))] if sorted.size() > 0 else 0.0
 	r["segments"] = []
 	for i in segs.size():
-		r["segments"].append({"name": segs[i].name, "fps": _fps(seg_dts[i]), "gpu": _mean(seg_gpu[i]), "low1": _low(seg_dts[i])})
+		r["segments"].append({"name": segs[i].name, "fps": _fps(seg_dts[i]), "gpu": _mean(seg_gpu[i]), "low1": _low(seg_dts[i]), "uneven": _uneven(seg_raw[i])})
 	r["scale"] = _mean(scales)
 	r["scale_min"] = scales.min() if scales.size() > 0 else 0.0
 	r["gpu_ms"] = _mean(gpus)
@@ -238,11 +245,9 @@ func _finish() -> void:
 	r["step_p99"] = ss[int(floor(0.99 * (ss.size() - 1)))] if ss.size() > 0 else 0.0
 	r["probe"] = probe_out.duplicate(true)
 	r["frames"] = dts.size()
-	var target := 1000.0 / Engine.max_fps if Engine.max_fps > 0 else 1000.0 / 30.0
-	var off := 0
-	for d in raws:
-		if absf(d - target) > 4.2: off += 1
-	r["uneven"] = 100.0 * off / raws.size() if raws.size() > 0 else 0.0
+	r["uneven"] = _uneven(raws)
+	r["goal"] = Engine.max_fps
+	r["hz"] = main.screen_hz
 	var rs := raws.duplicate()
 	rs.sort()
 	r["raw_low1"] = 1000.0 / rs[int(floor(0.99 * (rs.size() - 1)))] if rs.size() > 0 else 0.0
@@ -261,6 +266,14 @@ func _finish() -> void:
 	r["version"] = str(ProjectSettings.get_setting("application/config/version", "dev"))
 	r["time"] = Time.get_datetime_string_from_system(false, true)
 	finished.emit(r)
+
+# 고르지 않은 프레임의 몫(%): 목표에서 120 Hz 화면의 반 칸(4.2 ms) 넘게 벗어난 것
+func _uneven(a: Array) -> float:
+	var target := 1000.0 / Engine.max_fps if Engine.max_fps > 0 else 1000.0 / 30.0
+	var off := 0
+	for d in a:
+		if absf(d - target) > 4.2: off += 1
+	return 100.0 * off / a.size() if a.size() > 0 else 0.0
 
 func _fps(a: Array) -> float:
 	var s := 0.0
@@ -282,15 +295,16 @@ func _mean(a: Array) -> float:
 # 결과를 화면에 띄울 글: 사용자가 그대로 읽어 주거나 사진으로 보낸다
 static func text(r: Dictionary) -> String:
 	var lines := [
-		"평균 %.1f fps   느린 1%% %.1f fps" % [r.fps, r.low1],
+		"평균 %.1f fps   느린 1%% %.1f fps   (목표 %d장, 화면 %.0f Hz)" % [r.fps, r.low1, r.get("goal", 0), r.get("hz", 0.0)],
 		"고르지 않은 프레임 %.1f%%   실제 간격의 느린 1%% %.1f fps (가장 긴 간격 %.0f ms)   Swappy %d" % [
 			r.get("uneven", 0.0), r.get("raw_low1", 0.0), r.get("raw_max", 0.0), r.get("swappy", -1)],
 		"해상도 평균 %d%% (가장 낮을 때 %d%%)   GPU %s" % [int(round(r.scale * 100)), int(round(r.scale_min * 100)),
 			("%.1f ms" % r.gpu_ms) if r.gpu_ms > 0.0 else "잴 수 없음"],
 	]
 	var parts := []
-	for s in r.segments: parts.append("%s %.1f/%.0f (%.1f)" % [s.name, s.fps, s.get("low1", 0.0), s.get("gpu", 0.0)])
-	lines.append("자리마다 평균/느린 1%% fps (GPU ms): %s" % ", ".join(parts))
+	for s in r.segments: parts.append("%s %.1f/%.0f/%.0f%% (%.1f)" % [s.name, s.fps, s.get("low1", 0.0), s.get("uneven", 0.0), s.get("gpu", 0.0)])
+	lines.append("자리마다 평균/느린 1%% fps/고르지 않은 몫 (GPU ms): %s," % ", ".join(parts.slice(0, 3)))
+	lines.append("    " + ", ".join(parts.slice(3)))
 	if r.get("breaks", 0) > 0: lines.append("재는 도중에 멈춘 횟수 %d (멈춘 동안은 세지 않음)" % r.breaks)
 	var pr: Array = r.get("probe", [])
 	if pr.size() > 2 and float(pr[0][1]) > 0.0:

@@ -2,8 +2,8 @@ extends Node3D
 # 주인공을 띄워서 걷고 뛰게 하는 가로 화면 게임. (만드는 방법과 수치는 Claude가 정한 결정이다. game/README.md)
 
 const LABEL := {"idle": "서 있기", "walk": "걷기", "run": "뛰기"}
-const AUTO_LOW_MS := 18.0 # 자동 화질: GPU 시간이 이보다 짧으면 해상도를 올린다
-const AUTO_HIGH_MS := 27.0 # 이보다 길면 내린다 (30 fps의 한 프레임은 33 ms)
+const AUTO_LOW := 0.54 # 자동 화질: GPU 시간이 한 장의 시간의 이만큼보다 짧으면 해상도를 올린다 (30장에서 18 ms, 40장에서 13.5 ms)
+const AUTO_HIGH := 0.84 # 이보다 길면 내린다 (30장에서 28 ms, 40장에서 21 ms)
 # 자동 화질은 해상도를 바꿀 때마다 물결과 먼 숲의 잔무늬가 한 번에 바뀌어 화면이 떨린다(#27). 그래서 드물게만 바꾼다.
 # (Claude가 정한 결정)
 const AUTO_START := 0.5 # 처음 켤 때의 배율. 예전에는 1.0에서 시작해 켜자마자 10초 동안 매초 해상도를 낮췄다.
@@ -11,11 +11,15 @@ const AUTO_DOWN_S := 2 # 이만큼 잇달아 무거우면 낮춘다(초)
 const AUTO_UP_S := 6 # 이만큼 잇달아 가벼우면 올린다(초). 올리는 것은 주인공이 움직일 때만 한다.
 const AUTO_HOLD_S := 15.0 # 한 번 바꾼 뒤에는 이만큼 바꾸지 않는다(초)
 const SETTINGS_PATH := "user://settings.cfg"
-# 30 fps 제한. Godot 4.8은 안드로이드에서 화면 버퍼를 다시 만들 때(켤 때, 다른 앱에서 돌아올 때) 이 제한을
+# 한 초에 그리는 장수의 제한(pace.gd). Godot 4.8은 안드로이드에서 화면 버퍼를 다시 만들 때(켤 때, 다른 앱에서 돌아올 때) 이 제한을
 # 프레임 간격 조정기(Swappy)에 다시 알리지 않는다. 그러면 120 Hz 화면에서 프레임이 25, 33, 42 ms 간격으로 들쑥날쑥
 # 나가서, 게임 안의 시계로는 고른 30 fps인데도 화면이 떨린다. 그래서 1초마다 다시 알린다(#27, Claude가 정한 결정).
-const MAX_FPS := 30
-var pace_fps := MAX_FPS # 시험(testrun.gd)은 0으로 두고 프레임을 하나씩 넘긴다
+var pace_fps := 40 # 지금의 장수. 시험(testrun.gd)은 0으로 두고 프레임을 하나씩 넘긴다
+var pace_pick := 40 # 사용자가 고른 장수. 화면이 고르게 낼 수 없으면 pace_fps만 30으로 낮춘다
+var pace_note := "" # 낮춘 까닭
+var pace_bad := 0 # 고르게 내지 못한 시간(초)
+var screen_hz := 0.0
+var clock := Pace.new()
 const PHOTO_ALBUM := "HeroWalk" # 사진을 모으는 앨범(Pictures/HeroWalk)
 const FSR_SHARPNESS := 1.0 # FSR 선명화의 세기: 0이 가장 날카롭고 2가 가장 무르다 (Godot의 기본은 0.2)
 
@@ -51,6 +55,7 @@ var hint: Label
 var btn_outfit: Button
 var btn_model: Button
 var btn_quality: Button
+var btn_smooth: Button
 var btn_swap: Button
 var btn_mood: Button
 var btn_season: Button
@@ -106,6 +111,12 @@ func _ready() -> void:
 	camera.cull_mask = 0xFFFFF & ~world.REFLECT_LAYER # 물에 비친 그림만 그리는 판은 반사 카메라만 본다
 	add_child(camera)
 	_build_ui()
+	var vc := ConfigFile.new()
+	vc.load(SETTINGS_PATH)
+	var pick := int(vc.get_value("view", "fps", Pace.ORDER[0]))
+	_set_smooth(pick if pick in Pace.ORDER else Pace.ORDER[0], false)
+	screen_hz = Pace.screen()
+	_reapply_pace()
 	_apply_quality()
 	_update_camera(0.0, true)
 	_start_sound()
@@ -181,6 +192,7 @@ func _build_ui() -> void:
 	spacer2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer2.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row2.add_child(spacer2)
+	btn_smooth = _button(row2, "", _on_smooth)
 	btn_season = _button(row2, "", _on_season)
 	btn_time = _button(row2, "", _on_time)
 	_season_label()
@@ -188,7 +200,7 @@ func _build_ui() -> void:
 	btn_sound = _button(row2, "", _on_sound)
 	btn_photo = _button(row2, "사진", func(): take_photo(false))
 	btn_bench = _button(row2, "재기 (45초)", start_bench)
-	input.blockers = [btn_outfit, btn_model, btn_quality, btn_mood, btn_swap, btn_season, btn_time, btn_sound, btn_photo, btn_bench]
+	input.blockers = [btn_outfit, btn_model, btn_quality, btn_smooth, btn_mood, btn_swap, btn_season, btn_time, btn_sound, btn_photo, btn_bench]
 
 	# 가구 가까이에서만 뜨는 버튼. 화면을 돌리는 엄지손가락 가까이에 둔다
 	use_box = HBoxContainer.new()
@@ -449,20 +461,66 @@ func _on_quality() -> void:
 	Settings.next_level()
 	_apply_quality()
 
+# 달릴 때의 부드러움: 한 초에 그리는 장수 (pace.gd). 장수가 늘면 한 장에 쓸 시간이 줄어서, 자동 화질이 장수마다 따로 자리를 잡는다
+func _on_smooth() -> void:
+	_set_smooth(Pace.ORDER[(Pace.ORDER.find(pace_pick) + 1) % Pace.ORDER.size()], true)
+
+func _set_smooth(fps: int, save: bool) -> void:
+	pace_pick = fps
+	pace_note = ""
+	pace_bad = 0
+	if pace_fps > 0: pace_fps = fps
+	pace_ints.clear()
+	if save:
+		var cfg := ConfigFile.new()
+		cfg.load(SETTINGS_PATH)
+		cfg.set_value("view", "fps", fps)
+		cfg.save(SETTINGS_PATH)
+		_reapply_pace()
+		if Settings.level == "auto": _auto_start()
+	_smooth_label()
+
+func _smooth_label() -> void:
+	btn_smooth.text = "프레임: %d%s" % [pace_pick, pace_note]
+
+# 고른 장수를 고르게 낼 수 없으면 한 단계 낮춘다(60 → 40 → 30). 60 Hz로 도는 화면에서 40장은 17 ms와 33 ms를 오가고, GPU가 벅차면
+# 늦은 장이 섞여서, 둘 다 낮은 장수보다 더 버벅인다. 자동 화질이 해상도를 낮출 틈은 먼저 준다
+func _check_pace() -> void:
+	screen_hz = Pace.screen()
+	if pace_fps <= 30: return
+	var fit := Pace.fits(pace_fps, screen_hz)
+	pace_bad = pace_bad + 1 if not fit or pace_uneven() > 50.0 else 0
+	var floor_scale := Settings.level != "auto" or render_scale <= 0.501
+	if pace_bad < (6 if not fit or floor_scale else 30): return
+	pace_fps = 40 if pace_fps == 60 and Pace.fits(40.0, screen_hz) else 30
+	pace_note = " → %d" % pace_fps
+	pace_bad = 0
+	pace_ints.clear()
+	_smooth_label()
+
+func _scale_key() -> String:
+	return "scale" if pace_fps <= 30 else "scale%d" % pace_fps
+
+# 자동 화질: 지난번에 자리 잡은 배율에서 시작한다. 처음 켤 때는 가장 낮은 배율에서 시작해 천천히 올린다. 새로 고른 장수에는
+# 30장에서 자리 잡은 배율을 한 장의 시간에 맞춰 낮춰 쓴다
+func _auto_start() -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	var base := float(cfg.get_value("auto", "scale", AUTO_START))
+	if pace_fps > 30: base = floorf(base * sqrt(30.0 / pace_fps) * 20.0 + 0.5) / 20.0
+	render_scale = clampf(float(cfg.get_value("auto", _scale_key(), base)), 0.5, 1.0)
+	auto_heavy = 0
+	auto_light = 0
+	auto_hold = 0.0
+	auto_ceiling = 1.0
+	_set_scale(render_scale)
+
 func _apply_quality() -> void:
 	var q := Settings.preset()
 	world.apply_quality(q)
 	render_scale = q.scale
-	if Settings.level == "auto":
-		# 자동: 지난번에 자리 잡은 배율에서 시작한다. 처음 켤 때는 가장 낮은 배율에서 시작해 천천히 올린다.
-		var cfg := ConfigFile.new()
-		cfg.load(SETTINGS_PATH)
-		render_scale = clampf(float(cfg.get_value("auto", "scale", AUTO_START)), 0.5, 1.0)
-		auto_heavy = 0
-		auto_light = 0
-		auto_hold = 0.0
-		auto_ceiling = 1.0
-	_set_scale(render_scale)
+	if Settings.level == "auto": _auto_start()
+	else: _set_scale(render_scale)
 	btn_quality.text = "화질: " + Settings.LABEL[Settings.level]
 	# 피부의 빛 번짐(SSS)을 화질에 맞춰 켜고 끈다
 	hero.set_sss(Settings.sss)
@@ -479,6 +537,7 @@ func _set_scale(s: float) -> void:
 
 func _process(dt: float) -> void:
 	_track_pace()
+	if pace_fps > 0: dt = clock.take(Time.get_ticks_usec(), pace_fps, screen_hz)
 	if paused: return
 	var t0 := Time.get_ticks_usec()
 	step(minf(dt, 0.05))
@@ -644,6 +703,7 @@ func _update_auto(dt: float) -> void:
 	auto_hold += dt
 	if auto_t < 1.0: return
 	auto_t = 0.0
+	if pace_fps > 0: _check_pace()
 	_reapply_pace()
 	if gpu_n > 0:
 		gpu_ms = gpu_acc / gpu_n
@@ -651,11 +711,12 @@ func _update_auto(dt: float) -> void:
 	gpu_n = 0
 	if Settings.level != "auto" or (bench and bench.probing): return
 	var fps := Engine.get_frames_per_second()
-	var heavy := gpu_ms > AUTO_HIGH_MS if gpu_ms > 0.0 else fps < 27 # GPU 시간을 잴 수 없는 기기에서는 fps를 본다
-	var light := gpu_ms > 0.0 and gpu_ms < AUTO_LOW_MS and fps >= 29
+	var goal := float(pace_fps if pace_fps > 0 else 30)
+	var heavy := gpu_ms > AUTO_HIGH * 1000.0 / goal if gpu_ms > 0.0 else fps < goal * 0.9 # GPU 시간을 잴 수 없는 기기에서는 fps를 본다
+	var light := gpu_ms > 0.0 and gpu_ms < AUTO_LOW * 1000.0 / goal and fps >= goal * 0.96
 	auto_heavy = auto_heavy + 1 if heavy else 0
 	auto_light = auto_light + 1 if light else 0
-	if auto_hold < AUTO_HOLD_S: return
+	if auto_hold < (4.0 if gpu_ms > 950.0 / goal else AUTO_HOLD_S): return # 한 장의 시간을 넘길 만큼 무거우면 기다리지 않고 낮춘다
 	var s := render_scale
 	if auto_heavy >= AUTO_DOWN_S:
 		s -= 0.05
@@ -671,7 +732,7 @@ func _update_auto(dt: float) -> void:
 	auto_light = 0
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS_PATH)
-	cfg.set_value("auto", "scale", render_scale)
+	cfg.set_value("auto", _scale_key(), render_scale)
 	cfg.save(SETTINGS_PATH)
 
 # 소리 (#38). 켜고 끈 것을 기억한다. 시험에서는 --test=sound일 때만 켠다

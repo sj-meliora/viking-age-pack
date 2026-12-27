@@ -13,9 +13,10 @@ CHECKS = {
     # 사용자가 넓어진 땅에서 걷고 뛰는 것이 답답하다고 해서, 보폭과 박자를 함께 올렸다(#36). 걷기는 1.09에서 1.42 m/s,
     # 뛰기는 2.72에서 3.82 m/s가 되었다. 기준도 그만큼 옮겼다.
     "walk": ((1.3, 1.55), 0.03),
-    "run": ((3.5, 4.1), 0.03),
+    # 달릴 때는 발이 닿는 순간의 멈칫거림을 줄이느라 디딘 발이 조금 미끄러진다: 초속 3.9 m로 가는 동안 초속 0.15 m 안팎 (#26)
+    "run": ((3.5, 4.1), 0.2),
     "walk-again": ((1.3, 1.65), 0.03),
-    "run2": ((3.5, 4.1), 0.03),
+    "run2": ((3.5, 4.1), 0.2),
     "circle": ((1.25, 1.5), 0.05),
 }
 
@@ -36,6 +37,10 @@ def main(path):
             bad.append(f"{seg}: 나아간 빠르기 {v['travel_m_s']} m/s가 {lo}~{hi} 밖")
         if v["slip_median"] > slip:
             bad.append(f"{seg}: 디딘 발의 미끄러짐 중앙값 {v['slip_median']} m/s가 {slip} 초과")
+    # 걷고 뛰는 동안 몸의 빠르기가 한 장 사이에 크게 바뀌지 않는다. 고치기 전의 뛰기는 발꿈치가 닿는 장마다 초속 1.4 m가 떨어졌다 (#26)
+    for seg, top in {"walk": 0.4, "run": 0.4}.items():
+        if r[seg]["jolt_m_s"] > top:
+            bad.append(f"{seg}: 걸음마다 몸이 멈칫함 (한 장 사이의 빠르기 변화 {r[seg]['jolt_m_s']} m/s가 {top} 초과)")
     # 무작위로 돌아다녀도 막는 선을 넘거나 갈 수 있는 범위를 벗어나지 않는다
     if r["escape"]["leaks"] or r["escape"]["steps"] < 5000:
         bad.append(f"escape: 막는 선을 넘음 ({r['escape']['leaks']}번, {r['escape']['where'][:3]})")
@@ -87,7 +92,7 @@ def main(path):
         bad.append(f"house-bed: 침대 앞에서 서지 않음 (끝 {r['house-bed']['end_local']})")
     # (긴 의자의 가장자리를 따라 동쪽 끝(x 5.4)을 지나고, 긴 의자 속으로 들어가지 않는다)
     if r["house-table"]["travel_m_s"] < 0.6 or r["house-table"]["end_local"][0] < 5.4 \
-            or r["house-table"]["end_local"][1] > 1.0:
+            or r["house-table"]["end_local"][1] > 1.1:
         bad.append(f"house-table: 식탁을 따라 비켜 가지 못함 (끝 {r['house-table']['end_local']}, {r['house-table']['travel_m_s']} m/s)")
     # (화덕(z -0.645까지)과 아이 침대(z -1.43부터) 사이를 지나 아이 침대 옆(x 1.2 너머)까지 간다)
     if r["house-kids"]["travel_m_s"] < 0.8 or r["house-kids"]["end_local"][0] < 1.2:

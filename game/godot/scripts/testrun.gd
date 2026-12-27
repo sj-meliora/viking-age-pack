@@ -127,7 +127,7 @@ func _ready() -> void:
 	if args.get("grass", "") == "0":
 		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "escape", "sound", "soles", "waterview"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -149,6 +149,8 @@ func _ready() -> void:
 		"shore-run": await _shore_run()
 		"review": await _review()
 		"bench": await _bench()
+		"hitch": _hitch()
+		"pace": _pace()
 		"sound": await _sound()
 		"soles": _soles()
 		"waterview": _waterview()
@@ -591,7 +593,7 @@ func _motion() -> void:
 			if s[0] != "circle": main.cam.yaw = h.yaw + PI
 			h.step(dt, s[1], main.cam.yaw)
 			var f = h.feet()
-			frames.append({"state": h.state, "speed": h.speed, "feet": f, "prev": prev, "y": h.position.y})
+			frames.append({"state": h.state, "speed": h.speed, "feet": f, "prev": prev, "y": h.position.y, "xz": Vector2(h.position.x, h.position.z)})
 			if (s[0].begins_with("fence") or s[0].begins_with("yard") or s[0].begins_with("store")): min_clear = minf(min_clear, _fence_clear(Vector2(h.position.x, h.position.z)))
 			if s[0].begins_with("house"): min_clear = minf(min_clear, _house_clear(Vector2(h.position.x, h.position.z)))
 			if args.get("trace", "") == s[0] and frames.size() % 10 == 0:
@@ -621,6 +623,10 @@ func _motion() -> void:
 		var gabs := []
 		for e in gerr: gabs.append(absf(e))
 		gabs.sort()
+		# 몸이 나아가는 빠르기가 한 장 사이에 바뀐 가장 큰 폭(m/s). 크면 걸음마다 몸이 멈칫하는 것으로 보인다 (#26). 떠날 때와 멈출 때는 뺀다
+		var jolt := 0.0
+		for i in range(int(1.0 / dt) + 2, frames.size()):
+			jolt = maxf(jolt, absf(frames[i].xz.distance_to(frames[i - 1].xz) - frames[i - 1].xz.distance_to(frames[i - 2].xz)) / dt)
 		var states := {}
 		for fr in frames: states[fr.state] = states.get(fr.state, 0) + 1
 		report[s[0]] = {
@@ -629,6 +635,7 @@ func _motion() -> void:
 			"slip_median": snappedf(slips[slips.size() / 2], 0.001) if slips.size() > 0 else 0.0,
 			"slip_p90": snappedf(slips[int(slips.size() * 0.9)], 0.001) if slips.size() > 0 else 0.0,
 			"planted_frames": slips.size(),
+			"jolt_m_s": snappedf(jolt, 0.001),
 			"ground_err_p95_cm": snappedf(gabs[int(gabs.size() * 0.95)], 0.01) if gabs.size() > 0 else 0.0,
 			"ground_err_max_cm": snappedf(gabs[-1], 0.01) if gabs.size() > 0 else 0.0,
 		}
@@ -2038,3 +2045,97 @@ func _sound() -> void:
 	var f := FileAccess.open(out.path_join("sound.json"), FileAccess.WRITE)
 	f.store_string(JSON.stringify(info))
 	f.close()
+
+# --test=hitch: 달리는 동안 게임의 셈이 한 프레임에 몰리는지 잰다 (#26). 프레임마다 든 시간의 가운데 값, 느린 1%, 가장 느린 값과,
+# 카메라가 움직이면 다시 고르는 일(풀, 울타리, 밭) 하나하나에 드는 시간을 적는다. 화면 없이(--headless) 돌려도 셈의 몫은 나온다.
+func _hitch() -> void:
+	var fps := float(args.get("fps", "40"))
+	var dt := 1.0 / fps
+	var all := []
+	for leg in [["마당에서 물가로", -4.0, -6.0, 0.0], ["물가를 따라 동쪽으로", -20.0, 17.0, PI / 2.0], ["마당에서 비탈로", 6.0, -14.0, PI]]:
+		main.hero.place(leg[1], leg[2], leg[3])
+		main.cam.yaw = leg[3] + PI
+		main._update_camera(0.0, true)
+		main.input.override = {"x": 0.0, "y": -1.0, "m": 1.0, "run": true}
+		var ms := []
+		for i in int(4.0 * fps):
+			var t0 := Time.get_ticks_usec()
+			main.step(dt)
+			ms.append((Time.get_ticks_usec() - t0) / 1000.0)
+		ms = ms.slice(int(fps * 0.5))
+		all.append_array(ms)
+		print("달리기 ", leg[0], ": ", _spread(ms))
+	main.input.override = null
+	print("달리기 전체: ", _spread(all))
+	var p: Vector3 = main.camera.global_position
+	for job in [["풀", func(): main.world.update_grass(p, true)], ["울타리", func(): main.world.farm.update(p, true)], ["밭", func(): main.world.crops.update(p, main.world.grass_level, true)]]:
+		var one := []
+		for i in 30:
+			var t0 := Time.get_ticks_usec()
+			job[1].call()
+			one.append((Time.get_ticks_usec() - t0) / 1000.0)
+		print("다시 고르기 ", job[0], ": ", _spread(one))
+	get_tree().quit()
+
+func _spread(a: Array) -> String:
+	var b := a.duplicate()
+	b.sort()
+	return "가운데 %.2f, 느린 1%% %.2f, 가장 느림 %.2f ms (%d번)" % [b[b.size() / 2], b[int(0.99 * (b.size() - 1))], b[-1], b.size()]
+
+# --test=pace: 장마다 게임이 나아가는 시간이 얼마나 고른지, 폰과 비슷하게 흔들리는 시각을 만들어 잰다 (pace.gd, #26).
+# 화면은 120 Hz의 칸에 맞춰 바뀌고, 재는 시각은 그 둘레에서 흔들리며(표준편차 1.2 ms), 스무 장에 한 장은 한 칸 늦는다(0.1.121의 고르지 않은 몫 4.7%)
+func _pace() -> void:
+	var ok := true
+	for fps in [30, 40, 60]:
+		var r := RandomNumberGenerator.new()
+		r.seed = 5
+		var hz := 120.0
+		var c := Pace.new()
+		var shown := 0.0
+		var game := 0.0
+		var last := 0.0
+		var raw_err := []
+		var new_err := []
+		for i in 4000:
+			var n := roundf(hz / fps) + (1.0 if r.randf() < 0.05 else 0.0)
+			shown += n / hz
+			var seen := shown + clampf(r.randfn(0.0, 0.0012), -0.0035, 0.0035)
+			var dt := c.take(int(seen * 1e6) + 1000, fps, hz)
+			if i > 5:
+				raw_err.append(absf((seen - last) - n / hz) * fps * 100.0) # 화면에 떠 있던 시간과 게임이 나아간 시간의 차이, 한 장의 시간에 대한 %
+				new_err.append(absf(dt - n / hz) * fps * 100.0)
+				game += dt - n / hz
+			last = seen
+		print("%d장: 걸음의 폭이 어긋난 정도(한 장의 %%) 재던 대로 %s | 새 시계 %s | 쌓인 어긋남 %.1f ms" % [fps, _mean99(raw_err), _mean99(new_err), game * 1000.0])
+		if _avg(new_err) > _avg(raw_err) * 0.2 or absf(game) > 0.1: ok = false
+	for q in [[40, 120.0, true], [40, 60.0, false], [40, 59.94, false], [60, 60.0, true], [30, 60.0, true], [60, 119.88, true], [40, 96.0, false], [40, 0.0, true]]:
+		if Pace.fits(q[0], q[1]) != q[2]:
+			ok = false
+			print("::error::장수 %d와 %.2f Hz의 판정이 틀림" % [q[0], q[1]])
+	# 고른 장수를 버티지 못하면 한 단계씩 낮아지고, 버티면 그대로 있다. 버튼을 다시 누르면 처음부터 다시 해 본다
+	for q in [[60, 33.3, 0.5, 6, 40], [40, 33.3, 0.5, 6, 30], [40, 33.3, 0.7, 6, 40], [40, 33.3, 0.7, 31, 30], [40, 25.0, 0.5, 40, 40], [30, 41.7, 0.5, 40, 30]]:
+		main.pace_fps = q[0]
+		main._set_smooth(q[0], false)
+		main.render_scale = q[2]
+		Engine.max_fps = q[0]
+		for i in q[3]:
+			main.pace_ints.clear()
+			for j in 60: main.pace_ints.append(q[1])
+			main._check_pace()
+			if main.pace_fps != q[0]: break
+		print("%d장, 실제 간격 %.1f ms, 해상도 %d%%, %d초 뒤: %s" % [q[0], q[1], q[2] * 100, q[3], main.btn_smooth.text])
+		if main.pace_fps != q[4]:
+			ok = false
+			print("::error::장수가 %d이 아니라 %d" % [q[4], main.pace_fps])
+	print("시계 시험: ", "통과" if ok else "::error::실패")
+	get_tree().quit(0 if ok else 1)
+
+func _avg(a: Array) -> float:
+	var s := 0.0
+	for x in a: s += x
+	return s / maxf(a.size(), 1.0)
+
+func _mean99(a: Array) -> String:
+	var b := a.duplicate()
+	b.sort()
+	return "평균 %.2f, 느린 1%% %.2f" % [_avg(a), b[int(0.99 * (b.size() - 1))]]

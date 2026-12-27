@@ -40,6 +40,7 @@ static func build(w) -> MeshInstance3D:
 		var p := Vector2(x, z) + Vector2(-dir.y, dir.x) * side * 0.16
 		if p.distance_to(last) < 0.34: continue
 		if w._splat_at(p.x, p.y).r < 0.25 or w._near_stream(p, 0.4): continue # 줄이 풀밭의 가장자리를 지나는 곳이 많다
+		if w.farm != null and w.farm._at(p.x, p.y).r > 0.1: continue # 사람이 다니는 길에서는 밟혀서 남지 않는다
 		if _blocked(w, p, size * 0.36): continue
 		last = p
 		if m < 0.45: kind = 4 + kind % 4 # 성긴 자리에는 부스러기만 남는다
