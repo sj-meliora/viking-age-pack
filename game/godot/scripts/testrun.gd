@@ -127,7 +127,7 @@ func _ready() -> void:
 	if args.get("grass", "") == "0":
 		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -139,6 +139,7 @@ func _ready() -> void:
 		"animals": _animals()
 		"people": _people()
 		"use": _use()
+		"interact": _interact()
 		"usefilm": await _usefilm()
 		"film": await _film()
 		"face": await _face()
@@ -743,13 +744,13 @@ func _use() -> void:
 		for k in 8:
 			var a := TAU * k / 8.0
 			var p: Vector2 = s.stand + Vector2(cos(a), sin(a)) * 1.2
-			if not w.can_be(p) or not w.indoors(p.x, p.y) or not u._open(p, s.stand): continue
+			if not w.can_be(p) or not w.indoors(p.x, p.y) or not main.interact.open_way(p, s.stand): continue
 			w.set_time("night" if s.kind == "lie" else "late")
 			h.place(p.x, p.y, a)
 			main._update_camera(0.0, true)
 			main.input.override = rest
 			for j in 6: main.step(dt)
-			if u.near == null:
+			if main.interact.pick == null:
 				out.fail.append([i, k, "버튼이 뜨지 않음", snappedf(h.position.x - p.x, 0.01), snappedf(h.position.z - p.y, 0.01)])
 				continue
 			r.tries += 1
@@ -818,6 +819,138 @@ func _use() -> void:
 	var fa := FileAccess.open(args.get("out", "user://use.json"), FileAccess.WRITE)
 	fa.store_string(JSON.stringify(out, "  "))
 
+# 가까이 간 것을 고르는 구조 (#66): 나란히 있는 것들 옆을 지나갈 때 고른 것이 되돌아가지 않는지, 둘 사이에 서 있을 때
+# 바뀌지 않는지, 벽 너머의 것을 고르지 않는지, 움직이는 대상과 조건(밤, 계절, 든 것)이 맞는지를 본다
+func _interact() -> void:
+	var w: World = main.world
+	var it: Interact = main.interact
+	var h: Hero = main.hero
+	var dt := 1.0 / 30.0
+	var bad := []
+	main.input.override = {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
+	for t in it.list:
+		if t.acts.is_empty(): t.acts = [{"id": "try", "text": "시험"}]
+	var to := func(p: Vector2, yaw: float) -> void:
+		h.place(p.x, p.y, yaw)
+		main.cam.yaw = yaw + PI
+		main._update_camera(0.0, true)
+		it.step(dt, true)
+	# 곧은 길을 초속 1.4 m로 지나가며 고른 것의 차례를 적는다. 놓았던 것을 다시 고르면 떨린 것이다
+	var walk := func(name: String, a: Vector2, b: Vector2, turn: float) -> void:
+		var n := int(a.distance_to(b) / (1.4 * dt))
+		var seen := []
+		it.choose(null)
+		for i in n + 1:
+			var d := b - a
+			to.call(a.lerp(b, float(i) / n), atan2(d.x, d.y) + turn)
+			var id := "" if it.pick == null else "%s %d" % [it.pick.id, it.list.find(it.pick)]
+			if seen.is_empty() or seen[-1] != id: seen.append(id)
+		var picks := seen.filter(func(x): return x != "")
+		var again := 0
+		for i in picks.size():
+			if picks.find(picks[i]) < i: again += 1
+		print("%s: 고른 것 %s, 다시 고른 것 %d" % [name, " > ".join(seen.map(func(x): return x if x != "" else "없음")), again])
+		if again > 0 or picks.is_empty(): bad.append(name)
+	# 한자리에 서서 몸이 2 cm, 카메라가 2도쯤 흔들리는 10초 동안 고른 것이 바뀐 횟수
+	var still := func(name: String, p: Vector2, yaw: float, must: bool) -> void:
+		var r := RandomNumberGenerator.new()
+		r.seed = 3
+		it.choose(null)
+		for i in 300:
+			if it.pick != null and i < 60 and it.changes > 0: it.changes = 0
+			to.call(p + Vector2(r.randfn(0, 0.02), r.randfn(0, 0.02)), yaw + r.randfn(0, 0.03))
+		print("%s에 10초: 바뀐 횟수 %d, 고른 것 %s" % [name, it.changes, "없음" if it.pick == null else it.pick.id])
+		if it.changes > 0 or (must and it.pick == null): bad.append(name)
+	for turn in [0.0, 0.6, -0.6]:
+		walk.call("덕장과 통 앞 (%.1f)" % turn, Vector2(-17.0, 22.3), Vector2(-0.5, 22.3), turn)
+	var seats: Array = it.list.filter(func(t): return t.has("spot") and t.spot.kind == "sit")
+	var row := {} # 긴 의자마다 앉는 자리들의 줄
+	for t in seats:
+		if not row.has(t.id): row[t.id] = []
+		row[t.id].append(t.at)
+	for id in row:
+		if row[id].size() < 2: continue
+		var a: Vector2 = row[id][0]
+		var b: Vector2 = row[id][-1]
+		var d := (b - a).normalized()
+		for turn in [0.0, 0.6, -0.6]: walk.call("의자 %s (%.1f)" % [id, turn], a - d * 0.4, b + d * 0.4, turn)
+		# 두 자리의 꼭 가운데에서 의자를 똑바로 보면 두 자리의 점수가 같다. 숨 쉬듯 조금씩 흔들려도 고른 것이 바뀌지 않아야 한다
+		var mid: Vector2 = (a + row[id][1]) * 0.5
+		var pair: Array = seats.filter(func(t): return t.id == id)
+		var c0: Vector3 = (pair[0].look + pair[1].look) * 0.5
+		var look := Vector2(c0.x, c0.z) - mid
+		still.call("의자 %s의 두 자리 사이" % id, mid, atan2(look.x, look.y) if look.length() > 0.05 else atan2(-d.y, d.x), true)
+	# 닿는 거리의 끝에서 흔들려도 버튼이 깜박이지 않아야 한다
+	var tub: Dictionary = it.list.filter(func(t): return t.id == "tubs")[0]
+	var edge: Vector2 = tub.at + Vector2(0, -1) * (float(tub.r) + Interact.REACH - 0.02)
+	still.call("통에서 닿는 거리의 끝", edge, 0.0, false)
+	# 집의 벽 안쪽에 바짝 붙인 대상을 바깥에서 고르는지, 벽이 없는 쪽에 똑같이 놓은 대상은 고르는지 본다
+	var half := w.house_half()
+	var inner := Vector2(w.house_info.inner[0], w.house_info.inner[1])
+	var n_out := 0
+	var through := 0
+	var seen_out := 0
+	for i in 60:
+		var u := TAU * i / 60.0
+		var e := Vector2(cos(u), sin(u))
+		var kin := minf(inner.x / maxf(absf(e.x), 1e-4), inner.y / maxf(absf(e.y), 1e-4))
+		var kout := minf(half.x / maxf(absf(e.x), 1e-4), half.y / maxf(absf(e.y), 1e-4))
+		var q := w.from_house(e.x * (kout + 0.45), e.y * (kout + 0.45))
+		var into := w.from_house(e.x * (kin - 0.1), e.y * (kin - 0.1))
+		if not w.can_be(q) or w.indoors(q.x, q.y) or q.distance_to(into) > Interact.REACH - 0.05: continue
+		n_out += 1
+		var c := into - q
+		var t := it.add({"id": "wall", "name": "벽 안", "at": into, "acts": [{"id": "try", "text": "시험"}]})
+		it.choose(null)
+		it.left = 0.0
+		to.call(q, atan2(c.x, c.y))
+		if it.pick != null and is_same(it.pick, t): # 열린 문을 똑바로 지나는 것은 벽 너머가 아니다
+			var door := w.from_house(w.house_info.door[0], half.y)
+			if Geometry2D.get_closest_point_to_segment(door, q, into).distance_to(door) > 0.45: through += 1
+			print("  안의 것을 고름: 집에서 %s, 문까지 %.2f m" % [w.to_house(q.x, q.y), Geometry2D.get_closest_point_to_segment(door, q, into).distance_to(door)])
+		var out_at := q - c.normalized() * 0.8
+		if w.can_be(out_at) and it.open_way(q, out_at):
+			t.at = out_at
+			it.choose(null)
+			it.left = 0.0
+			to.call(q, atan2(-c.x, -c.y))
+			if it.pick != null and is_same(it.pick, t): seen_out += 1
+			else: seen_out -= 1000
+		it.list.erase(t)
+	print("집 바깥 %d곳: 벽 너머의 것을 고름 %d, 벽이 없는 쪽의 것을 고름 %d" % [n_out, through, seen_out])
+	if through > 0 or n_out < 15 or seen_out < 10: bad.append("벽 너머")
+	# 움직이는 대상과 조건
+	var body := {"pos": Vector2.ZERO}
+	var said := []
+	var one := it.add({"id": "mover", "name": "사람", "follow": body, "r": 0.25, "acts": [{"id": "hi", "text": "인사", "when": {"night": false}},
+		{"id": "give", "text": "건네기", "when": {"hold": "fish"}}, {"id": "ski", "text": "눈", "when": {"season": ["winter"]}}], "run": func(id): said.append(id)})
+	var base := Vector2(-4.0, -10.0)
+	var got := [INF, 0.0]
+	for i in 160:
+		var x := -4.0 + i * 0.05
+		body.pos = base + Vector2(x, 0.9)
+		to.call(base, 0.0)
+		if it.pick != null and is_same(it.pick, one): got = [minf(got[0], x), maxf(got[1], x)]
+	print("지나가는 사람: %.2f m에서 고르고 %.2f m에서 놓음" % got)
+	if got[0] < -2.0 or got[0] > -1.0 or got[1] < 1.0 or got[1] > 2.3: bad.append("움직이는 대상")
+	body.pos = base + Vector2(0, 0.9)
+	w.set_time("late")
+	it.left = 0.0
+	to.call(base, 0.0)
+	var l1 := it.labels()
+	it.run(0)
+	it.hold = "fish"
+	var l2 := it.labels()
+	it.hold = ""
+	w.set_time("night")
+	it.left = 0.0
+	to.call(base, 0.0)
+	var none: bool = it.pick == null or not is_same(it.pick, one)
+	w.set_time("late")
+	print("낮 %s, 생선을 들면 %s, 밤에는 고르지 않음 %s, 누른 것 %s" % [l1, l2, none, said])
+	if l1 != ["인사", ""] or l2 != ["인사", "건네기"] or not none or said != ["hi"]: bad.append("조건")
+	print("상호 작용 시험: ", "통과" if bad.is_empty() else "::error::실패 " + ", ".join(bad))
+
 # 가구를 쓰는 모습을 굽는다: --spot=lie|sit|look, --every=몇 프레임마다, --cam=game(게임의 카메라, --yaw로 방향) 또는
 # 방위:거리:높이(가구를 옆에서 본 고정 카메라), --sleep=1이면 아침까지 잔다, --time=시각, --stay=머무는 초, --ui=1이면 버튼도 보인다
 func _usefilm() -> void:
@@ -834,7 +967,7 @@ func _usefilm() -> void:
 	var a := deg_to_rad(float(args.get("from", "60")))
 	var p: Vector2 = s.stand + Vector2(sin(a), cos(a)) * float(args.get("away", "1.2"))
 	for i in 24: # 벽 속이면 설 수 있는 쪽으로 돌려 세운다
-		if main.world.can_be(p) and main.world.indoors(p.x, p.y) and u._open(p, s.stand): break
+		if main.world.can_be(p) and main.world.indoors(p.x, p.y) and main.interact.open_way(p, s.stand): break
 		a += TAU / 24.0
 		p = s.stand + Vector2(sin(a), cos(a)) * float(args.get("away", "1.2"))
 	h.place(p.x, p.y, a + PI)

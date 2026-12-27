@@ -187,6 +187,8 @@ jobs:
           python3 tools/check_motion.py ../motion.json
           ~/godot/godot --headless --path . -- --test=use --out="$PWD/../use.json" > ../use.log 2>&1 || true
           python3 tools/check_use.py ../use.json
+          ~/godot/godot --headless --path . -- --test=interact > ../interact.log 2>&1 || true
+          grep "상호 작용 시험" ../interact.log && grep -q "상호 작용 시험: 통과" ../interact.log
 
       - name: APK 내보내기
         id: export

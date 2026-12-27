@@ -70,6 +70,7 @@ var result_panel: PanelContainer
 var result_label: Label
 var result_buttons: HBoxContainer
 var bench: Bench
+var interact: Interact # 가까이 있는 사람이나 물건 고르기 (#66)
 var use: FurnitureUse # 가구 쓰기: 앉기, 눕기, 전리품 보기 (#47)
 var use_box: HBoxContainer
 var btn_use: Button
@@ -102,6 +103,8 @@ func _ready() -> void:
 	var st: Dictionary = world.terrain.start
 	hero.place(st.pos[0], st.pos[1], st.hero_yaw)
 	cam.yaw = st.cam_yaw
+	interact = Interact.new()
+	interact.setup(self)
 	use = FurnitureUse.new()
 	use.setup(self)
 	camera = Camera3D.new()
@@ -202,13 +205,13 @@ func _build_ui() -> void:
 	btn_bench = _button(row2, "재기 (45초)", start_bench)
 	input.blockers = [btn_outfit, btn_model, btn_quality, btn_smooth, btn_mood, btn_swap, btn_season, btn_time, btn_sound, btn_photo, btn_bench]
 
-	# 가구 가까이에서만 뜨는 버튼. 화면을 돌리는 엄지손가락 가까이에 둔다
+	# 사람이나 물건 가까이에서만 뜨는 버튼. 화면을 돌리는 엄지손가락 가까이에 둔다
 	use_box = HBoxContainer.new()
 	use_box.add_theme_constant_override("separation", 14)
 	use_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(use_box)
-	btn_sleep = _button(use_box, "", func(): use.press_sleep())
-	btn_use = _button(use_box, "", func(): use.press())
+	btn_sleep = _button(use_box, "", func(): _press(1))
+	btn_use = _button(use_box, "", func(): _press(0))
 	for b in [btn_sleep, btn_use]:
 		b.add_theme_font_size_override("font_size", 32)
 		b.custom_minimum_size = Vector2(150, 76)
@@ -576,6 +579,7 @@ func step(dt: float) -> void:
 	var look := input.take_look()
 	var stick := input.vector()
 	if not use.step(dt, stick): hero.step(dt, stick, cam.yaw)
+	interact.step(dt, not use.busy())
 	_use_ui()
 	world.wind_at = Vector2(hero.position.x, hero.position.z)
 	world.tick(dt)
@@ -588,8 +592,13 @@ func step(dt: float) -> void:
 	_update_hud(dt)
 	if input.used: _hide_hint()
 
+func _press(i: int) -> void:
+	if not use.busy(): interact.run(i)
+	elif i == 0: use.press()
+	else: use.press_sleep()
+
 func _use_ui() -> void:
-	var l: Array = use.labels()
+	var l: Array = use.labels() if use.busy() else interact.labels()
 	if bench and bench.running: l = ["", ""]
 	for i in 2:
 		var b: Button = [btn_use, btn_sleep][i]

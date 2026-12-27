@@ -2,13 +2,13 @@
 title: 늦게 찾은 결함은 재는 도구가 보지 않던 자리에 있었다
 kind: 깨달음
 status: 지금
-updated: 2026-12-26
+updated: 2026-12-27
 sources:
   - wiki/world/north-wall.md, wiki/world/fjord-wall-measurement.md
   - wiki/game/reflection-wobble.md, wiki/game/flicker.md
   - wiki/hero/arm-swing.md, wiki/hero/evaluation.md, wiki/hero/legs-feet.md, wiki/hero/textures.md
   - pipeline/terrain/README.md "집 쪽 벽"
-  - wiki/method/turntable-bench.md, wiki/hero/sit-lie.md, wiki/world/lady.md
+  - wiki/method/turntable-bench.md, wiki/hero/sit-lie.md, wiki/world/lady.md, wiki/game/interaction-ui.md
   - 사용자의 말 2026-12-22 ("이제 안흔들리네")
 ---
 
@@ -36,8 +36,9 @@ sources:
 | [앉은 튜닉](../hero/sit-lie.md) | 천이 의자를 뚫지 않는다 | 부딪힘을 재는 상자가 엉덩이를 잘라 놓아서, 천이 없는 몸에 맞춰지고 있었다 | Claude (상자를 그려 보고) |
 | [영주의 아내의 오른쪽 얼굴](../world/lady.md) | 얼굴선과 머리선이 합격 | 영상이 왼쪽으로만 돌아서, 오른쪽 볼의 갈색 얼룩과 뭉개진 귀는 한 장도 재지 않았다. 바로 전에 농부의 아내의 뒷머리에서 같은 일을 겪었는데도, 뒤만 확인하고 오른쪽은 빠뜨렸다 | Claude (반대쪽에서 구워 보고). 그때는 눈에 띄는 얼룩만 고쳤고, 폰에서 본 사용자가 "그 반대쪽 얼굴은 완성도가 좀 떨어지는 것 같기도 해"라고 다시 짚었다. 오른쪽을 뒤집어 왼쪽과 견주는 지표를 만들고 나서야 색 차이 14.9를 보았다 |
 | [영주의 아내의 하관](../world/lady.md) | 얼굴선 0.56 mm로 합격 | 얼굴선의 점수는 배경과 만나는 옆얼굴만 쟀다. 정면에서 머리카락과 목 앞에 놓인 턱선은 한 번도 재지 않았고, 볼이 4 mm 넓었다 | 사용자: "얼굴 윤곽이 달라" |
+| [가까이 간 것 고르기](../game/interaction-ui.md) | 나란한 자리 옆을 지나가도, 집 바깥을 돌아도 고른 것이 떨리지 않고 벽 너머를 고르지 않는다 | 두 자리의 점수가 같아지는 때와, 벽 너머에 닿을 만큼 가까운 것이 시험에 하나도 없었다. 막는 장치를 모두 꺼도 통과했다 | Claude (장치를 꺼 보고) |
 
-열여섯 가지 가운데 열을 사용자가 찾았다. 사용자는 지표가 아니라 화면 전체를 보기 때문이다. 바랜 산을 찾은 평가자도 지표를 모르고 그림만 본 쪽이다.
+열일곱 가지 가운데 열을 사용자가 찾았다. 사용자는 지표가 아니라 화면 전체를 보기 때문이다. 바랜 산을 찾은 평가자도 지표를 모르고 그림만 본 쪽이다.
 
 ## 반례와 한계
 
