@@ -597,7 +597,7 @@ func step(dt: float) -> void:
 	if input.used: _hide_hint()
 
 func _press(i: int) -> void:
-	if ride.busy(): ride.press()
+	if ride.busy(): ride.press(i)
 	elif not use.busy(): interact.run(i)
 	elif i == 0: use.press()
 	else: use.press_sleep()

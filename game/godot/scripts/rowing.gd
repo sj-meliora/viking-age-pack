@@ -29,6 +29,7 @@ var amp := Vector2.ZERO # 노마다의 세기: (+x 쪽, -x 쪽)
 var blade := [Vector3.ZERO, Vector3.ZERO] # 날의 가운데 (월드)
 var wet := [0.0, 0.0] # 날이 물에 잠긴 몫 (0~1)
 var gap := [0.0, 0.0] # 손과 손잡이 사이 (m). 시험이 읽는다
+var grip := [Vector3.ZERO, Vector3.ZERO] # 두 손이 실제로 쥔 자리 (월드): +x 쪽, -x 쪽. 낚싯줄이 여기에 붙는다 (#62)
 var _hands := {}
 var drips := [] # 노마다: 젖은 날에서 떨어지는 방울, 날이 물에 들 때 튀는 방울
 var _dry := [1.0, 1.0] # 날이 물에서 나온 뒤로 지난 시간 (초)
@@ -128,8 +129,9 @@ static func dip(p: float) -> float:
 	var q := p - 1.0 if p > 0.7 else p
 	return smoothstep(-0.055, 0.035, q) * (1.0 - smoothstep(PULL - 0.055, PULL + 0.03, q))
 
-# 노와 몸을 지금의 phase, amp에 맞춘다. tf는 흔들린 배의 자리다
-func pose(tf: Transform3D) -> void:
+# 노와 몸을 지금의 phase, amp에 맞춘다. tf는 흔들린 배의 자리다. other는 다른 일(낚시)의 자세이고, other.w만큼 그쪽으로 옮긴다:
+# hold(두 손의 자리와 쥔 것의 방향), lean, twist, tilt(윗몸을 숙이고 돌리고 오른쪽으로 기울인 각), look(머리의 좌우, 위아래 각), feet(옆으로 옮긴 거리)
+func pose(tf: Transform3D, other := {}) -> void:
 	var up := Vector3.UP
 	var bow := (tf.basis.z - up * tf.basis.z.y).normalized()
 	var right := up.cross(bow).normalized() # 배의 +x
@@ -152,20 +154,33 @@ func pose(tf: Transform3D) -> void:
 		blade[i] = at + x * BLADE
 		wet[i] = clampf((0.05 - blade[i].y) / 0.15, 0.0, 1.0)
 		hold.append([at - x * GRIP, x])
-	_sit(tf, hold)
+	var mean := (amp.x + amp.y) * 0.5
+	var body_to := {"lean": deg_to_rad(LEAN.x + LEAN.y * mean * body(phase)), "twist": deg_to_rad(13.0) * (amp.y - amp.x) * 0.5 * swing(phase), "tilt": 0.0, "feet": 0.0} # 두 노가 다르게 움직이면 어깨가 돈다
+	body_to["look"] = Vector2(0.0, body_to.lean * 0.2) # 눈은 멀리 둔다
+	var w := float(other.get("w", 0.0))
+	if w > 0.0:
+		var put := smoothstep(0.0, 0.75, w) # 노를 먼저 내려놓고 줄을 쥔다
+		for i in 2:
+			var to: Transform3D = tf * (lay[i] as Transform3D)
+			to.origin.y += 0.12 * sin(PI * put) # 뱃전과 무릎을 넘긴다
+			oars[i].global_transform = (oars[i].global_transform as Transform3D).interpolate_with(to, put)
+			hold[i][0] = (hold[i][0] as Vector3).lerp(other.hold[i][0], w)
+			hold[i][1] = (hold[i][1] as Vector3).slerp((other.hold[i][1] as Vector3).normalized(), w).normalized()
+		for k in ["lean", "twist", "tilt", "feet", "look"]: body_to[k] = lerp(body_to[k], other[k], w)
+	_sit(tf, hold, body_to)
 
-func _sit(tf: Transform3D, hold: Array) -> void:
+func _sit(tf: Transform3D, hold: Array, to: Dictionary) -> void:
 	var sk: Skeleton3D = hero.rig.sk
 	if _hands.is_empty(): _learn(sk)
 	var inv := sk.global_transform.affine_inverse()
 	var fwd := (inv.basis * -tf.basis.z).normalized() # 고물 쪽
 	var up := (inv.basis * Vector3.UP).normalized()
 	var side := up.cross(fwd).normalized() # 사람의 왼쪽. 고물을 보므로 배의 -x다
-	var mean := (amp.x + amp.y) * 0.5
-	var lean := deg_to_rad(LEAN.x + LEAN.y * mean * body(phase))
-	var twist := deg_to_rad(13.0) * (amp.y - amp.x) * 0.5 * swing(phase) # 두 노가 다르게 움직이면 어깨가 돈다
+	var lean: float = to.lean
+	var twist: float = to.twist
+	var tilt: float = to.tilt
 	for q in [["spine", 0.32], ["chest", 0.34], ["upper_chest", 0.34]]:
-		_turn(sk, q[0], Basis(up, twist * q[1]) * Basis(side, lean * q[1]))
+		_turn(sk, q[0], Basis(fwd, tilt * q[1]) * Basis(up, twist * q[1]) * Basis(side, lean * q[1]))
 	# 팔이 모자라면 윗몸을 더 숙이고, 한쪽만 모자라면 그쪽 어깨를 내민다
 	for r in 3:
 		var short := [0.0, 0.0] # 왼손, 오른손
@@ -183,9 +198,9 @@ func _sit(tf: Transform3D, hold: Array) -> void:
 			_turn(sk, q[0], Basis(up, turn * q[1]) * Basis(side, more * q[1]))
 		lean += more
 		twist += turn
-	for q in [["neck", 0.35], ["head", 0.45]]: # 눈은 멀리 둔다
-		_turn(sk, q[0], Basis(side, -lean * q[1]) * Basis(up, -twist * q[1]))
-	var foot_at: Vector3 = inv * (tf * Vector3(seat.x, floor_y, seat.z))
+	for q in [["neck", 0.4375], ["head", 0.5625]]:
+		_turn(sk, q[0], Basis(fwd, -tilt * 0.7 * q[1]) * Basis(side, (to.look.y - lean) * q[1]) * Basis(up, (to.look.x - twist * 0.8) * q[1]))
+	var foot_at: Vector3 = inv * (tf * Vector3(seat.x + to.feet, floor_y, seat.z))
 	var ground: Vector3 = inv * hero.position
 	for q in [["L", 1.0, 1], ["R", -1.0, 0]]:
 		var n: String = q[0]
@@ -210,7 +225,9 @@ func _sit(tf: Transform3D, hold: Array) -> void:
 			var want := Basis(f, ax, f.cross(ax)) * (hd.frame as Basis).inverse()
 			var wrist := at - f * float(hd.reach) - p * 0.030
 			two(sk, arm, wrist, -up + side * (0.55 * s) - fwd * 0.25, want)
-			gap[q[2]] = (sk.get_bone_global_pose(arm[2]).origin - wrist).length()
+			var got := sk.get_bone_global_pose(arm[2]).origin
+			gap[q[2]] = (got - wrist).length()
+			grip[q[2]] = sk.global_transform * (got + at - wrist)
 		for g in hd.fingers: sk.set_bone_pose_rotation(g[0], g[1])
 
 # 쉬는 자세에서 손의 축과 손가락을 굽힌 각을 한 번 셈해 둔다

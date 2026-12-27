@@ -108,6 +108,18 @@ func _on_person(p: Dictionary, part: String, at: Vector3) -> void:
 	v.pitch_scale = (1.10 if part == "heel" else 1.24) * rng.randf_range(0.95, 1.05)
 	v.play()
 
+# 추나 물고기가 물을 치는 소리 (#62). 물가를 걷는 발소리의 녹음을 높이고 줄여서 쓴다. 배의 소리는 #63에서 따로 만든다
+func plop(at: Vector3, k: float) -> void:
+	if sound.level <= 0.0: return
+	var v: AudioStreamPlayer3D = _free(near_feet)
+	if v == null: return
+	v.bus = "World"
+	v.stream = pick("step_water")
+	v.position = at
+	v.volume_db = float(STEP_DB["water"]) + lerpf(-13.0, 1.0, clampf(k, 0.0, 1.2) / 1.2) + rng.randf_range(-1.5, 1.0)
+	v.pitch_scale = lerpf(1.55, 0.95, clampf(k, 0.0, 1.2) / 1.2) * rng.randf_range(0.94, 1.06)
+	v.play()
+
 # ---------------------------------------------------------------- 새, 양, 돼지
 func _gap(mean: float) -> float: # 고르지 않은 간격: 짧을 때도, 아주 길 때도 있다
 	return mean * clampf(-log(maxf(rng.randf(), 1e-4)), 0.25, 3.0)

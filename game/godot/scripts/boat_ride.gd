@@ -45,6 +45,7 @@ var vel := Vector2.ZERO # 배가 미끄러지는 빠르기 (x, z, m/s)
 var auto := false # 정해 둔 길을 간다 (시험과 "재기")
 var row := Rowing.new()
 var wake: Wake
+var fish := Fishing.new() # 배를 세우고 손낚싯줄로 낚는다 (#62)
 var _dipped := [false, false]
 var rocks := [] # 물에 잠긴 바위: [자리, 반지름]
 var blocked := false # 이번 프레임에 뭍이나 선착장에 밀렸다
@@ -81,6 +82,7 @@ func setup(m) -> void:
 	wake = Wake.new()
 	main.add_child(wake)
 	wake.setup(world)
+	fish.setup(self)
 	main.interact.add({"id": "boat", "name": "낚싯배", "at": stand, "look": home * Vector3(0, 0.9, 0), "acts": [{"id": "ride", "text": "배 타기"}], "run": func(_a): start()})
 
 func busy() -> bool:
@@ -88,7 +90,8 @@ func busy() -> bool:
 
 func labels() -> Array:
 	if phase != "go": return ["", ""]
-	return ["내리기" if _by_jetty() else "선착장으로 돌아가기", ""]
+	if fish.busy(): return fish.labels()
+	return ["내리기" if _by_jetty() else "선착장으로 돌아가기", "줄 내리기" if fish.can() else ""]
 
 func _by_jetty() -> bool:
 	var p: Vector3 = yard.boats[0][1].origin
@@ -98,8 +101,14 @@ func start() -> void:
 	phase = "in"
 	t = 0.0
 
-func press() -> void:
+func press(i := 0) -> void:
 	if phase != "go": return
+	if fish.busy():
+		fish.press(i)
+		return
+	if i == 1:
+		if fish.can(): fish.start()
+		return
 	phase = "out"
 	t = 0.0
 
@@ -150,6 +159,7 @@ func cancel() -> void:
 	if phase == "": return
 	phase = ""
 	dark = 0.0
+	fish.stop()
 	yard.riding = false
 	hero.afloat = false
 	hero.mirror(false)
@@ -197,7 +207,8 @@ func step(dt: float, stick := {}) -> bool:
 		"go":
 			dark = 1.0 - smoothstep(0.0, FADE, t)
 	if auto: _follow_path(dt)
-	else: _steer(dt, stick if phase == "go" else {})
+	else: _steer(dt, stick if phase == "go" and not fish.busy() else {})
+	fish.step(dt, stick)
 	_put(dt)
 	return true
 
@@ -319,6 +330,7 @@ func _put(dt: float) -> void:
 	var sway := deg_to_rad(2.4) * exp(-settle / 1.7) * cos(settle * 3.3)
 	var mean := (row.amp.x + row.amp.y) * 0.5
 	yard.heel = Vector3(deg_to_rad(-0.45 * mean * Rowing.body(row.phase)), -sway + turn * v * 0.10, 0.012)
+	yard.heel.y += fish.heel()
 	if tilt_test != Vector3.ZERO: yard.heel = tilt_test
 	yard.glide = v
 	yard.moor(base)
@@ -326,13 +338,15 @@ func _put(dt: float) -> void:
 	var tf: Transform3D = yard.boats[0][0].transform
 	var back := yaw + PI # 고물을 보고 앉는다
 	var d: Array = main.use.info.seat.center
-	hero.position = tf * row.seat - Basis(Vector3.UP, back) * Vector3(d[0], float(main.use.info.seat.height), -d[1])
+	hero.position = tf * (row.seat + Vector3(fish.shift(), 0, 0)) - Basis(Vector3.UP, back) * Vector3(d[0], float(main.use.info.seat.height), -d[1])
 	hero.yaw = wrapf(back, -PI, PI)
 	hero.target_yaw = hero.yaw
 	hero.rotation.y = hero.yaw
 	hero.hold_use(dt)
-	row.pose(tf)
+	yard.aboard.x = row.seat.x + fish.shift()
+	row.pose(tf, fish.pose(tf, dt))
 	row.water(dt)
+	fish.draw(dt, tf)
 	if yard.mats.has("oar"): yard.mats.oar.set_shader_parameter("soak", 1.0)
 	# 노가 물에서 나올 때 그 자리에 소용돌이가 남는다
 	for i in 2:
@@ -345,4 +359,4 @@ func _put(dt: float) -> void:
 	_eye_v = _eye_v.lerp(vel, 1.0 - exp(-dt / 1.2))
 	_eye_p += (_eye_v + (at - _eye_p) * 1.3) * dt
 	if auto: _eye_p = at
-	eye = Vector3(_eye_p.x, home.origin.y, _eye_p.y) + Basis(Vector3.UP, yaw) * EYE
+	eye = Vector3(_eye_p.x, home.origin.y, _eye_p.y) + Basis(Vector3.UP, yaw) * EYE.lerp(Fishing.EYE, smoothstep(0.0, 1.0, fish.w))

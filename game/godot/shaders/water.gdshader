@@ -81,6 +81,10 @@ uniform vec4 wake_box = vec4(0.0);  // 그림의 가운데 x, z, 1/폭, 자취�
 uniform float wake_k = 2.2;         // 항적의 물결의 세기 (0이면 끈다)
 uniform float wake_push = 0.35;     // 항적의 물결이 비친 그림을 미는 몫
 uniform float wake_foam = 0.55;     // 항적의 거품의 진하기
+// 낚싯줄과 물고기가 물을 건드린 자리에서 퍼지는 고리 (#62, Claude가 정한 결정). 항적의 그림은 화소가 7.5 cm라 잔 고리를 담지 못해서 식으로 그린다
+uniform vec4 drop[8];               // 자리 x, z, 지난 시간(초), 세기
+uniform float shade_wave = 3.0;       // 배의 그림자를 읽는 자리를 물결의 기울기 1마다 옮기는 거리 (m). 0이면 그대로 읽는다
+uniform int drops = 0;              // 고리의 수. 0이면 셈하지 않는다
 uniform float clear_depth = 0.5; // 시선이 닿는 바닥이 이 깊이(m)일 때 바닥이 63% 가려진다
 uniform float swash_h = 0.055;     // terrain.gdshader의 swash_h, swash_t와 같은 값
 uniform float swash_t = 5.6;
@@ -296,12 +300,31 @@ void fragment() {
 			wind *= 1.0 - 0.6 * clamp(wake.b, 0.0, 1.0);
 		}
 	}
+	if (drops > 0 && distance(p, drop[0].xy) < 5.0) {
+		for (int i = 0; i < drops; i++) {
+			vec2 to = p - drop[i].xy;
+			float dr = length(to), age = drop[i].z;
+			float wl = 0.13 + 0.07 * age;              // 물결의 길이: 긴 물결이 먼저 달아나서 고리는 갈수록 성글다
+			float off = dr - 0.03 - 0.34 * age;        // 고리의 앞머리에서 잰 거리
+			float wide = 0.07 + 0.11 * age;
+			float k = drop[i].w * exp(-age / 0.95) / (1.0 + dr * 1.1) * exp(-off * off / (wide * wide));
+			k *= 1.0 - smoothstep(0.22, 0.5, pix_m / wl); // 화소보다 잔 고리는 그리지 않는다
+			wake_sl += to / max(dr, 0.02) * cos(off / wl * 6.2832) * k * 0.34;
+		}
+	}
 	vec2 sl = (s1 * 0.70 + s2 * 0.72) * slope_rms * wind + wake_sl;
 	vec3 nw = normalize(vec3(-sl.x, 1.0, -sl.y));
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 	float damp_near = mix(disp_amp, 1.0, smoothstep(0.02, 0.25, pix_m)); // 먼 물은 그대로 둔다
 	vec2 sd = (d1 * 0.70 + d2 * 0.72) * slope_rms * wind * damp_near + wake_sl * wake_push;
 	vec3 nr = normalize(vec3(-sd.x, 1.0, -sd.y)); // 비친 그림과 프레넬에 쓰는 면 (고운 물결을 뺀 면)
+	// 배의 그림자: 평평한 판에 그대로 드리우면 기둥과 뱃전이 자로 그은 듯한 조각이 된다. 그림자를 읽는 자리를 물결이 기운 만큼
+	// 옮겨서, 실제 물에서처럼 가장자리가 물결을 따라 휘게 한다. 배 가까이에서만 한다 (#62, Claude가 정한 결정)
+	if (hull_dim.x > 0.0 && shade_wave > 0.0) {
+		float sn = shade_wave * (1.0 - smoothstep(4.0, 8.0, distance(p, hull_pos.xy)));
+		vec2 so = clamp((sl * 0.45 + sd * 0.55) * sn, vec2(-0.45), vec2(0.45));
+		LIGHT_VERTEX = VERTEX + (VIEW_MATRIX * vec4(so.x, 0.0, so.y, 0.0)).xyz;
+	}
 
 	// 화소보다 작아서 그림에 담기지 못한 물결의 기울기: 화소가 덮는 물의 넓이가 클수록 많다
 	// 여기에 그림에서 덜어낸 물결을 더한다: 실제 물에서는 이 잔물결이 비친 그림을 흩뜨린다 (#27)

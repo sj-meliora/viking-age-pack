@@ -357,15 +357,17 @@ def rack(empty=0.0):
             log(fresh, (x - 0.10, 0.052 - 0.02 * k, H - 0.12 + 0.03 * k), (x + 0.10, -0.045 + 0.02 * k, H - 0.03 + 0.02 * k), 0.018, 0.018, g(0.6), sides=5, segs=1)
     pole = lambda x: H - 0.030 * (1 - (x / hl) ** 2)
     log(wood, (-hl - 0.32, 0, H), (hl + 0.36, 0, H), 0.050, 0.042, g(0.88), sides=8, segs=3)
-    x = -hl + 0.24
+    x, gaps = -hl + 0.24, []
     while x < hl - 0.2:
-        if rnd(0, 1) >= empty:
+        if rnd(0, 1) < empty:
+            gaps.append([round(x, 3), round(pole(x) + 0.02, 3)])  # 빈 자리: 게임이 낚아 온 물고기를 건다 (#62)
+        else:
             log(fresh, (x - 0.010, 0, pole(x)), (x + 0.012, 0, pole(x)), 0.060, 0.060, g(0.55), sides=6, segs=1, caps=(False, False))
             for sy in (-1, 1):
                 L = rnd(0.50, 0.74)
                 fish(fp, (x + rnd(-0.012, 0.012), sy * 0.066, pole(x) + 0.02), rnd(-0.45, 0.45), L, (rnd(-0.03, 0.03), sy * rnd(0.02, 0.07)))
         x += rnd(0.135, 0.185)
-    return [wood, fresh, fp], dict(walls=[[-hl, 0, hl, 0]], r=0.34, height=2.3)
+    return [wood, fresh, fp], dict(walls=[[-hl, 0, hl, 0]], r=0.34, height=2.3, gaps=gaps)
 
 
 # ---------------------------------------------------------------- 통과 함지

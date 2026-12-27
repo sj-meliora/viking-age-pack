@@ -127,7 +127,7 @@ func _ready() -> void:
 	if args.get("grass", "") == "0":
 		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "ride", "row", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "ride", "row", "fish", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -142,8 +142,10 @@ func _ready() -> void:
 		"interact": _interact()
 		"ride": _ride()
 		"row": _row()
+		"fish": _fish()
 		"usefilm": await _usefilm()
 		"rowfilm": await _rowfilm()
+		"fishfilm": await _fishfilm()
 		"film": await _film()
 		"face": await _face()
 		"camera": _camera_sway()
@@ -1179,6 +1181,211 @@ func _rowfilm() -> void:
 			wi.convert(Image.FORMAT_RGB8)
 			wi.save_png(out.path_join("wake-%02d.png" % i))
 		print("%02d phase %.2f amp %.2f %.2f v %.2f turn %.2f gap %.3f %.3f" % [i, r.row.phase, r.row.amp.x, r.row.amp.y, r.v, r.turn, r.row.gap[0], r.row.gap[1]])
+
+# 낚시(#62)의 시험. 배를 물 가운데에 세우고 줄을 내려 여러 마리를 낚는다. 줄이 손에서 끊기거나 배를 뚫지 않는지, 놓쳤을 때와 그만둘 때,
+# 낚아 온 것이 덕장에 걸리는지 본다
+func _fish() -> void:
+	var r: BoatRide = main.ride
+	var f: Fishing = r.fish
+	var dt := 1.0 / 30.0
+	var bad := []
+	var stick := {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
+	main.input.override = stick
+	r.begin(60.0, 0.6)
+	r.auto = false
+	f.rng.seed = int(args.get("seed", "62"))
+	var s := {"gap": 0.0, "gap_at": "", "hull": 0.0, "hull_at": "", "deck": 0.0, "deck_at": "", "jump": 0.0, "jump_at": "", "cam": 0.0, "prev": null, "was": null, "vel": null}
+	var boat: Dictionary = main.world.yard.boat_info
+	var tick := func() -> void:
+		main.step(dt)
+		if not f.busy() or f.w < 1.0: 
+			s.prev = null
+			s.was = null
+			return
+		var at := "%s %.2f" % [f.phase, f.t]
+		var g := maxf(r.row.gap[0], r.row.gap[1])
+		if g > s.gap:
+			s.gap = g
+			s.gap_at = "%s 손 %d" % [at, 0 if r.row.gap[0] > r.row.gap[1] else 1]
+		# 줄의 점이 배의 널보다 안쪽에 들어갔는지: 물낯과 뱃전 사이에서 뱃전의 바깥면까지 잰다
+		var inv: Transform3D = main.world.yard.boats[0][0].transform.affine_inverse()
+		for i in range(0, 14):
+			for k in 4:
+				var q: Vector3 = inv * (f.pts[i] as Vector3).lerp(f.pts[i + 1], k / 4.0)
+				if q.y < 0.40 and q.y > -0.24 and not (f.phase == "lift" and f.t > 0.6):
+					var wide := lerpf(0.665, 0.813, clampf(q.y / 0.40, 0.0, 1.0)) if q.y > 0.0 else 0.665 * sqrt(1.0 + q.y / 0.31)
+					if wide - q.x > s.hull:
+						s.hull = wide - q.x
+						s.hull_at = "%s 점 %d %s" % [at, i, q]
+		# 낚은 것이 배의 널을 뚫지 않는지: 뱃전을 넘는 동안 꼬리가 뱃전보다 위에 있어야 한다
+		if f.phase == "lift" and not f.live.is_empty():
+			var n: MeshInstance3D = f.live.node
+			for z in [-0.5, -0.35, -0.2, 0.0, 0.3, 0.5]:
+				var q: Vector3 = inv * (n.global_transform * Vector3(0, 0, z))
+				if q.x > 0.72 and q.x < 0.90 and 0.43 - q.y > s.deck:
+					s.deck = 0.43 - q.y
+					s.deck_at = "%s z %.2f" % [at, z]
+			var c: Vector3 = inv * n.global_position
+			if s.prev != null and c.distance_to(s.prev) > s.jump:
+				s.jump = c.distance_to(s.prev)
+				s.jump_at = at
+			s.prev = c
+		else: s.prev = null
+		var cp: Vector3 = main.camera.position
+		if s.was != null:
+			var v: Vector3 = (cp - s.was) / dt
+			if s.vel != null: s.cam = maxf(s.cam, (v - (s.vel as Vector3)).length())
+			s.vel = v
+		else: s.vel = null
+		s.was = cp
+	var till := func(p: String, most: float) -> float:
+		var n := 0.0
+		while f.phase != p and n < most:
+			tick.call()
+			n += dt
+		if f.phase != p: bad.append("%s에 이르지 못함 (%s)" % [p, f.phase])
+		return n
+	for i in 30: tick.call()
+	if not f.can(): bad.append("줄 내리기의 단추가 뜨지 않음 (빠르기 %.2f, 깊이 %.1f)" % [r.v, -main.world.height(r.at.x, r.at.y)])
+	if main.ride.labels()[1] != "줄 내리기": bad.append("단추 %s" % [main.ride.labels()])
+	main._press(1)
+	var names := []
+	var times := []
+	for k in int(args.get("n", "6")):
+		if k > 0:
+			till.call("hold", 10.0)
+			main._press(0)
+		var a: float = till.call("jig", 20.0)
+		var b := 0.0
+		if k == 1: # 한 번은 놓친다
+			while f.bite <= 0.0 and b < 40.0:
+				tick.call()
+				b += dt
+			while f.bite > 0.0: tick.call()
+			if f.phase != "jig": bad.append("놓친 뒤 %s" % f.phase)
+		while f.bite <= 0.0 and b < 60.0:
+			tick.call()
+			b += dt
+		for i in 20: tick.call()
+		main._press(0)
+		if f.phase != "haul": bad.append("당겼는데 %s" % f.phase)
+		names.append("%s %.0f cm" % [f.live.get("kind", "?"), 100.0 * float(f.live.get("len", 0.0))])
+		var c: float = till.call("lift", 40.0)
+		var d: float = till.call("land", 5.0)
+		times.append("%.0f/%.0f/%.0f/%.1f" % [a, b, c, d])
+	till.call("hold", 10.0)
+	print("낚은 것 %s, 가라앉기/기다리기/끌어올리기/들이기 %s초" % [names, times])
+	if f.caught.size() != int(args.get("n", "6")): bad.append("배에 실린 수 %d" % f.caught.size())
+	# 줄을 내린 채로 조이스틱을 밀면 줄을 걷고 젓는다
+	main._press(0)
+	till.call("jig", 20.0)
+	stick.y = -1.0
+	stick.m = 1.0
+	var e := 0.0
+	while f.busy() and e < 20.0:
+		main.step(dt)
+		e += dt
+	for i in 90: main.step(dt)
+	print("줄을 걷고 노를 잡기까지 %.1f초, 3초 뒤의 빠르기 %.2f m/s, 줄 %s 추 %s" % [e, r.v, f.line.visible, f.sinker.visible])
+	if f.busy() or r.v < 0.3: bad.append("노로 돌아가기")
+	if f.line.visible or f.sinker.visible: bad.append("줄이 남음")
+	stick.y = 0.0
+	stick.m = 0.0
+	main._press(0)
+	for i in 60: main.step(dt)
+	var hung := 0
+	for q in main.world.perf_groups.beach:
+		if q is MeshInstance3D and q.material_override == f.dry_mat: hung += 1
+	print("덕장에 걸린 수 %d, 배에 남은 수 %d" % [hung, f.caught.size()])
+	if hung != int(args.get("n", "6")): bad.append("덕장")
+	print("벌어진 손 %.1f cm (%s), 줄이 널로 파고든 깊이 %.1f cm (%s), 꼬리가 뱃전에 걸린 깊이 %.1f cm (%s)" % [s.gap * 100.0, s.gap_at, s.hull * 100.0, s.hull_at, s.deck * 100.0, s.deck_at])
+	print("물고기가 한 장에 옮겨 간 거리 %.1f cm (%s), 카메라의 빠르기가 한 장 사이에 바뀐 폭 %.3f m/s" % [s.jump * 100.0, s.jump_at, s.cam])
+	if s.gap > 0.02: bad.append("손")
+	if s.hull > 0.02: bad.append("줄이 배를 뚫음")
+	if s.deck > 0.02: bad.append("꼬리")
+	if s.jump > 0.12: bad.append("물고기가 튐")
+	if s.cam > 0.25: bad.append("카메라")
+	print("낚시 시험: %s" % ("통과" if bad.is_empty() else "실패 %s" % [bad]))
+
+# 낚시의 모습을 굽는다. --shots=단계:그 단계에서 흐른 초,… (bite는 물기 시작한 뒤로), --cams=game 또는 방위:거리:높낮이,… --look=hand|water|deck
+func _fishfilm() -> void:
+	var out: String = args.get("out", "user://fish")
+	DirAccess.make_dir_recursive_absolute(out)
+	var r: BoatRide = main.ride
+	var f: Fishing = r.fish
+	var stick := {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
+	r.begin(float(args.get("at", "60")), 0.3)
+	r.auto = false
+	f.rng.seed = int(args.get("seed", "62"))
+	main.cam.yaw = r.yaw + PI + float(args.get("yaw", "0"))
+	main.cam.pitch = 0.20
+	main.cam.dist = 5.4
+	var dt := 1.0 / 30.0
+	main.input.override = stick
+	for i in 60: _step(dt, stick)
+	f.start()
+	var n := 0
+	for sh in String(args.get("shots", "set:0.6,sink:0.8,jig:2,bite:0.3,haul:2,lift:0.4,lift:1,land:0.5")).split(",", false):
+		var q := sh.split(":")
+		var guard := 0
+		while guard < 4000:
+			var on: bool = (f.bite > 0.0 and Fishing.NIBBLE - f.bite >= float(q[1])) if q[0] == "bite" else ((f.phase == "haul" and f.depth < float(q[1])) if q[0] == "deep" else (f.phase == q[0] and f.t >= float(q[1]) - 1e-4))
+			if on: break
+			if f.phase == "hold": f.press(0)
+			if f.phase == "jig" and f.wait > 4.0: f.wait = 4.0
+			if f.bite > 0.0 and f.bite < 1.2 and q[0] != "bite": f.press(0)
+			_step(dt, stick)
+			if f.phase in ["lift", "land"]: await RenderingServer.frame_post_draw # 튀는 물방울은 그린 장마다 나아간다
+			guard += 1
+		for k in (int(q[2]) if q.size() > 2 else 0): # 이어진 장: 깜박임을 잴 때 쓴다
+			_step(dt, stick)
+			await RenderingServer.frame_post_draw
+			_save(out.path_join("s%03d.png" % k))
+		for c in String(args.get("cams", "game")).split(","):
+			if c != "game":
+				var e := c.split_floats(":")
+				var tf: Transform3D = main.world.yard.boats[0][0].transform
+				var to: Vector3 = tf * Vector3(0.30, 0.55, -0.45)
+				match String(args.get("look", "")):
+					"hand": to = r.row.grip[0]
+					"left": to = r.row.grip[1]
+					"water": to = tf * f.enter
+					"deck": to = tf * Vector3(0.05, 0.15, -1.0)
+				var a := r.yaw + deg_to_rad(e[0])
+				main.camera.look_at_from_position(to + Vector3(sin(a) * cos(deg_to_rad(e[2])), sin(deg_to_rad(e[2])), cos(a) * cos(deg_to_rad(e[2]))) * e[1], to)
+				main.world.update_reflection(main.camera)
+			await RenderingServer.frame_post_draw
+			await RenderingServer.frame_post_draw
+			_save(out.path_join("f%02d.png" % n))
+			print("%02d %s %s t %.2f depth %.2f wait %.1f gap %.3f %.3f enter %s" % [n, sh, f.phase, f.t, f.depth, f.wait, r.row.gap[0], r.row.gap[1], f.enter])
+			n += 1
+	if args.has("haul"): await _fishhaul(out, int(args.haul))
+
+# 배의 바닥에 쌓인 고기와 덕장에 건 고기를 굽는다: --test=fishfilm --shots= --haul=마릿수
+func _fishhaul(out: String, count: int) -> void:
+	var r: BoatRide = main.ride
+	var f: Fishing = r.fish
+	if f.phase == "": f.start()
+	for i in 40: _step(1.0 / 30.0, {"x": 0.0, "y": 0.0, "m": 0.0, "run": false})
+	for i in count:
+		f._hook()
+		f.live.node.visible = true
+		f._land()
+	for i in 260: _step(1.0 / 30.0, {"x": 0.0, "y": 0.0, "m": 0.0, "run": false})
+	var tf: Transform3D = main.world.yard.boats[0][0].transform
+	await _shot_at(tf * Vector3(0.9, 1.7, -2.5), tf * Vector3(0.0, 0.1, -1.05), out.path_join("h0.png"))
+	r.cancel()
+	var k: Transform3D = main.world.yard.rack_at
+	await _shot_at(k * Vector3(2.0, 1.9, 5.2), k * Vector3(0.0, 1.2, 0.0), out.path_join("h1.png"))
+	await _shot_at(k * Vector3(-0.8, 1.6, 2.4), k * Vector3(0.2, 1.4, 0.0), out.path_join("h2.png"))
+	print("덕장의 빈 자리 %d, 건 수 %d" % [main.world.yard.rack_gaps.size(), f.total])
+
+func _shot_at(from: Vector3, to: Vector3, file: String) -> void:
+	main.camera.look_at_from_position(from, to)
+	main.world.update_reflection(main.camera)
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	_save(file)
 
 # 가구를 쓰는 모습을 굽는다: --spot=lie|sit|look, --every=몇 프레임마다, --cam=game(게임의 카메라, --yaw로 방향) 또는
 # 방위:거리:높이(가구를 옆에서 본 고정 카메라), --sleep=1이면 아침까지 잔다, --time=시각, --stay=머무는 초, --ui=1이면 버튼도 보인다

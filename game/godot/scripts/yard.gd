@@ -131,6 +131,7 @@ func _place(kind: String, items: Array) -> void:
 	if meshes.has("oar"): # 배와 노 (#61). 노는 boat_ride.gd가 배에 얹는다
 		oar_mesh = meshes.oar
 		boat_info = shape.boat
+		rack_gaps = shape.rack3.get("gaps", [])
 	var batch := {} # 묶음 이름 → {재질 이름 → SurfaceTool}
 	for it in items:
 		var nm := String(it.name)
@@ -168,6 +169,7 @@ func _place(kind: String, items: Array) -> void:
 				var g := tf * Vector3(q.x, 0, q.y)
 				y = minf(y, w.height(g.x, g.z))
 		tf.origin.y = y
+		if nm == "rack3": rack_at = tf
 		for key in [nm, nm + "_grass", nm + "_refl"]:
 			if not meshes.has(key): continue
 			# 뗏장 지붕의 풀 카드 대신 마당의 풀 다발을 심는다 (world.gd의 _roof_grass, #32)
@@ -304,6 +306,8 @@ func moor(tf: Transform3D) -> void:
 
 # 배가 기운 몫 (이물이 숙은 각, 옆으로 기운 각, 잠긴 깊이 m): 사람의 무게와 도는 힘. boat_ride.gd가 넣는다 (#60)
 var heel := Vector3.ZERO
+var rack_at := Transform3D() # 덕장의 자리와, 장대에서 빈 곳 [장대를 따라 잰 자리, 높이]. 낚아 온 것을 여기에 건다 (#62)
+var rack_gaps := []
 var glide := 0.0 # 배의 빠르기 (m/s)
 var _drift := 0.0 # 뱃전의 거품이 배에 대해 뒤로 흐른 거리 (m)
 var aboard := Vector3.ZERO # 배에 앉은 사람의 자리(배의 x, z)와 1. 아무도 없으면 0

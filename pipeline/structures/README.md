@@ -28,6 +28,7 @@ python3 pipeline/structures/garden.py /tmp/garden --preview        # 텃밭의 �
 python3 pipeline/structures/larder.py pipeline/results/farm        # 식료품 창고 안의 그림 (larder.png)
 python3 pipeline/structures/yard.py pipeline/results/farm          # 우물, 장작더미, 창고, 돼지우리의 움막과 여물통
 python3 pipeline/structures/beach.py pipeline/results/farm         # 해변의 선착장, 배, 덕장, 통, 함지, 훈제막
+python3 pipeline/structures/catch.py pipeline/results/farm         # 낚시의 대구, 검정대구, 활석 추
 python3 pipeline/structures/training.py pipeline/results/farm      # 수련장의 과녁, 도끼 과녁, 검술 말뚝, 걸상, 장작 받침
 python3 pipeline/structures/rope.py pipeline/results/farm          # 감긴 밧줄의 그림 두 장 (rope.png, rope_nrm.png)
 python3 pipeline/structures/farm_layout.py pipeline/results/farm   # 울타리, 문, 길, 밭의 자리. pipeline/terrain/bake.py를 먼저 돌린다
@@ -49,7 +50,8 @@ python3 pipeline/structures/farm_layout.py pipeline/results/farm   # 울타리, 
 | `garden.py` | 텃밭의 양배추, 콩, 파와 풀밭의 건초더미. 그림(`veg.png`, `hay_*.png`)과 메시(`garden.glb`)를 만든다. 재질은 게임이 입힌다 |
 | `yard.py` | 마당 둘레의 우물, 장작더미, 창고, 돼지우리의 움막과 여물통(`yard.glb`)과 길을 막는 선(`yard.json`)을 만든다. 롱하우스와 건초더미의 재질을 함께 쓴다 |
 | `larder.py` | 식료품 창고의 안: 곡식 궤, 통, 치즈 선반, 자루, 천장에 거는 햄과 양파와 약초, 그 그림(`larder.png`)을 만든다. `yard.py`가 불러 쓴다 |
-| `beach.py` | 해변의 선착장, 배, 덕장 셋, 통, 함지, 훈제막(`beach.glb`)과 길을 막는 선(`beach.json`), 말린 대구의 그림(`fish.png`)을 만든다. 훈제막은 `yard.py`의 창고를 바꿔 쓴다 |
+| `beach.py` | 해변의 선착장, 배, 덕장 셋, 통, 함지, 훈제막(`beach.glb`)과 길을 막는 선(`beach.json`), 말린 대구의 그림(`fish.png`)을 만든다. 덕장의 빈 자리도 `beach.json`의 `gaps`에 적어서, 낚은 고기를 게임이 그 자리에 건다 (#62). 훈제막은 `yard.py`의 창고를 바꿔 쓴다 |
+| `catch.py` | 낚시에 쓰는 대구와 검정대구, 활석 추(`catch.glb`)와 물고기의 그림(`catch.png`)을 numpy만으로 만든다. 물고기는 길이 1 m로 만들고 게임이 실제 크기로 줄인다(삼각형 740개 안팎). 그림은 코드로 그렸고 다른 사람의 자료를 쓰지 않았다 (#62) |
 | `training.py` | 수련장의 물체 여섯(`training.glb`)과 길을 막는 선(`training.json`). 내보내기는 `beach.py`의 `export`를 함께 쓴다 |
 | `rope.py` | 감긴 밧줄의 그림(`rope.png`, `rope_nrm.png`)을 그리고, 기둥을 감은 띠(`sleeve`)와 바닥에 놓인 타래(`heap`)의 메시를 만든다. `training.py`와 `beach.py`가 함께 쓴다 |
 | `farm_layout.py` | 농장의 울타리, 문, 길, 텃밭의 이랑과 채소, 밭, 건초더미의 자리를 정해서 `farm.json`과 땅에 칠할 그림으로 내보낸다. 확인용 그림은 `farm_layout.png`다 |
