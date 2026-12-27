@@ -53,6 +53,10 @@ var _eye_v := Vector2.ZERO
 var _eye_p := Vector2.ZERO
 var _swing := 0.0 # 화면이 스스로 도는 빠르기 (rad/s)
 var _calm := 9.0 # 손가락으로 화면을 돌린 뒤로 흐른 시간(초)
+# 집 앞에서 노를 젓고 낚시하는 것을 게임에서 보일지. 사용자가 2026-12-28에 집 앞에는 넣지 않기로 했다. 원해(#77)가 될 때까지, 원해를 만드는
+# 브랜치의 사전 릴리즈에서만 켜서 조작을 해 보는 자리로 쓴다. main에 병합하는 판에서는 끈다
+const AT_HOME := false
+var offered := false
 var tilt_test := Vector3.ZERO # 시험용: 배를 이만큼 기운 채로 둔다 (testrun.gd의 --tilt=이물,옆,깊이)
 var settle := 0.0 # 배에 탄 뒤로 흐른 시간(초)
 var turn := 0.0 # 뱃머리가 도는 빠르기(rad/s)
@@ -83,6 +87,12 @@ func setup(m) -> void:
 	main.add_child(wake)
 	wake.setup(world)
 	fish.setup(self)
+	if AT_HOME: offer()
+
+# "배 타기" 버튼을 상호 작용에 넣는다. 시험은 늘 넣는다 (testrun.gd)
+func offer() -> void:
+	if offered: return
+	offered = true
 	main.interact.add({"id": "boat", "name": "낚싯배", "at": stand, "look": home * Vector3(0, 0.9, 0), "acts": [{"id": "ride", "text": "배 타기"}], "run": func(_a): start()})
 
 func busy() -> bool:

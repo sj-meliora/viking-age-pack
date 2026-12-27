@@ -29,6 +29,7 @@ func _ready() -> void:
 	main.world.gust_rng.seed = 32
 	# --chop=0~1: 물 위의 바람의 세기 (#63). 적지 않으면 0이라서 앞의 판과 같은 물이다
 	main.world.chop_fix = float(args.get("chop", "0"))
+	if main.ride != null: main.ride.offer() # 게임에서 감춘 "배 타기"도 시험에서는 본다
 	if args.has("quality"):
 		while Settings.level != args.quality: Settings.next_level()
 		main._apply_quality()
