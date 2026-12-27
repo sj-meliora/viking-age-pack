@@ -243,7 +243,7 @@ const MOODS := {
 		"sun_rot": Vector3(-36, -62, 0), "sun_color": Color(1.0, 0.94, 0.84), "sun_energy": 2.6, "sun_glow": 0.6,
 		"sun_disc": 30.0, "shadow_opacity": 0.92, "cloud_shadow": 0.5,
 		"fog_color": Color(0.70, 0.78, 0.86), "fog_density": 0.00010, "haze": 0.00022, "haze_color": Color(0.66, 0.75, 0.86), "aerial": 0.55, "sun_scatter": 0.08,
-		"exposure": 1.05, "saturation": 0.95, "contrast": 1.08, "sky_light": 1.35, "far_light": 0.65, "air": 0.92, "rock_fill": 0.20, "wisps": 0.0,
+		"exposure": 1.05, "saturation": 0.95, "contrast": 1.08, "sky_light": 1.35, "far_light": 0.65, "air": 0.92, "rock_fill": 0.36, "wisps": 0.0,
 	},
 	"cloud": {
 		"zenith": Color(0.56, 0.62, 0.70), "horizon": Color(0.80, 0.83, 0.87), "horizon_power": 2.0,
@@ -253,7 +253,7 @@ const MOODS := {
 		"sun_rot": Vector3(-38, -65, 0), "sun_color": Color(1.0, 0.96, 0.90), "sun_energy": 1.1, "sun_glow": 0.25,
 		"sun_disc": 0.0, "shadow_opacity": 0.7, "cloud_shadow": 0.0,
 		"fog_color": Color(0.74, 0.77, 0.81), "fog_density": 0.00016, "haze": 0.0, "haze_color": Color(0.74, 0.77, 0.81), "aerial": 0.45, "sun_scatter": 0.0,
-		"exposure": 1.35, "saturation": 0.95, "contrast": 1.08, "sky_light": 1.45, "far_light": 0.54, "air": 0.79, "rock_fill": 0.0, "wisps": 0.95,
+		"exposure": 1.35, "saturation": 0.95, "contrast": 1.08, "sky_light": 1.45, "far_light": 0.54, "air": 0.79, "rock_fill": 0.12, "wisps": 0.95,
 	},
 }
 # 계절마다 날씨의 값을 덮어쓴다. 여름은 MOODS 그대로다 (#33, Claude가 정한 결정)
@@ -292,14 +292,14 @@ const SEASON_MOODS := {
 			"cloud_cover": 0.36, "cloud_lit": Color(1.0, 0.96, 0.92), "cloud_shade": Color(0.62, 0.66, 0.74),
 			"sun_rot": Vector3(-16, -62, 0), "sun_color": Color(1.0, 0.91, 0.80), "sun_energy": 1.55,
 			"fog_color": Color(0.76, 0.80, 0.86), "haze": 0.00034, "haze_color": Color(0.76, 0.80, 0.86),
-			"exposure": 0.74, "sky_light": 1.2, "far_light": 0.80, "rock_fill": 0.16,
+			"exposure": 0.74, "sky_light": 1.2, "far_light": 0.80, "rock_fill": 0.26,
 		},
 		"cloud": {
 			"zenith": Color(0.58, 0.63, 0.70), "horizon": Color(0.77, 0.80, 0.84), "ground_h": Color(0.68, 0.71, 0.75), "ground_b": Color(0.50, 0.53, 0.57),
 			"cloud_cover": 0.86, "cloud_lit": Color(0.86, 0.88, 0.91), "cloud_shade": Color(0.60, 0.64, 0.70),
 			"sun_rot": Vector3(-20, -65, 0), "sun_color": Color(0.94, 0.95, 1.0), "sun_energy": 0.7,
 			"fog_color": Color(0.73, 0.77, 0.82), "fog_density": 0.00034, "haze": 0.00020, "haze_color": Color(0.73, 0.77, 0.82),
-			"shadow_opacity": 0.45, "exposure": 0.86, "sky_light": 1.2, "far_light": 0.76, "rock_fill": 0.10,
+			"shadow_opacity": 0.45, "exposure": 0.86, "sky_light": 1.2, "far_light": 0.76, "rock_fill": 0.16,
 		},
 	},
 }
@@ -733,7 +733,6 @@ func apply_mood(name: String) -> void:
 	var bl: Vector3 = m.get("belt", Vector3.ZERO)
 	RenderingServer.global_shader_parameter_set("sky_belt", Vector4(bl.x, bl.y, bl.z, clampf(bl.x / 0.13, 0.0, 1.0)))
 	_far_sun(m, sky_dir)
-	_ridge_shade(sd, m.shadow_opacity)
 	_sky_misc(m)
 	_night_sky(m)
 	for k in ["horizon_power", "cloud_cover", "cloud_soft", "cloud_opacity"]:
@@ -939,62 +938,6 @@ func _shade_set(img: Image) -> void:
 		if mt == null: continue
 		mt.set_shader_parameter("mtn_shade", shade_tex)
 		mt.set_shader_parameter("mtn_rect", r)
-
-# 마당 서쪽의 바위 등성이가 드리우는 그늘 (#30, Claude가 정한 결정): 땅은 엔진의 그림자를 드리우지 않는다(조각이 넓어서 그림자를 그릴
-# 때마다 통째로 다시 그린다). 그래서 해를 등진 바위벽에서 해 쪽으로 조금 돌아간 면마다, 실제로는 등성이 뒤에 숨은 해가 희게 비쳤다.
-# 먼 산의 그늘과 같은 셈을 1 m 격자로 해서 가까운 땅의 볕을 가리고, 사람과 풀에는 해를 등진 면만 남긴 성긴 등성이가 그림자를 드리운다.
-# 직사광의 방향이 바뀔 때만 다시 셈한다. 시각이 흐를 때에는 구름이 해를 가린 동안에만 방향이 바뀌므로 그늘이 움직이는 것이 보이지 않는다.
-const RIDGE_X := 137 # 서쪽 끝에서 동쪽으로 셈하는 칸(m). 이 앞의 4분의 1에서 그늘을 풀어 준다
-var ridge_on := not "--ridge=0" in OS.get_cmdline_user_args() # 시험용
-var _ridge_h := PackedFloat32Array()
-var _ridge_dir := Vector3.ZERO
-var _ridge_tex: ImageTexture
-
-func _ridge_shade(dir: Vector3, k: float) -> void:
-	if terrain_mat == null or _in.x == 0 or not ridge_on: return
-	terrain_mat.set_shader_parameter("ridge_k", k)
-	if rad_to_deg(dir.angle_to(_ridge_dir)) < 0.05: return
-	_ridge_dir = dir
-	if _ridge_h.is_empty():
-		_ridge_h.resize(RIDGE_X * _nn.y)
-		for j in _nn.y:
-			for i in RIDGE_X: _ridge_h[j * RIDGE_X + i] = height(_n0.x + i * _ns, _n0.y + j * _ns)
-	var img := MountainShade.image(MountainShade.sweep(_ridge_h, RIDGE_X, _nn.y, _ns, dir), RIDGE_X, _nn.y)
-	if _ridge_tex != null:
-		_ridge_tex.update(img)
-		return
-	_ridge_tex = ImageTexture.create_from_image(img)
-	terrain_mat.set_shader_parameter("mtn_shade", _ridge_tex)
-	terrain_mat.set_shader_parameter("mtn_rect", Vector4(_n0.x - 0.5 * _ns, _n0.y - 0.5 * _ns, 1.0 / (RIDGE_X * _ns), 1.0 / (_nn.y * _ns)))
-
-# 사람과 풀에 그림자를 드리우는 성긴 등성이: 앞면을 빼서 해를 등진 벽만 그림자 지도에 넣는다. 그래서 볕을 받는 면에는 얼룩이 지지 않는다
-func _ridge_caster() -> void:
-	if _in.x == 0 or not ridge_on: return
-	var st := 3
-	var nx := (_in.x - 1) / st + 1
-	var nz := (_in.y - 1) / st + 1
-	var v := PackedVector3Array()
-	for j in nz:
-		for i in nx: v.append(Vector3(_i0.x + i * st * _is, _fine_h[j * st * _in.x + i * st], _i0.y + j * st * _is))
-	var idx := PackedInt32Array()
-	for j in nz - 1:
-		for i in nx - 1:
-			var a := j * nx + i
-			if maxf(maxf(v[a].y, v[a + 1].y), maxf(v[a + nx].y, v[a + nx + 1].y)) < 3.0: continue
-			idx.append_array([a, a + 1, a + nx, a + 1, a + nx + 1, a + nx])
-	var arr := []
-	arr.resize(Mesh.ARRAY_MAX)
-	arr[Mesh.ARRAY_VERTEX] = v
-	arr[Mesh.ARRAY_INDEX] = idx
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	var mat := StandardMaterial3D.new()
-	mat.cull_mode = BaseMaterial3D.CULL_FRONT
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-	_add("terrain", mi)
 
 func _exit_tree() -> void:
 	if _shade_job >= 0: WorkerThreadPool.wait_for_task_completion(_shade_job)
@@ -1336,10 +1279,6 @@ func _terrain() -> void:
 	var ds := Shader.new()
 	ds.code = (tm.shader as Shader).code.replace("shader_type spatial;", "shader_type spatial;\n#define DEEP_PASS\n#define FAR_SUN")
 	terrain_deep_mat.shader = ds
-	var ns := Shader.new() # 위의 셋을 베낀 뒤에 바꾼다
-	ns.code = (tm.shader as Shader).code.replace("shader_type spatial;", "shader_type spatial;\n#define NEAR_SUN")
-	if ridge_on: tm.shader = ns
-	_ridge_caster()
 	for c in terrain.chunks:
 		var arr := []
 		arr.resize(Mesh.ARRAY_MAX)

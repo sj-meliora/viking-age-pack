@@ -134,7 +134,7 @@ uniform float path_k = 1.0;
 
 varying vec3 wpos;
 varying vec3 wnorm;
-#if defined(FAR_SUN) || defined(NEAR_SUN)
+#ifdef FAR_SUN
 varying float v_lit; // 산의 그늘 밖이면 1
 varying float v_f0;  // 반사율. light()는 SPECULAR를 읽지 못한다
 #endif
@@ -987,6 +987,8 @@ void fragment() {
 #ifdef FAR_SUN
 	// 먼 벽에는 산의 그늘이 지고, 마당에서 해가 진 뒤에도 위쪽에는 볕이 남는다 (#39). 가까운 땅의 볕은 엔진의 빛 하나가 맡는다.
 	lit = mix(mtn_lit(wpos), 1.0, w_near);
+	v_lit = lit;
+	v_f0 = 0.16 * SPECULAR * SPECULAR;
 	if (far_sun.r > 0.0005) {
 		vec3 fsn = NORMAL_MAP * 2.0 - 1.0;
 		fsn.z = sqrt(max(0.0, 1.0 - dot(fsn.xy, fsn.xy)));
@@ -994,13 +996,6 @@ void fragment() {
 		float nl = max(dot(fn, (VIEW_MATRIX * vec4(sky_sun, 0.0)).xyz), 0.0);
 		EMISSION += ALBEDO * far_sun.rgb * nl * lit * (1.0 - w_near);
 	}
-#endif
-#ifdef NEAR_SUN
-	lit = ridge_lit(wpos);
-#endif
-#if defined(FAR_SUN) || defined(NEAR_SUN)
-	v_lit = lit;
-	v_f0 = 0.16 * SPECULAR * SPECULAR;
 #endif
 	EMISSION = mix(EMISSION, haze_rgb(wpos, CAMERA_POSITION_WORLD, lit), hz);
 	if (review_mask > 0.5) {
@@ -1018,7 +1013,7 @@ void fragment() {
 	}
 }
 
-#if defined(FAR_SUN) || defined(NEAR_SUN)
+#ifdef FAR_SUN
 // 엔진의 셈(diffuse_burley, schlick_ggx)을 그대로 옮기고, 직사광에만 산의 그늘을 곱한다 (#39)
 float fs_pow5(float x) { float a = 1.0 - x; float b = a * a; return b * b * a; }
 

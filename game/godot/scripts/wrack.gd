@@ -58,7 +58,7 @@ static func build(w) -> MeshInstance3D:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = load("res://assets/ground/wrack.png")
-	mat.albedo_color = Color(0.74, 0.76, 0.74) # 볕에서 주황빛으로 뜨지 않게 낮춘다
+	mat.albedo_color = Color(1.0, 1.0, 0.94)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA # 자갈 위에 섞어 그려서, 멀어져도 가지가 끊기거나 반짝이지 않는다
 	mat.roughness = 0.82
 	mat.metallic_specular = 0.25
