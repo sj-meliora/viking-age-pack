@@ -26,6 +26,7 @@ uniform float mead_on = 1.0;   // 시험용: 0이면 풀잎이 끝난 뒤의 땅
 uniform vec3 mead_tip : source_color = vec3(0.312, 0.332, 0.136); // 무더기의 밝은 끝
 uniform float mead_spec = 0.08; // 풀밭의 반사 (풀잎과 같게)
 uniform vec3 mead_lo : source_color = vec3(0.176, 0.200, 0.084);  // 무더기 사이의 그늘
+uniform float turf_low = 0.35; // 해가 6도보다 낮을 때 남기는 굴곡의 몫
 uniform float turf_nk = 0.8;   // 잎의 굴곡의 세기
 uniform float turf_bias = 0.0; // 자갈처럼 조금 흐린 밉맵에서 읽어 폰에서 반짝이지 않게 한다
 uniform float turf_fade = 26.0; // 이 거리(m)에서 풀 그림이 사라지고 풀밭 전체의 색만 남는다
@@ -131,7 +132,7 @@ uniform float path_k = 1.0;
 
 varying vec3 wpos;
 varying vec3 wnorm;
-#ifdef FAR_SUN
+#if defined(FAR_SUN) || defined(NEAR_SUN)
 varying float v_lit; // 산의 그늘 밖이면 1
 varying float v_f0;  // 반사율. light()는 SPECULAR를 읽지 못한다
 #endif
@@ -902,7 +903,9 @@ void fragment() {
 	if (tw > 0.01) {
 		vec2 h1 = texture(turf_nrm, tu1, turf_bias).rg * 2.0 - 1.0;
 		vec2 h2 = mat2(vec2(0.6, -0.8), vec2(0.8, 0.6)) * (texture(turf_nrm, tu2, turf_bias).rg * 2.0 - 1.0);
-		vec2 hn = mix(h1, h2, tsel) * turf_nk;
+		// 해가 낮으면 굴곡의 한쪽은 볕을 정면으로 받고 다른 쪽은 까매져서, 마른 풀밭이 산호 껍질처럼 보였다. 실제 풀은 볕이 잎을 뚫고
+		// 옆으로 퍼져서 낮은 해에도 그렇게 갈라지지 않는다 (#31, Claude가 정한 결정)
+		vec2 hn = mix(h1, h2, tsel) * turf_nk * mix(turf_low, 1.0, smoothstep(0.10, 0.50, sun_dir.y));
 		NORMAL_MAP = mix(NORMAL_MAP, vec3(hn, sqrt(max(1.0 - dot(hn, hn), 0.05))) * 0.5 + 0.5, tw);
 		NORMAL_MAP_DEPTH = mix(NORMAL_MAP_DEPTH, 1.0, tw);
 	}
@@ -953,8 +956,6 @@ void fragment() {
 #ifdef FAR_SUN
 	// 먼 벽에는 산의 그늘이 지고, 마당에서 해가 진 뒤에도 위쪽에는 볕이 남는다 (#39). 가까운 땅의 볕은 엔진의 빛 하나가 맡는다.
 	lit = mix(mtn_lit(wpos), 1.0, w_near);
-	v_lit = lit;
-	v_f0 = 0.16 * SPECULAR * SPECULAR;
 	if (far_sun.r > 0.0005) {
 		vec3 fsn = NORMAL_MAP * 2.0 - 1.0;
 		fsn.z = sqrt(max(0.0, 1.0 - dot(fsn.xy, fsn.xy)));
@@ -962,6 +963,13 @@ void fragment() {
 		float nl = max(dot(fn, (VIEW_MATRIX * vec4(sky_sun, 0.0)).xyz), 0.0);
 		EMISSION += ALBEDO * far_sun.rgb * nl * lit * (1.0 - w_near);
 	}
+#endif
+#ifdef NEAR_SUN
+	lit = ridge_lit(wpos);
+#endif
+#if defined(FAR_SUN) || defined(NEAR_SUN)
+	v_lit = lit;
+	v_f0 = 0.16 * SPECULAR * SPECULAR;
 #endif
 	EMISSION = mix(EMISSION, haze_rgb(wpos, CAMERA_POSITION_WORLD, lit), hz);
 	if (review_mask > 0.5) {
@@ -979,7 +987,7 @@ void fragment() {
 	}
 }
 
-#ifdef FAR_SUN
+#if defined(FAR_SUN) || defined(NEAR_SUN)
 // 엔진의 셈(diffuse_burley, schlick_ggx)을 그대로 옮기고, 직사광에만 산의 그늘을 곱한다 (#39)
 float fs_pow5(float x) { float a = 1.0 - x; float b = a * a; return b * b * a; }
 
