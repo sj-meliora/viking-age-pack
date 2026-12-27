@@ -611,6 +611,81 @@ def check(V, tris, tp, head, see, imgs, F, out, name):
     return stats
 
 
+def section_front(V, tris, x0, z0, z1, step=0.001):
+    """x = x0 평면으로 자른 단면에서 높이마다 가장 앞(가장 작은 y)의 자리를 낸다. 점을 골라 재면 가슴 밑의 굵은 면 때문에 높이가 비었다"""
+    a = V[tris] - [x0, 0, 0]; s = np.sign(a[..., 0]); cut = (s.min(1) < 0) & (s.max(1) > 0); zs = np.arange(z0, z1, step); ys = np.full(len(zs), np.inf)
+    for t in a[cut]:
+        pts = []
+        for i, j in ((0, 1), (1, 2), (2, 0)):
+            if (t[i, 0] < 0) != (t[j, 0] < 0): f = t[i, 0] / (t[i, 0] - t[j, 0]); pts.append(t[i] + f * (t[j] - t[i]))
+        if len(pts) < 2: continue
+        p, q = pts[0], pts[1]; n = max(2, int(abs(q[2] - p[2]) / step * 2) + 2)
+        for u in np.linspace(0, 1, n):
+            r = p + u * (q - p); k = int((r[2] - z0) / step)
+            if 0 <= k < len(zs) and r[1] < ys[k]: ys[k] = r[1]
+    return zs, ys
+
+
+def cup_bottom(img, cal, x0, z0, z1, lum, step=0.001):
+    """앞 그림에서 x0 줄의 컵(짙은 남색)이 끝나는 가장 낮은 높이. 컵이 1 cm 넘게 이어지는 곳만 본다"""
+    zs = np.arange(z0, z1, step); q = C.to_pixel("front", np.c_[np.full(len(zs), x0), np.zeros(len(zs)), zs], cal)
+    u = np.clip(np.round(q[:, 0]).astype(int), 0, img.shape[1] - 1); v = np.clip(np.round(q[:, 1]).astype(int), 0, img.shape[0] - 1)
+    c = img[v, u].astype(float); navy = (c.mean(-1) < lum) & (c[:, 2] > c[:, 0]); run = int(0.01 / step)
+    for k in range(len(zs) - run):
+        if navy[k:k + run].all(): return zs[k]
+    return np.nan
+
+
+def lift_fold(V, tris, tp, see, img, L):
+    """lift_once를 passes번 되풀이한다: 옮기는 양을 메시 위에서 펴면 한 번에 다 올라가지 않는다"""
+    for k in range(L.get("passes", 1)): print("  [%d번째]" % (k + 1), end=" "); V = lift_once(V, tris, tp, see, img, L)
+    return V
+
+
+def lift_once(V, tris, tp, see, img, L):
+    """가슴 밑 주름을 앞 그림의 컵 아래 끝으로 올린다. 앞 그림과 옆 그림은 가슴 밑이 컵 아래 끝(1.18 m쯤)에서 3 cm 만에 봉우리로 올라가는데,
+    모형은 주름이 2 cm 아래(1.16 m쯤)에 있고 봉우리까지 6 cm에 걸쳐 내려와서, 띠 밑으로 가슴이 삐져나온 것처럼 보였다(사용자, 12-27).
+    x마다 단면의 앞선에서 봉우리와 그 아래의 가슴벽(컵 아래 끝보다 below 아래의 앞선)을 재고, 컵 아래 끝보다 margin 위에서 봉우리까지의 앞선을
+    사인 곡선(주름에서 45도쯤으로 올라가 봉우리에서 곧게 서는 둥근 선, 옆 그림의 가슴 밑과 같은 꼴)으로 바꾼다. 그 아래는 가슴벽의 깊이로 민다.
+    점은 앞뒤(y)로만 옮긴다. 높이를 줄여 올리면 가슴 밑이 선반처럼 평평하게 꺾였다. 가슴의 가운데 골과 옆구리, 단면의 앞선에서 먼 점으로 갈수록 0으로 줄인다"""
+    cal = see["cal.front"]; xs = np.arange(L["x"][0], L["x"][3] + 1e-9, 0.005); out = V.copy(); dyall = np.zeros(len(V))
+    arm = tp.weight(("upperarm", "lowerarm", "wrist", "finger", "metacarpal")) > 0.05; keep = tp.body & ~arm
+    T = tris[tp.body[tris].all(1)]                                                     # 단면은 몸 전체로 잰다: 팔이 섞인 면을 빼면 겨드랑이 둘레의 단면에 구멍이 나서 뒤쪽 면이 앞선으로 잡혔다
+    z0, z1, st = 1.08, 1.32, 0.001; k = max(1, int(L["smooth"] / st)); box = np.ones(2 * k + 1) / (2 * k + 1)
+    for sg in (1, -1):
+        prof, targ, info = [], [], []
+        for x in xs:
+            zs, ys = section_front(V, T, sg * x, z0, z1, st); ok = np.isfinite(ys)
+            if ok.sum() < 50: prof.append(None); targ.append(None); continue
+            y = np.interp(zs, zs[ok], ys[ok]); ys_ = np.convolve(np.pad(y, k, mode="edge"), box, mode="valid")
+            ia = np.argmin(np.where((zs > 1.17) & (zs < 1.30), ys_, np.inf)); za, ya = zs[ia], ys_[ia]
+            zf = cup_bottom(img, cal, sg * x, 1.10, 1.30, L["lum"]) + L["margin"]
+            if not (L["min_rise"] <= za - zf <= L["max_rise"]) or ya > -0.08: prof.append(None); targ.append(None); continue   # 가운데 골 둘레(봉우리가 컵 아래 끝에 붙음)와 단면이 어긋난 줄은 손대지 않는다
+            zw = zf - L["below"]; yw = np.interp(zw, zs, ys_); t = np.clip((zs - zf) / (za - zf), 0, 1)
+            span = (zs >= zw) & (zs <= za)
+            if ok[span].mean() < 0.95 or yw > L["wall_y"]: prof.append(None); targ.append(None); continue   # 옆구리 바깥: 이 높이에서 몸통이 이 x까지 오지 않아 단면이 비거나 옆면이 잡힌다
+            yt = np.where(zs < zf, yw + (ys_ - yw) * np.clip((zw + L["blend"] - zs) / L["blend"], 0, 1), yw + (ya - yw) * np.sin(np.pi / 2 * t))
+            yt = np.where((zs >= zw) & (zs <= za), yt, ys_)                                     # 주름 아래 below는 가슴벽의 깊이로, 맨 아래 blend에서 원래 선으로 잇는다
+            yt = np.convolve(np.pad(yt, k, mode="edge"), box, mode="valid")
+            prof.append(ys_); targ.append(yt); info.append((x, zf, za, yw, ya))
+        fx = np.interp(xs, L["x"], [0, 1, 1, 0])
+        sel = keep & (V[:, 0] * sg > L["x"][0]) & (V[:, 0] * sg < L["x"][3]) & (V[:, 2] > z0) & (V[:, 2] < z1 - st) & (V[:, 1] < -0.03)
+        idx = np.nonzero(sel)[0]; ax = np.abs(V[idx, 0]); kz = ((V[idx, 2] - z0) / st).astype(int)
+        D = np.zeros((len(xs), len(np.arange(z0, z1, st)))); Pf = np.full_like(D, np.nan)
+        for i in range(len(xs)):
+            if prof[i] is not None: D[i] = (targ[i] - prof[i]) * fx[i]; Pf[i] = prof[i]
+        fi = np.clip((ax - xs[0]) / 0.005, 0, len(xs) - 1.001); i0 = fi.astype(int); w1 = fi - i0
+        dy = D[i0, kz] * (1 - w1) + D[i0 + 1, kz] * w1; pf = Pf[i0, kz] * (1 - w1) + Pf[i0 + 1, kz] * w1
+        near = np.nan_to_num(np.clip(1 - (V[idx, 1] - pf) / L["depth"], 0, 1))        # 단면의 앞선에 있는 점만 다 옮긴다(단면이 없는 줄은 옮기지 않는다)
+        dyall[idx] = np.clip(dy, -L["max"], L["max"]) * near * near * (3 - 2 * near)
+        print("가슴 밑 주름을 컵 아래 끝으로(%s): " % ("LR"[sg < 0]) + ", ".join("x %.0f cm 주름 %.3f 봉우리 %.3f 벽 %.0f mm" % (a * 100, b, c, d * 1000) for a, b, c, d, e in info[1::3]))
+    Lp = laplacian(len(V), tris); free = keep & (V[:, 1] < -0.03) & (V[:, 2] > z0) & (V[:, 2] < z1)
+    for _ in range(L["soften"]): dyall = np.where(free, dyall - 0.5 * (Lp @ dyall), 0.0)      # 옮기는 양을 메시 위에서 편다: 점마다 따로 옮기면 가슴 가운데 높이에 가로 주름이 졌다
+    out[:, 1] = V[:, 1] + dyall
+    print("  옮긴 거리 최대 %.1f mm, 1 mm 넘게 옮긴 점 %d개" % (np.abs(dyall).max() * 1000, (np.abs(dyall) > 0.001).sum()))
+    return out
+
+
 def bust_sets(cfg, tp):
     """젖꼭지(no_pull.targets를 grow 고리 넓힌 곳)와, 그것에 가슴 변형이 많이 옮기는 점(moved)을 더한 곳"""
     npl = cfg["shape"]["fit"]["no_pull"]; nip = np.zeros(len(tp.v), bool)
@@ -648,6 +723,7 @@ def main(cfg_path, out):
         else:
             V = follow_affine(V_before, V, tp.tris, tp.no_pull, cfg["shape"]["fit"]["no_pull"]["blend"]); print("젖꼭지 %d점의 움직임을 둘레의 아핀 변환으로 바꿈" % tp.no_pull.sum())
         if "cap" in cfg["shape"]["fit"]["no_pull"]: V = round_bust(V, tp.tris, tp.nipple, tp.no_pull, cfg["shape"]["fit"]["no_pull"])
+    if "lift_fold" in cfg["shape"]["fit"]: V = lift_fold(V, tp.tris, tp, see, imgs["front"], cfg["shape"]["fit"]["lift_fold"])
     if "skin_back" in cfg["shape"]["fit"]:                                             # 윤곽 맞추기가 비워 둔 옆 그림의 등(머리카락 높이)을 살이 끝나는 곳으로
         B = cfg["shape"]["fit"]["skin_back"]; hk = neck_pin(head, cfg["shape"]["fit"]) > 0
         Fr = cfg["shape"]["fit"].get("skin_front"); names = sorted(set(B.get("pictures", ["t"])) | set(Fr.get("pictures", ["t"]) if Fr else []))

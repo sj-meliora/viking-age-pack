@@ -114,6 +114,12 @@ def main(cfg_path, out):
     npl = cfg["shape"]["fit"].get("no_pull", {})
     if npl.get("down_again"):                  # 바탕의 젖꼭지는 작은 면이라 T 자세에서 덮은 면이 팔을 내리며 다시 접혔다(꺾인 각 85 → 125도, 12-27): 팔을 내린 몸에도 같은 덮개를 씌운다
         nip, allp = SH.bust_sets(cfg, tp); Vd = SH.round_bust(Vd, tris, nip, allp, npl)
+    Lf = cfg["shape"]["fit"].get("lift_fold")
+    if Lf:                                     # 덮개를 다시 씌우면 shape.py에서 올린 가슴 밑 주름이 도로 내려온다(12-27): 팔을 내린 몸에서도 다시 올린다.
+        nip, allp = SH.bust_sets(cfg, tp); m = allp & (sh["fitted"][:, 1] < -0.10)   # 앞 그림의 컵 아래 끝은 T 자세의 높이라서, 가슴 앞면이 팔을 내리며 오르내린 만큼 옮겨 쓴다
+        dz = float(np.median(Vd[m, 2] - sh["fitted"][m, 2])); front = np.asarray(Image.open(C.at(cfg["pictures"]["front"])).convert("RGB"))
+        print("팔을 내린 몸의 가슴 앞면이 T 자세보다 %.1f mm 높다" % (dz * 1000))
+        Vd = SH.lift_fold(Vd - [0, 0, dz], tris, tp, see, front, Lf) + [0, 0, dz]
     np.savez_compressed(os.path.join(out, "down.npz"), v=Vd, v_bind=V_bind, rest=G, cal=np.array(cal))
     check(Vd, tris, img, mask, cal, out)
     return Vd, G
