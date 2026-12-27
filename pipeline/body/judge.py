@@ -80,6 +80,12 @@ class Glb:
 
     def joint(self, W, name): return W[:, self.joints[self.jname.index(name)], :3, 3]
 
+    def head_rise(self, W):
+        """동작 속 머리뼈의 평균 높이가 묶은 자세보다 높은 만큼(m). 그림의 축척은 머리(0.1.102의 자리)에 맞춰 정했으므로, 그림과 견줄 때 모형을 이만큼 내린다.
+        발바닥을 땅에 놓으려고 몸 전체를 올린 판(move.ground)과 그 전의 판을 같은 자리에서 견주려는 것이다"""
+        bind = np.linalg.inv(self.ibm[self.jname.index("head")])[1, 3]
+        return float(self.joint(W, "head")[:, 1].mean() - bind)
+
     def part_weight(self, prim, prefixes):
         m = np.array([any(n.startswith(x) for x in prefixes) for n in self.jname])
         return (prim["w"] * m[prim["j"]]).sum(1)
@@ -133,13 +139,13 @@ def penetration(gl, W, step=2):
     return np.array(depth)
 
 
-def silhouette(gl, W, f, cal, shape):
-    """앞에서 본 윤곽 (그림의 화소 격자): glTF의 x가 그림의 오른쪽, y가 위"""
+def silhouette(gl, W, f, cal, shape, dz=0.0):
+    """앞에서 본 윤곽 (그림의 화소 격자): glTF의 x가 그림의 오른쪽, y가 위. dz만큼 내려서 그린다"""
     from PIL import Image, ImageDraw
     s, u0, v0 = cal; im = Image.new("L", (shape[1], shape[0]), 0); dr = ImageDraw.Draw(im)
     for p in gl.prims:
         if p["name"] == "lash": continue
-        V = gl.skin(W[f:f + 1], p)[0]; U = np.stack([u0 + V[:, 0] / s, v0 - V[:, 1] / s], -1)
+        V = gl.skin(W[f:f + 1], p)[0]; V[:, 1] -= dz; U = np.stack([u0 + V[:, 0] / s, v0 - V[:, 1] / s], -1)
         for t in p["tri"]: dr.polygon([tuple(U[i]) for i in t], fill=255)
     return np.asarray(im) > 0
 
@@ -267,8 +273,8 @@ def main(args):
         t, W = gl.sample("idle"); to = toe_out(gl, W); r["idle_toe_out"] = [round(float(x), 1) for x in to.mean(0)]
         r["idle_feet_gap_cm"] = round(float(np.abs(gl.joint(W, "foot.L")[:, 0] - gl.joint(W, "foot.R")[:, 0]).mean() * 100), 1)
         r["idle_arm_in_mm"] = round(float(penetration(gl, W).max() * 1000), 1)
-        sil = silhouette(gl, W, len(W) // 2, cal, fg.shape); r["front_iou"] = round(float((sil & fg).sum() / (sil | fg).sum()), 3)
-        zj = float(np.mean([gl.joint(W[len(W) // 2:len(W) // 2 + 1], "upper_arm." + s)[0, 1] for s in "LR"]))
+        dz = gl.head_rise(W); sil = silhouette(gl, W, len(W) // 2, cal, fg.shape, dz); r["front_iou"] = round(float((sil & fg).sum() / (sil | fg).sum()), 3)
+        zj = float(np.mean([gl.joint(W[len(W) // 2:len(W) // 2 + 1], "upper_arm." + s)[0, 1] for s in "LR"])) - dz
         r["idle_armpit_gap_cm"] = armpit_gap(sil, cal, zj); r["picture_armpit_gap_cm"] = armpit_gap(fg, cal, zj)
         rows = np.nonzero(fg.any(1))[0]; crotch = rows[0] + int(0.52 * (rows[-1] - rows[0]))   # 가랑이 높이쯤(키의 52%)보다 위만: 다리의 길이는 사용자가 정한 것이라 빼고 잰다
         up = np.zeros_like(fg); up[:crotch] = True

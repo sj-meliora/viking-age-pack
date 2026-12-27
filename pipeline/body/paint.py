@@ -68,7 +68,8 @@ def push_pull(img, w):
     pi = np.zeros((H2 * 2, W2 * 2, img.shape[2])); pw = np.zeros((H2 * 2, W2 * 2)); pi[:h, :wd] = img * w[..., None]; pw[:h, :wd] = w
     si = pi.reshape(H2, 2, W2, 2, -1).sum((1, 3)); sw = pw.reshape(H2, 2, W2, 2).sum((1, 3))
     low = push_pull(np.where(sw[..., None] > 0, si / np.maximum(sw, 1e-9)[..., None], 0), np.minimum(sw, 1.0))
-    up = np.repeat(np.repeat(low, 2, 0), 2, 1)[:h, :wd]
+    yy, xx = np.meshgrid((np.arange(h) + 0.5) / 2 - 0.5, (np.arange(wd) + 0.5) / 2 - 0.5, indexing="ij")   # 겹선형으로 되돌린다: 칸을 되풀이하면 채운 곳이 네모난 조각이 됐다
+    up = np.stack([nd.map_coordinates(low[..., c], [yy, xx], order=1, mode="nearest") for c in range(low.shape[2])], -1)
     return img * w[..., None] + up * (1 - w[..., None])
 
 
@@ -132,8 +133,20 @@ def main(cfg_path, out):
     low_c = np.stack([nd.gaussian_filter(np.where(skin, chro[..., c], 0), Pt["shade_sigma"]) for c in range(3)], -1) / np.maximum(nd.gaussian_filter(sw, Pt["shade_sigma"]), 1e-6)[..., None]
     mid_c = np.median(chro[skin], 0); fix = (mid_c / np.maximum(low_c, 1e-3)) ** Pt["chroma_flatten"]
     col = np.where(skin[..., None], col * fix, col)
-    # 그림에 없는 곳은 살빛으로 채운다 (수영복 화소는 채우는 데 쓰지 않는다)
-    fillw = np.where(skin, conf, 0) ** 0.5
+    # 겨드랑이: T 자세의 그림에 짙게 구워진 그늘(빛을 등진 오른쪽이 더 짙다)을 둘레의 살빛까지 밝힌다. 팔을 내리면 그 그늘이 위팔과 옆구리에 갈색 띠로 보였다
+    A = Pt["armpit"]; bnm = [str(x) for x in bn["names"]]; lum = col.mean(-1); wz = np.zeros((N, N))
+    for s in "LR":
+        c = bn["rest"][bnm.index("upper_arm." + s)][:3, 3] + [0, -A["forward"], -A["below"]]; d = np.linalg.norm(P - c, axis=-1)
+        x = np.clip(1 - d / A["radius"], 0, 1); wz = np.maximum(wz, x * x * (3 - 2 * x))
+    lowS = nd.gaussian_filter(np.where(skin, lum, 0), A["sigma"]) / np.maximum(nd.gaussian_filter(skin.astype(float), A["sigma"]), 1e-6)
+    g = np.clip(mid / np.maximum(lowS, 1), 1, A["max_gain"]) ** wz
+    col = np.where(skin[..., None], col * g[..., None], col)
+    chro = col / np.maximum(col.mean(-1, keepdims=True), 1)                       # 밝히면 갈색 그늘이 주황빛으로 남는다: 색의 비도 같은 폭으로 살 전체의 가운데 색 쪽으로 편다
+    low_c = np.stack([nd.gaussian_filter(np.where(skin, chro[..., c], 0), A["sigma"]) for c in range(3)], -1) / np.maximum(nd.gaussian_filter(skin.astype(float), A["sigma"]), 1e-6)[..., None]
+    col = np.where(skin[..., None], col * (mid_c / np.maximum(low_c, 1e-3)) ** wz[..., None], col)
+    print("겨드랑이의 구워진 그늘을 밝힘: 가장 크게 %.2f배 (화소 %d)" % (g[skin].max(), (skin & (g > 1.02)).sum()))
+    # 그림에 없는 곳은 살빛으로 채운다 (수영복 화소는 채우는 데 쓰지 않는다). 짙은 그늘의 화소는 덜 믿는다: 겨드랑이와 윗도리 옆의 그늘이 채운 곳으로 번졌다
+    fillw = np.where(skin, conf, 0) ** 0.5 * np.clip(col.mean(-1) / mid, 0, 1) ** Pt["fill_dark_pow"]
     filled = push_pull(np.where(skin[..., None], col, 0), fillw)
     col = np.where((conf[..., None] > 0) & (suit[..., None] | skin[..., None]), col * conf[..., None] + filled * (1 - conf[..., None]), filled)
     col = np.where(suit[..., None], np.where(wsum[..., None] > 0, acc / np.maximum(wsum, 1e-9)[..., None], col), col)

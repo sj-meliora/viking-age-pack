@@ -468,6 +468,10 @@ def main(cfg_path, out):
                 ang, _ = toe_out(rig, W, s); c = lowest(W, soles[s]) < floor + m["flat_contact"]
                 print("  디딘 프레임마다 맞춘 뒤 %s발의 발끝: %.1f~%.1f도 (맞추기 전 %.1f~%.1f도, 디딘 프레임 %d)" % (s, ang[c].min(), ang[c].max(), *span[s], c.sum()))
         print("  팔을 벌린 각(가장 큰 것): L %.1f도, R %.1f도" % tuple(clear_arms(rig, Rw, hp, bn, dn, torso_t, arm_pts, M["arm_margin"]).values()))
+        if "ground" in M:                                                        # 게임은 모형의 원점을 땅에 놓는다: 발바닥이 그 높이에 닿게 몸 전체를 올리고 내린다
+            W = rig.fk(Rw, hp); lz = np.minimum(lowest(W, soles["L"]), lowest(W, soles["R"]))
+            dz = M["ground"] - (np.mean(lz) if clip == "idle" else floor); hp[:, 2] += dz
+            print("  발바닥을 땅(%.3f m)에 놓음: 몸 전체를 %+.1f mm 옮김" % (M["ground"], dz * 1000))
         W = rig.fk(Rw, hp)
         Q, Pl = rig.local(W)
         result[clip] = dict(W=W, Q=Q, P=Pl, speed=speed); measure(rig, W, clip)
