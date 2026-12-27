@@ -61,7 +61,6 @@ uniform float wave_bias = 2.0;    // 물결 그림을 이만큼(두 단계) 흐�
 #include "res://shaders/haze.gdshaderinc"
 #include "res://shaders/mountain_shade.gdshaderinc"
 #include "res://shaders/snow.gdshaderinc"
-#include "res://shaders/wind.gdshaderinc"
 uniform vec3 ice_col : source_color = vec3(0.66, 0.72, 0.76); // 물가의 얇은 얼음 (#33)
 global uniform vec3 hero_pos;
 global uniform float hero_wake;   // 물속을 걷는 정도 (0~1, main.gd)
@@ -114,11 +113,6 @@ uniform float wave_time = 1.0;    // 시험용: 물결이 흐르는 빠르기의
 //   (물결을 멈춘 판은 0.13, 0.00 화소).
 // - disp_lod1, disp_lod2: 비친 그림을 미는 물결의 가장 고운 밉맵 단계(파장 약 55 cm). 이보다 고운 물결은 비친 그림을 흔들지
 //   않고 흐리게만 한다. 이것만으로는 떨림이 거의 줄지 않았다(0.71에서 0.66 화소, 블록 추적).
-// 바람이 센 날 (#63). 값은 swell.gd가 넣고, 배의 흔들림도 같은 물결을 읽는다
-uniform float chop = 0.0;            // 바람의 세기 (0이면 잔잔한 날)
-uniform vec4 swell[5];               // 물결마다: 파수 x, z, 위상, 진폭(m)
-uniform float chop_rough = 0.75;     // 바람이 셀 때 잔물결이 거칠어지는 몫
-uniform float swell_mirror = 0.55;   // 이 물결의 기울기가 비친 그림을 미는 몫
 uniform float wave_speed = 0.6;
 uniform float disp_time = 0.5;
 uniform float disp_lod1 = 4.0;
@@ -290,28 +284,6 @@ void fragment() {
 	float gust = smoothstep(0.30, 0.74, texture(noise_a, p * 0.0042 - vec2(t * 0.0021, t * 0.0004)).r * 0.75
 		+ texture(noise_b, p * 0.0011 + vec2(t * 0.0003, 0.0)).r * 0.45);
 	float wind = mix(0.30, 1.25, gust);
-	// 바람이 센 날: 잔물결이 거칠어지고, 길이 3~9 m의 물결이 바람을 따라 지나간다. 얕은 물가는 그대로 둔다 (#63)
-	vec2 swell_sl = vec2(0.0);
-	float swell_lost = 0.0;
-	if (chop > 0.002) {
-		vec2 cuv = (p - depth_rect.xy) / depth_rect.zw;
-		float cd = depth_max;
-		if (cuv.x > 0.0 && cuv.y > 0.0 && cuv.x < 1.0 && cuv.y < 1.0) cd = texture(depth_tex, cuv).r * depth_max;
-		float ch = smoothstep(0.6, 4.0, cd);
-		// 물결은 떼를 지어 온다: 높은 곳과 낮은 곳이 넓게 갈마들어서 고른 줄무늬가 되지 않는다
-		float group = 0.45 + 1.1 * texture(noise_a, p * 0.013 - vec2(t * 0.012, t * 0.003)).r;
-		for (int i = 0; i < 5; i++) {
-			vec4 q = swell[i];
-			float len = 6.2832 / max(length(q.xy), 0.01);
-			float seen_k = 1.0 - smoothstep(0.12, 0.40, pix_m / len); // 화소보다 잘아지는 물결은 거칠기로 넘긴다
-			float a = q.w * ch * group;
-			float s = dot(q.xy, p) + q.z;
-			// 마루는 좁고 골은 넓다: 둘째 배음을 조금 더한다
-			swell_sl += q.xy * a * (cos(s) - 0.35 * sin(2.0 * s)) * seen_k;
-			swell_lost += dot(q.xy, q.xy) * a * a * 0.5 * (1.0 - seen_k * seen_k);
-		}
-		wind *= 1.0 + chop * chop_rough * ch * (0.6 + 0.8 * gust_wave(noise_a, p));
-	}
 	// 배의 자취: 높이의 차이에서 기울기를 얻는다. 화소가 크면 그만큼 넓게 재서 먼 자취가 자글거리지 않게 한다 (#61)
 	vec3 wake = vec3(0.0);
 	vec2 wake_sl = vec2(0.0);
@@ -340,11 +312,11 @@ void fragment() {
 			wake_sl += to / max(dr, 0.02) * cos(off / wl * 6.2832) * k * 0.34;
 		}
 	}
-	vec2 sl = (s1 * 0.70 + s2 * 0.72) * slope_rms * wind + wake_sl + swell_sl;
+	vec2 sl = (s1 * 0.70 + s2 * 0.72) * slope_rms * wind + wake_sl;
 	vec3 nw = normalize(vec3(-sl.x, 1.0, -sl.y));
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 	float damp_near = mix(disp_amp, 1.0, smoothstep(0.02, 0.25, pix_m)); // 먼 물은 그대로 둔다
-	vec2 sd = (d1 * 0.70 + d2 * 0.72) * slope_rms * wind * damp_near + wake_sl * wake_push + swell_sl * swell_mirror;
+	vec2 sd = (d1 * 0.70 + d2 * 0.72) * slope_rms * wind * damp_near + wake_sl * wake_push;
 	vec3 nr = normalize(vec3(-sd.x, 1.0, -sd.y)); // 비친 그림과 프레넬에 쓰는 면 (고운 물결을 뺀 면)
 	// 배의 그림자: 평평한 판에 그대로 드리우면 기둥과 뱃전이 자로 그은 듯한 조각이 된다. 그림자를 읽는 자리를 물결이 기운 만큼
 	// 옮겨서, 실제 물에서처럼 가장자리가 물결을 따라 휘게 한다. 배 가까이에서만 한다 (#62, Claude가 정한 결정)
@@ -358,7 +330,7 @@ void fragment() {
 	// 여기에 그림에서 덜어낸 물결을 더한다: 실제 물에서는 이 잔물결이 비친 그림을 흩뜨린다 (#27)
 	float unres = slope_rms * wind * 0.8 * sqrt(smoothstep(0.02, 3.0, pix_m));
 	float cut = slope_rms * wind * sqrt(1.0 - damp_near * damp_near) * 0.6;
-	unres = sqrt(unres * unres + cut * cut + near_blur * near_blur * slope_rms * slope_rms * wind * wind * lost + swell_lost);
+	unres = sqrt(unres * unres + cut * cut + near_blur * near_blur * slope_rms * slope_rms * wind * wind * lost);
 
 	vec3 v = normalize(CAMERA_POSITION_WORLD - wpos);
 	float fres = 0.02 + 0.98 * pow(1.0 - clamp(dot(nr, v), 0.0, 1.0), 5.0);
