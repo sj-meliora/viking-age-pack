@@ -822,8 +822,11 @@ python3 pipeline/people/sidehead.py inputs/people/lady-body-t-left-raw3.png inpu
 
 ```sh
 python3 pipeline/people/patch.py inputs/people/lady-body-t-left-raw3.png inputs/people/lady-body-t-left-raw2.png /tmp/side-chest.png --shift=0,-2 "--poly=990,392;1140,392;1140,456;1120,456;1122,480;1140,520;1160,545;1268,545;1268,715;990,715" --feather=3 "--keep=1135,428,23.5,10;1138,437,23,9" --clean=1090,392,1140,456
-python3 pipeline/people/sidehead.py /tmp/side-chest.png inputs/people/lady-head-left.png inputs/people/lady-body-t-left.png
+python3 pipeline/people/sidehead.py /tmp/side-chest.png inputs/people/lady-head-left.png /tmp/t-left-face.png
+python3 pipeline/people/skinlines.py /tmp/t-left-face.png inputs/people/lady-body-t-left.png 1130,780,1300,1000 19 1.2
 ```
+
+**엉덩이의 줄을 지움 (2026-12-27):** 사용자가 "옆모습 두장 모두 엉덩이 부분에 살이 터진 줄이 있는데 지울 수 있어?"라고 했다. Claude가 [`pipeline/people/skinlines.py`](../pipeline/people/skinlines.py)로 엉덩이와 넓적다리 위쪽에서 가늘고 긴 밝은 줄과 짙은 줄만 찾아 둘레의 밝기와 색으로 메웠다(위 셋째 명령). 둘레의 살결은 그대로 둔다. 줄무늬의 폭까지 통째로 흐리게 하는 방법은 살이 밀가루 반죽처럼 보여서 버렸다(Claude가 정한 결정). 바뀐 곳은 가로 14 cm, 세로 22 cm 안이다. 사용자가 견준 그림을 보고 "세 장 다 저장하고 커밋해줘"라고 해서 바꿨다. 줄을 지우기 전의 판(`/tmp/t-left-face.png`)은 9번에서 팔을 내린 옆모습의 살결을 빌려 오는 데 쓴다.
 
 ## 6-2. 체형 참고, 수영복, T 자세, 뒷모습 (2026-12-26)
 
@@ -1105,6 +1108,26 @@ Claude가 정한 결정: 6-1번에서 다리만 고칠 때 고치는 요청이 �
 화면의 크기와 빛, 배경, 화면 안에서 인물의 크기와 위치, 머리 꼭대기와 발바닥의 높이를 두 번째 그림과 똑같이 맞춰줘.
 흰 배경, 눈높이, 머리부터 발끝까지 잘리지 않게. 원근감이 거의 없는 망원 렌즈의 느낌으로.
 ```
+
+### 9번의 정한 그림 (2026-12-27)
+
+사용자가 9-1번과 9-2번으로 만든 그림을 올렸다. 원본은 [`lady-body-down-left-raw.png`](people/lady-body-down-left-raw.png)와 [`lady-body-down-back-raw.png`](people/lady-body-down-back-raw.png)로 남겼다.
+
+- **윤곽 (Claude가 잼):** 옆모습은 T 자세 옆모습과 같은 키, 같은 발뒤꿈치로 겹치면 머리부터 발까지 0.5 cm 안에서 같다. 가슴 끝은 0.5 cm 뒤에 있고, 배 높이의 등은 0.7 cm 더 나와 있다. 턱과 목 앞은 0.1 cm 안이다. 뒷모습은 팔을 내린 앞모습의 좌우를 뒤집어 겹치면 키, 어깨 폭, 두 다리 사이의 틈이 같고, 몸의 폭은 1.3 cm 안에서 조금 넓다.
+- **얼굴:** 사용자가 "팔 내린 옆 얼굴이 우리 정본하고 안맞는거같아"라고 했다. T 자세 옆모습처럼 [`sidehead.py`](../pipeline/people/sidehead.py)로 우리 옆얼굴을 붙였다.
+- **살결:** 사용자가 "살결은 t 포즈 참고해서 깨끗하게 수정해줘"라고 했다. 두 그림에 튼살 같은 줄, 거친 모공, 작은 점이 있었다. Claude가 [`skinref.py`](../pipeline/people/skinref.py)로 같은 방향의 T 자세 그림에서 폭이 좁은 무늬(살결)만 빌려 왔다. 넓은 명암과 색은 받은 그림의 것을 둔다. 팔과 손은 T 자세 그림에 같은 모습이 없어서 손대지 않았다. 두 그림의 비키니 가장자리가 달라서 빌려 올 수 없는 좁은 곳(옆모습의 비키니 앞과 팔 사이, 뒷모습의 비키니 옆 가장자리)은 그림 안에서 고르게 했다(`--own`). 옆모습은 끝으로 [`skinlines.py`](../pipeline/people/skinlines.py)로 엉덩이에 남은 줄을 지웠다.
+- **손목과 엉덩이의 경계 (사용자 지적):** 처음 판은 고치는 곳을 네모로 잡아서 팔의 뒤쪽 가장자리까지 줄로 보고 지웠고, 비키니 아래에 네모 자국이 남았다. 팔의 가장자리를 따라 잰 선에서 떨어진 다각형으로 고치는 곳을 잡아 고쳤다. 경계의 짙은 선은 받은 그림과 거의 같은 진하기로 돌아왔다.
+- 사용자가 견준 그림을 보고 "세 장 다 저장하고 커밋해줘"라고 해서 [`lady-body-down-left.png`](people/lady-body-down-left.png)와 [`lady-body-down-back.png`](people/lady-body-down-back.png)로 저장했다. 아래 명령으로 다시 만들면 바이트까지 같은 그림이 나온다. `/tmp/t-left-face.png`는 6-1b 아래의 첫 두 명령으로 만든, 줄을 지우기 전의 T 자세 옆모습이다.
+
+```sh
+UP="1157,925;1157,910;1155,895;1156,880;1161,865;1168,850;1174,835;1182,822;1188,810;1194,798;1200,786;1207,774;1212,766"
+python3 pipeline/people/skinref.py inputs/people/lady-body-down-left-raw.png /tmp/t-left-face.png /tmp/down-left-skin.png "--poly=1215,764;1330,764;1330,1012;1145,1012;1145,1000;1149,985;1153,970;1155,955;1156,940;$UP" "--poly=1030,1012;1330,1012;1330,1630;1030,1630" "--own=1078,782;1122,782;1119,795;1116,805;1113,815;1110,825;1107,835;1104,845;1101,855;1098,865;1095,875;1093,882;1078,882" --sl=20 --sc=40
+python3 pipeline/people/sidehead.py /tmp/down-left-skin.png inputs/people/lady-head-left.png /tmp/down-left-face.png
+python3 pipeline/people/skinlines.py /tmp/down-left-face.png inputs/people/lady-body-down-left.png "1215,764;1300,764;1300,1000;1145,1000;1149,985;1153,970;1155,955;1156,940;$UP" 19 1.2
+python3 pipeline/people/skinref.py inputs/people/lady-body-down-back-raw.png inputs/people/lady-body-t-back.png inputs/people/lady-body-down-back.png "--poly=1005,700;1305,700;1305,1015;1005,1015" "--poly=960,1015;1360,1015;1360,1600;960,1600" "--own=1000,760;1310,760;1310,960;1000,960" --sl=30 --sc=40
+```
+
+- **남은 것:** 복사뼈 근처의 옅은 분홍빛과 팔 내린 옆모습의 손목 오른쪽의 붉은 기는 받은 그림에 있던 빛이라 그대로 두었다. 이 두 그림은 게임 안에서 찍은 그림과 견주는 데에만 쓰고, 모델의 살은 이 그림에서 칠하지 않는다.
 
 ## 나온 그림에서 확인할 것
 
