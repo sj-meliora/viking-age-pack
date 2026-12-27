@@ -3098,7 +3098,42 @@ func _slope_woods(data: PackedFloat32Array, n: int) -> PackedFloat32Array:
 		var fz := data[t * 5 + 2]
 		if fx < -100.0 or fx > 200.0 or fz < -130.0 or fz > -50.0 or int(data[t * 5 + 3]) / 6 == 1: continue
 		if _slope(fx, fz) > 0.45: _undergrow(out, rb, fx, fz)
+	if not OS.get_cmdline_user_args().has("--ledge=0"): _ledge_woods(out, occ)
 	return out
+
+# 농장에서 마주 보이는 가까운 벼랑(밭의 뒤, 방목지의 위)의 틈과 턱에 뿌리내린 작은 나무와 덤불. 벼랑은 칠만 있고 서 있는 것이 없어서
+# 흙벽처럼 보였다. 밑자락에는 덤불이 이어지고, 위로는 무리 지어 드문드문 난다 (#30, Claude가 정한 결정)
+func _ledge_woods(out: PackedFloat32Array, occ: Dictionary) -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 9023
+	var f := FastNoiseLite.new()
+	f.seed = 64
+	f.frequency = 1.0 / 9.0
+	f.fractal_octaves = 2
+	var n0 := out.size()
+	for k in 16000:
+		var x := r.randf_range(-60.0, 200.0)
+		var z := r.randf_range(-130.0, -61.0)
+		var u := r.randf()
+		var s := r.randf_range(0.16, 0.42)
+		var pick := r.randf()
+		var v := r.randi() % 6
+		var key := Vector2i(floori(x / 5.0), floori(z / 5.0))
+		if occ.has(key) and u > 0.35: continue
+		if z > -72.0 and (_in_loop(terrain.walk, x, z + 3.0) or _in_loop(terrain.walk, x, z)): continue
+		var y := height(x, z)
+		if y > 62.0: continue
+		var sl := _slope(x, z)
+		if sl < 0.80 or sl > 2.2: continue
+		var base := 1.0 if _slope(x, z + 5.0) < 0.6 else 0.0 # 벼랑이 시작되는 밑자락
+		var m := f.get_noise_2d(x + y * 0.5, y * 1.6) # 턱은 옆으로 길다
+		if u > maxf(smoothstep(-0.10, 0.22, m) * 0.75, base * 0.9): continue
+		var sp := 2 if pick < 0.52 else (0 if pick < 0.86 else 1)
+		if base > 0.5 and pick < 0.8:
+			sp = 2
+			s *= 0.7
+		out.append_array(PackedFloat32Array([x, y - (3.6 * s if sp == 2 and s < 0.24 else 0.35), z, sp * 6 + v, s]))
+	if OS.get_cmdline_user_args().has("--rays"): print("벼랑의 나무 ", (out.size() - n0) / 5)
 
 func _undergrow(out: PackedFloat32Array, rb: RandomNumberGenerator, x: float, z: float) -> void:
 	var dn := Vector2(height(x - 1.0, z) - height(x + 1.0, z), height(x, z - 1.0) - height(x, z + 1.0)).normalized() # 비탈의 아래쪽

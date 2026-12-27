@@ -26,6 +26,7 @@ uniform float mead_on = 1.0;   // 시험용: 0이면 풀잎이 끝난 뒤의 땅
 uniform vec3 mead_tip : source_color = vec3(0.312, 0.332, 0.136); // 무더기의 밝은 끝
 uniform float mead_spec = 0.08; // 풀밭의 반사 (풀잎과 같게)
 uniform vec3 mead_lo : source_color = vec3(0.176, 0.200, 0.084);  // 무더기 사이의 그늘
+uniform float close_on = 1.0; // 농장에서 가까운 벼랑에 가까운 바위의 판과 틈을 잇는 정도 (시험용: 0이면 먼 벽의 칠)
 uniform float turf_low = 0.35; // 해가 6도보다 낮을 때 남기는 굴곡의 몫
 uniform float turf_nk = 0.8;   // 잎의 굴곡의 세기
 uniform float turf_bias = 0.0; // 자갈처럼 조금 흐린 밉맵에서 읽어 폰에서 반짝이지 않게 한다
@@ -284,6 +285,7 @@ void fragment() {
 	float rib = 0.0;
 	float thin = 0.0;
 	float homely = 0.0;
+	float close_w = 0.0;
 	float gw = 0.0;
 	vec3 cliff_d = vec3(0.0);
 	float cliff_w = 0.0;
@@ -764,6 +766,27 @@ void fragment() {
 			cl *= mix(1.0, clamp(1.0 + (bt.x - 0.47) * 3.4, 0.35, 1.7), cliff_tk * cliff_w);
 			cliff_ledge = bt.y * cliff_w;
 			cl = mix(cl, hgreen * 0.9, clamp(bt.y * 1.6, 0.0, 1.0) * 0.55 * cliff_w * (1.0 - smoothstep(tl, tl + 300.0, h)));
+		}
+#endif
+		// 농장을 둘러싼 비탈의 벼랑은 50~90 m 앞에 있는데도 먼 벽의 칠(판 하나가 128 m)로 그려져 흙을 문지른 벽처럼 보였다.
+		// 가까운 격자의 바위와 같은 판과 틈(19 m와 5.3 m), 같은 색으로 잇는다. 가까운 격자가 끝나는 z -70 m의 이음매도 사라진다 (#30, Claude가 정한 결정)
+#ifndef REFLECT_PASS
+		close_w = close_on * (1.0 - smoothstep(95.0, 150.0, cam_d)) * smoothstep(0.22, 0.36, fslope + (f3 - 0.5) * 0.10);
+		if (close_w > 0.01) {
+			vec2 jb = vec2(0.47, 0.0);
+			vec3 jd = rock_joints(wpos, fns, jb);
+			float r1 = far_tex(noise_a, wpos, fns, vq, vqx, vqy, 0.0, 0.11, 0.21);
+			float r2 = far_tex(noise_b, wpos, fns, vq, vqx, vqy, 0.0, 0.43, 0.0);
+			vec3 rc = mix(rock * 0.90, rock * 1.26, smoothstep(0.25, 0.8, r1 * 0.6 + r2 * 0.5));
+			rc = mix(rc, rc * vec3(0.80, 0.90, 0.62), smoothstep(0.48, 0.70, r1 * 0.6 + f3 * 0.5) * 0.85 * rock_age);
+			rc = mix(rc, rc * vec3(1.12, 0.94, 0.74), smoothstep(0.52, 0.72, (1.0 - r1) * 0.6 + f3 * 0.5) * 0.6 * rock_age);
+			rc *= clamp(1.0 + (jb.x - 0.47) * 3.6, 0.3, 1.25);
+			// 틈과 턱에 고인 흙에는 이끼와 풀이 앉는다
+			rc = mix(rc, mix(hgreen, moss_floor, 0.45) * (0.8 + 0.4 * r2), clamp(jb.y * 1.7, 0.0, 1.0) * smoothstep(0.3, 0.6, r1) * 0.8);
+			cl = mix(cl, rc / max(far_light, 0.1), close_w);
+			gw *= 1.0 - 0.85 * close_w;
+			cliff_d = mix(cliff_d, jd, close_w);
+			cliff_w = mix(cliff_w, 1.0, close_w);
 		}
 #endif
 		// 덤불과 너덜: 나무 사이의 비탈이 흐린 얼룩뿐이면 붓으로 문지른 그림처럼 보인다. 2~6 m의 덤불(윗머리는 밝고 밑은 그늘)과
