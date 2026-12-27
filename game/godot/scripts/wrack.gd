@@ -58,7 +58,7 @@ static func build(w) -> MeshInstance3D:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = load("res://assets/ground/wrack.png")
-	mat.albedo_color = Color(1.0, 1.0, 0.94)
+	mat.albedo_color = Color(1.42, 1.56, 1.80) # 마른 해초의 바랜 갈색. 그대로 두면 그늘에서 돌에 밴 검은 얼룩으로 보였다 (독립 평가)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA # 자갈 위에 섞어 그려서, 멀어져도 가지가 끊기거나 반짝이지 않는다
 	mat.roughness = 0.82
 	mat.metallic_specular = 0.25
