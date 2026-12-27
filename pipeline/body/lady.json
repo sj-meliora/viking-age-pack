@@ -264,77 +264,73 @@
   "fps": 30,
   "ground": 0.0,
   "idle": {
-   "file": "pipeline/mocap/cmu/82_08.bvh",
-   "from": 3.24,
-   "to": 6.74,
-   "smooth": 2.0,
+   "note": "서 있기(12-28). 사용자가 폰에서 \"서 있을 때에는 두 다리가 부들부들 떨려\"라고 했다. CMU 82_08을 옮긴 전의 서 있기는 골반의 1 mm 떨림이 곧게 편 다리에서 무릎의 19 mm가 되었다. 지금은 자세를 그림의 것으로 두고 여성의 기록(ACCAD Female 1)의 느린 흔들림(sway의 from초부터 seconds초, slow 프레임으로 흐림, amount 몫)과 숨(breath초마다 한 번, chest와 shoulder 도), 몸무게를 옮기는 폭(shift m, tilt 도)만 더한다. 방법과 값은 Claude가 정했다(gait.py의 still)",
+   "sway": "pipeline/mocap/accad/Female1_A04_Look.bvh",
+   "from": 5.5,
+   "seconds": 8.0,
+   "slow": 10,
+   "amount": 0.6,
+   "shift": 0.007,
+   "tilt": 0.5,
+   "breath": 4.0,
+   "chest": 1.0,
+   "shoulder": 0.8,
    "knee": 3.0,
    "toe_out": 3.0,
    "knee_out": 0.0,
-   "spine_range": [
-    2.0,
-    1.0,
-    1.5
-   ],
-   "head_still": true,
-   "neck_share": 0.5,
-   "to_picture": [
-    "shoulder",
-    "upper_arm",
-    "upper_arm_twist",
-    "forearm",
-    "forearm_twist",
-    "hand"
-   ],
-   "spine_to_picture": [
-    "spine",
-    "chest",
-    "upper_chest"
-   ],
-   "head_range": [
-    1.1,
-    5.2,
-    1.0
-   ],
-   "lock_knee": 3.0,
-   "hips_first": true,
-   "hips_range": [
-    3.0,
-    3.0,
-    0.6
-   ],
-   "note_legs": "옆에서 다리가 구부러져 보였다(12-27, 사용자). 골반을 한 번에 같은 높이로 내리면 골반이 옆으로 기울 때 무릎이 6~12도 굽고, IK 뒤에 골반을 37도 돌리면 왼 다리가 더 굽고 떴다. lock_knee(초): 장면마다 곧은 다리의 무릎을 knee도로 정하고 이 폭으로 편다. hips_first: IK 전에 골반의 방향을 그림의 자세로. hips_range(도, 숙임/기울임/돌림): 골반의 움직임 폭. 값은 Claude가 정했고, 사용자가 후보를 보고 넣으라고 했다"
+   "lock_knee": 8.0
   },
   "walk": {
-   "file": "pipeline/mocap/cmu/35_01.bvh",
-   "from": 0.2,
-   "to": 2.9,
-   "smooth": 1.0,
-   "cycle": [
-    0.9,
-    1.3
-   ],
+   "note": "걷기(12-28). 사용자가 폰에서 \"걷는 포즈 자체가 매우 부자연스러운데다 목 위는 완전히 따로 놀고\"라고 했고, CMU에만 의존하지 말라고 했다. 여성의 걷기 기록에서 5주기와 그 좌우를 뒤집은 5주기를 겹쳐 대칭인 한 주기를 만든다(gait.py의 make). knee: 디딘 다리의 무릎이 굽은 각(때 0~1, 도)으로 사람의 보행 값이다. stride: 보폭의 몫, tempo: 걸음의 빠르기의 몫, back: 발을 뒤로 옮기는 거리(m), arm: 팔을 흔드는 몫, arm_mid: 팔이 흔들리는 가운데(도, 앞이 +), elbow: 팔꿈치 움직임의 몫, harmonics: 골반의 높이를 나타내는 물결의 수. 값은 Claude가 정했다",
+   "cycles": "pipeline/mocap/accad/Female1_B03_Walk1.bvh",
    "toe_out": 3.0,
-   "neck_share": 0.5,
-   "to_picture": [
-    "shoulder"
+   "knee": [
+    [
+     0.0,
+     6
+    ],
+    [
+     0.05,
+     8
+    ],
+    [
+     0.15,
+     17
+    ],
+    [
+     0.25,
+     13
+    ],
+    [
+     0.38,
+     7
+    ],
+    [
+     0.46,
+     9
+    ],
+    [
+     0.52,
+     16
+    ],
+    [
+     0.62,
+     38
+    ],
+    [
+     1.0,
+     6
+    ]
    ],
-   "spine_to_picture": [
-    "spine",
-    "chest",
-    "upper_chest"
-   ],
-   "contact": 0.03,
-   "blend": 4,
-   "clear": 0.005,
-   "reach": 0.9995,
-   "contact_speed": 0.3,
-   "flat_contact": 0.006,
-   "head_range": [
-    2.0,
-    4.6,
-    2.2
-   ]
+   "clear": 0.012,
+   "stride": 0.9,
+   "tempo": 1.1,
+   "back": 0.015,
+   "knee_min": 5.0,
+   "harmonics": 2,
+   "arm": 0.72,
+   "arm_mid": 2.0,
+   "elbow": 0.7
   },
   "arm_margin": 0.004
  },

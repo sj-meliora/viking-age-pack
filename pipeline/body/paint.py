@@ -149,6 +149,25 @@ def string_curves(ST, P, torso, suit, st):
     return suit, st, kill
 
 
+def hand_skin(HS, col, P, arm, bn, nm):
+    """손의 살 그림을 MakeHuman의 젊은 여성 살(CC0)에서 가져온다. T 자세 그림의 손은 앞과 뒤에서만 보여서, 손등에 엄지가 얼룩처럼 칠해지고 손톱과 손마디가 없었다.
+    몸의 그림이 MakeHuman과 같은 텍스처 좌표를 쓰므로 화소를 그대로 옮기고, 색은 우리 아래팔의 살빛에 맞춘다.
+    HS(설정의 paint.hands): skin(손만 잘라 둔 그림), box(그 그림이 2048 칸의 살 그림에서 놓인 자리), blend(m, 손목에서 잰 아래팔 쪽 끝과 손 쪽 끝), detail(무늬의 세기), tone(손을 아래팔보다 밝게 하는 비)"""
+    N = len(col); k = N / 2048; x0, y0, x1, y1 = [int(round(v * k)) for v in HS["box"]]
+    src = np.zeros_like(col); im = Image.open(C.at(HS["skin"])).convert("RGB").resize((x1 - x0, y1 - y0), Image.LANCZOS); src[y0:y1, x0:x1] = np.asarray(im, np.float32)
+    for s, sg in (("L", 1), ("R", -1)):
+        W, F = (bn["rest"][nm.index(j + "." + s)][:3, 3] for j in ("hand", "forearm")); ax = (W - F) / np.linalg.norm(W - F); a = (P - W) @ ax      # 손목에서 손끝 쪽으로 잰 거리
+        side = arm & (P[..., 0] * sg > 0); lo, hi = HS["blend"]; x = np.clip((a - lo) / (hi - lo), 0, 1); w = np.where(side & (src.sum(-1) > 0), x * x * (3 - 2 * x), 0.0)
+        fore = side & (a > lo - 0.05) & (a < lo); hand = side & (a > 0.005) & (a < 0.10) & (src.sum(-1) > 0)
+        if not fore.any() or not hand.any(): continue
+        t, m = np.median(col[fore], 0), np.median(src[hand], 0); new = t * HS.get("tone", 1.0) * np.maximum(src / np.maximum(m, 1), 1e-3) ** HS.get("detail", 1.0)
+        col = np.where(w[..., None] > 0, col * (1 - w[..., None]) + new * w[..., None], col)
+        far, near = nd.distance_transform_edt(w < 0.5, return_indices=True); rim = ~arm & (far > 0) & (far <= HS.get("bleed_px", 8))      # 칠한 곳의 바깥 테두리도 같은 색으로: 게임이 화소를 섞을 때 갈색이 번지지 않게
+        col = np.where(rim[..., None], col[near[0], near[1]], col)
+        print("손 %s의 살 그림을 옮김: 화소 %d, 아래팔의 살빛 (%.0f, %.0f, %.0f)에 맞춤" % (s, (w > 0).sum(), *t))
+    return col
+
+
 def main(cfg_path, out):
     cfg = C.config(cfg_path); Pt = cfg["paint"]; N = Pt["size"]
     tp = Template.of(cfg); sh = np.load(os.path.join(out, "shape.npz")); see = np.load(os.path.join(out, "see.npz"))
@@ -325,6 +344,7 @@ def main(cfg_path, out):
     x = np.clip(d / Pt["neck_blend"], 0, 1); s = x * x * (3 - 2 * x)
     col = np.where((has & ~suit)[..., None], acol[k] * (1 - s[..., None]) + col * s[..., None], col)
     print("목에서 살빛을 머리에 맞춘 비: R %.3f, G %.3f, B %.3f (잰 화소 %d)" % (*ratio, band.sum()))
+    if Pt.get("hands"): col = hand_skin(Pt["hands"], col, P, has & arm_px & ~suit, bn, nm)
     out_img = np.clip(col, 0, 255).astype(np.uint8)
     Image.fromarray(out_img).save(os.path.join(out, "limb.png"))
     print("살 %.0f%%, 수영복 %.0f%%, 그림에 없어 채운 곳 %.0f%%" % (100 * skin[has].mean(), 100 * suit[has].mean(), 100 * (conf[has] == 0).mean()))

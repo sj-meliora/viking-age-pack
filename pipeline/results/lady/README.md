@@ -32,4 +32,4 @@
 
 - **모양과 색:** 사용자가 제미나이로 만든 그림과 영상([`inputs/people/`](../../../inputs/people)의 `lady-*`)에서 옮겼다. 사용 조건은 [`inputs/README.md`](../../../inputs/README.md)에 있다.
 - **바탕 메시:** MakeHuman의 기본 사람, CC0 1.0 ([`pipeline/templates/makehuman/README.md`](../../templates/makehuman/README.md)).
-- **동작:** CMU의 모션 캡처 `82_08`(서 있기)과 `43_01`(걷기) ([`pipeline/mocap/README.md`](../../mocap/README.md)). `lady-swim.glb`는 `82_08`(서 있기)과 `35_01`(걷기)을 쓴다.
+- **동작:** CMU의 모션 캡처 `82_08`(서 있기)과 `43_01`(걷기) ([`pipeline/mocap/README.md`](../../mocap/README.md)). `lady-swim.glb`는 여성의 기록을 쓴다: ACCAD Female 1의 `B03_Walk1`(걷기)과 `A04_Look`(서 있기의 느린 흔들림). 이 기록은 CC BY 3.0이라 출처를 적어야 한다: "Motion capture data by the Advanced Computing Center for the Arts and Design (ACCAD), The Ohio State University, licensed under CC BY 3.0. Modified: averaged into a symmetric loop and retargeted."

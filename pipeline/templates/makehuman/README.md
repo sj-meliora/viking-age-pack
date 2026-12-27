@@ -17,6 +17,7 @@
 | `body-wife.npz` | 아내의 바탕이 되는 온몸. `pipeline/people/template.py`가 기본 메시에 아래의 변형(target)을 더하고 키를 1.68 m에 맞춰 만들었다. 겉면, 눈알, 속눈썹, 관절의 자리, 뼈마다의 가중치가 들어 있다. |
 | `body-lady.npz` | 영주의 아내의 바탕이 되는 온몸. 만든 방법은 `body-wife.npz`와 같고, 두 파일은 바이트까지 같다. |
 | `targets/breast/*.target` | 영주의 아내의 바탕에 더하는 가슴 변형(아래 "영주의 아내에게 더한 가슴 변형"). 원본 그대로 옮겼다. |
+| `skins/hands-young-lightskinned-female2.png` | 젊은 여성의 살 그림에서 두 손만 잘라 낸 것. `pipeline/body/paint.py`의 `hand_skin`이 영주의 아내의 손에 쓴다(아래 "손의 살 그림"). |
 | `face478.npz` | 얼굴의 478개 기준점이 기본 메시의 어느 자리에 있는지 적은 표. 이 저장소에서 만들었다. |
 
 ## 손댄 것 (Claude가 정한 결정)
@@ -44,3 +45,9 @@
 | `breast-trans-up.target` | 0.5 | 위로 올린다 |
 | `breast-volume-vert-up.target` | 0.5 | 윗부분을 채운다 |
 | `nipple-point-decr.target` | 1.0 | 젖꼭지의 끝을 낮춘다. 이 파일이 옮기는 점은 윤곽 맞추기에서 당기지 않는 점으로도 쓴다 |
+
+## 손의 살 그림 (Claude가 정한 결정, 12-28)
+
+- 원본: MakeHuman 1.1.1의 `data/skins/textures/young_lightskinned_female_diffuse2.png`(2048 × 2048). 지금의 GitHub 저장소에는 살 그림이 없어서, 우분투의 옛 꾸러미 `makehuman-data_1.1.1-1.2_all.deb`(old-releases.ubuntu.com)에서 꺼냈다.
+- 사용 조건: **CC0 1.0 Universal**. MakeHuman의 `LICENSE.md`가 "bundled assets"의 "Textures"를 CC0로 공개한다고 적었다.
+- 손댄 것: 두 손이 있는 자리(가로 720~1584, 세로 1620~2048 화소)를 잘랐다. 왼손 엄지손톱에 은색 얼룩이 있어서, 왼쪽 절반을 오른쪽 절반을 뒤집은 것으로 바꿨다. 두 손의 텍스처 좌표는 좌우 대칭이다.
