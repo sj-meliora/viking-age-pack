@@ -1,0 +1,54 @@
+--- a/game/godot/scripts/testrun.gd
++++ b/game/godot/scripts/testrun.gd
+@@ -113,7 +113,7 @@
+ 	if args.get("grass", "") == "0":
+ 		for c in main.world.grass_chunks: c.visible = false
+ 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
+-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "escape", "sound", "soles", "waterview"]:
++	if not args.get("test", "") in ["steps", "motion", "camera", "animals", "people", "use", "escape", "sound", "soles", "waterview"]:
+ 		for i in 30: await RenderingServer.frame_post_draw
+ 	match args.get("test", ""):
+ 		"shots": await _shots()
+@@ -127,6 +127,7 @@
+ 		"use": _use()
+ 		"usefilm": await _usefilm()
+ 		"film": await _film()
++		"steps": _steps()
+ 		"face": await _face()
+ 		"camera": _camera_sway()
+ 		"touch": await _touch()
+@@ -1953,3 +1954,34 @@
+ 	var f := FileAccess.open(out.path_join("sound.json"), FileAccess.WRITE)
+ 	f.store_string(JSON.stringify(info))
+ 	f.close()
++
++
++# 시험: 그리지 않고 걷게 하면서 장면마다 몸의 자리와 뼈의 자리를 적는다
++func _steps() -> void:
++	var w: World = main.world
++	var ps: People = w.people
++	var p: Dictionary = _who(ps)
++	var dt := 1.0 / float(args.get("fps", "60"))
++	_alone(ps, p)
++	p.home = false
++	main.hero.place(-30.0, 0.0, 0.0)
++	var rows := []
++	for leg in str(args.get("legs", "guest>guest_e")).split(","):
++		var e := leg.split(">")
++		ps.put(p, e[0])
++		p.left = 1e6
++		for i in int(1.0 / dt): ps.step(dt, main.hero.position, p.node.position)
++		ps.go(p, e[1])
++		var after := 0
++		for i in int(40.0 / dt):
++			ps.step(dt, main.hero.position, p.node.position)
++			var b := {}
++			for n in ["hips", "head", "foot.L", "toe.L", "foot.R", "toe.R", "shin.L", "shin.R"]:
++				var o: Vector3 = (p.sk.global_transform * p.sk.get_bone_global_pose(p.sk.find_bone(n))).origin
++				b[n] = [o.x, o.y, o.z]
++			rows.append({"leg": leg, "t": i * dt, "state": p.state, "phase": p.phase, "yaw": p.yaw, "pos": [p.pos.x, p.y, p.pos.y], "b": b})
++			if p.state != "walk": after += 1
++			if after > int(1.5 / dt): break
++	var f := FileAccess.open(str(args.get("out", "user://steps.json")), FileAccess.WRITE)
++	f.store_string(JSON.stringify(rows))
++	f.close()
