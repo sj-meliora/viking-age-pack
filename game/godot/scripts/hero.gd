@@ -60,6 +60,7 @@ func set_bounce(v: float) -> void:
 var world # World: 바위와 울타리
 var safe_pos := Vector3.ZERO # 갈 수 있는 범위 안에 있던 마지막 자리
 var safe_t := 0.0
+var afloat := false # 배에 타고 있으면 발밑에 땅의 그늘을 그리지 않는다 (boat_ride.gd)
 var wade := 0.0 # 몸이 잠긴 깊이(m). 0이면 땅 위다
 signal stepped(part: String, at: Vector3, run: float) # 발꿈치(heel)나 발끝(toe)이 닿거나, 서면서 발을 내려놓는(settle) 때 (발소리, #42)
 var lead := 0.0 # 소리가 늦게 들리는 시간(초). life_sounds.gd가 넣는다

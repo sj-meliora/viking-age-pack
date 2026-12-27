@@ -274,8 +274,15 @@ func room_of(p: Vector3):
 
 # 배는 잔물결을 타고 느리게 흔들린다: 위아래 1.5 cm, 좌우로 기울기 1도, 앞뒤로 0.4도. 여러 주기를 섞어서 되풀이가 드러나지 않는다
 var _bob_t := 0.0
+var riding := false # 배를 타는 동안에는 boat_ride.gd가 사람과 같은 때에 흔든다
 func _process(dt: float) -> void:
-	if boats.is_empty(): return
+	if not boats.is_empty() and not riding: rock(dt)
+
+# 배를 그 자리로 옮긴다 (물에 비치는 판도 함께)
+func moor(tf: Transform3D) -> void:
+	for b in boats: b[1] = tf
+
+func rock(dt: float) -> void:
 	_bob_t += dt
 	var t := _bob_t
 	var y := 0.010 * sin(t * 1.05) + 0.005 * sin(t * 1.73 + 1.1)

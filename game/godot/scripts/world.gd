@@ -221,12 +221,17 @@ func _environment() -> void:
 	sun.shadow_bias = 0.03
 	sun.shadow_normal_bias = 1.2
 	sun.shadow_blur = 1.0
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_split_1 = 0.22
-	sun.directional_shadow_max_distance = 36.0
 	sun.directional_shadow_blend_splits = true
+	shadow_reach()
 	add_child(sun)
 	apply_mood(mood)
+
+# 해의 그림자가 닿는 거리(m). near를 주면 그 거리까지만 한 장에 촘촘하게 그린다: 배는 그림자의 격자 위를 늘 미끄러져서,
+# 격자가 굵으면 배 안의 그림자 가장자리가 계단처럼 기어간다 (#59, Claude가 정한 결정)
+func shadow_reach(near := 0.0) -> void:
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if near > 0.0 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = near if near > 0.0 else 36.0
 
 # 분위기: 하늘, 구름, 해, 안개, 노출을 한데 묶은 값이다. 계절이나 날씨를 더할 때 이 묶음을 늘린다.
 # "sun"은 구름 사이로 해가 나는 늦여름 오후(참고 그림 farm-summer.jpg), "cloud"는 구름이 하늘을 거의 덮은 밝은

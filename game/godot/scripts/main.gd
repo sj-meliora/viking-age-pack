@@ -71,6 +71,7 @@ var result_label: Label
 var result_buttons: HBoxContainer
 var bench: Bench
 var interact: Interact # 가까이 있는 사람이나 물건 고르기 (#66)
+var ride: BoatRide # 배에 앉아 물 위를 미끄러지는 시험 (#59)
 var use: FurnitureUse # 가구 쓰기: 앉기, 눕기, 전리품 보기 (#47)
 var use_box: HBoxContainer
 var btn_use: Button
@@ -107,6 +108,8 @@ func _ready() -> void:
 	interact.setup(self)
 	use = FurnitureUse.new()
 	use.setup(self)
+	ride = BoatRide.new()
+	ride.setup(self)
 	camera = Camera3D.new()
 	camera.fov = 48
 	camera.near = 0.1
@@ -578,8 +581,8 @@ func step(dt: float) -> void:
 	hero.set_bounce(lerpf(world.bounce, 0.012, hero_in_k))
 	var look := input.take_look()
 	var stick := input.vector()
-	if not use.step(dt, stick): hero.step(dt, stick, cam.yaw)
-	interact.step(dt, not use.busy())
+	if not ride.step(dt) and not use.step(dt, stick): hero.step(dt, stick, cam.yaw)
+	interact.step(dt, not use.busy() and not ride.busy())
 	_use_ui()
 	world.wind_at = Vector2(hero.position.x, hero.position.z)
 	world.tick(dt)
@@ -593,12 +596,13 @@ func step(dt: float) -> void:
 	if input.used: _hide_hint()
 
 func _press(i: int) -> void:
-	if not use.busy(): interact.run(i)
+	if ride.busy(): ride.press()
+	elif not use.busy(): interact.run(i)
 	elif i == 0: use.press()
 	else: use.press_sleep()
 
 func _use_ui() -> void:
-	var l: Array = use.labels() if use.busy() else interact.labels()
+	var l: Array = ride.labels() if ride.busy() else (use.labels() if use.busy() else interact.labels())
 	if bench and bench.running: l = ["", ""]
 	for i in 2:
 		var b: Button = [btn_use, btn_sleep][i]
@@ -608,8 +612,9 @@ func _use_ui() -> void:
 		use_box.reset_size()
 		var s := ui_root.size
 		use_box.position = Vector2(56.0 if input.swapped else s.x - use_box.size.x - 56.0, s.y * 0.66 - use_box.size.y / 2.0)
-	dark_rect.visible = use.dark > 0.0
-	dark_rect.color.a = use.dark
+	var dk := maxf(use.dark, ride.dark)
+	dark_rect.visible = dk > 0.0
+	dark_rect.color.a = dk
 
 # 카메라가 따라가는 자리 (#27 넷째 판, Claude가 정한 결정): 디딘 발을 땅에 고정하느라 몸은 발을 디디는 순간마다 한 프레임에
 # 옆으로 1.4 cm, 앞뒤로 2.5 cm씩 튄다. 카메라가 이것을 따라가면 가까운 물과 땅이 걸음마다 좌우로 떨려 보인다.
@@ -651,6 +656,7 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	if use.cam_k > 0.001: want = want.lerp(use_focus.focus, use.cam_k) # 앉거나 누우면 몸을 본다
 	else: use_focus = {}
 	cam.target = want if snap else cam.target.lerp(want, 1.0 - exp(-dt * 9.0))
+	if ride.phase in ["go", "out"]: cam.target = ride.eye # 배는 고르게 나아가므로 늦추지 않고 그대로 따라간다
 	# 집 안에서는 카메라를 조금 당기고 조금 높여서, 좁은 칸에서도 주인공의 어깨 너머로 방을 내려다보게 한다
 	var in_k := 1.0 if hero.inside else 0.0
 	hero_in_k = in_k if snap else lerpf(hero_in_k, in_k, 1.0 - exp(-dt * 2.0))

@@ -49,6 +49,8 @@ var cpu_ms: Array[float] = [] # 그리기를 준비하는 CPU 시간
 var step_ms: Array[float] = [] # 게임의 계산에 쓰는 CPU 시간
 
 func start() -> void:
+	main.use.cancel()
+	main.ride.cancel()
 	var w = main.world
 	var st: Dictionary = w.terrain.start
 	var hall: Vector2 = w.from_house(-2.4, 0.6) # 긴 방에서 화덕 쪽을 본다 (시험의 in-hall 장면과 같은 자리)
@@ -59,6 +61,8 @@ func start() -> void:
 		# 물가를 따라 6초 동안 줄곧 달린다: 물가 자리는 곧 물에 막혀 멈춰서, 달리는 동안의 끊김을 잴 수 없었다 (사용자, 2026-12-27)
 		{"name": "달리기", "pos": Vector2(-20, 17), "yaw": PI / 2.0, "cam": [PI * 1.5, 0.14, 4.2], "stick": RUN, "spin": 0.0},
 		{"name": "숲 비탈", "pos": Vector2(6, -26), "yaw": PI, "cam": [0.0, 0.2, 5.0], "stick": WALK, "spin": 0.0},
+		# 물 위: 화면의 절반이 물이고 비친 그림을 늘 그린다 (#59). ride는 배가 떠난 뒤의 거리(m)
+		{"name": "배", "ride": 60.0, "pos": Vector2(st.pos[0], st.pos[1]), "yaw": st.hero_yaw, "cam": [0.0, 0.14, 4.6], "stick": IDLE, "spin": 0.05},
 		{"name": "집 안", "pos": hall, "yaw": PI / 2.0 + hy, "cam": [-PI / 2.0 + 0.25 + hy, 0.18, 4.2], "stick": IDLE, "spin": 0.08},
 	]
 	saved = {"pos": main.hero.position, "yaw": main.hero.yaw, "cam": main.cam.duplicate()}
@@ -90,8 +94,12 @@ func _next() -> void:
 		_probe_start()
 		return
 	var s: Dictionary = segs[seg]
+	main.ride.cancel()
 	main.hero.place(s.pos.x, s.pos.y, s.yaw)
 	main.cam.yaw = s.cam[0]
+	if s.has("ride") and main.ride.yard != null:
+		main.ride.begin(s.ride, BoatRide.TOP)
+		main.cam.yaw = main.ride.yaw + PI
 	main.cam.pitch = s.cam[1]
 	main.cam.dist = s.cam[2]
 	main._update_camera(0.0, true)

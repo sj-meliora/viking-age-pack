@@ -127,7 +127,7 @@ func _ready() -> void:
 	if args.get("grass", "") == "0":
 		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "ride", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -140,6 +140,7 @@ func _ready() -> void:
 		"people": _people()
 		"use": _use()
 		"interact": _interact()
+		"ride": _ride()
 		"usefilm": await _usefilm()
 		"film": await _film()
 		"face": await _face()
@@ -951,6 +952,83 @@ func _interact() -> void:
 	if l1 != ["인사", ""] or l2 != ["인사", "건네기"] or not none or said != ["hi"]: bad.append("조건")
 	print("상호 작용 시험: ", "통과" if bad.is_empty() else "::error::실패 " + ", ".join(bad))
 
+# 배를 타는 시험 (#59): 길이 뭍과 바위에서 떨어져 있는지, 배와 사람과 카메라가 어긋나거나 튀지 않는지, 손과 발이 제자리에 있는지,
+# 내린 뒤 다시 걸을 수 있는지를 잰다. --out=<파일>에 길을 적는다 (지도를 그릴 때 쓴다)
+func _ride() -> void:
+	var w: World = main.world
+	var r: BoatRide = main.ride
+	var h: Hero = main.hero
+	var dt := 1.0 / 30.0
+	var bad := []
+	var path := []
+	var shallow := INF
+	var where := Vector2.ZERO
+	for i in int(r.curve.get_baked_length()):
+		var p := r.curve.sample_baked(i, true)
+		path.append([snappedf(p.x, 0.1), snappedf(p.y, 0.1)])
+		if i < 6 or i > r.curve.get_baked_length() - 6: continue # 매인 자리 둘레는 얕다
+		for k in 12:
+			var q := p + Vector2(cos(TAU * k / 12.0), sin(TAU * k / 12.0)) * 3.2
+			var d := -w.height(q.x, q.y)
+			if d < shallow:
+				shallow = d
+				where = q
+	print("길 %.0f m, 배 둘레 3.2 m에서 가장 얕은 물 %.2f m (%.0f, %.0f)" % [r.curve.get_baked_length(), shallow, where.x, where.y])
+	if shallow < 0.6: bad.append("얕은 물")
+	h.place(r.stand.x, r.stand.y - 0.6, 0.0)
+	main.input.override = {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
+	main._update_camera(0.0, true)
+	for i in 12: main.step(dt)
+	print("버튼: ", main.interact.labels(), " 설 수 있는 자리 ", w.can_be(r.stand))
+	if main.interact.labels()[0] == "" or not w.can_be(r.stand): bad.append("버튼")
+	main._press(0)
+	var n := 0
+	var prev = null
+	var jerk := 0.0
+	var jerk_at := 0.0
+	var last_v = null
+	var slip := 0.0
+	var foot0 = null
+	var turn := 0.0
+	var ty := 0.0
+	while n < 9000:
+		main.step(dt)
+		n += 1
+		if r.phase != "go": continue
+		var c: Vector3 = main.camera.position
+		if prev != null:
+			var vel: Vector3 = (c - prev) / dt
+			if last_v != null and (vel - last_v).length() > jerk:
+				jerk = (vel - last_v).length()
+				jerk_at = r.s
+			last_v = vel
+			turn = maxf(turn, absf(wrapf(r.yaw - ty, -PI, PI)) / dt)
+		prev = c
+		ty = r.yaw
+		var tf: Transform3D = w.yard.boats[0][0].transform
+		var f: Vector3 = tf.affine_inverse() * h.bone_world("foot.L")
+		if foot0 == null: foot0 = f
+		slip = maxf(slip, f.distance_to(foot0))
+		if r.v <= 0.001 and r.s > 10.0: break
+	var tf2: Transform3D = w.yard.boats[0][0].transform.affine_inverse()
+	var sk: Skeleton3D = h.rig.sk
+	for b in ["hips", "shin.L", "foot.L", "toe.L", "shin.R", "foot.R", "hand.L", "hand.R", "head"]:
+		print("  %s 배에서 " % b, (tf2 * (sk.global_transform * sk.get_bone_global_pose(sk.find_bone(b)).origin)).snapped(Vector3.ONE * 0.01))
+	print("한 바퀴 %.0f초, 카메라의 빠르기가 한 장 사이에 바뀐 폭 %.3f m/s (길의 %.0f m), 배에서 발이 움직인 거리 %.1f cm, 가장 빨리 돈 것 %.1f도/초" % [n * dt, jerk, jerk_at, slip * 100.0, rad_to_deg(turn)])
+	if r.v > 0.001 or jerk > 0.12 or slip > 0.03: bad.append("움직임")
+	main._press(0)
+	for i in 40: main.step(dt)
+	var p0 := h.position
+	print("내린 자리 ", p0.snapped(Vector3.ONE * 0.01), " 배는 ", w.yard.boats[0][0].transform.origin.snapped(Vector3.ONE * 0.01))
+	main.input.override = {"x": 0.0, "y": -1.0, "m": 0.5, "run": false}
+	main.cam.yaw = 0.0
+	for i in 60: main.step(dt)
+	if h.position.distance_to(p0) < 0.8 or h.use_on or h.afloat: bad.append("내린 뒤")
+	if args.has("out"):
+		var fa := FileAccess.open(args.out, FileAccess.WRITE)
+		fa.store_string(JSON.stringify(path))
+	print("배 시험: ", "통과" if bad.is_empty() else "::error::실패 " + ", ".join(bad))
+
 # 가구를 쓰는 모습을 굽는다: --spot=lie|sit|look, --every=몇 프레임마다, --cam=game(게임의 카메라, --yaw로 방향) 또는
 # 방위:거리:높이(가구를 옆에서 본 고정 카메라), --sleep=1이면 아침까지 잔다, --time=시각, --stay=머무는 초, --ui=1이면 버튼도 보인다
 func _usefilm() -> void:
@@ -1705,6 +1783,11 @@ func _review_seqs() -> Array:
 		["shore-still-down", W, 0.0, [PI - 0.35, 0.30, 3.0], IDLE, 30, 0.0],
 		# 물가에 서서 폭포 쪽을 천천히 돌아본다(프레임마다 0.01 rad, 손가락으로 천천히 끄는 빠르기): "시야에 따라 떨린다" (#27)
 		["shore-pan", W, 0.0, [-2.89, 0.14, 4.2], IDLE, 36, 0.01],
+		# 배를 타고 나아간다 (#59): 먼 물을 앞으로 보기, 폭포 쪽을 옆으로 보기, 농장을 돌아보기. 자가 점검의 기본 구간은 아니다
+		["boat-out", Vector2(24.0, 2.0), 0.0, [0.0, 0.16, 4.6], IDLE, 36, 0.0],
+		["boat-side", Vector2(70.0, 2.0), 0.0, [1.35, 0.14, 4.6], IDLE, 36, 0.0],
+		["boat-home", Vector2(34.0, 2.0), 0.0, [PI - 0.5, 0.14, 4.6], IDLE, 36, 0.0],
+		["boat-down", Vector2(50.0, 2.0), 0.0, [0.5, 0.42, 3.4], IDLE, 36, 0.0],
 		# 밤하늘을 천천히 훑는다: 별이 켜졌다 꺼지는지 (#41). --times=night --time-seqs=night-pan으로 본다. 자가 점검의 기본 구간은 아니다
 		["night-pan", Vector2(6.9, 36.5), 1.30, [4.34, -0.10, 4.6], IDLE, 30, 0.003],
 		# 가끔 부는 센 바람의 앞머리가 풀밭과 보리밭을 쓸고 지나간다. 마지막 값은 앞머리가 시작하는 자리(주인공에서 바람이 오는 쪽으로 몇 m)다.
@@ -1940,8 +2023,12 @@ func _review_seq(sq: Array, dir: String, every: int) -> void:
 	for pass_i in 2:
 		# 가림 그림을 그리는 둘째 걸음도 첫째와 같은 상태에서 시작해야 그림과 가림 그림이 맞는다
 		_reset_hero()
-		main.hero.place(sq[1].x, sq[1].y, sq[2])
-		_set_cam(sq[3][0], sq[3][1], sq[3][2])
+		if not String(sq[0]).begins_with("boat-"): main.hero.place(sq[1].x, sq[1].y, sq[2])
+		main.ride.cancel()
+		if String(sq[0]).begins_with("boat-"): # 배를 타는 구간: 둘째 값은 [길의 몇 m, 빠르기], 카메라의 방향은 뱃머리에서 잰 각이다
+			main.ride.begin(sq[1].x, sq[1].y)
+			_set_cam(main.ride.yaw + PI + sq[3][0], sq[3][1], sq[3][2])
+		else: _set_cam(sq[3][0], sq[3][1], sq[3][2])
 		for i in 20: _step(dt, sq[4])
 		# --pass=1: 시각이 흐를 때 해를 지나가는 구름을 바로 띄운다 (#37)
 		if args.get("pass", "") == "1" and main.world.time_name == "flow": main.world.start_pass()

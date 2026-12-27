@@ -55,7 +55,7 @@ func _share(x: float, z: float) -> float:
 
 func step(hero: Hero, cam: Vector3) -> void:
 	var n := 0
-	if hero.visible and hero.rig.has("sk"):
+	if hero.visible and not hero.afloat and hero.rig.has("sk"):
 		_put(pads[n], hero.position)
 		var m: ShaderMaterial = pads[n].material_override
 		var f := hero.global_basis.z
