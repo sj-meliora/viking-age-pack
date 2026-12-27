@@ -237,7 +237,15 @@ def from_template(cfg, tp, head, see, sh, names, rest, G):
     print("바탕에서 다시 만든 T 자세와 shape.py의 T 자세의 차이: 최대 %.3f mm" % (np.abs(P_T - sh["posed"]).max() * 1000))
     R = polar(Racc * (1 - w[:, None, None]) + np.eye(3) * w[:, None, None])
     Dfit = sh["fitted"] - sh["posed"]; Dleg = sh["v"] - sh["fitted"]
-    return P_d + np.einsum("nij,nj->ni", R, Dfit) + Dleg
+    L = cfg["down"].get("shoulder_lift"); drop = np.zeros_like(Dfit)
+    if L:                                                          # T 자세 그림은 팔을 들어 어깨가 솟아 있다: 어깨 둘레가 통째로 올라간 몫은 자세이지 몸의 모양이 아니다 (12-27)
+        P0 = sh["posed"]; ax = np.abs(P0[:, 0]); x0, x1, z0 = L["measure"]
+        m = body & (ax > x0) & (ax < x1) & (P0[:, 2] > z0); lift = float(np.median(Dfit[m, 2]))
+        a, b, c, d = L["fade_x"]; za, zb = L["fade_z"]
+        wl = np.clip((ax - a) / (b - a), 0, 1) * np.clip((d - ax) / (d - c), 0, 1) * np.clip((P0[:, 2] - za) / (zb - za), 0, 1) * body * (1 - np.clip(w, 0, 1))   # 0.1.102의 목에 묶인 점은 옮기지 않는다: 옮기면 다시 쓰는 머리의 살이 3500개 줄었다
+        drop = -wl[:, None] * np.array([0.0, 0.0, lift])          # 팔을 내린 자세에서 아래로 뺀다: T 자세의 방향으로 빼면 위팔에서는 "위"가 "바깥"이라 팔이 몸통으로 15 mm 밀려 들어갔다
+        print("T 자세에서 어깨 둘레가 통째로 솟은 몫 %.1f mm를 팔을 내린 몸에서 아래로 뺐다 (점 %d개에서 잰 중앙값)" % (lift * 1000, m.sum()))
+    return P_d + np.einsum("nij,nj->ni", R, Dfit) + drop + Dleg
 
 
 def arm_weight(bn, names, s=None, shoulder=True):
@@ -334,8 +342,13 @@ def close_pit(V, tris, tp, bn, names, D, G):
             sa, st = section(V, arm_t, z), section(V, tor_t, z)
             if len(sa) and len(st):
                 g = min(nearest_on(st, sa[:, 0])[0].min(), nearest_on(st, sa[:, 1])[0].min()); prof.append((z, g))
-                if g < K["contact"] and z < z_top - 0.02: break               # 가슴 옆에서 다시 닿았다
             z -= K["step"]
+        # 가슴 옆에서 다시 닿은 곳: 그 아래 hold(m) 동안 계속 닿아 있는 첫 높이. 잠깐 닿았다 다시 벌어지면 지나간다
+        # (어깨를 내린 뒤 가슴의 옆이 팔에 잠깐 닿는 곳에서 멈추어, 그 아래의 틈이 남았다 12-27)
+        cut = len(prof) - 1
+        for i, (zi, gi) in enumerate(prof):
+            if gi < K["contact"] and zi < z_top - 0.02 and all(g2 < K["contact"] for z2, g2 in prof[i:] if z2 >= zi - K.get("hold", 0.0)): cut = i; break
+        prof = prof[:cut + 1]
         z_low = prof[-1][0] if prof else z_top
         print("%s: 겨드랑이 %.3f m에서 가슴 옆의 닿는 곳 %.3f m까지, 가장 넓은 틈 %.1f mm" % (s, z_top, z_low, max([g for _, g in prof], default=0) * 1000))
         for z, g in prof:
