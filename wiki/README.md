@@ -71,6 +71,7 @@ sources:
 2. 바뀐 쪽의 `updated`와 `sources`를 고친다.
 3. 새 쪽은 `index.md`에 넣는다.
 4. `log.md`에 한 줄을 덧붙인다(형식은 그 파일에 있다).
+5. 그리기 기법을 켜거나 끄거나 바꿨으면 [`game/render-techniques.md`](game/render-techniques.md)의 표를 고친다(사용자가 목록을 관리하라고 했다, 2026-12-27).
 
 ### 질의 (query)
 
