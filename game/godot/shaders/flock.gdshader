@@ -4,6 +4,7 @@
 shader_type spatial;
 render_mode cull_disabled, world_vertex_coords, shadows_disabled;
 #include "res://shaders/flock.gdshaderinc"
+global uniform float snow_amount;
 #include "res://shaders/review_mask.gdshaderinc"
 const float SHOULDER = 0.05;
 const float ELBOW = 0.30;
@@ -79,8 +80,10 @@ void vertex() {
 	v_under = mix(vec3(0.24, 0.25, 0.262), vec3(0.02), tip); // 밝은 하늘에 묻히지 않게 그늘진 쪽을 어둡게 둔다
 	// 배에서 보면 먼 새는 밝은 하늘을 등진다. 흰 새는 하늘에 묻히므로 멀수록 그늘진 그림자의 빛깔로 바꾼다. 물에 앉은 새는 희게 둔다
 	float far = smoothstep(90.0, 330.0, away) * (1.0 - sit) * smoothstep(0.004, 0.012, (at.y - CAMERA_POSITION_WORLD.y) / away);
-	v_col = mix(v_col, vec3(0.030, 0.034, 0.042), far * 0.9);
-	v_under = mix(v_under, vec3(0.030, 0.034, 0.042), far * 0.9);
+	// 먼 새의 빛깔: 하늘 앞에서는 검은 새가, 어두운 산 앞에서는 볕을 받은 흰 새가 보인다. 그래서 떼를 둘로 나눈다. 눈 덮인 산 앞에서는 거의 모두 검게 둔다
+	vec3 seen = fract(INSTANCE_CUSTOM.r * 37.7) < mix(0.45, 0.10, snow_amount) ? vec3(0.40) : vec3(0.022, 0.025, 0.031);
+	v_col = mix(v_col, seen, far * 0.9);
+	v_under = mix(v_under, seen, far * 0.9);
 }
 
 void fragment() {

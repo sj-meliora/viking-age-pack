@@ -401,6 +401,7 @@ func _bird_mesh() -> ArrayMesh:
 
 # 갈매기 일곱 마리와 까마귀 두 마리: 갈매기는 선착장과 덕장 위, 피요르드의 가운데를, 까마귀는 숲 비탈 위를 돈다 (#32)
 var birds: MultiMeshInstance3D
+var fog_k := 1.0 # 엔진의 안개에 곱하는 값. 원해에서는 산이 4~9 km 밖이라 줄인다 (sea.gd)
 var birds_awake := 1.0 # 1 낮, 0 밤 (원해의 새 떼도 읽는다: flock.gd)
 func _birds() -> void:
 	var r := RandomNumberGenerator.new()
@@ -755,7 +756,7 @@ func apply_mood(name: String) -> void:
 		_bake_n = fposmod(_bake_n + 1.0, 1000.0)
 		sm.set_shader_parameter("bake", _bake_n)
 	env.fog_light_color = m.fog_color
-	env.fog_density = m.fog_density * (1.0 + 1.6 * float(m.get("mist", 0.0)) * MIST_SEASON[season])
+	env.fog_density = m.fog_density * fog_k * (1.0 + 1.6 * float(m.get("mist", 0.0)) * MIST_SEASON[season])
 	env.fog_sun_scatter = m.sun_scatter
 	if water_mat != null:
 		var sh: Color = ((m.zenith as Color).srgb_to_linear() * 0.45 + (m.horizon as Color).srgb_to_linear() * 0.55) * float(m.air)

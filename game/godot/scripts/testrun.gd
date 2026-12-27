@@ -1330,6 +1330,10 @@ func _to_sea() -> void:
 		var pv: PackedStringArray = kv.split(":")
 		s.mat.set_shader_parameter(pv[0], float(pv[1]))
 	if args.has("eyek"): Sea.EYE_K = float(args.eyek)
+	if args.has("fogk"): s._fog(float(args.fogk))
+	for kv in String(args.get("coast", "")).split(",", false):
+		var pv: PackedStringArray = kv.split(":")
+		s.coast_mat.set_shader_parameter(pv[0], float(pv[1]))
 	var e: Array = s.info.enter
 	_sea_spot(str(args.get("at", "%f:%f" % [e[0], e[1]])) + ":" + str(args.get("head", str(180.0 - float(e[2])))))
 
@@ -1521,6 +1525,7 @@ func _seatrip() -> void:
 		return d
 	var dt := 1.0 / 30.0
 	var none := {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
+	var fog0: float = main.world.env.fog_density
 	var bad := []
 	for lap in 2:
 		main.hero.place(main.ride.stand.x, main.ride.stand.y, 0.0)
@@ -1558,6 +1563,7 @@ func _seatrip() -> void:
 				off += 1
 				print("  달라짐: ", instance_from_id(k).get_path(), " ", was[k], " -> ", now[k])
 		if off > 0: bad.append("보이고 숨은 것이 %d개 달라짐" % off)
+		if main.world.fog_k != 1.0 or absf(main.world.env.fog_density / fog0 - 1.0) > 0.2: bad.append("집의 안개가 돌아오지 않음")
 		var b: Vector3 = main.world.yard.boats[0][0].position
 		if b.distance_to(main.ride.home.origin) > 0.2: bad.append("배가 제자리에 없음")
 		print("원해 다녀오기 %d: 나가는 데 %d ms, 나아간 거리 %.1f m, 바뀐 것 %d, 주인공 %s" % [lap + 1, ms, gone, off, str(main.hero.position)])

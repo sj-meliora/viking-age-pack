@@ -18,6 +18,9 @@ uniform vec3 rust : source_color = vec3(0.36, 0.30, 0.24);
 uniform vec3 wet : source_color = vec3(0.12, 0.12, 0.115);
 uniform vec3 snow : source_color = vec3(0.90, 0.92, 0.95);
 uniform float snow_line = 700.0;
+uniform float relief = 1.0; // 먼 산의 우묵한 곳을 어둡게 하는 정도
+uniform float deep = 0.65;  // 먼 산의 바위와 풀의 밝기
+uniform float air = 0.7;    // 먼 산을 덮는 공기에 곱하는 값
 uniform vec4 swell = vec4(0.0); // 가장 긴 너울 (sea.gd의 wave[0]): 파수 x, z, 위상, 진폭
 global uniform vec3 day_tint;
 
@@ -93,7 +96,9 @@ void fragment() {
 		float froth = texture(noise_b, wp.xz * 0.83).r; // 흘러내리는 거품의 결. 문턱으로 끊으면 바위에 앉은 눈처럼 보인다
 		col = mix(col, vec3(0.58, 0.62, 0.64), low_k * mix(0.35, 0.95, smoothstep(0.30, 0.68, froth + low_k * 0.18)) * (1.0 - smoothstep(500.0, 900.0, dist)));
 	}
-	float hz = sea_haze(wp, CAMERA_POSITION_WORLD);
+	col *= mix(1.0, mix(0.45, 1.12, smoothstep(0.30, 0.95, m.b)), relief * smoothstep(900.0, 2500.0, dist));
+	col *= mix(1.0, deep, smoothstep(900.0, 2500.0, dist) * (1.0 - white));
+	float hz = 1.0 - pow(1.0 - sea_haze(wp, CAMERA_POSITION_WORLD), air);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	ALBEDO = col * (1.0 - hz);
 	AO = clamp(m.b * 1.25, 0.25, 1.0);

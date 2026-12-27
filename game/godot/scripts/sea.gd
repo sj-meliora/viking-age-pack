@@ -125,6 +125,12 @@ func ride(tf: Transform3D, dt: float) -> Vector3:
 
 # ---------------------------------------------------------------- 오가기
 
+# 엔진의 안개는 1 km 앞의 벽에 맞춘 값이라, 4~9 km 밖의 산을 절반이나 덮어 석고처럼 만든다 (#78, Claude가 정한 결정)
+static var FOG := 0.3
+func _fog(k: float) -> void:
+	world.env.fog_density *= k / world.fog_k
+	world.fog_k = k
+
 var _far := 2500.0
 func enter() -> void:
 	if on: return
@@ -138,6 +144,7 @@ func enter() -> void:
 	visible = true
 	_far = main.camera.far
 	main.camera.far = 14000.0
+	_fog(FOG)
 	var w: Wake = main.ride.wake
 	w.water = mat
 	mat.set_shader_parameter("wake_tex", w.vp.get_texture())
@@ -162,6 +169,7 @@ func leave() -> void:
 	world.yard.sea = null
 	world.yard._water(Vector3.ZERO, Vector2.ZERO, 1.0)
 	main.camera.far = _far
+	_fog(1.0)
 
 # 배와 해만 남기고 집의 것을 모두 숨긴다. 배를 품은 마디는 그 안을 다시 고른다
 func _clear(top: Node) -> void:
