@@ -298,6 +298,8 @@ func _land() -> void:
 	caught.append(live)
 	live.slot = _slot(landed % KEEP, live.len) # 가장 오래된 것이 비운 자리다
 	landed += 1
+	var s = ride.main.sound
+	if s != null and s.boat != null: s.boat.thump(live.slot.origin + ride.yard.boats[0][0].transform.origin)
 	live.born = life
 	n.transform = live.slot
 	live = {}
@@ -336,8 +338,8 @@ func _burst(k: float) -> void:
 
 func _sound(p: Vector3, k: float) -> void:
 	var s = ride.main.sound
-	if s == null or s.life == null: return
-	s.life.plop(p, k)
+	if s == null or s.boat == null: return
+	s.boat.plop(p, k)
 
 func _rings(dt: float) -> void:
 	if drops.is_empty(): return
@@ -405,7 +407,7 @@ func pose(_tf: Transform3D, dt: float) -> Dictionary:
 			twist = deg_to_rad(-34.0 + 9.0 * k * (1.0 if lead == 0 else -1.0) * absf(s))
 			look.y = deg_to_rad(24.0)
 		"lift":
-			var a := Vector3(0.985, 1.19, -0.38)
+			var a := Vector3(0.965, 1.17, -0.39)
 			var b := Vector3(0.30, 1.17, -0.62)
 			var c := Vector3(0.10, 0.50, -0.92)
 			r = Vector3(0.96, 0.58, -0.38).lerp(a, smoothstep(0.0, 0.95, t)).lerp(b, smoothstep(0.92, 1.60, t)).lerp(c, smoothstep(1.55, 2.35, t))
@@ -439,10 +441,17 @@ func pose(_tf: Transform3D, dt: float) -> Dictionary:
 	var al := Vector3(0.35, 0.85, -0.2).normalized()
 	if phase in ["haul", "reel"]: al = al.lerp(((hand[1] as Vector3) - RAIL).normalized(), smoothstep(0.35, 0.9, t)).normalized()
 	if phase in ["lift", "land"]: ax = ax.lerp(Vector3.UP, 0.9 if phase == "lift" else 0.9 * (1.0 - smoothstep(0.5, 1.5, t))).normalized()
+	# 물결에 배가 기울어도 사람은 곧게 앉아 균형을 잡는다. 뱃전에 줄을 걸치지 않는 동안에는 손의 자리도 배가 아니라 몸을 따른다 (#63)
+	_up = lerpf(_up, 1.0 if phase in ["lift", "land"] else 0.0, 1.0 - exp(-dt * 6.0))
 	var tf := _tf
+	if _up > 0.01:
+		var even := Basis(Vector3.UP, atan2(_tf.basis.z.x, _tf.basis.z.z))
+		tf.basis = _tf.basis.slerp(even, _up)
+		tf.origin = _tf * ride.row.seat - tf.basis * ride.row.seat
 	return {"w": smoothstep(0.0, 1.0, w), "hold": [[tf * (hand[0] as Vector3), tf.basis * ax], [tf * (hand[1] as Vector3), tf.basis * al]],
 		"lean": _body.lean, "twist": _body.twist, "tilt": _body.tilt, "look": _body.look, "feet": SIDE * 0.75}
 
+var _up := 0.0
 var _body := {"lean": 0.2, "twist": -0.5, "tilt": 0.1, "look": Vector2(-0.4, 0.3)}
 
 # ---------------------------------------------------------------- 줄과 물고기를 놓는다 (자세를 맞춘 뒤에 부른다)

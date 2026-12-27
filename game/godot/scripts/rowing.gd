@@ -30,9 +30,14 @@ var blade := [Vector3.ZERO, Vector3.ZERO] # 날의 가운데 (월드)
 var wet := [0.0, 0.0] # 날이 물에 잠긴 몫 (0~1)
 var gap := [0.0, 0.0] # 손과 손잡이 사이 (m). 시험이 읽는다
 var grip := [Vector3.ZERO, Vector3.ZERO] # 두 손이 실제로 쥔 자리 (월드): +x 쪽, -x 쪽. 낚싯줄이 여기에 붙는다 (#62)
+var quick := 1.0 # 젓는 박자 (1이면 끝까지 밀 때). 소리가 읽는다 (#63)
 var _hands := {}
 var drips := [] # 노마다: 젖은 날에서 떨어지는 방울, 날이 물에 들 때 튀는 방울
 var _dry := [1.0, 1.0] # 날이 물에서 나온 뒤로 지난 시간 (초)
+
+# 노가 뱃전에 닿는 자리 (월드)
+func lock_at(i: int) -> Vector3:
+	return boat.global_transform * Vector3(lock.x * (1.0 if i == 0 else -1.0), lock.y, lock.z)
 
 func setup(h: Hero, node: Node3D, boat_info: Dictionary, mesh: Mesh, mat: Material) -> void:
 	hero = h

@@ -27,6 +27,8 @@ func _ready() -> void:
 	# 가끔 부는 바람은 시험에서 저절로 불지 않는다: 그림이 돌릴 때마다 달라지지 않게, 바람을 보는 구간에서만 일으킨다
 	main.world.gust_wait = INF
 	main.world.gust_rng.seed = 32
+	# --chop=0~1: 물 위의 바람의 세기 (#63). 적지 않으면 0이라서 앞의 판과 같은 물이다
+	main.world.chop_fix = float(args.get("chop", "0"))
 	if args.has("quality"):
 		while Settings.level != args.quality: Settings.next_level()
 		main._apply_quality()
@@ -2543,6 +2545,11 @@ const SOUND_SPOTS := [
 	["birds", -10.0, 5.0, -1.25, 1.89, 40.0, "life"],
 	["sty", -18.6, -13.2, -1.57, 1.47, 30.0, "life"],
 	["pasture", 4.4, -33.6, 2.7, 5.5, 40.0, "life"],
+	# 배 (#63): 끝까지 밀어 젓기, 바람이 셀 때 젓기, 노를 들고 떠 있기
+	["row", 9.0, 34.0, 0.0, 3.14, 24.0, "row"],
+	["row-gale", 9.0, 34.0, 0.0, 3.14, 24.0, "row"],
+	["drift", 9.0, 34.0, 0.0, 3.14, 24.0, "drift"],
+	["drift-gale", 9.0, 34.0, 0.0, 3.14, 24.0, "drift"],
 ]
 # 켠 직후: 땅과 셰이더를 만드느라 화면이 멈춰 있는 것을 3초 동안 흉내 내고, 그동안 조용한지 받아 적는다
 func _sound_start(rec: AudioEffectRecord, out: String) -> Dictionary:
@@ -2586,6 +2593,15 @@ func _sound() -> void:
 			main.hero.place(q[1], q[2], q[3])
 			main.cam.yaw = q[4]
 		var feet_only := str(q[6]) in ["walk", "run"]
+		main.ride.cancel()
+		if str(q[6]) in ["row", "drift"]:
+			main.world.chop_fix = 1.0 if str(q[0]).ends_with("gale") else 0.0
+			main.ride.begin(40.0, 0.0) # 물가의 소리에서 벗어난 자리
+			main.ride.auto = false
+			main.cam.yaw = main.ride.yaw + PI
+			if q[6] == "row": stick = {"x": 0.0, "y": -1.0, "m": 1.0, "run": false}
+			main.sound.boat.keep_log = true
+			main.sound.boat.notes = []
 		if feet_only: stick = _stick(sin(q[3]), cos(q[3]), 0.55 if q[6] == "walk" else 1.0)
 		AudioServer.set_bus_mute(AudioServer.get_bus_index("Outside"), feet_only)
 		main.sound.life.quiet_animals = feet_only
@@ -2622,7 +2638,7 @@ func _sound() -> void:
 		for l in main.sound.life.log_steps: steps.append([snappedf((l[0] - t0) / 1e6, 0.001), l[1], l[2], snappedf(l[3], 0.01), l[4], snappedf(l[5] - c0, 0.0001), snappedf(l[6], 0.0001)])
 		var calls := []
 		for l in main.sound.life.log_calls: calls.append([snappedf((l[0] - t0) / 1e6, 0.01), l[1], snappedf(l[2], 0.1)])
-		info.append({"name": q[0], "track": track, "calls": calls, "clock": main.world.clock, "steps": steps, "lead": snappedf(main.hero.lead, 0.0001), "rate": AudioServer.get_mix_rate()})
+		info.append({"name": q[0], "track": track, "calls": calls, "clock": main.world.clock, "steps": steps, "boat": main.sound.boat.notes.duplicate(), "lead": snappedf(main.hero.lead, 0.0001), "rate": AudioServer.get_mix_rate()})
 	var f := FileAccess.open(out.path_join("sound.json"), FileAccess.WRITE)
 	f.store_string(JSON.stringify(info))
 	f.close()

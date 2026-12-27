@@ -1744,7 +1744,10 @@ const MIST_SEASON := {"summer": 0.85, "autumn": 1.2, "winter": 1.15, "spring": 0
 var mist_mat: ShaderMaterial
 var mist_banks: MultiMeshInstance3D
 
+var _mist_now := 0.0
+
 func _apply_mist(m: Dictionary, hc: Color) -> void:
+	_mist_now = clampf(float(m.get("mist", 0.0)), 0.0, 1.0)
 	var k: float = float(m.get("mist", 0.0)) * MIST_SEASON[season] * (1.0 if mood == "sun" else 0.8)
 	RenderingServer.global_shader_parameter_set("mist", Vector4(hc.r, hc.g, hc.b, MIST * k))
 	var c := (m.sun_color as Color).srgb_to_linear()
@@ -2288,7 +2291,28 @@ func _tick_wind(dt: float) -> void:
 
 var cloud_t := 0.0
 
+# 물 위의 바람 (#63, Claude가 정한 결정). 잔잔한 때가 가장 잦고, 1~3분마다 세기가 천천히 바뀐다.
+# 아침 안개가 낀 때와 밤에는 잔잔하고, 흐린 날에는 잦다. 시험과 "재기"에서는 chop_fix로 붙들어 앞의 판과 견준다.
+const CHOP_EASE := 22.0 # 세기가 바뀌는 데 걸리는 시간(초)
+var swell := Swell.new()
+var chop_to := 0.0
+var chop_wait := 50.0
+var chop_fix := -1.0 # 0 이상이면 이 세기로 둔다
+
+func _tick_swell(dt: float) -> void:
+	chop_wait -= dt
+	if chop_wait <= 0.0:
+		chop_wait = gust_rng.randf_range(70.0, 180.0)
+		var r := gust_rng.randf() + (0.15 if mood == "cloud" else 0.0) - 0.45 * maxf(_mist_now, _night_k)
+		chop_to = 0.0 if r < 0.40 else (gust_rng.randf_range(0.3, 0.6) if r < 0.80 else gust_rng.randf_range(0.7, 1.0))
+	swell.chop = chop_fix if chop_fix >= 0.0 else lerpf(swell.chop, chop_to, 1.0 - exp(-dt * 3.0 / CHOP_EASE))
+	swell.tick(dt)
+	if water_mat != null:
+		water_mat.set_shader_parameter("swell", swell.packed)
+		water_mat.set_shader_parameter("chop", swell.chop)
+
 func tick(dt: float) -> void:
+	_tick_swell(dt)
 	_tick_time(dt)
 	_tick_shade()
 	cloud_t += dt

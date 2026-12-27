@@ -52,6 +52,7 @@ func start() -> void:
 	main.use.cancel()
 	main.ride.cancel()
 	var w = main.world
+	w.chop_fix = 0.0 # 바람의 세기를 붙들어 앞의 판과 견준다 (#63)
 	var st: Dictionary = w.terrain.start
 	var hall: Vector2 = w.from_house(-2.4, 0.6) # 긴 방에서 화덕 쪽을 본다 (시험의 in-hall 장면과 같은 자리)
 	var hy: float = w.house_yaw
@@ -231,6 +232,7 @@ func _probe_step() -> void:
 
 func _finish() -> void:
 	running = false
+	main.world.chop_fix = -1.0
 	main.input.override = null
 	main.hero.place(saved.pos.x, saved.pos.z, saved.yaw)
 	main.cam = saved.cam

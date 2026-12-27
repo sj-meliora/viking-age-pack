@@ -271,6 +271,7 @@ func _stroke(dt: float, pull: float, veer: float, haste: bool) -> Vector2:
 		rate = minf(rate, left / 0.25) if left < 0.5 else rate
 		if left < 0.004: rate = 0.0
 	row.phase = fposmod(row.phase + rate * dt, 1.0)
+	row.quick = rate * PERIOD.y
 	var push := sin(PI * row.phase / Rowing.PULL) if row.phase < Rowing.PULL else 0.0
 	push *= PERIOD.y * rate # 빨리 저으면 더 세게 민다
 	return Vector2(row.amp.x + row.amp.y, (row.amp.y - row.amp.x) * 1.2) * 0.5 * push
@@ -351,6 +352,9 @@ func _put(dt: float) -> void:
 	# 노가 물에서 나올 때 그 자리에 소용돌이가 남는다
 	for i in 2:
 		var deep: bool = row.wet[i] > 0.5
+		if _dipped[i] != deep and main.sound != null and main.sound.boat != null:
+			if deep: main.sound.boat.dip(i, row.blade[i], absf(row.amp[i]), row.quick)
+			else: main.sound.boat.rise(i, row.blade[i], absf(row.amp[i]))
 		if _dipped[i] and not deep: wake.puddle(Vector2(row.blade[i].x, row.blade[i].z), absf(row.amp[i]))
 		elif deep and not _dipped[i]: wake.puddle(Vector2(row.blade[i].x, row.blade[i].z), absf(row.amp[i]) * 0.35, 0.55)
 		_dipped[i] = deep
