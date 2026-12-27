@@ -100,6 +100,8 @@ func build() -> void:
 	add_child(dusk)
 	dusk.build(self)
 	if bare:
+		people = People.new() # 사람 없이 켜도 말 걸기(talk.gd)가 빈 목록을 읽게 한다
+		add_child(people)
 		_apply_far_light()
 		return
 	_rocks()
