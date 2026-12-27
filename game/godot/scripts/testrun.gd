@@ -1403,6 +1403,7 @@ func _seafilm() -> void:
 	for i in int(float(args.get("from", "4")) * 30.0): _step(dt, stick)
 	var n := 0
 	# --spots=x:z:각,... : 여러 자리에서 게임의 카메라로 한 장씩 (불러오는 시간을 아낀다)
+	if args.has("menu"): main.sea.menu.toggle(true)
 	for spot in String(args.get("spots", "")).split(",", false):
 		_sea_spot(spot)
 		for i in 60: _step(dt, stick)
