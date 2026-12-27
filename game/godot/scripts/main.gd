@@ -74,9 +74,8 @@ var interact: Interact # 가까이 있는 사람이나 물건 고르기 (#66)
 var cam_look := 0.0 # 이번 프레임에 손가락으로 화면을 돌린 크기
 var ride: BoatRide # 배에 앉아 물 위를 미끄러지는 시험 (#59)
 var use: FurnitureUse # 가구 쓰기: 앉기, 눕기, 전리품 보기 (#47)
-var use_box: HBoxContainer
-var btn_use: Button
-var btn_sleep: Button
+var talk: Talk # 사람에게 집중하기: 마주 서기와 어깨 너머의 카메라 (#67, #69)
+var act_ui: InteractUI # 할 일의 이름과 버튼 (#67)
 var dark_rect: ColorRect
 
 # 자동 화질
@@ -111,6 +110,8 @@ func _ready() -> void:
 	use.setup(self)
 	ride = BoatRide.new()
 	ride.setup(self)
+	talk = Talk.new()
+	talk.setup(self)
 	camera = Camera3D.new()
 	camera.fov = 48
 	camera.near = 0.1
@@ -210,17 +211,10 @@ func _build_ui() -> void:
 	input.blockers = [btn_outfit, btn_model, btn_quality, btn_smooth, btn_mood, btn_swap, btn_season, btn_time, btn_sound, btn_photo, btn_bench]
 
 	# 사람이나 물건 가까이에서만 뜨는 버튼. 화면을 돌리는 엄지손가락 가까이에 둔다
-	use_box = HBoxContainer.new()
-	use_box.add_theme_constant_override("separation", 14)
-	use_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(use_box)
-	btn_sleep = _button(use_box, "", func(): _press(1))
-	btn_use = _button(use_box, "", func(): _press(0))
-	for b in [btn_sleep, btn_use]:
-		b.add_theme_font_size_override("font_size", 32)
-		b.custom_minimum_size = Vector2(150, 76)
-		b.visible = false
-	input.blockers.append_array([btn_sleep, btn_use])
+	act_ui = InteractUI.new()
+	root.add_child(act_ui)
+	act_ui.setup(input)
+	act_ui.chosen.connect(_press)
 
 	toast = Label.new()
 	toast.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -582,9 +576,9 @@ func step(dt: float) -> void:
 	hero.set_bounce(lerpf(world.bounce, 0.012, hero_in_k))
 	var look := input.take_look()
 	var stick := input.vector()
-	if not ride.step(dt, stick) and not use.step(dt, stick): hero.step(dt, stick, cam.yaw)
-	interact.step(dt, not use.busy() and not ride.busy())
-	_use_ui()
+	if not ride.step(dt, stick) and not use.step(dt, stick) and not talk.step(dt, stick): hero.step(dt, stick, cam.yaw)
+	interact.step(dt, not use.busy() and not ride.busy() and not talk.busy())
+	_use_ui(dt)
 	world.wind_at = Vector2(hero.position.x, hero.position.z)
 	world.tick(dt)
 	_update_camera(dt, false, look)
@@ -598,21 +592,24 @@ func step(dt: float) -> void:
 
 func _press(i: int) -> void:
 	if ride.busy(): ride.press(i)
+	elif talk.busy(): talk.press(i)
 	elif not use.busy(): interact.run(i)
 	elif i == 0: use.press()
 	else: use.press_sleep()
 
-func _use_ui() -> void:
-	var l: Array = ride.labels() if ride.busy() else (use.labels() if use.busy() else interact.labels())
-	if bench and bench.running: l = ["", ""]
-	for i in 2:
-		var b: Button = [btn_use, btn_sleep][i]
-		b.visible = l[i] != ""
-		if b.visible and b.text != l[i]: b.text = l[i]
-	if btn_use.visible:
-		use_box.reset_size()
-		var s := ui_root.size
-		use_box.position = Vector2(56.0 if input.swapped else s.x - use_box.size.x - 56.0, s.y * 0.66 - use_box.size.y / 2.0)
+func _use_ui(dt: float) -> void:
+	var l: Array = ["", ""]
+	var title := ""
+	if bench and bench.running: pass
+	elif ride.busy(): l = ride.labels()
+	elif use.busy(): l = use.labels()
+	elif talk.busy():
+		l = talk.labels()
+		title = talk.title()
+	else:
+		l = interact.labels()
+		title = interact.title()
+	act_ui.update(dt, title, l)
 	var dk := maxf(use.dark, ride.dark)
 	dark_rect.visible = dk > 0.0
 	dark_rect.color.a = dk
@@ -649,9 +646,10 @@ func _cam_floor(p: Vector3) -> float:
 func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom": 1.0}) -> void:
 	var px := 720.0 / maxf(get_viewport().get_visible_rect().size.y, 1.0) # 화면의 크기와 상관없이 같은 빠르기로 돈다
 	cam_look = absf(look.x) + absf(look.y)
-	cam.yaw -= look.x * 0.0065 * px
-	cam.pitch = clampf(cam.pitch + look.y * 0.004 * px, PITCH_MIN, 1.1)
-	cam.dist = clampf(cam.dist * look.zoom, 2.0, 9.0)
+	if not talk.busy():
+		cam.yaw -= look.x * 0.0065 * px
+		cam.pitch = clampf(cam.pitch + look.y * 0.004 * px, PITCH_MIN, 1.1)
+		cam.dist = clampf(cam.dist * look.zoom, 2.0, 9.0)
 	var at := _follow(dt, snap)
 	var want := Vector3(at.x, hero.position.y + 1.1, at.y)
 	if use.cam_k > 0.001 and use.spot != null: use_focus = use.spot
@@ -691,6 +689,11 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	if p.distance_squared_to(cam.target) < 1e-4: p = cam.target + Vector3(sin(cam.yaw), 0.0, cos(cam.yaw)) * 0.05 # 벽에 막혀 물러날 곳이 없을 때
 	camera.look_at_from_position(p, cam.target)
 	if tilt > 0.0: camera.rotate_object_local(Vector3.RIGHT, tilt)
+	if talk.cam_on: # 사람에게 집중하는 동안에는 어깨 너머나 얼굴 가까이로 간다
+		if snap: talk.cancel()
+		else:
+			talk.aim(dt, look)
+			p = camera.position
 	world.update_reflection(camera)
 	world.update_grass(p)
 	world.farm.update(p)

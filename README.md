@@ -47,7 +47,7 @@
    - 물 위의 효과의 목록과 만드는 차례는 Claude의 제안이고, [`wiki/world/fishing-and-raid.md`](wiki/world/fishing-and-raid.md)에 있다. 할 일은 마일스톤 [근해 낚시](https://github.com/sj-meliora/viking-age-pack/milestone/6)의 이슈로 나눴다.
 6. **상호 작용** (사용자가 정함, 2026-12-27)
    - 사람이나 물건 근처에 가면 정해진 인터페이스로 상호 작용한다. 할 일은 마일스톤 [상호 작용](https://github.com/sj-meliora/viking-age-pack/milestone/7)에 있다.
-   - 우리 환경에 맞는 방식의 조사와 추천은 [`wiki/game/interaction-ui.md`](wiki/game/interaction-ui.md)에 있다. 방식은 사용자가 아직 고르지 않았다.
+   - 우리 환경에 맞는 방식의 조사와 추천은 [`wiki/game/interaction-ui.md`](wiki/game/interaction-ui.md)에 있다. 방식은 사용자가 "바. 집중하기"로 정했다(2026-12-28).
 7. **음성 대사** (사용자가 정함, 2026-12-27)
    - 게임 속의 사람들이 목소리로 말한다. 할 일은 마일스톤 [음성 대사 입히기](https://github.com/sj-meliora/viking-age-pack/milestone/8)에 있다. 사람에게 말을 거는 인터페이스는 상호 작용의 것을 쓴다.
    - 어떤 말(한국어, 고대 노르드어, 뜻이 없는 말소리)로 할지, 목소리를 무엇으로 만들지는 아직 정하지 않았다.

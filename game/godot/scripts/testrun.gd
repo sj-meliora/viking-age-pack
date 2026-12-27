@@ -132,7 +132,7 @@ func _ready() -> void:
 		main.world.grass_counts.fill(0)
 		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "ride", "row", "fish", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "pads", "ride", "row", "fish", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -145,6 +145,9 @@ func _ready() -> void:
 		"people": _people()
 		"use": _use()
 		"interact": _interact()
+		"talk": _talk()
+		"pads": _pads()
+		"talkfilm": await _talkfilm()
 		"ride": _ride()
 		"row": _row()
 		"fish": _fish()
@@ -960,6 +963,224 @@ func _interact() -> void:
 	print("낮 %s, 생선을 들면 %s, 밤에는 고르지 않음 %s, 누른 것 %s" % [l1, l2, none, said])
 	if l1 != ["인사", ""] or l2 != ["인사", "건네기"] or not none or said != ["hi"]: bad.append("조건")
 	print("상호 작용 시험: ", "통과" if bad.is_empty() else "::error::실패 " + ", ".join(bad))
+
+# 말을 걸 사람의 둘레에서 설 수 있는 자리. 상대의 앞에서 off(도)만큼 돈 쪽부터 찾는다
+func _beside(p: Dictionary, off: float, away: float) -> Vector2:
+	for k in 24:
+		var a: float = p.yaw + deg_to_rad(off) + TAU / 24.0 * ((k + 1) / 2) * (1 if k % 2 == 0 else -1)
+		var q: Vector2 = p.pos + Vector2(sin(a), cos(a)) * away
+		if main.world.can_be(q) and main.interact.open_way(q, p.pos, 0.6): return q
+	return Vector2.INF
+
+# 사람에게 집중하기 (#67): 버튼이 뜨는지, 할 일에 따라 얼굴이 커지는지, 주인공이 얼굴을 가리지 않는지, 카메라가 튀지 않는지,
+# 조이스틱을 밀면 그만두고 상대가 하던 일로 돌아가는지를 낮의 네 쪽과 걷는 때, 밤의 집 안에서 본다
+func _talk() -> void:
+	var w: World = main.world
+	var h: Hero = main.hero
+	var tk: Talk = main.talk
+	var dt := 1.0 / 30.0
+	var bad := []
+	for c in [["wife", "late", 0.0], ["wife", "late", 80.0], ["wife", "late", 180.0], ["lady", "late", 0.0], ["lady", "late", -100.0], ["wife", "walk", 0.0], ["lady", "walk", 0.0], ["wife", "night", 0.0], ["lady", "night", 0.0]]:
+		var name: String = "%s %s %d" % c
+		tk.cancel()
+		w.set_time("night" if c[1] == "night" else "late")
+		args["who"] = c[0]
+		var p: Dictionary = _who(w.people)
+		_reset_hero()
+		h.place(0.0, 30.0 if w.can_be(Vector2(0, 30)) else 12.0, 0.0)
+		_set_cam(0.0, 0.14, 4.2)
+		var n0 := 0
+		while n0 < 3600 and (p.state == "walk" or (c[1] == "night" and not p.inside)):
+			_step(dt, IDLE)
+			n0 += 1
+		if c[1] == "walk":
+			p.left = 0.0
+			for i in 50: _step(dt, IDLE)
+			if p.state != "walk": bad.append(name + ": 걷지 않음")
+		var q := _beside(p, c[2], 1.4)
+		if q == Vector2.INF:
+			bad.append(name + ": 설 자리가 없음")
+			continue
+		_reset_hero()
+		var d: Vector2 = p.pos - q
+		h.place(q.x, q.y, atan2(d.x, d.y))
+		_set_cam(h.yaw + PI + (0.4 if c[2] == 0.0 else -0.4), 0.14, 4.2) # 두 쪽의 어깨를 모두 본다
+		for i in 4: _step(dt, IDLE)
+		var it: Interact = main.interact
+		if it.pick == null or it.pick.id != c[0] or it.labels()[0] != "말 걸기":
+			bad.append("%s: 버튼 %s" % [name, "없음" if it.pick == null else it.pick.id])
+			continue
+		var was := {"p": main.camera.position, "v": Vector3.ZERO, "f": -main.camera.global_basis.z}
+		var top := {"v": 0.0, "a": 0.0, "turn": 0.0, "slide": 0.0}
+		# 한 프레임씩 가며 카메라의 빠르기, 빠르기의 변화, 돌아가는 빠르기의 가장 큰 값을 잰다
+		var go := func(n: int, stick: Dictionary, fixed: bool) -> void:
+			for i in n:
+				var h0 := h.position
+				_step(dt, stick)
+				var v: Vector3 = (main.camera.position - was.p) / dt
+				var f: Vector3 = -main.camera.global_basis.z
+				top.v = maxf(top.v, v.length())
+				top.a = maxf(top.a, (v - was.v).length() / dt)
+				top.turn = maxf(top.turn, rad_to_deg(f.angle_to(was.f)) / dt)
+				if fixed: top.slide = maxf(top.slide, h0.distance_to(h.position) * 1000.0)
+				was.p = main.camera.position
+				was.v = v
+				was.f = f
+		var got := []
+		# 얼굴의 크기(화면의 높이에 대한 머리 24 cm의 몫), 화면에서의 자리, 시선에서 주인공의 몸까지의 거리, 상대가 이쪽을 보는 각도
+		var see := func(what: String, room: float) -> void:
+			var cam: Camera3D = main.camera
+			var face: Vector3 = (p.sk as Skeleton3D).global_transform * (p.sk as Skeleton3D).get_bone_global_pose(p.head).origin + Vector3(0, 0.07, 0)
+			var l := cam.global_transform.affine_inverse() * face
+			var tv := tan(deg_to_rad(cam.fov) * 0.5)
+			var big := 0.24 / (-l.z * tv * 2.0)
+			var at := Vector2(l.x, l.y) / (-l.z * tv)
+			var a := Vector2(cam.position.x, cam.position.z)
+			var b := Vector2(face.x, face.z)
+			var hp := Vector2(h.position.x, h.position.z)
+			var free := Geometry2D.get_closest_point_to_segment(hp, a, b).distance_to(hp)
+			var away := rad_to_deg(absf(angle_difference(p.yaw, atan2(hp.x - p.pos.x, hp.y - p.pos.y))))
+			got.append(big)
+			print("  %s: 얼굴 %.2f, 화면의 자리 %s, 시선과 주인공 %.2f m, 상대가 돌아선 각 %d도, 사이 %.2f m" % [what, big, at.snapped(Vector2.ONE * 0.01), free, away, hp.distance_to(p.pos)])
+			if l.z > 0.0 or absf(at.x) > 0.7 or absf(at.y) > 0.6: bad.append(name + " " + what + ": 얼굴이 화면 밖")
+			if free < room: bad.append(name + " " + what + ": 주인공이 가림")
+			if away > 40.0: bad.append(name + " " + what + ": 상대가 돌아서지 않음")
+		print(name)
+		var from_side := signf((Vector2(was.p.x, was.p.z) - q).dot(Vector2(-d.y, d.x)))
+		it.run(0)
+		go.call(75, IDLE, false)
+		see.call("어깨 너머", 0.22)
+		if tk.side != from_side: bad.append(name + ": 카메라가 선을 넘음")
+		main._press(0)
+		go.call(50, IDLE, true)
+		see.call("인사하기", 0.30)
+		go.call(80, IDLE, true)
+		if tk.act != null: bad.append(name + ": 인사가 끝나지 않음")
+		main._press(1)
+		go.call(60, IDLE, true)
+		see.call("이야기하기", 0.30)
+		if not (got[0] * 1.3 < got[1] and got[1] * 1.3 < got[2]): bad.append(name + ": 다가가는 차례 %s" % [got])
+		main._press(0)
+		go.call(60, IDLE, true)
+		if tk.act != null or not tk.busy(): bad.append(name + ": 돌아가기")
+		go.call(10, _stick(0, 1, 0.5), false)
+		var walked := h.speed
+		go.call(35, IDLE, false) # 계속 걸으면 벽에 막힌 평소의 카메라까지 함께 재게 된다
+		if tk.busy() or tk.cam_on or absf(main.camera.fov - 48.0) > 0.01: bad.append(name + ": 조이스틱으로 그만두지 못함")
+		if walked < 0.3 and c[1] != "night": bad.append(name + ": 그만둔 뒤 걷지 않음")
+		print("  카메라: 빠르기 %.1f m/s, 빠르기의 변화 %.0f m/s², 도는 빠르기 %.0f도/초, 선 채로 주인공이 밀린 거리 %.1f mm" % [top.v, top.a, top.turn, top.slide])
+		if top.v > 11.0 or top.a > 130.0 or top.turn > 160.0: bad.append(name + ": 카메라가 튐")
+		if top.slide > 0.5: bad.append(name + ": 주인공이 밀림")
+		if c[1] == "walk":
+			h.place(0.0, 12.0, 0.0)
+			var n := 0
+			while p.state != "walk" and n < 300:
+				_step(dt, IDLE)
+				n += 1
+			print("  %.1f초 뒤에 다시 걷는다" % (n * dt))
+			if n >= 300: bad.append(name + ": 다시 걷지 않음")
+	print("말 걸기 시험: ", "통과" if bad.is_empty() else "::error::실패 " + ", ".join(bad))
+
+# 버튼을 누르는 시험 (#67): 화면의 크기마다 버튼의 실제 크기와 자리, 조이스틱을 민 채 다른 손가락으로 누르기, 밖으로 끌어 그만두기,
+# 누르는 사이에 할 일이 바뀌면 실행하지 않기, 버튼 위에서 시작한 손가락이 카메라를 돌리지 않기를 본다
+func _pads() -> void:
+	var bad := []
+	var ui: InteractUI = main.act_ui
+	var hits := []
+	ui.chosen.disconnect(main._press)
+	ui.chosen.connect(func(i): hits.append(i))
+	var touch := func(i: int, p: Vector2, on: bool) -> void:
+		var e := InputEventScreenTouch.new()
+		e.index = i
+		e.position = ui.get_global_transform_with_canvas() * p
+		e.pressed = on
+		main.input._input(e)
+		ui._input(e)
+	var drag := func(i: int, p: Vector2) -> void:
+		var e := InputEventScreenDrag.new()
+		e.index = i
+		e.position = ui.get_global_transform_with_canvas() * p
+		main.input._input(e)
+		ui._input(e)
+	for c in [[Vector2(1560, 720), false], [Vector2(1560, 720), true], [Vector2(1152, 720), false], [Vector2(1152, 720), true]]:
+		main.input.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		ui.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		main.input.size = c[0]
+		ui.size = c[0]
+		main.input.set_swapped(c[1])
+		for i in 12: ui.update(1.0 / 30.0, "아내", ["인사하기", "이야기하기"])
+		var a := ui.pads[0].get_rect()
+		var b := ui.pads[1].get_rect()
+		var stick := Rect2(main.input.rest - Vector2.ONE * main.input.radius, Vector2.ONE * main.input.radius * 2.0)
+		print("화면 %s, 버튼 %s와 %s, 높이 %.1f mm" % [ui.size, a, b, a.size.y / ui._mm()])
+		if a.size.y / ui._mm() < 9.6: bad.append("버튼이 작음")
+		for q in [a, b]:
+			if not Rect2(Vector2.ZERO, ui.size).encloses(q) or q.intersects(stick): bad.append("버튼의 자리")
+		if a.intersects(b): bad.append("버튼이 겹침")
+		if main.input._is_stick_side(a.get_center().x): bad.append("버튼이 조이스틱 쪽에 있음")
+		hits.clear()
+		touch.call(0, main.input.rest, true)
+		drag.call(0, main.input.rest + Vector2(0, -50))
+		touch.call(1, b.get_center(), true)
+		drag.call(1, b.get_center() + Vector2(5, 3))
+		touch.call(1, b.get_center(), false)
+		if hits != [1] or main.input.stick == null: bad.append("조이스틱을 민 채 누르기 %s" % [hits])
+		touch.call(0, main.input.rest, false)
+		main.input.take_look()
+		touch.call(0, a.get_center(), true)
+		drag.call(0, a.get_center() + Vector2(0, -260))
+		touch.call(0, a.get_center() + Vector2(0, -260), false)
+		if hits != [1]: bad.append("밖으로 끌어 그만두기 %s" % [hits])
+		if main.input.take_look().y != 0.0: bad.append("버튼을 누른 손가락이 카메라를 돌림")
+		touch.call(0, a.get_center(), true)
+		ui.update(1.0 / 30.0, "", ["눕기", ""])
+		touch.call(0, a.get_center(), false)
+		if hits != [1]: bad.append("바뀐 할 일을 실행함 %s" % [hits])
+		for i in 12: ui.update(1.0 / 30.0, "", ["", ""])
+		touch.call(0, a.get_center(), true)
+		touch.call(0, a.get_center(), false)
+		if hits != [1] or ui.shown[0] != "": bad.append("숨긴 버튼이 눌림")
+	print("버튼 시험: ", "통과" if bad.is_empty() else "::error::실패 " + ", ".join(bad))
+
+# 말을 거는 장면을 굽는다. --who=, --time=, --season=, --off=(상대의 앞에서 도는 각), --shots=near,over,bust,face
+func _talkfilm() -> void:
+	var out: String = args.get("out", "user://talk")
+	DirAccess.make_dir_recursive_absolute(out)
+	var dt := 1.0 / 30.0
+	RenderingServer.render_loop_enabled = false # 그림을 남길 때만 그린다 (GPU가 없는 환경에서 빨라진다)
+	main.paused = true
+	if args.has("season"): main.world.set_season(args.season)
+	main.world.set_time(args.get("time", "late"))
+	var p: Dictionary = _who(main.world.people)
+	var n := 0
+	while n < 60 or (n < 3600 and (p.state == "walk" or (main.world.day_k < People.NIGHT and not p.inside))):
+		_step(dt, IDLE)
+		n += 1
+	var q := _beside(p, float(args.get("off", "0")), 1.4)
+	var d: Vector2 = p.pos - q
+	_reset_hero()
+	main.hero.place(q.x, q.y, atan2(d.x, d.y))
+	_set_cam(main.hero.yaw + PI + float(args.get("yaw", "0.4")), 0.14, 4.2)
+	for i in 30: _step(dt, IDLE)
+	var tag := "%s-%s" % [args.get("who", "wife"), args.get("time", "late")]
+	for s in String(args.get("shots", "near,over,bust,face")).split(","):
+		if s != "near" and not main.talk.busy():
+			main.interact.run(0)
+			for i in 75: _step(dt, IDLE)
+		if s == "bust" or s == "face":
+			main.talk.act = null
+			main.talk.press(0 if s == "bust" else 1)
+			for i in (50 if s == "bust" else 65): _step(dt, IDLE)
+		elif s == "over":
+			main.talk.act = null
+			for i in 60: _step(dt, IDLE)
+		RenderingServer.render_loop_enabled = true
+		for i in 3:
+			_step(0.0001, IDLE)
+			await RenderingServer.frame_post_draw
+		_save(out.path_join("%s-%s.png" % [tag, s]))
+		RenderingServer.render_loop_enabled = false
+	RenderingServer.render_loop_enabled = true
 
 # 배를 타는 시험 (#59): 길이 뭍과 바위에서 떨어져 있는지, 배와 사람과 카메라가 어긋나거나 튀지 않는지, 손과 발이 제자리에 있는지,
 # 내린 뒤 다시 걸을 수 있는지를 잰다. --out=<파일>에 길을 적는다 (지도를 그릴 때 쓴다)
