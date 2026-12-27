@@ -416,6 +416,18 @@ def stand(rig, Rw, hp, m, pitch=None):
     return Rw, hp
 
 
+def finish(rig, Rw, hp, speed, clip, result, bn, dn, soles, torso_t, arm_pts, M, floor):
+    """팔이 몸에 들어가지 않게 벌리고, 발바닥을 땅에 놓고, 결과에 담는다"""
+    print("  팔을 벌린 각(가장 큰 것): L %.1f도, R %.1f도" % tuple(clear_arms(rig, Rw, hp, bn, dn, torso_t, arm_pts, M["arm_margin"]).values()))
+    if "ground" in M:                                                        # 게임은 모형의 원점을 땅에 놓는다: 발바닥이 그 높이에 닿게 몸 전체를 올리고 내린다
+        W = rig.fk(Rw, hp); lz = np.minimum(lowest(W, soles["L"]), lowest(W, soles["R"]))
+        dz = M["ground"] - (np.mean(lz) if clip == "idle" else floor); hp[:, 2] += dz
+        print("  발바닥을 땅(%.3f m)에 놓음: 몸 전체를 %+.1f mm 옮김" % (M["ground"], dz * 1000))
+    W = rig.fk(Rw, hp)
+    Q, Pl = rig.local(W)
+    result[clip] = dict(W=W, Q=Q, P=Pl, speed=speed); measure(rig, W, clip)
+
+
 def main(cfg_path, out):
     cfg = C.config(cfg_path); M = cfg["move"]
     bn = np.load(os.path.join(out, "bones.npz")); dn = np.load(os.path.join(out, "down.npz")); sh = np.load(os.path.join(out, "shape.npz"))
@@ -428,7 +440,17 @@ def main(cfg_path, out):
     zc = dn["v"][torso_t, 2].mean(1); torso_t = torso_t[(zc > 0.35) & (zc < 1.15)]                       # 손이 닿을 수 있는 높이만
     arm_pts = {s: np.nonzero(DN.arm_weight(bn, [n if n.startswith(("forearm", "hand", "thumb", "index", "middle", "ring", "pinky")) and n.endswith("." + s) else "-" for n in rig.names], shoulder=False) > 0.5)[0] for s in "LR"}
     for clip in ("idle", "walk"):
-        m = M[clip]; b = BVH(C.at(m["file"])); s = leg_scale(rig, b)
+        m = M[clip]
+        if "cycles" in m:                                                       # 여러 주기를 겹쳐 대칭으로 만든 걷기(gait.py). 발의 굴림과 다리까지 풀어서 온다
+            import gait
+            Rw, hp, speed = gait.make(rig, bn, dn, m, C.at(m["cycles"]), fps, floor)
+            finish(rig, Rw, hp, speed, clip, result, bn, dn, soles, torso_t, arm_pts, M, floor); continue
+        if "sway" in m:                                                         # 그림의 자세에 느린 흔들림과 숨쉬기만 더한 서 있기(gait.py)
+            import gait
+            Rw, hp = gait.still(rig, m, C.at(m["sway"]), fps); R0, h0 = stand(rig, Rw.copy(), hp.copy(), m); W0 = rig.fk(R0, h0)[0]
+            Rw, hp = stand(rig, Rw, hp, m, {s: heel_pitch(bn, dn, rig, s, W0) for s in "LR"})
+            finish(rig, Rw, hp, 0.0, clip, result, bn, dn, soles, torso_t, arm_pts, M, floor); continue
+        b = BVH(C.at(m["file"])); s = leg_scale(rig, b)
         f0, f1 = int(m["from"] / b.dt), int(m["to"] / b.dt)
         more = int(round(0.25 / b.dt)) if clip == "idle" else 0                  # 서 있기: 끝 다음 장면을 얻으려고 조금 더 읽는다
         Rw, hp = retarget(rig, b, np.arange(f0, f1 + more), s, floor)
@@ -521,14 +543,7 @@ def main(cfg_path, out):
             for s in "LR":
                 ang, _ = toe_out(rig, W, s); c = lowest(W, soles[s]) < floor + m["flat_contact"]
                 print("  디딘 프레임마다 맞춘 뒤 %s발의 발끝: %.1f~%.1f도 (맞추기 전 %.1f~%.1f도, 디딘 프레임 %d)" % (s, ang[c].min(), ang[c].max(), *span[s], c.sum()))
-        print("  팔을 벌린 각(가장 큰 것): L %.1f도, R %.1f도" % tuple(clear_arms(rig, Rw, hp, bn, dn, torso_t, arm_pts, M["arm_margin"]).values()))
-        if "ground" in M:                                                        # 게임은 모형의 원점을 땅에 놓는다: 발바닥이 그 높이에 닿게 몸 전체를 올리고 내린다
-            W = rig.fk(Rw, hp); lz = np.minimum(lowest(W, soles["L"]), lowest(W, soles["R"]))
-            dz = M["ground"] - (np.mean(lz) if clip == "idle" else floor); hp[:, 2] += dz
-            print("  발바닥을 땅(%.3f m)에 놓음: 몸 전체를 %+.1f mm 옮김" % (M["ground"], dz * 1000))
-        W = rig.fk(Rw, hp)
-        Q, Pl = rig.local(W)
-        result[clip] = dict(W=W, Q=Q, P=Pl, speed=speed); measure(rig, W, clip)
+        finish(rig, Rw, hp, speed, clip, result, bn, dn, soles, torso_t, arm_pts, M, floor)
     np.savez_compressed(os.path.join(out, "move.npz"), names=np.array(rig.names), fps=fps,
                         **{c + "." + k: v for c, d in result.items() for k, v in d.items()})
     check(rig, bn, dn, sh, result, out, fps)

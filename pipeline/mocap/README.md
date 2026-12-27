@@ -44,6 +44,21 @@
 - 35_25가 가장 넓고, 골반이 옆으로 흔들리는 폭(2.3 cm)도 다른 기록과 비슷해서 곧게 뛴 기록이다. 발꿈치를 더 높이 차올리고 두 발이 모두 뜨는 순간이 있다.
 
 
+## ACCAD의 여성 기록 (영주의 아내)
+
+영주의 아내의 걷기와 서 있기는 [`accad/`](accad)의 기록을 쓴다. [`../body/gait.py`](../body/gait.py)가 옮긴다. CMU의 기록은 대부분 걷는 사람의 성별이 적혀 있지 않아서, 여성이 걸었다고 적힌 기록을 새로 골랐다(Claude가 정한 결정).
+
+- 원본: 오하이오 주립대학교 ACCAD(Advanced Computing Center for the Arts and Design)의 Open Motion Project, "Female 1" ([accad.osu.edu](https://accad.osu.edu/research/motion-lab/mocap-system-and-data))
+- 파일 형식: BVH, 30 fps. 받은 그대로 넣었다.
+- 사용 조건: [Creative Commons Attribution 3.0 Unported](https://creativecommons.org/licenses/by/3.0/). 상업적 제품에도 쓸 수 있지만 **출처를 적어야 한다.** 에셋이나 게임을 내놓을 때 다음 문장을 함께 적는다.
+
+  > Motion capture data by the Advanced Computing Center for the Arts and Design (ACCAD), The Ohio State University, licensed under CC BY 3.0. Modified: averaged into a symmetric loop and retargeted.
+
+| 파일 | 쓰는 동작 | 쓰는 방법 |
+|---|---|---|
+| [`accad/Female1_B03_Walk1.bvh`](accad/Female1_B03_Walk1.bvh) | 걷기 (`walk`) | 걸음 5주기와 그 좌우를 뒤집은 5주기를 겹쳐 평균을 낸 대칭 한 주기 |
+| [`accad/Female1_A04_Look.bvh`](accad/Female1_A04_Look.bvh) | 서 있기 (`idle`) | 5.5초부터 8초 동안의 느린 흔들림만. 고개를 돌리는 움직임과 자세는 쓰지 않는다 |
+
 ## 팔 흔들기의 기준값
 
 [`arm-swing-reference.json`](arm-swing-reference.json)은 여러 사람이 걸을 때 팔을 앞뒤로 흔드는 모양을 잰 값이다. 주인공의 걷기에서 팔을 뒤로 보내는 거리를 맞출 때 기준으로 썼다([`../README.md`](../README.md)의 "팔을 뒤로 보내는 거리").
