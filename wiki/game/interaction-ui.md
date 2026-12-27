@@ -9,6 +9,7 @@ sources:
   - game/godot/scripts/furniture_use.gd
   - game/godot/scripts/main.gd (_use_ui)
   - game/design/interaction-options.jpg
+  - game/design/interaction-focus.jpg
   - game/design/pell-mocap.png
   - '이슈 #65'
   - 아래 표의 웹 문서
@@ -63,6 +64,26 @@ sources:
 - **표시:** 이름만 작게 띄우고, 다가가면 서서히 나타난다. 표시를 직접 눌러도 같은 일을 한다.
 - **버튼:** 할 일을 동사로 적는다. 많아도 둘까지다. 손을 뗄 때 실행해서, 잘못 누르면 밖으로 끌어 그만둘 수 있게 한다.
 - **그만두기:** 조이스틱을 밀면 그만둔다. 지금 가구에서 쓰는 방법과 같다.
+
+## 레드 데드 리뎀션 2와 GTA 6의 방식 (2026-12-28)
+
+사용자가 "Gta6 이나 레데리에서 하는걸 따라해보는건 어때?"라고 했다. 검색 결과가 옮겨 적은 부분만 읽었고, 공략 사이트가 대부분이라 버튼의 자리는 서로 어긋난다.
+
+| 찾은 것 | 출처 |
+|---|---|
+| RDR2: L2를 누르고 있으면 사람에게 집중하고, 인사하기와 시비 걸기 같은 할 일이 뜬다 | [rdr2.org](https://www.rdr2.org/wiki/nonplayable-characters-npcs/), [Twinfinite](https://twinfinite.net/guides/red-dead-redemption-2-talk-to-npcs-start-fight-how/) |
+| GTA 6: 마주 보고 L2를 누르면 인사하기와 놀리기가 뜨고, 상대가 덤비면 달래기와 자극하기로 바뀐다. 할 일은 화면 오른쪽 아래에 뜬다 | [GTA Playbook](https://gtaplaybook.com/gta6/guides/dialogue-and-interactions/), [Leonida Hub](https://leonidahub.org/en/news/how-to-talk-to-people-in-gta-6-greet-taunt-provoke-defuse-flip-someone-off-and-argue-from-your-car) |
+| 오른쪽 아래의 표시는 화면 가운데를 보다가 놓친다는 불평이 있다 | [Giant Bomb 게시판](https://www.giantbomb.com/forums/red-dead-redemption-2-733297/how-can-rdr-2-be-this-bad-with-the-tutorials-1849785/) |
+| 첫 레드 데드 리뎀션의 폰판은 상황에 따라 바뀌는 터치 버튼을 쓴다 | [App Store의 소개](https://apps.apple.com/ca/ipad/story/id1860417482) |
+
+**바. 집중하기 (Claude의 제안, 사용자가 아직 고르지 않았다):** 두 게임의 뼈대는 "사람에게 집중하면 카메라가 당겨지고, 할 일이 그 자리에서 바뀐다"이다. 폰에는 L2가 없고 오래 누르기는 피하기로 했으므로, "말 걸기"를 한 번 누르는 것으로 바꾼다.
+
+![바의 세 장면](../../game/design/interaction-focus.jpg)
+
+- **물건:** 이름과 버튼이 엄지 옆에 함께 뜬다. 물건 위에는 아무것도 띄우지 않는다.
+- **사람:** "말 걸기" 하나만 뜬다. 누르면 카메라가 어깨 너머로 가고, 할 일이 둘로 바뀐다. 조이스틱을 밀면 풀린다.
+- **"다"와 견주면:** 풍경 위에 뜨는 것이 없고 사람을 만나는 느낌이 산다. 대신 붙어 있는 둘 가운데 무엇을 골랐는지는 이름으로만 안다. 사람에게는 한 번 더 눌러야 한다.
+- 그림은 이 게임의 화면에 버튼을 그려 얹은 것이다. 카메라가 움직이는 느낌은 확인하지 않았다. "인사하기"와 "함께 걷기"는 보기다.
 
 ## 공통 구조 (#66, 만들었다)
 
