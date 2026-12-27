@@ -73,6 +73,21 @@ def push_pull(img, w):
     return img * w[..., None] + up * (1 - w[..., None])
 
 
+def mesh_fill(V, T, tid, bary, col, w, hold=30.0):
+    """본 화소의 색을 메시의 점에 모으고, 보지 못한 점은 이웃의 평균이 되게 풀어서 채운다(텍스처의 조각이 나뉘어도 색이 이어진다)"""
+    from scipy.sparse import coo_matrix, diags
+    from scipy.sparse.linalg import factorized
+    n = len(V); m = w > 0; t = T[tid[m]]; b = bary[m] * w[m][:, None]; ws = np.zeros(n); cs = np.zeros((n, 3))
+    for k in range(3):
+        np.add.at(ws, t[:, k], b[:, k])
+        for c in range(3): np.add.at(cs[:, c], t[:, k], b[:, k] * col[m][:, c])
+    e = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]); e = np.unique(np.sort(e, 1), axis=0)
+    A = coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), (n, n)).tocsr(); A = A + A.T; dg = np.asarray(A.sum(1)).ravel()
+    a = hold * np.clip(ws / max(np.median(ws[ws > 0]), 1e-9), 0, 1); solve = factorized((diags(dg + a + 1e-6) - A).tocsc())
+    x = np.stack([solve(a * cs[:, c] / np.maximum(ws, 1e-9)) for c in range(3)], 1)
+    return (bary[..., :, None] * x[T[np.maximum(tid, 0)]]).sum(2)
+
+
 def torso_mid(P, torso):
     """높이마다 몸통의 앞뒤 끝의 가운데(y). 몸을 도는 방위(앞 0도, 옆 90도, 등 180도)의 축이다"""
     zz = P[..., 2]; zs = np.round(zz[torso] / 0.01).astype(int); ys = P[..., 1][torso]; yc_t = {}
@@ -152,7 +167,7 @@ def string_curves(ST, P, torso, suit, st):
 def hand_skin(HS, col, P, arm, bn, nm):
     """손의 살 그림을 MakeHuman의 젊은 여성 살(CC0)에서 가져온다. T 자세 그림의 손은 앞과 뒤에서만 보여서, 손등에 엄지가 얼룩처럼 칠해지고 손톱과 손마디가 없었다.
     몸의 그림이 MakeHuman과 같은 텍스처 좌표를 쓰므로 화소를 그대로 옮기고, 색은 우리 아래팔의 살빛에 맞춘다.
-    HS(설정의 paint.hands): skin(손만 잘라 둔 그림), box(그 그림이 2048 칸의 살 그림에서 놓인 자리), blend(m, 손목에서 잰 아래팔 쪽 끝과 손 쪽 끝), detail(무늬의 세기), tone(손을 아래팔보다 밝게 하는 비)"""
+    HS(설정의 paint.hands): skin(손만 잘라 둔 그림), box(그 그림이 2048 칸의 살 그림에서 놓인 자리), blend(m, 손목에서 잰 자리: 아래팔 쪽 끝의 아래 5 cm에서 살빛을 재고, 두 값의 사이보다 손 쪽을 칠한다), match(m, 이음매의 색을 재는 폭과 손 쪽으로 옅어지는 길이), detail(무늬의 세기), tone(손을 아래팔보다 밝게 하는 비)"""
     N = len(col); k = N / 2048; x0, y0, x1, y1 = [int(round(v * k)) for v in HS["box"]]
     src = np.zeros_like(col); im = Image.open(C.at(HS["skin"])).convert("RGB").resize((x1 - x0, y1 - y0), Image.LANCZOS); src[y0:y1, x0:x1] = np.asarray(im, np.float32)
     for s, sg in (("L", 1), ("R", -1)):
@@ -161,6 +176,17 @@ def hand_skin(HS, col, P, arm, bn, nm):
         fore = side & (a > lo - 0.05) & (a < lo); hand = side & (a > 0.005) & (a < 0.10) & (src.sum(-1) > 0)
         if not fore.any() or not hand.any(): continue
         t, m = np.median(col[fore], 0), np.median(src[hand], 0); new = t * HS.get("tone", 1.0) * np.maximum(src / np.maximum(m, 1), 1e-3) ** HS.get("detail", 1.0)
+        # 손목의 이음매: 손의 텍스처는 손목에서 끊어진다. 손목 둘레의 각도마다 이음매 아래 아래팔의 색을 재서, 손 쪽으로 가며 옅어지게 맞춘다
+        on = side & (src.sum(-1) > 0) & (w > 0); a0 = np.percentile(a[on], 0.5); mt = HS.get("match", [0.012, 0.07]); e1 = np.cross(ax, [0.0, 1.0, 0.0]); e1 /= np.linalg.norm(e1); e2 = np.cross(ax, e1)
+        th = np.arctan2((P - W) @ e2, (P - W) @ e1); below = side & ~on & (a > a0 - 0.03) & (a < a0 + mt[0]); above = on & (a < a0 + mt[0]); B = 36; rows = []
+        for sel, c in ((below, col), (above, new)):
+            i = ((th[sel] + np.pi) / (2 * np.pi) * B).astype(int) % B; n = np.bincount(i, minlength=B).astype(float); m3 = np.stack([np.bincount(i, c[sel][:, q], B) for q in range(3)], 1)
+            g = lambda v: nd.gaussian_filter1d(v, 1.5, axis=0, mode="wrap"); rows.append(g(m3) / np.maximum(g(n), 1e-6)[:, None])
+        ratio = np.clip(rows[0] / np.maximum(rows[1], 1), 0.6, 1.7); u = (th + np.pi) / (2 * np.pi) * B - 0.5; i0 = np.floor(u).astype(int); fr = (u - i0)[..., None]
+        rr = ratio[i0 % B] * (1 - fr) + ratio[(i0 + 1) % B] * fr; fd = np.clip(1 - (a - a0) / mt[1], 0, 1); fd = (fd * fd * (3 - 2 * fd))[..., None]
+        new = np.where(on[..., None], new * rr ** fd, new)
+        w = np.where(on, 1.0, 0.0)                                              # 손의 텍스처 안은 모두 새 살로 덮는다
+        print("손목 %s: 이음매가 관절에서 %.1f cm, 아래팔과 손의 밝기 비 %.2f~%.2f" % (s, a0 * 100, ratio.mean(1).min(), ratio.mean(1).max()))
         col = np.where(w[..., None] > 0, col * (1 - w[..., None]) + new * w[..., None], col)
         far, near = nd.distance_transform_edt(w < 0.5, return_indices=True); rim = ~arm & (far > 0) & (far <= HS.get("bleed_px", 8))      # 칠한 곳의 바깥 테두리도 같은 색으로: 게임이 화소를 섞을 때 갈색이 번지지 않게
         col = np.where(rim[..., None], col[near[0], near[1]], col)
@@ -188,6 +214,7 @@ def main(cfg_path, out):
     acc = np.zeros((N, N, 3)); wsum = np.zeros((N, N)); fb_skin = np.zeros((N, N)); accn = np.zeros((N, N, 3)); wn_sum = np.zeros((N, N))
     ST = Pt.get("strings"); ws_str = np.zeros((N, N)); st = np.zeros((N, N), bool)    # 그림마다 몸 위의 가는 끈으로 본 몫
     EV = Pt.get("suit_even"); ev_target = None
+    HE = Pt.get("hair_edge"); hidden = np.zeros((N, N))                         # 뒤 그림에서 머리카락(과 그 둘레)이 가린 몫
     for view, mirror in (("front", False), ("back", False), ("left", False), ("left", True)):    # 앞과 뒤를 먼저 본다: 옆 그림은 그 둘이 살로 본 곳에 수영복을 칠하지 않는다
         img = np.asarray(Image.open(C.at(cfg["pictures"][view])).convert("RGB"), np.float32); H, W = img.shape[:2]
         cal = see["cal." + view]; ok = see["mask." + view] & ~see["hair." + view]
@@ -223,6 +250,19 @@ def main(cfg_path, out):
         if view == "left":                                                        # 옆 그림의 수영복 앞판은 비스듬히 비쳐서 엉덩이 옆의 살에 얹혔다(앞 그림은 살로 본다)
             seen &= ~(navy & (fb_skin > facing * Pt["side_suit_yield"]))          # 앞이나 뒤 그림이 그 자리를 옆 그림보다 정면으로 보면서 살로 볼 때만 뺀다
         wv = np.where(seen, facing, 0.0)
+        if HE and view in HE["px"]:
+            # 머리카락 표시는 굵은 머리채만 덮어서, 그 밖으로 삐져나온 가는 가닥과 그늘이 등의 살에 노란 줄과 갈색 얼룩으로 칠해졌다. 게임에서 고개를 돌리거나
+            # 걸으면 머리채 밑에서 그 얼룩이 드러났다(12-28). 표시에서 px 화소까지 빼고, feather 화소에 걸쳐 그림의 살로 넘어간다
+            hd = nd.distance_transform_edt(~see["hair." + view]); wh = np.clip((hd - HE["px"][view]) / HE["feather"], 0, 1); wv = wv * wh[yi, xi]
+            if view == "back": hidden = np.where(has & ((Nm @ vd) < 0), 1 - wh[yi, xi], 0)
+        SE = Pt.get("side_suit_edge")
+        if view == "left" and SE:
+            # 천의 가장자리는 남색과 살이 섞여 남색의 문턱을 넘는다. 천만 빼면 그 몇 화소가 골반 앞에 가는 검은 선으로 남았다(12-28). 천에서 px 화소까지 빼고,
+            # 그 밖의 feather 화소에 걸쳐 앞 그림에서 옆 그림으로 부드럽게 넘어간다. 가는 끈의 곁(string 화소)은 건드리지 않는다(허리끈의 곡선이 달라졌다)
+            nv = (img.mean(-1) < Pt["suit_lum"]) & (img[..., 2] > img[..., 0]); thin = nv & ~nd.binary_dilation(nd.binary_opening(nv, iterations=4), iterations=1)
+            lab, n = nd.label(thin, structure=np.ones((3, 3))); big = np.bincount(lab.ravel()) >= SE["string_min"]; big[0] = False; line = big[lab]   # 앞판의 뾰족한 끝은 가늘어도 끈이 아니다
+            si = np.clip(1 - (nd.distance_transform_edt(~(nv & ~line)) - SE["px"]) / SE["feather"], 0, 1) * np.clip(nd.distance_transform_edt(~line) / SE["string"] - 1, 0, 1)
+            sc = np.clip(2 * fb_skin / np.maximum(facing * Pt["side_suit_yield"], 1e-6) - 1, 0, 1); wv = wv * (1 - si[yi, xi] * sc)
         if EV:
             # 컵의 천: 그림마다 빛을 받은 쪽이 달라서, 앞 그림이 끝나고 옆 그림이 이어받는 57도 둘레에 세로 명암 경계가 섰다(앞 그림의 남색 밝기 50대, 옆 그림 20~30대, 12-27).
             # 그림마다 자기가 본 컵 화소만으로 큰 명암과 색을 재서(빛깔마다 가중 평균으로 흐림) 같은 색으로 맞춘 뒤 섞는다. 옆 그림의 남색이 더 파래서 밝기만 맞추면 색의 경계가 남았다.
@@ -289,9 +329,21 @@ def main(cfg_path, out):
     low_c = np.stack([nd.gaussian_filter(np.where(skin, chro[..., c], 0), A["sigma"]) for c in range(3)], -1) / np.maximum(nd.gaussian_filter(skin.astype(float), A["sigma"]), 1e-6)[..., None]
     col = np.where(skin[..., None], col * (mid_c / np.maximum(low_c, 1e-3)) ** wz[..., None], col)
     print("겨드랑이의 구워진 그늘을 밝힘: 가장 크게 %.2f배 (화소 %d)" % (g[skin].max(), (skin & (g > 1.02)).sum()))
+    # 정한 자리의 구워진 그늘과 얼룩(옆 그림의 골반 앞에 멍처럼 짙은 자리, 12-28): 좌우 같은 자리에서 살의 큰 명암과 색을 살 전체의 가운데로 편다. 잔결은 남는다
+    for E in Pt.get("even_spots", []):
+        wz = np.zeros((N, N))
+        for sg in (1, -1):
+            x = np.clip(1 - np.linalg.norm((P - np.array(E["at"]) * [sg, 1, 1]) / np.array(E["radius"]), axis=-1), 0, 1); x = np.clip(x * 2, 0, 1); wz = np.maximum(wz, x * x * (3 - 2 * x))
+        den = np.maximum(nd.gaussian_filter(skin.astype(float), E["sigma"]), 1e-6)
+        lowE = np.stack([nd.gaussian_filter(np.where(skin, col[..., c], 0), E["sigma"]) for c in range(3)], -1) / den[..., None]
+        g = np.clip(mid * mid_c / np.maximum(lowE, 1), 1 / E["max_gain"], E["max_gain"]) ** wz[..., None]
+        col = np.where(skin[..., None], col * g, col); print("%s의 얼룩을 폄: 배율 %.2f~%.2f" % (E["name"], g[skin].min(), g[skin].max()))
     # 그림에 없는 곳은 살빛으로 채운다 (수영복 화소는 채우는 데 쓰지 않는다). 짙은 그늘의 화소는 덜 믿는다: 겨드랑이와 윗도리 옆의 그늘이 채운 곳으로 번졌다
     fillw = np.where(skin, conf, 0) ** 0.5 * np.clip(col.mean(-1) / mid, 0, 1) ** Pt["fill_dark_pow"]
     filled = push_pull(np.where(skin[..., None], col, 0), fillw)
+    if HE:                                                                       # 머리채 밑의 등: 텍스처에서 채우면 조각의 경계(등의 가운데 선, 어깨뼈 위의 호)가 색의 선으로 남아서, 몸의 겉에서 이어 채운다
+        mf = mesh_fill(V, T, tid, bary, col, np.where(has, fillw, 0)); sg = HE["feather"] / 4; t = np.clip(nd.gaussian_filter(hidden, sg) / np.maximum(nd.gaussian_filter(has.astype(float), sg), 1e-3), 0, 1)[..., None]
+        filled = np.where(has[..., None], filled * (1 - t) + mf * t, filled); print("머리채 밑의 등을 몸의 겉에서 이어 채움: 화소 %d" % (hidden > 0.5).sum())
     col = np.where((conf[..., None] > 0) & (suit[..., None] | skin[..., None]), col * conf[..., None] + filled * (1 - conf[..., None]), filled)
     if SV:
         sok = (suit & (wn_sum > 0)).astype(float); scol = push_pull(np.where(sok[..., None] > 0, accn / np.maximum(wn_sum, 1e-9)[..., None], 0), sok)
@@ -344,6 +396,29 @@ def main(cfg_path, out):
     x = np.clip(d / Pt["neck_blend"], 0, 1); s = x * x * (3 - 2 * x)
     col = np.where((has & ~suit)[..., None], acol[k] * (1 - s[..., None]) + col * s[..., None], col)
     print("목에서 살빛을 머리에 맞춘 비: R %.3f, G %.3f, B %.3f (잰 화소 %d)" % (*ratio, band.sum()))
+    if Pt.get("neck_even"):
+        # 목의 색: 앞 그림에서 턱의 그늘과 머리카락 그늘이 구워진 어두운 살과, 머리카락에 가려 새로 채운 밝은 살이 목 옆에서 세로선으로 갈렸다(12-28, 사용자:
+        # "머리를 목에 연결하는 방식 자체가 근본적으로 잘못됐어"). 목의 넓은 명암과 색은 턱선(머리의 그림)과 가슴 위쪽(몸의 그림) 사이를 몸의 겉에서 고르게 이은
+        # 것으로 바꾸고, 힘줄과 빗장뼈의 잔결만 그림에서 남긴다
+        NE = Pt["neck_even"]; ok = has & ~suit & ~arm_px; zc = NE["z"]; x = np.clip((Pd[..., 2] - zc[0]) / (zc[1] - zc[0]), 0, 1); t = np.where(ok, x * x * (3 - 2 * x), 0)
+        rim = ok & (d < NE["rim"]); low0 = lambda im, m, sg: np.stack([nd.gaussian_filter(np.where(m, im[..., c], 0), sg) for c in range(3)], -1) / np.maximum(nd.gaussian_filter(m.astype(float), sg), 1e-3)[..., None]
+        rimc = np.median(acol[k[rim]], 0); src = np.where(rim[..., None], acol[k] * (1 - NE["rim_flat"]) + rimc * NE["rim_flat"], low0(col, ok, NE["sigma"]))    # 턱선의 색도 가운데 값 쪽으로 모은다(귀 밑의 머리카락 그늘 색)
+        tgt = mesh_fill(V, T, tid, bary, src, np.where(rim, 1.0, np.where(ok & (t <= 0), 1.0, 0.0)))
+        seen = ok & (conf > 0.5); det = np.where(seen[..., None], np.clip(col / np.maximum(low0(col, seen, NE["sigma"]), 1), 1 - NE["detail"], 1 + NE["detail"]), 1.0)
+        fe = np.clip(nd.gaussian_filter(seen.astype(float), 4) * 2 - 1, 0, 1)[..., None]; det = 1 + (det - 1) * fe
+        col = col * (1 - t[..., None]) + tgt * det * t[..., None]; print("목의 넓은 색을 턱선과 가슴 사이에서 고르게 이음: 화소 %d, 턱선의 색 (%.0f, %.0f, %.0f)" % ((t > 0.5).sum(), *rimc))
+    if Pt.get("no_spots"):
+        # 작고 둥근 짙은 점(그림의 점과 주근깨): 사용자가 점을 원하지 않는다(12-26). 살의 어두운 작은 조각만 찾아 둘레의 색으로 덮는다. 배꼽과 주름은 크거나 길어서 남는다
+        NS = Pt["no_spots"]; ok = has & ~nd.binary_dilation(suit, iterations=4) & (P[..., 2] > NS["z"][0]) & (P[..., 2] < NS["z"][1]); lu = nd.gaussian_filter(col.mean(-1), 0.8)
+        r = NS["r"]; dk = np.hypot(*np.mgrid[-r:r + 1, -r:r + 1]) <= r; bh = (nd.grey_closing(lu, footprint=dk) - lu) / np.maximum(nd.gaussian_filter(lu, 10), 1)
+        lab, n = nd.label(nd.binary_erosion(ok, iterations=r + 1) & (bh > NS["rel"])); hit = np.zeros(n + 1, bool)
+        for q, ob in enumerate(nd.find_objects(lab)):
+            s1 = lab[ob] == q + 1
+            if not 3 <= s1.sum() <= NS["max_px"]: continue
+            p1 = P[ob][s1]; e1 = 4 * np.sqrt(np.maximum(np.linalg.eigvalsh(np.cov((p1 - p1.mean(0)).T)), 1e-12))[::-1]      # 텍스처가 늘어난 곳에서는 둥근 점도 길쭉하다: 몸 위의 크기(m)로 본다
+            hit[q + 1] = e1[0] <= NS["mm"] / 1000 and e1[0] <= 2.6 * max(e1[1], 0.0008)
+        sp = nd.binary_dilation(hit[lab], iterations=2); ws_ = (ok & ~sp).astype(float); fl = np.stack([nd.gaussian_filter(col[..., c] * ws_, 4) for c in range(3)], -1) / np.maximum(nd.gaussian_filter(ws_, 4), 1e-3)[..., None]
+        m1 = np.clip(nd.gaussian_filter(sp.astype(float), 1.0) * 1.6, 0, 1)[..., None] * ok[..., None]; col = col * (1 - m1) + fl * m1; print("작은 점 %d개를 둘레의 살빛으로 덮음" % hit.sum())
     if Pt.get("hands"): col = hand_skin(Pt["hands"], col, P, has & arm_px & ~suit, bn, nm)
     out_img = np.clip(col, 0, 255).astype(np.uint8)
     Image.fromarray(out_img).save(os.path.join(out, "limb.png"))

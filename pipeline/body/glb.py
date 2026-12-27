@@ -141,6 +141,12 @@ def main(cfg_path, out, dest):
     limb = limb_mesh(cfg, tp, hp, dn, bn)
     skin = head_mesh(hp, names, "skin", bn, dn["v"])
     hair, strand, lash = (head_mesh(hp, names, k) for k in ("hair", "strand", "lash"))
+    LC = cfg.get("hair", {}).get("lining_cut")
+    if LC:
+        # 흘러내린 머리의 안쪽 면(그림의 오른쪽 위 칸, 짙은 갈색): 드레스가 가리던 아래쪽 모서리가, 등이 드러난 몸에서는 성긴 옆 가닥 사이로 어두운 네모 조각으로
+        # 보였다(12-28). 어깨보다 낮은 곳은 등에 얹혀 있어서 안쪽이 보이지 않으므로 뺀다
+        c = hair["uv"][hair["tri"]].mean(1); lin = (c[:, 0] > 0.754) & (c[:, 1] < 0.103); low = lin & (hair["pos"][hair["tri"]][:, :, 2].min(1) < LC["below"])
+        hair["tri"] = hair["tri"][~low]; print("흘러내린 머리의 안쪽 면: 높이 %.2f m 아래의 삼각형 %d개를 뺌 (안쪽 면 %d개 중)" % (LC["below"], low.sum(), lin.sum()))
     w = Writer()
     # 뼈: 노드의 자리는 부모에 대한 상대값 (뿌리만 C를 곱한다)
     Wg = np.einsum("ij,njk->nik", np.block([[CB, np.zeros((3, 1))], [np.zeros((1, 3)), np.ones((1, 1))]]), rest)

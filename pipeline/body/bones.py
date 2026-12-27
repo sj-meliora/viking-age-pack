@@ -189,6 +189,11 @@ def main(cfg_path, out):
     cfg = C.config(cfg_path); sh = np.load(os.path.join(out, "shape.npz"))
     head = SK.reuse_head(cfg); tp = Template.of(cfg)
     names, parent, rest = skeleton(head, sh, tp)
+    # 흘러내린 머리카락 뼈의 부모: 게임이 고개를 돌리면(people.gd의 _look) 머리에 붙은 긴 머리가 판처럼 함께 돌아 등 속으로 들어갔다(12-28).
+    # 위 단은 목을, 가운데와 아래 단은 위가슴을 따르게 하면, 고개를 돌려도 머리채는 등에 얹혀 있고 목덜미에서만 휜다. 동작의 셈(hair.py)은 그대로다
+    for row, to in (cfg.get("joints", {}).get("hair_parents") or {}).items():
+        for i, n in enumerate(names):
+            if n.startswith("hair.") and n.endswith("." + row): parent[i] = names.index(to)
     J = cfg.get("joints", {}).get("neck")
     if J:
         # 0.1.102의 목 관절은 목덜미의 살갗 바로 안쪽(0.7 cm)에 있다. 목뼈(C7)의 몸통은 살갗에서 4~5 cm 앞이므로, 고개를 돌리면 목이

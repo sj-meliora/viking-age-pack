@@ -130,12 +130,13 @@ def bone_frames(rig, W, pts, cols, rows, root_l, rest_l):
         for ri, r in enumerate(rows):
             i = rig.idx["hair.%s.%d" % (c, r)]
             lo_rest = root_l[ci] if ri == 0 else rest_l[ci, ri - 1]; hi_rest = rest_l[ci, ri + 1] if ri + 1 < len(rows) else rest_l[ci, ri]
+            keep = rig.down[hi][:3, :3].T @ rig.down[i][:3, :3]                      # 쉬는 자세에서 머리에 대한 방향. 뼈의 부모가 머리가 아니어도(joints.hair_parents) 셈은 머리에서 한다
             for k in range(F):
                 Mh = W[k, hi]; Rh = Mh[:3, :3]
                 lo = Mh[:3, :3] @ root_l[ci] + Mh[:3, 3] if ri == 0 else pts[k, ci, ri - 1]
                 up = pts[k, ci, ri + 1] if ri + 1 < len(rows) else pts[k, ci, ri]
                 R = rot_between(Rh @ (hi_rest - lo_rest), up - lo)
-                Wn[k, i, :3, :3] = R @ Rh @ rig.keep_local[i]; Wn[k, i, :3, 3] = pts[k, ci, ri]
+                Wn[k, i, :3, :3] = R @ Rh @ keep; Wn[k, i, :3, 3] = pts[k, ci, ri]
     return Wn
 
 
