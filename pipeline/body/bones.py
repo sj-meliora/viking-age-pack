@@ -188,6 +188,14 @@ def main(cfg_path, out):
     cfg = C.config(cfg_path); sh = np.load(os.path.join(out, "shape.npz"))
     head = C.Head(C.at(cfg["head"]["from"])); tp = Template.of(cfg)
     names, parent, rest = skeleton(head, sh, tp)
+    J = cfg.get("joints", {}).get("neck")
+    if J:
+        # 0.1.102의 목 관절은 목덜미의 살갗 바로 안쪽(0.7 cm)에 있다. 목뼈(C7)의 몸통은 살갗에서 4~5 cm 앞이므로, 고개를 돌리면 목이
+        # 목뼈가 아니라 목덜미를 축으로 휜다(사용자가 12-28에 "머리를 목에 연결하는 방식 자체가 근본적으로 잘못됐어"). 관절의 자리만
+        # 앞(-y)과 위로 옮기고 방향은 그대로 둔다. 위가슴(upper_chest)의 쉬는 자세는 옛 자리를 그대로 쓴다
+        i = names.index("neck"); before = rest[i][:3, 3].copy()
+        rest[i][:3, 3] = before + np.array([0.0, -float(J.get("forward", 0.0)), float(J.get("up", 0.0))])
+        print("목 관절을 옮김: (%.3f, %.3f, %.3f) → (%.3f, %.3f, %.3f) m" % (*before, *rest[i][:3, 3]))
     W, face = weights(names, tp, head, sh["tris"])
     if cfg.get("weights", {}).get("neck"): W = neck_blend(W, names, sh["v"], sh["tris"], tp.body, cfg["weights"]["neck"])
     j, w = top4(W); lost = 1 - np.sort(W, 1)[:, -4:].sum(1)

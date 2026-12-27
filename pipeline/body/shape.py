@@ -636,6 +636,32 @@ def cup_bottom(img, cal, x0, z0, z1, lum, step=0.001):
     return np.nan
 
 
+def nape_fill(V, tris, tp, N, pinned):
+    """목덜미를 채워 목을 보통 굵기로 만든다. 0.1.102 머리에 딸려 온 목은 가장 가는 곳(1.45 m쯤)에서 앞뒤 6.8 cm이고(보통 약 10 cm),
+    목덜미가 뒤통수와 등보다 4 cm쯤 파여서 옆에서 보면 머리가 목의 앞 끝에 얹혀 있었다(사용자, 12-28: "머리를 목에 연결하는 방식 자체가
+    근본적으로 잘못됐어"). 그림에서는 머리카락이 목덜미를 가려서 윤곽으로 맞출 수 없으므로, 가운데(x=0) 등선의 목표 N["target"]([높이, 등의 y])을
+    해부학으로 어림해 두고(목뼈 C7에서 뒤통수까지 1.8 cm쯤 오목한 선), 가운데 등선이 목표보다 앞에 있는 만큼 뒤로 민다.
+    0.1.102 머리에 묶인 점(pinned, 목덜미 가운데는 1.457 m 위)은 옮기지 않는다: 옮기면 그 사각형을 0.1.102의 살이 맡지 않게 되어(head.py의 head_parts)
+    게임 파일의 살 삼각형이 17822개에서 16155개로 줄었다. 그 위의 목덜미는 0.1.102 머리를 손보는 단계가 맡는다
+    민 양은 높이에만 따르고, 옆으로 N["x"]에서 0으로, 목의 가운데(y=N["center"])에서 등선 쪽으로 갈수록 커진다. 메시 위에서 펴서 턱이 생기지 않게 한다"""
+    z0, z1 = N["z"]; tz, ty = np.array(N["target"]).T
+    T = tris[tp.body[tris].all(1)] if N.get("body_only", False) else tris
+    Vb = V * [1, -1, 1]; zs, yb = section_front(Vb, T, 0.0, z0, z1, 0.002); yb = -yb; ok = np.isfinite(yb)
+    yb = np.interp(zs, zs[ok], yb[ok]); k = 5; yb = np.convolve(np.pad(yb, k, mode="edge"), np.ones(2 * k + 1) / (2 * k + 1), mode="valid")
+    want = np.interp(zs, tz, ty); add = np.clip(want - yb, 0, N.get("max", 0.03))
+    yc = N.get("center", -0.01); x0, x1 = N["x"]
+    sel = (V[:, 2] > z0) & (V[:, 2] < z1) & (np.abs(V[:, 0]) < x1) & (V[:, 1] > yc)
+    dz = np.interp(V[:, 2], zs, add); back = np.interp(V[:, 2], zs, yb)
+    fx = np.clip((x1 - np.abs(V[:, 0])) / (x1 - x0), 0, 1); fx = fx * fx * (3 - 2 * fx)
+    near = np.clip((V[:, 1] - yc) / np.maximum(back - yc, 0.005), 0, 1); near = near * near * (3 - 2 * near)
+    dy = np.where(sel & ~pinned, dz * fx * near, 0.0)
+    Lp = laplacian(len(V), tris); free = (V[:, 2] > z0 - 0.02) & (V[:, 2] < z1 + 0.02) & (np.abs(V[:, 0]) < x1 + 0.02) & (V[:, 1] > yc - 0.02) & ~pinned
+    for _ in range(N.get("soften", 0)): dy = np.where(free, dy - 0.5 * (Lp @ dy), 0.0)
+    out = V.copy(); out[:, 1] += dy
+    print("목덜미를 채움: " + ", ".join("%.2f m %+.1f cm" % (z, a * 100) for z, a in zip(zs[::10], add[::10])) + "; 옮긴 거리 최대 %.1f mm, 1 mm 넘게 옮긴 점 %d개" % (dy.max() * 1000, (dy > 0.001).sum()))
+    return out
+
+
 def lift_fold(V, tris, tp, see, img, L):
     """lift_once를 passes번 되풀이한다: 옮기는 양을 메시 위에서 펴면 한 번에 다 올라가지 않는다"""
     for k in range(L.get("passes", 1)): print("  [%d번째]" % (k + 1), end=" "); V = lift_once(V, tris, tp, see, img, L)
@@ -730,6 +756,7 @@ def main(cfg_path, out):
         pics = side_pictures(cfg, out, names)
         V = move_back(V, tp.tris, tp, hk, see, skin_back_all(V, tp.tris, pics, B), B)
         if Fr: V = move_back(V, tp.tris, tp, hk, see, skin_front(pics, Fr), dict(B, **Fr), side="front")
+    if "nape" in cfg["shape"]["fit"]: V = nape_fill(V, tp.tris, tp, cfg["shape"]["fit"]["nape"], neck_pin(head, cfg["shape"]["fit"]) >= 1)   # 등을 살에 맞춘 뒤에: 그 전에 채우면 아직 얇은 등까지 밀었다
     s1 = check(V, tp.tris, tp, head, see, imgs, cfg["shape"]["fit"], out, "shape.jpg")
     print("윤곽에 맞춘 뒤 윤곽의 어긋남(mm, 중앙/95%):", {k: tuple(round(float(x), 1) for x in v) for k, v in s1.items()})
     span = leg_span(used); A = cfg.get("arms", {}); ka = A.get("scale", 1.0)
