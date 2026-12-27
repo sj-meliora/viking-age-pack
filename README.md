@@ -44,7 +44,10 @@
 5. **바다로 나간다** (사용자가 정함, 2026-12-27)
    - 다음 콘텐츠는 낚싯배를 타고 근해로 나가서 하는 낚시다. 물 위의 효과를 가장 중요하게 다룬다.
    - 거기에서 배우고 만든 것을 바이킹의 레이드 배를 타고 약탈하러 가는 장면에 쓴다.
-   - 물 위의 효과의 목록과 만드는 차례는 Claude의 제안이고, [`wiki/world/fishing-and-raid.md`](wiki/world/fishing-and-raid.md)에 있다.
+   - 물 위의 효과의 목록과 만드는 차례는 Claude의 제안이고, [`wiki/world/fishing-and-raid.md`](wiki/world/fishing-and-raid.md)에 있다. 할 일은 마일스톤 [근해 낚시](https://github.com/sj-meliora/viking-age-pack/milestone/6)의 이슈로 나눴다.
+6. **상호 작용** (사용자가 정함, 2026-12-27)
+   - 사람이나 물건 근처에 가면 정해진 인터페이스로 상호 작용한다. 할 일은 마일스톤 [상호 작용](https://github.com/sj-meliora/viking-age-pack/milestone/7)에 있다.
+   - 우리 환경에 맞는 방식의 조사와 추천은 [`wiki/game/interaction-ui.md`](wiki/game/interaction-ui.md)에 있다. 방식은 사용자가 아직 고르지 않았다.
 
 ## 아직 정하지 않은 것
 
