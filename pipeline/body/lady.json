@@ -317,5 +317,31 @@
    "walk"
   ],
   "note": "게임이 이 이름의 파일이 있으면 낮 옷 대신 쓴다(people.gd). 몸의 그림은 <이름>-limb.png."
+ },
+ "views": {
+  "note": "views.py: 게임 안에서 앞, 왼쪽 옆, 뒤를 찍어 원본 그림과 견준다 (사용자가 12-27에 고칠 때마다 보여 달라고 함). 자리는 영주의 아내가 머무는 풀밭(guest, 앞이 트였다), 낮. 카메라는 9 m 떨어져 배꼽 높이(0.86 m)에서 수평으로, 세로 화각 12도(입력 그림처럼 원근이 거의 없다). size는 게임이 모델을 키우는 몫(people.gd의 FOLK, 172/168). box는 잘라 낼 칸(게임의 m: 가로 왼쪽, 오른쪽, 세로 아래, 위). restore는 찍은 뒤 게임 폴더로 되돌릴 저장소의 결과. 값은 Claude가 정했다",
+  "who": "lady",
+  "place": "guest",
+  "time": "noon",
+  "distance": 9.0,
+  "height": 0.86,
+  "fov": 12.0,
+  "warm": 2.6,
+  "angles": {
+   "front": 0,
+   "left": 90,
+   "back": 180
+  },
+  "size": 1.0238095,
+  "box": [
+   -0.6,
+   0.6,
+   -0.04,
+   1.8
+  ],
+  "restore": [
+   "pipeline/results/lady/lady-swim.glb",
+   "pipeline/results/lady/lady-swim-limb.png"
+  ]
  }
 }

@@ -3358,6 +3358,7 @@ func _face() -> void:
 # 식구의 모습을 그린다: --test=film --out=<폴더> --cam=<몸에서 본 방위(도)>:<거리>:<높이>[:<보는 높이>],... --frames=36 --from=garden --to=yard
 # --warm=1.2(먼저 걷는 시간) --times=late,night --beside=0.8(주인공을 옆에 나란히 세운다)
 # --mats="skin:rim:0,cloth:roughness:0.9|..." 재질의 값을 |로 나눈 가지마다 바꿔 본다
+# --fov=12 카메라의 세로 화각(도): 멀리서 좁게 찍어 입력 그림처럼 원근이 거의 없게 한다 (영주의 아내의 앞, 옆, 뒤를 그림과 견줄 때)
 func _film() -> void:
 	var dir: String = args.get("out", "user://film")
 	DirAccess.make_dir_recursive_absolute(dir)
@@ -3368,6 +3369,7 @@ func _film() -> void:
 	for c in main.get_children():
 		if c is CanvasLayer: c.visible = false
 	_alone(ps, p)
+	if args.has("fov"): main.camera.fov = float(args["fov"])
 	for tm in str(args.get("times", w.time_name)).split(","):
 		if tm != w.time_name: w.set_time(tm)
 		p.home = w.day_k < People.NIGHT
