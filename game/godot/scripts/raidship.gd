@@ -34,6 +34,7 @@ static func fit(main) -> void:
 	w.beam = wl.y
 	w.power = 4.0
 	w.longest = 13.0
+	w.feather = 0.22
 	w.size = 112.0
 	var s: Spray = ride.spray
 	s.stem = wl.x
