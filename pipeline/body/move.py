@@ -104,14 +104,14 @@ def resample(Rw, hips_pos, src_dt, fps):
     return out, hp
 
 
-def smooth_rot(Rw, sigma):
-    """회전을 프레임 축으로 가우스 필터 (사원수의 부호를 맞춘 뒤)"""
+def smooth_rot(Rw, sigma, mode="nearest"):
+    """회전을 프레임 축으로 가우스 필터 (사원수의 부호를 맞춘 뒤). mode="wrap"이면 끝과 처음이 이어진 고리로 본다"""
     F, n = Rw.shape[:2]; out = Rw.copy()
     for i in range(n):
         q = Rotation.from_matrix(Rw[:, i]).as_quat()
         for f in range(1, F):
             if q[f] @ q[f - 1] < 0: q[f] = -q[f]
-        q = gaussian_filter1d(q, sigma, axis=0, mode="nearest"); q /= np.linalg.norm(q, axis=1, keepdims=True)
+        q = gaussian_filter1d(q, sigma, axis=0, mode=mode); q /= np.linalg.norm(q, axis=1, keepdims=True)
         out[:, i] = Rotation.from_quat(q).as_matrix()
     return out
 
@@ -182,6 +182,37 @@ def steady_head(rig, Rw, rng):
         if p > r: rv[:, a] = (rv[:, a] - rv[:, a].mean()) * (r / p) + rv[:, a].mean()
     Rw[:, h] = (Rotation.from_rotvec(rv) * M).as_matrix() @ rig.T[h][:3, :3]
     return before, [float(np.degrees(np.ptp(rv[:, a]))) for a in axes]
+
+
+def set_world(rig, Rw, i, Rnew):
+    """뼈 i의 세계 회전을 Rnew (F, 3, 3)로 바꾸고, 그 아래의 뼈(손가락까지)는 부모 기준의 회전을 그대로 지켜 따라오게 한다"""
+    old = Rw.copy(); Rw[:, i] = Rnew; below = {i}
+    for j in range(i + 1, len(rig.names)):
+        p = rig.parent[j]
+        if p in below: below.add(j); Rw[:, j] = Rw[:, p] @ np.swapaxes(old[:, p], 1, 2) @ old[:, j]
+
+
+def arm_swing(rig, Rw, hp, A):
+    """걷기의 팔 흔들기를 반대쪽 다리의 움직임에서 만든다. 위팔은 그림의 자세(어깨에 붙은 채 아래로 늘어뜨림)에서 가슴의 옆 축으로 돌리고,
+    팔꿈치는 팔이 앞으로 갈수록 더 굽힌다. 아래팔, 손목, 손은 그림의 자세대로 따라온다.
+    모션 캡처(35_01)의 사람은 팔을 11도만 흔들고 왼팔이 늘 몸 뒤에 있었다(-13~-1도). 평균만 그림의 자세로 옮기면 흔드는 축이 같이 돌아서
+    팔이 옆으로 흔들렸다(12-27). A: amp(도, 앞뒤 폭의 절반), offset(도, 흔들림의 가운데. +면 앞), lag(프레임, 다리보다 늦는 만큼), elbow(도, 팔이 가장 뒤일 때와 가장 앞일 때 더하는 굽힘)"""
+    W = rig.fk(Rw, hp); out = {}
+    for s, o in (("L", "R"), ("R", "L")):
+        v = W[:, rig.idx["shin." + o], :3, 3] - W[:, rig.idx["thigh." + o], :3, 3]
+        a = np.degrees(np.arctan2(-v[:, 1], -v[:, 2]))                           # 반대쪽 넓적다리가 앞으로 기운 각
+        n = np.roll((a - (a.max() + a.min()) / 2) / ((a.max() - a.min()) / 2), int(A.get("lag", 0)))
+        th = A.get("offset", 0.0) + A["amp"] * n; e = A["elbow"][0] + (A["elbow"][1] - A["elbow"][0]) * (n + 1) / 2
+        ch, sh, ua, fa = rig.idx["upper_chest"], rig.idx["shoulder." + s], rig.idx["upper_arm." + s], rig.idx["forearm." + s]
+        ax = (Rw[:, ch] @ rig.down[ch][:3, :3].T) @ np.array([1.0, 0, 0])            # 가슴의 옆 축 (앞으로 흔들면 이 축으로 -각)
+        Rs = Rotation.from_rotvec(ax * np.radians(-th)[:, None]).as_matrix()
+        set_world(rig, Rw, ua, Rs @ Rw[:, sh] @ (rig.down[sh][:3, :3].T @ rig.down[ua][:3, :3]))
+        for nm in ("upper_arm_twist", "forearm", "forearm_twist", "hand"):
+            i = rig.idx[nm + "." + s]; p = rig.parent[i]; set_world(rig, Rw, i, Rw[:, p] @ (rig.down[p][:3, :3].T @ rig.down[i][:3, :3]))
+        ax = (Rw[:, ua] @ rig.down[ua][:3, :3].T) @ np.array([1.0, 0, 0])            # 위팔의 옆 축
+        set_world(rig, Rw, fa, Rotation.from_rotvec(ax * np.radians(-e)[:, None]).as_matrix() @ Rw[:, fa])
+        out[s] = (float(th.min()), float(th.max()))
+    return out
 
 
 def center_to_pose(rig, Rw, names):
@@ -406,6 +437,12 @@ def main(cfg_path, out):
         if clip == "idle":
             N = int(round((m["to"] - m["from"]) * fps)); Rw, hp, dr, dp = close_loop(Rw, hp, N)
             print("서 있기의 끝과 처음을 이음: 뼈의 회전 차이 최대 %.1f도, 엉덩이 %.1f mm를 %d프레임에 나눠 더함" % (dr, dp * 1000, N))
+            if m.get("calm"):
+                # 모션 캡처의 엉덩이 자리는 장면마다 1 mm쯤 떨린다. 서 있는 다리는 거의 다 펴져 있어서(무릎 1~8도), 엉덩관절과 발목의 거리가 1 mm만 바뀌어도
+                # 무릎이 몇 도씩 굽었다 펴지고 무릎이 장면마다 평균 4.4 mm, 크게는 19 mm씩 튀었다(사용자, 12-27: "서 있을 때에는 두 다리가 부들부들 떨려").
+                # 다리를 풀기 전에 엉덩이의 자리와 뼈의 회전을 고리로 이어서 편다: 서 있는 몸의 흔들림(1 Hz보다 느림)은 남고 떨림만 빠진다
+                hp = gaussian_filter1d(hp, m["calm"], axis=0, mode="wrap"); Rw = smooth_rot(Rw, m["calm"], mode="wrap")
+                print("  엉덩이의 자리와 뼈의 회전을 %.1f프레임 폭으로 폄(떨림을 뺌)" % m["calm"])
         if clip == "walk":
             i, j = best_cycle(Rw, hp, fps, *m["cycle"])
             Rw, hz, dr, _ = close_loop(Rw[i:j + 1], hp[i:j + 1], j - i)         # 가장 비슷한 두 장면도 차이가 남아 손이 이음매에서 28 mm 튀었다: 회전과 높이를 잇는다
@@ -453,6 +490,8 @@ def main(cfg_path, out):
                 print("  머리가 흔들리는 폭(숙임, 돌림, 기울임): %.1f, %.1f, %.1f도 → %.1f, %.1f, %.1f도" % (*b, *a))
         arm = [k + "." + s for s in "LR" for k in m["to_picture"]]
         print("  %s의 평균을 그림의 자세로 옮김: " % ", ".join(m["to_picture"]) + ", ".join("%s %.1f도" % (n, d) for n, d in zip(arm, center_to_pose(rig, Rw, arm))))
+        if "arm_swing" in m:
+            print("  팔 흔들기를 반대쪽 다리에서 만듦(앞으로 기운 각): " + ", ".join("%s %.1f~%.1f도" % (s, *v) for s, v in arm_swing(rig, Rw, hp, m["arm_swing"]).items()))
         if clip == "walk":
             W = rig.fk(Rw, hp); deg = {}
             for s in "LR":

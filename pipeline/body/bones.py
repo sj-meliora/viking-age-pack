@@ -117,6 +117,43 @@ def weights(names, tp, head, tris):
     return W, face
 
 
+def cot_laplacian(V, tris):
+    """코탄젠트 라플라시안(대칭, 음의 준정부호가 아닌 쪽): L @ t = 0이 메시 위의 조화 함수"""
+    n = len(V); I, J, X = [], [], []
+    for a, b, c in ((0, 1, 2), (1, 2, 0), (2, 0, 1)):
+        u = V[tris[:, a]] - V[tris[:, c]]; v = V[tris[:, b]] - V[tris[:, c]]
+        cot = np.einsum("ij,ij->i", u, v) / np.maximum(np.linalg.norm(np.cross(u, v), axis=1), 1e-12)
+        cot = np.clip(cot, 0.0, 50.0) * 0.5                                 # 둔각의 음수는 버려 단조롭게 한다
+        I += [tris[:, a], tris[:, b]]; J += [tris[:, b], tris[:, a]]; X += [cot, cot]
+    A = sparse.coo_matrix((np.concatenate(X), (np.concatenate(I), np.concatenate(J))), (n, n)).tocsr()
+    return sparse.diags(np.asarray(A.sum(1)).ravel()) - A
+
+
+def neck_blend(W, names, V, tris, body, N):
+    """목의 가중치를 다시 나눈다. 이전에는 목의 살이 거의 몸통(위가슴)과 목뼈에 반씩 묶이고, 턱 밑부터 갑자기 머리에 묶여서
+    고개를 45도 돌리면 목은 5~19도만 돌고 턱 밑 1 cm 사이에서 25도가 꺾였다(12-27, 사용자: "머리를 목에 연결하는 방식 자체가 근본적으로 잘못됐어").
+    머리에 거의 다 묶인 점(head_at 이상)을 1, 목과 머리에 거의 안 묶인 몸통의 점(torso_below 이하)을 0으로 두고, 그 사이의 목에서
+    메시 위의 조화 함수 t를 푼다(코탄젠트 라플라시안). 그 t로 머리 t^2, 목 2t(1-t), 몸통 (1-t)^2을 준다(번스타인의 세 몫).
+    몸통의 몫은 그 점이 원래 가진 몸통 쪽 뼈(위가슴, 빗장뼈 등)의 비율대로 나눈다. 게임의 _look처럼 목이 0.4, 머리가 1.0을 돌면
+    높이마다 도는 몫이 0.8t + 0.2t^2이 되어 목 전체가 고르게 비틀린다"""
+    iH, iN = names.index("head"), names.index("neck"); iU = names.index("upper_chest")
+    hn = W[:, iH] + W[:, iN]; z = V[:, 2]
+    top = body & (W[:, iH] >= N["head_at"])
+    low = body & (hn <= N["torso_below"])
+    free = body & ~top & ~low & (z > N["z"][0]) & (z < N["z"][1])
+    val = np.where(top, 1.0, 0.0); fixed = ~free
+    rest_b = body & ~top & ~low & ~free; val[rest_b] = W[rest_b, iH] + 0.5 * W[rest_b, iN]   # 범위 밖의 섞인 점은 지금의 값으로 묶는다
+    L = cot_laplacian(V, tris).tocsr(); f = np.nonzero(free)[0]; k = np.nonzero(fixed)[0]
+    from scipy.sparse.linalg import spsolve
+    t = val.copy(); t[f] = spsolve(L[f][:, f].tocsc(), -L[f][:, k] @ val[k]); t = np.clip(t, 0, 1)
+    torso = W[f].copy(); torso[:, iH] = 0; torso[:, iN] = 0; s = torso.sum(1, keepdims=True)
+    torso = np.where(s > 1e-6, torso / np.maximum(s, 1e-9), np.eye(W.shape[1])[iU])
+    tf = t[f, None]; Wn = torso * (1 - tf) ** 2; Wn[:, iN] += (2 * tf * (1 - tf))[:, 0]; Wn[:, iH] += (tf ** 2)[:, 0]
+    W = W.copy(); W[f] = Wn
+    print("목의 가중치: 점 %d개를 머리(%d개)와 몸통 사이의 조화 함수로 다시 나눔" % (len(f), top.sum()))
+    return W
+
+
 def head_weights(head):
     s = np.load(os.path.join(head.folder, "skin.npz")); return s["body.j"], s["body.w"]
 
@@ -152,6 +189,7 @@ def main(cfg_path, out):
     head = C.Head(C.at(cfg["head"]["from"])); tp = Template.of(cfg)
     names, parent, rest = skeleton(head, sh, tp)
     W, face = weights(names, tp, head, sh["tris"])
+    if cfg.get("weights", {}).get("neck"): W = neck_blend(W, names, sh["v"], sh["tris"], tp.body, cfg["weights"]["neck"])
     j, w = top4(W); lost = 1 - np.sort(W, 1)[:, -4:].sum(1)
     print("뼈 %d개, 가중치: 점마다 뼈 4개로 줄이며 버린 몫의 최대 %.3f, 얼굴의 점 %d개는 0.1.102의 가중치" % (len(names), lost.max(), face.sum()))
     parts = {p: remap(head, names, p) for p in C.HAIR_PARTS + ("lash",)}
