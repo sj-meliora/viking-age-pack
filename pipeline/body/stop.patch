@@ -24,7 +24,11 @@
  
  func _speed(p: Dictionary) -> float:
  	var v: Array = p.gait.v
-@@ -361,6 +367,11 @@
+@@ -358,9 +364,15 @@
+ 		for i in 2: feet.append({"off": Vector2.ZERO, "yaw": 0.0, "a": null, "t": null, "h": 0.0, "body": p.yaw, "lift": 0.0})
+ 		p.feet = feet
+ 		p.drop = 0.0
++	p.went = (p.pos as Vector2).distance_to(p.get("trod", p.pos))      # 이 장면에 나아간 거리
  	p.trod = p.pos
  	# 출발하는 첫걸음과 멈추는 마지막 걸음: 공중에 있어야 할 발을 정해서, 두 동작이 섞이는 동안 바닥을 쓸지 않게 든다
  	var walking: bool = p.state == "walk"
@@ -36,7 +40,7 @@
  	if walking != p.get("walked", walking) or not p.has("walked"):
  		p.step_t = 0.0 if p.has("walked") else 9.0
  		var hl: float = p.gait.rise[0][int(float(p.get("phase", 0.0)) * 64.0) % 64]
-@@ -368,17 +379,11 @@
+@@ -368,17 +380,11 @@
  		p.step_foot = 0 if hl > hr else 1
  	p.walked = walking
  	p.step_t += dt
@@ -55,7 +59,7 @@
  	for i in 2:
  		var f: Dictionary = feet[i]
  		var a: Vector3 = gt * sk.get_bone_global_pose(p.gait.ids[i * 2]).origin
-@@ -394,16 +399,8 @@
+@@ -394,16 +400,8 @@
  			on *= smoothstep(0.80, 1.0, u)
  			air = maxf(0.0, 0.035 * sin(PI * u) - maxf(h, 0.0))
  		f.yaw = clampf(f.yaw - turned * on, -HOLD_YAW, HOLD_YAW)
@@ -74,7 +78,7 @@
  		var r: Vector3 = (t - a).rotated(Vector3.UP, f.yaw)
  		var a1: Vector2 = Vector2(a.x, a.z) + f.off
  		var t1: Vector2 = a1 + Vector2(r.x, r.z)
-@@ -428,16 +425,15 @@
+@@ -428,16 +426,15 @@
  		goals.append(Vector3(a1.x, a.y + up + air, a1.y))
  		var hip: Vector3 = gt * sk.get_bone_global_pose(sk.get_bone_parent(sk.get_bone_parent(p.gait.ids[i * 2]))).origin
  		var knee: Vector3 = gt * sk.get_bone_global_pose(sk.get_bone_parent(p.gait.ids[i * 2])).origin
@@ -96,7 +100,7 @@
  	for i in 2:
  		# 다리가 닿지 않는 자리: 발끝을 붙인 채 뒤꿈치를 들고, 그래도 모자라면 발을 몸 쪽으로 놓아준다
  		var hip: Vector3 = legs[i][0] - Vector3(0, p.drop, 0)
-@@ -446,9 +442,7 @@
+@@ -446,9 +443,7 @@
  		var side := Vector3(heel.z, 0, -heel.x).normalized()
  		var pitch := 0.0
  		if goals[i].distance_to(hip) > legs[i][1]:
@@ -107,7 +111,7 @@
  			goals[i] = toe + heel.rotated(side, -pitch)
  		var far: float = sqrt(maxf(pow(legs[i][1], 2.0) - pow(hip.y - goals[i].y, 2.0), 0.0))
  		var out := Vector2(goals[i].x - hip.x, goals[i].z - hip.z)
-@@ -459,20 +453,163 @@
+@@ -459,20 +454,177 @@
  			feet[i].a += pull
  			feet[i].t += pull
  		_leg(sk, gt, p.gait.ids[i * 2], p.gait.ids[i * 2 + 1], goals[i], feet[i].yaw, side, pitch)
@@ -153,7 +157,9 @@
 +		var far: float = v * T * 0.45
 +		var end: Vector2 = p.pos + fw * far
 +		var turn := Quaternion(Vector3.UP, p.yaw + spin * 0.4)
-+		var hl := {"t": -dt, "T": T, "yaw": p.yaw, "spin": spin, "v": v, "far": far, "from": p.pos, "fw": fw, "feet": []}
++		# 이 장면에 이미 나아갔으면 그 자리에서 시작하고, 밖에서(talk.gd) 먼저 세워 나아가지 않았으면 그만큼 앞서 시작한다. 그러지 않으면 한 장면 얼었다가 미끄러진다
++		var moved: bool = float(p.get("went", 0.0)) > v * dt * 0.5
++		var hl := {"t": -dt if moved else 0.0, "T": T, "yaw": p.yaw, "spin": spin, "v": v, "far": far, "from": p.pos, "fw": fw, "feet": []}
 +		for i in 2:
 +			var f: Dictionary = p.feet[i]
 +			var o: Vector3 = turn * (p.gait.still[i][0] * float(p.size))
@@ -179,14 +185,25 @@
 +		if absf(p.drop) > 0.00005: _sink(p, 0.0, dt)
 +		return
 +	hl.t += dt
++	# 멈추는 동안 밖에서(말을 거는 talk.gd) 몸을 돌리면 그만큼을 지우지 않고 이어받는다. 발은 몸과 함께 돌리며, 0.4초에 걸쳐 원래 동작으로 넘긴다
++	if hl.has("last"):
++		var by: float = angle_difference(hl.last, p.yaw)
++		if absf(by) > 0.0002:
++			hl.by = float(hl.get("by", 0.0)) + by
++			hl.out = float(hl.get("out", 0.0))
++	if hl.has("out"): hl.out = minf(float(hl.out) + dt / 0.4, 1.0)
++	var given := Quaternion(Vector3.UP, float(hl.get("by", 0.0)))
 +	var sk: Skeleton3D = p.sk
 +	# 몸: 처음 빠르기에서 시작해 정한 거리에서 멈춘다
 +	var u: float = clampf(hl.t / hl.T, 0.0, 1.0)
 +	p.pos = hl.from + hl.fw * _ease(0.0, hl.v * hl.T, hl.far, u)
-+	p.yaw = wrapf(hl.yaw + _ease(0.0, hl.spin, hl.spin * 0.4, u), -PI, PI)
++	p.yaw = wrapf(hl.yaw + _ease(0.0, hl.spin, hl.spin * 0.4, u) + float(hl.get("by", 0.0)), -PI, PI)
++	hl.last = p.yaw
 +	_place(p)
 +	var gt: Transform3D = sk.global_transform
 +	var fade := 1.0 - smoothstep(hl.end + 0.6, hl.end + 1.1, hl.t)      # 다 선 뒤에는 원래 동작으로 넘긴다
++	fade *= 1.0 - smoothstep(0.0, 1.0, float(hl.get("out", 0.0)))
++	var mid := Vector3(p.pos.x, 0.0, p.pos.y)
 +	var set := []
 +	var need := 0.0
 +	var rise: float = p.get("lift", 0.0)
@@ -195,8 +212,9 @@
 +		var x: float = clampf((hl.t - f.t0) / f.T, 0.0, 1.0)
 +		var g := Vector3(_ease(f.p0.x, f.v0.x * f.T, f.p1.x, x), _ease(f.p0.y, f.v0.y * f.T, f.p1.y, x), _ease(f.p0.z, f.v0.z * f.T, f.p1.z, x))
 +		g.y = maxf(g.y, f.p1.y)
++		g = mid + given * (g - mid)
 +		var s := smoothstep(0.0, 1.0, x)
-+		var q: Quaternion = (f.q0 as Quaternion).slerp(f.q1, s)
++		var q: Quaternion = given * (f.q0 as Quaternion).slerp(f.q1, s)
 +		var tip := 0.0
 +		if i != hl.one: # 모으는 발: 뒤꿈치부터 들려서 낮게 지나와 평평하게 놓인다
 +			var gap: float = Vector2(f.p1.x - f.p0.x, f.p1.z - f.p0.z).length()
@@ -274,7 +292,7 @@
  	var u := (B.origin - A.origin).normalized()
  	var v := (C.origin - B.origin).normalized()
  	var axis := u.cross(v)
-@@ -487,12 +624,16 @@
+@@ -487,12 +639,16 @@
  	var qa := sw * A.basis.get_rotation_quaternion()
  	var qb := sw * kn * B.basis.get_rotation_quaternion()
  	var tilt := Quaternion((gt.basis.inverse() * side).normalized(), -pitch)
@@ -296,7 +314,7 @@
  
  # 자리의 그물에서 가장 짧은 길을 찾는다
  func route(from: String, to: String) -> Array:
-@@ -544,7 +685,8 @@
+@@ -544,7 +700,8 @@
  func _stand(p: Dictionary, secs: float) -> void:
  	p.state = "stand"
  	p.left = secs
@@ -306,7 +324,7 @@
  
  # 지금 가 있어야 할 자리
  func _want(p: Dictionary) -> String:
-@@ -583,17 +725,18 @@
+@@ -583,17 +740,18 @@
  		if p.state == "walk": _walk(p, dt, h)
  		else:
  			p.going = 0.0
@@ -333,7 +351,7 @@
  					var to: String = p.goal if p.goal != "" else _want(p)
  					var rest: Array = p.route
  					p.state = "walk"
-@@ -652,18 +795,19 @@
+@@ -652,18 +810,19 @@
  		if k == "cloth": m.set_shader_parameter("sunward", w.sun.global_basis.z)
  
  # 가려는 쪽을 주인공이나 먼저 온 사람이 막고 있는가
@@ -358,7 +376,7 @@
  		_stand(p, 0.8)
  		return
  	var last: bool = p.route.size() == 1
-@@ -684,11 +828,15 @@
+@@ -684,11 +843,15 @@
  	var off := angle_difference(p.yaw, want)
  	# 크게 돌아설 때는 제자리에서 잔걸음으로 돈다
  	var ahead := smoothstep(1.9, 0.6, absf(off))
@@ -377,7 +395,7 @@
  	p.coast = p.speed
  	(p.ap as AnimationPlayer).speed_scale = adv * p.gait.dur / dt
  	p.phase = fposmod(p.phase + adv, 1.0)
-@@ -701,12 +849,12 @@
+@@ -701,12 +864,12 @@
  			if fposmod(float(t[0]) - was - lead / p.gait.dur, 1.0) <= adv:
  				var f: Vector3 = p.sk.global_transform * (p.sk as Skeleton3D).get_bone_global_pose(p.gait.ids[t[2]]).origin
  				stepped.emit(p, t[1], Vector3(f.x, p.y, f.z))
