@@ -28,13 +28,14 @@
  
  func _speed(p: Dictionary) -> float:
  	var v: Array = p.gait.v
-@@ -340,6 +343,148 @@
+@@ -340,6 +343,157 @@
  	p.block.a = p.pos
  	p.block.b = p.pos
  
 +# 땅에 닿은 발을 붙잡는다: 두 동작이 섞이거나 몸이 도는 동안 닿은 발이 옮겨 간 만큼을 되돌린 자리로 다리를 다시 접는다(허벅지, 정강이, 발).
 +# 발이 뜨면 그 사이에 원래 자리로 돌아간다
 +const HOLD := 0.35         # 붙잡는 거리의 끝 (m)
++const APART := 0.06        # 두 발목 사이의 가장 좁은 폭 (m)
 +const HOLD_YAW := 0.70     # 붙잡는 각의 끝 (rad)
 +func _plant(p: Dictionary, dt: float) -> void:
 +	var sk: Skeleton3D = p.sk
@@ -102,6 +103,14 @@
 +			f.off = (f.off + back * on).limit_length(HOLD)
 +			a1 = Vector2(a.x, a.z) + f.off
 +			t1 = a1 + Vector2(r.x, r.z)
++		# 뜬 발이 디딘 발 앞을 가로지르지 않게 옆으로 벌린다
++		var o = feet[1 - i].a
++		if o != null and on < 1.0:
++			var left := Vector2(cos(p.yaw), -sin(p.yaw)) * (1.0 if i == 0 else -1.0)
++			var lack: float = maxf(0.0, APART - (a1 - o).dot(left)) * (1.0 - on)
++			f.off += left * lack
++			a1 += left * lack
++			t1 += left * lack
 +		f.a = a1
 +		f.t = t1
 +		var up := maxf(0.0, -h)
@@ -177,7 +186,37 @@
  # 자리의 그물에서 가장 짧은 길을 찾는다
  func route(from: String, to: String) -> Array:
  	var best := {from: 0.0}
-@@ -412,6 +557,14 @@
+@@ -366,11 +520,27 @@
+ 	p.goal = to
+ 	if p.state != "walk":
+ 		p.state = "walk"
+-		var ps: Array = p.gait.pass
+-		p.phase = ps[0] if ps.size() > 0 else 0.0
++		p.phase = _lead(p)
+ 		(p.ap as AnimationPlayer).play("walk", 0.32)
+ 		(p.ap as AnimationPlayer).seek(p.phase * p.gait.dur, false)
+ 
++# 첫걸음을 떼는 자리: 도는 쪽의 발이 먼저 나가야 두 다리가 엇갈리지 않는다
++func _lead(p: Dictionary) -> float:
++	var ps: Array = p.gait.pass
++	if ps.is_empty(): return 0.0
++	if p.route.is_empty(): return ps[0]
++	var d: Vector2 = at(p.route[0]) - p.pos
++	var k := 0 if angle_difference(p.yaw, atan2(d.x, d.y)) > 0.0 else 1      # 0: 왼발, 1: 오른발
++	var best: float = ps[0]
++	var most := -INF
++	for f in ps:
++		var i := int(float(f) * 64.0) % 64
++		var m: float = p.gait.rise[k][i] - p.gait.rise[1 - k][i]
++		if m > most:
++			most = m
++			best = f
++	return best
++
+ func _stand(p: Dictionary, secs: float) -> void:
+ 	p.state = "stand"
+ 	p.left = secs
+@@ -412,6 +582,14 @@
  			else: p.goal = ""       # 다음 자리에 닿으면 새로 고른다
  		if p.state == "walk": _walk(p, dt, h)
  		else:
@@ -192,7 +231,16 @@
  			p.left -= dt
  			if not p.route.is_empty(): # 주인공이 길을 막아서 서 있다
  				p.held += dt
-@@ -438,6 +591,7 @@
+@@ -419,7 +597,7 @@
+ 					var to: String = p.goal if p.goal != "" else _want(p)
+ 					var rest: Array = p.route
+ 					p.state = "walk"
+-					p.phase = p.gait.pass[0]
++					p.phase = _lead(p)
+ 					(p.ap as AnimationPlayer).play("walk", 0.32)
+ 					(p.ap as AnimationPlayer).seek(p.phase * p.gait.dur, false)
+ 					p.route = rest
+@@ -438,6 +616,7 @@
  		var cd: float = cam.distance_to(p.node.position)
  		if cd < LIVE:
  			p.ap.advance(dt)
@@ -200,7 +248,7 @@
  			_look(p, dt, hero)
  		var sh := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cd < SHADOW else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  		for mi in p.meshes:
-@@ -508,7 +662,9 @@
+@@ -508,7 +687,9 @@
  	p.yaw = wrapf(p.yaw + clampf(off * 6.0, -TURN, TURN) * dt, -PI, PI)
  	var adv: float = dt / p.gait.dur * lerpf(0.85, 1.0, ahead)
  	var was: float = p.phase
