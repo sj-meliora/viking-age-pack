@@ -42,6 +42,7 @@
 - [농장의 울타리, 다리, 밭, 텃밭](world/farm-fields.md): 배치 초안의 울타리와 길, 밭을 게임에 놓았다.
 - [피요르드 농장의 배치 초안](world/farm-layout.md): 둥근 풀밭(지름 36 m)을 바이킹 시대의 피요르드 농장으로 바꾸려고 Claude가 그린 배치 초안이다.
 - [마당 둘레의 우물, 장작더미, 창고, 돼지우리](world/farm-yard.md): 배치 초안의 4~7번을 게임에 놓았다.
+- [다음 콘텐츠, 근해 낚시와 레이드 배](world/fishing-and-raid.md): 다음 콘텐츠는 낚싯배를 타고 근해로 나가서 하는 낚시다.
 - [피요르드의 땅 굽기](world/fjord-terrain.md): `pipeline/terrain/fjord.py`가 땅의 높이 함수이고, `pipeline/terrain/bake.py`가 그것을 게임이 읽는 메시, 색칠 그림, 걸을 수 있는 범위, 숲의 나무 자리, 폭포의 선으로 굽는다.
 - [실제 피요르드의 벽을 재는 방법](world/fjord-wall-measurement.md): "빙하가 깎은 벽처럼 보이는가"를 느낌이 아니라 숫자로 판단하려고, 실제 피요르드 네 곳의 높이 자료와 게임의 벽을 같은 스크립트로 재서 견준다.
 - [가구와 전리품](world/furniture.md): 롱하우스 안의 가구 일곱 가지(부부 침대, 아이 침대, 식탁, 긴 의자, 전리품 거치대, 방패, 검)를 `pipeline/structures/furniture.py`가 물체마다 GLB 하나로 만든다.
