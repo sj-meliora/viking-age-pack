@@ -9,6 +9,8 @@ const CAM_MARGIN := 0.22 # 카메라를 벽에서 떼어 놓는 거리 (m)
 
 var w: World
 var footprints := [] # 풀이 나지 않는 밑자리: [가운데 (x, z), 돌린 각도, 반폭]
+var oar_mesh: Mesh
+var boat_info := {}
 var boats := [] # 물에 떠서 흔들리는 것: [노드, 놓은 자리]
 var _shields := {} # 바깥용으로 고친 방패의 메시. 두 방패가 나눠 쓴다
 # 방패의 색은 어두운 집 안에 맞춘 것이라 햇빛 아래에서는 앞면이 새하얗다. 볕에 바래고 흙이 묻은 만큼 낮춘다.
@@ -73,6 +75,9 @@ func _materials() -> void:
 		hm.set_shader_parameter("rough", wm.roughness)
 		hm.set_shader_parameter("tint", Vector3(wm.albedo_color.srgb_to_linear().r, wm.albedo_color.srgb_to_linear().g, wm.albedo_color.srgb_to_linear().b))
 		mats["hull"] = hm
+		var om: ShaderMaterial = hm.duplicate()
+		om.set_shader_parameter("oar", 1.0)
+		mats["oar"] = om
 	# 감긴 밧줄: 줄과 꼬임을 그림에 둔다 (rope.py). 줄을 하나씩 모형으로 만들면 멀리서 화소보다 가늘어져 일렁인다 (#22)
 	if ResourceLoader.exists("res://assets/farm/rope.png"):
 		var rp: ShaderMaterial = w._shader_mat("res://shaders/rope.gdshader")
@@ -123,6 +128,9 @@ func _place(kind: String, items: Array) -> void:
 	var meshes := {}
 	for mi in scn.find_children("*", "MeshInstance3D", true, false): meshes[String(mi.name)] = mi.mesh
 	scn.free()
+	if meshes.has("oar"): # 배와 노 (#61). 노는 boat_ride.gd가 배에 얹는다
+		oar_mesh = meshes.oar
+		boat_info = shape.boat
 	var batch := {} # 묶음 이름 → {재질 이름 → SurfaceTool}
 	for it in items:
 		var nm := String(it.name)
@@ -317,7 +325,7 @@ func rock(dt: float) -> void:
 		var now: Transform3D = boats[0][0].transform
 		w.water_mat.set_shader_parameter("hull_tilt", Vector3(-now.basis.x.y, -now.basis.z.y, at.origin.y - now.origin.y))
 		w.water_mat.set_shader_parameter("hull_man", aboard)
-		w.water_mat.set_shader_parameter("hull_dim", Vector4(WATERLINE.x, WATERLINE.y, glide, _drift))
+		w.water_mat.set_shader_parameter("hull_dim", Vector4(WATERLINE.x, WATERLINE.y, maxf(glide, 0.0), _drift))
 
 # 카메라가 들어가면 안 되는 곳인가: 창고의 벽과 지붕
 func solid(p: Vector3) -> bool:

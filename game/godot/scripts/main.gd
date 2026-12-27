@@ -71,6 +71,7 @@ var result_label: Label
 var result_buttons: HBoxContainer
 var bench: Bench
 var interact: Interact # 가까이 있는 사람이나 물건 고르기 (#66)
+var cam_look := 0.0 # 이번 프레임에 손가락으로 화면을 돌린 크기
 var ride: BoatRide # 배에 앉아 물 위를 미끄러지는 시험 (#59)
 var use: FurnitureUse # 가구 쓰기: 앉기, 눕기, 전리품 보기 (#47)
 var use_box: HBoxContainer
@@ -581,7 +582,7 @@ func step(dt: float) -> void:
 	hero.set_bounce(lerpf(world.bounce, 0.012, hero_in_k))
 	var look := input.take_look()
 	var stick := input.vector()
-	if not ride.step(dt) and not use.step(dt, stick): hero.step(dt, stick, cam.yaw)
+	if not ride.step(dt, stick) and not use.step(dt, stick): hero.step(dt, stick, cam.yaw)
 	interact.step(dt, not use.busy() and not ride.busy())
 	_use_ui()
 	world.wind_at = Vector2(hero.position.x, hero.position.z)
@@ -647,6 +648,7 @@ func _cam_floor(p: Vector3) -> float:
 
 func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom": 1.0}) -> void:
 	var px := 720.0 / maxf(get_viewport().get_visible_rect().size.y, 1.0) # 화면의 크기와 상관없이 같은 빠르기로 돈다
+	cam_look = absf(look.x) + absf(look.y)
 	cam.yaw -= look.x * 0.0065 * px
 	cam.pitch = clampf(cam.pitch + look.y * 0.004 * px, PITCH_MIN, 1.1)
 	cam.dist = clampf(cam.dist * look.zoom, 2.0, 9.0)

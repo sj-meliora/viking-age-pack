@@ -127,7 +127,7 @@ func _ready() -> void:
 	if args.get("grass", "") == "0":
 		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "ride", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "ride", "row", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -141,7 +141,9 @@ func _ready() -> void:
 		"use": _use()
 		"interact": _interact()
 		"ride": _ride()
+		"row": _row()
 		"usefilm": await _usefilm()
+		"rowfilm": await _rowfilm()
 		"film": await _film()
 		"face": await _face()
 		"camera": _camera_sway()
@@ -982,6 +984,8 @@ func _ride() -> void:
 	print("버튼: ", main.interact.labels(), " 설 수 있는 자리 ", w.can_be(r.stand))
 	if main.interact.labels()[0] == "" or not w.can_be(r.stand): bad.append("버튼")
 	main._press(0)
+	for i in 20: main.step(dt)
+	r.begin(0.0, 0.0) # 정해 둔 길로 간다. 조이스틱으로 모는 시험은 --test=row다 (#61)
 	var n := 0
 	var prev = null
 	var jerk := 0.0
@@ -1028,6 +1032,143 @@ func _ride() -> void:
 		var fa := FileAccess.open(args.out, FileAccess.WRITE)
 		fa.store_string(JSON.stringify(path))
 	print("배 시험: ", "통과" if bad.is_empty() else "::error::실패 " + ", ".join(bad))
+
+# 노 젓기의 조작을 시험한다 (#61): 빨라지고 느려지는 시간, 도는 시간, 손과 노의 사이, 아무렇게나 몰 때 뭍과 선착장과 바위를 뚫거나
+# 끼지 않는지, 카메라가 튀지 않는지, 돌아와 내릴 수 있는지. --minutes=아무렇게나 모는 시간(분), --out=<파일>에 다닌 자리를 적는다
+func _row() -> void:
+	var r: BoatRide = main.ride
+	var h: Hero = main.hero
+	var dt := 1.0 / 30.0
+	var bad := []
+	var stick := {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
+	h.place(r.stand.x, r.stand.y - 0.6, 0.0)
+	main.input.override = stick
+	main._update_camera(0.0, true)
+	for i in 12: main.step(dt)
+	main._press(0)
+	for i in 30: main.step(dt)
+	if r.phase != "go" or r.auto: bad.append("타기")
+	var s := {"gap": 0.0, "deep": -INF, "deep_at": Vector2.ZERO, "jerk": 0.0, "jerk_at": "", "prev": null, "vel": null, "far": 0.0}
+	var track := []
+	var go := func(x: float, y: float, run: bool, secs: float) -> void:
+		stick.x = x
+		stick.y = y
+		stick.m = minf(Vector2(x, y).length(), 1.0)
+		stick.run = run
+		for i in int(secs / dt):
+			main.step(dt)
+			s.gap = maxf(s.gap, maxf(r.row.gap[0], r.row.gap[1]))
+			for q in BoatRide.HULL:
+				var p: Vector2 = r.at + Vector2(q.x * cos(r.yaw) + q.y * sin(r.yaw), -q.x * sin(r.yaw) + q.y * cos(r.yaw))
+				var b: float = r.block(p)
+				if b > s.deep:
+					s.deep = b
+					s.deep_at = p
+			var c: Vector3 = main.camera.position
+			if s.prev != null:
+				var vel: Vector3 = (c - s.prev) / dt
+				if s.vel != null and (vel - s.vel).length() > s.jerk:
+					s.jerk = (vel - s.vel).length()
+					s.jerk_at = "%.0f, %.0f 막힘 %s yaw %.2f cam %.2f dist %.2f clear %.2f ground %.2f eye %s v %.2f" % [r.at.x, r.at.y, r.blocked, r.yaw, main.cam.yaw, main.cam.dist, main.cam_clear, main.cam_ground, r.eye, r.v]
+				s.vel = vel
+			s.prev = c
+			s.far = maxf(s.far, r.at.distance_to(r.stand))
+			if i % 15 == 0: track.append([snappedf(r.at.x, 0.1), snappedf(r.at.y, 0.1)])
+	# 곧장 나아가기
+	go.call(0.0, -1.0, false, 1.0)
+	var t0 := 1.0
+	while r.v < 1.5 and t0 < 30.0:
+		go.call(0.0, -1.0, false, 0.1)
+		t0 += 0.1
+	go.call(0.0, -1.0, false, 6.0)
+	var a := r.at
+	go.call(0.0, -1.0, false, 8.0)
+	var mean := r.at.distance_to(a) / 8.0
+	go.call(0.0, -1.0, true, 8.0)
+	a = r.at
+	go.call(0.0, -1.0, true, 8.0)
+	var fast := r.at.distance_to(a) / 8.0
+	a = r.at
+	var t1 := 0.0
+	while r.v > 0.4 and t1 < 60.0:
+		go.call(0.0, 0.0, false, 0.1)
+		t1 += 0.1
+	print("1.5 m/s까지 %.1f초, 끝까지 밀 때 %.2f m/s, 달리기 %.2f m/s, 손을 놓고 0.4 m/s까지 %.1f초 %.0f m" % [t0, mean, fast, t1, r.at.distance_to(a)])
+	# 제자리에서 반 바퀴
+	go.call(0.0, 0.0, false, 6.0)
+	var y0 := r.yaw
+	var tt := 0.0
+	while absf(wrapf(r.yaw - y0, -PI, PI)) < 2.6 and tt < 40.0:
+		go.call(0.0, 1.0, false, 0.1)
+		tt += 0.1
+	print("뒤로 돌기 %.1f초, 그동안 옮겨 간 거리와 빠르기 %.2f m/s" % [tt, r.vel.length()])
+	print("벌어진 손 %.1f cm, 카메라의 빠르기가 한 장 사이에 바뀐 폭 %.3f m/s (%s)" % [s.gap * 100.0, s.jerk, s.jerk_at])
+	if s.gap > 0.02: bad.append("손")
+	if s.jerk > 0.25: bad.append("카메라")
+	# 아무렇게나 몰기: 2~9초마다 방향을 바꾼다. 다섯 번에 두 번은 뭍을 향한다
+	var g := RandomNumberGenerator.new()
+	g.seed = 61
+	var left := float(args.get("minutes", "12")) * 60.0
+	var stuck := []
+	while left > 0.0:
+		var secs := g.randf_range(2.0, 9.0)
+		var an := g.randf() * TAU
+		if g.randf() < 0.4: # 뭍이나 선착장 쪽
+			var to: Vector2 = Vector2(g.randf_range(-70.0, 60.0), 18.0) - r.at if g.randf() < 0.6 else r.stand - r.at
+			an = wrapf(main.cam.yaw + PI - atan2(to.x, to.y), -PI, PI)
+		var p0 := r.at
+		var y1 := r.yaw
+		go.call(sin(an), -cos(an), g.randf() < 0.3, secs)
+		left -= secs
+		if secs > 6.0 and p0.distance_to(r.at) < 0.3 and absf(wrapf(r.yaw - y1, -PI, PI)) < 0.1: stuck.append(r.at.snapped(Vector2.ONE * 0.1))
+	print("아무렇게나 몰기: 막힌 곳으로 들어간 깊이 %.3f m (%.1f, %.1f), 가장 먼 곳 %.0f m, 벌어진 손 %.1f cm, 카메라 %.3f m/s (%s), 끼인 자리 %d %s" % [s.deep, s.deep_at.x, s.deep_at.y, s.far, s.gap * 100.0, s.jerk, s.jerk_at, stuck.size(), stuck.slice(0, 6)])
+	if s.deep > 0.02: bad.append("뚫음")
+	if s.gap > 0.02: bad.append("손(아무렇게나)")
+	main._press(0)
+	for i in 40: main.step(dt)
+	var p1 := h.position
+	stick.x = 0.0
+	stick.y = -1.0
+	stick.m = 0.5
+	stick.run = false
+	main.cam.yaw = 0.0
+	for i in 60: main.step(dt)
+	if h.position.distance_to(p1) < 0.8 or h.use_on or h.afloat or r.phase != "": bad.append("내린 뒤")
+	if args.has("out"):
+		var fa := FileAccess.open(args.out, FileAccess.WRITE)
+		fa.store_string(JSON.stringify(track))
+	print("노 젓기 시험: ", "통과" if bad.is_empty() else "::error::실패 " + ", ".join(bad))
+
+# 노를 젓는 모습을 굽는다 (#61): --cams=방위:거리:높낮이,... (뱃머리에서 잰 도, m, 도), --n=장 수, --every=몇 프레임마다, --stick=x:y(세기 1), --at=길의 몇 m, --warm=굽기 전에 젓는 초
+# --look=hand이면 +x 쪽 손을, oar이면 +x 쪽 날을 본다
+func _rowfilm() -> void:
+	var out: String = args.get("out", "user://row")
+	DirAccess.make_dir_recursive_absolute(out)
+	var r: BoatRide = main.ride
+	var st := String(args.get("stick", "0:-1")).split_floats(":")
+	var stick := {"x": st[0], "y": st[1], "m": minf(Vector2(st[0], st[1]).length(), 1.0), "run": args.get("run", "") == "1"}
+	r.begin(float(args.get("at", "60")), float(args.get("v0", "1.6")))
+	r.auto = false
+	main.cam.yaw = r.yaw + PI
+	var dt := 1.0 / 30.0
+	for i in int(float(args.get("warm", "4")) * 30.0): _step(dt, stick)
+	var cams := String(args.get("cams", "150:5:12")).split(",")
+	for i in int(args.get("n", "8")):
+		for j in int(args.get("every", "8")): _step(dt, stick)
+		for c in cams.size():
+			var q := cams[c].split_floats(":")
+			var tf: Transform3D = main.world.yard.boats[0][0].transform
+			var to: Vector3 = tf * Vector3(0, 0.75, -0.3)
+			var what := String(args.get("look", ""))
+			if what == "hand": to = main.hero.rig.sk.global_transform * main.hero.rig.sk.get_bone_global_pose(main.hero.rig.sk.find_bone("middle.01.R")).origin
+			if what == "oar": to = r.row.blade[0]
+			var a := r.yaw + deg_to_rad(q[0])
+			main.camera.look_at_from_position(to + Vector3(sin(a) * cos(deg_to_rad(q[2])), sin(deg_to_rad(q[2])), cos(a) * cos(deg_to_rad(q[2]))) * q[1], to)
+			main.world.update_reflection(main.camera)
+			await RenderingServer.frame_post_draw
+			await RenderingServer.frame_post_draw
+			_save(out.path_join("c%d-%02d.png" % [c, i]))
+		print("%02d phase %.2f amp %.2f %.2f v %.2f turn %.2f gap %.3f %.3f" % [i, r.row.phase, r.row.amp.x, r.row.amp.y, r.v, r.turn, r.row.gap[0], r.row.gap[1]])
 
 # 가구를 쓰는 모습을 굽는다: --spot=lie|sit|look, --every=몇 프레임마다, --cam=game(게임의 카메라, --yaw로 방향) 또는
 # 방위:거리:높이(가구를 옆에서 본 고정 카메라), --sleep=1이면 아침까지 잔다, --time=시각, --stay=머무는 초, --ui=1이면 버튼도 보인다

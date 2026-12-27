@@ -10,6 +10,8 @@ uniform vec3 tint = vec3(1.0);
 uniform float nrm = 1.0;
 uniform float rough = 1.0;
 uniform float wet_top = 0.075;  // 물 위로 젖어 있는 높이 (m)
+uniform float oar = 0.0;         // 1이면 노: 날 쪽(+x)이 젖고, 물에 잠긴 몫은 그리지 않는다 (#61)
+uniform float soak = 0.0;        // 노의 날이 젖은 정도. 저을 때에만 젖는다
 uniform vec3 sea_light = vec3(0.0); // 물에서 되비친 하늘의 빛. world.gd가 시각과 날씨에 맞춰 넣는다
 global uniform float fsr_bias;
 
@@ -23,14 +25,16 @@ varying vec3 lpos;
 void vertex() {
 	wy = (MODEL_MATRIX * vec4(VERTEX, 1.0)).y;
 	lpos = VERTEX;
-	outer = smoothstep(0.0, 0.25, NORMAL.x * sign(VERTEX.x) + 0.35 * NORMAL.z * sign(VERTEX.z)); // 바깥을 보는 널
+	outer = smoothstep(0.0, 0.25, NORMAL.x * sign(VERTEX.x) + 0.35 * NORMAL.z * sign(VERTEX.z)) * (1.0 - oar); // 바깥을 보는 널
 }
 
 void fragment() {
+	if (oar > 0.5 && wy < -0.015) discard; // 비친 그림에서 물 밑의 날이 물 위로 뒤집혀 보이지 않게 한다
 	vec3 c = texture(color_tex, UV, fsr_bias).rgb * COLOR.rgb * tint;
 	float up = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y;
 	float edge = wet_top * (0.55 + 0.9 * texture(noise_b, vec2(lpos.z * 0.55, 0.3)).r);
 	float wet = (1.0 - smoothstep(edge * 0.55, edge * 1.35, wy)) * outer;
+	wet = max(wet, oar * soak * smoothstep(1.15, 1.45, lpos.x));
 	c *= 1.0 - 0.45 * wet; // 젖은 나무는 짙다
 	ALBEDO = c;
 	NORMAL_MAP = texture(normal_tex, UV, fsr_bias).rgb;

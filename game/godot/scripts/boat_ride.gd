@@ -1,21 +1,30 @@
 class_name BoatRide
 extends RefCounted
-# 배에 앉아 농장 앞의 물을 한 바퀴 미끄러지는 시험 (#59, Claude가 정한 결정). 노 젓기와 조작은 아직 없다(#61).
-# 비친 모양의 떨림과 폰의 시간을 먼저 재려고 만들었다. 선착장에서 배에 다가가면 버튼이 뜬다(interact.gd).
-# - 배는 정해 둔 길(PATH)을 따라 가고, 흔들림은 yard.gd의 것을 그대로 쓴다. 카메라는 흔들림을 따라가지 않는다.
-# - 앉은 자세는 긴 의자에 앉는 동작(furniture_motion.py)에서 다리를 낮은 널에 맞게 앞으로 뻗고, 손을 그 넓적다리에 얹은 것이다.
+# 노를 저어 농장 앞의 물을 다니는 배 (#61, Claude가 정한 결정). 선착장에서 배에 다가가면 버튼이 뜬다(interact.gd).
+# - 조이스틱을 민 쪽으로 뱃머리를 돌리며 나아간다(걷기와 같이 카메라가 보는 쪽이 앞이다). 몸과 노의 움직임은 rowing.gd가 정한다.
+# - 배는 무겁다: 당길 때마다 조금씩 빨라지고, 손을 놓으면 십여 초를 미끄러지다 선다. 옆으로는 잘 밀리지 않는다.
+# - 물이 얕은 곳, 선착장, 바위, 범위의 끝에서는 밀려나며 비켜 돈다.
+# - 시험과 "재기"는 정해 둔 길(PATH)을 같은 빠르기로 가는 begin(거리, 빠르기)을 쓴다 (#59). 앞의 판과 같은 자리를 견주기 위해서다.
 
-const TOP := 2.0    # m/s. 노 둘로 느긋하게 젓는 작은 배의 빠르기
-const ACC := 0.35   # m/s². 떠나고 닿을 때
+const TOP := 2.0    # m/s. 길을 따라갈 때의 빠르기
+const ACC := 0.35   # m/s². 길에서 떠나고 닿을 때
 const STIFF := 2.2  # 뱃머리가 길을 따라 도는 세기(1/초)
 const FADE := 0.45  # 타고 내릴 때 어두워지는 시간(초)
-const SEAT := Vector3(0.22, 0.30, -1.50) # 배에서 앉는 자리: 고물 쪽 널의 위, 얹어 둔 노의 옆 (pipeline/structures/beach.py의 boat)
-const FLOOR := 0.06 # 배 바닥의 널의 높이
-const REACH := 0.60 # 엉덩이에서 발목까지 앞으로 뻗은 거리(m)
-const TOES := 14.0  # 발끝을 든 각(도)
-const HAND := Vector3(0.80, 0.070, 0.035) # 손목의 자리: 넓적다리를 따라간 몫, 넓적다리에서 위로와 바깥으로(m)
 const SHADE := 12.0  # 배를 탄 동안 그림자를 그리는 거리(m). 배 끝까지 들어온다
-const EYE := 0.86   # 카메라가 보는 곳: 앉는 자리에서 위로(m)
+const EYE := Vector3(0.0, 1.12, -0.35) # 카메라가 보는 곳 (배에서)
+# 젓기
+const PERIOD := Vector2(3.0, 2.15) # 한 번 젓는 시간(초): 살살 밀 때와 끝까지 밀 때
+const HASTE := 1.75   # 달리기로 밀 때의 시간(초)
+const PULL_ACC := 1.25 # 당기는 동안 배에 주는 가장 큰 가속(m/s²)
+const DRAG := Vector2(0.06, 0.05) # 물의 저항: 빠르기에 비례하는 몫과 제곱에 비례하는 몫
+const SLIDE := 1.6    # 옆으로 밀리는 빠르기가 줄어드는 세기(1/초)
+const SPIN := 0.55    # 뱃머리가 도는 가장 빠른 각(rad/s)
+const REST := 0.74    # 손을 놓으면 노를 물 위에 들고 멈추는 때 (rowing.gd의 phase)
+# 다닐 수 있는 물
+const NEED := 0.48    # 배에 필요한 물의 깊이(m). 배는 0.31 m 잠긴다
+const HULL := [Vector2(0, 2.95), Vector2(0, -2.95), Vector2(0.55, 1.9), Vector2(-0.55, 1.9), Vector2(0.55, -1.9), Vector2(-0.55, -1.9), Vector2(0.85, 0.6), Vector2(-0.85, 0.6), Vector2(0.85, -0.6), Vector2(-0.85, -0.6)]
+const AREA := {"c": Vector2(-5.0, 20.0), "x": 120.0, "z": 140.0} # 범위: 물가에서 140 m까지, 좌우로 120 m (game/design/boat_range.py의 안)
+const NEAR := 7.0     # 선착장의 제자리에서 이만큼 안이면 내릴 수 있다(m)
 # 길 (게임의 x, z). 처음은 배가 매여 있는 자리이고, 끝은 선착장 옆이다
 const PATH := [[9.15, 36.9], [16.0, 66.0], [14.0, 100.0], [-10.0, 122.0], [-40.0, 118.0], [-56.4, 96.4], [-47.4, 70.3], [-34.2, 62.7], [-9.2, 68.1], [6.5, 59.5], [9.4, 39.5]] # 가장 굽은 곳의 반지름 14 m
 
@@ -29,8 +38,18 @@ var stand := Vector2(7.6, 36.6) # 선착장에서 타고 내리는 자리
 var phase := "" # "" | in(어두워진다) | go | out
 var t := 0.0
 var s := 0.0
+var at := Vector2.ZERO # 배의 가운데 (x, z)
 var v := 0.0
 var yaw := 0.0
+var vel := Vector2.ZERO # 배가 미끄러지는 빠르기 (x, z, m/s)
+var auto := false # 정해 둔 길을 간다 (시험과 "재기")
+var row := Rowing.new()
+var rocks := [] # 물에 잠긴 바위: [자리, 반지름]
+var blocked := false # 이번 프레임에 뭍이나 선착장에 밀렸다
+var _eye_v := Vector2.ZERO
+var _eye_p := Vector2.ZERO
+var _swing := 0.0 # 화면이 스스로 도는 빠르기 (rad/s)
+var _calm := 9.0 # 손가락으로 화면을 돌린 뒤로 흐른 시간(초)
 var tilt_test := Vector3.ZERO # 시험용: 배를 이만큼 기운 채로 둔다 (testrun.gd의 --tilt=이물,옆,깊이)
 var settle := 0.0 # 배에 탄 뒤로 흐른 시간(초)
 var turn := 0.0 # 뱃머리가 도는 빠르기(rad/s)
@@ -54,13 +73,21 @@ func setup(m) -> void:
 		if i == 0: d = Vector2(home.basis.z.x, home.basis.z.z).normalized()
 		if i == n - 1: d = Vector2(0, -1)
 		curve.add_point(p, -d * p.distance_to(a) / 3.0, d * p.distance_to(b) / 3.0)
-	main.interact.add({"id": "boat", "name": "낚싯배", "at": stand, "look": home * Vector3(0, 0.9, 0), "acts": [{"id": "ride", "text": "배 타기 (시험)"}], "run": func(_a): start()})
+	for r in world.terrain.rocks:
+		if world.height(r[0], r[1]) < 0.3 and r[1] > 20.0: rocks.append([Vector2(r[0], r[1]), float(r[2]) * 0.95])
+	row.setup(hero, yard.boats[0][0], yard.boat_info, yard.oar_mesh, yard.mats.get("oar", yard.mats.wood))
+	main.interact.add({"id": "boat", "name": "낚싯배", "at": stand, "look": home * Vector3(0, 0.9, 0), "acts": [{"id": "ride", "text": "배 타기"}], "run": func(_a): start()})
 
 func busy() -> bool:
 	return phase != ""
 
 func labels() -> Array:
-	return ["내리기" if phase == "go" else "", ""]
+	if phase != "go": return ["", ""]
+	return ["내리기" if _by_jetty() else "선착장으로 돌아가기", ""]
+
+func _by_jetty() -> bool:
+	var p: Vector3 = yard.boats[0][1].origin
+	return Vector2(p.x - home.origin.x, p.z - home.origin.z).length() < NEAR
 
 func start() -> void:
 	phase = "in"
@@ -73,22 +100,42 @@ func press() -> void:
 
 # 길의 s0 m 자리에서 바로 시작한다 (시험이 쓴다)
 func begin(s0: float, v0: float) -> void:
-	phase = "go"
-	t = 0.0
+	auto = true
 	s = s0
 	v = v0
+	var p := curve.sample_baked(s, false)
+	_board(p, _heading(s))
+	vel = Vector2(sin(yaw), cos(yaw)) * v
+
+# 매인 배에 앉는다. 이제부터 조이스틱으로 젓는다
+func embark() -> void:
+	auto = false
+	v = 0.0
+	vel = Vector2.ZERO
+	_board(Vector2(home.origin.x, home.origin.z), home.basis.get_euler().y)
+
+func _board(p: Vector2, y: float) -> void:
+	phase = "go"
+	t = 0.0
 	dark = 0.0
+	yaw = y
+	turn = 0.0
+	at = p
+	settle = 0.0
+	_swing = 0.0
+	row.phase = REST
+	row.amp = Vector2.ZERO
+	_eye_p = p
+	_eye_v = Vector2(sin(yaw), cos(yaw)) * v
 	yard.riding = true
 	hero.afloat = true
 	hero.mirror(true)
-	yard.aboard = Vector3(SEAT.x, SEAT.z, 1.0)
-	settle = 0.0
+	for o in row.oars: o.layers |= World.REFLECT_LAYER
+	yard.aboard = Vector3(row.seat.x, row.seat.z, 1.0)
 	hero.wade = 0.0
 	hero.speed = 0.0
 	hero.play_use("sit", 0.0)
 	hero.use_w = 1.0
-	yaw = _heading(s)
-	turn = 0.0
 	main.world.shadow_reach(maxf(SHADE, main.cam.dist + 7.0))
 	_put(0.0)
 
@@ -100,6 +147,8 @@ func cancel() -> void:
 	yard.riding = false
 	hero.afloat = false
 	hero.mirror(false)
+	for o in row.oars: o.layers &= ~World.REFLECT_LAYER
+	row.stow()
 	yard.aboard = Vector3.ZERO
 	yard.heel = Vector3.ZERO
 	yard.glide = 0.0
@@ -116,7 +165,7 @@ func _heading(at: float) -> float:
 	var b := curve.sample_baked(minf(at + 2.5, curve.get_baked_length()), false)
 	return atan2(b.x - a.x, b.y - a.y)
 
-func step(dt: float) -> bool:
+func step(dt: float, stick := {}) -> bool:
 	if phase == "": return false
 	t += dt
 	match phase:
@@ -124,10 +173,10 @@ func step(dt: float) -> bool:
 			dark = smoothstep(0.0, FADE, t)
 			hero.glide(hero.position, hero.yaw, 0.0, dt)
 			if t < FADE: return true
-			begin(0.0, 0.0)
+			embark()
 			main.cam.yaw = yaw + PI
-			main.cam.pitch = 0.16
-			main.cam.dist = maxf(main.cam.dist, 4.6)
+			main.cam.pitch = 0.20
+			main.cam.dist = maxf(main.cam.dist, 5.4)
 			main._update_camera(0.0, false)
 			dark = 1.0
 			return true
@@ -140,6 +189,13 @@ func step(dt: float) -> bool:
 				return true
 		"go":
 			dark = 1.0 - smoothstep(0.0, FADE, t)
+	if auto: _follow_path(dt)
+	else: _steer(dt, stick if phase == "go" else {})
+	_put(dt)
+	return true
+
+# 정해 둔 길을 간다. 노는 그 빠르기에 맞는 박자로 젓는다
+func _follow_path(dt: float) -> void:
 	var left := curve.get_baked_length() - s
 	v = minf(minf(v + ACC * dt, TOP), sqrt(2.0 * ACC * maxf(left, 0.0)))
 	if left < 0.01: v = 0.0
@@ -148,77 +204,130 @@ func step(dt: float) -> bool:
 	turn += (wrapf(_heading(s) - yaw, -PI, PI) * STIFF * STIFF - turn * 2.0 * STIFF) * dt
 	yaw += turn * dt
 	main.cam.yaw += turn * dt
-	_put(dt)
-	return true
+	at = curve.sample_baked(s, false)
+	vel = Vector2(sin(yaw), cos(yaw)) * v
+	_stroke(dt, 0.8 if left > 6.0 else 0.0, 0.0, false)
 
-# 배와 사람을 길의 자리에 놓는다. 흔들림은 배와 사람에게만 주고, 카메라가 보는 곳(eye)에는 주지 않는다
+# 조이스틱으로 젓는다
+func _steer(dt: float, stick: Dictionary) -> void:
+	var m := clampf(float(stick.get("m", 0.0)), 0.0, 1.0)
+	var fwd := Vector2(sin(yaw), cos(yaw))
+	v = vel.dot(fwd)
+	var pull := 0.0 # 두 노를 함께 당기는 몫
+	var veer := 0.0 # 두 노의 차이. 양수면 뱃머리가 +yaw로 돈다
+	if m > 0.05:
+		var want: float = main.cam.yaw + PI + atan2(-float(stick.x), -float(stick.y))
+		var e := wrapf(want - yaw, -PI, PI)
+		pull = clampf(cos(e) * 1.25, -0.55 if v > 0.25 else 0.0, 1.0) * m
+		veer = clampf(e / 0.7, -1.0, 1.0) * lerpf(0.55, 1.0, m)
+	var done := _stroke(dt, pull, veer, bool(stick.get("run", false)) and m > 0.8)
+	# 힘: 당기는 동안만 민다
+	vel += fwd * done.x * PULL_ACC * dt
+	turn += (done.y * SPIN * 1.9 - turn * 1.1) * dt
+	turn = clampf(turn, -SPIN, SPIN)
+	fwd = Vector2(sin(yaw), cos(yaw))
+	v = vel.dot(fwd)
+	var side := vel - fwd * v
+	v -= (DRAG.x * v + DRAG.y * v * absf(v)) * dt
+	vel = fwd * v + side * exp(-SLIDE * dt)
+	_move(dt)
+	# 화면: 손가락으로 돌리지 않는 동안 천천히 배의 뒤로 돌아온다
+	_calm += dt
+	if main.cam_look > 0.001: _calm = 0.0
+	# 스틱을 아래로 당겨 카메라 쪽으로 올 때에는 돌아가지 않는다. 돌아가면 가려는 쪽도 함께 돌아서 끝없이 맴돈다
+	var back := smoothstep(-0.75, 0.6, -float(stick.get("y", 0.0)) / maxf(m, 0.05)) if m > 0.05 else 0.0
+	var w := clampf(wrapf(yaw + PI - main.cam.yaw, -PI, PI) * 0.55, -0.8, 0.8) * back * smoothstep(0.1, 0.5, absf(v)) * smoothstep(1.5, 3.5, _calm)
+	_swing = 0.0 if _calm == 0.0 else lerpf(_swing, w, 1.0 - exp(-dt / 0.4))
+	main.cam.yaw += _swing * dt
+
+# 노를 한 프레임만큼 젓고, 물을 민 몫을 돌려준다: (앞으로, 도는 쪽)
+func _stroke(dt: float, pull: float, veer: float, haste: bool) -> Vector2:
+	var want := Vector2(clampf(pull - veer * 0.75, -0.65, 1.0), clampf(pull + veer * 0.75, -0.65, 1.0)) # (+x 노, -x 노)
+	var k := maxf(absf(want.x), absf(want.y))
+	var wet: float = Rowing.dip(row.phase)
+	# 물을 밀던 노는 그대로 두고, 물 밖에서 세기를 바꾼다
+	row.amp = row.amp.lerp(want, 1.0 - exp(-dt * lerpf(5.0, 1.4, wet)))
+	var rate := 1.0 / (HASTE if haste else lerpf(PERIOD.x, PERIOD.y, k))
+	if k < 0.03: # 손을 놓으면 노를 물 위로 들어 올린 채 멈춘다
+		var left := fposmod(REST - row.phase, 1.0)
+		rate = minf(rate, left / 0.25) if left < 0.5 else rate
+		if left < 0.004: rate = 0.0
+	row.phase = fposmod(row.phase + rate * dt, 1.0)
+	var push := sin(PI * row.phase / Rowing.PULL) if row.phase < Rowing.PULL else 0.0
+	push *= PERIOD.y * rate # 빨리 저으면 더 세게 민다
+	return Vector2(row.amp.x + row.amp.y, (row.amp.y - row.amp.x) * 1.2) * 0.5 * push
+
+# 막힌 정도(m): 0보다 크면 배가 있을 수 없는 자리다
+func block(p: Vector2) -> float:
+	var b := world.height(p.x, p.y) + NEED
+	for k in world.decks: # 선착장
+		var l: Vector2 = p - k.a
+		var q := Vector2(l.dot(k.d), l.cross(k.d))
+		var d := Vector2(maxf(maxf(-q.x, q.x - k.len), 0.0), maxf(absf(q.y) - k.half, 0.0)).length()
+		b = maxf(b, 0.22 - d)
+	for r in rocks: b = maxf(b, r[1] + 0.2 - p.distance_to(r[0]))
+	var a: Vector2 = (p - AREA.c) / Vector2(AREA.x, AREA.z)
+	return maxf(b, (pow(absf(a.x), 4.0) + pow(maxf(a.y, 0.0), 4.0) - 1.0) * 30.0)
+
+# 배를 옮긴다. 막히면 막은 것에서 밀려나며 돌고, 그래도 막히면 그 자리에 둔다
+func _move(dt: float) -> void:
+	var p := at + vel * dt
+	var y := yaw + turn * dt
+	blocked = false
+	for i in 5:
+		var c := cos(y)
+		var sn := sin(y)
+		var worst := 0.0
+		var hit := Vector2.ZERO
+		var arm := Vector2.ZERO
+		for h in HULL:
+			var r := Vector2(h.x * c + h.y * sn, -h.x * sn + h.y * c)
+			var b := block(p + r)
+			if b > worst:
+				worst = b
+				hit = p + r
+				arm = r
+		if worst <= 0.0:
+			at = p
+			yaw = y
+			return
+		blocked = true
+		var g := Vector2(block(hit + Vector2(0.25, 0)) - block(hit - Vector2(0.25, 0)), block(hit + Vector2(0, 0.25)) - block(hit - Vector2(0, 0.25)))
+		if g.length() < 1e-5: break
+		var n := -g.normalized() # 막히지 않은 쪽
+		var steep := maxf(g.length() / 0.5, 0.15)
+		p += n * minf(worst / steep + 0.002, 0.10)
+		y += clampf((arm.y * n.x - arm.x * n.y) * 0.004, -0.006, 0.006)
+		var into := vel.dot(n)
+		if into < 0.0: vel -= n * into
+		turn *= 0.9
+	vel *= 0.5
+	turn = 0.0
+
+# 배와 사람을 놓는다. 흔들림은 배와 사람에게만 주고, 카메라가 보는 곳(eye)에는 주지 않는다
 func _put(dt: float) -> void:
-	var p := curve.sample_baked(s, false)
-	var base := Transform3D(Basis(Vector3.UP, yaw), Vector3(p.x, home.origin.y, p.y))
-	# 사람이 앉은 뒤쪽 왼편이 조금 잠기고, 막 탔을 때 두세 번 갸우뚱하다 가라앉는다. 돌 때에는 바깥으로 기운다
+	var base := Transform3D(Basis(Vector3.UP, yaw), Vector3(at.x, home.origin.y, at.y))
+	# 막 탔을 때 두세 번 갸우뚱하다 가라앉는다. 돌 때에는 바깥으로 기울고, 윗몸이 앞뒤로 움직이면 이물이 조금 들린다
 	settle += dt
 	var sway := deg_to_rad(2.4) * exp(-settle / 1.7) * cos(settle * 3.3)
-	yard.heel = Vector3(-deg_to_rad(0.7), -deg_to_rad(1.1) - sway + turn * v * 0.10, 0.012)
+	var mean := (row.amp.x + row.amp.y) * 0.5
+	yard.heel = Vector3(deg_to_rad(-0.45 * mean * Rowing.body(row.phase)), -sway + turn * v * 0.10, 0.012)
 	if tilt_test != Vector3.ZERO: yard.heel = tilt_test
 	yard.glide = v
 	yard.moor(base)
 	yard.rock(dt)
 	var tf: Transform3D = yard.boats[0][0].transform
+	var back := yaw + PI # 고물을 보고 앉는다
 	var d: Array = main.use.info.seat.center
-	var root := tf * SEAT - Basis(Vector3.UP, yaw) * Vector3(d[0], float(main.use.info.seat.height), -d[1])
-	hero.position = root
-	hero.yaw = wrapf(yaw, -PI, PI)
+	hero.position = tf * row.seat - Basis(Vector3.UP, back) * Vector3(d[0], float(main.use.info.seat.height), -d[1])
+	hero.yaw = wrapf(back, -PI, PI)
 	hero.target_yaw = hero.yaw
 	hero.rotation.y = hero.yaw
 	hero.hold_use(dt)
-	_pose(tf)
-	eye = base * (SEAT + Vector3(0, EYE, 0))
-
-# 낮은 널에 앉은 다리: 발을 배 바닥의 앞쪽에 두고, 손은 넓적다리에 얹은 채로 따라 옮긴다
-func _pose(tf: Transform3D) -> void:
-	var sk: Skeleton3D = hero.rig.sk
-	var inv := sk.global_transform.affine_inverse()
-	var fwd := (inv.basis * tf.basis.z).normalized()
-	var up := (inv.basis * Vector3.UP).normalized()
-	var side := up.cross(fwd).normalized() # 사람의 왼쪽
-	var ground: Vector3 = inv * hero.position
-	for q in [["L", 1.0], ["R", -1.0]]:
-		var n: String = q[0]
-		var ids := [sk.find_bone("thigh." + n), sk.find_bone("shin." + n), sk.find_bone("foot." + n)]
-		var a := sk.get_bone_global_pose(ids[0])
-		var foot := sk.get_bone_global_pose(ids[2])
-		var ankle := (foot.origin - ground).dot(up)
-		var floor_at: Vector3 = inv * (tf * Vector3(SEAT.x, FLOOR, SEAT.z))
-		var goal := floor_at + fwd * REACH + side * (0.12 * float(q[1])) + up * (ankle + 0.015)
-		var hand := sk.get_bone_global_pose(sk.find_bone("hand." + n))
-		_two(sk, ids, goal, up + side * (0.10 * float(q[1])), Basis(side, -deg_to_rad(TOES)) * foot.basis)
-		var swing := sk.get_bone_global_pose(ids[0]).basis * a.basis.inverse()
-		var arm := [sk.find_bone("upper_arm." + n), sk.find_bone("forearm." + n), sk.find_bone("hand." + n)]
-		var pole := sk.get_bone_global_pose(arm[1]).origin - (sk.get_bone_global_pose(arm[0]).origin + hand.origin) * 0.5
-		var knee := sk.get_bone_global_pose(ids[1]).origin - a.origin
-		var over := (up - knee.normalized() * up.dot(knee.normalized())).normalized() # 넓적다리에서 위로
-		_two(sk, arm, a.origin + knee * HAND.x + over * HAND.y + side * (HAND.z * float(q[1])), pole, swing * hand.basis)
-
-# 뼈 둘(a → b → c)을 굽혀 끝(c)을 goal에 놓고, 끝의 방향을 last로 둔다. 모두 뼈대의 좌표다
-func _two(sk: Skeleton3D, ids: Array, goal: Vector3, pole: Vector3, last: Basis) -> void:
-	var a := sk.get_bone_global_pose(ids[0])
-	var b := sk.get_bone_global_pose(ids[1])
-	var c := sk.get_bone_global_pose(ids[2])
-	var l1 := a.origin.distance_to(b.origin)
-	var l2 := b.origin.distance_to(c.origin)
-	var d := goal - a.origin
-	var len := clampf(d.length(), absf(l1 - l2) + 0.01, l1 + l2 - 0.005)
-	var dir := d.normalized()
-	var k := (l1 * l1 + len * len - l2 * l2) / (2.0 * l1 * len)
-	var n := (pole - dir * pole.dot(dir)).normalized()
-	var knee := a.origin + dir * l1 * k + n * l1 * sqrt(maxf(1.0 - k * k, 0.0))
-	var r1 := Basis(Quaternion((b.origin - a.origin).normalized(), (knee - a.origin).normalized()))
-	var ga := r1 * a.basis
-	var c1 := knee + r1 * (c.origin - b.origin)
-	var r2 := Basis(Quaternion((c1 - knee).normalized(), (a.origin + dir * len - knee).normalized()))
-	var gb := r2 * r1 * b.basis
-	var up: int = sk.get_bone_parent(ids[0])
-	var gp := sk.get_bone_global_pose(up).basis if up >= 0 else Basis()
-	sk.set_bone_pose_rotation(ids[0], (gp.inverse() * ga).get_rotation_quaternion())
-	sk.set_bone_pose_rotation(ids[1], (ga.inverse() * gb).get_rotation_quaternion())
-	sk.set_bone_pose_rotation(ids[2], (gb.inverse() * last).get_rotation_quaternion())
+	row.pose(tf)
+	if yard.mats.has("oar"): yard.mats.oar.set_shader_parameter("soak", 1.0)
+	# 당길 때마다 배가 울컥 나아가는 것을 카메라가 다 따라가면 화면이 출렁인다. 카메라는 고른 빠르기로 따라간다
+	_eye_v = _eye_v.lerp(vel, 1.0 - exp(-dt / 1.2))
+	_eye_p += (_eye_v + (at - _eye_p) * 1.3) * dt
+	if auto: _eye_p = at
+	eye = Vector3(_eye_p.x, home.origin.y, _eye_p.y) + Basis(Vector3.UP, yaw) * EYE

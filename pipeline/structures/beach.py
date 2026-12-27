@@ -234,7 +234,8 @@ def boat():
         for t in (-0.30, 0.22):
             p = M(hull(1.0, t, 0.0))
             box(tar, p + Vector((0, 0, 0.055)), (0.022, 0, 0), (0, 0.14, 0), (0, 0, 0.032), g(0.86), grain=1)
-            box(tar, p + Vector((0, 0.10, 0.125)), (0.020, 0, 0), (0, 0.028, 0.012), (0, 0, 0.055), g(0.80), grain=2)
+            # 노를 받는 턱은 노의 이물 쪽에 선다: 노를 당기면 물이 노를 앞으로 민다 (#61)
+            box(tar, p + Vector((0, -0.10, 0.125)), (0.020, 0, 0), (0, 0.028, -0.012), (0, 0, 0.055), g(0.80), grain=2)
     # 용골과 이물, 고물: 휘어 올라간 각재. 뱃전보다 20 cm 솟았다
     for sg in (-1, 1):
         P = [Vector((0, 0, -0.27))] + [Vector((0, sg * lerp(2.32, STEM_Y, max(0.0, (z + 0.24) / 1.14) ** 0.62) * 1.012, z)) for z in (-0.20, -0.06, 0.16, 0.42, 0.70, 0.92, 1.10)]
@@ -267,17 +268,39 @@ def boat():
     for t in (-0.46, 0.06, 0.55):
         p = hull(0.84, t, -0.03)
         box(wood, (0, p.y, p.z), (p.x, 0, 0), (0, 0.105, 0), (0, 0, 0.016), g(rnd(0.78, 0.95)), grain=0)
-    # 노 둘: 앉는 널 위에 길게 얹어 두었다
-    for x0, x1, y0, y1 in ((-0.30, -0.10, 2.05, -1.15), (-0.08, -0.17, 1.95, -1.28)):
-        a, b = Vector((x0, y0, 0.335)), Vector((x1, y1, 0.375))
-        log(fresh, a, b, 0.021, 0.026, g(0.50), sides=6, segs=1)
-        d = (b - a).normalized()
-        box(fresh, b + d * 0.32, Vector((d.y, -d.x, 0)) * 0.062, d * 0.36, (0, 0, 0.010), g(0.54), grain=1)
     # 그물과 물고기를 담는 들통, 물 퍼내는 바가지
-    Y.bucket(wood, (0.24, 0.55, zf), 0.16, 0.25)
+    Y.bucket(wood, (0.25, -0.52, zf), 0.16, 0.25)  # 노 젓는 사람의 등 뒤. 앞에 두면 다리와 겹친다
     hemp_p = Part("rope")
     coil(hemp_p, (0.05, -1.55, zf + 0.02), 0.17, 10)
-    return [tar, wood, fresh, hemp_p], dict(walls=[], level=True, bob=True, height=1.1)
+    # 게임이 읽는 자리 (게임의 좌표: x 오른쪽, y 위, z 이물 쪽). 노가 닿는 곳, 앉는 널의 위, 바닥, 얹어 둔 노의 두 끝 (#61)
+    xyz = lambda p: [round(p.x, 3), round(p.z, 3), round(-p.y, 3)]
+    locks = [xyz(hull(1.0, t, 0.0) + Vector((0, -0.045, 0.114))) for t in (-0.30, 0.22)]
+    seats = [xyz(Vector((0, p.y, p.z + 0.016))) for p in (hull(0.84, t, -0.03) for t in (-0.46, 0.06, 0.55))]
+    lay = [[[-0.30, 0.335, -1.55], [-0.12, 0.385, 1.40]], [[-0.07, 0.335, -1.45], [-0.15, 0.385, 1.50]]]
+    return [tar, wood, fresh, hemp_p], dict(walls=[], level=True, bob=True, height=1.1, locks=locks, seats=seats, floor=zf, lay=lay)
+
+
+OAR = dict(grip=0.70, out=2.25)  # 뱃전에 닿는 곳에서 손잡이의 끝까지, 날의 끝까지 (m)
+
+
+def oar():
+    """노 하나. 원점은 뱃전에 닿는 곳이고, 날은 +x 쪽, 날의 넓은 면은 z 쪽으로 선다. 날은 북유럽의 배처럼 좁고 길다. (Claude가 정한 결정)"""
+    fresh = Part("fresh")
+    #        x      폭     두께
+    prof = [(-0.70, 0.015, 0.015), (-0.685, 0.0185, 0.0185), (-0.52, 0.0175, 0.0175), (-0.44, 0.022, 0.022), (0.0, 0.025, 0.025), (0.60, 0.024, 0.024),
+            (1.35, 0.021, 0.021), (1.52, 0.030, 0.018), (1.70, 0.047, 0.013), (2.02, 0.055, 0.010), (2.18, 0.052, 0.008), (2.25, 0.036, 0.006)]
+    n = 8
+    rings = [[fresh.v((x, t * math.sin(math.tau * k / n), w * math.cos(math.tau * k / n))) for k in range(n)] for x, w, t in prof]
+    # 쥐는 곳은 손때로 짙고, 뱃전에 닿는 곳은 닳아 밝다
+    tone = lambda x: g(0.40 if x < -0.45 else 0.62 if abs(x) < 0.05 else 0.52)
+    for (x0, w0, _), (x1, w1, _), a, b in zip(prof[:-1], prof[1:], rings[:-1], rings[1:]):
+        for k in range(n):
+            q = (k + 1) % n
+            u0, u1 = 0.31 + 0.022 * k, 0.31 + 0.022 * (k + 1)
+            fresh.face([a[k], a[q], b[q], b[k]], [(u0, x0 / 4), (u1, x0 / 4), (u1, x1 / 4), (u0, x1 / 4)], [tone(x0), tone(x0), tone(x1), tone(x1)])
+    fresh.face(rings[0][::-1], [(0.5, 0.5)] * n, [g(0.60)] * n)
+    fresh.face(rings[-1], [(0.5, 0.5)] * n, [g(0.60)] * n)
+    return [fresh], dict(walls=[], **OAR)
 
 
 # ---------------------------------------------------------------- 덕장과 말린 대구
@@ -442,7 +465,7 @@ def fish_tex(path):
 
 
 BUILD = {"jetty": jetty, "boat": boat, "rack1": lambda: rack(0.04), "rack2": lambda: rack(0.10), "rack3": lambda: rack(0.45),
-         "barrels": barrels, "tubs": tubs, "smokehouse": lambda: Y.storehouse(smoke=True)}
+         "barrels": barrels, "tubs": tubs, "smokehouse": lambda: Y.storehouse(smoke=True), "oar": oar}
 REFLECT = {"jetty": -0.02, "boat": -0.03}  # 물에 비치는 그림에 넣을 것: 이 높이보다 아래의 면은 뺀다
 
 
