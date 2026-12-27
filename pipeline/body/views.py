@@ -1,6 +1,6 @@
 """게임 안에서 인물을 앞, 왼쪽 옆, 뒤에서 찍어 원본 그림과 견준다 (사용자: "문제점이 수정될때마다 인게임 내에서 정면, 측면, 뒷면 사진을 찍어서 원본 사진과 대조한 것을 나에게 보여줘", 12-27).
 
-    python3 pipeline/body/views.py <설정.json> <작업 폴더> <결과.jpg> 이름=<glb>[@<그 glb의 작업 폴더>] [...]
+    python3 pipeline/body/views.py <설정.json> <작업 폴더> <결과.jpg> 이름=<glb>[@<그 glb의 작업 폴더>] [...] [--reuse]
 
 - 작업 폴더에는 make.py가 만든 see.npz와 down.npz가 있어야 한다 (그림의 축척과 자리).
 - glb마다 같은 폴더의 <이름>-limb.png와 함께 게임의 assets/people/에 넣고, 가져오기를 한 뒤, 시험(--test=film)으로 세 방향을 찍는다.
@@ -37,11 +37,14 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 GAME = os.path.join(ROOT, "game", "godot")
 GODOT = os.environ.get("GODOT", "/opt/godot-dl/Godot_v4.8-stable_linux.x86_64")
 FONT = "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"
+REUSE = False                                                                                  # --reuse: 이미 찍은 그림이 있으면 판만 다시 만든다
 
 
 def shoot(cfg, glb, out):
-    """glb 하나를 게임에 넣고 세 방향을 찍는다. 반환: 방향 이름 → 그림 경로"""
+    """glb 하나를 게임에 넣고 세 방향을 찍는다. 반환: 방향 이름 → 그림 경로. REUSE면 이미 찍은 그림이 다 있을 때 다시 찍지 않는다"""
     V = cfg["views"]; people = os.path.join(GAME, "assets", "people"); base = os.path.splitext(os.path.basename(glb))[0]
+    done = {k: os.path.join(out, "%s-v0-c%d-000.png" % (V["time"], i)) for i, k in enumerate(V["angles"])}
+    if REUSE and all(os.path.exists(f) for f in done.values()): return done
     for src in (glb, os.path.join(os.path.dirname(glb), base + "-limb.png")): shutil.copy(src, people)
     with open(os.path.join(out, "import.log"), "w") as f: subprocess.run([GODOT, "--headless", "--path", GAME, "--import"], stdout=f, stderr=subprocess.STDOUT, timeout=1500)
     cams = ",".join("%g:%g:%g:%g" % (a, V["distance"], V["height"], V["height"]) for a in V["angles"].values())
@@ -91,6 +94,26 @@ def calibrate_like(view, mask, mask_t, cal_t, legs=(0.08, 0.42)):
     return (s, float(np.median(off)), v0)
 
 
+def strings_off(img, mask, s, width=0.008):
+    """윤곽에서 늘어진 끈을 뺀다: 줄마다 가로로 width m보다 좁은 수영복 색(어둡고 푸른)의 토막이 한쪽 끝에서 흰 배경에 닿으면 끈으로 본다.
+    끈은 몸이 아니어서, 맨몸의 윤곽(빨간 선)이 끈을 감싸면 등이 실제보다 뒤에 있는 것처럼 보인다(12-27, 사용자: "끈이랑 등을 구분 못하면 어떻게 해?").
+    등의 가슴띠처럼 몸을 가로지르는 넓은 토막과, 살 위에 놓인 끈(양쪽이 살)은 그대로 둔다"""
+    f = img.astype(np.float32); lum = f.mean(-1); navy = (lum < 120) & (f[..., 2] > f[..., 0] - 20); bg = lum > 238
+    m = mask.copy() if mask.shape == img.shape[:2] else None
+    if m is None: return mask
+    w = max(2, int(round(width / s))); n = 0
+    for v in np.nonzero(navy.any(1))[0]:
+        row = navy[v]; d = np.diff(np.r_[0, row.astype(np.int8), 0]); a, b = np.nonzero(d == 1)[0], np.nonzero(d == -1)[0]
+        for x0, x1 in zip(a, b):
+            if x1 - x0 > w: continue
+            if bg[v, max(x0 - 3, 0):x0].any() or bg[v, x1:x1 + 3].any(): m[v, x0:x1] = False; n += 1
+    if not n: return m
+    m = nd.binary_opening(m, iterations=1); lab, k = nd.label(m)                                   # 끈이 빠져 떨어져 나간 매듭 조각도 뺀다
+    if k > 1:
+        size = np.bincount(lab.ravel()); size[0] = 0; m = size[lab] > 0.02 * size.max()
+    return m
+
+
 def pictures(cfg, work, pose="down"):
     """방향마다 (그림, 실루엣, 머리카락, 축척, 축의 이름, 그림의 이름). pose가 "t"면 T 자세 그림 세 장(see.py가 정한 축척)"""
     see = np.load(os.path.join(work, "see.npz")); P = cfg["pictures"]; sh = cfg["see"]["shadow"]; out = {}
@@ -99,16 +122,16 @@ def pictures(cfg, work, pose="down"):
     if pose == "t":
         for k in ("front", "left", "back"):
             img = np.asarray(Image.open(C.at(P[k])).convert("RGB"))
-            out[k] = (img, fit(see["mask." + k], img), fit(see["hair." + k], img), see["cal." + k], k, "T 자세 %s 그림" % {"front": "앞", "left": "옆", "back": "뒤"}[k])
+            out[k] = (img, strings_off(img, fit(see["mask." + k], img), see["cal." + k][0]), fit(see["hair." + k], img), see["cal." + k], k, "T 자세 %s 그림" % {"front": "앞", "left": "옆", "back": "뒤"}[k])
         return out
     img = np.asarray(Image.open(C.at(P["down"])).convert("RGB")); m = SEE.silhouette(img, sh)
-    out["front"] = (img, m, seg(img), calibrate(img, m, float(see["height"]), float(see["floor"])), "front", "팔을 내린 앞 그림")
+    cal = calibrate(img, m, float(see["height"]), float(see["floor"])); out["front"] = (img, strings_off(img, m, cal[0]), seg(img), cal, "front", "팔을 내린 앞 그림")
     for k in ("left", "back"):
         img_t = np.asarray(Image.open(C.at(P[k])).convert("RGB")); mt = fit(see["mask." + k], img_t)
         name = {"left": "옆", "back": "뒤"}[k]
         if P.get("down_" + k):
             img = np.asarray(Image.open(C.at(P["down_" + k])).convert("RGB")); m = SEE.silhouette(img, sh)
-            out[k] = (img, m, seg(img), calibrate_like(k, m, mt, see["cal." + k]), k, "팔을 내린 %s 그림" % name)
+            cal = calibrate_like(k, m, mt, see["cal." + k]); out[k] = (img, strings_off(img, m, cal[0]), seg(img), cal, k, "팔을 내린 %s 그림" % name)
         else:
             out[k] = (img_t, mt, fit(see["hair." + k], img_t), see["cal." + k], k, "T 자세 %s 그림" % name)
     return out
@@ -207,4 +230,5 @@ def main(cfg_path, work, out_path, specs):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:])
+    REUSE = "--reuse" in sys.argv; args = [a for a in sys.argv[1:] if a != "--reuse"]
+    main(args[0], args[1], args[2], args[3:])
