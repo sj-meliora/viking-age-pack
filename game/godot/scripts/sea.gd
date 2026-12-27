@@ -45,6 +45,7 @@ var parts: Array[MeshInstance3D] = []
 var lands: Array[MeshInstance3D] = []
 var hidden := []
 var menu: SeaMenu
+var flock: Flock # 오늘의 어장과 그 위의 새 떼 (#80)
 var _shown := false # 원해의 조작을 한 번 알렸다
 var _told := 9.0 # 어장의 끝을 알린 뒤로 흐른 시간(초)
 var _k := []
@@ -75,6 +76,7 @@ func tick(dt: float) -> void:
 	if coast_mat != null: coast_mat.set_shader_parameter("swell", packed[0])
 	if not on: return
 	menu.step()
+	flock.step(dt, main.ride.at)
 	coast_mat.set_shader_parameter("snow_line", SNOW_LINE[world.season])
 	_told += dt
 	if main.ride.blocked and _told > 6.0 and outside(main.ride.at) > -8.0:
@@ -128,6 +130,7 @@ func enter() -> void:
 	if on: return
 	if parts.is_empty(): _build()
 	on = true
+	flock.pick(Vector2(info.enter[0], info.enter[1]), PI - deg_to_rad(info.enter[2]))
 	_clear(world)
 	world.refl_wanted = false
 	world.update_reflection(main.camera)
@@ -144,7 +147,7 @@ func enter() -> void:
 		menu.setup(main, self)
 	menu.open()
 	main._hide_hint()
-	if not _shown: main.show_toast("조이스틱을 밀면 노를 저어요. 배가 서면 줄을 내릴 수 있어요.")
+	if not _shown: main.show_toast("조이스틱을 밀면 노를 저어요. " + ("새가 모여 도는 곳에 고기가 있어요." if world.birds_awake > 0.5 else "밤에는 새가 날지 않아요. 줄은 어디서나 내릴 수 있어요."))
 	_shown = true
 	follow(main.camera)
 
@@ -219,6 +222,9 @@ func _build() -> void:
 		add_child(mi)
 		parts.append(mi)
 	_coast()
+	flock = Flock.new()
+	add_child(flock)
+	flock.setup(self)
 
 # ---------------------------------------------------------------- 뭍과 섬 (pipeline/terrain/bake_offshore.py)
 
@@ -269,11 +275,9 @@ func outside(p: Vector2) -> float:
 	var a := Vector2((p.x - float(r[0])) / float(r[2]), (p.y - float(r[1])) / float(r[3]))
 	return (pow(pow(absf(a.x), 4.0) + pow(absf(a.y), 4.0), 0.25) - 1.0) * minf(float(r[2]), float(r[3]))
 
-# 고기가 모이는 곳인가 (0~1). 지도의 흰 동그라미다
+# 고기가 모인 곳인가 (0~1). 새 떼가 도는 자리다
 func bank(p: Vector2) -> float:
-	var k := 0.0
-	for b in info.banks: k = maxf(k, 1.0 - smoothstep(0.85, 1.25, p.distance_to(Vector2(b[0], b[1])) / float(b[2])))
-	return k
+	return flock.bank(p)
 
 # 어장의 가장자리 (지도에 그린다)
 func rim(a: float) -> Vector2:

@@ -130,7 +130,7 @@ func _ready() -> void:
 		main.world.grass_counts.fill(0)
 		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "row", "fish", "sail", "seaboat", "seatrip", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "row", "fish", "sail", "flock", "seaboat", "seatrip", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -151,6 +151,7 @@ func _ready() -> void:
 		"seafilm": await _seafilm()
 		"seaboat": _seaboat()
 		"sail": _sail()
+		"flock": _flock()
 		"seamem": await _seamem()
 		"seatrip": _seatrip()
 		"film": await _film()
@@ -1340,6 +1341,51 @@ func _sea_spot(spot: String) -> void:
 	main.cam.pitch = float(args.get("pitch", "0.16"))
 	main.cam.dist = float(args.get("dist", "5.8"))
 
+# 새 떼의 자리 고르기 (#80): 알맞은 물 위인지, 처음에 보이는 쪽인지, 찾으면 지도에 남는지
+func _flock() -> void:
+	_to_sea()
+	var f: Flock = main.sea.flock
+	var bad := []
+	var from := Vector2(main.sea.info.enter[0], main.sea.info.enter[1])
+	var head: float = PI - deg_to_rad(main.sea.info.enter[2])
+	var near := []
+	var apart := INF
+	var shallow := INF
+	var rim := INF
+	var wide := 0.0
+	var spots := {}
+	for n in 400:
+		f.pick(from, head)
+		var a := Vector2(f.sites[0][0], f.sites[0][1])
+		var b := Vector2(f.sites[1][0], f.sites[1][1])
+		near.append(a.distance_to(from))
+		wide = maxf(wide, absf(rad_to_deg(wrapf(atan2(a.x - from.x, a.y - from.y) - head, -PI, PI))))
+		apart = minf(apart, minf(a.distance_to(b), b.distance_to(from)))
+		for p in [a, b]:
+			rim = minf(rim, -main.sea.outside(p))
+			for i in 8: shallow = minf(shallow, -main.sea.ground(p + Vector2(cos(i * TAU / 8.0), sin(i * TAU / 8.0)) * Flock.RADIUS * 0.8))
+			spots[Vector2i((p / 300.0).round())] = true
+	print("자리 400번: 첫째 떼까지 %.0f~%.0f m, 뱃머리에서 %.0f도 안, 둘째 떼는 첫째와 처음 자리에서 %.0f m 넘게, 물의 깊이 %.0f m 넘게, 어장의 끝에서 %.0f m 넘게 안쪽, 300 m 칸으로 나눠 %d곳" % [near.min(), near.max(), wide, apart, shallow, rim, spots.size()])
+	if near.min() < 450.0 or near.max() > 800.0 or wide > Flock.VIEW + 1.0: bad.append("첫째 떼의 자리")
+	if apart < 690.0: bad.append("두 떼의 사이")
+	if shallow < Flock.DEEP - 0.5 or rim < 225.0: bad.append("얕은 물이나 어장의 끝")
+	var c := Vector2(f.sites[0][0], f.sites[0][1])
+	if f.found[0] or f.found[1]: bad.append("찾기 전의 지도")
+	if main.sea.bank(c) < 0.99 or main.sea.bank(c + Vector2(Flock.RADIUS * 1.4, 0)) > 0.0: bad.append("고기가 모인 범위")
+	f.step(0.033, c + Vector2(400, 0))
+	if f.found[0]: bad.append("멀리서 찾음")
+	f.step(0.033, c + Vector2(100, 0))
+	if not f.found[0] or f.found[1]: bad.append("찾은 자리")
+	var t := Time.get_ticks_usec()
+	for i in 1000: f.step(0.033, c)
+	print("새 떼의 셈 %.0f us" % ((Time.get_ticks_usec() - t) / 1000.0))
+	var was: Array = f.sites.duplicate(true)
+	main.sea.leave()
+	main.sea.enter()
+	if was == f.sites: bad.append("다시 나갔을 때의 자리")
+	print("새 떼 시험: ", "통과" if bad.is_empty() else "::error::실패 " + ", ".join(bad))
+	main.get_tree().quit(0 if bad.is_empty() else 1)
+
 func _seafilm() -> void:
 	var out: String = args.get("out", "user://sea")
 	DirAccess.make_dir_recursive_absolute(out)
@@ -1358,6 +1404,24 @@ func _seafilm() -> void:
 	var n := 0
 	# --spots=x:z:각,... : 여러 자리에서 게임의 카메라로 한 장씩 (불러오는 시간을 아낀다)
 	if args.has("menu"): main.sea.menu.toggle(true)
+	# --flock=거리:방위:앞으로 흐른 초 : 첫째 새 떼를 배에서 그만큼 떨어진 곳에 둔다 (#80)
+	if args.has("flock"):
+		var e := str(args.flock).split_floats(":")
+		var fa: float = main.ride.yaw - deg_to_rad(e[1])
+		var fp: Vector2 = main.ride.at + Vector2(sin(fa), cos(fa)) * e[0]
+		main.sea.flock.sites[0] = [fp.x, fp.y, Flock.RADIUS]
+		main.sea.flock.groups[0].position = Vector3(fp.x, 0, fp.y)
+		if e.size() > 2: main.sea.flock.now += e[2]
+		if args.has("one"): # 나는 새 한 마리와 앉은 새 한 마리만 남긴다: 나는 길과 모양을 본다
+			for g in 2:
+				var mm: MultiMesh = main.sea.flock.groups[0].get_child(g).multimesh
+				mm.visible_instance_count = 2 if g == 0 else 1
+				main.sea.flock.mats[g].set_shader_parameter("share", 1.0) # 바퀴마다 내리꽂는다
+				mm.set_instance_transform(0, Transform3D(Basis.from_scale(Vector3.ONE), Vector3(0, 9, 0)))
+				mm.set_instance_custom_data(0, Color(float(args.one), 10.0, 16.0, 0.0))
+				if g == 0:
+					mm.set_instance_transform(1, Transform3D(Basis.from_scale(Vector3.ONE), Vector3(-sin(0.4 * 77.0) * 6.0, 5, -cos(0.4 * 53.0) * 6.0))) # 떼의 가운데에 앉힌다
+					mm.set_instance_custom_data(1, Color(0.4, 10.0, 16.0, 1.0))
 	# --looks=계절:시각:날씨,... : 자리 하나(--at)를 여러 계절과 시각, 날씨에서 한 장씩
 	for look in String(args.get("looks", "")).split(",", false):
 		var e := look.split(":")
@@ -1391,8 +1455,9 @@ func _seafilm() -> void:
 	for k in int(args.get("count", "1")):
 		for c in String(args.get("cams", "game")).split(","):
 			if c != "game":
-				var e := c.split_floats(":")
+				var e := c.trim_prefix("flock").split_floats(":")
 				var to: Vector3 = main.world.yard.boats[0][0].transform * Vector3(0, 0.6, 0)
+				if c.begins_with("flock"): to = main.sea.flock.groups[0].position + Vector3(0, e[3] if e.size() > 3 else 5.0, 0) # 새 떼를 본다
 				var a: float = main.ride.yaw + deg_to_rad(e[0])
 				var from: Vector3 = to + Vector3(sin(a) * cos(deg_to_rad(e[2])), sin(deg_to_rad(e[2])), cos(a) * cos(deg_to_rad(e[2]))) * e[1]
 				from.y = maxf(from.y, main.sea.height(Vector2(from.x, from.z)) + 0.5)

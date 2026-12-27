@@ -401,6 +401,7 @@ func _bird_mesh() -> ArrayMesh:
 
 # 갈매기 일곱 마리와 까마귀 두 마리: 갈매기는 선착장과 덕장 위, 피요르드의 가운데를, 까마귀는 숲 비탈 위를 돈다 (#32)
 var birds: MultiMeshInstance3D
+var birds_awake := 1.0 # 1 낮, 0 밤 (원해의 새 떼도 읽는다: flock.gd)
 func _birds() -> void:
 	var r := RandomNumberGenerator.new()
 	r.seed = 3232
@@ -731,9 +732,10 @@ func apply_mood(name: String) -> void:
 	RenderingServer.global_shader_parameter_set("day_tint", tint)
 	day_k = day
 	# 새는 해가 지면 쉬러 간다. 어스름에 멀어지듯 작아지고 밤에는 그리지 않는다 (#41, Claude가 정한 결정)
+	birds_awake = smoothstep(0.30, 0.45, day)
 	if birds:
 		birds.multimesh.visible_instance_count = -1 if day > 0.30 else 0
-		(birds.material_override as ShaderMaterial).set_shader_parameter("awake", smoothstep(0.30, 0.45, day))
+		(birds.material_override as ShaderMaterial).set_shader_parameter("awake", birds_awake)
 	var sm := sky_mat
 	for k in SKY_COLORS: RenderingServer.global_shader_parameter_set(SKY_COLORS[k], _lin(m[k]))
 	RenderingServer.global_shader_parameter_set("sky_sun", sky_dir)

@@ -43,7 +43,7 @@ func setup(m, s) -> void:
 		k.add_theme_font_size_override("font_size", 26)
 		main.input.blockers.append(k)
 	# 지도의 표시를 풀어 쓴다
-	for q in [["○", "고기가 모이는 곳", Color(1, 1, 1)], ["―", "어장의 끝", Color(1.0, 0.84, 0.36)], ["▲", "내 배", Color(0.95, 0.42, 0.28)]]:
+	for q in [["○", "찾은 고기 떼", Color(1, 1, 1)], ["―", "어장의 끝", Color(1.0, 0.84, 0.36)], ["▲", "내 배", Color(0.95, 0.42, 0.28)]]:
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 10)
 		for i in 2:
@@ -104,7 +104,9 @@ func at(p: Vector2) -> Vector2:
 
 func _draw_chart() -> void:
 	var k := chart.size.y / float(sea.info.chart.h)
-	for b in sea.info.banks:
+	for i in sea.flock.sites.size():
+		if not sea.flock.found[i]: continue # 찾은 자리만 지도에 남는다
+		var b: Array = sea.flock.sites[i]
 		chart.draw_arc(at(Vector2(b[0], b[1])), float(b[2]) * k, 0.0, TAU, 40, Color(1, 1, 1, 0.9), 2.0, true)
 	var edge := PackedVector2Array()
 	for i in 97: edge.append(at(sea.rim(TAU * i / 96.0)))
