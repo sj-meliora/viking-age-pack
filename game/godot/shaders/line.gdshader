@@ -35,6 +35,7 @@ void fragment() {
 	float fres = 0.02 + 0.98 * pow(1.0 - clamp(normalize(to_eye).y, 0.0, 1.0), 5.0);
 	ALBEDO = color;
 	ROUGHNESS = 1.0;
+	SPECULAR = 0.0;
 	ALPHA = fade * max(cover, 0.30) * (1.0 - smoothstep(0.45, 1.0, abs(UV.y))) * mix(1.0, exp(-d / murk) * (1.0 - fres), under);
 	if (review_mask > 0.5) ALPHA = 0.0;
 }
