@@ -66,6 +66,20 @@
      1.03
     ]
    },
+   "skin_back": {
+    "from": 1.03,
+    "to": 1.4,
+    "start": 0.04,
+    "bg_lum": 238,
+    "suit_lum": 120,
+    "suit_blue": 20,
+    "string_w": 0.008,
+    "window": 0.03,
+    "outlier": 0.008,
+    "torso_x": 0.13,
+    "smooth": 0.015,
+    "fade": 0.06
+   },
    "arm_y": 10.0,
    "bust_edge": [
     1.165,

@@ -341,6 +341,76 @@ def neck_pin(head, F):
     return w
 
 
+def skin_back(see, img, sil, B):
+    """옆 그림에서 맨몸의 등이 끝나는 곳: [(높이 z, 등의 가장 뒤 y)](m). 분할 모델의 '몸'에는 비키니 끈과 머리카락 물결이 섞여서
+    그대로 쓰면 끈을 등으로 잡는다(12-27, 사용자: "끈이랑 등을 구분 못하면 어떻게 해?"). 그래서 줄마다 모형의 등보다 B["start"] m 안쪽(살)에서
+    뒤로 걸으며 살빛이 끝나는 곳을 찾고, 살을 끝낸 것이 흰 배경이거나 끈(가로로 B["string_w"] m보다 좁은 수영복 색)의 안쪽 면인 줄만 쓴다.
+    가로로 넓은 수영복 띠에 닿은 줄은 쓰지 않는다. 둘레(B["window"] m)의 중앙값에서 B["outlier"] m 넘게 벗어난 줄도 버린다.
+    B["hair_to"]가 있으면 그 높이 아래에서 머리카락이 끝낸 줄도 쓴다: 살이 머리카락이 시작하는 곳까지는 보이므로 등은 적어도 거기까지 있어야 한다.
+    머리카락 물결 때문에 줄마다 튀어서, B["hair_window"] m 창의 낮은 백분위(가장 앞쪽에 가까운 값)를 쓰고, 등을 그 앞에서 뒤로 미는 데만 쓴다.
+    돌려주는 셋째 열: 0 = 그 자리에 맞춤(배경, 끈), 1 = 적어도 거기까지(머리카락)"""
+    s, u0, v0 = see["cal.left"]; ax, sg = C.view_axis("left"); sg = int(np.sign(sg)); W = img.shape[1]
+    lum = img.mean(-1); bg = lum > B["bg_lum"]; navy = (lum < B["suit_lum"]) & (img[..., 2] > img[..., 0] - B["suit_blue"])
+    stop = bg | navy | see["hair.left"]; out = []; hr = []; told = {"배경": 0, "끈": 0, "머리카락": 0, "띠": 0}
+    for v in range(int(round(v0 - B["to"] / s)), int(round(v0 - B["from"] / s)) + 1):
+        k = np.nonzero(sil[v])[0]
+        if not len(k): continue
+        x = x0 = int(k.max() if sg > 0 else k.min()) - sg * int(round(B["start"] / s))
+        if stop[v, x0]: continue
+        while 0 < x < W - 1 and not stop[v, x]: x += sg
+        if see["hair.left"][v, x] and not navy[v, x]:
+            told["머리카락"] += 1
+            if (v0 - v) * s <= B.get("hair_to", -1): hr.append(((v0 - v) * s, (x - sg * 0.5 - u0) * s * sg))
+            continue
+        if navy[v, x]:
+            n = 0
+            while 0 < x + sg * n < W - 1 and navy[v, x + sg * n]: n += 1
+            if n * s > B["string_w"]: told["띠"] += 1; continue
+            told["끈"] += 1
+        else: told["배경"] += 1
+        out.append(((v0 - v) * s, (x - sg * 0.5 - u0) * s * sg))
+    P = np.array(out); med = np.array([np.median(P[np.abs(P[:, 0] - z) < B["window"] / 2, 1]) for z in P[:, 0]])
+    ok = np.abs(P[:, 1] - med) < B["outlier"]; P = np.c_[P[ok], np.zeros(ok.sum())]
+    if hr:
+        H = np.array(hr); H = H[np.argsort(-H[:, 0])]; H = H[H[:, 0] > P[:, 0].max()]                          # 맞출 줄보다 위에서만
+        if len(H):
+            q = 10 if sg > 0 else 90; H[:, 1] = nd.percentile_filter(H[:, 1], q, size=max(3, int(round(B["hair_window"] / s)) | 1), mode="nearest")
+            P = np.r_[P, np.c_[H, np.ones(len(H))]]
+    print("옆 그림에서 살이 끝나는 곳: %d줄에 맞춤 (배경에 닿음 %d, 끈의 안쪽 %d, 벗어나서 버림 %d, 높이 %.2f~%.2f m), 적어도 거기까지: 머리카락에 닿은 %d줄 (%s), 쓰지 않음: 수영복 띠 %d"
+          % ((P[:, 2] == 0).sum(), told["배경"], told["끈"], (~ok).sum(), P[P[:, 2] == 0, 0].min(), P[P[:, 2] == 0, 0].max(),
+             (P[:, 2] == 1).sum(), "%.2f~%.2f m" % (P[P[:, 2] == 1, 0].min(), P[P[:, 2] == 1, 0].max()) if (P[:, 2] == 1).any() else "없음", told["띠"]))
+    return P
+
+
+def move_back(V, tris, tp, hk, see, P, B):
+    """등(몸통의 뒤쪽 반)을 앞뒤로만 옮겨, 옆에서 본 윤곽이 그림의 살이 끝나는 곳(P)에 닿게 한다. P가 있는 높이에서만 옮기고,
+    그 위아래 B["fade"] m에 걸쳐 0으로 줄인다. 줄 사이는 곧게 잇고, 차이는 B["smooth"] m로 편다. 몸통의 앞뒤 끝은 그림과 같게 옆에서 비춘
+    윤곽으로 잰다(점의 높이 띠로 재면 메시의 가로 고리 때문에 고른 면도 2 cm씩 들쭉날쭉하다). 팔과 손, 머리와 목은 옮기지 않는다"""
+    cal = see["cal.left"]; s, u0, v0 = cal; ax, sg = C.view_axis("left")
+    arm = tp.weight(("upperarm", "lowerarm", "wrist", "metacarpal", "finger"))
+    torso = tp.body & ~hk & (arm < 0.2) & (np.abs(V[:, 0]) < B["torso_x"])
+    sil = render(V, tris[torso[tris].all(1)], "left", cal, see["mask.left"].shape, scale=1.0)
+    z0, z1 = P[:, 0].min(), P[:, 0].max(); g = np.arange(z0 - B["fade"], z1 + B["fade"], s)
+    yb = np.full(len(g), np.nan); yf = np.full(len(g), np.nan)
+    for i, z in enumerate(g):
+        c = np.nonzero(sil[int(round(v0 - z / s))])[0]
+        if len(c): a, b = (c.max() - u0) * s * sg, (c.min() - u0) * s * sg; yb[i], yf[i] = max(a, b), min(a, b)
+    ok = np.isfinite(yb); yb = np.interp(g, g[ok], yb[ok]); yf = np.interp(g, g[ok], yf[ok])
+    o = np.argsort(P[:, 0]); need = P[o, 1] - np.interp(P[o, 0], g, yb)
+    need = np.where(P[o, 2] == 1, np.maximum(need, 0), need); dy = np.interp(g, P[o, 0], need)                       # 머리카락에 닿은 줄은 뒤로 미는 데만
+    dy = np.where(g < z0, dy[np.searchsorted(g, z0)], np.where(g > z1, dy[np.searchsorted(g, z1) - 1], dy))
+    dy = nd.gaussian_filter1d(dy, B["smooth"] / s, mode="nearest")
+    t = np.clip(np.minimum(g - (z0 - B["fade"]), (z1 + B["fade"]) - g) / B["fade"], 0, 1); dy *= t * t * (3 - 2 * t)
+    ybs, yfs = nd.gaussian_filter1d(yb, B["smooth"] / s), nd.gaussian_filter1d(yf, B["smooth"] / s)
+    ybv = np.interp(V[:, 2], g, ybs); ycv = (ybv + np.interp(V[:, 2], g, yfs)) / 2
+    w = np.clip((V[:, 1] - ycv) / np.maximum(ybv - ycv, 1e-3), 0, 1); w = w * w * (3 - 2 * w)
+    out = V.copy(); move = tp.body & ~hk & (arm < 0.5); out[move, 1] += (w * np.interp(V[:, 2], g, dy))[move]
+    e = P[P[:, 2] == 0]; over = np.interp(e[:, 0], g, yb + dy) - e[:, 1]
+    print("등을 살이 끝나는 곳으로 옮김: %.2f~%.2f m에서 %+.1f~%+.1f cm, 옮긴 뒤 그림의 살보다 뒤로 나간 곳 가장 크게 %.1f mm, 앞에 남은 곳 가장 크게 %.1f mm"
+          % (z0, z1, dy.min() * 100, dy.max() * 100, max(over.max(), 0) * 1000, max(-over.min(), 0) * 1000))
+    return out
+
+
 def picture_mask(see, view):
     """그림의 몸 (반 배율). 수영복의 끈과 매듭은 지운다. 앞 그림에서는 머리카락을 뺀다: 머리카락은 어깨 뒤에 있어서, 살과 머리카락의 경계가 목과 승모근의 윤곽이다"""
     m = see["mask." + view]
@@ -415,6 +485,10 @@ def main(cfg_path, out):
     V_before = V.copy(); V, log = fit(V, tp.tris, tp, head, see, imgs, cfg, out)
     if getattr(tp, "no_pull", None) is not None:
         V = follow_affine(V_before, V, tp.tris, tp.no_pull, cfg["shape"]["fit"]["no_pull"]["blend"]); print("젖꼭지 %d점의 움직임을 둘레의 아핀 변환으로 바꿈" % tp.no_pull.sum())
+    if "skin_back" in cfg["shape"]["fit"]:                                             # 윤곽 맞추기가 비워 둔 옆 그림의 등(머리카락 높이)을 살이 끝나는 곳으로
+        B = cfg["shape"]["fit"]["skin_back"]; hk = neck_pin(head, cfg["shape"]["fit"]) > 0
+        sil = render(V, tp.tris, "left", see["cal.left"], see["mask.left"].shape, scale=1.0)
+        V = move_back(V, tp.tris, tp, hk, see, skin_back(see, imgs["left"].astype(np.float32), sil, B), B)
     s1 = check(V, tp.tris, tp, head, see, imgs, cfg["shape"]["fit"], out, "shape.jpg")
     print("윤곽에 맞춘 뒤 윤곽의 어긋남(mm, 중앙/95%):", {k: tuple(round(float(x), 1) for x in v) for k, v in s1.items()})
     span = leg_span(used); A = cfg.get("arms", {}); ka = A.get("scale", 1.0)
