@@ -4,11 +4,13 @@ extends Control
 # 메뉴를 열어 돌아간다. 메뉴에는 어장의 작은 지도도 함께 둔다 (Claude가 정한 결정). 지도의 위쪽이 북쪽이다.
 
 const SIZE := 430.0
+const INK := Color(0.12, 0.14, 0.17)
 var main
 var sea
 var button: Button
 var panel: PanelContainer
 var chart: TextureRect
+var tally: Label
 
 func setup(m, s) -> void:
 	main = m
@@ -40,6 +42,28 @@ func setup(m, s) -> void:
 		k.custom_minimum_size = Vector2(210, 70)
 		k.add_theme_font_size_override("font_size", 26)
 		main.input.blockers.append(k)
+	# 지도의 표시를 풀어 쓴다
+	for q in [["○", "고기가 모이는 곳", Color(1, 1, 1)], ["―", "어장의 끝", Color(1.0, 0.84, 0.36)], ["▲", "내 배", Color(0.95, 0.42, 0.28)]]:
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 10)
+		for i in 2:
+			var l := Label.new()
+			l.text = q[i]
+			l.add_theme_font_size_override("font_size", 22)
+			l.add_theme_color_override("font_color", q[2] if i == 0 else INK)
+			if i == 0:
+				var bg := StyleBoxFlat.new() # 지도의 바다와 같은 바탕에 표시를 얹는다
+				bg.bg_color = Color(0.19, 0.34, 0.46)
+				bg.set_corner_radius_all(4)
+				l.add_theme_stylebox_override("normal", bg)
+				l.custom_minimum_size.x = 34.0
+				l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			line.add_child(l)
+		col.add_child(line)
+	tally = Label.new()
+	tally.add_theme_font_size_override("font_size", 22)
+	tally.add_theme_color_override("font_color", INK)
+	col.add_child(tally)
 	main.input.blockers.append_array([button, panel])
 	hide()
 
@@ -61,7 +85,10 @@ func home() -> void:
 func step() -> void:
 	button.visible = main.ride.phase == "go" and not (main.bench and main.bench.running)
 	if not button.visible: panel.visible = false
-	if panel.visible: chart.queue_redraw()
+	if panel.visible:
+		chart.queue_redraw()
+		var n: int = main.ride.fish.caught.size()
+		tally.text = "낚은 고기 %d마리" % n if n > 0 else "낚은 고기 없음"
 
 func at(p: Vector2) -> Vector2:
 	var c: Dictionary = sea.info.chart

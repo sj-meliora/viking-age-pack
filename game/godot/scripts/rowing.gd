@@ -10,7 +10,8 @@ const MID := 8.0        # 노가 배와 직각에서 이물 쪽으로 돌아간 
 const SWEEP := 34.0     # 가운데에서 앞뒤로 도는 각 (도)
 const BLADE := 1.92     # 뱃전에서 날의 가운데까지 (m)
 const DEEP := -0.13     # 당길 때 날의 가운데의 높이 (물에서 m)
-const CLEAR := 0.17     # 되돌릴 때 날의 가운데의 높이
+const CLEAR := 0.17     # 되돌릴 때 날의 가운데의 높이: 배의 물선에서 잰다. 물결이 솟으면 그 위로 비켜 든다
+const SKIM := 0.08      # 되돌리는 날과 물결 사이의 가장 좁은 틈 (m)
 const FEATHER := 72.0   # 되돌릴 때 날을 눕히는 각 (도)
 const GRIP := 0.605     # 뱃전에서 손까지 (m)
 const LEAN := Vector2(4.0, 25.0) # 윗몸이 고물 쪽으로 숙는 각: 가운데와 폭 (도)
@@ -27,6 +28,8 @@ var floor_y := 0.06
 var phase := 0.0
 var amp := Vector2.ZERO # 노마다의 세기: (+x 쪽, -x 쪽)
 var blade := [Vector3.ZERO, Vector3.ZERO] # 날의 가운데 (월드)
+var tide := [0.0, 0.0] # 날이 있는 자리의 물의 높이 (월드, m). 솟는 물에서는 배의 물선과 다르다 (#77)
+var sea_y := Callable() # 자리(x, z) → 물의 높이. boat_ride.gd가 넣는다
 var wet := [0.0, 0.0] # 날이 물에 잠긴 몫 (0~1)
 var gap := [0.0, 0.0] # 손과 손잡이 사이 (m). 시험이 읽는다
 var grip := [Vector3.ZERO, Vector3.ZERO] # 두 손이 실제로 쥔 자리 (월드): +x 쪽, -x 쪽. 낚싯줄이 여기에 붙는다 (#62)
@@ -110,7 +113,7 @@ func water(dt: float) -> void:
 		drip.emitting = _dry[i] > 0.0 and _dry[i] < 0.75 and absf(amp[i]) > 0.1
 		if _dry[i] == 0.0 and was > 0.15 and absf(amp[i]) > 0.3:
 			var splash: CPUParticles3D = drips[i][1]
-			splash.global_transform = Transform3D(b, Vector3(blade[i].x, 0.02, blade[i].z))
+			splash.global_transform = Transform3D(b, Vector3(blade[i].x, tide[i] + 0.02, blade[i].z))
 			splash.restart()
 
 func stow() -> void:
@@ -149,7 +152,11 @@ func pose(tf: Transform3D, other := {}) -> void:
 		var k := dip(phase) * smoothstep(0.05, 0.35, absf(a))
 		var at := tf * Vector3(lock.x * sd, lock.y, lock.z)
 		var flat := right * sd * cos(th) + bow * sin(th)
-		var h := lerpf(CLEAR, DEEP, k)
+		var tip := at + flat * (BLADE * 0.97)
+		tide[i] = sea_y.call(Vector2(tip.x, tip.z))
+		var over := (tf * Vector3(lock.x * sd + BLADE * sd * cos(th), 0.0, lock.z + BLADE * sin(th))).y + CLEAR
+		var top: float = tide[i] + SKIM
+		var h := lerpf(0.5 * (over + top + sqrt((over - top) * (over - top) + 0.0016)), tide[i] + DEEP, k)
 		var e := asin(clampf((h - at.y) / BLADE, -0.9, 0.9))
 		var x := (flat * cos(e) + up * sin(e)).normalized()
 		var z := x.cross(up).normalized() * sd # 날의 넓은 면이 보는 쪽 (이물이나 고물)
@@ -157,7 +164,7 @@ func pose(tf: Transform3D, other := {}) -> void:
 		var b := Basis(x, y, z) * Basis(Vector3.RIGHT, deg_to_rad(FEATHER * (1.0 - k) * smoothstep(0.05, 0.35, absf(a)) - 4.0) * sd)
 		oars[i].global_transform = Transform3D(b, at)
 		blade[i] = at + x * BLADE
-		wet[i] = clampf((0.05 - blade[i].y) / 0.15, 0.0, 1.0)
+		wet[i] = clampf((0.05 + tide[i] - blade[i].y) / 0.15, 0.0, 1.0)
 		hold.append([at - x * GRIP, x])
 	var mean := (amp.x + amp.y) * 0.5
 	var body_to := {"lean": deg_to_rad(LEAN.x + LEAN.y * mean * body(phase)), "twist": deg_to_rad(13.0) * (amp.y - amp.x) * 0.5 * swing(phase), "tilt": 0.0, "feet": 0.0} # 두 노가 다르게 움직이면 어깨가 돈다

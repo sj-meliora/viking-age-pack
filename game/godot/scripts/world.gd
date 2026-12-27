@@ -2292,17 +2292,7 @@ func _tick_wind(dt: float) -> void:
 
 var cloud_t := 0.0
 
-# 바람이 일으키는 물결 (#63). 집 앞의 물은 잔잔하게 두고(세기 0), 원해에서 키워 쓴다 (사용자가 2026-12-28에 집 앞의 낚시를 넣지 않기로 함).
-# 배의 흔들림(yard.gd)과 배의 소리(boat_sounds.gd)가 이 값을 읽는다
-var swell := Swell.new()
-var chop_fix := 0.0
-
-func _tick_swell(dt: float) -> void:
-	swell.chop = chop_fix
-	swell.tick(dt)
-
 func tick(dt: float) -> void:
-	_tick_swell(dt)
 	_tick_time(dt)
 	_tick_shade()
 	cloud_t += dt

@@ -91,7 +91,7 @@ func setup(r) -> void:
 	var am := ArrayMesh.new()
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	line = _mesh(am, line_mat)
-	line.custom_aabb = AABB(Vector3(-400, -50, -400), Vector3(800, 100, 800)) # 점의 자리는 셰이더가 정한다
+	line.custom_aabb = AABB(Vector3(-4000, -50, -4000), Vector3(8000, 100, 8000)) # 점의 자리는 셰이더가 정한다
 	pts.resize(N)
 	splash = ride.row._drops(34, 0.55, 0.12, 2.1)
 	drip = ride.row._drops(16, 0.40, 0.03, 0.0)
@@ -113,7 +113,7 @@ func busy() -> bool:
 
 # 줄을 내릴 수 있는가: 젓지 않고 있고, 배가 거의 멈췄고, 물이 깊다
 func can() -> bool:
-	return sinker != null and not ride.auto and _stick < 0.05 and absf(ride.v) < 1.3 and -ride.ground(ride.at) > 2.5
+	return sinker != null and _stick < 0.05 and absf(ride.v) < 1.3 and -ride.ground(ride.at) > 2.5
 
 func labels() -> Array:
 	match phase:
@@ -150,7 +150,11 @@ func _to(p: String) -> void:
 	t = 0.0
 	if p == "sink":
 		bottom = clampf(-ride.ground(ride.at) - 0.5, 3.0, 16.0)
-		wait = rng.randf_range(5.0, 13.0)
+		wait = rng.randf_range(5.0, 13.0) * _eager()
+
+# 고기가 모이는 곳에서는 입질이 두 배 빨리 온다 (#77, Claude가 정한 결정)
+func _eager() -> float:
+	return lerpf(1.0, 0.5, ride.main.sea.bank(ride.at))
 
 func _hook() -> void:
 	bite = 0.0
@@ -277,7 +281,7 @@ func _jig(dt: float) -> void:
 			_hit(0.75)
 		if bite <= 0.0:
 			bite = 0.0
-			wait = rng.randf_range(5.0, 12.0)
+			wait = rng.randf_range(5.0, 12.0) * _eager()
 	elif wait <= 0.0:
 		bite = NIBBLE
 		_next = life
@@ -315,22 +319,23 @@ func _slot(i: int, L: float) -> Transform3D:
 # ---------------------------------------------------------------- 물
 
 func _ring(at: Vector2, k: float) -> void:
-	var tf: Transform3D = ride.yard.boats[0][1]
+	var tf: Transform3D = ride.yard.boats[0][0].transform
 	var p := tf * Vector3(at.x, 0, at.y)
 	drops.push_front([Vector2(p.x, p.z), 0.0, k])
 	if drops.size() > 8: drops.pop_back()
 
 func _hit(k: float) -> void:
 	_ring(Vector2(enter.x, enter.z), k)
-	var tf: Transform3D = ride.yard.boats[0][1]
+	var tf: Transform3D = ride.yard.boats[0][0].transform
 	_sound(tf * enter, k)
 
 # 물고기가 물낯을 친다
 func _burst(k: float) -> void:
 	var at := Vector2(enter.x + rng.randf_range(-0.04, 0.16), enter.z + rng.randf_range(-0.14, 0.14))
 	_ring(at, k)
-	var tf: Transform3D = ride.yard.boats[0][1]
-	var p := tf * Vector3(at.x, 0.02, at.y)
+	var tf: Transform3D = ride.yard.boats[0][0].transform
+	var p := tf * Vector3(at.x, enter.y, at.y)
+	p.y = ride.water(Vector2(p.x, p.z)) + 0.02
 	splash.global_transform = Transform3D(Basis(), p)
 	splash.restart()
 	ride.wake.puddle(Vector2(p.x, p.z), 0.22 * k, 0.40)
@@ -436,7 +441,7 @@ func pose(_tf: Transform3D, dt: float) -> Dictionary:
 	_body.tilt = lerpf(_body.tilt, tilt, 1.0 - exp(-dt * 6.0))
 	_body.look = (_body.look as Vector2).lerp(look, 1.0 - exp(-dt * 2.6))
 	# 쥔 것의 방향: 줄은 새끼손가락 쪽으로 들어와 엄지 쪽으로 나간다
-	var from := Vector3(enter.x, 0.0, enter.z) if hand[0].x > RAIL.x else RAIL
+	var from := enter if hand[0].x > RAIL.x else RAIL
 	var ax: Vector3 = ((hand[0] as Vector3) - from).normalized()
 	var al := Vector3(0.35, 0.85, -0.2).normalized()
 	if phase in ["haul", "reel"]: al = al.lerp(((hand[1] as Vector3) - RAIL).normalized(), smoothstep(0.35, 0.9, t)).normalized()
@@ -448,7 +453,12 @@ func pose(_tf: Transform3D, dt: float) -> Dictionary:
 		var even := Basis(Vector3.UP, atan2(_tf.basis.z.x, _tf.basis.z.z))
 		tf.basis = _tf.basis.slerp(even, _up)
 		tf.origin = _tf * ride.row.seat - tf.basis * ride.row.seat
-	return {"w": smoothstep(0.0, 1.0, w), "hold": [[tf * (hand[0] as Vector3), tf.basis * ax], [tf * (hand[1] as Vector3), tf.basis * al]],
+	# 왼손은 뱃전에 닿지 않으므로 늘 몸을 더 따른다. 배가 크게 기울 때 팔이 모자라지 않는다
+	var body := tf
+	if _up < 0.6:
+		body.basis = _tf.basis.slerp(Basis(Vector3.UP, atan2(_tf.basis.z.x, _tf.basis.z.z)), 0.6)
+		body.origin = _tf * ride.row.seat - body.basis * ride.row.seat
+	return {"w": smoothstep(0.0, 1.0, w), "hold": [[tf * (hand[0] as Vector3), tf.basis * ax], [body * (hand[1] as Vector3), body.basis * al]],
 		"lean": _body.lean, "twist": _body.twist, "tilt": _body.tilt, "look": _body.look, "feet": SIDE * 0.75}
 
 var _up := 0.0
@@ -466,9 +476,10 @@ func draw(dt: float, tf: Transform3D) -> void:
 	var out_x := maxf(h.x, RAIL.x + 0.015)
 	var want := Vector3(out_x + pull_at.x, 0.0, (h.z if h.x > RAIL.x else RAIL.z) + pull_at.y)
 	enter = enter.lerp(want, 1.0 - exp(-dt * 7.0)) if life > dt * 2.0 else want
+	_float(tf, inv)
 	var a := []
 	if depth < 0.0: # 추가 물 위에 매달려 있다
-		var s := Vector3(out_x if h.x > RAIL.x else enter.x, minf(-depth, h.y - 0.05), h.z if h.x > RAIL.x else enter.z)
+		var s := Vector3(out_x if h.x > RAIL.x else enter.x, minf(enter.y - depth, h.y - 0.05), h.z if h.x > RAIL.x else enter.z)
 		a = [s, s.lerp(h, 0.33), s.lerp(h, 0.66)]
 	else:
 		var k := clampf((h.y - RAIL.y) / maxf(h.y, 0.05), 0.0, 1.0)
@@ -500,6 +511,17 @@ func draw(dt: float, tf: Transform3D) -> void:
 	if sinker.visible: sinker.global_transform = Transform3D(Basis(), tf * (a[0] as Vector3) - Vector3(0, 0.05, 0))
 	if fish: _fish(tf, h)
 	else: drip.emitting = false
+
+# 줄이 물에 드는 자리의 물의 높이와 기울기 (#77). 배는 물결보다 조금 늦게 움직이므로 물낯이 배의 물선과 늘 같지는 않다
+func _float(tf: Transform3D, inv: Transform3D) -> void:
+	var p := tf * Vector3(enter.x, 0.0, enter.z)
+	var at := Vector2(p.x, p.z)
+	p.y = ride.water(at)
+	enter.y = (inv * p).y
+	var sl := Vector2(ride.water(at + Vector2(0.3, 0.0)) - ride.water(at - Vector2(0.3, 0.0)), ride.water(at + Vector2(0.0, 0.3)) - ride.water(at - Vector2(0.0, 0.3))) / 0.6
+	for m in [wet_mat, line_mat]:
+		m.set_shader_parameter("water_at", p)
+		m.set_shader_parameter("water_sl", sl)
 
 # 줄에 걸린 물고기: 물속에서는 맴돌며 올라오고, 물 위에서는 손에 매달려 배 안으로 들어온다
 func _fish(tf: Transform3D, h: Vector3) -> void:

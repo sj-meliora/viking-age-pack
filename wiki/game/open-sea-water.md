@@ -8,9 +8,12 @@ sources:
   - game/godot/shaders/sea.gdshader
   - game/godot/shaders/coast.gdshader
   - game/godot/shaders/haze.gdshaderinc
+  - game/godot/shaders/under.gdshaderinc
+  - game/godot/scripts/rowing.gd
+  - game/godot/scripts/fishing.gd
   - game/review/phone/sea_flow.py
   - pipeline/terrain/offshore.py
-  - '이슈 #75, #76'
+  - '이슈 #75, #76, #77'
 ---
 
 # 원해의 솟는 물
@@ -33,6 +36,9 @@ sources:
 | 산이 하얗게 묻힘 | 집의 공기는 1 km 앞의 벽에 맞춰 짙은데 이곳의 산은 4~9 km 밖이다 | 같은 공기를 0.42배의 짙기로 읽는다(`sea_haze`) |
 | 섬이 잔디 언덕처럼 보임 | 높이 자료가 7 m 간격이라 바위의 잔 굴곡이 없다 | 빙하가 간 바위의 등과 고랑을 더하고, 등에는 맨 바위를 드러냈다 |
 | 겨울의 물이 거의 검음 | 겨울의 노출이 눈 덮인 땅에 맞춰 낮다(0.74, 0.86) | 원해에서만 노출을 1.30배로 한다. 섬과 산에는 눈을 얹었다 |
+| 노의 날이 물에 닿지 않거나 깊이 잠김, 노에서 손이 2.3 cm 떨어짐 | 날의 높이를 집 앞의 물(높이 0)에 맞춰 두었다 | 날이 있는 자리의 물 높이를 읽는다. 날은 13~14 cm 잠기고, 손의 틈은 1.2 cm다 |
+| 물속의 물고기와 줄이 보이지 않음 | 원해의 물은 불투명해서 깊이로 가린다 | 눈에서 그 화소를 보는 선이 물낯을 지나는 자리의 깊이로 옮겨 그린다(`under.gdshaderinc`) |
+| 낚싯줄이 아예 없음 | 줄의 그리는 범위를 집 둘레 400 m로 정해 두어, 560 m 떨어진 곳에서 화면 밖으로 여겼다 | 범위를 4 km로 넓혔다 |
 | 물 위에 배의 네모난 그림자 | 깊은 물에는 그림자가 맺힐 바닥이 없는데 물의 면이 그림자를 받았다 | 물의 재질이 그림자를 받지 않는다 |
 
 ## 잰 값 (이 환경, 2026-12-28)

@@ -33,6 +33,10 @@ uniform vec4 wake_box = vec4(0.0);
 uniform float wake_k = 2.2;
 uniform float wake_foam = 0.55;
 
+// 낚싯줄과 물고기가 물을 건드린 자리에서 퍼지는 고리 (fishing.gd). 항적의 그림은 화소가 7.5 cm라 잔 고리를 담지 못해서 식으로 그린다
+uniform vec4 drop[8];    // 자리 x, z, 지난 시간(초), 세기
+uniform int drops = 0;   // 고리의 수. 0이면 셈하지 않는다
+
 uniform sampler2D land_map : repeat_disable, filter_linear_mipmap; // A: 물가에 가까운 정도 (60 m 밖은 0, 뭍은 1)
 uniform vec4 land_rect = vec4(0.0, 0.0, 1.0, 1.0);
 
@@ -123,6 +127,19 @@ void fragment() {
 			wake = texture(wake_tex, wu).rgb * we;
 			sl += vec2(texture(wake_tex, wu + h.xy).r - texture(wake_tex, wu - h.xy).r, texture(wake_tex, wu + h.yx).r - texture(wake_tex, wu - h.yx).r)
 				* 0.1 / (2.0 * wd) * we * wake_k;
+		}
+	}
+
+	if (drops > 0 && distance(p, drop[0].xy) < 5.0) {
+		for (int i = 0; i < drops; i++) {
+			vec2 to_d = p - drop[i].xy;
+			float dr = length(to_d), age = drop[i].z;
+			float wl = 0.13 + 0.07 * age;              // 물결의 길이: 긴 물결이 먼저 달아나서 고리는 갈수록 성글다
+			float off = dr - 0.03 - 0.34 * age;        // 고리의 앞머리에서 잰 거리
+			float wide = 0.07 + 0.11 * age;
+			float k = drop[i].w * exp(-age / 0.95) / (1.0 + dr * 1.1) * exp(-off * off / (wide * wide));
+			k *= 1.0 - smoothstep(0.22, 0.5, gl / wl); // 화소보다 잔 고리는 그리지 않는다
+			sl += to_d / max(dr, 0.02) * cos(off / wl * 6.2832) * k * 0.34;
 		}
 	}
 

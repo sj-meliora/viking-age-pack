@@ -98,7 +98,7 @@ func step(dt: float) -> void:
 		if bow.volume_db <= -59.0: bow.stop()
 	else: bow.volume_db = -50.0
 	if not on and sound.ear.distance_to(tf.origin) > NEAR: return
-	var c: float = ride.world.swell.chop
+	var c: float = ride.main.sea.breeze if ride.main.sea.on else 0.0
 	sea -= dt * smoothstep(0.1, 0.5, c)
 	if on and sea <= 0.0:
 		sea = rng.randf_range(1.6, 3.4)

@@ -42,6 +42,7 @@ var parts: Array[MeshInstance3D] = []
 var lands: Array[MeshInstance3D] = []
 var hidden := []
 var menu: SeaMenu
+var _shown := false # 원해의 조작을 한 번 알렸다
 var _told := 9.0 # 어장의 끝을 알린 뒤로 흐른 시간(초)
 var _k := []
 var _w := []
@@ -136,6 +137,9 @@ func enter() -> void:
 		menu = SeaMenu.new()
 		menu.setup(main, self)
 	menu.open()
+	main._hide_hint()
+	if not _shown: main.show_toast("조이스틱을 밀면 노를 저어요. 배가 서면 줄을 내릴 수 있어요.")
+	_shown = true
 	follow(main.camera)
 
 func leave() -> void:
@@ -148,7 +152,6 @@ func leave() -> void:
 	world.refl_wanted = true
 	world.yard.sea = null
 	main.camera.far = _far
-	main.ride.wake.water = world.water_mat
 
 # 배와 해만 남기고 집의 것을 모두 숨긴다. 배를 품은 마디는 그 안을 다시 고른다
 func _clear(top: Node) -> void:
@@ -258,6 +261,12 @@ func outside(p: Vector2) -> float:
 	var r: Array = info.range
 	var a := Vector2((p.x - float(r[0])) / float(r[2]), (p.y - float(r[1])) / float(r[3]))
 	return (pow(pow(absf(a.x), 4.0) + pow(absf(a.y), 4.0), 0.25) - 1.0) * minf(float(r[2]), float(r[3]))
+
+# 고기가 모이는 곳인가 (0~1). 지도의 흰 동그라미다
+func bank(p: Vector2) -> float:
+	var k := 0.0
+	for b in info.banks: k = maxf(k, 1.0 - smoothstep(0.85, 1.25, p.distance_to(Vector2(b[0], b[1])) / float(b[2])))
+	return k
 
 # 어장의 가장자리 (지도에 그린다)
 func rim(a: float) -> Vector2:

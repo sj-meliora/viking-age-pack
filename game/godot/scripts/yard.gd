@@ -313,21 +313,6 @@ var _drift := 0.0 # 뱃전의 거품이 배에 대해 뒤로 흐른 거리 (m)
 var aboard := Vector3.ZERO # 배에 앉은 사람의 자리(배의 x, z)와 1. 아무도 없으면 0
 const WATERLINE := Vector2(2.665, 0.665) # 물선의 반길이와 반폭 (m). 배의 모형에서 물의 높이를 잘라 쟀다
 
-# 물결을 타는 배 (#63): 배가 덮은 물의 높이 다섯에서 기운 정도를 얻는다. 배보다 짧은 물결은 앞뒤에서 서로 지워진다.
-# 돌려주는 값: 이물이 숙는 각, 옆으로 기우는 각, 떠오르는 높이(m)
-func _ride_swell(tf: Transform3D) -> Vector3:
-	var sw: Swell = w.swell
-	if sw.chop < 0.002: return Vector3.ZERO
-	var c := Vector2(tf.origin.x, tf.origin.z)
-	var f := Vector2(tf.basis.z.x, tf.basis.z.z)
-	var r := Vector2(tf.basis.x.x, tf.basis.x.z)
-	var deep := smoothstep(0.6, 4.0, -w.height(c.x, c.y)) # 얕은 물가에서는 물결이 낮다 (셰이더와 같은 식)
-	var bow := sw.height(c + f * 1.9)
-	var stern := sw.height(c - f * 1.9)
-	var one := sw.height(c + r * 0.55)
-	var two := sw.height(c - r * 0.55)
-	return Vector3(-atan2(bow - stern, 3.8) * 0.75, atan2(one - two, 1.1) * 0.70, (bow + stern + one + two) * 0.25 * 0.6) * deep
-
 var sea: Sea # 원해에 나가 있으면 그 바다 (#75)
 func rock(dt: float) -> void:
 	_bob_t += dt
@@ -338,7 +323,7 @@ func rock(dt: float) -> void:
 	var pitch := deg_to_rad(0.4 * sin(t * 0.61 + 2.0))
 	for b in boats:
 		var tf: Transform3D = b[1]
-		var s := _ride_swell(tf) if sea == null else sea.ride(tf, dt)
+		var s := sea.ride(tf, dt) if sea != null else Vector3.ZERO
 		b[0].transform = Transform3D(tf.basis * Basis.from_euler(Vector3(pitch + heel.x + s.x, 0, roll + heel.y + s.y)), tf.origin + Vector3(0, y - heel.z + s.z, 0))
 	if sea != null:
 		sea.mat.set_shader_parameter("hull_inv", boats[0][0].global_transform.affine_inverse())

@@ -35,7 +35,7 @@ sources:
 
 | 세션 | 브랜치 | 맡은 것 | 고치는 파일 |
 |---|---|---|---|
-| 원해 항해 | `claude/festive-ritchie-b0srf9` | 마일스톤 9 (#75~#80, #64), 폰의 속도 | `world.gd`, `boat_ride.gd`, `rowing.gd`, `fishing.gd`, `wake.gd`, `swell.gd`, `boat_sounds.gd`, 물의 셰이더, 새로 만드는 바다의 파일 |
+| 원해 항해 | `claude/festive-ritchie-b0srf9` | 마일스톤 9 (#75~#80, #64), 폰의 속도 | `world.gd`, `boat_ride.gd`, `rowing.gd`, `fishing.gd`, `wake.gd`, `sea.gd`, `sea_menu.gd`, `boat_sounds.gd`, 물의 셰이더와 `pipeline/terrain/offshore.py` |
 | 상호 작용 | `claude/interact` | 마일스톤 7 (#65, #67~#69) | `interact.gd`, `furniture_use.gd`, `main.gd`의 버튼(`_use_ui` 둘레), 새로 만드는 동작과 화면의 파일 |
 | 영주의 아내 | `claude/admiring-thompson-02p4va` | 영주의 아내의 모델 | `pipeline/people/`, `pipeline/body/`, `pipeline/characters/lady.json`, `pipeline/results/lady/`, `inputs/lady.md`, `skin.gdshader`, `hair.gdshaderinc`, `turn.gdshaderinc` |
 

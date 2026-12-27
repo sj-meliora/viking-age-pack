@@ -33,7 +33,6 @@ var _last := Vector2(INF, INF)
 var on := false
 
 func setup(world: World) -> void:
-	water = world.water_mat
 	vp = SubViewport.new()
 	vp.size = Vector2i(PX, PX)
 	vp.use_hdr_2d = true # 높이를 8비트로 담으면 기울기가 계단이 된다
@@ -48,8 +47,6 @@ func setup(world: World) -> void:
 	mi.material = mat
 	vp.add_child(mi)
 	add_child(vp)
-	water.set_shader_parameter("wake_tex", vp.get_texture())
-	water.set_shader_parameter("wake_box", Vector4.ZERO)
 
 func clear() -> void:
 	pts.clear()
