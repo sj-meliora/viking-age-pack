@@ -197,7 +197,9 @@ func _wear(who: String, outfit: String, mats: Dictionary) -> Dictionary:
 		mi.extra_cull_margin = 1.0
 		if mi.name.ends_with("_feet"): mi.visible = false # 신을 신고 있을 때에는 발을 그리지 않는다 (눕는 동작 #47에서 신과 바꾼다)
 	n.visible = false
-	return {"node": n, "ap": ap, "sk": sk, "meshes": meshes, "mats": mats, "hall_hair": float(info[who].get("look", {}).get("hall_hair", 0.012)), "hall_tint": info[who].get("look", {}).get("hall_tint", []), "head": sk.find_bone("head"), "neck": sk.find_bone("neck"),
+	var trunk: Array = [] # 고개를 많이 돌릴 때 함께 도는 몸통의 뼈와 몫 (data/<이름>.json의 gaze.trunk). 없으면 목과 머리만 돈다
+	for b in info[who].get("gaze", {}).get("trunk", []): trunk.append([sk.find_bone(str(b[0])), float(b[1])])
+	return {"node": n, "ap": ap, "sk": sk, "trunk": trunk, "meshes": meshes, "mats": mats, "hall_hair": float(info[who].get("look", {}).get("hall_hair", 0.012)), "hall_tint": info[who].get("look", {}).get("hall_tint", []), "head": sk.find_bone("head"), "neck": sk.find_bone("neck"),
 		"lids": [sk.find_bone("lid.L"), sk.find_bone("lid.R")]}
 
 func _spawn(who: String) -> void:
@@ -568,10 +570,22 @@ func _look(p: Dictionary, dt: float, hero: Vector3) -> void:
 	var sk: Skeleton3D = p.sk
 	for i in p.lids:
 		if i >= 0 and p.carved: sk.set_bone_pose_rotation(i, sk.get_bone_rest(i).basis.get_rotation_quaternion() * Quaternion(LID_AXIS, lid))
-	if absf(p.gaze) < 0.004 and absf(p.nod) < 0.004: return
-	for q in [["neck", 0.4], ["head", 0.6]]:
-		var i: int = p[q[0]]
+	# 고개를 많이 돌리면 몸통도 따라 돈다. 사람은 30~40도를 넘게 돌아볼 때 가슴도 함께 돌린다. 몸통은 고개보다 늦게 따라가고,
+	# 목과 머리는 몸통이 맡지 않은 나머지만 돈다 (data/<이름>.json의 gaze. 사용자가 12-28에 가슴도 같이 돌게 고치라고 함)
+	var gz: Dictionary = info[p.who].get("gaze", {})
+	var twist := 0.0
+	if not p.trunk.is_empty():
+		var over: float = maxf(absf(p.gaze) - float(gz.get("trunk_from", 0.52)), 0.0) * float(gz.get("trunk_share", 0.6))
+		p.twist = lerpf(float(p.get("twist", 0.0)), signf(p.gaze) * over, 1.0 - exp(-dt * float(gz.get("trunk_rate", 1.6))))
+		twist = p.twist
+	if absf(p.gaze) < 0.004 and absf(p.nod) < 0.004 and absf(twist) < 0.004: return
+	var bones: Array = []
+	for t in p.trunk: bones.append([t[0], twist * t[1], 0.0])
+	for q in [["neck", 0.4], ["head", 0.6]]: bones.append([p[q[0]], (p.gaze - twist) * q[1], p.nod * q[1]])
+	for b in bones:
+		var i: int = b[0]
+		if i < 0: continue
 		var g := sk.get_bone_global_pose(i)
-		var turn := Basis(Vector3.UP, p.gaze * q[1]) * Basis(Vector3.RIGHT, -p.nod * q[1])
+		var turn := Basis(Vector3.UP, b[1]) * Basis(Vector3.RIGHT, -b[2])
 		var pg := sk.get_bone_global_pose(sk.get_bone_parent(i)).basis
 		sk.set_bone_pose_rotation(i, (pg.inverse() * turn * g.basis).orthonormalized().get_rotation_quaternion())
