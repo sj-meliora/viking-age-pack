@@ -5,7 +5,7 @@
 | 파일 | 내용 |
 |---|---|
 | `lady-day.glb`, `lady-day.json` | 옷 입은 모델. 서 있기(`idle`)와 걷기(`walk`, 1.21 m/s) |
-| `lady-swim.glb`, `lady-swim-limb.png` | 수영복 차림의 체형 참고 모델과 몸 전체의 그림. 새 스크립트 [`pipeline/body/`](../../body)가 만든다(12-27). 머리, 머리카락, 속눈썹은 `lady-day.glb`의 것을 그대로 쓰고, 몸은 수영복 그림 세 장에 맞췄다(7.8등신). 이 파일이 있으면 게임이 낮 옷 대신 쓴다. 사전 릴리즈용이고, 메인 릴리즈에는 옷을 더 입은 판을 넣는다(사용자의 결정) |
+| `lady-swim.glb`, `lady-swim-limb.png` | 수영복 차림의 체형 참고 모델과 몸 전체의 그림. 새 스크립트 [`pipeline/body/`](../../body)가 만든다(12-27). 얼굴, 머리카락, 속눈썹은 `lady-day.glb`의 것을 쓰고, 두개골은 보통 여성의 모양으로 손봤다(12-28). 몸은 수영복 그림 세 장에 맞췄다(7.8등신). 이 파일이 있으면 게임이 낮 옷 대신 쓴다. 사전 릴리즈용이고, 메인 릴리즈에는 옷을 더 입은 판을 넣는다(사용자의 결정) |
 | `lady-skin.png`, `lady-hair.png` | 살과 머리카락의 색 |
 | `lady-turn-skin.png`, `lady-turn-hair.png` | 고개를 돌린 각도마다의 명암. 각도 다섯 층을 세로로 이은 그림이고, 게임이 화소를 읽어서 쌓으므로 압축하지 않고 불러들인다 |
 | `lady-cloth.png`, `lady-cloth-orm.png`, `lady-cloth-n.png`, `lady-weave.png` | 옷의 색, 거칠기와 금속, 굴곡, 가까이서 보이는 짜임 |
@@ -32,4 +32,5 @@
 
 - **모양과 색:** 사용자가 제미나이로 만든 그림과 영상([`inputs/people/`](../../../inputs/people)의 `lady-*`)에서 옮겼다. 사용 조건은 [`inputs/README.md`](../../../inputs/README.md)에 있다.
 - **바탕 메시:** MakeHuman의 기본 사람, CC0 1.0 ([`pipeline/templates/makehuman/README.md`](../../templates/makehuman/README.md)).
+- **손의 살 (`lady-swim-limb.png`):** MakeHuman 1.1.1의 젊은 여성 살 그림에서 두 손만 옮겼다, CC0 1.0 ([`pipeline/templates/makehuman/README.md`](../../templates/makehuman/README.md)의 "손의 살 그림").
 - **동작:** CMU의 모션 캡처 `82_08`(서 있기)과 `43_01`(걷기) ([`pipeline/mocap/README.md`](../../mocap/README.md)). `lady-swim.glb`는 여성의 기록을 쓴다: ACCAD Female 1의 `B03_Walk1`(걷기)과 `A04_Look`(서 있기의 느린 흔들림). 이 기록은 CC BY 3.0이라 출처를 적어야 한다: "Motion capture data by the Advanced Computing Center for the Arts and Design (ACCAD), The Ohio State University, licensed under CC BY 3.0. Modified: averaged into a symmetric loop and retargeted."
