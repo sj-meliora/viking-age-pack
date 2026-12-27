@@ -1597,6 +1597,9 @@ func _talkfilm() -> void:
 			main.talk.act = null
 			main.talk.press(0 if s == "bust" else 1)
 			for i in (int(float(sh.get_slice(":", 1)) * 30.0) if ":" in sh else (50 if s == "bust" else 65)): _step(dt, IDLE)
+			if sh.get_slice_count(":") > 2: # face:2:-60은 이야기를 고르고 2초 뒤, 손가락으로 돌린 것처럼 카메라를 -60도 돌린다
+				main.talk.orbit.x = deg_to_rad(float(sh.get_slice(":", 2)))
+				for i in 75: _step(dt, IDLE)
 		elif s == "over":
 			main.talk.act = null
 			for i in 60: _step(dt, IDLE)
@@ -1611,9 +1614,24 @@ func _talkfilm() -> void:
 		for i in 3:
 			_step(0.0001, IDLE)
 			await RenderingServer.frame_post_draw
-		_save(out.path_join("%s-%s.png" % [tag, sh.replace(":", "")]))
+		var file := "%s-%s.png" % [tag, sh.replace(":", "")]
+		_save(out.path_join(file))
+		_face_seen(p, file)
 		RenderingServer.render_loop_enabled = false
 	RenderingServer.render_loop_enabled = true
+
+# 얼굴을 어디서 보고 있는지 적는다: 얼굴이 향한 쪽에서 카메라까지의 각(옆, 위아래), 화면에서 머리 가운데의 자리, 1 m의 화소.
+# 영상이나 그림의 같은 각도와 나란히 놓을 때 쓴다 (pipeline/body/talkview.py)
+func _face_seen(p: Dictionary, file: String) -> void:
+	var sk: Skeleton3D = p.sk
+	var at: Transform3D = sk.global_transform * sk.get_bone_global_pose(p.head) * sk.get_bone_global_rest(p.head).affine_inverse()
+	var mid: Vector3 = at * (sk.get_bone_global_rest(p.head).origin + Vector3(0, 0.07, 0.03))
+	var cam: Camera3D = main.camera
+	var to: Vector3 = at.basis.orthonormalized().inverse() * (cam.global_position - mid).normalized()
+	var px := cam.unproject_position(mid)
+	print("SEEN %s yaw %.2f pitch %.2f x %.1f y %.1f px_per_m %.1f dist %.3f" % [file, rad_to_deg(atan2(to.x, to.z)), rad_to_deg(asin(clampf(to.y, -1.0, 1.0))),
+		px.x, px.y, (cam.unproject_position(mid + cam.global_basis.y * 0.1) - px).length() * 10.0, cam.global_position.distance_to(mid)])
+
 # 노 젓기의 조작을 시험한다 (#61): 빨라지고 느려지는 시간, 도는 시간, 손과 노의 사이, 아무렇게나 몰 때 뭍과 선착장과 바위를 뚫거나
 # 끼지 않는지, 카메라가 튀지 않는지, 돌아와 내릴 수 있는지. --minutes=아무렇게나 모는 시간(분), --out=<파일>에 다닌 자리를 적는다
 func _row() -> void:
