@@ -492,6 +492,12 @@ func load_use(path: String) -> bool:
 	use_src = load(path).instantiate()
 	return true
 
+# 동작을 꺼내 쓰려고 연 모델은 장면에 넣지 않아서 저절로 지워지지 않는다. 남겨 두면 그 메시의 인스턴스가 엔진이 꺼질 때까지 남고,
+# 안드로이드의 OpenGL에서 엔진이 이미 지운 메시를 건드리다 죽었다 (기기 시험, 0.1.145와 0.1.149)
+func _exit_tree() -> void:
+	if use_src != null: use_src.free()
+	use_src = null
+
 # 이 모델에 동작과 맨발을 붙인다. 처음 쓸 때 한 번만 한다
 func _use_ready(r: Dictionary) -> void:
 	if r.has("use") or use_src == null: return

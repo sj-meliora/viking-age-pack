@@ -187,6 +187,7 @@ func step(dt: float, stick := {}) -> bool:
 			dark = smoothstep(0.0, FADE, t)
 			hero.glide(hero.position, hero.yaw, 0.0, dt)
 			if t < FADE: return true
+			if main.talk.cam_on: main.talk.cancel() # 말을 걸고 돌아오던 카메라가 바다까지 따라오지 않게 한다
 			main.sea.enter()
 			main.cam.yaw = yaw + PI
 			main.cam.pitch = 0.20

@@ -199,6 +199,8 @@ jobs:
             fi
           done <<'TESTS'
           interact:상호 작용 시험
+          talk:말 걸기 시험
+          pads:버튼 시험
           seaboat:원해 시험
           seatrip:원해 다녀오기 시험
           row:노 젓기 시험

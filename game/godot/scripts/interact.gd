@@ -135,6 +135,10 @@ func run(i: int) -> void:
 	var a := acts(pick)
 	if i < a.size() and pick.has("run"): pick.run.call(a[i].id)
 
+# 고른 것의 이름
+func title() -> String:
+	return str(pick.get("name", "")) if pick != null else ""
+
 # 버튼에 적을 글 (둘까지)
 func labels() -> Array:
 	var l := ["", ""]
