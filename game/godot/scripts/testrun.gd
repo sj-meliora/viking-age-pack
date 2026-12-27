@@ -130,7 +130,7 @@ func _ready() -> void:
 		main.world.grass_counts.fill(0)
 		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "row", "fish", "seaboat", "seatrip", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "row", "fish", "sail", "seaboat", "seatrip", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -150,6 +150,7 @@ func _ready() -> void:
 		"fishfilm": await _fishfilm()
 		"seafilm": await _seafilm()
 		"seaboat": _seaboat()
+		"sail": _sail()
 		"seamem": await _seamem()
 		"seatrip": _seatrip()
 		"film": await _film()
@@ -1346,7 +1347,14 @@ func _seafilm() -> void:
 	var dt := 1.0 / 30.0
 	var q := str(args.get("stick", "0:0:0")).split_floats(":")
 	var stick := {"x": q[0], "y": q[1], "m": q[2], "run": false}
-	for i in int(float(args.get("from", "4")) * 30.0): _step(dt, stick)
+	if args.has("sail"): # 돛을 올리고 시작한다 (#79)
+		main.ride.going = false
+		main.ride.rig.start()
+	for i in int(float(args.get("from", "4")) * 30.0):
+		if args.has("lower") and i == int(float(args.lower) * 30.0): main.ride.rig.stop() # 그때 돛을 내린다
+		if args.has("cast") and i == int(float(args.cast) * 30.0): main.ride.fish.start()
+		_step(dt, stick)
+	if args.has("sail"): print("돛: 배 %.2f m/s, 바람 %.0f도, 활대 %.0f도, 부풂 %.2f, 펄럭임 %.2f, 화면이 비킨 각 %.0f도, 거리 %.1f m, eye %.2f" % [main.ride.v, rad_to_deg(main.ride.rig.course), rad_to_deg(main.ride.rig.trim), main.ride.rig.fill, main.ride.rig.luff, rad_to_deg(wrapf(main.cam.yaw - main.ride.yaw - PI, -PI, PI)), main.cam.dist, main.ride.rig.eye_k])
 	var n := 0
 	# --spots=x:z:각,... : 여러 자리에서 게임의 카메라로 한 장씩 (불러오는 시간을 아낀다)
 	if args.has("menu"): main.sea.menu.toggle(true)
@@ -1367,6 +1375,19 @@ func _seafilm() -> void:
 		await RenderingServer.frame_post_draw
 		_save(out.path_join("f%02d.png" % n))
 		n += 1
+	# --splash=세기: 뱃머리에서 물보라가 그만큼 튈 때까지 간 뒤에, 그 뒤의 장면을 차례로 굽는다 (#78)
+	if args.has("splash"):
+		var w := 0
+		while main.ride.spray.gun < float(args.splash) and w < 3600:
+			_step(dt, stick)
+			w += 1
+		print("물보라: %.1f초 뒤, 배 %.1f m/s" % [w * dt, main.ride.v])
+		for k in 4:
+			for i in [3, 4, 5, 7][k]: _step(dt, stick)
+			await RenderingServer.frame_post_draw
+			await RenderingServer.frame_post_draw
+			_save(out.path_join("f%02d.png" % n))
+			n += 1
 	for k in int(args.get("count", "1")):
 		for c in String(args.get("cams", "game")).split(","):
 			if c != "game":
@@ -1478,8 +1499,146 @@ func _seatrip() -> void:
 	print("원해 다녀오기 시험: ", "통과" if bad.is_empty() else str(bad))
 
 # 원해에서 배와 물이 맞는지: 물이 뱃전을 넘거나 배의 바닥이 물 위로 뜨지 않는지, 카메라가 물에 잠기거나 튀지 않는지 센다 (그리지 않는다)
+# 돛 (#79): 바람마다의 빠르기, 손을 놓아도 곧게 가는지, 돛이 사람과 돛대를 지나지 않는지, 바람을 마주해도 빠져나오는지
+func _sail() -> void:
+	_to_sea()
+	var dt := 1.0 / 30.0
+	var r: BoatRide = main.ride
+	var g: Sailing = r.rig
+	var bad := []
+	main.sea.fixed = true
+	main.sea.breeze = 0.72
+	var to: float = atan2(Sea.WIND.x, Sea.WIND.y) # 바람이 가는 쪽
+	var s := {"gap": 0.0, "man": 9.0, "mast": 9.0, "yard": 9.0, "slip": 0.0, "foot": null, "jerk": 0.0, "prev": null, "vel": null, "man_at": "", "gun": 9.0}
+	var sk: Skeleton3D = main.hero.rig.sk
+	var see := func() -> void:
+		s.gap = maxf(s.gap, maxf(r.row.gap[0], r.row.gap[1])) if g.aft else s.gap
+		var boat: Transform3D = main.world.yard.boats[0][0].transform
+		var inv := boat.affine_inverse()
+		var bones := []
+		for b in ["head", "neck", "upper_arm.L", "upper_arm.R", "forearm.L", "forearm.R", "hand.L", "hand.R", "shin.L", "shin.R", "thigh.L", "thigh.R", "chest"]: bones.append([b, inv * (sk.global_transform * sk.get_bone_global_pose(sk.find_bone(b)).origin)])
+		bones.append(["top", (bones[0][1] as Vector3) + Vector3(0, 0.14, 0)])
+		var yt := g.yard.transform
+		for i in 9: # 활대와 사람, 활대와 돛대
+			var a := yt * Vector3(lerpf(-Sailing.YARD, Sailing.YARD, i / 8.0), 0, 0)
+			for b in bones:
+				var d: float = a.distance_to(b[1])
+				if d < s.yard:
+					s.yard = d
+					s.yard_at = "%s %s hoist %.2f" % [g.phase, b[0], g.hoist]
+		if g.spread() > 0.02:
+			for i in 9:
+				for j in 7:
+					var p := yt * g.surface(Vector2(i / 8.0, j / 6.0))
+					for b in bones:
+						if p.distance_to(b[1]) < s.man:
+							s.man = p.distance_to(b[1])
+							s.man_at = "%s %s hoist %.2f" % [g.phase, b[0], g.hoist]
+					var m := (yt.basis.inverse() * (p - Vector3(Sailing.MAST.x, p.y, Sailing.MAST.z))).z # 돛대에서 돛의 앞쪽으로
+					if absf((p - Sailing.MAST).x) < 0.12: s.mast = minf(s.mast, m)
+			for k in 7: # 아랫단과 뱃전
+				s.gun = minf(s.gun, (yt * g.surface(Vector2(k / 6.0, 1.0))).y - 1.05)
+	var run := func(secs: float, x: float, y := 0.0) -> void:
+		for i in int(secs / dt):
+			_step(dt, _stick(x, y, minf(Vector2(x, y).length(), 1.0)))
+			see.call()
+			var c: Vector3 = main.camera.position
+			if s.prev != null and r.dark < 0.01:
+				var vel: Vector3 = (c - s.prev) / dt
+				if s.vel != null and (vel - s.vel).length() > s.jerk:
+					s.jerk = (vel - s.vel).length()
+					s.jerk_at = "%s %.2f초 v %.2f 자리 %.0f, %.0f 막힘 %s 화면 %.2f clear %.2f ground %.2f" % [g.phase, g.t, r.v, r.at.x, r.at.y, r.blocked, main.cam.yaw, main.cam_clear, main.cam_ground]
+				s.vel = vel
+			else: s.vel = null
+			s.prev = c
+	r.going = false
+	var line := ""
+	for sd in [1.0, -1.0]:
+		for deg in [0.0, 45.0, 90.0, 110.0, 125.0]:
+			r.sail(Vector2(560.0, 150.0), to - deg_to_rad(deg) * sd)
+			main.cam.yaw = r.yaw + PI
+			s.prev = null
+			s.vel = null
+			g.start()
+			run.call(24.0, 0.0)
+			var y0 := r.yaw
+			run.call(8.0, 0.0)
+			var off := rad_to_deg(wrapf(r.yaw - y0, -PI, PI))
+			line += " %.0f도 %.1f m/s(%.0f도 틀어짐, 기움 %.1f도)" % [deg * sd, r.v, off, rad_to_deg(g.list_)]
+			if absf(off) > 4.0: bad.append("손을 놓으면 %.0f도 틀어짐" % off)
+			if deg <= 110.0 and r.v < 1.8: bad.append("%.0f도에서 느림" % deg)
+	print("바람마다의 빠르기:", line)
+	# 키: 끝까지 돌릴 때 반 바퀴에 걸리는 시간
+	r.sail(Vector2(560.0, 150.0), to)
+	g.start()
+	run.call(20.0, 0.0)
+	var y1 := r.yaw
+	var tt := 0.0
+	while absf(wrapf(r.yaw - y1, -PI, PI)) < PI / 2.0 and tt < 30.0:
+		run.call(0.2, 1.0)
+		tt += 0.2
+	print("끝까지 돌리면 90도에 %.1f초" % tt)
+	# 바람을 마주했다가 빠져나오기
+	r.sail(Vector2(560.0, 150.0), to + PI - 0.05)
+	g.start()
+	run.call(8.0, 0.0)
+	var stall := r.v
+	tt = 0.0
+	while r.v < 1.5 and tt < 60.0:
+		run.call(0.5, 0.0)
+		tt += 0.5
+	print("바람을 마주하면 %.2f m/s, 손을 놓고 %.0f초 뒤에 1.5 m/s" % [stall, tt])
+	if tt >= 60.0: bad.append("바람에서 빠져나오지 못함")
+	# 줄을 늦추면 느려진다
+	run.call(12.0, 0.0)
+	var full := r.v
+	run.call(12.0, 0.0, 1.0)
+	print("줄을 늦추면 %.1f → %.1f m/s" % [full, r.v])
+	# 소리: 바람을 잘 받은 돛은 조용하고, 바람을 잃거나 내릴 때 펄럭인다
+	if main.sound == null: # 시험에서는 소리를 만들지 않으므로, 끈 채로 만들어 언제 울리는지만 적는다
+		main.sound = Soundscape.new()
+		main.sound.on = false
+		main.add_child(main.sound)
+		main.sound.setup(main)
+		main.sound.set_process(false)
+	if main.sound.boat != null:
+		var b: BoatSounds = main.sound.boat
+		b.keep_log = true
+		var count := func(secs: float, x: float, y: float) -> int:
+			b.notes = []
+			for i in int(secs * 30.0):
+				_step(dt, _stick(x, y, absf(y)))
+				b.step(dt)
+			return b.notes.filter(func(n): return n[1] == "sail_flap").size()
+		run.call(20.0, 0.0)
+		var quiet: int = count.call(20.0, 0.0, 0.0)
+		var loose: int = count.call(20.0, 0.0, 1.0)
+		print("20초 동안 펄럭이는 소리: 바람을 받을 때 %d번, 줄을 늦췄을 때 %d번" % [quiet, loose])
+		if quiet > 0 or loose < 8: bad.append("펄럭이는 소리")
+		s.prev = null # 소리를 세는 동안에는 카메라의 빠르기를 재지 않았다
+		s.vel = null
+	if r.v > full * 0.6: bad.append("줄을 늦춰도 빠름")
+	# 내리고 노를 잡는다
+	if r.labels() != ["돛 내리기", ""]: bad.append("버튼 %s" % [r.labels()])
+	r.press(0)
+	run.call(Sailing.LOWER + Sailing.DIP * 2.0 + 0.3, 0.0)
+	if g.on() or g.aft or r.dark > 0.0: bad.append("내리기 %s" % g.phase)
+	run.call(6.0, 0.0, -1.0)
+	run.call(8.0, 0.0)
+	if not "돛 올리기" in r.labels(): bad.append("버튼 %s" % [r.labels()])
+	print("벌어진 손 %.1f cm, 돛과 사람 %.0f cm(%s), 활대와 사람 %.0f cm(%s), 돛이 돛대에서 %.0f cm 앞, 아랫단이 뱃전의 이물보다 %.0f cm 위, 카메라의 빠르기가 한 장 사이에 바뀐 폭 %.3f m/s(%s)" % [s.gap * 100.0, s.man * 100.0, s.man_at, s.yard * 100.0, s.yard_at, s.mast * 100.0, s.gun * 100.0, s.jerk, s.jerk_at])
+	if s.gap > 0.02: bad.append("손")
+	if s.man < 0.22: bad.append("돛이 사람에 닿음")
+	if s.yard < 0.16: bad.append("활대가 사람에 닿음")
+	if s.mast < 0.0: bad.append("돛이 돛대를 지남")
+	if s.jerk > 0.30: bad.append("카메라")
+	print("돛 시험: ", "통과" if bad.is_empty() else "::error::실패 " + ", ".join(PackedStringArray(bad)))
+
 func _seaboat() -> void:
 	_to_sea()
+	if args.has("sail"):
+		main.ride.going = false
+		main.ride.rig.start()
 	var dt := 1.0 / 30.0
 	var r: BoatRide = main.ride
 	var over := -9.0
@@ -1490,10 +1649,14 @@ func _seaboat() -> void:
 	var ys := []
 	var us := 0
 	var N := int(args.get("n", "1800"))
+	var wet := 0
+	var most := 0
 	for i in N:
 		var a := i * dt * 0.25
 		var stick := {"x": sin(a) * 0.5, "y": -0.85, "m": 0.95, "run": false} if i > 120 else {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
 		_step(dt, stick)
+		wet += int(r.spray.gun > 0.05)
+		most = maxi(most, r.spray.bits.size())
 		var t0 := Time.get_ticks_usec()
 		main.sea.ride(main.world.yard.boats[0][1], 0.0001)
 		us += Time.get_ticks_usec() - t0
@@ -1514,6 +1677,7 @@ func _seaboat() -> void:
 		if ys.size() > 2: jerk = maxf(jerk, absf(ys[-1] - 2.0 * ys[-2] + ys[-3]))
 	print("원해의 배: 물이 뱃전보다 %.2f m 아래(가장 가까울 때), 바닥이 잠긴 깊이 최소 %.2f m, 기울기 앞뒤 %.1f도 옆 %.1f도, 카메라와 물 최소 %.2f m, 카메라의 튐 %.1f mm, 물결을 타는 셈 %.0f us, 나아간 거리 %.0f m" % [-over, dry, rad_to_deg(tilt.x), rad_to_deg(tilt.y), low, jerk * 1000.0, float(us) / N, r.at.length()])
 	var bad := []
+	print("물보라: 튀는 시간 %.0f%%, 모두 %d조각, 한꺼번에 많아야 %d조각" % [100.0 * wet / N, r.spray.made, most])
 	if over > -0.03: bad.append("물이 뱃전을 넘음")
 	if dry < 0.05: bad.append("배가 물 위로 뜸")
 	if low < 0.3: bad.append("카메라가 물에 가까움")

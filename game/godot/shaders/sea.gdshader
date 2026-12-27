@@ -18,7 +18,7 @@ uniform vec3 thin : source_color = vec3(0.120, 0.420, 0.400);   // 햇빛이 비
 uniform float thin_k = 0.55;
 uniform float ripple_rms = 0.105; // 잔물결의 기울기
 uniform float foam_from = 0.20;   // 마루가 이만큼 접히면 흰 물이 인다
-uniform float foam_k = 0.85;
+uniform float foam_k = 0.80;
 uniform float surf_k = 1.0;       // 바위에 부서지는 흰 물의 폭
 global uniform float fsr_bias;
 global uniform vec3 sun_dir;
@@ -80,7 +80,7 @@ void fragment() {
 	float gv = gl / max(v.y, 0.02);
 
 	vec2 sl = vec2(0.0);
-	float jxx = 0.0, jzz = 0.0, jxz = 0.0, lost = 0.0;
+	float jxx = 0.0, jzz = 0.0, jxz = 0.0, lost = 0.0, past = 0.0;
 	for (int i = 0; i < WAVES; i++) {
 		vec2 k = wave[i].xy;
 		float kl = length(k);
@@ -90,8 +90,10 @@ void fragment() {
 		lost += 0.5 * a * a * kl * kl * (1.0 - w * w);
 		if (w < 0.004) continue;
 		float th = dot(k, x0) + wave[i].z;
-		float s = sin(th) * a * w * crisp / kl;
-		sl += k * (a * w * cos(th));
+		float sn = sin(th), cs = cos(th);
+		float s = sn * a * w * crisp / kl;
+		past += kl * a * w * (sn * 0.70 + cs * 0.71); // 마루가 조금 전에 지나간 자리
+		sl += k * (a * w * cs);
 		jxx += k.x * k.x * s;
 		jzz += k.y * k.y * s;
 		jxz += k.x * k.y * s;
@@ -168,15 +170,18 @@ void fragment() {
 	// 흰 물: 마루가 접히는 곳
 	float fold = 1.0 - (1.0 - jxx) * (1.0 - jzz) + jxz * jxz;
 	float lace = texture(noise_b, x0 * 0.115).r * 0.55 + texture(noise_b, x0 * 0.37 + 0.4).r * 0.45;
-	// 거품의 그물: 덮은 몫이 크면 메워지고, 작으면 가는 줄만 남는다. 문턱 하나로 끊으면 물에 뜬 흰 조각처럼 보인다
-	float crest = smoothstep(foam_from - 0.10, foam_from + 0.42, fold + (lace - 0.5) * 0.40) * (0.4 + 0.6 * gust);
+	// 부서지는 마루는 부드러운 흰 물이고, 마루가 지나간 자리에는 가는 거품의 그물이 옅게 남는다. 문턱 하나로 끊으면 물에 뜬 흰 점처럼 보인다
+	float windy = 0.45 + 0.55 * gust;
+	float brk = smoothstep(foam_from - 0.06, foam_from + 0.34, fold + (lace - 0.5) * 0.16) * windy;
+	float crest = smoothstep(foam_from - 0.10, foam_from + 0.36, past + (lace - 0.5) * 0.22) * windy;
 	float land = texture(land_map, (p - land_rect.xy) * land_rect.zw).a;
 	float net = 0.0;
-	if (crest > 0.02 || land > 0.72) { // 거품이 있는 곳에서만 읽는다
+	if (max(crest, brk) > 0.02 || land > 0.72) { // 거품이 있는 곳에서만 읽는다
 		float lod = log2(max(sqrt(gl * gv) * sharp, 1e-3) * 512.0);
 		net = abs(textureLod(noise_b, x0 * 0.105 + 0.2, max(lod - 3.25, 0.0)).r - 0.5) * 0.55 + abs(textureLod(noise_b, x0 * 0.31 + vec2(0.7, haze_time * 0.006), max(lod - 1.69, 0.0)).r - 0.5) * 0.45;
 	}
-	float foam = lattice(net, crest, gl * 2.0) * smoothstep(0.03, 0.30, crest) * foam_k;
+	float curd = smoothstep(0.62 - 0.55 * brk, 1.02 - 0.55 * brk, lace + (0.5 - net * 2.0) * 0.35);
+	float foam = max(brk * curd, lattice(net, crest * 0.8, gl) * smoothstep(0.03, 0.40, crest) * 0.42) * foam_k;
 	if (wake.g > 0.004) foam = max(foam, clamp(wake.g, 0.0, 1.0) * wake_foam * smoothstep(0.25, 0.75, texture(noise_b, p * 0.32).r * 0.6 + texture(noise_b, p * 0.75 + 0.3).r * 0.4 + wake.g * 0.25));
 
 	// 바위에 부딪는 흰 물: 너울을 맞는 쪽에서 마루가 닿을 때마다 부서지고, 물러난 자리에는 거품이 그물처럼 남아 흩어진다

@@ -1,0 +1,96 @@
+class_name Spray
+extends Node3D
+# 뱃머리의 물보라 (#78, Claude가 정한 결정)
+# - 배가 빠르고, 이물이 물에 내리꽂힐 때에만 튄다. 고르게 계속 튀면 분수처럼 보인다.
+# - 조각은 물선의 양옆에서 바깥 위로 튀었다가 떨어진다. 물에 닿으면 사라진다.
+# - 모두 MultiMesh 하나로 그린다(그리기 1번). 한 조각도 없으면 그리지 않는다.
+# - 배의 크기는 setup의 값으로 받는다. 레이드 배에는 값만 바꿔 쓴다.
+
+const MAX := 130
+const G := 9.8
+
+var mm := MultiMesh.new()
+var inst := MultiMeshInstance3D.new()
+var bits := [] # [자리, 빠르기, 나이, 수명, 크기, 저마다 다른 수, 세기, 어느 쪽]
+var stem := 2.55  # 가운데에서 물선의 이물까지 (m)
+var beam := 0.62  # 물선의 반폭
+var rail := Vector2(0.80, 3.1) # 뱃전의 반폭과 반길이
+var gun := 0.0
+var _gap := 0.0
+var _debt := 0.0
+var _fresh := true
+var rng := RandomNumberGenerator.new()
+var made := 0
+
+func setup(world: World) -> void:
+	rng.seed = 79
+	var q := QuadMesh.new()
+	q.size = Vector2(2, 2)
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = q
+	mm.instance_count = MAX
+	mm.visible_instance_count = 0
+	inst.multimesh = mm
+	inst.material_override = world._shader_mat("res://shaders/spray.gdshader")
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	inst.custom_aabb = AABB(Vector3(-9, -4, -9), Vector3(18, 9, 18))
+	inst.visible = false
+	add_child(inst)
+
+func clear() -> void:
+	bits.clear()
+	_fresh = true
+	_debt = 0.0
+	inst.visible = false
+
+# tf 배의 자리, vel 배의 빠르기(물 위), v 앞으로 가는 빠르기
+func step(dt: float, sea: Sea, tf: Transform3D, vel: Vector2, v: float, eye: Vector3) -> void:
+	var tip := tf * Vector3(0, -0.05, stem)
+	var gap := sea.height(Vector2(tip.x, tip.z)) - tip.y # 이물이 물에 잠긴 깊이
+	var dive := 0.0 if _fresh else clampf((gap - _gap) / dt, 0.0, 2.0) # 잠겨 드는 빠르기 (m/s)
+	_gap = gap
+	_fresh = false
+	gun = smoothstep(1.5, 3.8, v) * smoothstep(0.10, 0.60, dive) * smoothstep(-0.05, 0.12, gap)
+	_debt += gun * 170.0 * dt
+	while _debt >= 1.0:
+		_debt -= 1.0
+		if bits.size() >= MAX: continue
+		var sd := -1.0 if rng.randf() < 0.5 else 1.0
+		var z := stem + 0.10 - rng.randf() * rng.randf() * 1.0
+		# 물선의 바깥: 뱃전은 위로 갈수록 벌어지므로 그만큼 더 비켜야 배 안으로 튀지 않는다
+		var wide := beam * pow(maxf(1.0 - pow(clampf(z / stem, 0.0, 1.0), 2.3), 0.0), 0.8)
+		var at := tf * Vector3(sd * (wide + 0.12), 0.0, z)
+		at.y = sea.height(Vector2(at.x, at.z)) + 0.02
+		var out := tf.basis * Vector3(sd, 0, 0.25)
+		var k := rng.randf_range(0.55, 1.0) * (0.55 + 0.45 * gun)
+		var fling := Vector3(out.x, 0, out.z) * k * rng.randf_range(1.0, 2.2) + Vector3.UP * k * rng.randf_range(1.8, 3.8)
+		bits.append([at, fling + Vector3(vel.x, 0, vel.y) * 0.72, 0.0, rng.randf_range(0.45, 0.85), rng.randf_range(0.10, 0.26), rng.randf(), k, sd])
+		made += 1
+	var n := 0
+	var keep := []
+	var inv := tf.affine_inverse()
+	for b in bits:
+		b[2] += dt
+		b[1].y -= G * dt
+		b[1] *= exp(-dt * 0.9)
+		b[0] += b[1] * dt
+		# 뱃전 안으로 들지 않게 바깥으로 민다. 안에 든 조각은 배의 바닥에서 물이 솟는 것으로 보인다
+		var q: Vector3 = inv * (b[0] as Vector3)
+		var lim: float = rail.x * pow(maxf(1.0 - pow(absf(q.z) / rail.y, 2.3), 0.0), 0.8) + b[4] * 0.9
+		if absf(q.x) < lim and absf(q.z) < rail.y: b[0] = tf * Vector3(lim * (1.0 if b[7] > 0.0 else -1.0), q.y, q.z)
+		if b[2] >= b[3] or b[0].y < sea.height(Vector2(b[0].x, b[0].z)) - 0.06: continue
+		keep.append(b)
+		var age: float = b[2] / b[3]
+		var go: Vector3 = b[1] - Vector3(vel.x, 0, vel.y) * 0.6
+		var y := go.normalized()
+		var x := y.cross((eye - b[0]).normalized())
+		x = x.normalized() if x.length() > 0.05 else Vector3.RIGHT
+		var s: float = b[4] * (0.7 + 1.3 * sqrt(age))
+		mm.set_instance_transform(n, Transform3D(Basis(x * s, y * s * (1.0 + 0.16 * go.length()), x.cross(y) * s), b[0] - tf.origin))
+		mm.set_instance_custom_data(n, Color(age, b[5], b[6], 0))
+		n += 1
+	bits = keep
+	mm.visible_instance_count = n
+	inst.visible = n > 0
+	inst.position = tf.origin

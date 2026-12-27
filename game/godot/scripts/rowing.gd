@@ -181,6 +181,16 @@ func pose(tf: Transform3D, other := {}) -> void:
 		for k in ["lean", "twist", "tilt", "feet", "look"]: body_to[k] = lerp(body_to[k], other[k], w)
 	_sit(tf, hold, body_to)
 
+# 고물에 앉아 키를 잡는다 (#79). 노는 앞으로 밀어 얹어 둔다. st는 앉은 자리의 좌표다 (sailing.gd의 seat)
+const STOWED := Vector3(0.0, 0.0, 0.75)
+func helm(tf: Transform3D, st: Transform3D, to: Dictionary) -> void:
+	for i in 2:
+		var l: Transform3D = lay[i]
+		oars[i].transform = Transform3D(l.basis, l.origin + STOWED)
+		blade[i] = tf * (l.origin + STOWED + l.basis.x * BLADE)
+		wet[i] = 0.0
+	_sit(st, to.hold, to)
+
 func _sit(tf: Transform3D, hold: Array, to: Dictionary) -> void:
 	var sk: Skeleton3D = hero.rig.sk
 	if _hands.is_empty(): _learn(sk)
@@ -212,7 +222,7 @@ func _sit(tf: Transform3D, hold: Array, to: Dictionary) -> void:
 		twist += turn
 	for q in [["neck", 0.4375], ["head", 0.5625]]:
 		_turn(sk, q[0], Basis(fwd, -tilt * 0.7 * q[1]) * Basis(side, (to.look.y - lean) * q[1]) * Basis(up, (to.look.x - twist * 0.8) * q[1]))
-	var foot_at: Vector3 = inv * (tf * Vector3(seat.x + to.feet, floor_y, seat.z))
+	var foot_at: Vector3 = inv * (tf * Vector3(seat.x + to.feet, floor_y + float(to.get("floor", 0.0)), seat.z))
 	var ground: Vector3 = inv * hero.position
 	var deck := (inv.basis * tf.basis.y).normalized() # 발은 기운 배의 바닥을 따라간다. 윗몸처럼 곧추세우면 바닥에서 미끄러진다
 	var abeam := deck.cross(fwd).normalized()

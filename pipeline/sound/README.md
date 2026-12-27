@@ -23,13 +23,14 @@
 | `bird_*` | kvgarlic, [freesound 156826](https://freesound.org/people/kvgarlic/sounds/156826/) | CC0 1.0 | 울음 열넷을 잘라 냄 |
 | `oar_stroke_*`, `hull_lap_*`, `splash_*` | AGFX, [freesound 꾸러미 1253](https://freesound.org/people/AGFX/packs/1253/) (minetest-game의 `default_water_footstep`) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | 빠르기를 바꾸고, 날이 드는 때에 맞게 앞을 자름. 뱃전의 물결은 낮은 쪽을 남김 |
 | `oar_creak_*`, `oar_back_0` | Falcet, [freesound 439365](https://freesound.org/people/Falcet/sounds/439365/) | CC0 1.0 | 삐걱이는 자리만 잘라 바탕의 잡음을 줄임 |
+| `sail_flap_*` | Clint Bellanger 외, Flare (`inventory_cloth`). https://flarerpg.org/ | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | 천이 스치는 소리를 느리게 돌려 펄럭이는 때마다 놓고, 바람 녹음(위의 freesound 217506)을 같은 모양으로 잘라 밑에 깖 |
 | `oar_drip_*` | Yuval, freesound 197023 (위의 개울) | CC0 1.0 | 높은 소리만 남겨 1초씩 자름 |
 | `sheep_*` | Unknown Horizons Team | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | 울음 여섯을 잘라 냄 |
 | `pig_*` | MegaGlest (Titus Tscharntke) | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | 앞뒤를 자르고 크기를 맞춤 |
 
-**`breeze*.ogg`, `torch.ogg`, `step_{path,grass,gravel,wood}_*.ogg`, `sheep_*.ogg`, `pig_*.ogg`는 CC BY-SA 3.0이다.** 다듬은 파일도 같은 조건으로 나눈다. 이 조건은 이 파일들에만 걸리고, 다른 소리나 게임의 코드에는 걸리지 않는 것으로 본다(Claude의 판단이며 법률 검토는 아니다). 제품에 쓸 때에는 조건이 더 가벼운 녹음으로 바꾸는 것을 제안한다.
+**`breeze*.ogg`, `torch.ogg`, `step_{path,grass,gravel,wood}_*.ogg`, `sheep_*.ogg`, `pig_*.ogg`, `sail_flap_*.ogg`는 CC BY-SA 3.0이다.** 다듬은 파일도 같은 조건으로 나눈다. 이 조건은 이 파일들에만 걸리고, 다른 소리나 게임의 코드에는 걸리지 않는 것으로 본다(Claude의 판단이며 법률 검토는 아니다). 제품에 쓸 때에는 조건이 더 가벼운 녹음으로 바꾸는 것을 제안한다.
 
-- 녹음은 freesound에서 바로 받지 않고, 우분투 저장소의 `blanket` 0.8.0, `minetest-data` 5.6.1, `cdogs-sdl-data` 2.0.0, `unknown-horizons` 2019.1, `megaglest-data` 3.13.0, `0ad-data` 0.0.26 꾸러미에서 받는다. 만든 사람과 조건은 꾸러미의 문서(`SOUNDS_LICENSING.md`, 모드마다의 `README.txt`, `copyright`)에서 옮겼다.
+- 녹음은 freesound에서 바로 받지 않고, 우분투 저장소의 `blanket` 0.8.0, `minetest-data` 5.6.1, `cdogs-sdl-data` 2.0.0, `unknown-horizons` 2019.1, `megaglest-data` 3.13.0, `0ad-data` 0.0.26, `flare-game` 1.14 꾸러미에서 받는다. 만든 사람과 조건은 꾸러미의 문서(`SOUNDS_LICENSING.md`, 모드마다의 `README.txt`, `copyright`)에서 옮겼다.
 - CC BY와 CC BY-SA인 녹음은 만든 사람을 적어야 쓸 수 있다. 그래서 이 표와 릴리즈의 설명에 이름을 적는다. 소리를 바꾸면 두 곳을 함께 고친다.
 - 받은 꾸러미는 저장소에 넣지 않는다. [`make_sounds.py`](make_sounds.py), [`make_life.py`](make_life.py), [`make_boat.py`](make_boat.py)가 받아서 지문(SHA-256)을 확인한다.
 
@@ -62,6 +63,7 @@ python3 pipeline/sound/listen.py <yamnet.tflite> <파일> ...  # 분류기가 �
 | `oar_creak_0~2.ogg`, `oar_back_0.ogg` | 0.4~1초, 한 번 | 당길 때와 되돌릴 때 노걸이의 삐걱임 |
 | `hull_lap_0~5.ogg` | 1.4초, 한 번 | 뱃전에 닿는 잔물결 하나 |
 | `splash_0~2.ogg` | 0.8초, 한 번 | 물고기가 물을 치는 소리 |
+| `sail_flap_0~3.ogg` | 1.2~1.6초, 한 번 | 돛이 두세 번에서 다섯 번 펄럭이는 소리. 줄을 늦추거나 바람을 마주할 때, 올리고 내릴 때 난다 |
 | `sheep_0~5.ogg`, `pig_0~5.ogg` | 0.3~1.7초, 한 번 | 양과 돼지의 울음 하나 |
 
 갈매기와 까마귀는 사용 조건이 맞는 녹음을 찾지 못해서 넣지 않았다. `tuxpaint-stamps`의 갈매기와 까마귀는 GPL-2라서 쓰지 않는다. 새의 녹음은 북아메리카에서 한 것이라, 노르웨이의 새로 바꾸는 것이 낫다.

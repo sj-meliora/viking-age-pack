@@ -47,5 +47,7 @@ void fragment() {
 	ROUGHNESS = mix(rough, 0.32, wet * 0.8);
 	SPECULAR = mix(0.2, 0.5, wet);
 	EMISSION = ALBEDO * sea_light * sea_k * outer * (0.62 - 0.38 * up) * (1.0 - smoothstep(0.0, 0.9, wy) * 0.6);
+	// 원해에서는 배 안쪽의 널에도 밝은 바닥과 하늘에서 되비친 빛이 든다. 없으면 그늘진 안쪽이 새까맣다 (#79)
+	EMISSION += ALBEDO * sea_light * max(sea_k - 1.0, 0.0) * (1.0 - outer) * (1.0 - oar) * 0.75;
 	if (review_mask > 0.5) { ALBEDO = vec3(0.0); ROUGHNESS = 1.0; METALLIC = 0.0; SPECULAR = 0.0; EMISSION = rm_color(RM_STRUCTURE); }
 }

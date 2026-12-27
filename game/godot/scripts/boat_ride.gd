@@ -37,8 +37,10 @@ var yaw := 0.0
 var vel := Vector2.ZERO # 배가 미끄러지는 빠르기 (x, z, m/s)
 var row := Rowing.new()
 var wake: Wake
+var spray: Spray
 var going := false # 막 넘어와서 저절로 젓는 동안
 var fish := Fishing.new() # 배를 세우고 손낚싯줄로 낚는다 (#62)
+var rig := Sailing.new() # 돛 (#79)
 var _dipped := [false, false]
 var blocked := false # 이번 프레임에 뭍이나 어장의 끝에 밀렸다
 var _eye_v := Vector2.ZERO
@@ -62,7 +64,11 @@ func setup(m) -> void:
 	wake = Wake.new()
 	main.add_child(wake)
 	wake.setup(world)
+	spray = Spray.new()
+	main.add_child(spray)
+	spray.setup(world)
 	fish.setup(self)
+	rig.setup(self)
 	main.interact.add({"id": "boat", "name": "낚싯배", "at": stand, "look": home * Vector3(0, 0.9, 0),
 		"acts": [{"id": "sea", "text": "원해로 나가기"}], "run": func(_a): start()})
 
@@ -72,7 +78,17 @@ func busy() -> bool:
 func labels() -> Array:
 	if phase != "go": return ["", ""]
 	if fish.busy(): return fish.labels()
-	return ["줄 내리기" if fish.can() else "", ""] # 집으로 돌아가는 것은 빠른 메뉴에 있다 (sea_menu.gd)
+	var l := []
+	for a in _acts(): l.append({"fish": "줄 내리기", "sail": "돛 올리기", "row": "돛 내리기"}[a])
+	l.append_array(["", ""])
+	return l.slice(0, 2) # 집으로 돌아가는 것은 빠른 메뉴에 있다 (sea_menu.gd)
+
+func _acts() -> Array:
+	if rig.on(): return ["row"] if rig.phase == "up" and rig.hoist >= 1.0 else []
+	var a := []
+	if fish.can(): a.append("fish")
+	if rig.can(): a.append("sail")
+	return a
 
 # 원해로 나간다
 func start() -> void:
@@ -84,7 +100,12 @@ func press(i := 0) -> void:
 	if fish.busy():
 		fish.press(i)
 		return
-	if fish.can(): fish.start()
+	var a := _acts()
+	if i >= a.size(): return
+	match a[i]:
+		"fish": fish.start()
+		"sail": rig.start()
+		"row": rig.stop()
 
 # 화면이 어두워졌다 밝아지면 선착장에 서 있다
 func go_home() -> void:
@@ -104,6 +125,8 @@ func _board(p: Vector2, y: float) -> void:
 	row.phase = REST
 	row.amp = Vector2.ZERO
 	wake.clear()
+	spray.clear()
+	rig.rig()
 	_eye_p = p
 	going = false
 	_eye_v = Vector2(sin(yaw), cos(yaw)) * v
@@ -136,11 +159,13 @@ func cancel() -> void:
 	dark = 0.0
 	fish.stop()
 	main.sea.leave()
+	rig.strike()
 	yard.riding = false
 	_sweep(0.0)
 	hero.afloat = false
 	row.stow()
 	wake.clear()
+	spray.clear()
 	yard.aboard = Vector3.ZERO
 	yard.heel = Vector3.ZERO
 	yard.glide = 0.0
@@ -185,6 +210,8 @@ func step(dt: float, stick := {}) -> bool:
 				if t < HOLD: stick = AHEAD
 				else: going = dark > 0.0
 	if phase == "out": stick = AHEAD if t > FADE else {}
+	if rig.on(): rig.step(dt, stick)
+	if phase == "go": dark = maxf(dark if going else 0.0, rig.dark)
 	_steer(dt, {} if fish.busy() else stick)
 	fish.step(dt, stick)
 	_put(dt)
@@ -202,6 +229,11 @@ func _steer(dt: float, stick: Dictionary) -> void:
 		var e := wrapf(want - yaw, -PI, PI)
 		pull = clampf(cos(e) * 1.25, -0.55 if v > 0.25 else 0.0, 1.0) * m
 		veer = clampf(e / 0.7, -1.0, 1.0) * lerpf(0.55, 1.0, m)
+	if rig.on():
+		rig.sail_on(dt, stick)
+		_move(dt)
+		_look_back(dt, 0.0, stick)
+		return
 	var done := _stroke(dt, pull, veer, bool(stick.get("run", false)) and m > 0.8)
 	# 힘: 당기는 동안만 민다
 	vel += fwd * done.x * PULL_ACC * dt
@@ -213,13 +245,16 @@ func _steer(dt: float, stick: Dictionary) -> void:
 	v -= (DRAG.x * v + DRAG.y * v * absf(v)) * dt
 	vel = fwd * v + side * exp(-SLIDE * dt)
 	_move(dt)
+	_look_back(dt, m, stick)
+
+func _look_back(dt: float, m: float, stick: Dictionary) -> void:
 	# 화면: 손가락으로 돌리지 않는 동안 천천히 배의 뒤로 돌아온다
 	_calm += dt
 	if main.cam_look > 0.001: _calm = 0.0
 	# 스틱을 아래로 당겨 카메라 쪽으로 올 때에는 돌아가지 않는다. 돌아가면 가려는 쪽도 함께 돌아서 끝없이 맴돈다
-	var back := smoothstep(-0.75, 0.6, -float(stick.get("y", 0.0)) / maxf(m, 0.05)) if m > 0.05 else 0.0
-	var w := clampf(wrapf(yaw + PI - main.cam.yaw, -PI, PI) * 0.55, -0.8, 0.8) * back * smoothstep(0.1, 0.5, absf(v)) * smoothstep(1.5, 3.5, _calm)
-	_swing = 0.0 if _calm == 0.0 else lerpf(_swing, w, 1.0 - exp(-dt / 0.4))
+	var back := smoothstep(-0.75, 0.6, -float(stick.get("y", 0.0)) / maxf(m, 0.05)) if m > 0.05 else rig.eye_k # 돛을 달면 손을 놓아도 배를 따라 돈다
+	var w := clampf(wrapf(yaw + PI + rig.cam_off() - main.cam.yaw, -PI, PI) * 0.55, -0.8, 0.8) * back * maxf(smoothstep(0.1, 0.5, absf(v)), rig.eye_k) * smoothstep(1.5, 3.5, _calm)
+	_swing = 0.0 if _calm == 0.0 else lerpf(_swing, w * lerpf(1.0, 0.75, rig.eye_k), 1.0 - exp(-dt / lerpf(0.4, 1.0, rig.eye_k))) # 돛을 달면 카메라가 멀어서 천천히 돈다
 	main.cam.yaw += _swing * dt
 
 # 노를 한 프레임만큼 젓고, 물을 민 몫을 돌려준다: (앞으로, 도는 쪽)
@@ -294,21 +329,24 @@ func _put(dt: float) -> void:
 	settle += dt
 	var sway := deg_to_rad(2.4) * exp(-settle / 1.7) * cos(settle * 3.3)
 	var mean := (row.amp.x + row.amp.y) * 0.5
-	yard.heel = Vector3(deg_to_rad(-0.45 * mean * Rowing.body(row.phase)), -sway + turn * v * 0.10, 0.012)
-	yard.heel.y += fish.heel()
+	yard.heel = Vector3(deg_to_rad(-0.45 * mean * Rowing.body(row.phase)), -sway + turn * v * lerpf(0.10, 0.045, rig.eye_k), 0.012)
+	yard.heel.y += fish.heel() - rig.list_
 	yard.glide = v
 	yard.moor(base)
 	yard.rock(dt)
 	var tf: Transform3D = yard.boats[0][0].transform
-	var back := yaw + PI # 고물을 보고 앉는다
+	var back := yaw + (0.0 if rig.aft else PI) # 노를 저을 때에는 고물을, 돛을 달면 이물을 보고 앉는다
+	var st := tf * rig.seat() if rig.aft else tf
 	var d: Array = main.use.info.seat.center
-	hero.position = tf * (row.seat + Vector3(fish.shift(), 0, 0)) - Basis(Vector3.UP, back) * Vector3(d[0], float(main.use.info.seat.height), -d[1])
+	hero.position = st * (row.seat + Vector3(fish.shift(), 0, 0)) - Basis(Vector3.UP, back) * Vector3(d[0], float(main.use.info.seat.height), -d[1])
 	hero.yaw = wrapf(back, -PI, PI)
 	hero.target_yaw = hero.yaw
 	hero.rotation.y = hero.yaw
 	hero.hold_use(dt)
 	yard.aboard.x = row.seat.x + fish.shift()
-	row.pose(tf, fish.pose(tf, dt))
+	if rig.aft: row.helm(tf, st, rig.pose(tf))
+	else: row.pose(tf, fish.pose(tf, dt))
+	rig.draw(dt, tf)
 	row.water(dt)
 	fish.draw(dt, tf)
 	if yard.mats.has("oar"): yard.mats.oar.set_shader_parameter("soak", 1.0)
@@ -322,9 +360,10 @@ func _put(dt: float) -> void:
 		elif deep and not _dipped[i]: wake.puddle(Vector2(row.blade[i].x, row.blade[i].z), absf(row.amp[i]) * 0.35, 0.55)
 		_dipped[i] = deep
 	wake.step(dt, at, yaw, v)
+	if dt > 0.0: spray.step(dt, main.sea, tf, vel, v, main.camera.global_position)
 	# 당길 때마다 배가 울컥 나아가는 것을 카메라가 다 따라가면 화면이 출렁인다. 카메라는 고른 빠르기로 따라간다
 	_eye_v = _eye_v.lerp(vel, 1.0 - exp(-dt / 1.2))
 	_eye_p += (_eye_v + (at - _eye_p) * 1.3) * dt
 	var up := water(_eye_p) * Sea.EYE_K
 	lift = lerpf(lift, up, 1.0 - exp(-dt / Sea.EYE_T)) if dt > 0.0 else up
-	eye = Vector3(_eye_p.x, home.origin.y + lift, _eye_p.y) + Basis(Vector3.UP, yaw) * EYE.lerp(Fishing.EYE, smoothstep(0.0, 1.0, fish.w))
+	eye = Vector3(_eye_p.x, home.origin.y + lift, _eye_p.y) + Basis(Vector3.UP, yaw) * EYE.lerp(Fishing.EYE, smoothstep(0.0, 1.0, fish.w)).lerp(Sailing.EYE, smoothstep(0.0, 1.0, rig.eye_k))
