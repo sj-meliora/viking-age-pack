@@ -15,7 +15,7 @@
 - 귀와 그 뒤, 위의 살은 바탕 머리의 같은 번호의 점을 그대로 쓴다. 0.1.102는 귀 위에 틈이 있고 귀 뒤의 살이 늘어나 있었다.
 - 새 머리의 겉(Shell)을 하나의 매끈한 면으로 만들고, 귀를 뺀 살을 그 위에 눕힌다. 관자놀이에서 두 머리를 넓게 섞어서 골이 지지 않게 한다.
 - 귀의 자리는 옆모습 사진의 귀에 맞춘다(0.1.102의 귀는 사진보다 1 cm쯤 앞에 있고 높았다).
-- 0.1.102의 게임 파일 속 살(잘게 나눈 메시)은 head.py가 move_skin으로 같이 옮긴다. 머리카락은 새 두피 밑으로 들어가는 점만 바깥으로 민다(lift_hair).
+- 0.1.102의 게임 파일 속 살(잘게 나눈 메시)은 head.py가 move_skin으로 같이 옮긴다. 머리카락은 두피가 들어간 만큼 함께 들이고, 새 두피 밑으로 들어가는 점만 바깥으로 민다(lift_hair).
 
 설정(lady.json의 head.skull)이 없으면 아무것도 하지 않는다. 값은 모두 Claude가 정했다.
 """
@@ -313,22 +313,18 @@ def move_skin(cfg, sk, body_of):
     return int(moved.sum())
 
 
-def follow(cfg, P):
-    """머리카락, 땋은 머리, 머리띠를 바로 밑의 두피가 옮겨진 만큼 함께 옮긴다. 0.1.102는 두피뿐 아니라 머리카락도 우리 사진의 바깥선보다 0.5~1.7 cm 높이 떠 있었고,
-    두피만 내리면 머리띠 밑이 벌어져서 가려져 있던 회색 살이 보였다. 머리에서 흘러내린 아래쪽(z)으로 갈수록 줄여서, 등에 닿는 머리카락은 그대로 둔다"""
-    Q = cfg["head"]["skull"]["follow"]; D, info, _, cls = _all(cfg); h = C.Head(C.at(cfg["head"]["from"])); A = h.v
-    src = np.nonzero((cls["scalp"] | cls["free"] | cls["face"]) & ~cls["ear"] & (A[:, 2] > Q["z"][0]))[0]; P = np.asarray(P, np.float64)
-    d, k = cKDTree(A[src]).query(P, k=Q["k"]); w = np.exp(-(d ** 2 - d[:, :1] ** 2) / (2 * Q["sigma"] ** 2)); w /= w.sum(1, keepdims=True)
-    return P + (D[src][k] * w[..., None]).sum(1) * smoothstep(Q["z"][0], Q["z"][1], P[:, 2])[:, None]
-
-
 def lift_hair(cfg, P):
-    """머리카락을 새 두피에 맞춘다: 두피를 따라 옮기고(follow), 그래도 새 두피 밑으로 들어가는 점은 바깥으로 민다"""
+    """머리카락, 땋은 머리, 머리띠를 새 두피에 맞춘다: 두피가 들어간 만큼 함께 들이고(follow), 그래도 새 두피 밑으로 들어가는 점은 바깥으로 민다.
+    0.1.102는 두피뿐 아니라 머리카락도 우리 옆모습 사진의 바깥선보다 0.4~1.0 cm 높았고, 두피만 내리면 머리띠 밑이 벌어져서 가려져 있던 회색 살이 보였다.
+    들이는 양은 머리 둘레의 자리(각도, 높이)만의 함수라서, 같은 자리에 겹친 땋은 머리와 머리카락이 똑같이 움직이고 앞뒤 차례가 바뀌지 않는다. 처음에는 가까운
+    두피 점의 이동을 평균했는데, 땋은 머리와 바로 뒤의 머리카락이 다르게 움직여서 땋은 머리의 뒤쪽 가장자리가 덮였다"""
     K = cfg["head"]["skull"]; D, info, _, cls = _all(cfg); h = C.Head(C.at(cfg["head"]["from"])); A = h.v; B = K["blend"]; P0 = np.asarray(P, np.float64)
     on = np.zeros(len(A), bool); on[h.idx[A[h.idx, 2] > K["z_min"]]] = True; T = h.face_t[on[h.face_t].all(1)]; T = T[~cls["ear"][T].any(1)]
     sh = Shell(info["mid_cm"] / 100, *B["center"], B["z0"]); G0 = sh.smooth(sh.grid(tri_samples(A, T)), 1, 1); G1 = sh.smooth(sh.grid(tri_samples(A + D, T)), 1, 1)
-    _, s0, r0 = sh.to(P0); g0 = sh.at(G0, P0); gap = K["hair_gap"]
-    P = follow(cfg, P0) if K.get("follow") else P0; _, s, r = sh.to(P); g1 = sh.at(G1, P)
+    _, s0, r0 = sh.to(P0); g0 = sh.at(G0, P0); gap = K["hair_gap"]; P = P0; Q = K.get("follow")
+    if Q:                                                                       # 머리에서 흘러내린 아래쪽(z)으로 갈수록 줄여서, 등에 닿는 머리카락은 그대로 둔다
+        P = sh.put(P0, r0 + sh.at(sh.smooth(G1 - G0, *Q["smooth"]), P0) * smoothstep(Q["z"][0], Q["z"][1], P0[:, 2]))
+    _, s, r = sh.to(P); g1 = sh.at(G1, P)
     inside = (s < sh.z0 + 0.01) | (r0 < g0 - 0.004)                              # 목 아래이거나, 처음부터 두피 밑에 묻힌 뿌리
     want = np.where(inside, r, np.maximum(r, g1 + np.clip(r0 - g0, 0, gap)))
     out = sh.put(P, want); out[want <= r + 1e-9] = P[want <= r + 1e-9]

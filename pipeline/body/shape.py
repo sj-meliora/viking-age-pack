@@ -713,6 +713,17 @@ def lift_once(V, tris, tp, see, img, L):
     return out
 
 
+def keep_hands(V, posed, tp, H):
+    """손을 윤곽에 맞추기 전의 모양(바탕 메시)으로 되돌리고, 손목이 옮겨진 만큼만 함께 옮긴다. T 자세의 앞 그림에서 손은 옆으로 누워 작게 보이고 엄지는 손에 가려서,
+    윤곽으로 당기면 엄지가 3~5 cm 끌려가 길어지고(6.1 → 7.5, 8.4 cm) 손바닥이 두꺼워졌다(3.9 → 4.8, 5.3 cm). 관절은 바탕의 자리에 남아서 뼈와 살의 방향도 어긋났다"""
+    V = V.copy(); D = V - posed
+    for s in ("L", "R"):
+        g = np.clip(tp.weight(("wrist", "metacarpal", "finger"), s), 0, 1); w = np.clip((g - H["from"]) / (H["to"] - H["from"]), 0, 1); w = w * w * (3 - 2 * w)
+        ring = (g > 0.2) & (g < 0.8) & tp.body; d = D[ring].mean(0); V += w[:, None] * (posed + d - V)
+        print("손을 바탕의 모양으로 되돌렸다(%s): 손목의 이동 %s mm, 되돌린 거리 최대 %.1f mm" % (s, np.round(d * 1000, 1).tolist(), np.linalg.norm(w[:, None] * (D - d), axis=1)[tp.body].max() * 1000))
+    return V
+
+
 def bust_sets(cfg, tp):
     """젖꼭지(no_pull.targets를 grow 고리 넓힌 곳)와, 그것에 가슴 변형이 많이 옮기는 점(moved)을 더한 곳"""
     npl = cfg["shape"]["fit"]["no_pull"]; nip = np.zeros(len(tp.v), bool)
@@ -757,6 +768,7 @@ def main(cfg_path, out):
         pics = side_pictures(cfg, out, names)
         V = move_back(V, tp.tris, tp, hk, see, skin_back_all(V, tp.tris, pics, B), B)
         if Fr: V = move_back(V, tp.tris, tp, hk, see, skin_front(pics, Fr), dict(B, **Fr), side="front")
+    if "hands" in cfg["shape"]["fit"]: V = keep_hands(V, posed, tp, cfg["shape"]["fit"]["hands"])
     if "nape" in cfg["shape"]["fit"]: V = nape_fill(V, tp.tris, tp, cfg["shape"]["fit"]["nape"], neck_pin(head, cfg["shape"]["fit"]) >= 1)   # 등을 살에 맞춘 뒤에: 그 전에 채우면 아직 얇은 등까지 밀었다
     s1 = check(V, tp.tris, tp, head, see, imgs, cfg["shape"]["fit"], out, "shape.jpg")
     print("윤곽에 맞춘 뒤 윤곽의 어긋남(mm, 중앙/95%):", {k: tuple(round(float(x), 1) for x in v) for k, v in s1.items()})

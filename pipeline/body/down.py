@@ -159,6 +159,16 @@ def set_fingers(names, parent, rest, idx, Rl, G, s, Fg):
     ha = G[idx["hand." + s]][:3, 1]; knu = P("index.01") - P("pinky.01")
     npm = np.cross(ha, knu); npm /= np.linalg.norm(npm)
     if npm @ np.array([-sg, 0, 0]) < 0: npm = -npm                                  # 손바닥 쪽: 몸의 가운데
+    if "to" in Fg:
+        # 마디마다 방향을 손의 축에서 잰 각(도)으로 바로 정한다: [검지 쪽으로 벌어진 각, 손바닥 쪽으로 굽은 각(손의 축에서 잰 값, 마디마다 쌓은 값이 아니다)].
+        # 바탕 메시의 손가락은 이미 굽고 벌어져 있어서, 거기에 각도를 더하는 방식(curl)으로는 뿌리에서 한꺼번에 꺾이고 엄지가 손끝에 닿았다
+        rad = knu - (knu @ ha) * ha; rad /= np.linalg.norm(rad)
+        for f, segs in Fg["to"].items():
+            for j, (sp, fl) in enumerate(segs):
+                i = idx["%s.0%d.%s" % (f, j + 1, s)]; d = G[i][:3, 1]; e, q = np.radians(sp), np.radians(fl)
+                g = np.cos(q) * (np.cos(e) * ha + np.sin(e) * rad) + np.sin(q) * npm; k = np.cross(d, g); n = np.linalg.norm(k)
+                if n > 1e-9: G = rotate_bone(names, parent, rest, Rl, G, i, Rotation.from_rotvec(k / n * np.arctan2(n, d @ g)).as_matrix())
+        return Rl, G
     mid = G[idx["middle.01." + s]][:3, 1]
     for f in ("index", "middle", "ring", "pinky"):
         i1 = idx[f + ".01." + s]; d = G[i1][:3, 1]
