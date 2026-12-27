@@ -810,6 +810,8 @@ python3 pipeline/people/sidehead.py inputs/people/lady-body-t-left-raw2.png inpu
 얼굴, 턱과 목의 옆선, 머리카락, 머리띠, 자세, 두 다리와 두 발이 겹친 모습, 비키니, 살결, 키, 머리의 크기, 배경, 화면의 크기, 머리 꼭대기와 발바닥의 높이는 첫 번째 그림 그대로야. 얼굴을 새로 그리지 마.
 ```
 
+**정한 그림 (2026-12-27):** 사용자가 6-1e에서 6-1g까지 여러 번 만들어 본 끝에 한 장을 골라 "여러번 시도해본 결과 이게 최선이야"라고 했다. 두 다리와 두 발은 겹쳤고 손목의 반투명한 판도 없어졌다. 가슴의 앞쪽 윤곽 안쪽에 살이 조금 보이는 것은 사용자가 "비키니가 가슴보다 좀 작은" 탓으로 보았다. Claude가 그 틈을 천의 색으로 칠하는 판을 만들던 중에 사용자가 "아냐 그냥 이대로 가자"고 해서, 칠하지 않고 얼굴도 붙이지 않은 채 [`lady-body-t-left-raw3.png`](people/lady-body-t-left-raw3.png)로 올리고 [`lady-body-t-left.png`](people/lady-body-t-left.png)도 같은 그림으로 바꿨다. 칠하는 스크립트는 저장소에 넣지 않았다.
+
 ## 6-2. 체형 참고, 수영복, T 자세, 뒷모습 (2026-12-26)
 
 첨부: 6번 그림 [`lady-body-t.png`](people/lady-body-t.png), 6-1번 그림 [`lady-body-t-left.png`](people/lady-body-t-left.png) (이 순서로). 나온 그림: [`lady-body-t-back.png`](people/lady-body-t-back.png)
