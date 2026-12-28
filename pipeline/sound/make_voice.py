@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""말 걸기의 대사를 목소리로 만들고 다듬는다 (#72). 상대의 줄(en이 있는 줄)만 영어로 만든다. 주인공은 음성이 없다 (사용자가 정함).
+"""말 걸기의 대사를 목소리로 만들고 다듬는다 (#72). 영어로 만든다 (사용자가 정함).
 
   python3 pipeline/sound/make_voice.py --audition [--out 폴더]   목소리를 고르기 위한 견본: 같은 줄을 후보마다 만든다
   python3 pipeline/sound/make_voice.py                            대본이 바뀐 줄만 만들어 게임에 넣는다
@@ -38,6 +38,7 @@ HEAD, TAIL = 0.04, 0.12  # 말의 앞뒤에 남기는 시간(초)
 
 # 사람마다의 목소리. 엔진마다 첫째를 쓴다. speed는 supertonic의 빠르기다. 사용자가 견본을 듣고 고르기 전이다 (#70)
 CAST = {
+    "hero": {"gemini": ["Orus"], "gemini-lite": ["Orus"], "supertonic": ["M2", "M5"], "speed": 0.95, "style": "A farmer and former raider in his forties in Viking Age Norway. Low, rough-edged, weathered voice with gravel in it. A man of few words: guarded, tired, dry, with real tenderness underneath. Speaks quietly, close, never performs."},
     "wife": {"gemini": ["Achernar", "Sulafat"], "gemini-lite": ["Achernar", "Sulafat"], "supertonic": ["F3", "F4"], "speed": 1.0, "style": "A farmer's wife in her twenties in Viking Age Norway. Warm, clear, down to earth. Speaks easily and fondly to her husband."},
     "lady": {"gemini": ["Leda", "Aoede"], "gemini-lite": ["Leda", "Aoede"], "supertonic": ["F1", "F2"], "speed": 1.0, "style": "A chieftain's young wife in her early twenties in Viking Age Norway. Youthful, bright and lively, with a sparkle and a smile in the voice, yet well-bred: poised, gracious, never childish or shrill."},
 }
