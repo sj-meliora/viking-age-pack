@@ -115,7 +115,7 @@ talk("hall", "lady", "chat", [
     (그, "그래서 숨이 쉬어지나 봐요.", "안도하듯", "Perhaps that's why I can breathe here.", "relieved")])
 talk("field", "lady", "chat", [
     (그, "이 밭을 모두 그대가 일구었나요?", "감탄하며", "Did you clear all of this land yourself?", "admiring"),
-    (나, "아버지가 돌을 고르셨고, 저는 이어서 갈 뿐입니다.", "겸손하게", "My father cleared the stones. I just keep it going.", "humble"),
+    (나, "아버지가 일구신 밭입니다. 저는 이어받았을 뿐입니다.", "겸손하게", "My father cleared it. I just keep it going.", "humble"),
     (그, "이어 가는 일이 더 어려운 법이에요.", "진심을 담아", "Carrying it on is often the harder part.", "sincere")], {"time": DAY, "in": False})
 talk("winter", "lady", "chat", [
     (그, "눈이 오면 소리가 다 묻히는군요.", "신기해하며 소곤소곤", "When it snows, every sound disappears.", "hushed with wonder"),

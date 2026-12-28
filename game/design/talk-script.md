@@ -186,7 +186,7 @@
 ### field (아침, 낮, 늦은 오후 · 바깥)
 
 - **영주의 아내:** 이 밭을 모두 그대가 일구었나요? _(감탄하며)_<br>Did you clear all of this land yourself?
-- **나:** 아버지가 돌을 고르셨고, 저는 이어서 갈 뿐입니다. _(겸손하게)_<br>My father cleared the stones. I just keep it going.
+- **나:** 아버지가 일구신 밭입니다. 저는 이어받았을 뿐입니다. _(겸손하게)_<br>My father cleared it. I just keep it going.
 - **영주의 아내:** 이어 가는 일이 더 어려운 법이에요. _(진심을 담아)_<br>Carrying it on is often the harder part.
 
 ### winter (겨울)
