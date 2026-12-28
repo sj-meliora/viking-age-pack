@@ -2387,7 +2387,7 @@ func _seaboat() -> void:
 	if over > -0.03: bad.append("물이 뱃전을 넘음")
 	if dry < 0.05: bad.append("배가 물 위로 뜸")
 	if low < 0.3: bad.append("카메라가 물에 가까움")
-	if jerk > 0.02: bad.append("카메라가 튐")
+	if jerk > (0.02 if args.has("rough") else 0.0012): bad.append("카메라가 튐") # 한 장 사이의 빠르기가 바뀐 폭. 0.1.170은 1.4~3.2 mm로 화면이 잘게 떨었고, 두 번 늦춘 뒤로 0.3~0.6 mm다
 	if 100.0 * drowned / N > 1.0 and not args.has("rough"): bad.append("노 구멍으로 물이 듦")
 	print("원해 시험: ", "통과" if bad.is_empty() else str(bad))
 

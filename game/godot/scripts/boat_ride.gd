@@ -168,6 +168,7 @@ func _board(p: Vector2, y: float) -> void:
 
 # 원해의 p에서 노를 잡는다 (#75). 뱃머리는 y를 본다. sea.gd의 enter가 부른다
 var lift := 0.0 # 카메라가 따라 오르내리는 물의 높이 (m)
+var _lift := 0.0
 func sail(p: Vector2, y: float) -> void:
 	v = 0.0
 	vel = Vector2.ZERO
@@ -464,5 +465,8 @@ func _put(dt: float) -> void:
 	_eye_v = _eye_v.lerp(vel, 1.0 - exp(-dt / 1.2))
 	_eye_p += (_eye_v + (at - _eye_p) * 1.3) * dt
 	var up := water(_eye_p) * Sea.EYE_K
-	lift = lerpf(lift, up, 1.0 - exp(-dt / Sea.EYE_T)) if dt > 0.0 else up
+	# 두 번 늦춘다. 빠르게 달리면 짧은 물결을 1초에 한두 번씩 만나서, 한 번만 늦추면 화면 전체가 잘게 떤다
+	var ek := 1.0 - exp(-dt / (Sea.EYE_T * (1.0 + 0.05 * absf(v)))) if dt > 0.0 else 1.0
+	_lift = lerpf(_lift, up, ek)
+	lift = lerpf(lift, _lift, ek)
 	eye = Vector3(_eye_p.x, home.origin.y + lift, _eye_p.y) + Basis(Vector3.UP, yaw) * EYE.lerp(Fishing.EYE, smoothstep(0.0, 1.0, fish.w)).lerp(Sailing.EYE, smoothstep(0.0, 1.0, rig.eye_k))
