@@ -27,7 +27,6 @@
 | [`cmu/35_17.bvh`](cmu/35_17.bvh) | run/jog | 처음에 쓴 뛰기. 지금은 쓰지 않는다. | 결과의 전후 그림에서 "전"을 다시 만들 때 쓴다. |
 | [`cmu/43_01.bvh`](cmu/43_01.bvh) | walk | 아내의 걷기 (`walk`) | 걷기 기록 38개에서 몸의 비례와 걸음새를 쟀다. 어깨와 골반의 너비의 비가 1.57로 가장 작고, 골반의 기울기가 8.8도로 여자의 평균(9.4도)에 가깝고, 두 팔을 26도와 28도로 고르게 흔든다. CMU는 이 사람의 성별을 적지 않았다. |
 | [`cmu/143_18.bvh`](cmu/143_18.bvh) | Sit Down And Get Up | 주인공이 의자에 앉고 일어서기 (#47, 작업 중) | 앉는 구간과 일어서는 구간의 몸통과 팔을 옮겨 쓴다 ([`../humanoid/furniture_motion.py`](../humanoid/furniture_motion.py)). |
-| [`cmu/79_86.bvh`](cmu/79_86.bvh) | shooting bow and arrow | 활쏘기 (#68) | 화살을 꺼내고, 메기고, 당기고, 놓고, 내리는 것까지 한 번에 들어 있다. |
 | [`cmu/14_31.bvh`](cmu/14_31.bvh) | sit on stepstool, stand up | 앉아 있는 자세 (#47, 작업 중) | 앉아서 쉬는 구간의 몸통만 쓴다. |
 
 어느 구간을 쓰는지는 `motion.py`가 고른다. 검술과 활쏘기는 [`../humanoid/training_motion.py`](../humanoid/training_motion.py)에 적혀 있다. 걷기와 뛰기는 끝과 처음의 자세가 가장 비슷한 한 주기를 고른다. 서 있기는 발을 옮기지 않는 구간 가운데에서 몸과 고개가 가장 차분하고 끝과 처음이 비슷한 3.5초를 고른다(주인공은 3.24~6.74초). 고른 프레임은 결과의 `analysis.json`의 `motion`에 적는다.

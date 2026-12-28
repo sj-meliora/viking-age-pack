@@ -123,6 +123,51 @@ MOVES = {
         after=[(0.09, dict(rw=(-0.09, -0.27, 0.34), d=(-0.16, -0.06, 0.98), e=(0.96, -0.10, 0.2))), (0.26, dict(rw=(-0.14, -0.20, 0.30), d=(-0.15, 0.25, 0.95), e=(0.80, -0.50, 0.3)))],
         body=[(0.10, dict(hip=(0.02, 0.550, 0.20), hy=30, cy=24)), (0.30, dict(hip=(0.0, 0.620, 0.13), hy=6, cy=0, pitch=22, heel=(0, 34)))]),
 }
+# 손도끼는 검과 다르게 친다: 짧고 무거워서 손목을 채며 찍고, 날이 나무에 박힌다. 박힌 것은 몸을 뒤로 빼며 뽑고, 턱(beard)으로 걸어 당긴다.
+# HOLD는 닿은 자세 그대로 있는 것이다
+HOLD = "hold"
+AXE = {
+    # 어깨 위에서 곧게 찍고, 박힌 날을 뽑는다
+    "cut1": dict(hit=0.46, y=1.36, side=-1, end=1.25, keys=[
+        (0.22, dict(hip=(-0.05, 0.790, -0.12), hy=-60, cy=-84, pitch=0, roll=4, look=(6, 0), rw=(-0.18, 0.27, -0.16), d=(0.05, 0.10, -0.99), e=(-0.10, 0.99, 0.10), re=(-0.80, 0.2, -0.45),
+                    lw=(-0.03, -0.08, 0.42), ln=(-0.1, 0.0, 1), le=(0.7, -0.7, 0), heel=(8, 0))),
+        (0.31, dict(hip=(-0.03, 0.770, 0.00), hy=-26, cy=-60, pitch=7, L=(0.13, 0.42, -8), up=(0.06, 0), heel=(-10, 16))),
+        (0.41, dict(hip=(0.01, 0.720, 0.15), hy=16, cy=-6, pitch=17, rw=(-0.18, 0.34, 0.24), d=(-0.12, 0.95, -0.30), e=(0.15, 0.30, 0.94), re=(-0.78, -0.1, -0.3),
+                    lw=(0.17, -0.20, 0.22), ln=(0.80, 0.0, 0.6), le=(0.6, -0.7, -0.4), L=(0.13, 0.52, -8), up=(0, 0), heel=(0, 32))),
+        (0.46, dict(hip=(0.02, 0.690, 0.19), hy=26, cy=20, pitch=23, roll=-3, look=(-4, 8), rw=(-0.02, 0.00, 0.42), d=(0.06, 0.42, 0.90), e=(0.42, -0.80, 0.36), re=(-0.7, -0.65, -0.1),
+                    lw=(0.24, -0.26, 0.02), ln=(0.97, 0.0, 0.2), le=(0.3, -0.5, -0.85), heel=(0, 44))),
+        (0.52, dict(rw=(0.08, -0.34, 0.34), d=(0.15, -0.55, 0.82), e=(0.3, -0.75, -0.58)))],
+        after=[(0.13, HOLD), (0.27, dict(rw=(-0.12, 0.05, 0.22), d=(-0.05, 0.72, 0.68), e=(0.30, -0.65, 0.68)))],
+        body=[(0.13, dict(hip=(0.03, 0.680, 0.20), hy=28, cy=22, pitch=24)), (0.27, dict(hip=(0.0, 0.735, 0.06), hy=2, cy=-16, pitch=6, heel=(0, 14)))]),
+    # 왼쪽에서 손등으로 찍고, 턱으로 걸어 당긴다
+    "cut2": dict(hit=0.46, y=1.16, side=1, end=1.30, keys=[
+        (0.11, dict(hip=(0.0, 0.765, -0.05), hy=-8, cy=2, rw=(0.10, 0.22, 0.20), d=(0.15, 0.93, -0.33), e=(0.45, 0.25, 0.85), re=(-0.6, -0.6, 0.3), lw=(0.10, -0.36, 0.30), ln=(0.3, -0.1, 0.95))),
+        (0.23, dict(hip=(0.03, 0.730, -0.06), hy=26, cy=54, pitch=10, roll=-5, look=(-12, 4), rw=(0.36, 0.10, 0.20), d=(0.45, 0.72, -0.52), e=(0.72, 0.05, 0.68), re=(-0.2, -0.6, 0.75),
+                    lw=(0.16, -0.42, 0.20), ln=(0.55, -0.15, 0.8), le=(0.7, -0.6, -0.4), heel=(0, 26))),
+        (0.32, dict(hip=(0.02, 0.720, 0.05), hy=4, cy=42, L=(0.15, 0.40, -8), up=(0.05, 0), heel=(-8, 24))),
+        (0.40, dict(hip=(0.03, 0.700, 0.15), hy=-28, cy=4, pitch=15, rw=(0.36, 0.05, 0.32), d=(0.80, 0.40, 0.44), e=(-0.44, -0.05, 0.89), re=(-0.4, -0.7, 0.4),
+                    lw=(0.24, -0.36, 0.10), ln=(0.85, -0.1, 0.5), L=(0.17, 0.54, -8), up=(0, 0))),
+        (0.46, dict(hip=(0.04, 0.690, 0.22), hy=-44, cy=-24, pitch=16, roll=3, look=(2, 6), rw=(0.22, -0.02, 0.38), d=(0.12, 0.22, 0.97), e=(-0.99, -0.08, 0.0), re=(-0.75, -0.55, -0.1),
+                    lw=(0.26, -0.30, -0.02), ln=(0.95, -0.1, -0.2), le=(0.3, -0.4, -0.9), heel=(0, 16))),
+        (0.53, dict(rw=(-0.22, 0.02, 0.38), d=(-0.92, 0.10, 0.36), e=(-0.36, -0.05, -0.93)))],
+        after=[(0.10, HOLD), (0.28, dict(rw=(0.16, 0.00, 0.26), d=(0.20, 0.55, 0.81), e=(-0.88, 0.30, 0.10)))],
+        body=[(0.10, dict(hip=(0.04, 0.685, 0.22), hy=-46, cy=-28)), (0.28, dict(hip=(0.0, 0.690, 0.05), hy=-56, cy=-46, pitch=4, heel=(6, 0)))]),
+    "cut3": dict(MOVES["cut3"], y=1.44, after=[(0.17, HOLD), (0.36, dict(rw=(-0.12, 0.10, 0.18), d=(-0.05, 0.86, 0.50), e=(0.30, -0.45, 0.80)))],
+                 body=[(0.17, dict(hip=(0.0, 0.660, 0.20), hy=46, cy=42, pitch=28)), (0.38, dict(hip=(-0.02, 0.745, 0.05), hy=14, cy=-4, pitch=6, heel=(18, 0))), (0.64, dict(hip=(0.0, 0.765, 0.03), hy=-10, cy=-14, pitch=9, heel=(4, 12)))]),
+    # 막다가 1: 방패 너머로 걸어 당기고, 끌려온 자리에 방패로 들이받는다. 검과 차례가 반대다
+    "cut1s": dict(hit=0.42, y=1.46, side=-1, end=1.60, bash=0.86, keys=[
+        (0.18, dict(hip=(-0.05, 0.725, -0.08), hy=-54, cy=-72, pitch=8, rw=(-0.18, 0.33, -0.12), d=(0.10, 0.25, -0.96), e=(-0.1, 0.96, 0.25), re=(-0.8, 0.2, -0.4), lw=(-0.10, -0.08, 0.36), heel=(6, 0))),
+        (0.28, dict(hip=(-0.02, 0.735, 0.04), hy=-26, cy=-48, pitch=12, L=(0.13, 0.42, -8), up=(0.05, 0), heel=(-6, 18))),
+        (0.37, dict(hip=(0.0, 0.725, 0.15), hy=0, cy=-12, pitch=18, rw=(-0.18, 0.36, 0.22), d=(-0.12, 0.95, -0.28), e=(0.15, 0.28, 0.95), re=(-0.78, 0.0, -0.2), lw=(-0.02, -0.16, 0.30), L=(0.13, 0.50, -8), up=(0, 0), heel=(0, 34))),
+        (0.42, dict(hip=(0.01, 0.710, 0.18), hy=10, cy=10, pitch=21, look=(-4, 7), rw=(-0.04, 0.10, 0.40), d=(0.06, 0.36, 0.93), e=(0.42, -0.84, 0.32), re=(-0.75, -0.5, 0), lw=(0.06, -0.20, 0.24), ln=(0.25, 0.0, 1))),
+        (0.48, dict(rw=(0.06, -0.24, 0.34), d=(0.15, -0.55, 0.82), e=(0.3, -0.75, -0.58)))],
+        after=[(0.09, HOLD), (0.25, dict(rw=(-0.16, -0.04, 0.12), d=(-0.05, 0.62, 0.78), e=(0.25, -0.70, 0.60))), (0.46, dict(rw=(-0.22, 0.10, -0.12), d=(-0.05, 0.92, -0.38), e=(0.0, 0.38, 0.92)))],
+        body=[(0.09, dict(hip=(0.01, 0.700, 0.18), hy=12, cy=10)), (0.25, dict(hip=(-0.02, 0.660, -0.02), hy=-26, cy=-46, pitch=8, lw=(-0.08, -0.10, 0.26), ln=(-0.05, 0.05, 1), heel=(4, 0))),
+              (0.44, dict(hip=(0.02, 0.700, 0.26), hy=-52, cy=-70, pitch=17, look=(4, 5), lw=(-0.12, -0.02, 0.45), ln=(0.0, 0.05, 1), le=(0.8, -0.6, 0), heel=(0, 40))),
+              (0.56, dict(hip=(0.02, 0.700, 0.25), hy=-52, cy=-70, lw=(-0.12, -0.03, 0.43)))]),
+    "cut2s": dict(MOVES["cut2s"], y=0.52, after=[(0.10, HOLD), (0.30, dict(rw=(-0.16, -0.22, 0.10), d=(-0.05, 0.10, 0.99), e=(0.90, -0.30, 0.2)))],
+                  body=[(0.10, dict(hip=(0.02, 0.550, 0.20), hy=28, cy=18)), (0.30, dict(hip=(-0.02, 0.625, -0.02), hy=-20, cy=-34, pitch=14, heel=(4, 10)))]),
+}
 HAND = ("rw", "d", "e", "re")
 OVER = {"cut3c": (0.13, dict(rw=(0.02, 0.27, 0.14), d=(0.02, 0.92, -0.38), e=(0.0, 0.38, 0.92), re=(-0.75, -0.2, 0.2)))}   # 왼쪽에서 머리 위로 넘기는 자리
 CHAIN = 0.34   # 닿고 이만큼 뒤에 다음 베기로 잇는다(초)
@@ -205,7 +250,7 @@ class Fight:
 
     def attack(s, name, gear):
         """돌려주는 것: 자세들, 닿는 일들 [때, 높이, 무엇이, 말뚝의 어느 쪽]."""
-        base, prev = LINK.get(name, (name, None)); m = MOVES[base]; rest = SHIELD if "s" in base else READY; g = GEAR[gear]; bash = m.get("bash")
+        base, prev = LINK.get(name, (name, None)); m = (AXE if gear == "axe" else MOVES)[base]; rest = SHIELD if "s" in base else READY; g = GEAR[gear]; bash = m.get("bash")
         start = s.last[prev, gear] if prev else rest
         d = round(m["hit"] * FPS) / FPS - m["hit"]; hit = m["hit"] + d   # 닿는 때는 꼭 한 프레임 위에 있다
         ks = [(t + d, k) for t, k in m["keys"]]; ks[0] = (ks[0][0], {**{k: start[k] for k in ("L", "R", "up")}, **ks[0][1]})   # 당기는 동안 두 발은 땅에 있다
@@ -215,7 +260,7 @@ class Fight:
         into = Track([(0, start)] + ks); strip = lambda k: {a: b for a, b in k.items() if a not in HAND}
         # 몸: 닿은 뒤에도 앞으로 밀다가 돌아온다. 내디딘 발은 하나씩 들어 제자리로 옮긴다
         final = {**{f: start[f] for f in "LR"}, **{f: k[f] for f in "LR" for t, k in ks if f in k and t <= hit}}; moved = [f for f in "LR" if tuple(final[f]) != tuple(rest[f])]
-        keys = [(t, strip(k)) for t, k in ks if t <= hit] + [(hit + t, dict(k)) for t, k in m["body"]]; t0 = hit + CHAIN + 0.02; end = max(m["end"] + d, t0 + 0.26 * len(moved) + 0.12); end = np.ceil(end * FPS - 1e-6) / FPS; feet = []
+        keys = [(t, strip(k)) for t, k in ks if t <= hit] + [(hit + t, dict(k)) for t, k in m["body"]]; ref = max(hit, bash or 0.0); t0 = ref + CHAIN + 0.02; end = max(m["end"] + d, t0 + 0.26 * len(moved) + 0.12); end = np.ceil(end * FPS - 1e-6) / FPS; feet = []
         for f in moved:
             i = "LR".index(f); lift = lambda h: tuple(h if j == i else 0.0 for j in range(2)); a, b = np.array(final[f], float), np.array(rest[f], float)
             feet += [(t0, {f: a, "up": (0, 0)}), (t0 + 0.12, {f: 0.45 * a + 0.55 * b, "up": lift(0.05)}), (t0 + 0.24, {f: b, "up": (0, 0)})]; t0 += 0.26
@@ -227,16 +272,16 @@ class Fight:
         push = V(0, 0, 0)
         if bash:
             for _ in range(6): push = push + V(0, 0, POST[gear] - POST_R - BOSS - s.reach(s.pose(at(bash), push), "L")[2])
-        last = at(hit); after = Track([(hit, {k: last[k] for k in ("rw", "re")} | dict(zip("de", s.axes(last["d"]))))] + [(hit + t, k) for t, k in m["after"]] + [(end, {k: rest[k] for k in HAND})])
-        ease = lambda x: (lambda u: u * u * (3 - 2 * u))(np.clip(x, 0, 1)); b0 = bash or 0.10
+        last = at(hit); after = Track([(hit, {k: last[k] for k in ("rw", "re")} | dict(zip("de", s.axes(last["d"]))))] + [(hit + t, ({k: last[k] for k in ("rw", "re")} | dict(zip("de", s.axes(last["d"])))) if k == HOLD else k) for t, k in m["after"]] + [(end, {k: rest[k] for k in HAND})])
+        ease = lambda x: (lambda u: u * u * (3 - 2 * u))(np.clip(x, 0, 1)); b0 = bash if bash and bash < hit else 0.10
 
         def state(t):
             v = at(t)
             if t > hit + 1e-6: v = {**v, **after(t)}
-            w = ease((t - b0) / (hit - b0)) * (1 - ease((t - hit - 0.16) / (end - 0.08 - hit - 0.16))); b = ease(t / bash) * (1 - w) if bash and t < hit else 0.0
+            stop = end - 0.08 if ref == hit else hit + 0.42; w = ease((t - b0) / (hit - b0)) * (1 - ease((t - hit - 0.16) / (stop - hit - 0.16))); b = 0.0 if not bash else ease(t / bash) * (1 - w) if t < hit and bash < hit else ease((t - hit - 0.12) / (bash - hit - 0.12)) * (1 - ease((t - bash - 0.12) / 0.3)) if bash > hit else 0.0
             v["hip"] = v["hip"] + shift * w + push * b; v["rw"] = v["rw"] + V(0, dy * ease((t - hit + 0.10) / 0.10) * (1 - ease((t - hit) / 0.35)), 0); return v
-        v = state(hit + CHAIN); d_, e_ = s.axes(v["d"]); s.last[name, gear] = {k: (x if np.size(x) > 1 else float(np.ravel(x)[0])) for k, x in v.items() if k != "d"} | {"d": d_, "e": e_}
-        ev = ([[round(bash, 3), 1.05, "shield", 0]] if bash else []) + [[round(hit, 4), y, "blade", m["side"]]]
+        v = state(ref + CHAIN); d_, e_ = s.axes(v["d"]); s.last[name, gear] = {k: (x if np.size(x) > 1 else float(np.ravel(x)[0])) for k, x in v.items() if k != "d"} | {"d": d_, "e": e_}
+        ev = sorted(([[round(bash, 3), 1.05, "shield", 0]] if bash else []) + [[round(hit, 4), y, "blade", m["side"]]])
         print(f"{gear} {name}: 몸을 옮긴 거리 {np.round(shift, 3)}, 손의 높이 {dy:+.3f}" + (f", 들이받을 때 {push[2]:+.3f}" if bash else "")); return [s.pose(state(i / FPS)) for i in range(int(round(end * FPS)) + 1)], ev
 
     def axes(s, m):

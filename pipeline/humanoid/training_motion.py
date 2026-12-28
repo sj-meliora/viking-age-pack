@@ -5,9 +5,10 @@
 training-motion.bin(뼈마다의 회전)과 training-motion.json(닿는 때, 서는 거리, 손에 쥐는 자리)을 쓴다. 게임은 이 동작을
 주인공의 AnimationPlayer에 넣어 쓴다(game/godot/scripts/training.gd). 뼈대는 게임용 GLB에서 읽는다(train_rig.py).
 
-- 검과 도끼, 방패의 동작은 fight_motion.py가 키 자세로 만든다. 활쏘기의 몸통, 골반, 팔은 CMU의 모션 캡처 79_86이다.
+- 검과 도끼, 방패의 동작은 fight_motion.py가 키 자세로 만든다. 활쏘기의 몸은 처음에 CMU의 모션 캡처 79_86이었지만,
+  발을 모으고 서서 팔로만 당기는 기록이라 키 자세로 바꿨다: 옆으로 넓게 서서, 활을 높이 들었다가 내려앉으며 등으로 당긴다.
 - 활을 쏘는 동안 두 발은 디딘 자리에 묶는다. 들어가고 나올 때에는 한 발씩 옮긴다.
-- 활쏘기의 기록은 어깨 너머의 화살통에서 화살을 꺼낸다. 바이킹 시대의 화살통은 허리에 찼으므로 손을 허리로 돌린다.
+- 바이킹 시대의 화살통은 허리에 찼으므로 화살을 허리에서 꺼낸다.
 좌표: 원점은 서 있을 때의 두 발 사이, 인물은 +Z를 보고 과녁은 앞(+Z)에 있다. 왼쪽이 +X다. 수치는 Claude가 정한 결정이다.
 """
 import json
@@ -15,17 +16,16 @@ import os
 import sys
 
 import numpy as np
+from scipy.interpolate import PchipInterpolator
 
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
-import bvh  # noqa: E402
 import fight_motion as F  # noqa: E402
 import train_rig as T  # noqa: E402
-from train_rig import FWD, UP, mix, norm, rot, slerp  # noqa: E402
+from train_rig import UP, mix, norm, rot, slerp  # noqa: E402
 
 FPS = 60
 RIG = T.Rig(os.path.join(ROOT, "pipeline/results/hero/outfit/hero-outfit.glb"))
-C = np.array([[1.0, 0, 0], [0, 0, 1], [0, -1, 0]])
 IDLE = T.from_idle(RIG)
 V = lambda *a: np.array(a, float)
 TILT = F.TILT
@@ -34,57 +34,12 @@ TILT = F.TILT
 def ease(t): t = np.clip(t, 0, 1); return t * t * (3 - 2 * t)
 
 
-class Cap:
-    """모션 캡처 하나. at(t)는 그때의 몸통의 회전, 골반의 자리, 두 손목의 자리(이 인물의 크기로)를 돌려준다."""
-    def __init__(s, name, sig=3):
-        b = bvh.parse_bvh(os.path.join(ROOT, "pipeline/mocap/cmu", name)); G, P = bvh.forward(b); s.I = b["names"].index; s.fps = 1 / b["dt"]
-        s.G = C @ G @ C.T; P = P @ C.T; ln = lambda p, x, y: np.linalg.norm(p[s.I(x)] - p[s.I(y)])
-        k = sum(RIG.len[a, b_, "L"] for a, b_ in (("thigh", "shin"), ("shin", "foot"))) / (ln(P[0], "LeftUpLeg", "LeftLeg") + ln(P[0], "LeftLeg", "LeftFoot"))
-        w = np.exp(-0.5 * (np.arange(-9, 10) / sig) ** 2); w /= w.sum(); P[1:] = np.apply_along_axis(lambda v: np.convolve(np.pad(v, 9, mode="edge"), w, "valid"), 0, P[1:])
-        s.P = P * k; s.D = s.G @ np.swapaxes(s.G[0], 1, 2)
-
-    def at(s, t):
-        f = np.clip(t * s.fps, 1, len(s.P) - 2); i = int(f); u = f - i
-        d = lambda j: slerp(s.D[i, s.I(j)], s.D[i + 1, s.I(j)], u); p = lambda j: s.P[i, s.I(j)] * (1 - u) + s.P[i + 1, s.I(j)] * u
-        tor = {"hips": d("Hips"), "spine": d("LowerBack"), "chest": d("Spine"), "upper_chest": d("Spine1"), "neck": d("Neck1"), "head": d("Head")}
-        return tor, p
-
-
-BO = Cap("79_86.bvh")
 FIGHT = F.Fight(RIG, IDLE)
-
-
 boss = F.boss
-
-
-def stance(cap, t, feet, base=None, sink=0.0):
-    """기록의 그때의 몸통과 팔을 이 몸에 옮긴다. 두 손목은 어깨에서의 방향과 거리(팔의 길이에 대한 비)를 지킨다."""
-    tor, p = cap.at(t); q = (base or IDLE).copy(); q.torso = tor
-    mid = 0.5 * (p("LeftFoot") + p("RightFoot")); h = p("Hips") - mid; ref = 0.5 * (feet["L"] + feet["R"])
-    q.hips = V(ref[0] + h[0], 0.965 * h[1] + ref[1] - sink, ref[2] + h[2])
-    for s, S_ in (("L", "Left"), ("R", "Right")):
-        a, e, w = p(S_ + "Arm"), p(S_ + "ForeArm"), p(S_ + "Hand"); L = np.linalg.norm(e - a) + np.linalg.norm(w - e); k = (RIG.len["upper_arm", "forearm", s] + RIG.len["forearm", "hand", s]) / L
-        q.__dict__.setdefault("rel", {}); q.rel[s] = (w - a) * k; m = e - 0.5 * (a + w); q.elbow[s] = norm(m) if np.linalg.norm(m) > 0.03 else V(0, -1, 0)
-    R, _ = T.solve(RIG, q)
-    for s in "LR":
-        o = T_head(R, q.hips, f"upper_arm.{s}"); q.wrist[s] = o + q.rel[s]
-        q.ankle[s] = feet[s].copy(); q.foot[s] = feet["Q" + s].copy(); q.knee[s] = norm(feet["Q" + s] @ V(0, 0, 1) + V(0.12 if s == "L" else -0.12, 0, 0))
-    del q.rel; return q
 
 
 def T_head(R, hips, k):
     return hips if k == "hips" else T_head(R, hips, RIG.par[k]) + R[RIG.par[k]] @ RIG.t[k]
-
-
-AY = 0.5 * (RIG.IH["foot.L"][1] + RIG.IH["foot.R"][1]); FQ = {s: IDLE.foot[s] for s in "LR"}
-
-
-def feet(L, yl, R, yr):
-    """두 발목의 자리 (x, z)와 발끝이 향하는 각도(도, 왼쪽이 +)."""
-    return {"L": V(L[0], AY, L[1]), "R": V(R[0], AY, R[1]), "QL": rot(UP, yl) @ FQ["L"], "QR": rot(UP, yr) @ FQ["R"]}
-
-
-ARCH = feet((0.13, 0.05), -22, (-0.15, -0.13), -58)      # 왼쪽 옆구리를 과녁에 둔다
 
 
 def keys(ks):
@@ -122,23 +77,32 @@ def loop(base, T1, sway=1.0):
 
 
 # ------------------------------------------------ 활
-DRAW = 0.70            # 다 당겼을 때 왼 주먹에서 시위를 건 손가락까지 (m)
+DRAW = 0.665           # 다 당겼을 때 왼 주먹에서 시위를 건 손가락까지 (m)
 AIM = norm(V(0, 0.035, 1))
 
 
 def fingers(q): return q.wrist["R"] + q.palm["R"] @ V(0.105, 0.010, -0.030)
 
 
-def bow_pose(t, w_line=0.0, pull=1.0):
-    q = stance(BO, t, ARCH, None, 0.0); q.fist = {"L": np.array(0.95), "R": np.array(0.85)}; q.hook = {"L": np.array(0.0), "R": np.array(1.0)}
-    q.palm["L"] = boss(norm(V(0, 0.02, 1)), V(-0.10, 1, 0)); a = norm(V(0, 0.05, 1)); q.palm["R"] = hook_hand(AIM); q.elbow["L"] = norm(V(0.75, -0.6, 0))
-    if w_line > 0:
-        q.torso["head"] = slerp(q.torso["head"], rot(UP, 2) @ rot([0, 0, 1], 5), 0.85 * w_line); q.torso["neck"] = slerp(q.torso["upper_chest"], q.torso["head"], 0.55)
-        R, _ = T.solve(RIG, q); hd = T_head(R, q.hips, "head"); chin = hd + q.torso["head"] @ V(-0.045, -0.035, 0.085)   # 입꼬리 옆
-        nock = chin + AIM * (DRAW * (1 - pull)); fist = chin + AIM * DRAW - V(0.020, 0.040, 0)   # 화살은 주먹의 왼쪽 위에 얹힌다
-        q.wrist["R"] = q.wrist["R"] + (nock - fingers(q)) * w_line; q.wrist["L"] = q.wrist["L"] + (fist - q.palm["L"] @ V(0.085, 0, 0.028) - q.wrist["L"]) * w_line
-        q.elbow["R"] = norm(q.elbow["R"] * (1 - w_line) + V(-0.35, 0.35, -0.9) * w_line); q.clav["R"] = V(6, -14) * w_line; q.clav["L"] = V(-2, 8) * w_line
-    return q
+# 몸의 키(fight_motion.py의 것과 같다). 왼쪽 옆구리를 과녁에 두고 넓게 선다
+ARCH = dict(L=(0.05, 0.30, -42), R=(-0.06, -0.33, -82), up=(0, 0), heel=(0, 0), roll=0, rw=(0, 0, 0.3), d=np.eye(3), re=(-0.5, 0, -0.85), lw=(0.0, 0.0, 0.4), ln=(0, 0, 1), le=(0.7, -0.6, 0))
+WAIT = dict(ARCH, hip=(0.0, 0.775, 0.00), hy=-50, cy=-46, pitch=9, look=(2, 3))      # 메긴 채 웅크리고 과녁을 노려본다
+RAISE = dict(ARCH, hip=(-0.01, 0.830, -0.06), hy=-62, cy=-60, pitch=-3, look=(1, 0))   # 몸무게를 뒷발에 두고 활을 높이 든다
+FULL = dict(ARCH, hip=(0.0, 0.775, 0.04), hy=-70, cy=-82, pitch=3, look=(3, 1))       # 내려앉으며 가슴을 연다
+
+
+def body(k):
+    q = FIGHT.pose(k); q.fist = {"L": np.array(0.95), "R": np.array(0.85)}; q.hook = {"L": np.array(0.0), "R": np.array(1.0)}; q.clav = {"L": V(0, 0), "R": V(0, 0)}
+    q.torso["head"] = rot(UP, float(k["look"][0])) @ rot([1, 0, 0], float(k["look"][1])); q.torso["neck"] = slerp(q.torso["upper_chest"], q.torso["head"], 0.5); return q
+
+
+def drawn(k, pull, aim=AIM, lift=0.0):
+    """시위에 손을 건 자세. pull은 다 당긴 것이 1이다. lift는 겨눈 줄보다 활과 손을 높이 든 만큼(m)."""
+    q = body(k); q.torso["head"] = q.torso["head"] @ rot([0, 0, 1], 5 * pull); q.torso["neck"] = slerp(q.torso["upper_chest"], q.torso["head"], 0.55)
+    R, _ = T.solve(RIG, q); chin = T_head(R, q.hips, "head") + q.torso["head"] @ V(-0.045, -0.035, 0.085) + V(0, lift, 0)   # 입꼬리 옆
+    a = norm(aim); q.palm["L"] = boss(norm(a - V(0, 0.015, 0)), V(-0.10, 1, 0)); q.palm["R"] = hook_hand(a); nock = chin + a * DRAW * (1 - pull); fist = chin + a * DRAW - V(0.020, 0.040, 0)   # 화살은 주먹의 왼쪽 위에 얹힌다
+    q.wrist["R"] = nock - q.palm["R"] @ V(0.105, 0.010, -0.030); q.wrist["L"] = fist - q.palm["L"] @ V(0.085, 0, 0.028)
+    q.elbow["L"] = norm(V(0.75, -0.6, 0)); q.elbow["R"] = norm(V(-0.60, 0.30 + 0.15 * (1 - pull), -0.75)); q.clav["R"] = V(4, -16) * pull; q.clav["L"] = V(-3, 10); return q
 
 
 def hook_hand(d, up=UP):
@@ -146,34 +110,50 @@ def hook_hand(d, up=UP):
     d = norm(d); f = norm(0.80 * d + V(0.42, 0, 0) + V(0, 0.02, 0)); l = norm(np.asarray(up, float) - (np.asarray(up, float) @ f) * f); return np.stack([f, l, np.cross(f, l)], 1)
 
 
-def bow_ready():
-    q = mix(bow_pose(2.15), bow_pose(4.55), 0.4); H = q.hips; q.wrist["L"] = H + V(0.26, -0.02, 0.26); q.palm["L"] = boss(norm(V(0.15, -0.35, 0.9)), V(-0.55, 0.75, 0.25)); q.elbow["L"] = norm(V(0.7, -0.2, -0.7))
-    q.wrist["R"] = H + V(-0.27, -0.04, 0.06); q.palm["R"] = IDLE.palm["R"].copy(); q.elbow["R"] = norm(V(-0.5, 0, -0.85)); q.fist["R"] = np.array(0.15); q.hook["R"] = np.array(0.0)
-    q.torso["head"] = rot(UP, -4); q.torso["neck"] = slerp(q.torso["upper_chest"], q.torso["head"], 0.5); return q
+def low(k, at, n, up, brace):
+    """활을 몸 앞에 낮게 든 자세. at은 골반에서 잰 주먹의 자리. brace이면 오른손이 시위에 메긴 화살을 쥔다."""
+    q = body(k); H = q.hips; q.palm["L"] = boss(norm(n), up); q.wrist["L"] = H + at - q.palm["L"] @ V(0.085, 0, 0.028); q.elbow["L"] = norm(V(0.75, -0.35, -0.3))
+    if brace:
+        l = q.palm["L"]; q.palm["R"] = hook_hand(l[:, 0], l[:, 1]); q.wrist["R"] = H + at - l[:, 0] * BRACE + l[:, 1] * 0.03 - q.palm["R"] @ V(0.105, 0.010, -0.030); q.elbow["R"] = norm(V(-0.75, -0.30, -0.5))
+    else:
+        q.wrist["R"] = H + V(-0.27, -0.04, 0.00); q.palm["R"] = IDLE.palm["R"].copy(); q.elbow["R"] = norm(V(-0.5, 0, -0.85)); q.fist["R"] = np.array(0.15); q.hook["R"] = np.array(0.0)
+    return q
 
 
 def bow_draw():
-    """화살을 꺼내(0.55초) 메긴다(1.22초). 메긴 채 기다리다가, 누르면 들어서 당긴다(1.10초). 돌려주는 것: 메기기, 메긴 자세, 당기기, 다 당긴 자세."""
-    r = READY; H = r.hips; take = r.copy(); take.wrist["R"] = H + V(-0.27, 0.10, -0.10); take.palm["R"] = np.stack([norm(V(0.05, -0.9, -0.35)), norm(V(0.75, 0.2, -0.4)), norm(V(0.6, -0.1, 0.5))], 1)
-    f, l = take.palm["R"][:, 0], take.palm["R"][:, 1]; l = norm(l - (l @ f) * f); take.palm["R"] = np.stack([f, l, np.cross(f, l)], 1); take.elbow["R"] = norm(V(-0.6, 0.1, -0.8)); take.fist["R"] = np.array(0.7)
-    take.torso["upper_chest"] = rot(UP, -8) @ r.torso["upper_chest"]; take.torso["head"] = rot(UP, -28) @ rot([1, 0, 0], 16); take.torso["neck"] = slerp(take.torso["upper_chest"], take.torso["head"], 0.5)
-    pull = take.copy(); pull.wrist["R"] = take.wrist["R"] + V(-0.05, 0.34, 0.10)
-    nock = bow_pose(2.2); nock.wrist["L"] = H + V(0.05, 0.13, 0.40); nock.palm["L"] = boss(norm(V(-0.1, -0.25, 1)), V(-0.35, 0.9, 0.1)); nock.palm["R"] = hook_hand(norm(V(0.0, -0.25, 1)), nock.palm["L"][:, 1])
-    n0 = nock.wrist["L"] + nock.palm["L"] @ V(0.085, 0, 0.028) - nock.palm["L"][:, 0] * BRACE; nock.wrist["R"] = nock.wrist["R"] + n0 - fingers(nock); nock.elbow["R"] = norm(V(-0.75, -0.3, -0.5))
-    nock.torso["head"] = rot(UP, -6) @ rot([1, 0, 0], 22); nock.torso["neck"] = slerp(nock.torso["upper_chest"], nock.torso["head"], 0.5)
-    up = bow_pose(2.85, 1.0, BRACE_PULL); full = bow_pose(3.62, 1.0, 1.0)
-    return keys([(0, r), (0.42, take), (0.55, take), (0.78, pull), (1.22, nock), (1.35, nock)]), nock, keys([(0, nock), (0.30, up), (1.10, full)]), full
+    """화살을 허리에서 꺼내(0.55초) 메긴다(1.22초). 메긴 채 과녁을 노려보다가, 누르면 높이 들고(0.30초) 내려앉으며 당긴다(1.10초). 돌려주는 것: 메기기, 메긴 자세, 당기기, 다 당긴 자세."""
+    r = READY; H = r.hips; take = r.copy(); take.wrist["R"] = H + V(-0.25, 0.08, -0.12); f = norm(V(0.05, -0.9, -0.35)); l = V(0.75, 0.2, -0.4); l = norm(l - (l @ f) * f)
+    take.palm["R"] = np.stack([f, l, np.cross(f, l)], 1); take.elbow["R"] = norm(V(-0.6, 0.1, -0.8)); take.fist["R"] = np.array(0.7)
+    pull = take.copy(); pull.wrist["R"] = take.wrist["R"] + V(-0.05, 0.32, 0.14)   # 눈은 과녁에서 떼지 않는다
+    nock = low(WAIT, V(0.02, 0.17, 0.44), V(-0.06, -0.10, 1), V(-0.42, 0.9, 0.05), True); look = nock.copy(); look.torso["head"] = rot(UP, -8) @ rot([1, 0, 0], 17); look.torso["neck"] = slerp(look.torso["upper_chest"], look.torso["head"], 0.5)
+    up = drawn(RAISE, BRACE_PULL + 0.10, V(0, 0.16, 1), 0.05); half = drawn({**RAISE, "hip": (0.0, 0.800, 0.0), "hy": -66, "cy": -72, "pitch": 1}, 0.62, V(0, 0.08, 1), 0.02); full = drawn(FULL, 1.0)
+    return smooth([(0, r), (0.42, take), (0.55, take), (0.78, pull), (1.12, look), (1.22, look), (1.35, nock)]), nock, smooth([(0, nock), (0.30, up), (0.72, half), (1.10, full)]), full
+
+
+def smooth(ks):
+    """자세들을 멈추지 않고 부드럽게 잇는다. 회전은 사원수로 잇는다."""
+    t = [a for a, _ in ks]; n = int(round(t[-1] * FPS)); ts = np.arange(n + 1) / FPS
+
+    def go(vs):
+        if isinstance(vs[0], dict): return {k: go([v[k] for v in vs]) for k in vs[0]}
+        a = [np.asarray(v, float) for v in vs]
+        if a[0].shape == (3, 3): y = PchipInterpolator(t, F.quats(a), axis=0)(ts); return [T.q2m(q / np.linalg.norm(q)) for q in y]
+        return list(PchipInterpolator(t, np.stack(a), axis=0)(ts))
+    pick = lambda v, i: {k: pick(x, i) for k, x in v.items()} if isinstance(v, dict) else v[i]
+    all_ = {k: go([getattr(q, k) for _, q in ks]) for k in ks[0][1].__dict__}; return [T.Pose(**{k: pick(v, i) for k, v in all_.items()}) for i in range(n + 1)]
 
 
 BRACE = 0.17           # 당기지 않은 시위와 주먹 사이 (m)
 BRACE_PULL = BRACE / DRAW
-READY = bow_ready()
+READY = low(dict(WAIT, hip=(0.0, 0.795, 0.0)), V(0.24, -0.02, 0.28), V(0.15, -0.35, 0.9), V(-0.55, 0.75, 0.25), False)
 
 
 def loose(full):
-    """놓는 순간 오른손이 뒤로 빠지고, 활을 잠깐 들고 있다가 내린다."""
-    fly = full.copy(); fly.wrist["R"] = full.wrist["R"] + V(-0.05, -0.01, -0.13); fly.fist["R"] = np.array(0.2); fly.wrist["L"] = full.wrist["L"] + V(0.015, -0.01, 0.02); fly.elbow["R"] = norm(V(-0.4, 0.1, -0.9))
-    out = keys([(0, full), (0.10, fly), (0.60, fly), (1.20, READY)]); return out
+    """놓는 순간 오른손이 귀 뒤로 튕겨 나가고 왼팔은 앞으로 밀린다. 화살을 잠깐 지켜보다가 활을 내린다."""
+    fly = full.copy(); fly.wrist["R"] = full.wrist["R"] + V(-0.09, 0.0, -0.17); fly.fist["R"] = np.array(0.2); fly.hook["R"] = np.array(0.2); fly.wrist["L"] = full.wrist["L"] + V(0.03, -0.015, 0.015); fly.elbow["R"] = norm(V(-0.5, 0.1, -0.85))
+    fly.hips = full.hips + V(0, 0.0, 0.015); fly.clav["R"] = V(2, -24)
+    for k in ("spine", "chest", "upper_chest"): fly.torso[k] = rot(UP, -5) @ full.torso[k]
+    return smooth([(0, full), (0.09, fly), (0.55, fly), (1.20, READY)])
 
 
 # ------------------------------------------------ 모으기
