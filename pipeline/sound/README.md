@@ -44,7 +44,7 @@ python3 pipeline/sound/listen.py <yamnet.tflite> <파일> ...  # 분류기가 �
 
 ## 말 걸기의 목소리 (#72)
 
-[`make_voice.py`](make_voice.py)가 대본(`game/godot/data/talk.json`)을 읽어 줄마다의 소리를 만들고 다듬는다. 방법은 Claude가 정한 결정이다. 결과는 [`game/godot/assets/voice/`](../../game/godot/assets/voice)에 들어간다. **음성은 상대(아내, 영주의 아내)의 57줄에만 영어로 넣는다.** 한국어 음성은 어색하다고 해서 뺐다(사용자가 정함, 2026-12-28). 지금의 소리(57줄, 142초, 1.1 MB)는 `--engine supertonic`으로 만든 임시다. Gemini의 한도가 풀리면 바꾼다(사용자가 정함).
+[`make_voice.py`](make_voice.py)가 대본(`game/godot/data/talk.json`)을 읽어 줄마다의 소리를 만들고 다듬는다. 방법은 Claude가 정한 결정이다. 결과는 [`game/godot/assets/voice/`](../../game/godot/assets/voice)에 들어간다. **음성은 상대(아내, 영주의 아내)의 57줄에만 영어로 넣는다.** 한국어 음성은 어색하다고 해서 뺐다(사용자가 정함, 2026-12-28). 지금의 소리(57줄, 142초, 1.1 MB)는 `--engine supertonic`으로 만든 임시다. 영주의 아내는 F1(사용자가 고름), 아내는 F3이다. Gemini로 만든 것과 견줘 사용자가 고른다.
 
 ```sh
 pip install supertonic faster-whisper "google-genai>=2.24.0"   # google-genai는 gemini를 쓸 때만

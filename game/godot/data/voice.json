@@ -3,515 +3,515 @@
   "wife-greet-home-2": {
    "text": "왔어요? 손이 다 텄네요. 이리 줘 봐요.",
    "said": "You're back? Oh, your hands are all cracked. Here, let me see.",
-   "secs": 3.731,
-   "voice": "F1",
+   "secs": 4.144,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "e5b39544bd5ef9f7"
+   "mark": "76ac55935e4661c3"
   },
   "wife-greet-sheep-2": {
    "text": "양 한 마리가 울타리를 넘은 것 말고는요.",
    "said": "Nothing. Well... except one sheep got over the fence.",
-   "secs": 3.552,
-   "voice": "F1",
+   "secs": 4.073,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "c9d854487971b2d7"
+   "mark": "6239b690ccf03779"
   },
   "wife-greet-hungry-2": {
    "text": "당신 얼굴 볼 틈은 있어요.",
    "said": "Never too busy to look at you.",
-   "secs": 1.696,
-   "voice": "F1",
+   "secs": 1.895,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "bb6bc6cf3df2859d"
+   "mark": "5abcc898c79b4b9e"
   },
   "wife-greet-morning-2": {
    "text": "해가 먼저 깨우던걸요. 죽 먹고 나가요.",
    "said": "The sun woke me first. Have some porridge before you go.",
-   "secs": 3.114,
-   "voice": "F1",
+   "secs": 3.588,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "3b942273c4e99166"
+   "mark": "fc1fdf63843e5a25"
   },
   "wife-greet-evening-2": {
    "text": "고생했어요. 불 옆에 와서 앉아요.",
    "said": "You've worked hard. Come, sit by the fire.",
-   "secs": 2.248,
-   "voice": "F1",
+   "secs": 2.434,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "f171914c356fcdce"
+   "mark": "8d47f42928b2c6c9"
   },
   "wife-greet-night-2": {
    "text": "불씨만 덮어 두고 자려고요.",
    "said": "I'll just cover the embers, then I'm off to bed.",
-   "secs": 2.26,
-   "voice": "F1",
+   "secs": 2.566,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "5d8eb9948570e739"
+   "mark": "61ef41cdb68ea9e1"
   },
   "wife-greet-snow-2": {
    "text": "문부터 닫아요. 바람 들어와요.",
    "said": "Shut the door first! You're letting the wind in.",
-   "secs": 3.016,
-   "voice": "F1",
+   "secs": 3.012,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "02a5aa23129d02a9"
+   "mark": "050d54c318310749"
   },
   "wife-chat-barley-1": {
    "text": "보리가 제법 여물었어요. 아침에 한 줌 비벼 봤어요.",
    "said": "The barley's nearly ripe. I rubbed a handful this morning.",
-   "secs": 3.117,
-   "voice": "F1",
+   "secs": 3.766,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "b44b2a7520c7c4a0"
+   "mark": "35d2d1a1e87d5047"
   },
   "wife-chat-barley-3": {
    "text": "비가 오기 전에 베어야 할 텐데. 언제 시작할까요?",
    "said": "We should cut it before the rain comes. When shall we start?",
-   "secs": 3.333,
-   "voice": "F1",
+   "secs": 3.55,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "83960d710e264b05"
+   "mark": "717601fab927f1a1"
   },
   "wife-chat-barley-a2": {
    "text": "그럼 오늘 밤에 낫을 갈아 둘게요.",
    "said": "Then I'll sharpen the sickles tonight.",
-   "secs": 1.839,
-   "voice": "F1",
+   "secs": 1.989,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "784d240a33328ea1"
+   "mark": "c95018b50f66240f"
   },
   "wife-chat-barley-b2": {
    "text": "당신 하늘 보는 눈은 믿으니까요.",
    "said": "Well, I do trust your eye for the sky.",
-   "secs": 1.995,
-   "voice": "F1",
+   "secs": 2.093,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "ea417203a41a6f74"
+   "mark": "b8588212f82afa9c"
   },
   "wife-chat-wind-1": {
    "text": "오늘은 바람 소리가 낮네요. 물도 잔잔하겠어요.",
    "said": "The wind is low today. The water must be calm.",
-   "secs": 2.806,
-   "voice": "F1",
+   "secs": 3.124,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "2586ce99028666df"
+   "mark": "f29abcb7fd5bd605"
   },
   "wife-chat-wind-3": {
    "text": "나갈 거예요?",
    "said": "Are you going out?",
-   "secs": 0.887,
-   "voice": "F1",
+   "secs": 1.044,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "9d37eab5be28f323"
+   "mark": "04ff3ffb07da0639"
   },
   "wife-chat-wind-a2": {
    "text": "멀리는 가지 말아요. 국 식어요.",
    "said": "Don't go too far. The soup will get cold.",
-   "secs": 2.675,
-   "voice": "F1",
+   "secs": 2.711,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "2e77648e111c9092"
+   "mark": "18085fe7e9593028"
   },
   "wife-chat-wind-b2": {
    "text": "그럼 장작이나 패 줘요.",
    "said": "Then you can chop some firewood.",
-   "secs": 1.571,
-   "voice": "F1",
+   "secs": 1.749,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "cdca9b8105918a36"
+   "mark": "20a4deba292600d6"
   },
   "wife-chat-wool-1": {
    "text": "양털을 다 자았어요. 당신 윗도리 하나는 나오겠어요.",
    "said": "I've spun all the wool. There's enough for a new tunic for you.",
-   "secs": 3.35,
-   "voice": "F1",
+   "secs": 3.588,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "ec323af40e69d8b8"
+   "mark": "2ee749f1dfa6bb56"
   },
   "wife-chat-wool-3": {
    "text": "팔꿈치가 다 해졌잖아요. 무슨 색이 좋아요?",
    "said": "The elbows are worn right through! What colour would you like?",
-   "secs": 3.717,
-   "voice": "F1",
+   "secs": 4.152,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "c1e7feee6de5938f"
+   "mark": "72fac25404a26b22"
   },
   "wife-chat-wool-a2": {
    "text": "대청이 남았나 봐야겠네요.",
    "said": "I'll have to see if there's any woad left.",
-   "secs": 1.75,
-   "voice": "F1",
+   "secs": 2.116,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "8e68859dc23271e0"
+   "mark": "01cf6b2a5a42349e"
   },
   "wife-chat-wool-b2": {
    "text": "둘이 나란히 서면 볼 만하겠어요.",
    "said": "We'd make quite a sight, side by side.",
-   "secs": 1.831,
-   "voice": "F1",
+   "secs": 2.185,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "fd269e713a96bdde"
+   "mark": "0b9ca0bdafde3dc0"
   },
   "wife-chat-guest-1": {
    "text": "손님이 계시니 집이 환해졌어요. 불편하시진 않을까요?",
    "said": "The house feels brighter with a guest. Do you think she's comfortable?",
-   "secs": 3.632,
-   "voice": "F1",
+   "secs": 3.941,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "876f1d753116b966"
+   "mark": "cfa1428e8bc9090a"
   },
   "wife-chat-guest-3": {
    "text": "그럼 내일은 아껴 둔 버터를 꺼낼래요.",
    "said": "Then tomorrow I'll bring out the good butter.",
-   "secs": 2.326,
-   "voice": "F1",
+   "secs": 2.288,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "e3c5cea9628aba3c"
+   "mark": "7e52ee59501f0c3a"
   },
   "wife-chat-sleep-1": {
    "text": "불을 보고 있으면 아무 생각이 안 나요.",
    "said": "When I watch the fire, my mind goes quiet.",
-   "secs": 2.26,
-   "voice": "F1",
+   "secs": 2.233,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "8831d027a329ea43"
+   "mark": "466df3bc214f26ec"
   },
   "wife-chat-sleep-3": {
    "text": "조금만 더 보다가 잘까요?",
    "said": "Shall we watch it a little longer?",
-   "secs": 1.674,
-   "voice": "F1",
+   "secs": 1.934,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "39ced6d98d1df144"
+   "mark": "353b4a8dda82e474"
   },
   "wife-chat-sleep-a2": {
    "text": "당신 어깨 좀 빌려요.",
    "said": "Lend me your shoulder, then.",
-   "secs": 1.463,
-   "voice": "F1",
+   "secs": 1.643,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "35b3f7d140984457"
+   "mark": "eb9dddda113e55ef"
   },
   "wife-chat-sleep-b2": {
    "text": "너무 늦게까지 있지 말아요.",
    "said": "Don't stay up too late.",
-   "secs": 1.113,
-   "voice": "F1",
+   "secs": 1.446,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "1c84889f38558362"
+   "mark": "d416468e49ea8c45"
   },
   "wife-chat-winter-1": {
    "text": "광에 말린 생선이 아직 넉넉해요.",
    "said": "There's still plenty of dried fish in the storehouse.",
-   "secs": 2.57,
-   "voice": "F1",
+   "secs": 2.918,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "54f6b57744c4b4d4"
+   "mark": "f9d15539458f7bd2"
   },
   "wife-chat-winter-3": {
    "text": "아껴 먹으면요. 당신이 몰래 집어 먹지만 않으면.",
    "said": "If we're careful. And if you stop sneaking bites.",
-   "secs": 2.823,
-   "voice": "F1",
+   "secs": 3.177,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "b2fc8bc750ea4285"
+   "mark": "c390d6ca712a43e7"
   },
   "wife-chat-spring-1": {
    "text": "눈 녹은 자리에 풀이 올라왔어요. 봤어요?",
    "said": "There's grass coming up where the snow melted. Did you see?",
-   "secs": 3.09,
-   "voice": "F1",
+   "secs": 3.337,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "c4be06cc6e0382ad"
+   "mark": "b74faf0ef3989fcf"
   },
   "wife-chat-spring-3": {
    "text": "올해는 파를 더 심을까요, 순무를 더 심을까요?",
    "said": "Shall we plant more leeks this year, or more turnips?",
-   "secs": 2.938,
-   "voice": "F1",
+   "secs": 3.233,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "79ebd247e3618e4a"
+   "mark": "fbfa7681604b08b7"
   },
   "wife-chat-spring-a2": {
    "text": "그 말 할 줄 알았어요.",
    "said": "I knew you'd say that.",
-   "secs": 1.156,
-   "voice": "F1",
+   "secs": 1.209,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "a5ee8f6a2ea34a18"
+   "mark": "cc49a289237bdf17"
   },
   "wife-chat-spring-b2": {
    "text": "당신도 이제 살림꾼이 다 됐네요.",
    "said": "Listen to you. Quite the householder now.",
-   "secs": 2.207,
-   "voice": "F1",
+   "secs": 2.609,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "bb41b7a3f249c377"
+   "mark": "f917121848b5097d"
   },
   "wife-chat-autumn-1": {
    "text": "볏단이 서 있는 걸 보면 배가 불러요.",
    "said": "Just seeing those sheaves standing there makes me feel full.",
-   "secs": 3.263,
-   "voice": "F1",
+   "secs": 3.408,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "4c2df2a2cd05b042"
+   "mark": "f2d8bc824fe979cc"
   },
   "wife-chat-autumn-3": {
    "text": "반은 무슨. 셋 중에 둘이에요.",
    "said": "Half? More like two out of three.",
-   "secs": 1.966,
-   "voice": "F1",
+   "secs": 2.123,
+   "voice": "F3",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "c44a27e769956a16"
+   "mark": "a551f9d059d203e8"
   },
   "lady-greet-quiet-2": {
    "text": "그대의 집은 조용해서 좋군요.",
    "said": "Your home is so quiet. I like that.",
-   "secs": 1.771,
-   "voice": "F2",
+   "secs": 1.915,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "be5f53c1961c7962"
+   "mark": "cd6316cd5eb3b3e5"
   },
   "lady-greet-wants-2": {
    "text": "그럼 잠시 말동무가 되어 주세요.",
    "said": "Then keep me company for a while.",
-   "secs": 1.573,
-   "voice": "F2",
+   "secs": 1.617,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "21fd29a0b42a5b47"
+   "mark": "56adf8276677d0c1"
   },
   "lady-greet-rest-2": {
    "text": "없어요. 오히려 떠나기 아쉬워 걱정이지요.",
    "said": "None at all. My only worry is that I won't want to leave.",
-   "secs": 3.163,
-   "voice": "F2",
+   "secs": 3.442,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "4b3fb93491c3900d"
+   "mark": "2d4d19be3b87272c"
   },
   "lady-greet-morning-2": {
    "text": "물소리에 깼어요. 나쁘지 않더군요.",
    "said": "The sound of the water woke me. It was rather lovely.",
-   "secs": 2.655,
-   "voice": "F2",
+   "secs": 3.028,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "d65e096ad7485923"
+   "mark": "73fe07680e25fba2"
   },
   "lady-greet-night-2": {
    "text": "알아요. 불이 꺼지는 것까지만 보려고요.",
    "said": "I know. I only want to watch the fire go out.",
-   "secs": 2.346,
-   "voice": "F2",
+   "secs": 2.627,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "73429bd2fab02ad8"
+   "mark": "4a39586a7da9070e"
   },
   "lady-greet-snow-2": {
    "text": "괜찮아요. 찬 공기도 반갑군요.",
    "said": "No, thank you. Even the cold air is welcome.",
-   "secs": 2.379,
-   "voice": "F2",
+   "secs": 2.743,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "7713018e8583b24b"
+   "mark": "39cdab22bac4dae1"
   },
   "lady-chat-fjord-1": {
    "text": "내 남편의 집에서는 물이 보이지 않아요. 여기는 어디서나 보이는군요.",
    "said": "You can't see the water from my husband's hall. Here, it's everywhere.",
-   "secs": 3.164,
-   "voice": "F2",
+   "secs": 3.634,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "ebfb5283cdc9f056"
+   "mark": "9bc86831a5dcb51c"
   },
   "lady-chat-fjord-3": {
    "text": "그대는 저 물 너머로 나가 본 적이 있나요?",
    "said": "Have you ever sailed beyond that water?",
-   "secs": 1.697,
-   "voice": "F2",
+   "secs": 1.968,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "4bdcb4bf318a6b36"
+   "mark": "daee52f5c3bd132e"
   },
   "lady-chat-fjord-a2": {
    "text": "돌아올 곳이 있었으니 그랬겠지요.",
    "said": "Perhaps because you had a home to come back to.",
-   "secs": 2.018,
-   "voice": "F2",
+   "secs": 2.349,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "54c28d2d1d30402d"
+   "mark": "ee652dd6e6fc4217"
   },
   "lady-chat-fjord-b2": {
    "text": "서두르지 말아요. 바다는 기다려 줍니다.",
    "said": "Don't rush. The sea will wait for you.",
-   "secs": 1.864,
-   "voice": "F2",
+   "secs": 2.139,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "4ec5864d59761fcc"
+   "mark": "d083e5526cca914f"
   },
   "lady-chat-bread-1": {
    "text": "그대 아내의 빵이 맛있더군요. 굽는 법을 물어봐야겠어요.",
    "said": "Your wife's bread is wonderful. I must ask her how she bakes it.",
-   "secs": 3.213,
-   "voice": "F2",
+   "secs": 3.63,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "6a3c614c03e7514c"
+   "mark": "c694a69996ab9cba"
   },
   "lady-chat-bread-3": {
    "text": "비밀이라고 하면 어쩌지요?",
    "said": "And if she says it's a secret?",
-   "secs": 1.304,
-   "voice": "F2",
+   "secs": 1.441,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "c9755ed81e2089b3"
+   "mark": "c13aa1f5355bdd2e"
   },
   "lady-chat-bread-a2": {
    "text": "든든한 편이 생겼군요.",
    "said": "Then I have a strong ally.",
-   "secs": 1.207,
-   "voice": "F2",
+   "secs": 1.317,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "de29960b096ed185"
+   "mark": "47184d3804a02726"
   },
   "lady-chat-bread-b2": {
    "text": "그럼 정말 귀한 비밀이겠어요.",
    "said": "Then it must be a precious secret indeed.",
-   "secs": 1.902,
-   "voice": "F2",
+   "secs": 2.292,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "085dc5f49cd64644"
+   "mark": "bd984d528eeaa06f"
   },
   "lady-chat-hall-1": {
    "text": "큰 집에서는 말이 많아요. 벽에도 귀가 있지요.",
    "said": "In a great hall, people talk. Even the walls have ears.",
-   "secs": 3.018,
-   "voice": "F2",
+   "secs": 3.258,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "016d58a3cb7e32dd"
+   "mark": "248df499f4ff16b6"
   },
   "lady-chat-hall-3": {
    "text": "그래서 숨이 쉬어지나 봐요.",
    "said": "Perhaps that's why I can breathe here.",
-   "secs": 1.644,
-   "voice": "F2",
+   "secs": 1.829,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "6ab9458a1a4502c5"
+   "mark": "9d8a8c8b5522d5ff"
   },
   "lady-chat-field-1": {
    "text": "이 밭을 모두 그대가 일구었나요?",
    "said": "Did you clear all of this land yourself?",
-   "secs": 1.708,
-   "voice": "F2",
+   "secs": 1.851,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "1aad1f4ae294c085"
+   "mark": "6b0ed3e11dc10816"
   },
   "lady-chat-field-3": {
    "text": "이어 가는 일이 더 어려운 법이에요.",
    "said": "Carrying it on is often the harder part.",
-   "secs": 1.706,
-   "voice": "F2",
+   "secs": 2.226,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "e0e63ccafd3bb64f"
+   "mark": "e15613ca7173df6c"
   },
   "lady-chat-winter-1": {
    "text": "눈이 오면 소리가 다 묻히는군요.",
    "said": "When it snows, every sound disappears.",
-   "secs": 1.897,
-   "voice": "F2",
+   "secs": 2.121,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "aef80ede82eaf910"
+   "mark": "f33ed59810fd494d"
   },
   "lady-chat-winter-3": {
    "text": "그럼 조금 더 신세를 져도 될까요?",
    "said": "Then may I trouble you a little longer?",
-   "secs": 1.647,
-   "voice": "F2",
+   "secs": 2.088,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "03d07322f2cce90c"
+   "mark": "b7076b73fe5f5488"
   },
   "lady-chat-winter-a2": {
    "text": "그 말을 기다렸어요.",
    "said": "I was hoping you'd say that.",
-   "secs": 1.247,
-   "voice": "F2",
+   "secs": 1.4,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "a80c3cad74594092"
+   "mark": "b5ef142abf29197c"
   },
   "lady-chat-winter-b2": {
    "text": "그럼 빵값은 이야기로 치르지요.",
    "said": "Then I'll pay for my bread with stories.",
-   "secs": 1.734,
-   "voice": "F2",
+   "secs": 1.906,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "0d174c1b5dbe4d9a"
+   "mark": "8ec8de0ce4eac543"
   },
   "lady-chat-fire-1": {
    "text": "불가에 앉으면 다들 옛이야기를 하지요.",
    "said": "Sit people by a fire, and out come the old tales.",
-   "secs": 2.709,
-   "voice": "F2",
+   "secs": 2.829,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "8fc0dd220e8212ba"
+   "mark": "fa35cc80d4cff799"
   },
   "lady-chat-fire-3": {
    "text": "듣는 재주도 재주예요.",
    "said": "Listening is a gift, too.",
-   "secs": 1.285,
-   "voice": "F2",
+   "secs": 1.467,
+   "voice": "F1",
    "model": "Supertone/supertonic-3",
    "made": "2026-12-28",
-   "mark": "441a22476497bab7"
+   "mark": "52a76458f98961ea"
   }
  }
 }
