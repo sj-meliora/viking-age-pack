@@ -30,6 +30,7 @@ static var TURN := 0.09  # 1 m/s마다 뱃머리가 도는 각 (rad/s)
 static var HEEL := 6.5   # 옆바람에 기우는 각 (도)
 static var EYE := Vector3(0.0, 1.72, -0.10) # 카메라가 보는 곳
 static var DIST := 7.4
+static var BACK := 0.0 # 겨울의 큰 파도에서 카메라를 더 물리는 거리 (m)
 const SIDE := 0.46  # 카메라가 바람이 오는 쪽으로 비켜 서는 각 (rad). 바로 뒤에서는 돛이 가는 곳을 가린다
 static var SHAFT := Vector3(-0.655, 0.76, -1.75) # 키의 축
 const GRIP := Vector3(0.315, -0.07, 0.62)   # 축에서 키의 손잡이까지

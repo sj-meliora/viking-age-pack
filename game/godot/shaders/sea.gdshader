@@ -46,10 +46,19 @@ uniform int drops = 0;   // 고리의 수. 0이면 셈하지 않는다
 uniform float rain = 0.0; // 빗방울이 그리는 고리의 양 (0~1)
 uniform float murk = 0.0; // 뒤집힌 물이 품은 잔거품: 물빛이 검푸른색에서 탁한 잿빛 초록이 된다 (0~1)
 uniform float gale = 0.0; // 센 바람이 거품을 길게 끌어 놓은 정도 (0~1)
+uniform float wild = 0.0; // 겨울의 큰 파도 (0~1): 흰 물이 더 희고 넓고, 솟은 마루에 하늘빛이 비쳐 든다
 uniform vec2 blow = vec2(0.96, 0.28); // 바람이 가는 쪽 (단위 벡터)
 
 uniform sampler2D land_map : repeat_disable, filter_linear_mipmap; // A: 물가에 가까운 정도 (60 m 밖은 0, 뭍은 1)
 uniform vec4 land_rect = vec4(0.0, 0.0, 1.0, 1.0);
+
+// 얕은 물 (#78, Claude가 정한 결정): 바닥의 실제 높이로 물의 깊이를 셈해서, 얕은 곳에서는 바닥의 모래와 해초가 비치고 깊어지며 청록을 거쳐 검푸르게 잠긴다.
+// 물의 판은 불투명하게 둔다. 바닥을 이 셰이더가 직접 그리므로 투명한 판을 겹쳐 그리는 시간이 들지 않는다
+uniform sampler2D floor_map : repeat_disable, filter_linear; // 바닥의 높이 (m)
+uniform vec4 floor_rect = vec4(0.0);
+uniform float shoal = 1.0;  // 얕은 물의 빛깔의 세기
+uniform float bend = 0.12;  // 물결의 면이 바닥의 모습을 옮기는 정도. 실제만큼(0.5) 옮기면 폰의 낮은 해상도에서 바닥이 떨린다
+uniform float net_k = 0.0;  // 빛그물의 세기 (sea.gd: 해가 나고 높을 때)
 
 varying vec2 x0;    // 물의 알갱이의 처음 자리
 varying float rise; // 솟은 높이
@@ -91,6 +100,33 @@ vec2 drip(vec2 p, float cell, float rate, float px) {
 	float r = length(d), at = age * cell * 0.30, w = 0.010 + 0.012 * age;
 	float q = (r - at) / w;
 	return d / max(r, 1e-3) * (-q * exp(-q * q)) * (1.0 - age) * (1.0 - age) * (1.0 - smoothstep(w * 0.5, w * 1.6, px));
+}
+
+// 얕은 물에서 되돌아 나오는 빛. n은 큰 물결의 면, h는 물의 깊이 (m)
+vec3 bottom(vec3 at, vec3 v, vec3 n, float h, vec3 open_sea, float gl, float gv, out float show) {
+	vec3 t = refract(-v, n, 0.752);
+	float down = max(-t.y, 0.30);
+	vec2 f = at.xz + t.xz / down * h;
+	h = mix(h, clamp(at.y - texture(floor_map, (f - floor_rect.xy) * floor_rect.zw).r, 0.0, 18.0), 0.6);
+	f = at.xz + t.xz / down * h;
+	float a = texture(noise_a, f * 0.0113).r, b = texture(noise_b, f * 0.047).r, c = texture(noise_b, f * 0.21 + 0.3).r;
+	h = max(h + (b - 0.5) * 1.2 * smoothstep(0.3, 2.0, h), 0.0); // 높이 자료는 7 m 간격이라 잔 굴곡을 더한다
+	// 흰 조가비 모래와 갈색 해초. 뭍에 붙은 얕은 바위에는 해초가 덮인다
+	float weed = smoothstep(0.36, 0.52, a * 0.45 + b * 0.35 + c * 0.20 + 0.22 * smoothstep(2.2, 0.4, h));
+	vec3 bed = mix(vec3(0.135, 0.128, 0.100), vec3(0.052, 0.050, 0.028), weed) * (0.72 + 0.56 * c);
+	if (net_k > 0.01) { // 빛그물: 물결이 모은 빛이 바닥에 그리는 줄. 서로 다르게 흐르는 두 무늬의 값이 같아지는 곳만 밝다
+		vec2 q = f + n.xz * h * 0.6;
+		float s1 = texture(noise_b, q * 0.105 + vec2(haze_time * 0.0050, haze_time * 0.0030)).r;
+		float s2 = texture(noise_b, mat2(vec2(0.62, 0.78), vec2(-0.78, 0.62)) * q * 0.132 - vec2(haze_time * 0.0045, -haze_time * 0.0040)).r;
+		float d = abs(s1 - s2);
+		float line = 1.0 - smoothstep(0.0, 0.16, d);
+		float sharp_ = 1.0 - smoothstep(0.10, 0.45, max(gl, gv * 0.5)); // 줄이 화소보다 가늘어지면 거둔다. 남기면 지글거린다
+		bed *= 1.0 + net_k * (line * line * 0.80 - 0.12) * sharp_ * smoothstep(0.15, 0.9, h) * (1.0 - smoothstep(3.5, 9.0, h));
+	}
+	vec3 pass = exp(-vec3(0.300, 0.074, 0.066) * (h / down + h)); // 내려갔다 올라오는 동안 붉은빛부터 물에 먹힌다
+	vec3 mid = vec3(0.012, 0.047, 0.060); // 얕은 물이 품은 빛
+	show = shoal * (1.0 - smoothstep(7.0, 17.0, h));
+	return mix(open_sea, bed * pass + mid * (1.0 - pass.g), show);
 }
 
 float lattice(float net, float cover, float px) {
@@ -227,7 +263,7 @@ void fragment() {
 		net = abs(textureLod(noise_b, x0 * 0.105 + 0.2, max(lod - 3.25, 0.0)).r - 0.5) * 0.55 + abs(textureLod(noise_b, x0 * 0.31 + vec2(0.7, haze_time * 0.006), max(lod - 1.69, 0.0)).r - 0.5) * 0.45;
 	}
 	float curd = smoothstep(0.62 - 0.55 * brk, 1.02 - 0.55 * brk, lace + (0.5 - net * 2.0) * 0.35);
-	float foam = max(brk * curd, lattice(net, crest * 0.8, gl) * smoothstep(0.03, 0.40, crest) * 0.42) * foam_k;
+	float foam = max(brk * curd, lattice(net, crest * 0.8, gl) * smoothstep(0.03, 0.40, crest) * mix(0.42, 0.60, wild)) * mix(foam_k, 0.95, wild);
 	if (gale > 0.01) { // 센 바람은 거품을 바람 쪽으로 길게 끌어 줄을 긋는다
 		vec2 a = vec2(dot(x0, blow), dot(x0, vec2(-blow.y, blow.x)));
 		vec2 ax = vec2(abs(dot(vh, blow)) * gv + abs(dot(vs, blow)) * gl, abs(dot(vh, vec2(-blow.y, blow.x))) * gv + abs(dot(vs, vec2(-blow.y, blow.x))) * gl) * sharp;
@@ -245,7 +281,7 @@ void fragment() {
 		// 그림을 서로 다른 각으로 돌리고, 서로 나누어떨어지지 않는 크기로 겹친다. 같은 방향으로 겹치면 레이드 배의 넓은 자취에 바둑판이 보인다
 		float churn = texture(noise_b, mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80)) * p * 0.113).r * 0.34 + texture(noise_b, mat2(vec2(0.31, 0.95), vec2(-0.95, 0.31)) * p * 0.29 + 0.3).r * 0.36
 			+ texture(noise_b, mat2(vec2(-0.54, 0.84), vec2(-0.84, -0.54)) * p * 0.71 + 0.6).r * 0.30;
-		foam = max(foam, clamp(wake.g, 0.0, 1.0) * wake_foam * smoothstep(0.30, 0.68, churn + wake.g * 0.25));
+		foam = max(foam, clamp(wake.g, 0.0, 1.0) * mix(wake_foam, 0.95, wild) * smoothstep(0.30, 0.68, churn + wake.g * 0.25));
 	}
 
 	// 바위에 부딪는 흰 물: 너울을 맞는 쪽에서 마루가 닿을 때마다 부서지고, 물러난 자리에는 거품이 그물처럼 남아 흩어진다
@@ -283,17 +319,31 @@ void fragment() {
 			vec2 bq = vec2(q.x, q.z + hull_dim.w);
 			float bw = texture(noise_b, bq * 0.45).r;
 			float bit = texture(noise_b, bq * 1.2 + 0.37).r * 0.65 + bw * 0.45;
-			float hw = hull_line * (0.35 + 1.5 * bw) * mix(1.0, 1.0 + 1.6 * bow, run);
-			foam = max(foam, (1.0 - smoothstep(hw * 0.15, hw, he)) * smoothstep(0.36, 0.86, bit) * hull_foam * mix(0.25, 0.45 + 0.55 * bow, run));
+			float hw = hull_line * (0.35 + 1.5 * bw) * mix(1.0, 1.0 + 1.6 * bow, run) * (1.0 + 3.0 * wild * (0.4 + 0.6 * bow)); // 큰 파도에서는 배의 둘레가 하얗게 끓는다
+			foam = max(foam, (1.0 - smoothstep(hw * 0.15, hw, he)) * smoothstep(0.36, 0.86, bit) * mix(hull_foam, 0.92, wild) * mix(0.25, 0.45 + 0.55 * bow, run));
 		}
 	}
 
 	// 얇은 마루: 해를 마주 볼 때, 솟은 물의 나를 향한 면으로 햇빛이 비쳐 나온다
 	float back = pow(clamp(dot(-v, normalize(vec3(sun_dir.x, 0.12, sun_dir.z))), 0.0, 1.0), 3.0);
 	float glow = thin_k * clamp(rise * 0.9 + 0.35, 0.0, 1.4) * (0.25 + 0.75 * back) * clamp(dot(sl, -vh) * 2.2 + 0.25, 0.0, 1.0);
-	vec3 body = mix(mix(deep, vec3(0.075, 0.120, 0.122), murk), thin, clamp(glow, 0.0, 1.0) * 0.6);
+	// 큰 파도의 솟은 마루는 얇아서, 구름 낀 날에도 뒤의 하늘빛이 비쳐 청록으로 밝다. 골은 두꺼워서 어둡다
+	float tip = smoothstep(0.15, 1.05, rise / max(wave[0].w * 1.15, 0.05)) * wild;
+	float steep = clamp(dot(sl, -vh) * 1.9 + 0.30, 0.0, 1.0);
+	glow = mix(glow, tip * steep * (0.80 + 0.20 * back), wild);
+	vec3 body = mix(mix(deep, vec3(0.075, 0.120, 0.122), murk), mix(thin, vec3(0.115, 0.335, 0.325), wild), clamp(glow, 0.0, 1.0) * mix(0.6, 0.85, wild));
 
-	ALBEDO = mix(body * (1.0 - fres), vec3(0.70, 0.74, 0.76) * froth, foam) * (1.0 - hull_ao * (1.0 - foam * 0.7));
+	if (floor_rect.z > 0.0 && dist < 1400.0) {
+		vec2 fu = (p - floor_rect.xy) * floor_rect.zw;
+		vec2 fe = smoothstep(vec2(0.0), vec2(0.03), fu) * smoothstep(vec2(1.0), vec2(0.97), fu);
+		float h = fe.x * fe.y > 0.0 ? wpos.y - texture(floor_map, fu).r : 99.0;
+		if (h < 18.0) {
+			float show;
+			vec3 low = bottom(wpos, v, normalize(vec3(-sl.x * bend, 1.0, -sl.y * bend)), max(h, 0.0), body, gl, gv, show);
+			body = mix(body, low, fe.x * fe.y * (1.0 - 0.75 * murk));
+		}
+	}
+	ALBEDO = mix(body * (1.0 - fres), mix(vec3(0.70, 0.74, 0.76), vec3(0.88, 0.92, 0.94), wild) * froth, foam) * (1.0 - hull_ao * (1.0 - foam * 0.7));
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	ROUGHNESS = mix(clamp(sqrt(1.42 * sg * 0.75 + 0.0036), 0.10, 0.62), 0.9, foam);
 	SPECULAR = mix(0.26, 0.1, foam) * (1.0 - hull_ao * 0.8) * sqrt(gleam); // 엔진의 되비침은 SPECULAR의 제곱을 따른다

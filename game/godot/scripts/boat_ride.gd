@@ -180,7 +180,7 @@ var _nod := 0.0
 var _rise := 0.0
 func _brace(dt: float, wild: float, y: float) -> void:
 	var cam: Dictionary = main.cam
-	back = BACK * wild * (1.0 - rig.eye_k) * (1.0 - fish.w)
+	back = lerpf(BACK, Sailing.BACK, rig.eye_k) * wild * (1.0 - fish.w)
 	var far: float = float(cam.dist) + back
 	var c := cos(cam.pitch) * far
 	var need := 0.0

@@ -9,7 +9,7 @@ const INFO := "res://data/raidship.json"
 
 # 배마다 다른 값의 이름. 낚싯배의 값을 적어 두었다가 되돌린다
 const SAIL := ["SHIFT", "MAST", "TOP", "OWN_MAST", "SPAN", "DROP", "YARD", "HIGH", "RAKE", "BELLY", "LAID", "THICK", "CLOTHS", "DYE", "RUDDER_MESH", "STAYS",
-	"VMAX", "GAIN", "TURN", "HEEL", "EYE", "DIST"]
+	"VMAX", "GAIN", "TURN", "HEEL", "EYE", "DIST", "BACK"]
 const WAKE := ["bow", "stern", "beam", "power", "longest", "feather", "size", "crowd", "curl", "trail"]
 const SPRAY := ["bang", "burst", "stem", "beam", "rail"]
 const SEA := ["arms", "stiff", "buoy", "look"]
@@ -71,7 +71,7 @@ static func fit(main) -> void:
 	s.stem = wl.x
 	s.beam = wl.y
 	s.rail = Vector2(float(d.size[1]) * 0.5 + 0.05, float(d.size[0]) * 0.5)
-	s.burst = 1.6
+	s.burst = 2.2
 	s.bang = Vector2(1.6, 4.5) # 긴 배의 이물은 크게 오르내려서 더 빠르게 잠긴다
 	s.inst.custom_aabb = AABB(Vector3(-30, -8, -30), Vector3(60, 26, 60))
 	# 돛
@@ -99,6 +99,7 @@ static func fit(main) -> void:
 	Sailing.HEEL = 4.0
 	Sailing.EYE = Vector3(0.0, 3.4, -2.5)
 	Sailing.DIST = 17.0
+	Sailing.BACK = 8.5 # 바짝 붙으면 고물의 널만 보인다. 물러서야 배가 물마루에 걸터앉았다 내리꽂히는 것이 보인다 (사용자의 요청)
 	main.cam_far = 24.0
 	# 노 젓는 사람들
 	ride.crew = Crew.new()

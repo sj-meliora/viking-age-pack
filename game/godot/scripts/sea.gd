@@ -48,6 +48,7 @@ var packed := PackedVector4Array() # 셰이더에 넘기는 값: 파수 x, z, �
 var mat: ShaderMaterial
 var coast_mat: ShaderMaterial
 static var GLEAM := Vector2(3.2, 1.1) # 이 노출을 넘으면 물에 비친 하늘을 줄인다: (노출, 지수) (Claude가 정한 결정)
+static var NET := 1.0 # 얕은 물의 바닥에 맺히는 빛그물의 세기 (#78, Claude가 정한 결정)
 static var NIGHT_LAND := 0.4 # 밤에 섬과 산, 물거품의 밝기에 곱하는 값 (Claude가 정한 결정)
 var parts: Array[MeshInstance3D] = []
 var lands: Array[MeshInstance3D] = []
@@ -93,6 +94,8 @@ func tick(dt: float) -> void:
 	var dim := lerpf(NIGHT_LAND, 1.0, smoothstep(0.08, 0.45, world.day_k))
 	coast_mat.set_shader_parameter("moonlit", dim)
 	mat.set_shader_parameter("froth", dim)
+	(main.ride.spray.inst.material_override as ShaderMaterial).set_shader_parameter("froth", dim)
+	mat.set_shader_parameter("net_k", NET * clampf(world.sun.light_energy / 1.2, 0.0, 1.0) * smoothstep(0.02, 0.35, world.sun.global_basis.z.y) * smoothstep(0.3, 0.9, world.day_k) * (1.0 - wx.foul))
 	mat.set_shader_parameter("gleam", minf(1.0, pow(GLEAM.x / maxf(world.exposure_out, 0.1), GLEAM.y)))
 	_told += dt
 	if main.ride.blocked and _told > 6.0 and outside(main.ride.at) > -8.0:
@@ -349,6 +352,11 @@ func _coast() -> void:
 		lands.append(mi)
 	var g: Dictionary = info.depth
 	_deep = raw.slice(int(g.off), int(g.off) + int(g.nx) * int(g.nz) * 4).to_float32_array()
+	# 얕은 물의 바닥: 같은 높이 자료를 그림으로도 넘긴다. 폰이 32비트 그림을 부드럽게 읽지 못할 수 있어 16비트로 바꾼다
+	var im := Image.create_from_data(int(g.nx), int(g.nz), false, Image.FORMAT_RF, raw.slice(int(g.off), int(g.off) + int(g.nx) * int(g.nz) * 4))
+	im.convert(Image.FORMAT_RH)
+	mat.set_shader_parameter("floor_map", ImageTexture.create_from_image(im))
+	mat.set_shader_parameter("floor_rect", Vector4(float(g.x0) - 0.5 * float(g.step), float(g.z0) - 0.5 * float(g.step), 1.0 / (float(g.nx) * float(g.step)), 1.0 / (float(g.nz) * float(g.step))))
 
 # 어장의 밖으로 나간 거리(m쯤). 안이면 음수다. 모서리가 둥근 네모다 (offshore.py의 outside와 같은 식)
 func outside(p: Vector2) -> float:

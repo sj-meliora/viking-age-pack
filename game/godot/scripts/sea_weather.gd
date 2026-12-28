@@ -145,6 +145,8 @@ func step(dt: float) -> void:
 func draw(dt: float, cam: Camera3D) -> void:
 	var gale := smoothstep(1.10, 1.75, sea.breeze)
 	sea.mat.set_shader_parameter("rain", rain)
+	sea.mat.set_shader_parameter("wild", wild)
+	(sea.main.ride.spray.inst.material_override as ShaderMaterial).set_shader_parameter("wild", wild)
 	sea.mat.set_shader_parameter("gale", gale)
 	sea.mat.set_shader_parameter("murk", foul * lerpf(0.35, 1.0, rough))
 	var wet := maxf(rain, snow)
