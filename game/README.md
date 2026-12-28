@@ -755,7 +755,7 @@ Claude는 소리를 들을 수 없어서, 게임의 소리를 받아 적어 크�
 | `godot/assets/sound/` | 실제 녹음을 다듬은 소리. [`pipeline/sound/`](../pipeline/sound)의 결과다 |
 | `godot/shaders/` | 자가 점검의 가림 그림(`review_mask.gdshaderinc`), 땅(마당의 흙과 길, 먼 벽의 숲과 벼랑과 눈 포함), 하늘, 물, 폭포, 풀, 바위, 나무껍질, 나뭇잎, 바자울(`wattle`), 보리와 귀리(`crop`, `crop_field`), 채소(`veg`), 개울(`stream`), 연기(`smoke`) |
 | `godot/tools/` | 모델 가져오기, 이 환경에서 Godot으로 그리기, 동작 시험의 기준 검사, 구름과 물결의 그림 만들기(`make_clouds.py`, `make_waves.py`), 물가로 뛸 때의 깜박임 재기(`flicker.py`), 새 환경의 준비(`bootstrap.sh`), 자가 점검(`review.py`, 독립 평가자의 지시 `review_critic.md`) |
-| `design/` | 피요르드 배경의 배치 초안 지도, 다섯 식구의 밭을 넣은 지도(`field-map.jpg`)와 그 스크립트 |
+| `design/` | 피요르드 배경의 배치 초안 지도, 다섯 식구의 밭을 넣은 지도(`field-map.jpg`)와 그 스크립트, 화면의 방식을 고르는 시안(상호 작용, 미니맵) |
 | `review/` | 자가 점검의 기준선(`baseline.json`)과 참고 그림에서 견줄 상자(`reference_regions.json`) |
 | `godot/export_presets.cfg` | 안드로이드 내보내기 설정(arm64, 패키지 `io.github.sjmeliora.herowalk`) |
 | `../.github/workflows/hero-walk-android.yml` | APK를 만들어 릴리즈로 올리는 빌드 |
@@ -783,6 +783,7 @@ tools/godot.sh -- --test=frames --clip=walk --out=/tmp/walk
 tools/godot.sh -- --test=touch --out=/tmp/touch   # 터치를 흉내 내서 조작을 시험
 tools/godot.sh --resolution 1280x576 -- --test=cost --out=/tmp/cost.json   # 한 장을 그리는 시간을 무리마다 빼며 잰다 (셰이더를 고치기 전과 뒤를 견준다)
 tools/godot.sh --headless -- --test=pace    # 프레임 간격이 흔들릴 때 게임의 시간이 고른지, 벅찰 때 장수가 낮아지는지 (#26)
+tools/godot.sh --headless -- --test=minimap # 미니맵의 지도 그림이 게임의 땅과 1 m 안에서 맞는지 (#90)
 tools/godot.sh --headless -- --test=hitch   # 달리는 동안 셈이 한 장에 몰리는지 (#26)
 tools/godot.sh -- --test=bench --seg=1 --out=/tmp/bench   # 재기와 사진을 이 환경에서 확인한다 (자리마다 1초)
 tools/godot.sh --fixed-fps 30 -- --test=shore-run --n=60 --out=/tmp/run   # 물가로 뛰며 프레임을 저장한다

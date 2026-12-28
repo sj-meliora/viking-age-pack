@@ -137,7 +137,7 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -184,6 +184,7 @@ func _ready() -> void:
 		"sound": await _sound()
 		"soles": _soles()
 		"waterview": _waterview()
+		"minimap": _minimap()
 	get_tree().quit()
 
 func _stick(x: float, y: float, m: float) -> Dictionary:
@@ -4042,3 +4043,80 @@ func _mean99(a: Array) -> String:
 	var b := a.duplicate()
 	b.sort()
 	return "평균 %.2f, 느린 1%% %.2f" % [_avg(a), b[int(0.99 * (b.size() - 1))]]
+
+# 지도 그림(home-map.png, #90)이 게임의 땅과 맞는지 본다. 게임에 놓인 물건과 땅의 높이에서 자리를 얻고, 그림에서는 같은 것의 색을 찾아
+# 가운데를 잰다. 그림을 구운 스크립트의 셈을 쓰지 않으므로, 축이나 범위가 어긋나면 드러난다
+func _minimap() -> void:
+	var box: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/home-map.json"))
+	var img: Image = (load("res://assets/terrain/home-map.png") as Texture2D).get_image()
+	if img.is_compressed(): img.decompress()
+	var k := img.get_width() / float(box.w)
+	var o := Vector2(box.x0, box.z0)
+	var col := func(p: Vector2) -> Color:
+		var q := Vector2i((p - o) * k)
+		return img.get_pixel(clampi(q.x, 0, img.get_width() - 1), clampi(q.y, 0, img.get_height() - 1))
+	# at 둘레 r m에서 want를 만족하는 화소의 가운데
+	var middle := func(at: Vector2, r: float, want: Callable) -> Vector2:
+		var sum := Vector2.ZERO
+		var n := 0
+		var c := int(r * k)
+		for y in range(-c, c + 1):
+			for x in range(-c, c + 1):
+				var p := at + Vector2(x, y) / k
+				if want.call(col.call(p)):
+					sum += p
+					n += 1
+		return sum / n if n > 0 else Vector2.INF
+	var roof := func(c: Color) -> bool: return c.r > 0.46 and c.r > c.g * 1.45 and c.g > c.b * 1.15
+	var wood := func(c: Color) -> bool: return absf(c.r - 0.588) < 0.06 and absf(c.g - 0.439) < 0.06 and absf(c.b - 0.282) < 0.08
+	var water := func(c: Color) -> bool: return c.b > c.r + 0.06
+	var stone := func(c: Color) -> bool: return minf(c.r, minf(c.g, c.b)) > 0.68
+	var list := [] # [이름, 게임의 자리, 지도의 자리]
+	var hp: Array = main.world.terrain.house.pos
+	var well: Vector2 = main.world.yard.footprints[0][0] # 밑자리의 차례는 farm.json의 yard와 같다: 우물, 장작더미, 창고
+	var store: Vector2 = main.world.yard.footprints[2][0]
+	list.append(["롱하우스", Vector2(hp[0], hp[2]), middle.call(Vector2(hp[0], hp[2]), 12.0, roof)])
+	list.append(["창고", store, middle.call(store, 5.0, roof)])
+	list.append(["우물", well, middle.call(well, 2.2, stone)])
+	var br := AABB()
+	for m in main.world.perf_groups.get("bridge", []):
+		for mi in ([m] if m is MeshInstance3D else m.find_children("*", "MeshInstance3D", true, false)):
+			var a: AABB = mi.global_transform * mi.get_aabb()
+			br = a if br.size == Vector3.ZERO else br.merge(a)
+	var bm := Vector2(br.get_center().x, br.get_center().z)
+	list.append(["다리", bm, middle.call(bm, 6.0, wood)])
+	# 물가: 땅의 높이가 물의 높이(0)를 지나는 곳과, 그림이 물빛으로 바뀌는 곳
+	for x: float in [-30.0, -12.0, 30.0, 85.0, 130.0]:
+		var zs := [INF, INF]
+		var z := 10.0
+		while z < 60.0 and zs.has(INF):
+			if zs[0] == INF and main.world.height(x, z) < 0.0: zs[0] = z
+			if zs[1] == INF and water.call(col.call(Vector2(x, z))): zs[1] = z
+			z += 0.1
+		list.append(["물가 x=%d" % int(x), Vector2(x, zs[0]), Vector2(x, zs[1])])
+	# 개울: 게임이 그리는 물의 메시에서 그 줄의 가운데
+	var flow := PackedVector3Array()
+	for mi in main.world.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh != null and mi.mesh.get_surface_count() > 0 and mi.mesh.surface_get_material(0) == main.world.stream_mat:
+			flow = mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	for z: float in [-40.0, 0.0]:
+		var best := Vector2.ZERO
+		var n := 0
+		for v in flow:
+			if absf(v.z - z) < 1.0:
+				best += Vector2(v.x, v.z)
+				n += 1
+		best /= maxi(n, 1)
+		var lo := INF
+		var hi := -INF
+		for i in 300:
+			if water.call(col.call(Vector2(44.0 + i * 0.1, z))):
+				lo = minf(lo, 44.0 + i * 0.1)
+				hi = maxf(hi, 44.0 + i * 0.1)
+		list.append(["개울 z=%d" % int(z), best, Vector2((lo + hi) * 0.5, best.y)])
+	var bad := 0
+	for e in list:
+		var d: float = e[1].distance_to(e[2])
+		if not d < 1.0: bad += 1
+		print("  %s: 게임 %s, 지도 %s, 어긋남 %.2f m" % [e[0], e[1].snapped(Vector2.ONE * 0.1), e[2].snapped(Vector2.ONE * 0.1), d])
+	print("지도 시험: ", "통과" if bad == 0 else "실패 %d" % bad)

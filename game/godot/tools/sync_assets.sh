@@ -149,6 +149,10 @@ cp "$terr/far.png" "$terr/offshore-map.png" "$terr/offshore-chart.png" "$here/as
 tex_import "$here/assets/terrain/far.png" 2
 tex_import "$here/assets/terrain/offshore-map.png" 2
 tex_import "$here/assets/terrain/offshore-chart.png" 0
+# 집의 맵의 지도 그림과 그림이 덮는 범위 (#90, pipeline/terrain/minimap.py)
+cp "$terr/home-map.png" "$terr/home-map-winter.png" "$here/assets/terrain/"
+cp "$terr/home-map.json" "$here/data/"
+for t in home-map home-map-winter; do tex_import "$here/assets/terrain/$t.png" 2; done
 # 나무: 가까이 심는 모델(GLB)과 숲에 심는 멀리서 쓰는 그림(아틀라스)을 pipeline/results/vegetation에서 가져온다
 veg="$here/../../pipeline/results/vegetation"
 if [ -f "$veg/impostor.json" ]; then
