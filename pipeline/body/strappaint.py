@@ -7,7 +7,7 @@
 - 가운데 선은 팔을 내린 앞 그림에서 잰 자리(설정의 at)를 몸의 겉면에 얹고, 승모근을 넘은 뒤에는 목을 돌아 뒷덜미로 잇는다(머리카락이 덮는 곳이다).
 - 선에서의 거리로 칠하므로 가장자리가 매끈하다. 텍스처의 칸이 성긴 목 둘레에서는 칸의 크기만큼 더 부드럽게 한다. 옛 끈과 그 테두리는 둘레의 살빛으로 메운다.
 - 각도별 빛 지도(neckturn.py)는 옛 끈의 짙은 색을 살로 여기고 밝혀 두어서, 끈을 옮기면 그 자리가 노랗게 빛난다. 넷째 인자 뒤에 지도와 나갈 지도를 주면 두 끈의 자리를 둘레의 값으로 메운다.
-설정: shoulder_strap = {at: [[높이 z, 가운데에서의 거리 x], ...](m, 팔을 내린 자세), width_mm, soft_mm, old {z 옛 끈을 지우는 가장 낮은 높이(m), px 테두리까지 지우는 폭, x 옛 끈을 찾는 범위}, nape [y, z](목 뒤에서 만나는 자리)}
+설정: shoulder_strap = {at: [[높이 z, 가운데에서의 거리 x], ...](m, 팔을 내린 자세), width_mm, soft_mm, old {z 옛 끈을 지우는 가장 낮은 높이(m), px 테두리까지 지우는 폭, x 옛 끈을 찾는 범위}, nape [y, z](목 뒤에서 만나는 자리), color 끈의 색(없으면 옛 끈의 가운데 값), twist {mm 꼬인 결의 간격, amount 밝기가 오르내리는 몫}}
 """
 import os, sys
 import numpy as np
@@ -68,17 +68,17 @@ def even_map(src, dest, marks, has, reach):
 def main(cfg_path, out, src, dest, light=None, light_dest=None):
     cfg = C.config(cfg_path); S = cfg["shoulder_strap"]; im = np.asarray(Image.open(src)).astype(float); a = im[..., :3].copy(); N = len(a); P, has = geometry(cfg, out, N)
     navy = has & (a[..., 2] > a[..., 0] * 1.02) & (a.mean(-1) < 135); O = S["old"]; up = has & (P[..., 2] > O["z"]) & (np.abs(P[..., 0]) < O["x"])
-    ink = np.median(a[navy & up & (nd.distance_transform_edt(navy) > 1.5)], 0); hw = S["width_mm"] / 2000; cell = np.maximum(*[np.linalg.norm(np.gradient(P, axis=k), axis=-1) for k in (0, 1)]); cell = np.where(has & (cell < 0.006), cell, 0); soft = np.maximum(S["soft_mm"] / 1000, 1.6 * nd.maximum_filter(cell, 5)); dist = np.full((N, N), 9.0)
+    ink = np.median(a[navy & up & (nd.distance_transform_edt(navy) > 1.5)], 0); hw = S["width_mm"] / 2000; cell = np.maximum(*[np.linalg.norm(np.gradient(P, axis=k), axis=-1) for k in (0, 1)]); cell = np.where(has & (cell < 0.006), cell, 0); soft = np.maximum(S["soft_mm"] / 1000, 1.6 * nd.maximum_filter(cell, 5)); dist = np.full((N, N), 9.0); along = np.zeros((N, N)); side = np.zeros((N, N)); ink = np.array(S.get("color", ink), float)
     for sg in (1, -1):
         line = path(P, has, S, sg); seg = np.linspace(0, len(line) - 1, len(line) * 8); fine = np.stack([np.interp(seg, np.arange(len(line)), line[:, k]) for k in range(3)], 1)
-        m = has & (P[..., 2] > S["at"][0][0] - 0.02) & (P[..., 0] * sg > -0.012); d, _ = cKDTree(fine).query(P[m]); dist[m] = np.minimum(dist[m], d); print("끈 %s: 앞 %s, 넘는 곳 %s, 뒷덜미 %s" % ("LR"[sg < 0], line[0].round(3), line[len(line) // 2].round(3), line[-1].round(3)))
+        m = has & (P[..., 2] > S["at"][0][0] - 0.02) & (P[..., 0] * sg > -0.012); d, i = cKDTree(fine).query(P[m]); way = np.gradient(fine, axis=0); way /= np.linalg.norm(way, axis=1)[:, None] + 1e-12; run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(fine, axis=0), axis=1))]; mine = d < dist[m]; k = np.nonzero(m); k = (k[0][mine], k[1][mine]); across = np.cross(way[i], [0, 1.0, 0]); along[k] = run[i][mine]; side[k] = (((P[m] - fine[i]) * across).sum(1) / hw)[mine]; dist[m] = np.minimum(dist[m], d); print("끈 %s: 앞 %s, 넘는 곳 %s, 뒷덜미 %s" % ("LR"[sg < 0], line[0].round(3), line[len(line) // 2].round(3), line[-1].round(3)))
     new = np.clip((hw + soft / 2 - dist) / soft, 0, 1); old = nd.binary_dilation(navy & up, iterations=O["px"]) & up
     # 옛 끈을 살로: 바깥의 살빛을 거리로 가중해 메운다. 그늘진 넓은 명암은 둘레의 것이 그대로 이어진다
     ok = has & ~old & ~navy; fill = a.copy(); w = np.zeros((N, N)); acc = np.zeros((N, N, 3))
     for s in (3, 6, 12, 24):
         g = nd.gaussian_filter(ok.astype(float), s); c = np.stack([nd.gaussian_filter(a[..., k] * ok, s) for k in range(3)], -1); use = (g > 0.02) & (w == 0); acc[use] = c[use] / g[use][..., None]; w[use] = 1
     fill[old & (w > 0)] = acc[old & (w > 0)]
-    r = np.clip(dist / hw, 0, 1); shade = 0.82 + 0.36 * np.sqrt(np.clip(1 - r * r, 0, 1)); col = ink * shade[..., None]; under = 1 - S.get("shadow", 0.12) * np.clip(1 - (dist - hw) / 0.004, 0, 1) * (dist > hw)       # 끈의 둥근 면과, 살에 지는 옅은 그늘
+    r = np.clip(dist / hw, 0, 1); shade = 0.82 + 0.36 * np.sqrt(np.clip(1 - r * r, 0, 1)); tw = S.get("twist", {"mm": 6, "amount": 0}); shade = shade * (1 + tw["amount"] * np.sin(2 * np.pi * (along * 1000 / tw["mm"] + side * 0.35))); col = ink * shade[..., None]; under = 1 - S.get("shadow", 0.12) * np.clip(1 - (dist - hw) / 0.004, 0, 1) * (dist > hw)       # 끈의 둥근 면과, 살에 지는 옅은 그늘
     got = fill * under[..., None] * (1 - new[..., None]) + col * new[..., None]; got[~has] = a[~has]
     near = nd.distance_transform_edt(~has, return_indices=True)[1]; far = nd.distance_transform_edt(~has); rim = ~has & (far > 0) & (far <= 8); touched = nd.binary_dilation((np.abs(got - a).max(-1) > 0.5), iterations=8) & rim; got[touched] = got[near[0][touched], near[1][touched]]
     res = im.copy(); res[..., :3] = got; Image.fromarray(np.clip(res, 0, 255).round().astype(np.uint8)).save(dest);
