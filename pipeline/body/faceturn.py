@@ -7,8 +7,8 @@
 - facescore.py와 같은 카메라의 그림에 영상의 장을 특징점으로 겹치고, 살에서만 넓은 명암(soft mm)의 비를 잰다. 눈, 눈썹, 콧구멍, 입술은 빼고 둘레의 값으로 잇는다.
 - 얼굴 전체의 노출만 맞추고 색조의 차이는 지도에 담는다.
 - 지도의 한 층(오른쪽 옆, 오른쪽, 정면, 왼쪽, 왼쪽 옆)마다 그 각도의 그림을 쓴다. 층에서 보이지 않는 자리는 가까운 자리의 값으로 잇고, reach(mm)를 넘으면 그대로 둔다.
-두 번쯤 되풀이하면 멈춘다. 결은 옮기지 않으므로 점이나 주근깨는 생기지 않는다. 이미 멈춘 지도에 또 되풀이하면 재지 않는 입술 옆까지 색이 쌓여 입꼬리가 주황빛이 된다(12-28). 끝에 fine을 붙이면 넓은 명암은 그대로 두고 코의 윤기(fine)만 더한다.
-설정: face_turn = {shots 다섯 층에 쓸 그림의 이름, soft 번지는 폭(mm), step 한 번에 더하는 몫, limit 한 번에 더하는 한계(2의 거듭제곱), reach, rim 윤곽에서 빼는 폭(mm), range 지도에 적는 값의 한도(2의 거듭제곱. 게임의 look.turn_at의 셋째 값과 같아야 한다. 없으면 1), size 지도 한 층의 크기(없으면 받은 지도 그대로. 512면 한 칸이 1.3 mm), fine = {on 특징점의 묶음들, grow, fade(mm), soft(mm), most, dark}: 코끝과 콧등에 작게 맺히는 윤기는 이만큼 가는 폭으로 재서 더한다. 윤기는 고개를 돌리면 자리가 옮겨 가므로 텍스처에 칠하면 옆에서 흰 줄로 남는다. dark는 어둡게 하는 쪽의 한도로, 작게 두면 영상의 주근깨가 옮겨 오지 않는다, near 자리를 맞출 때 특징점의 몫이 줄어드는 거리(mm), hair 살에서 이만큼(mm) 안의 그려진 머리카락도 맞춘다(없으면 살만)}. 값은 Claude가 정했다
+두 번쯤 되풀이하면 멈춘다. 결은 옮기지 않으므로 점이나 주근깨는 생기지 않는다. 이미 멈춘 지도에 또 되풀이하면 재지 않는 입술 옆까지 색이 쌓여 입꼬리가 주황빛이 된다(12-28). 끝에 fine을 붙이면 넓은 명암은 그대로 두고 코의 윤기(fine)만 더한다. between을 붙이면 face_turn.between의 값으로 바꿔서 돌린다: 층의 사이에 있는 각도(20도, 60도)의 차이를 양쪽 층이 나눠 맡게 할 때 쓴다. 60도에서 이마와 관자놀이가 원본보다 어두웠다. 정면의 층과 코까지 고치면 정면의 콧대에서 빛이 사라지므로 그 둘은 뺀다(12-29).
+설정: face_turn = {shots 다섯 층에 쓸 그림의 이름(여럿이면 평균, 비우면 그 층은 그대로), skip 재지 않을 특징점의 묶음들, soft 번지는 폭(mm), step 한 번에 더하는 몫, limit 한 번에 더하는 한계(2의 거듭제곱), reach, rim 윤곽에서 빼는 폭(mm), range 지도에 적는 값의 한도(2의 거듭제곱. 게임의 look.turn_at의 셋째 값과 같아야 한다. 없으면 1), size 지도 한 층의 크기(없으면 받은 지도 그대로. 512면 한 칸이 1.3 mm), fine = {on 특징점의 묶음들, grow, fade(mm), soft(mm), most, dark}: 코끝과 콧등에 작게 맺히는 윤기는 이만큼 가는 폭으로 재서 더한다. 윤기는 고개를 돌리면 자리가 옮겨 가므로 텍스처에 칠하면 옆에서 흰 줄로 남는다. dark는 어둡게 하는 쪽의 한도로, 작게 두면 영상의 주근깨가 옮겨 오지 않는다, near 자리를 맞출 때 특징점의 몫이 줄어드는 거리(mm), hair 살에서 이만큼(mm) 안의 그려진 머리카락도 맞춘다(없으면 살만)}. 값은 Claude가 정했다
 """
 import json, os, sys
 import cv2
@@ -24,26 +24,27 @@ BROWS = [[70, 63, 105, 66, 107, 55, 65, 52, 53, 46], [300, 293, 334, 296, 336, 2
 LIPS = [61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146]; NOSTRIL = [[98, 97, 2, 326, 327]]
 
 
-def shapes(p, size, mm, grow):
+def shapes(p, size, mm, grow, more=()):
     """살의 명암을 재지 않을 곳: 눈, 눈썹, 입술, 콧구멍"""
     m = np.zeros(size, np.uint8)
-    for q in EYES + BROWS + [LIPS] + NOSTRIL: cv2.fillPoly(m, [cv2.convexHull(np.round(p[q]).astype(np.int32))], 1)
+    for q in EYES + BROWS + [LIPS] + NOSTRIL + list(more): cv2.fillPoly(m, [cv2.convexHull(np.round(p[q]).astype(np.int32))], 1)
     return nd.binary_dilation(m > 0, iterations=max(int(round(grow * mm)), 1))
 
 
 def main(cfg, glb, shots, old, dest, only=""):
-    cfg = json.load(open(cfg)); S = cfg["face_turn"]; S["step"] *= only != "fine"; T = F.Tools(); V = F.Video(cfg, os.path.join(os.path.dirname(os.path.abspath(dest)), "video")); import common, ingame; from paint import texels; import hairpaint
+    cfg = json.load(open(cfg)); S = cfg["face_turn"]; S["step"] *= only != "fine"; S.update(S.get("between", {}) if only == "between" else {}); S = {k: v for k, v in S.items() if v is not None}; T = F.Tools(); V = F.Video(cfg, os.path.join(os.path.dirname(os.path.abspath(dest)), "video")); import common, ingame; from paint import texels; import hairpaint
     A = json.load(open(os.path.join(F.ROOT, cfg["face_score"]["character"])))["atlas"]["skin"]; pr, names, inv = ingame.read_glb(glb); cam = json.load(open(os.path.join(shots, "cams.json"))); lay = np.asarray(Image.open(old).convert("RGB"), float); s = lay.shape[1]; far = S.get("range", 1.0); lay = (lay.reshape(5, s, s, 3) - 128) / 127 * far; f = S.get("fine")
     if S.get("size", s) != s: s = S["size"]; lay = np.stack([cv2.resize(x, (s, s), interpolation=cv2.INTER_LINEAR) for x in lay])
     order = [k for k in pr if pr[k]["v"] is not None]; off = np.cumsum([0] + [len(pr[k]["v"]) for k in order]); tri = np.concatenate([pr[k]["t"] + o for k, o in zip(order, off)]); X = np.concatenate([pr[k]["v"] for k in order])
     uv = np.concatenate([pr[k]["uv"][pr[k]["t"]] if pr[k]["uv"] is not None else np.zeros((len(pr[k]["t"]), 3, 2)) for k in order]); part = np.concatenate([np.full(len(pr[k]["t"]), i) for i, k in enumerate(order)]); c = uv.mean(1); eye = (c[:, 0] * A["size"] > A["eye"][0]) & (c[:, 1] * A["size"] > A["eye"][1])
     n = s * 2; sel = np.nonzero((part == order.index("skin")) & ~eye)[0]; t, w = texels(common.GL(n, n, 1), uv[sel], n); on = t >= 0; P = (X[tri[sel][t[on]]] * w[on][..., None]).sum(1) * 1000; kind = np.zeros(len(tri), int)
     for i, ks in enumerate(S["shots"]):
+        if not ks: continue
         G, D, H = np.zeros((n, n, 3)), np.zeros((n, n)), np.zeros((n, n, 3))
         for k in ks if isinstance(ks, list) else [ks]:
             q = cam[k]; p = V.P[q["video"]][q["frame"]]; mm = p[3]; a = V.image(q["video"], q["frame"]); png = os.path.join(shots, "noon-%s.png" % k); im = np.asarray(Image.open(png).convert("RGB")); M = np.array([[1, 0, p[4] - im.shape[1] / 2], [0, 1, p[5] - im.shape[0] / 2]], float); b = cv2.warpAffine(im, M, (a.shape[1], a.shape[0]), borderMode=cv2.BORDER_REPLICATE)
             pa, pb = T.points(a), T.points(b); FIRM = hairpaint.FIRM; hairpaint.FIRM = FIRM + [1, 2, 98, 327, 61, 291, 0, 17, 152, 148, 377, 205, 425, 50, 280]; mx, my = hairpaint.lay(a, pa, pb, S["near"] * mm); hairpaint.FIRM = FIRM; put = lambda m: cv2.remap(m, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-            ha, hb = F.head(T, a, pa), F.head(T, b, pb); m = (put(ha["face"].astype(np.float32)) > .9) & hb["face"]; m = nd.binary_erosion(m, iterations=max(int(round(S["rim"] * mm)), 1)) & ~shapes(pb, m.shape, mm, 1.2) & (put(shapes(pa, m.shape, mm, 1.2).astype(np.float32)) < .1)
+            ha, hb = F.head(T, a, pa), F.head(T, b, pb); m = (put(ha["face"].astype(np.float32)) > .9) & hb["face"]; m = nd.binary_erosion(m, iterations=max(int(round(S["rim"] * mm)), 1)) & ~shapes(pb, m.shape, mm, 1.2, S.get("skip", ())) & (put(shapes(pa, m.shape, mm, 1.2, S.get("skip", ())).astype(np.float32)) < .1)
             la, lb = put(F.lin(a).astype(np.float32)), F.lin(b); K = np.median(la[m], 0).mean() / np.median(lb[m], 0).mean(); g = np.log2(hairpaint.blur(la, m, S["soft"] * mm) + 2e-3) - np.log2(hairpaint.blur(lb * K, m, S["soft"] * mm) + 2e-3); wide = (nd.distance_transform_edt(~m) < 1.5 * S["soft"] * mm) & hb["face"]
             if S.get("hair"):                                                     # 살의 텍스처에 그려진 머리카락(머리띠의 앞, 관자놀이): 두 그림에서 모두 머리카락인 곳만 살과 따로 잰다. 관자놀이의 머리카락이 원본보다 짙으면 얼굴이 좁고 길어 보인다
                 mh = (put(ha["hair"].astype(np.float32)) > .9) & hb["hair"] & (nd.distance_transform_edt(~hb["face"]) < S["hair"] * mm); mh = nd.binary_erosion(mh, iterations=max(int(round(.6 * mm)), 1)); gh = np.log2(hairpaint.blur(la, mh, S["soft"] * mm) + 2e-3) - np.log2(hairpaint.blur(lb * K, mh, S["soft"] * mm) + 2e-3); wh = (nd.distance_transform_edt(~mh) < S["soft"] * mm) & hb["hair"]; g = np.where(wh[..., None], gh, g); wide = wide | wh

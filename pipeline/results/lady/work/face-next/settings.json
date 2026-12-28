@@ -1,13 +1,28 @@
 {
- "note": "윤기를 낮추는 판에서만 더하는 값. relight는 pipeline/body/lady.json에, look은 pipeline/results/lady/lady-day.json과 pipeline/characters/lady.json의 look에 합친다",
- "relight": {
-  "note": "윤기를 바꾼 뒤 한낮의 모습을 지키는 설정(relight.py). 값은 Claude가 정한 결정이다",
-  "step": 1.0,
-  "limit": 1.2,
-  "out": 5,
-  "rim": 4
- },
+ "note": "승인되면 pipeline/results/lady/lady-day.json과 pipeline/characters/lady.json의 look에 합치는 값. gloss는 skin.patch를 넣을 때에만 더한다",
  "look": {
+  "corner": [
+   0.8,
+   0.8
+  ],
+  "white_out": 0.3,
+  "eye_deep": [
+   0.006,
+   0.0095,
+   0.013
+  ],
+  "lamp": [
+   34,
+   22,
+   27,
+   0.32
+  ],
+  "lamp_two": [
+   -22,
+   22,
+   19,
+   0.65
+  ],
   "gloss": 0.3
  }
 }

@@ -2108,7 +2108,55 @@
    "dark": 0.08,
    "step": 1.25
   },
-  "range": 2.0
+  "range": 2.0,
+  "between": {
+   "shots": [
+    [
+     "y-74",
+     "y-60"
+    ],
+    [
+     "y-60",
+     "y-40"
+    ],
+    [],
+    [
+     "y40",
+     "y60"
+    ],
+    [
+     "y60",
+     "y79"
+    ]
+   ],
+   "soft": 5.0,
+   "step": 0.66,
+   "limit": 0.35,
+   "reach": 5,
+   "rim": 2.0,
+   "hair": 60,
+   "skip": [
+    [
+     168,
+     122,
+     351,
+     193,
+     417,
+     209,
+     429,
+     49,
+     279,
+     48,
+     278,
+     64,
+     294,
+     98,
+     327,
+     2
+    ]
+   ],
+   "fine": null
+  }
  },
  "hair_paint": {
   "note": "머리띠 앞의 머리카락을 원본 영상에서 옮긴다(hairpaint.py). 사용자: \"원본에 비해 모델의 헤어라인이 살짝 더 넓고 이게 인상에 미치는 영향이 크네\"(12-28). 값은 Claude가 정했다",
@@ -6872,5 +6920,130 @@
   },
   "front_step": 1.1,
   "tint": 0.25
+ },
+ "eye_corner": {
+  "note": "눈머리를 원본의 자리에 다시 그리는 설정(cornerpaint.py). 자리는 정면 그림의 mm다. 값은 Claude가 정한 결정이다",
+  "shot": "y0",
+  "areas": [
+   [
+    [
+     19.5,
+     -33.5
+    ],
+    [
+     27,
+     -39
+    ],
+    [
+     30.5,
+     -37
+    ],
+    [
+     30,
+     -29
+    ],
+    [
+     26,
+     -25
+    ],
+    [
+     19.5,
+     -26
+    ]
+   ],
+   [
+    [
+     -18,
+     -34
+    ],
+    [
+     -12,
+     -31
+    ],
+    [
+     -8.5,
+     -28
+    ],
+    [
+     -10,
+     -24.5
+    ],
+    [
+     -17,
+     -26
+    ],
+    [
+     -19,
+     -29
+    ]
+   ]
+  ],
+  "soft": 1.2,
+  "limit": 1.6,
+  "low": 0.006
+ },
+ "hair_light": {
+  "note": "머리카락의 넓은 명암을 원본에 맞추는 설정(hairlight.py). 정면에서 화면 왼쪽의 머리카락이 원본보다 38% 밝았다. 값은 Claude가 정한 결정이다",
+  "soft": 4.0,
+  "step": 0.9,
+  "limit": 1.0,
+  "tint": 0.4
+ },
+ "face_make": {
+  "note": "얼굴을 처음의 그림부터 명령 하나로 다시 만드는 차례(facemake.py). 차례는 Claude가 정한 결정이다",
+  "who": "lady",
+  "look": "pipeline/results/lady/lady-day.json",
+  "lids": "pipeline/results/lady/work/lidline.json",
+  "start": {
+   "skin.png": "pipeline/results/lady/work/skin-base.png",
+   "turn-skin.png": "pipeline/results/lady/work/turn-skin-base.png",
+   "turn-hair.png": "pipeline/results/lady/work/turn-hair-base.png",
+   "swim-turn-neck.png": "pipeline/results/lady/work/turn-neck-base.png",
+   "hair.png": "pipeline/results/lady/lady-hair.png",
+   "swim.glb": "pipeline/results/lady/lady-swim.glb",
+   "swim-limb.png": "pipeline/results/lady/lady-swim-limb.png"
+  },
+  "steps": [
+   "shoot",
+   "hairpaint",
+   "eyeball",
+   "eyepaint",
+   "photopaint",
+   "lids",
+   "shoot",
+   "anglepaint",
+   "skinpatch spots",
+   "evenpaint",
+   "shoot",
+   "faceturn",
+   "neckturn --start",
+   "shoot",
+   "faceturn",
+   "neckturn",
+   "turnspots",
+   "eartone",
+   "shoot",
+   "grainlevel",
+   "shoot",
+   "neckedge",
+   "neckedge --jaw",
+   "neckedge --face",
+   "underear",
+   "shoot",
+   "cornerpaint",
+   "hairlight",
+   "relight",
+   "relight --hair",
+   "shoot",
+   "faceturn between",
+   "shoot"
+  ]
+ },
+ "relight": {
+  "note": "윤기를 바꾼 뒤 한낮의 모습을 지키는 설정(relight.py). 값은 Claude가 정한 결정이다",
+  "step": 1.0,
+  "limit": 1.2,
+  "out": 5,
+  "rim": 4
  }
 }
