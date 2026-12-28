@@ -51,7 +51,7 @@ func step(dt: float, sea: Sea, tf: Transform3D, vel: Vector2, v: float, eye: Vec
 	var dive := 0.0 if _fresh else clampf((gap - _gap) / dt, 0.0, 2.0) # 잠겨 드는 빠르기 (m/s)
 	_gap = gap
 	_fresh = false
-	gun = smoothstep(1.5, 3.8, v) * smoothstep(0.10, 0.60, dive) * smoothstep(-0.05, 0.12, gap)
+	gun = smoothstep(1.5, 3.8, v + 1.6 * sea.wx.rough) * smoothstep(0.10, 0.60, dive) * smoothstep(-0.05, 0.12, gap)
 	_debt += gun * 170.0 * dt
 	while _debt >= 1.0:
 		_debt -= 1.0

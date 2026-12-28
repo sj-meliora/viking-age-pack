@@ -56,6 +56,7 @@
 - [약탈의 후보 (제안)](world/raid-options.md): 레이드 배로 무엇을 할지 사용자가 고를 수 있게 Claude가 정리한 후보다.
 - [레이드 배와 노 젓는 사람](world/raid-ship.md): 약탈하러 갈 때 탈 긴 배다.
 - [바위와 서쪽 곶](world/rocks-and-cape.md): 마당의 서쪽 경계인 바위 곶과 바위 등성이는 처음에 높이 지형만으로 만들어서 매끈한 잿빛 반죽 덩어리처럼 보였다.
+- [원해의 궂은 날과 계절별 풍랑](world/sea-weather.md): 원해에서 날씨 버튼을 누르면 "흐림" 대신 그 계절의 궂은 날이 온다.
 - [구조물의 텍스처와 색 맞추기](world/structure-textures.md): 롱하우스와 가구의 텍스처는 사진이나 다른 사람의 에셋 없이 numpy로 그리고, 가로세로가 이어지게 그려서 반복해 붙여도 이음매가 없다.
 - [수련장](world/training-yard.md): 배치 초안의 8번이다.
 - [나무 세 종 (소나무, 가문비나무, 자작나무)](world/trees.md): 피요르드의 비탈과 마당에 심는 나무를 Blender 스크립트(`pipeline/vegetation/trees.py`)로 만든다.

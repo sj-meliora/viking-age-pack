@@ -25,13 +25,14 @@
 | `oar_creak_*`, `oar_back_0` | Falcet, [freesound 439365](https://freesound.org/people/Falcet/sounds/439365/) | CC0 1.0 | 삐걱이는 자리만 잘라 바탕의 잡음을 줄임 |
 | `sail_flap_*` | Clint Bellanger 외, Flare (`inventory_cloth`). https://flarerpg.org/ | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | 천이 스치는 소리를 느리게 돌려 펄럭이는 때마다 놓고, 바람 녹음(위의 freesound 217506)을 같은 모양으로 잘라 밑에 깖 |
 | `gull_*` | eleonora_diana, [freesound 345024](https://freesound.org/people/eleonora_diana/sounds/345024/) ("seagul at Arnastapi.wav") | CC0 1.0 | 울음 여섯 마디를 자르고 바람 소리를 줄임 |
+| `rain_drops`, `rain_pour` | vibe_crc, [freesound 50056](https://freesound.org/people/vibe_crc/sounds/50056/)과 [50058](https://freesound.org/people/vibe_crc/sounds/50058/) | CC0 1.0 | 낮은 울림과 7 kHz 위를 덜고 이음매를 이음 |
 | `oar_drip_*` | Yuval, freesound 197023 (위의 개울) | CC0 1.0 | 높은 소리만 남겨 1초씩 자름 |
 | `sheep_*` | Unknown Horizons Team | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | 울음 여섯을 잘라 냄 |
 | `pig_*` | MegaGlest (Titus Tscharntke) | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | 앞뒤를 자르고 크기를 맞춤 |
 
 **`breeze*.ogg`, `torch.ogg`, `step_{path,grass,gravel,wood}_*.ogg`, `sheep_*.ogg`, `pig_*.ogg`, `sail_flap_*.ogg`는 CC BY-SA 3.0이다.** 다듬은 파일도 같은 조건으로 나눈다. 이 조건은 이 파일들에만 걸리고, 다른 소리나 게임의 코드에는 걸리지 않는 것으로 본다(Claude의 판단이며 법률 검토는 아니다). 제품에 쓸 때에는 조건이 더 가벼운 녹음으로 바꾸는 것을 제안한다.
 
-- 갈매기의 녹음은 소리 자료 묶음 [FSD50K](https://huggingface.co/datasets/Fhrozen/FSD50k)에 든 파일을 받는다. 묶음 전체는 CC BY 4.0이고, 클립마다의 조건은 `metadata/dev_clips_info_FSD50K.json`에 따로 적혀 있다. 이 클립은 CC0다. 이 묶음에는 조건이 저마다인 클립이 섞여 있으므로(갈매기 104개 가운데 CC0 42, CC BY 43, 비상업 18), 쓸 때마다 클립의 줄을 확인한다.
+- 갈매기와 비의 녹음은 소리 자료 묶음 [FSD50K](https://huggingface.co/datasets/Fhrozen/FSD50k)에 든 파일을 받는다. 묶음 전체는 CC BY 4.0이고, 클립마다의 조건은 `metadata/dev_clips_info_FSD50K.json`에 따로 적혀 있다. 이 클립은 CC0다. 이 묶음에는 조건이 저마다인 클립이 섞여 있으므로(갈매기 104개 가운데 CC0 42, CC BY 43, 비상업 18), 쓸 때마다 클립의 줄을 확인한다.
 - 다른 녹음은 freesound에서 바로 받지 않고, 우분투 저장소의 `blanket` 0.8.0, `minetest-data` 5.6.1, `cdogs-sdl-data` 2.0.0, `unknown-horizons` 2019.1, `megaglest-data` 3.13.0, `0ad-data` 0.0.26, `flare-game` 1.14 꾸러미에서 받는다. 만든 사람과 조건은 꾸러미의 문서(`SOUNDS_LICENSING.md`, 모드마다의 `README.txt`, `copyright`)에서 옮겼다.
 - CC BY와 CC BY-SA인 녹음은 만든 사람을 적어야 쓸 수 있다. 그래서 이 표와 릴리즈의 설명에 이름을 적는다. 소리를 바꾸면 두 곳을 함께 고친다.
 - 받은 꾸러미는 저장소에 넣지 않는다. [`make_sounds.py`](make_sounds.py), [`make_life.py`](make_life.py), [`make_boat.py`](make_boat.py)가 받아서 지문(SHA-256)을 확인한다.
@@ -43,6 +44,7 @@ python3 pipeline/sound/make_sounds.py                       # 모두 다시 만�
 python3 pipeline/sound/make_life.py                         # 발소리와 짐승의 소리 (약 1분, 꾸러미 500 MB를 임시 폴더에 받는다)
 python3 pipeline/sound/make_boat.py                         # 배의 소리 (#63, 약 10초)
 python3 pipeline/sound/make_gulls.py                        # 원해의 새 떼 (#80, 몇 초)
+python3 pipeline/sound/make_rain.py                         # 원해의 비 (몇 초)
 python3 pipeline/sound/listen.py <yamnet.tflite> <파일> ...  # 분류기가 무엇으로 듣는지
 ```
 
@@ -68,6 +70,7 @@ python3 pipeline/sound/listen.py <yamnet.tflite> <파일> ...  # 분류기가 �
 | `splash_0~2.ogg` | 0.8초, 한 번 | 물고기가 물을 치는 소리 |
 | `sail_flap_0~3.ogg` | 1.2~1.6초, 한 번 | 돛이 두세 번에서 다섯 번 펄럭이는 소리. 줄을 늦추거나 바람을 마주할 때, 올리고 내릴 때 난다 |
 | `gull_0~5.ogg` | 1.6~2.3초, 한 번 | 절벽의 갈매기 여러 마리가 겹쳐 우는 한 마디 |
+| `rain_drops.ogg`, `rain_pour.ogg` | 9초와 12초쯤, 되풀이 | 방울이 하나하나 들리는 비와 세차게 쏟아지는 비 |
 | `sheep_0~5.ogg`, `pig_0~5.ogg` | 0.3~1.7초, 한 번 | 양과 돼지의 울음 하나 |
 
 까마귀는 아직 넣지 않았다. `tuxpaint-stamps`의 갈매기와 까마귀는 GPL-2라서 쓰지 않는다. 새의 녹음은 북아메리카에서 한 것이라, 노르웨이의 새로 바꾸는 것이 낫다.

@@ -137,7 +137,7 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "auto", "seatrip", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -168,6 +168,7 @@ func _ready() -> void:
 		"bakecrew": _bakecrew()
 		"crew": _crew()
 		"seatrip": await _seatrip()
+		"weather": _weather()
 		"film": await _film()
 		"face": await _face()
 		"camera": _camera_sway()
@@ -1614,6 +1615,7 @@ func _to_sea() -> void:
 	for kv in String(args.get("sea", "")).split(",", false):
 		var pv: PackedStringArray = kv.split(":")
 		s.mat.set_shader_parameter(pv[0], float(pv[1]))
+	if args.has("dry"): s.wx.visible = false # 비와 눈을 숨기고 물만 본다
 	if args.has("eyek"): Sea.EYE_K = float(args.eyek)
 	if args.has("fogk"): s._fog(float(args.fogk))
 	for kv in String(args.get("coast", "")).split(",", false):
@@ -1808,7 +1810,8 @@ func _auto() -> void:
 	var bad := []
 	r.going = false
 	var t0 := Time.get_ticks_msec()
-	a._ready_now()
+	if not a.wander(): bad.append("들어오자마자 누른 둘러보기가 시작되지 않음") # 격자가 덜 만들어졌을 때 누른 것
+	a.stop()
 	print("격자를 기다린 시간 %d ms" % (Time.get_ticks_msec() - t0))
 	var g := RandomNumberGenerator.new()
 	g.seed = int(args.get("seed", "845"))
@@ -2008,6 +2011,8 @@ func _seafilm() -> void:
 		main.world.set_season(e[0])
 		main.world.apply_mood(e[2])
 		_set_time(e[1])
+		main.sea.wx.settle()
+		main.world.apply_mood(e[2])
 		for i in 60: _step(dt, stick)
 		for i in 6: await RenderingServer.frame_post_draw # 하늘빛을 다시 굽는다
 		_save(out.path_join("f%02d.png" % n))
@@ -2173,6 +2178,97 @@ func _seatrip() -> void:
 		if b.distance_to(main.ride.home.origin) > 0.2: bad.append("배가 제자리에 없음")
 		print("원해 다녀오기 %d: 나가는 데 %d ms, 나아간 거리 %.1f m, 바뀐 것 %d, 주인공 %s" % [lap + 1, ms, gone, off, str(main.hero.position)])
 	print("원해 다녀오기 시험: ", "통과" if bad.is_empty() else str(bad))
+
+# 원해의 날씨 (sea_weather.gd): 버튼을 눌러 계절마다 궂은 날로 바꾸고 되돌린다. 이름, 비와 눈, 바람과 너울이 표대로 가는지, 천천히 바뀌는지,
+# 줄인 돛을 내릴 수 있는지, 집에 돌아오면 모두 제자리인지 본다
+func _weather() -> void:
+	var dt := 1.0 / 30.0
+	var none := {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
+	var bad := []
+	var s: Sea = main.sea
+	_to_sea()
+	for i in 30: _step(dt, none)
+	var shown := func() -> Dictionary: # 보이는 것 가운데 원해의 것이 아닌 것
+		var d := {}
+		for n in main.world.find_children("*", "GeometryInstance3D", true, false) + main.world.find_children("*", "Light3D", true, false):
+			if n.is_visible_in_tree() and not s.is_ancestor_of(n): d[str(n.get_path())] = n
+		return d
+	var first: Dictionary = shown.call()
+	var stray := func(name: String) -> void: # 집에 숨겨 둔 것이 다시 켜지면 수평선에 떠 보인다
+		var late: Dictionary = shown.call()
+		var n := 0
+		for k in late:
+			if first.has(k): continue
+			n += 1
+			if n == 1: print("  다시 켜진 것: ", k)
+		if n > 0: bad.append("%s: 집의 것 %d개가 바다에 보임" % [name, n])
+	for season in World.SEASONS:
+		main.world.set_season(season)
+		main._season_label()
+		_step(dt, none)
+		stray.call(season)
+		for i in 60 * 30: _step(dt, none)
+		var calm := s.heave
+		if s.wx.rain + s.wx.snow > 0.02: bad.append("%s: 맑은 날에 비나 눈이 내림" % season)
+		for turn in 2:
+			var foul: bool = turn == 0
+			main.btn_mood.pressed.emit()
+			var jump := 0.0
+			var was := s.heave
+			var wind := s.breeze
+			var gap := 0.0
+			for i in 60 * 30:
+				_step(dt, none)
+				jump = maxf(jump, absf(s.heave - was))
+				gap = maxf(gap, absf(s.breeze - wind))
+				was = s.heave
+				wind = s.breeze
+			var f: Dictionary = SeaWeather.FOUL[season]
+			if jump > 0.02 or gap > 0.05: bad.append("%s: 갑자기 바뀜 (너울 %.3f, 바람 %.3f)" % [season, jump, gap])
+			if foul:
+				if not main.btn_mood.text.ends_with(f.name): bad.append("%s: 버튼이 %s" % [season, main.btn_mood.text])
+				if absf(s.wx.rain - f.rain) > 0.03 or absf(s.wx.snow - f.snow) > 0.03: bad.append("%s: 비 %.2f 눈 %.2f" % [season, s.wx.rain, s.wx.snow])
+				if absf(s.heave - f.heave) > 0.05: bad.append("%s: 너울 %.2f" % [season, s.heave])
+				var hs := 0.0
+				for w in s.packed: hs += w.w * w.w * 0.5
+				print("%s %s: 너울 %.2f 바람 %.2f, 유의파고 %.2f m, 거친 정도 %.2f" % [season, f.name, s.heave, s.breeze, 4.0 * sqrt(hs), s.wx.rough])
+			elif absf(s.heave - calm) > 0.05 or s.wx.rain + s.wx.snow > 0.03 or not main.btn_mood.text.ends_with("해"): bad.append("%s: 개지 않음" % season)
+	for time in ["night", "late"]:
+		_set_time(time)
+		_step(dt, none)
+		stray.call(time)
+	# 눈보라 속에서 돛을 올리고 내린다
+	main.world.set_season("winter")
+	main.btn_mood.pressed.emit()
+	for i in 40 * 30: _step(dt, none)
+	main.ride.press(main.ride._acts().find("sail"))
+	for i in 25 * 30: _step(dt, none)
+	var up: float = main.ride.rig.hoist
+	if not main.ride.rig.on() or up < 0.5: bad.append("눈보라에서 돛이 오르지 않음 (%.2f)" % up)
+	var down: int = main.ride._acts().find("row")
+	if down < 0: bad.append("줄인 돛을 내리는 버튼이 없음")
+	else:
+		main.ride.press(down)
+		for i in 20 * 30: _step(dt, none)
+		if main.ride.rig.on(): bad.append("돛이 내려가지 않음")
+	print("눈보라에서 올린 돛 %.2f" % up)
+	stray.call("눈보라")
+	main.sea.menu.toggle(true)
+	main.sea.menu.home()
+	for i in 90: _step(dt, none)
+	if s.on or main.world.wx != null or s.wx._veiled or not is_equal_approx(main.world.sun.light_specular, main.world.glint): bad.append("집에 바다의 날씨가 남음")
+	if not main.btn_mood.text.ends_with("흐림"): bad.append("집의 버튼이 %s" % main.btn_mood.text)
+	var home: Dictionary = shown.call()
+	main.world.set_season("winter")
+	for i in 5: _step(dt, none)
+	var again: Dictionary = shown.call()
+	for k in home:
+		if not again.has(k): bad.append("집에 온 뒤에 다른 계절의 것이 보임: " + k)
+	for k in again:
+		if not home.has(k): bad.append("집에 온 뒤에 겨울의 것이 보이지 않음: " + k)
+	if home.size() < 50: bad.append("집의 것이 %d개만 보임" % home.size())
+	if s.wx.drops.is_visible_in_tree() or s.wx.sheet.is_visible_in_tree(): bad.append("집에 바다의 눈이 보임")
+	print("원해의 날씨 시험: ", "통과" if bad.is_empty() else str(bad))
 
 # 원해에서 배와 물이 맞는지: 물이 뱃전을 넘거나 배의 바닥이 물 위로 뜨지 않는지, 카메라가 물에 잠기거나 튀지 않는지 센다 (그리지 않는다)
 # 돛 (#79): 바람마다의 빠르기, 손을 놓아도 곧게 가는지, 돛이 사람과 돛대를 지나지 않는지, 바람을 마주해도 빠져나오는지
@@ -2384,11 +2480,12 @@ func _seaboat() -> void:
 	var bad := []
 	if not holes.is_empty(): print("노 구멍: 물이 가장 가까울 때 %.2f m, 물에 잠긴 때 %.1f%%" % [-over_hole, 100.0 * drowned / N])
 	print("물보라: 튀는 시간 %.0f%%, 모두 %d조각, 한꺼번에 많아야 %d조각" % [100.0 * wet / N, r.spray.made, most])
-	if over > -0.03: bad.append("물이 뱃전을 넘음")
-	if dry < 0.05: bad.append("배가 물 위로 뜸")
+	var rough: float = 1.0 if args.has("rough") else main.sea.wx.rough # 풍랑 속에서는 배가 물마루를 차고 오르기도 하고, 노 구멍이 잠깐씩 잠긴다
+	if over > lerpf(-0.03, 0.25, rough): bad.append("물이 뱃전을 넘음")
+	if dry < lerpf(0.05, -0.30, rough): bad.append("배가 물 위로 뜸")
 	if low < 0.3: bad.append("카메라가 물에 가까움")
-	if jerk > (0.02 if args.has("rough") else 0.0012): bad.append("카메라가 튐") # 한 장 사이의 빠르기가 바뀐 폭. 0.1.170은 1.4~3.2 mm로 화면이 잘게 떨었고, 두 번 늦춘 뒤로 0.3~0.6 mm다
-	if 100.0 * drowned / N > 1.0 and not args.has("rough"): bad.append("노 구멍으로 물이 듦")
+	if jerk > lerpf(0.0012, 0.0030 if main.sea.wx.bad() else 0.02, rough): bad.append("카메라가 튐") # 한 장 사이의 빠르기가 바뀐 폭. 0.1.170은 1.4~3.2 mm로 화면이 잘게 떨었고, 두 번 늦춘 뒤로 0.3~0.6 mm다
+	if 100.0 * drowned / N > (1.0 if rough <= 0.0 else 12.0) and not args.has("rough"): bad.append("노 구멍으로 물이 듦")
 	print("원해 시험: ", "통과" if bad.is_empty() else str(bad))
 
 # 배의 바닥에 쌓인 고기와 덕장에 건 고기를 굽는다: --test=fishfilm --shots= --haul=마릿수

@@ -200,7 +200,7 @@ func go(to: Vector2) -> bool:
 
 # 어장을 끝없이 둘러본다
 func wander() -> bool:
-	if ride.phase != "go": return false
+	if ride.phase != "go" or not _ready_now(): return false # 들어오자마자 누르면 격자가 다 만들어지기를 기다린다
 	_seen = [ride.at]
 	tour = _next()
 	return tour
@@ -322,7 +322,7 @@ func drive(dt: float, stick: Dictionary) -> Dictionary:
 	_wait += dt
 	var coast := _coast()
 	if rig.on():
-		if rig.phase == "up" and rig.hoist >= 1.0 and _wait > 6.0 and ((not tour and left < v * coast.y + 12.0) or minf(_pull(60.0), _pull(170.0)) < 0.38 or (v < 2.5 and _here() < 0.25)):
+		if rig.phase == "up" and rig.hoist >= rig._full() - 0.02 and _wait > 6.0 and ((not tour and left < v * coast.y + 12.0) or minf(_pull(60.0), _pull(170.0)) < 0.38 or (v < 2.5 and _here() < 0.25)):
 			rig.stop()
 			_wait = 0.0
 	elif rig.can() and _wait > 8.0 and left > SAIL_FROM + 100.0 and minf(_pull(60.0), _pull(320.0)) > 0.60 and _here() > 0.45 and absf(_err(40.0)) < 0.45 and v > 2.0:

@@ -7,6 +7,7 @@ extends Node
 # - 바람이 세면 둘레의 물결도 작게 들린다. 뱃전의 소리만 있으면 조용한 가운데 툭툭 치는 소리로 들렸다.
 # - 돛은 바람을 잃거나 줄을 늦췄을 때, 올리고 내릴 때에만 펄럭인다 (#79). 바람을 잘 받은 돛은 조용하고, 가끔 줄이 삐걱인다.
 # - 새 떼는 우는 자리에서 들린다 (#80). 350 m쯤부터 작게 들리기 시작해서, 귀로도 고기 떼가 있는 쪽을 안다. 밤에는 새가 쉬므로 조용하다.
+# - 비는 굵은 방울과 쏟아지는 비를 세기에 따라 섞는다 (sea_weather.gd). 돌풍을 따라 조금씩 커지고 작아진다.
 # - 이물이 물을 가르는 소리는 개울의 녹음을 높여 쓰고, 배가 빠를 때에만 들린다. 바탕의 잡음을 늘 깔지 않는다.
 
 const DIR := "res://assets/sound/"
@@ -21,6 +22,7 @@ const BOW_DB := -19.0 # 2 m/s로 갈 때
 const FLAP_DB := -13.0 # 돛이 다 펄럭일 때
 const STRAIN_DB := -25.0 # 팽팽한 줄과 돛대
 const GULL_DB := -16.0 # 60 m에서 집의 새소리보다 조금 크다
+const RAIN_DB := Vector2(-13.0, -4.0) # 약한 비의 방울과 강한 비의 쏟아지는 소리
 const GULL_UNIT := 70.0 # 이 거리까지는 크기가 거의 줄지 않는다(m). 떼가 36 m 안팎으로 흩어져 있어서 한 점에서 나는 소리와 다르다
 const GULL_FAR := 700.0
 const GULL_GAP := Vector2(2.6, 4.2) # 울음 사이의 평균 시간(초): 떼 곁에서와 400 m 밖에서
@@ -33,6 +35,7 @@ var last := {}
 var pool: Array[AudioStreamPlayer3D] = []
 var bow: AudioStreamPlayer3D
 var gulls: Array[AudioStreamPlayer3D] = []
+var rain: Array[AudioStreamPlayer] = [] # 방울, 쏟아지는 비
 var cry := 1.0
 var rng := RandomNumberGenerator.new()
 var lap := 2.0
@@ -60,6 +63,13 @@ func setup(s: Soundscape, r: BoatRide) -> void:
 		g.attenuation_filter_db = -14.0
 		gulls.append(g)
 	for p in pool + gulls + [bow]: p.bus = "World"
+	for n in ["rain_drops", "rain_pour"]:
+		var w := AudioStreamPlayer.new()
+		w.stream = sound._load(n, true)
+		w.bus = "World"
+		w.volume_db = -60.0
+		add_child(w)
+		rain.append(w)
 
 func play(n: String, at: Vector3, db: float, pitch := 1.0) -> void:
 	if keep_log: notes.append([snappedf(ride.settle, 0.01), n, snappedf(db, 0.1)])
@@ -105,7 +115,20 @@ func plop(at: Vector3, k: float) -> void:
 func thump(at: Vector3) -> void:
 	play("step_wood", at, -15.0, 0.92)
 
+func _rain(dt: float) -> void:
+	var s: Sea = ride.main.sea
+	var k: float = s.wx.rain if s != null and s.on and s.wx != null and sound.level > 0.0 else 0.0
+	var sway := 2.5 * (s.breeze - s.wx.air) / maxf(s.wx.swing, 0.05) * smoothstep(0.4, 1.0, k) if k > 0.0 else 0.0
+	for i in 2:
+		var p := rain[i]
+		var loud := smoothstep(0.0, 0.35, k) if i == 0 else smoothstep(0.35, 1.0, k)
+		var want := (RAIN_DB.x + 3.0 * k if i == 0 else RAIN_DB.y) + sway + linear_to_db(maxf(loud, 0.001))
+		if loud > 0.01 and not p.playing: p.play(rng.randf() * p.stream.get_length())
+		p.volume_db = lerpf(p.volume_db, maxf(want, -60.0), 1.0 - exp(-dt * 1.6))
+		if p.playing and loud <= 0.01 and p.volume_db < -50.0: p.stop()
+
 func step(dt: float) -> void:
+	_rain(dt)
 	if ride.yard == null or ride.yard.boats.is_empty(): return
 	var tf: Transform3D = ride.yard.boats[0][0].transform
 	var on := ride.phase == "go" or ride.phase == "out"
@@ -121,7 +144,7 @@ func step(dt: float) -> void:
 		if bow.volume_db <= -59.0: bow.stop()
 	else: bow.volume_db = -50.0
 	if not on and sound.ear.distance_to(tf.origin) > NEAR: return
-	var c: float = ride.main.sea.breeze if ride.main.sea.on else 0.0
+	var c: float = minf(ride.main.sea.breeze, 1.3) if ride.main.sea.on else 0.0
 	sea -= dt * smoothstep(0.1, 0.5, c)
 	if on and sea <= 0.0:
 		sea = rng.randf_range(1.6, 3.4)
@@ -170,7 +193,7 @@ func _sail(dt: float, tf: Transform3D) -> void:
 	var r: Sailing = ride.rig
 	if r == null or not r.on(): return
 	var at: Vector3 = tf * (Sailing.MAST + Vector3(0, 2.3, 0.2))
-	var moving := r.hoist > 0.02 and r.hoist < 0.98
+	var moving := r.hoist > 0.02 and r.hoist < r._full() - 0.05 # 센 바람에서는 돛을 줄여 올린다
 	var k := clampf(maxf(r.luff, 0.75 if moving else 0.0), 0.0, 1.0) * r.spread()
 	cloth -= dt * smoothstep(0.15, 0.5, k)
 	if cloth <= 0.0:

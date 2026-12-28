@@ -97,7 +97,7 @@ func labels() -> Array:
 
 func _acts() -> Array:
 	if auto.on: return ["auto"]
-	if rig.on(): return ["row"] if rig.phase == "up" and rig.hoist >= 1.0 else []
+	if rig.on(): return ["row"] if rig.phase == "up" and rig.hoist >= rig._full() - 0.02 else []
 	var a := []
 	if fish.can() and crew == null: a.append("fish")
 	if rig.can(): a.append("sail")
@@ -464,9 +464,12 @@ func _put(dt: float) -> void:
 	# 당길 때마다 배가 울컥 나아가는 것을 카메라가 다 따라가면 화면이 출렁인다. 카메라는 고른 빠르기로 따라간다
 	_eye_v = _eye_v.lerp(vel, 1.0 - exp(-dt / 1.2))
 	_eye_p += (_eye_v + (at - _eye_p) * 1.3) * dt
-	var up := water(_eye_p) * Sea.EYE_K
+	# 풍랑이 거세면 물을 더 많이 따라간다. 조금만 따라가면 배가 화면의 위아래로 크게 오르내린다. 늦추는 만큼은 물결의 식으로 앞을 내다보아
+	# 메운다. 그러면 긴 너울은 배와 함께 오르내리고 짧은 물결만 걸러진다
+	var wait := Sea.EYE_T * (1.0 + 0.05 * absf(v))
+	var up: float = main.sea.height(_eye_p + _eye_v * wait * 2.0, wait * 2.0) * lerpf(Sea.EYE_K, Sea.EYE_ROUGH, main.sea.wx.rough)
 	# 두 번 늦춘다. 빠르게 달리면 짧은 물결을 1초에 한두 번씩 만나서, 한 번만 늦추면 화면 전체가 잘게 떤다
-	var ek := 1.0 - exp(-dt / (Sea.EYE_T * (1.0 + 0.05 * absf(v)))) if dt > 0.0 else 1.0
+	var ek := 1.0 - exp(-dt / wait) if dt > 0.0 else 1.0
 	_lift = lerpf(_lift, up, ek)
 	lift = lerpf(lift, _lift, ek)
 	eye = Vector3(_eye_p.x, home.origin.y + lift, _eye_p.y) + Basis(Vector3.UP, yaw) * EYE.lerp(Fishing.EYE, smoothstep(0.0, 1.0, fish.w)).lerp(Sailing.EYE, smoothstep(0.0, 1.0, rig.eye_k))

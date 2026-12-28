@@ -15,6 +15,8 @@ const WAVES := [[78.0, -8.0, 0.34], [61.0, 12.0, 0.24], [47.0, -20.0, 0.15],
 	[24.0, 15.0, 0.130], [17.5, -25.0, 0.100], [12.7, 32.0, 0.075], [9.1, -6.0, 0.055], [6.7, 24.0, 0.042],
 	[4.9, -38.0, 0.030], [3.6, 10.0, 0.022], [2.6, 44.0, 0.016], [1.9, -19.0, 0.011]]
 const SWELLS := 3
+# 바람이 9 m/s보다 세질 때 물결마다 자라는 정도(지수). 긴 물결은 바람을 따라 계속 자라고, 짧은 물결은 부서져서 거의 자라지 않는다
+const GROW := [1.0, 1.0, 1.0, 1.15, 1.05, 0.95, 0.75, 0.55, 0.40, 0.25, 0.15, 0.10]
 const RINGS := 1.030 # 고리마다 반지름이 커지는 비율
 const NEAR := 0.8    # 카메라 밑의 가장 안쪽 고리 (m)
 const DENSE := 600.0 # 여기까지는 촘촘한 고리
@@ -22,6 +24,7 @@ const FAR := 9000.0
 const TURNS := 256   # 한 바퀴를 나눈 수
 # 카메라는 물이 오르내리는 만큼을 다 따라가지 않고, 배처럼 기울지도 않는다. 다 따라가면 어지럽다
 static var EYE_K := 0.55 # 따라가는 몫
+static var EYE_ROUGH := 0.88 # 풍랑이 가장 거셀 때 따라가는 몫
 static var EYE_T := 0.45 # 늦게 따라가는 시간 (초)
 const PARTS := 8     # 화면 밖의 조각은 그리지 않게 나눈다
 
@@ -46,8 +49,11 @@ static var NIGHT_LAND := 0.4 # 밤에 섬과 산, 물거품의 밝기에 곱하�
 var parts: Array[MeshInstance3D] = []
 var lands: Array[MeshInstance3D] = []
 var hidden := []
+var _redone := -1
+var _season := ""
 var menu: SeaMenu
 var flock: Flock # 오늘의 어장과 그 위의 새 떼 (#80)
+var wx: SeaWeather # 계절마다 다른 궂은 날
 var _shown := false # 원해의 조작을 한 번 알렸다
 var _told := 9.0 # 어장의 끝을 알린 뒤로 흐른 시간(초)
 var _k := []
@@ -68,15 +74,14 @@ func setup(m) -> void:
 		packed.append(Vector4.ZERO)
 	tick(0.0)
 
+var _dt := 0.0 # 이번 장의 걸음. 카메라가 자리를 잡은 뒤에 빗줄기를 옮긴다
 func tick(dt: float) -> void:
-	_air += dt
-	if not fixed: breeze = BREEZE.x + BREEZE.y * (0.6 * sin(_air * TAU / 97.0 - 0.6) + 0.4 * sin(_air * TAU / 41.0))
-	for i in _k.size():
-		_ph[i] = fposmod(_ph[i] - _w[i] * dt, TAU)
-		packed[i] = Vector4(_k[i].x, _k[i].y, _ph[i], WAVES[i][2] * (heave if i < SWELLS else breeze))
-	if mat != null: mat.set_shader_parameter("wave", packed)
-	if coast_mat != null: coast_mat.set_shader_parameter("swell", packed[0])
+	_dt += dt
+	_waves(dt)
 	if not on: return
+	if _redone != world.redone: # 계절이나 시각을 바꾸면 집의 밭, 눈, 횃불이 다시 켜져서 수평선에 떠 보인다
+		_redone = world.redone
+		_clear(world)
 	menu.step(dt)
 	flock.step(dt, main.ride.at)
 	coast_mat.set_shader_parameter("snow_line", SNOW_LINE[world.season])
@@ -89,17 +94,32 @@ func tick(dt: float) -> void:
 		_told = 0.0
 		main.show_toast("어장의 끝")
 
-# 그 자리의 물의 높이(m). 물의 알갱이가 옆으로도 움직이므로, 이 자리로 온 알갱이의 처음 자리를 세 번 되짚어 찾는다
-func height(p: Vector2) -> float:
+func _waves(dt: float) -> void:
+	_air += dt
+	if on: wx.step(dt)
+	if not fixed:
+		breeze = wx.breeze(_air) if on else BREEZE.x + BREEZE.y * (0.6 * sin(_air * TAU / 97.0 - 0.6) + 0.4 * sin(_air * TAU / 41.0))
+		if on: heave = wx.swell
+	for i in _k.size():
+		_ph[i] = fposmod(_ph[i] - _w[i] * dt, TAU)
+		packed[i] = Vector4(_k[i].x, _k[i].y, _ph[i], WAVES[i][2] * (heave if i < SWELLS else (breeze if breeze <= 1.0 else pow(breeze, GROW[i]))))
+	if mat != null: mat.set_shader_parameter("wave", packed)
+	if coast_mat != null: coast_mat.set_shader_parameter("swell", packed[0])
+
+# 그 자리의 물의 높이(m). 물의 알갱이가 옆으로도 움직이므로, 이 자리로 온 알갱이의 처음 자리를 세 번 되짚어 찾는다.
+# 물결의 식을 알므로 ahead초 뒤의 높이도 셈할 수 있다
+func height(p: Vector2, ahead := 0.0) -> float:
 	var q := p
 	for n in 3:
 		var o := Vector2.ZERO
 		for i in packed.size():
 			var w: Vector4 = packed[i]
-			o += _dir[i] * (w.w * cos(w.x * q.x + w.y * q.y + w.z))
+			o += _dir[i] * (w.w * cos(w.x * q.x + w.y * q.y + w.z - _w[i] * ahead))
 		q = p - o
 	var h := 0.0
-	for w in packed: h += w.w * sin(w.x * q.x + w.y * q.y + w.z)
+	for i in packed.size():
+		var w: Vector4 = packed[i]
+		h += w.w * sin(w.x * q.x + w.y * q.y + w.z - _w[i] * ahead)
 	return h
 
 # 배가 물결을 탄다: 배 밑의 물이 이루는 평면을 무거운 배가 조금 늦게 따라간다.
@@ -107,6 +127,7 @@ func height(p: Vector2) -> float:
 var _at := Vector3.ZERO
 var _v := Vector3.ZERO
 var stiff := 6.0            # 물을 따라가는 세기. 무거운 배일수록 작다 (#64)
+var buoy := Vector2(1.0, 0.05) # 풍랑이 가장 거셀 때: 물을 따라가는 세기의 비, 더 떠오르는 높이(m). 뱃전으로 물이 넘지 않게 한다 (Claude가 정한 결정)
 var look := {}              # 배마다 다른 물의 값 (sea.gdshader의 이름): 뱃전의 거품의 폭과 세기
 var arms := Vector2(1.9, 0.6) # 물의 높이를 재는 자리: 가운데에서 앞뒤와 옆으로 (m)
 const DAMP := 0.75
@@ -118,7 +139,8 @@ func ride(tf: Transform3D, dt: float) -> Vector3:
 	var stern := height(c - f * arms.x)
 	var one := height(c + r * arms.y)
 	var two := height(c - r * arms.y)
-	var want := Vector3(-atan2(bow - stern, arms.x * 2.0), atan2(one - two, arms.y * 2.0) * 0.85, (bow + stern + one + two) * 0.25)
+	var want := Vector3(-atan2(bow - stern, arms.x * 2.0), atan2(one - two, arms.y * 2.0) * 0.85, (bow + stern + one + two) * 0.25 + buoy.y * wx.rough)
+	var tight := stiff * lerpf(1.0, buoy.x, wx.rough)
 	if dt <= 0.0:
 		_at = want
 		_v = Vector3.ZERO
@@ -126,7 +148,7 @@ func ride(tf: Transform3D, dt: float) -> Vector3:
 	var left := dt
 	while left > 0.0: # 큰 걸음에서도 튀지 않게 나눠 센다
 		var h := minf(left, 1.0 / 60.0)
-		_v += ((want - _at) * stiff * stiff - _v * 2.0 * DAMP * stiff) * h
+		_v += ((want - _at) * tight * tight - _v * 2.0 * DAMP * tight) * h
 		_at += _v * h
 		left -= h
 	return _at
@@ -146,6 +168,12 @@ func enter() -> void:
 	on = true
 	flock.pick(Vector2(info.enter[0], info.enter[1]), PI - deg_to_rad(info.enter[2]))
 	_clear(world)
+	_season = world.season
+	world.wx = wx
+	wx.settle()
+	_waves(0.0)
+	world.apply_mood(world.mood)
+	main._mood_label()
 	world.refl_wanted = false
 	world.update_reflection(main.camera)
 	world.yard.sea = self
@@ -180,6 +208,11 @@ func leave() -> void:
 	menu.hide()
 	for n in hidden: if is_instance_valid(n): n.visible = true
 	hidden.clear()
+	world.wx = null
+	wx.clear()
+	if world.season != _season: world.set_season(world.season) # 나가 있는 동안 계절이 바뀌었으면 보일 것과 숨을 것을 새 계절로 다시 정한다
+	else: world.apply_mood(world.mood)
+	main._mood_label()
 	world.refl_wanted = true
 	world.yard.sea = null
 	world.yard._water(Vector3.ZERO, Vector2.ZERO, 1.0)
@@ -202,6 +235,8 @@ func _put_away(n: Node3D) -> void:
 # 물의 판을 카메라 밑으로 옮긴다
 func follow(cam: Camera3D) -> void:
 	for p in parts: p.position = Vector3(cam.position.x, 0.0, cam.position.z)
+	wx.draw(_dt, cam)
+	_dt = 0.0
 
 # ---------------------------------------------------------------- 물의 판
 
@@ -245,6 +280,9 @@ func _build() -> void:
 		add_child(mi)
 		parts.append(mi)
 	_coast()
+	wx = SeaWeather.new()
+	add_child(wx)
+	wx.setup(self)
 	flock = Flock.new()
 	add_child(flock)
 	flock.setup(self)

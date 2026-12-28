@@ -42,6 +42,12 @@ uniform float wake_foam = 0.55;
 uniform vec4 drop[8];    // 자리 x, z, 지난 시간(초), 세기
 uniform int drops = 0;   // 고리의 수. 0이면 셈하지 않는다
 
+// 궂은 날 (sea_weather.gd)
+uniform float rain = 0.0; // 빗방울이 그리는 고리의 양 (0~1)
+uniform float murk = 0.0; // 뒤집힌 물이 품은 잔거품: 물빛이 검푸른색에서 탁한 잿빛 초록이 된다 (0~1)
+uniform float gale = 0.0; // 센 바람이 거품을 길게 끌어 놓은 정도 (0~1)
+uniform vec2 blow = vec2(0.96, 0.28); // 바람이 가는 쪽 (단위 벡터)
+
 uniform sampler2D land_map : repeat_disable, filter_linear_mipmap; // A: 물가에 가까운 정도 (60 m 밖은 0, 뭍은 1)
 uniform vec4 land_rect = vec4(0.0, 0.0, 1.0, 1.0);
 
@@ -64,6 +70,27 @@ void vertex() {
 	rise = o.y;
 	VERTEX += o;
 	NORMAL = vec3(0.0, 1.0, 0.0);
+}
+
+vec2 hash2(vec2 p) {
+	vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.xx + q.yz) * q.zy);
+}
+
+// 빗방울이 떨어진 자리에서 퍼지는 고리의 기울기: 칸마다 한 방울이 떨어지고, 고리가 퍼지며 사라지면 칸 안의 다른 자리에 다시 떨어진다
+vec2 drip(vec2 p, float cell, float rate, float px) {
+	vec2 g = p / cell;
+	vec2 id = floor(g);
+	vec2 h0 = hash2(id + 17.0);
+	float t = haze_time * rate * (0.75 + 0.5 * h0.x) + h0.y * 9.0;
+	float age = fract(t);
+	vec2 h = hash2(id + mod(floor(t), 311.0) * vec2(3.7, 1.9));
+	if (h.x > 0.25 + 0.75 * rain) return vec2(0.0); // 약한 비에서는 빈 칸이 많다
+	vec2 d = (g - id - 0.32 - 0.36 * h) * cell;
+	float r = length(d), at = age * cell * 0.30, w = 0.010 + 0.012 * age;
+	float q = (r - at) / w;
+	return d / max(r, 1e-3) * (-q * exp(-q * q)) * (1.0 - age) * (1.0 - age) * (1.0 - smoothstep(w * 0.5, w * 1.6, px));
 }
 
 float lattice(float net, float cover, float px) {
@@ -104,6 +131,10 @@ void fragment() {
 		jxx += k.x * k.x * s;
 		jzz += k.y * k.y * s;
 		jxz += k.x * k.y * s;
+	}
+	if (gale > 0.0) { // 거친 바다: 물마루의 뒷면은 거의 스치듯 보인다. 화소가 덮는 길이를 그만큼 길게 잡지 않으면 잔무늬가 줄지어 어른거린다
+		float tilt = (v.y - dot(sl, v.xz)) / sqrt(1.0 + dot(sl, sl));
+		gv = mix(gv, max(gv, gl / max(tilt, 0.02)), gale);
 	}
 	// 잔물결: 바람이 스친 곳은 거칠고, 사이는 매끈하다
 	vec2 p = wpos.xz;
@@ -159,6 +190,13 @@ void fragment() {
 		}
 	}
 
+	// 비: 가까이에는 방울마다 고리가 퍼지고, 고리가 화소보다 가늘어지는 데부터는 물의 면이 거칠어진 것으로만 보인다
+	if (rain > 0.01) {
+		float near = max(gl, gv * 0.35);
+		if (near < 0.03) sl += (drip(x0, 0.31, 2.3, near) + drip(x0 * mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80)) + 5.0, 0.19, 2.9, near)) * 0.85;
+		lost += 0.010 * rain * smoothstep(0.004, 0.03, near);
+	}
+
 	// 비스듬히 보면 나를 향한 면만 보인다: 그리지 않은 물결의 기울기 가운데 보이는 몫의 평균
 	float sg = sqrt(lost);
 	float lean = lost / (max(v.y, 0.0) / max(length(v.xz), 0.05) + 0.8 * sg + 1e-4);
@@ -176,11 +214,12 @@ void fragment() {
 
 	// 흰 물: 마루가 접히는 곳
 	float fold = 1.0 - (1.0 - jxx) * (1.0 - jzz) + jxz * jxz;
-	float lace = texture(noise_b, x0 * 0.115).r * 0.55 + texture(noise_b, x0 * 0.37 + 0.4).r * 0.45;
+	float lace = texture(noise_b, x0 * 0.115, fsr_bias).r * 0.55 + texture(noise_b, x0 * 0.37 + 0.4, fsr_bias).r * 0.45;
 	// 부서지는 마루는 부드러운 흰 물이고, 마루가 지나간 자리에는 가는 거품의 그물이 옅게 남는다. 문턱 하나로 끊으면 물에 뜬 흰 점처럼 보인다
 	float windy = 0.45 + 0.55 * gust;
-	float brk = smoothstep(foam_from - 0.06, foam_from + 0.34, fold + (lace - 0.5) * 0.16) * windy;
-	float crest = smoothstep(foam_from - 0.10, foam_from + 0.36, past + (lace - 0.5) * 0.22) * windy;
+	float from = mix(foam_from, 0.09, gale), wide = mix(0.34, 0.20, gale); // 센 바람에서는 덜 접힌 마루도 부서진다
+	float brk = smoothstep(from - 0.06, from + wide, fold + (lace - 0.5) * 0.16) * windy;
+	float crest = smoothstep(from - 0.10, from + 0.36, past + (lace - 0.5) * 0.22) * windy;
 	float land = texture(land_map, (p - land_rect.xy) * land_rect.zw).a;
 	float net = 0.0;
 	if (max(crest, brk) > 0.02 || land > 0.72) { // 거품이 있는 곳에서만 읽는다
@@ -189,6 +228,19 @@ void fragment() {
 	}
 	float curd = smoothstep(0.62 - 0.55 * brk, 1.02 - 0.55 * brk, lace + (0.5 - net * 2.0) * 0.35);
 	float foam = max(brk * curd, lattice(net, crest * 0.8, gl) * smoothstep(0.03, 0.40, crest) * 0.42) * foam_k;
+	if (gale > 0.01) { // 센 바람은 거품을 바람 쪽으로 길게 끌어 줄을 긋는다
+		vec2 a = vec2(dot(x0, blow), dot(x0, vec2(-blow.y, blow.x)));
+		vec2 ax = vec2(abs(dot(vh, blow)) * gv + abs(dot(vs, blow)) * gl, abs(dot(vh, vec2(-blow.y, blow.x))) * gv + abs(dot(vs, vec2(-blow.y, blow.x))) * gl) * sharp;
+		a.y += 1.1 * sin(a.x * 0.071) + 0.5 * sin(a.x * 0.19 + 1.0); // 곧은 자로 그은 줄이 되지 않게 굽힌다
+		vec2 s1 = vec2(0.016, 0.21), s2 = vec2(0.0052, 0.052);
+		float l1 = textureGrad(noise_b, a * s1 + vec2(-haze_time * 0.012, 0.0), vec2(ax.x * s1.x, 0.0), vec2(0.0, ax.y * s1.y)).r;
+		float l2 = textureGrad(noise_b, a * s2 + vec2(-haze_time * 0.004, 0.37), vec2(ax.x * s2.x, 0.0), vec2(0.0, ax.y * s2.y)).r;
+		float thin_ = 1.0 - smoothstep(0.5, 3.0, ax.y); // 줄이 화소보다 가늘어지면 넓은 줄만 남긴다
+		float line = smoothstep(0.62, 0.84, l1) * thin_ * 0.70 + smoothstep(0.56, 0.80, l2) * (0.30 + 0.70 * smoothstep(0.40, 0.66, l1)) * 0.55;
+		// 가까이에서는 잔거품이 드문드문 이어진 줄이다. 이어 칠하면 붓 자국처럼 보인다
+		float torn = mix(smoothstep(0.42, 0.72, texture(noise_b, a * vec2(0.23, 0.61) + 0.13, fsr_bias).r * 0.55 + lace * 0.45), 0.42, smoothstep(0.02, 0.12, gl));
+		foam = max(foam, line * gale * (0.30 + 0.70 * gust) * 0.80 * torn);
+	}
 	if (wake.g > 0.004) {
 		// 그림을 서로 다른 각으로 돌리고, 서로 나누어떨어지지 않는 크기로 겹친다. 같은 방향으로 겹치면 레이드 배의 넓은 자취에 바둑판이 보인다
 		float churn = texture(noise_b, mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80)) * p * 0.113).r * 0.34 + texture(noise_b, mat2(vec2(0.31, 0.95), vec2(-0.95, 0.31)) * p * 0.29 + 0.3).r * 0.36
@@ -237,7 +289,7 @@ void fragment() {
 	// 얇은 마루: 해를 마주 볼 때, 솟은 물의 나를 향한 면으로 햇빛이 비쳐 나온다
 	float back = pow(clamp(dot(-v, normalize(vec3(sun_dir.x, 0.12, sun_dir.z))), 0.0, 1.0), 3.0);
 	float glow = thin_k * clamp(rise * 0.9 + 0.35, 0.0, 1.4) * (0.25 + 0.75 * back) * clamp(dot(sl, -vh) * 2.2 + 0.25, 0.0, 1.0);
-	vec3 body = mix(deep, thin, clamp(glow, 0.0, 1.0) * 0.6);
+	vec3 body = mix(mix(deep, vec3(0.075, 0.120, 0.122), murk), thin, clamp(glow, 0.0, 1.0) * 0.6);
 
 	ALBEDO = mix(body * (1.0 - fres), vec3(0.70, 0.74, 0.76) * froth, foam) * (1.0 - hull_ao * (1.0 - foam * 0.7));
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);

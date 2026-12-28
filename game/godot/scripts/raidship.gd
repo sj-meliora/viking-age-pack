@@ -12,7 +12,7 @@ const SAIL := ["SHIFT", "MAST", "TOP", "OWN_MAST", "SPAN", "DROP", "YARD", "HIGH
 	"VMAX", "GAIN", "TURN", "HEEL", "EYE", "DIST"]
 const WAKE := ["bow", "stern", "beam", "power", "longest", "feather", "size", "crowd", "curl", "trail"]
 const SPRAY := ["stem", "beam", "rail"]
-const SEA := ["arms", "stiff", "look"]
+const SEA := ["arms", "stiff", "buoy", "look"]
 const RIDE := ["need", "hull", "crew", "boost"]
 static var was := {} # 낚싯배의 값. 비어 있으면 낚싯배에 타고 있다
 
@@ -55,6 +55,7 @@ static func fit(main) -> void:
 	yard.waterline = wl
 	main.sea.arms = Vector2(wl.x * 0.72, wl.y * 0.75)
 	main.sea.stiff = 3.0
+	main.sea.buoy = Vector2(1.7, 0.30)
 	var w: Wake = ride.wake
 	w.bow = wl.x
 	w.stern = wl.x * 0.96

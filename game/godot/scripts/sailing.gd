@@ -331,7 +331,7 @@ func step(dt: float, stick: Dictionary) -> void:
 				dark = 1.0
 		"up":
 			dark = 1.0 - smoothstep(0.0, DIP, t)
-			hoist = move_toward(hoist, 1.0, dt / HOIST)
+			hoist = move_toward(hoist, _full(), dt / HOIST)
 		"lower":
 			hoist = move_toward(hoist, 0.0, dt / LOWER)
 			if hoist <= 0.0: _to("leave" if ride.crew == null else "")
@@ -352,6 +352,12 @@ func _take() -> void:
 	_dist = ride.main.cam.dist
 	_to("up")
 
+# 센 바람에서는 활대를 낮춰 돛을 줄인다 (Claude가 정한 결정). 올릴 높이의 몫을 돌려준다
+var reef := 0.0
+const GALE := 1.30
+func _full() -> float:
+	return lerpf(1.0, 0.78, reef)
+
 # 배를 끌고 돌린다. boat_ride.gd의 _steer 대신 부른다
 func sail_on(dt: float, stick: Dictionary) -> void:
 	var m := clampf(float(stick.get("m", 0.0)), 0.0, 1.0)
@@ -362,8 +368,9 @@ func sail_on(dt: float, stick: Dictionary) -> void:
 	rudder = lerpf(rudder, sx if held else 0.0, 1.0 - exp(-dt / 0.35))
 	ease_ = lerpf(ease_, smoothstep(0.35, 0.95, sy), 1.0 - exp(-dt / 0.5))
 	var deg := rad_to_deg(absf(course))
-	var gale: float = ride.main.sea.breeze / 0.72
-	var set_ := smoothstep(0.55, 1.0, hoist)
+	var gale := minf(ride.main.sea.breeze / 0.72, GALE) # 더 센 바람에서는 돛을 줄이므로 더 빨라지지 않는다
+	reef = lerpf(reef, smoothstep(1.15, 1.65, ride.main.sea.breeze), 1.0 - exp(-dt / 5.0))
+	var set_ := smoothstep(0.55, 1.0, hoist / _full())
 	var push := drive(deg) * (1.0 - 0.85 * ease_) * set_
 	var fwd := Vector2(sin(ride.yaw), cos(ride.yaw))
 	var v: float = ride.vel.dot(fwd)

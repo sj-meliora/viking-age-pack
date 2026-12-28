@@ -440,11 +440,15 @@ func _on_model() -> void:
 
 # 날씨: 구름 사이로 해가 나는 날과 흐린 날을 바꿔 본다 (world.gd의 MOODS)
 func _on_mood() -> void:
-	world.apply_mood("cloud" if world.mood == "sun" else "sun")
+	var to := "cloud" if world.mood == "sun" else "sun"
+	if sea != null and sea.on: # 원해에서는 하늘이 천천히 덮이고, 바람과 너울이 뒤따라 커진다 (sea_weather.gd)
+		world.turn_weather(to, SeaWeather.SKY_TIME)
+		show_toast(sea.wx.news())
+	else: world.apply_mood(to)
 	_mood_label()
 
 func _mood_label() -> void:
-	btn_mood.text = "날씨: " + ("해" if world.mood == "sun" else "흐림")
+	btn_mood.text = "날씨: " + ("해" if world.mood == "sun" else (sea.wx.title() if sea != null and sea.on else "흐림"))
 
 # 계절 (#33): 늦여름, 가을, 겨울, 봄을 차례로 바꿔 본다. 눈, 잎, 밭, 빛, 창고의 천장에 걸린 것이 함께 바뀐다 (world.gd의 set_season)
 func _on_season() -> void:
@@ -454,6 +458,7 @@ func _on_season() -> void:
 
 func _season_label() -> void:
 	btn_season.text = "계절: " + str(World.SEASON_NAMES[world.season])
+	_mood_label() # 원해의 궂은 날은 계절마다 이름이 다르다
 
 # 시각 (#37): 늦은 오후, 저녁, 밤, 아침, 낮으로 넘어가고, "흐름"이면 하루가 24분에 흐른다 (scripts/daylight.gd)
 var time_pick := "late"
