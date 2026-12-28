@@ -41,6 +41,7 @@ sources:
 
 | 말 걸기의 대사와 음성 | `claude/talk-voice` | 마일스톤 10 (#83~#86), 필요한 만큼의 마일스톤 8 | `talk.gd`, `talk_lines.gd`, `subtitle.gd`, `interact_ui.gd`, `data/talk.json`, `pipeline/sound/`에 새로 만드는 대사의 스크립트 |
 
+- **대화의 몸짓과 입(#74, #85의 몸짓):** 사용자가 전담 세션에 맡기기로 했다(2026-12-28). 말 걸기 세션은 대사와 음성만 한다. 말하는 때는 `talk.gd`의 `lines.line()`(지금 줄과 말하는 사람)과 `voice.gd`의 소리에서 읽을 수 있다.
 - **`talk.gd`와 `interact_ui.gd`:** 넷째 세션이 생긴 뒤로는 상호 작용 세션이 고치지 않는다.
 - **함께 고치게 되는 파일:** `testrun.gd`, `game/README.md`, `wiki/log.md`, `wiki/index.md`. 자기 시험의 함수와 자기 절에만 더하고, 부딪치면 두 쪽을 모두 남긴다. `wiki/index.md`는 `lint.py --index`로 다시 만든다.
 - **`people.gd`:** 영주의 아내도 이 파일로 움직인다. 고쳐야 하면 가장 작게 고치고, 사용자에게 먼저 알린다.

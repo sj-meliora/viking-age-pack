@@ -41,6 +41,7 @@ var act = null        # 고른 일 (ACTS의 하나)
 var t := 0.0
 var act_t := 0.0
 var lines: TalkLines
+var voice: Voice
 var sub: Subtitle      # 처음 말을 걸 때 만든다
 var push_t := 0.0      # 조이스틱을 민 시간. 화면을 눌러 넘기는 짧은 손짓을 민 것으로 보지 않는다
 const PUSH_HOLD := 0.1
@@ -82,6 +83,10 @@ func setup(m) -> void:
 	world = m.world
 	hero = m.hero
 	lines = TalkLines.new()
+	voice = Voice.new()
+	main.add_child(voice)
+	voice.setup(main)
+	lines.voice = voice
 	for q in world.people.list:
 		main.interact.add({"id": q.who, "name": NAME.get(q.who, ""), "follow": q, "r": People.RADIUS,
 			"acts": [{"id": "talk", "text": "말 걸기"}], "run": func(_a): start(q)})
@@ -133,6 +138,7 @@ func _show(dt: float) -> void:
 		sub.setup(main.input, main.act_ui)
 		sub.tapped.connect(func(): if p != null: lines.skip())
 	var l := lines.line() if p != null else {}
+	voice.follow(l, p != null and lines.on)
 	if not l.is_empty(): l = {"name": "나" if l.by == "hero" else NAME.get(l.by, ""), "text": l.text, "hero": l.by == "hero"}
 	sub.update(dt, l, p != null and lines.on)
 
@@ -269,7 +275,7 @@ func _follow_line(dt: float) -> void:
 	var l := lines.line()
 	if act != null and l.get("by", "") == "hero":
 		if act.secs > 0.0: act_t = 0.0
-		var left := TalkLines.secs(l) - lines.t
+		var left := lines.secs(l) - lines.t
 		if act.secs <= 0.0 and hum_t > 0.0 and left < HEAR:
 			hum_t = 0.0
 			hum = randf_range(0.09, 0.13)

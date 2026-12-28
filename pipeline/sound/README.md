@@ -42,6 +42,23 @@ python3 pipeline/sound/make_boat.py                         # 배의 소리 (#63
 python3 pipeline/sound/listen.py <yamnet.tflite> <파일> ...  # 분류기가 무엇으로 듣는지
 ```
 
+## 말 걸기의 목소리 (#72)
+
+[`make_voice.py`](make_voice.py)가 대본(`game/godot/data/talk.json`)을 읽어 줄마다의 소리를 만들고 다듬는다. **아직 목소리를 고르지 않아서 소리 파일은 없다.** 방법은 Claude가 정한 결정이다.
+
+```sh
+pip install "google-genai>=2.24.0"
+python3 pipeline/sound/make_voice.py --audition --out <폴더>   # 목소리를 고르기 위한 견본 (사람마다 후보 둘)
+python3 pipeline/sound/make_voice.py                           # 대본이나 말투가 바뀐 줄만 만든다
+python3 pipeline/sound/make_voice.py --check                   # 소리를 글로 되돌려 대본과 견준다
+```
+
+- **만드는 곳:** Gemini의 음성 합성(`gemini-3.8-flash-tts`)과 미리 만들어진 목소리를 쓴다. 호출하는 형식은 구글의 [공식 예제](https://github.com/google-gemini/cookbook/blob/main/quickstarts/Get_started_TTS.ipynb)를 따랐다. 실제 사람의 목소리를 복제하는 기능은 쓰지 않는다.
+- **열쇠:** 저장소에 적지 않는다. 클라우드 환경의 네트워크 비밀(호스트 `generativelanguage.googleapis.com`, 헤더 `x-goog-api-key`)이나 환경 변수 `GEMINI_API_KEY`로 받는다.
+- **다듬기:** 앞뒤의 빈 때를 자르고, 70 Hz 아래를 빼고, 줄마다의 크기를 -20 LUFS로 맞춘다. 말의 빠르기와 말 사이의 틈이 이상한 줄을 알려 준다.
+- **기록:** 줄마다 말한 글, 목소리, 모델, 만든 날을 `game/godot/data/voice.json`에 적는다.
+- **크기:** 대본 100줄을 임시 기계음으로 채워 재 보니 292초에 2.3 MB였다. 임시 소리는 저장소에 넣지 않았다.
+
 ## 소리
 
 | 파일 | 길이 | 내용 |

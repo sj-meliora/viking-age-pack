@@ -132,7 +132,7 @@ func _ready() -> void:
 		main.world.grass_counts.fill(0)
 		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "lines", "pads", "ride", "row", "fish", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "lines", "voice", "pads", "ride", "row", "fish", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -147,6 +147,7 @@ func _ready() -> void:
 		"interact": _interact()
 		"talk": _talk()
 		"lines": _lines()
+		"voice": await _voice()
 		"pads": _pads()
 		"talkfilm": await _talkfilm()
 		"ride": _ride()
@@ -1150,9 +1151,9 @@ func _lines() -> void:
 		for l in all:
 			own.append(l.id)
 			count += 1
-			longest = maxf(longest, TalkLines.secs(l))
+			longest = maxf(longest, TalkLines.read_secs(l))
 			if not l.by in ["hero", k.who] or l.text == "" or l.tone == "": bad.append(l.id + ": 빠진 것이 있음")
-			if TalkLines.secs(l) > 4.5: bad.append(l.id + ": 너무 긺")
+			if TalkLines.read_secs(l) > 4.5: bad.append(l.id + ": 너무 긺")
 		for d in own:
 			if ids.has(d): bad.append(d + ": 번호가 겹침")
 			ids[d] = true
@@ -1346,6 +1347,118 @@ func _tap_at(at: Vector2, on: bool) -> InputEventScreenTouch:
 	e.position = at
 	e.pressed = on
 	return e
+
+# 말의 소리 (#86). --headless -- --test=voice --out=<폴더>: 물가와 화덕 옆에서 대화를 하나씩 실제 시간으로 하고,
+# 말과 다른 소리를 따로 받아 적는다. 크기와 어긋남은 tools/check_voice.py가 잰다. 소리 파일이 없으면 그렇다고 적고 끝난다
+func _voice() -> void:
+	var out: String = args.get("out", "user://voice")
+	DirAccess.make_dir_recursive_absolute(out)
+	Engine.max_fps = 60
+	var tk: Talk = main.talk
+	var w: World = main.world
+	if tk.voice.book.is_empty():
+		print("목소리 시험: 소리가 없음 (make_voice.py를 먼저 돌린다)")
+		return
+	main.paused = true
+	while not main.sound.awake: await get_tree().process_frame
+	var rate := AudioServer.get_mix_rate()
+	var info := []
+	var bad := []
+	for c in [["shore", "wife", "late", "wife-chat-barley"], ["hearth", "wife", "night", "wife-chat-sleep"], ["hall", "lady", "night", "lady-chat-fjord"]]:
+		tk.cancel()
+		args["who"] = c[1]
+		w.set_time(c[2])
+		w.gusts = [{}, {}] as Array[Dictionary]
+		w.gust_wait = INF
+		main.hero.place(0.0, 12.0, 0.0)
+		_set_cam(0.0, 0.14, 4.2)
+		var p: Dictionary = _who(w.people)
+		var n := 0
+		while n < 3600 and (n < 30 or p.state == "walk" or (c[2] == "night" and not p.inside)):
+			_step(1.0 / 30.0, IDLE)
+			n += 1
+		if c[0] == "shore": # 물가로 옮겨 세운다
+			var at: Vector2 = main.sound._nearest2(Vector2(-6, 10))
+			for k in 40:
+				if w.can_be(at) and w.can_be(at + Vector2(0, -1.4)): break
+				at.y -= 0.5
+			p.pos = at
+			w.people._place(p)
+		var q := _beside(p, 0.0, 1.3)
+		_reset_hero()
+		main.hero.place(q.x, q.y, atan2(p.pos.x - q.x, p.pos.y - q.y))
+		_set_cam(main.hero.yaw + PI + 0.4, 0.14, 4.2)
+		for i in 4: _step(1.0 / 30.0, IDLE)
+		var table := tk.lines.talks
+		tk.lines.talks = table.filter(func(k): return k.id == c[3])
+		main.interact.run(0)
+		for i in 60:
+			await get_tree().process_frame
+			_step(1.0 / 60.0, IDLE)
+		if not tk.busy():
+			bad.append(c[0] + ": 말을 걸지 못함")
+			tk.lines.talks = table
+			continue
+		tk.voice._wire()
+		var caps := {}
+		for b in ["Voice", "Outside", "Hearth"]:
+			var cap := AudioEffectCapture.new()
+			cap.buffer_length = 40.0
+			AudioServer.add_bus_effect(AudioServer.get_bus_index(b), cap)
+			caps[b] = cap
+		var notes := []
+		var last := Time.get_ticks_usec()
+		var said := ""
+		var rest := 1.5 # 앞뒤로 말이 없는 시간도 받아서 낮춘 정도를 잰다
+		var state := "before"
+		var cut := -1
+		while true:
+			await get_tree().process_frame
+			var t := Time.get_ticks_usec()
+			var dt := minf((t - last) / 1e6, 0.05)
+			last = t
+			_step(dt, IDLE)
+			var l: Dictionary = tk.lines.line()
+			if l.get("id", "") != said:
+				if said != "": notes.append([(caps.Voice as AudioEffectCapture).get_pushed_frames(), "off", said])
+				said = l.get("id", "")
+				if said != "": notes.append([(caps.Voice as AudioEffectCapture).get_pushed_frames(), "on", said, tk.voice.secs(l)])
+			if state == "before":
+				rest -= dt
+				if rest <= 0.0:
+					main._press(1)
+					state = "talk"
+			elif state == "talk":
+				if not tk.lines.answers().is_empty(): main._press(0)
+				if not tk.lines.on:
+					state = "after"
+					rest = 1.5
+			elif state == "after":
+				rest -= dt
+				if rest <= 0.0: # 다시 걸고, 말하는 도중에 끊는다
+					main._press(1)
+					state = "cut"
+					rest = 1.2
+			else:
+				rest -= dt
+				if rest <= 0.0 and cut < 0:
+					cut = (caps.Voice as AudioEffectCapture).get_pushed_frames()
+					main._press(0)
+					rest = 0.6
+				elif rest <= 0.0: break
+		for b in caps:
+			var f := FileAccess.open(out.path_join("%s-%s.f32" % [c[0], b]), FileAccess.WRITE)
+			f.store_buffer((caps[b] as AudioEffectCapture).get_buffer((caps[b] as AudioEffectCapture).get_frames_available()).to_byte_array())
+			f.close()
+			var bi := AudioServer.get_bus_index(b)
+			AudioServer.remove_bus_effect(bi, AudioServer.get_bus_effect_count(bi) - 1)
+		info.append({"name": c[0], "rate": rate, "notes": notes, "cut": cut})
+		tk.lines.talks = table
+		tk.lines.cuts.clear()
+	var f := FileAccess.open(out.path_join("voice.json"), FileAccess.WRITE)
+	f.store_string(JSON.stringify(info))
+	f.close()
+	print("목소리를 받아 적음: ", "끝" if bad.is_empty() else "::error::실패 " + ", ".join(bad))
 
 # 버튼을 누르는 시험 (#67): 화면의 크기마다 버튼의 실제 크기와 자리, 조이스틱을 민 채 다른 손가락으로 누르기, 밖으로 끌어 그만두기,
 # 누르는 사이에 할 일이 바뀌면 실행하지 않기, 버튼 위에서 시작한 손가락이 카메라를 돌리지 않기를 본다

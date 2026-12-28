@@ -18,6 +18,7 @@ const ASK_S := 0.35       # 대답의 버튼이 뜨기까지. "돌아가기"를 
 const RESUME := 90.0      # 끊긴 이야기를 이만큼 안에 다시 걸면 끊긴 줄부터 잇는다(초)
 
 var talks := []
+var voice: Voice
 var rng := RandomNumberGenerator.new()
 var used := {}            # 대화의 id -> 마지막으로 고른 차례
 var turn := 0
@@ -79,7 +80,12 @@ func cut() -> void:
 	if on and talk.act == "chat": cuts[talk.who] = {"talk": talk, "lines": lines, "i": i, "asked": asked, "at": clock}
 	on = false
 
-static func secs(line: Dictionary) -> float:
+# 소리가 있는 줄은 소리의 길이만큼, 없는 줄은 글의 길이만큼 떠 있다
+func secs(line: Dictionary) -> float:
+	var v := voice.secs(line) if voice != null else 0.0
+	return v + Voice.TAIL if v > 0.0 else read_secs(line)
+
+static func read_secs(line: Dictionary) -> float:
 	return maxf(HEAD_S + PER * String(line.text).replace(" ", "").length(), LEAST)
 
 func _can_ask() -> bool:
