@@ -1,0 +1,96 @@
+--- a/game/godot/scripts/testrun.gd
++++ b/game/godot/scripts/testrun.gd
+@@ -13,6 +13,8 @@
+ #                                   저장한 그림을 확인한다
+ #   --ui=0                          조작 버튼과 글자를 숨기고 그린다
+ 
++static var studio_was := {}
++
+ var main
+ var args := {}
+ 
+@@ -155,7 +157,34 @@
+ 		"rowfilm": await _rowfilm()
+ 		"fishfilm": await _fishfilm()
+ 		"film": await _film()
+-		"face": await _face()
++		"face":
++			await _face()
++			while args.has("loop"):
++				var f := str(args["loop"])
++				RenderingServer.render_loop_enabled = false
++				while not FileAccess.file_exists(f):
++					OS.delay_msec(200)
++					await main.get_tree().process_frame
++				RenderingServer.render_loop_enabled = true
++				var q: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(f))
++				DirAccess.remove_absolute(f)
++				if q.has("quit"): break
++				for r: String in q.get("reload", []): ResourceLoader.load(r, "", ResourceLoader.CACHE_MODE_REPLACE)
++				for k: String in q.get("args", {}): args[k] = q.args[k]
++				for k: String in q.get("drop", []): args.erase(k)
++				Settings.level = "high"                             # 되풀이하는 동안 자동 화질이 해상도를 낮추지 않게 한다
++				if args.has("scale"):
++					main.render_scale = float(args.scale)
++					main._set_scale(main.render_scale)
++				var ps: People = main.world.people
++				var old: Dictionary = _who(ps)
++				ps.list.erase(old)
++				main.world.obstacles.erase(old.block)
++				for o: Dictionary in old.wear.values(): o.node.queue_free()
++				ps.info[old.who] = JSON.parse_string(FileAccess.get_file_as_string("res://data/%s.json" % old.who))
++				ps._spawn(old.who)
++				await _face()
++				print("LOOPED ", args.get("out", ""))
+ 		"camera": _camera_sway()
+ 		"touch": await _touch()
+ 		"perf": await _perf()
+@@ -1914,12 +1943,14 @@
+ 			p.meet = 1e6
+ 		p.fresh_light = true
+ 		for i in 45: ps.step(dt, main.hero.position, p.node.position)
+-		for sp in str(args.get("shots", "near,side,talk,play")).split(","):
++		var cams: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(args["headcams"])) if args.has("headcams") else {}   # 머리뼈에서 본 카메라의 자리들 (pipeline/body/facescore.py)
++		for sp in (",".join(PackedStringArray(cams.keys())) if not cams.is_empty() else str(args.get("shots", "near,side,talk,play"))).split(","):
+ 			var sh: String = sp.get_slice(":", 0)       # --shots=near:shut 처럼 뒤에 half, shut(감은 눈), glance(곁눈)를 붙인다
+ 			var pose: String = sp.get_slice(":", 1) if ":" in sp else ""
+ 			var q: Array = FACE_SHOTS.get(sh, [float(sh.substr(1)), 1.405, 0.0, 15.9])      # 목록에 없는 이름은 각도다: a-15는 오른쪽으로 15도
+ 			p.glance = Vector2(0.26, 0.0) if pose == "glance" else Vector2.ZERO
+ 			if args.has("video_gaze"): p.glance = VIDEO_GAZE.get(sh, p.glance)
++			if cams.has(sh): p.glance = Vector2(float(cams[sh].gaze), 0.0)
+ 			p.eyes = p.glance
+ 			p.dart = 9.0
+ 			p.blink = {"half": 0.055, "shut": 0.01}.get(pose, 3.0)      # 세 번 움직인 뒤에 반쯤, 또는 다 감긴다
+@@ -1930,6 +1961,24 @@
+ 			var fov: float = main.camera.fov
+ 			if q.size() > 3: main.camera.fov = q[3]
+ 			main.camera.look_at_from_position(hd + Vector3(sin(a) * q[1], q[2], cos(a) * q[1]), hd - Vector3(0, 0.0 if q[1] < 1.0 or q.size() > 3 else 0.12 * q[1], 0))
++			if cams.has(sh):
++				var m: Array = cams[sh].m
++				var at: Transform3D = p.sk.global_transform * p.sk.get_bone_global_pose(p.head) * Transform3D(Basis(Vector3(m[0], m[4], m[8]), Vector3(m[1], m[5], m[9]), Vector3(m[2], m[6], m[10])), Vector3(m[3], m[7], m[11]))
++				main.camera.global_transform = Transform3D(at.basis.orthonormalized(), at.origin)
++				main.camera.fov = float(cams[sh].fov)
++			if args.has("studio") and studio_was.is_empty():      # 되풀이(--loop)할 때 낮의 빛으로 돌아올 수 있게 적어 둔다
++				var hid: Array = []
++				for ch in w.get_children():
++					if ch is Node3D and ch != p.node and ch != w.sun and not ch.is_ancestor_of(p.node) and ch.visible: hid.append(ch)
++				studio_was = {"env": w.env.duplicate(), "hid": hid, "sun": [w.sun.light_color, w.sun.light_energy, w.sun.global_transform]}
++			elif not args.has("studio") and not studio_was.is_empty():
++				for pr: Dictionary in studio_was.env.get_property_list():
++					if pr.usage & PROPERTY_USAGE_STORAGE and not pr.name in ["script", "resource_name", "resource_path", "resource_local_to_scene"]: w.env.set(pr.name, studio_was.env.get(pr.name))
++				for ch in studio_was.hid:
++					if is_instance_valid(ch): ch.visible = true
++				w.sun.light_color = studio_was.sun[0]; w.sun.light_energy = studio_was.sun[1]; w.sun.global_transform = studio_was.sun[2]
++				studio_was = {}
++				for i in 3: main.step(dt)
+ 			if args.has("studio"):                          # 사진과 같은 고른 앞빛, 회색 배경, 선형 톤: 같은 모형과 셰이더가 빛만 바꾸면 어디까지 가는지 본다
+ 				var st: PackedFloat64Array = str(args["studio"]).split_floats("/")   # 하늘빛/앞빛/노출/앞빛의 방위(도)/높이(도)
+ 				var sv: Environment = w.env
+@@ -1951,6 +2000,7 @@
+ 				w.sun.light_color = Color(1, 1, 1)
+ 				w.sun.light_energy = st[1]
+ 				var sa: float = p.yaw + deg_to_rad(st[3])
++				if cams.has(sh): sa = atan2(main.camera.global_transform.basis.z.x, main.camera.global_transform.basis.z.z) + deg_to_rad(st[3])   # 영상에서는 인물이 돌고 빛은 카메라 쪽에 그대로 있다
+ 				w.sun.look_at_from_position(Vector3.ZERO, -Vector3(sin(sa) * cos(deg_to_rad(st[4])), sin(deg_to_rad(st[4])), cos(sa) * cos(deg_to_rad(st[4]))))
+ 				p.mats.skin.set_shader_parameter("shade", 1.0)
+ 				p.mats.hair.set_shader_parameter("shade", 1.0)

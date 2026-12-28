@@ -72,6 +72,8 @@
 | [`lashes.py`](lashes.py) | 게임 모델의 속눈썹 메시를 원본의 길이와 휘어짐으로 다시 만든다(설정 `lashes`). 뿌리의 자리와 눈꺼풀을 따라가는 가중치는 지금 모델의 것을 쓴다 | 됨 (12-29), 게임에 넣을 판정 기다림 |
 | [`relight.py`](relight.py) | 셰이더의 값(살의 윤기 `look.gloss` 같은 것)을 바꿔도 한낮의 모습이 그대로 남게, 바꾸기 전과 뒤의 게임 그림을 견주어 각도별 빛 지도를 고친다. 원본을 다시 읽지 않는다 | 됨 (12-29), 게임에 넣을 판정 기다림 |
 | [`underear.py`](underear.py) | 귓불 밑에서 얼굴, 귀 뒤의 살, 목의 메시가 만나 계단처럼 보이던 경계를 원본의 부드러운 그늘로 잇는다(설정 `under_ear`). 두 메시의 빛 지도를 같은 그림에 함께 맞춘다 | 됨 (12-29), 게임에 넣을 판정 기다림 |
+| [`shoot.py`](shoot.py) | 게임을 띄워 둔 채 모델, 텍스처, 빛 지도, 셰이더를 바꿔 넣으며 얼굴을 같은 카메라로 되풀이해 찍는다. 저장소의 게임을 베낀 촬영장에서 돌고, 촬영 기능은 [`shoot.patch`](shoot.patch)로 더한다. 저장소의 게임은 바뀌지 않는다. 카메라의 자리는 [`cams/`](cams)에 있다: `lady.json`(채점하는 아홉 각도), `lady-three.json`(저녁과 집 안), `lady-blink.json`(깜박임) |
+| [`sheet.py`](sheet.py) | 원본과 여러 판을 같은 자리, 같은 크기로 잘라 라벨을 붙여 나란히 놓는다 |
 | [`faceturn.py`](faceturn.py) | 고개의 각도마다 얼굴에 지는 빛의 지도(`lady-turn-skin.png`)를 원본 영상에서 벗어난 만큼 고친다(설정 `face_turn`). 지도를 512로 키우면(`size`) 코끝에 작게 맺히는 윤기도 각도마다 담는다(`fine`) | 됨 (12-28), `fine`은 시험 중 |
 | [`lobepaint.py`](lobepaint.py) | 귓불 밑의 구멍을 둘레의 살로 메운다. 각도별 빛의 지도에서도 같은 자리를 메운다 | 됨 (12-28) |
 | [`fine.py`](fine.py) | 어깨와 가슴의 면만 잘게 나누고 펴서 빗장뼈, 어깨뼈, 세모근의 굴곡을 새기고, 겨드랑이의 오목한 곳을 펴고, 가슴을 둥글게 앞으로 키운다(설정의 `fine`). `glb.py`가 내보내기 직전에 부른다. 몸의 형태와 가중치, 텍스처 자리는 바탕 메시의 것을 이어받는다 | 됨 (12-28) |
@@ -110,7 +112,17 @@ python3 pipeline/body/make.py pipeline/body/lady.json <작업 폴더> pipeline/r
 - **시선도 원본과 같게 두고 찍는다.** 원본의 인물은 고개를 돌리면 눈도 함께 돌아간다. 처음에는 눈이 카메라 쪽을 조금 따라온다고 잘못 보아서, 모델이 같아도 눈동자가 2~4 mm 어긋났다. 각도마다의 시선은 설정의 `face_score.gaze`에 있다.
 - 머리띠는 남색으로 찾는데, 흰 무늬가 띠의 끝에 붙으면 띠가 잘려 읽혔다. 남색으로 둘러싸인 흰 무늬까지 띠로 친다.
 - **같은 기준으로 잰 점수끼리만 견준다.** 기준을 고치면 모든 판을 다시 잰다.
-- 찍는 기능(게임 시험 `--test=face`의 `--headcams`)은 아직 저장소의 `testrun.gd`에 없다. 시험용 사본에만 있고, 넣을지는 사용자의 승인을 기다린다.
+- 찍는 기능(게임 시험 `--test=face`의 `--headcams`)은 저장소의 `testrun.gd`에 넣지 않았다. `shoot.py`가 게임을 베낀 촬영장에만 더하므로, 게임의 코드를 고치지 않고도 다시 찍을 수 있다.
+
+얼굴의 한 판을 찍고 채점하는 차례:
+
+```sh
+python3 pipeline/body/shoot.py setup <촬영장>                                   # 처음 한 번, 10분쯤
+python3 pipeline/body/shoot.py shot <촬영장> <작업>/새-낮 --model=<후보 폴더>        # 한낮
+python3 pipeline/body/shoot.py shot <촬영장> <작업>/새-흰빛 --studio                # 사진과 같은 고른 빛
+MODELS=<모델 폴더> python3 pipeline/body/facescore.py score pipeline/body/lady.json <작업>/점수 "새 판=<작업>/새-흰빛,<작업>/새-낮"
+python3 pipeline/body/sheet.py pipeline/body/lady.json <작업>/비교.jpg y0:-105,-140,105,100 "새 판=<작업>/새-낮"
+```
 
 ## 다른 인물에 쓰는 법 (Claude가 정한 결정, 아직 다른 인물로 시험하지 않음)
 
