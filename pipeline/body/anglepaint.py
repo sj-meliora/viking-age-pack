@@ -11,6 +11,7 @@ photopaint.py는 정면 사진과 옆 장 하나씩만 보므로, 비스듬히�
 passes [차례로 할 일: {name, on [[특징점의 번호 묶음들], 넓히는 폭(mm), 옅어지는 폭(mm)], weight {각도: 몫}(적지 않은 각도는 1), sigma 되돌릴 차이를 번지게 하는 폭(텍스처의 화소), wide 이보다 넓은 차이는 빛의 몫이라서 broad만큼만 되돌린다, gain, most 한 번에 바꾸는 한도(log), dark 어둡게 하는 쪽만 따로 두는 한도(log. 볼에 점이 옮겨 가지 않게 한다), off [피할 특징점의 묶음들, 띄우는 폭(mm), 짙어지는 폭(mm)], own [가는 쪽, 굵은 쪽](텍스처의 화소): 이것이 있으면 원본을 옮기지 않고, 텍스처가 이미 가진 이 굵기의 결만 gain만큼 더 세게 한다, under [닿지 않는 밝기, 다 닿는 밝기](log): own과 함께 쓴다. 텍스처가 이보다 어두운 곳에만 닿게 한다. 눈썹의 털만 세게 하고 곁의 살은 두려고 쓴다}]}
 soft [되돌린 양을 번지게 하는 폭, 구멍 속에서의 폭](텍스처의 화소), holes 콧구멍 [{at 텍스처의 자리, r 반지름, color 섞을 색, mix 섞는 몫}]. 원본의 콧구멍 속은 검은색이 아니라 짙은 붉은색이다
 rounds {차례의 이름: 위의 값 가운데 이 차례에만 다른 것}: 마지막 인자로 차례의 이름을 주면 그 값을 덮어쓴다. match(원본에 맞추기), grain(모자란 결), lash(속눈썹 밑의 눈꺼풀) 순서로 돌린다.
+rings 눈동자의 고리마다 곱하는 색 {at 텍스처의 가운데, r 반지름, mul [[반지름에 대한 비, 빨강, 초록, 파랑], ...]}(빛의 세기로 곱한다). holes나 rings만 할 때에는 views와 passes를 비우면 찍은 그림을 펼치지 않아서 금방 끝난다
 - straight가 있으면 얼굴의 특징점 대신 카메라의 자리로 원본을 맞댄다. 값은 게임의 그림에서 1 mm의 화소이다. 코처럼 메시가 이미 원본과 맞는 곳에 쓴다: 특징점은 코에서 1 mm쯤 흔들려서 콧방울 옆의 골을 콧방울 위에 칠했다. 이때 nudge {각도: [옆, 위아래](mm)}로 각도마다 원본에서 읽을 자리를 조금 옮길 수 있다.
 - 살결의 세기는 굵기마다 다르게 모자랐다. 0.6 mm보다 가는 결은 원본과 같은데 0.6~1.4 mm(모공이 만드는 명암)는 60%뿐이어서 인형처럼 보였다. own은 그 굵기만 채운다.
 """
@@ -73,6 +74,9 @@ def main(cfg, glb, shots, tex, dest, turn=None):
     e = t < 0; i = nd.distance_transform_edt(e, return_distances=False, return_indices=True); m = nd.distance_transform_edt(e); m = (m > 0) & (m < 5) & (z[i[0], i[1]] > .02); res[m, :3] = res[i[0][m], i[1][m], :3]; whole[cut] = res
     if S.get("iris"):
         x, y, rad, soft, mul = S["iris"]; yy, xx = np.mgrid[:n, :n]; v = np.clip((rad - np.hypot(xx - x, yy - y)) / soft, 0, 1)[..., None]; m = v[..., 0] > 0; lin = F.lin(whole[..., :3][m]) * (1 + v[m] * (np.array(mul) - 1)); whole[..., :3][m] = np.clip(np.where(lin > .0031308, 1.055 * lin ** (1 / 2.4) - .055, 12.92 * lin) * 255 + .5, 0, 255).astype(np.uint8)
+    if S.get("rings"):                                                             # 눈동자의 고리마다 색을 곱한다
+        o = S["rings"]; m = np.array(o["mul"], float); yy, xx = np.mgrid[:n, :n]; q = np.hypot(xx - o["at"][0], yy - o["at"][1]) / o["r"]; at = q < m[-1, 0]; k = np.stack([np.interp(q[at], m[:, 0], m[:, i]) for i in (1, 2, 3)], -1); lin = F.lin(whole[..., :3][at]) * k
+        whole[..., :3][at] = np.clip(np.where(lin > .0031308, 1.055 * lin ** (1 / 2.4) - .055, 12.92 * lin) * 255 + .5, 0, 255).astype(np.uint8)
     Image.fromarray(whole).save(dest); print("저장", dest)
 
 
