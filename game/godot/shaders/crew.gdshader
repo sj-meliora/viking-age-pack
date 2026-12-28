@@ -41,6 +41,7 @@ const vec3 HAIR[5] = vec3[5](vec3(0.300, 0.205, 0.105), vec3(0.120, 0.070, 0.038
 void fragment() {
 	vec4 t = texture(color_tex, UV);
 	vec3 c = t.rgb;
+	c.gb = max(c.gb, c.r * vec2(0.50, 0.33)); // 옷에 가려지던 살의 끝은 짙은 붉은색이라, 깃 둘레가 붉은 고리로 보인다
 	float lum = dot(c, vec3(0.3, 0.59, 0.11));
 	int k = int(fract(who.w * 23.7) * 8.0);
 	float blue = COLOR.r * smoothstep(0.0, 0.02, c.b - c.r); // 허리띠와 깃의 색은 둔다

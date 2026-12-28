@@ -217,7 +217,7 @@ PHONE_SEQS = ["shore-still-down", "shore-run", "yard-walk"]
 
 
 # 화면 없이 도는 놀이의 시험. 그림을 견주는 것만으로는 고장 난 조작과 바다의 배를 알 수 없다
-PLAY_TESTS = {"interact": [], "row": ["--minutes=1"], "fish": ["--n=2"], "sail": [], "flock": [], "seatrip": [],
+PLAY_TESTS = {"interact": [], "row": ["--minutes=1"], "fish": ["--n=2"], "sail": [], "flock": [], "seatrip": [], "crew": [],
               "seaboat": ["--n=900", "--sail=1"]}
 
 
@@ -227,7 +227,7 @@ def play(run, gdir=None):
     if (run / "tests.json").exists():
         return
     text = (gdir / "scripts" / "testrun.gd").read_text()
-    names = [n for n in PLAY_TESTS if f'"{n}": _' in text]
+    names = [n for n in PLAY_TESTS if re.search(rf'"{n}": (await )?_', text)]  # 옛 커밋을 다시 구울 때에는 없는 시험이 있다
 
     def one(n):
         log = run / f"test-{n}.log"
