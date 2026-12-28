@@ -12,7 +12,7 @@ const SPREAD := 36.0  # 고리의 가운데가 흩어진 정도 (m)
 const RADIUS := 150.0 # 고기가 모인 범위의 반지름 (m)
 const SITES := 2
 const DEEP := 14.0    # 이보다 깊은 물에서만 모인다 (m)
-const FIRST := Vector2(480.0, 760.0) # 첫째 떼까지의 거리 (m): 들어선 자리에서 바로 보인다
+const FIRST := Vector2(260.0, 430.0) # 첫째 떼까지의 거리 (m): 들어선 자리에서 바로 보인다
 const VIEW := 38.0    # 첫째 떼는 처음 뱃머리에서 이 각(도) 안에 있다
 
 var sea
@@ -78,7 +78,7 @@ func pick(from: Vector2, head: float) -> void:
 			else:
 				var e: Array = sea.info.range
 				p = Vector2(float(e[0]) + float(e[2]) * rng.randf_range(-0.9, 0.9), float(e[1]) + float(e[3]) * rng.randf_range(-0.9, 0.9))
-				if p.distance_to(from) < 700.0 or p.distance_to(Vector2(sites[0][0], sites[0][1])) < 900.0: continue
+				if p.distance_to(from) < 380.0 or p.distance_to(Vector2(sites[0][0], sites[0][1])) < 520.0: continue
 			var s := fit(p)
 			if s > score:
 				score = s
@@ -90,7 +90,7 @@ func pick(from: Vector2, head: float) -> void:
 
 # 새가 모일 만한 자리인가: 0이면 알맞고, 모자라면 음수다
 func fit(p: Vector2) -> float:
-	var worst := minf(-sea.outside(p) - 230.0, 0.0)
+	var worst := minf(-sea.outside(p) - 130.0, 0.0)
 	for i in 9:
 		var o := Vector2.ZERO if i == 0 else Vector2(cos(i * TAU / 8.0), sin(i * TAU / 8.0)) * RADIUS * 0.8
 		worst = minf(worst, -sea.ground(p + o) - DEEP)

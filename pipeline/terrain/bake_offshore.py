@@ -28,6 +28,7 @@ N = 2048
 DX, DY = 10.0, 10.0               # 그림(offshore-map.png)의 화소
 X0, Y0 = -11500.0, -2600.0
 FINE = 3.0                        # 어장 둘레의 메시 간격 (m). 밖으로 갈수록 넓어진다
+FINE_X, FINE_Y = (-1140.0, 760.0), (-400.0, 1600.0)  # 촘촘한 곳: 섬이 있는 자리 (어장의 동쪽과 남쪽은 빈 바다다)
 CLIP = -5.0                       # 이보다 깊은 물 밑은 메시에서 평평하게 본다
 TOL = (0.22, 0.0030, 0.007)     # 허용하는 높이의 오차(m): 가까운 곳, 거리마다 더하는 몫, 높은 산에서 더하는 몫
 CHUNK = 2400.0
@@ -49,9 +50,8 @@ def spread(lo, hi, a, b):
 
 def field(x=None, y=None):
     if x is None:
-        cx, cy, ax, ay = O.RANGE
-        x = spread(X0, X0 + DX * N, cx - ax - 250, cx + ax - 1250)
-        y = spread(Y0, Y0 + DY * N, cy - 250, cy + ay + 450)
+        x = spread(X0, X0 + DX * N, *FINE_X)
+        y = spread(Y0, Y0 + DY * N, *FINE_Y)
     h = np.empty((len(y), len(x)), np.float32)
     for j in range(0, len(y), 128):
         X, Y = np.meshgrid(x, y[j:j + 128])
@@ -145,8 +145,8 @@ def main(out):
     # 배가 읽는 땅의 높이: 어장을 7 m마다 (메시와 같은 함수)
     s = 7.0
     cx, cy, ax, ay = O.RANGE
-    ex = np.arange(cx - ax - 200, cx + ax + 201, s)
-    ny = np.arange(cy + ay + 200, cy - ay - 201, -s)
+    ex = np.arange(cx - ax - 400, cx + ax + 401, s)  # 어장 밖의 얕은 물도 바닥이 비쳐 보이므로 넉넉히 굽는다
+    ny = np.arange(cy + ay + 400, cy - ay - 401, -s)
     g = np.empty((len(ny), len(ex)), np.float32)
     for j in range(0, len(ny), 128):
         A, B = np.meshgrid(ex, ny[j:j + 128])
@@ -154,8 +154,8 @@ def main(out):
     grid = dict(x0=float(ex[0]), z0=float(-ny[0]), step=s, nx=len(ex), nz=len(ny), off=off)
     blob.append(g.tobytes())
     out = Path(out)
-    m = 7.5
-    chart = dict(x0=cx - ax - 350, z0=-(cy + ay + 550), w=m * 480, h=m * 460)
+    m = 5.0
+    chart = dict(x0=cx - 240 * m, z0=-(cy + 230 * m + 150), w=m * 480, h=m * 460)
     O.paint(chart["x0"], -chart["z0"], m, 480, 460).save(out / "offshore-chart.png", optimize=True)
     (out / "offshore.bin").write_bytes(b"".join(blob))
     json.dump(dict(parts=parts, depth=grid, enter=[O.ENTER[0], -O.ENTER[1], O.ENTER[2]], banks=[[b[0], -b[1], b[2]] for b in O.BANKS],

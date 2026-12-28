@@ -16,6 +16,9 @@ extends Node
 var main
 var args := {}
 
+# 원해의 시험이 시작하는 트인 바다: 어느 쪽으로도 550 m쯤은 섬과 어장의 끝에 닿지 않는다
+const OPEN_SEA := Vector2(420.0, -330.0)
+
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--") and a.contains("="):
@@ -1805,7 +1808,7 @@ func _ram() -> void:
 			"slam": main.ride.spray.bang = Vector2(float(q[1]), float(q[2]))
 	var r: BoatRide = main.ride
 	r.going = false
-	r.sail(Vector2(760.0, 300.0), atan2(-Sea.WIND.x, -Sea.WIND.y) + deg_to_rad(float(args.get("off", "0"))))
+	r.sail(Vector2(800.0, -200.0), atan2(-Sea.WIND.x, -Sea.WIND.y) + deg_to_rad(float(args.get("off", "0"))))
 	main.cam.yaw = r.yaw + PI
 	main.cam.pitch = 0.20
 	var dt := 1.0 / 30.0
@@ -1918,7 +1921,7 @@ func _seapace() -> void:
 	main.sea.fixed = true
 	main.sea.breeze = 0.72
 	r.going = false
-	r.sail(Vector2(560.0, 250.0), atan2(Sea.WIND.x, Sea.WIND.y) - deg_to_rad(45.0) if args.has("sail") else r.yaw)
+	r.sail(OPEN_SEA, atan2(Sea.WIND.x, Sea.WIND.y) - deg_to_rad(45.0) if args.has("sail") else r.yaw)
 	main.cam.yaw = r.yaw + PI
 	if args.has("sail"): r.rig.start()
 	var go := {"x": 0.0, "y": -1.0, "m": 1.0, "run": args.has("run")}
@@ -1963,7 +1966,7 @@ func _auto() -> void:
 	var menu: SeaMenu = main.sea.menu
 	menu.toggle(true)
 	for i in 3: await get_tree().process_frame
-	var tap := Vector2(900.0, 40.0)
+	var tap := Vector2(700.0, -160.0)
 	var on_map: Vector2 = menu.chart.get_global_transform_with_canvas() * menu.at(tap)
 	for down in [true, false]:
 		var ev := InputEventScreenTouch.new()
@@ -1991,6 +1994,25 @@ func _auto() -> void:
 			if int(t * 30.0) % 5 == 0:
 				for h in r.hull: s.worst = maxf(s.worst, r.block(r.at + Vector2(h.x * cos(r.yaw) + h.y * sin(r.yaw), -h.x * sin(r.yaw) + h.y * cos(r.yaw))))
 		return t
+	# 들어선 자리에서 가장 가까운 섬까지: 사용자가 "한참을 가야" 한다고 해서 어장을 줄였다 (2026-12-29)
+	var en: Array = main.sea.info.enter
+	var isle := Vector2(INF, INF)
+	var c0 := Vector2(en[0], en[1])
+	for i in range(0, 1500, 10):
+		for k in 72:
+			var p := c0 + Vector2(cos(k * TAU / 72.0), sin(k * TAU / 72.0)) * i
+			if main.sea.ground(p) > 0.5 and main.sea.outside(p) < -40.0:
+				isle = p
+				break
+		if isle.x < INF: break
+	r.sail(c0, PI - deg_to_rad(en[2]))
+	a.go(isle)
+	var road0 := a.left
+	var took: float = follow.call(420.0)
+	print("처음 자리에서 가장 가까운 섬: 곧은 거리 %.0f m, 길 %.0f m, %.0f초" % [c0.distance_to(isle), road0, took])
+	if took > 75.0: bad.append("섬까지 %.0f초" % took)
+	a.stop()
+	r.sail(c0, PI - deg_to_rad(en[2]))
 	for n in trips:
 		var to := Vector2(float(e[0]) + float(e[2]) * g.randf_range(-0.9, 0.9), float(e[1]) + float(e[3]) * g.randf_range(-0.9, 0.9))
 		if n == 0: to = r.at + Vector2(0.0, -60.0) # 가까운 곳
@@ -2009,6 +2031,14 @@ func _auto() -> void:
 		var miss := r.at.distance_to(goal)
 		print("%d. 곧은 거리 %.0f m, 길 %.0f m(%d토막, %.1f ms), %.0f초(평균 %.1f m/s), 고른 곳에서 %.0f m, 그때 %.1f m/s, 바위에 닿음 %d장" % [n + 1, from.distance_to(to), long, parts, us / 1000.0, t, long / maxf(t, 0.1), miss, r.v, s.hits - h0])
 		if a.on or miss > 45.0: bad.append("도착하지 못함 %s" % goal)
+		a.stop()
+	# 섬 사이의 좁은 물에서 시작해도 트인 바다로 나온다
+	if RaidShip.on() == false:
+		r.sail(Vector2(-370.0, -905.0), 0.0)
+		if not a.go(OPEN_SEA): bad.append("섬 사이에서 길 없음")
+		var out_t: float = follow.call(420.0)
+		print("섬 사이에서 트인 바다까지: %.0f초, 고른 곳에서 %.0f m" % [out_t, r.at.distance_to(OPEN_SEA)])
+		if a.on or r.at.distance_to(OPEN_SEA) > 45.0: bad.append("섬 사이에서 나오지 못함")
 		a.stop()
 	# 사람이 밀면 멈춘다
 	a.go(Vector2(e[0], e[1]))
@@ -2064,9 +2094,9 @@ func _flock() -> void:
 			for i in 8: shallow = minf(shallow, -main.sea.ground(p + Vector2(cos(i * TAU / 8.0), sin(i * TAU / 8.0)) * Flock.RADIUS * 0.8))
 			spots[Vector2i((p / 300.0).round())] = true
 	print("자리 400번: 첫째 떼까지 %.0f~%.0f m, 뱃머리에서 %.0f도 안, 둘째 떼는 첫째와 처음 자리에서 %.0f m 넘게, 물의 깊이 %.0f m 넘게, 어장의 끝에서 %.0f m 넘게 안쪽, 300 m 칸으로 나눠 %d곳" % [near.min(), near.max(), wide, apart, shallow, rim, spots.size()])
-	if near.min() < 450.0 or near.max() > 800.0 or wide > Flock.VIEW + 1.0: bad.append("첫째 떼의 자리")
-	if apart < 690.0: bad.append("두 떼의 사이")
-	if shallow < Flock.DEEP - 0.5 or rim < 225.0: bad.append("얕은 물이나 어장의 끝")
+	if near.min() < 250.0 or near.max() > 450.0 or wide > Flock.VIEW + 1.0: bad.append("첫째 떼의 자리")
+	if apart < 375.0: bad.append("두 떼의 사이")
+	if shallow < Flock.DEEP - 0.5 or rim < 125.0: bad.append("얕은 물이나 어장의 끝")
 	var c := Vector2(f.sites[0][0], f.sites[0][1])
 	if f.found[0] or f.found[1]: bad.append("찾기 전의 지도")
 	if main.sea.bank(c) < 0.99 or main.sea.bank(c + Vector2(Flock.RADIUS * 1.4, 0)) > 0.0: bad.append("고기가 모인 범위")
@@ -2113,7 +2143,7 @@ func _seafilm() -> void:
 	var stick := {"x": q[0], "y": q[1], "m": q[2], "run": false}
 	if args.has("ram"): # --ram=각 : 뱃머리를 물결이 오는 쪽에서 그만큼 비켜 놓고 시작한다
 		main.ride.going = false
-		main.ride.sail(Vector2(760.0, 300.0), atan2(-Sea.WIND.x, -Sea.WIND.y) + deg_to_rad(float(args.ram)))
+		main.ride.sail(Vector2(800.0, -200.0), atan2(-Sea.WIND.x, -Sea.WIND.y) + deg_to_rad(float(args.ram)))
 		main.cam.yaw = main.ride.yaw + PI
 		main.cam.pitch = 0.20
 	if args.has("sail"): # 돛을 올리고 시작한다 (#79)
@@ -2479,7 +2509,7 @@ func _sail() -> void:
 	var line := ""
 	for sd in [1.0, -1.0]:
 		for deg in [0.0, 45.0, 90.0, 110.0, 125.0]:
-			r.sail(Vector2(560.0, 150.0), to - deg_to_rad(deg) * sd)
+			r.sail(OPEN_SEA, to - deg_to_rad(deg) * sd)
 			main.cam.yaw = r.yaw + PI
 			s.prev = null
 			s.vel = null
@@ -2493,7 +2523,7 @@ func _sail() -> void:
 			if deg <= 110.0 and r.v < 1.8 * r.boost: bad.append("%.0f도에서 느림" % deg)
 	print("바람마다의 빠르기:", line)
 	# 키: 끝까지 돌릴 때 반 바퀴에 걸리는 시간
-	r.sail(Vector2(560.0, 150.0), to)
+	r.sail(OPEN_SEA, to)
 	g.start()
 	run.call(20.0, 0.0)
 	var y1 := r.yaw
@@ -2503,7 +2533,7 @@ func _sail() -> void:
 		tt += 0.2
 	print("끝까지 돌리면 90도에 %.1f초" % tt)
 	# 바람을 마주했다가 빠져나오기
-	r.sail(Vector2(560.0, 150.0), to + PI - 0.05)
+	r.sail(OPEN_SEA, to + PI - 0.05)
 	g.start()
 	run.call(8.0, 0.0)
 	var stall := r.v

@@ -233,7 +233,10 @@ def play(run, gdir=None):
     def one(n):
         log = run / f"test-{n}.log"
         sh([GODOT, "--headless", "--path", ".", "--", f"--test={n.split('+')[0]}", *PLAY_TESTS[n]], cwd=gdir, log=log, check=False, timeout=420)
-        last = [l for l in log.read_text(errors="ignore").splitlines() if "시험: " in l]
+        text = log.read_text(errors="ignore")
+        last = [l for l in text.splitlines() if "시험: " in l]
+        if "SCRIPT ERROR" in text:  # 스크립트 하나가 읽히지 않아도, 그것을 쓰지 않는 시험은 끝까지 돌아 "통과"라고 적는다
+            last = [next(l for l in text.splitlines() if "SCRIPT ERROR" in l)]
         return n, {"ok": bool(last) and "시험: 통과" in " ".join(last[-1].split()), "last": last[-1] if last else "끝까지 돌지 못함"}
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
