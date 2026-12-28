@@ -174,9 +174,10 @@ func _fit() -> void:
 func _busy() -> bool:
 	return main.use.busy() or main.talk.busy() or not main.ride.phase in ["", "go"] or (main.bench != null and main.bench.running)
 
-# 선착장까지 걸어가서 배를 탄다
+# 걸어가지 않고 바로 나간다 (사용자가 정함)
 func _set_sail() -> void:
-	main.walker.go({"at": main.ride.stand, "then": main.ride.start})
+	main.walker.stop()
+	main.ride.start()
 
 func step(dt: float) -> void:
 	if not visible: return
@@ -292,7 +293,7 @@ func _tap(q: Vector2) -> void:
 	var d := SPOT * 0.75
 	for s in spots:
 		var e := at(_pos(s)).distance_to(q)
-		if e < d:
+		if e < d - (0.0 if s.has("follow") or not best.has("follow") else 8.0): # 겹쳐 있으면 위에 보이는 사람이 먼저다
 			d = e
 			best = s
 	if place == "sea":
@@ -363,7 +364,8 @@ func _draw_view() -> void:
 		for s in [Vector2(9, 9), Vector2(9, -9)]:
 			view.draw_line(e - s, e + s, Color(1, 0.97, 0.9), 8.0, true)
 			view.draw_line(e - s, e + s, RED, 4.5, true)
-	for s in spots: _icon(view, s.get("icon", "pin"), at(_pos(s)), SPOT)
+	for people in [false, true]: # 사람은 장소의 위에 그린다
+		for s in spots: if s.has("follow") == people: _icon(view, s.get("icon", "pin"), at(_pos(s)), SPOT)
 	for s in seals: if s.has("at"): _icon(view, s.icon, at(s.at), GATE)
 	var p := at(here)
 	var f := Vector2(sin(yaw), cos(yaw))

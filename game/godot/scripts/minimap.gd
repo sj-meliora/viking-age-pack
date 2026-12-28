@@ -26,6 +26,7 @@ var px := 1.0            # 1 m의 화면 단위
 var _place := ""
 var _season := ""
 var _farm := {}
+var _icons: Texture2D
 var _rim := PackedVector2Array()
 var here := Vector2.ZERO # 내가 있는 자리
 var _press := -2         # 누른 손가락 (마우스는 -1)
@@ -40,6 +41,8 @@ func setup(m) -> void:
 		add_child(c)
 		c.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	marks.draw.connect(_draw_marks)
+	marks.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_icons = load("res://assets/ui/map-icons.png")
 	_farm = JSON.parse_string(FileAccess.get_file_as_string("res://data/home-map.json"))
 	var cfg := ConfigFile.new()
 	cfg.load(main.SETTINGS_PATH)
@@ -136,6 +139,11 @@ func _dot(p: Vector2, r: float, col: Color, edge: Color) -> void:
 	marks.draw_circle(p, r + 1.2, edge, true, -1.0, true)
 	marks.draw_circle(p, r, col, true, -1.0, true)
 
+# 사람: 확대 지도와 같은 그림 (pipeline/ui/map_art.py)
+func _person(q: Vector2, who: String) -> void:
+	var i: int = maxi(main.sheet.art.icons.find(who), 0)
+	marks.draw_texture_rect_region(_icons, Rect2(q - Vector2.ONE * 13.0, Vector2.ONE * 26.0), Rect2((i % 8) * 128, int(i / 8.0) * 128, 128, 128))
+
 func _draw_marks() -> void:
 	var c := at(here)
 	var yaw: float = main.hero.yaw
@@ -172,7 +180,7 @@ func _draw_marks() -> void:
 		if _inside(at(Vector2(b.x, b.z)), 9.0): _dot(at(Vector2(b.x, b.z)), 4.5, Color(0.47, 0.29, 0.16), Color.WHITE)
 		for p in main.world.people.list:
 			var q := at(Vector2(p.node.position.x, p.node.position.z))
-			if _inside(q, 9.0): _dot(q, 4.5, GOLD, INK)
+			if _inside(q, 15.0): _person(q, p.who)
 		var l := PackedVector2Array()
 		for q in main.walker.line(): l.append(at(q))
 		if l.size() > 1:

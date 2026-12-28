@@ -42,7 +42,8 @@ _J = json.load(open(HERE.parent / "results" / "terrain" / "offshore.json"))["ran
 _SIDE = max(_J[2], _J[3]) * 2 + 200.0   # 어장 전체와 둘레 100 m
 SEA = dict(x0=_J[0] - _SIDE / 2, z0=_J[1] - _SIDE / 2, w=_SIDE, h=_SIDE)  # 원해의 지도가 덮는 범위 (정사각형)
 ICONS = ["home", "house", "jetty", "ship", "boat", "tour", "fish", "person", "well", "store", "bridge", "grain", "leaf", "pig", "sheep", "smoke", "sword", "hay",
-         "rack", "sail", "pin"]
+         "rack", "sail", "pin", "wife", "lady"]
+PEOPLE = {"person", "wife", "lady"}  # 중요한 사람은 같은 패의 바탕만 금빛으로 한다
 # 누르면 물어보는 것은 밀랍 도장으로 그린다. 붉은 것은 다른 맵으로 나가는 곳뿐이다 (사용자가 정함)
 SEALS = {"home": (158, 32, 28), "sail": (158, 32, 28), "ship": (44, 74, 58), "boat": (44, 74, 58), "tour": (44, 74, 58)}
 ss = lambda a, b, v: (lambda k: k * k * (3 - 2 * k))(np.clip((v - a) / (b - a), 0, 1))  # noqa: E731
@@ -372,8 +373,20 @@ def icons(out):
                     poly((50, 50), t, (50 + 9 * math.sin(b), 50 - 9 * math.cos(b)), f=f)
         elif name == "fish":
             el(47, 50, 22, 12); poly((63, 50), (80, 37), (76, 50), (80, 63)); el(35, 47, 2.6, f=0); ln((45, 41), (48, 50), (45, 59), w=2.5, f=0)  # noqa: E702
-        elif name == "person":
-            el(50, 34, 10); poly((33, 76), (37, 52), (44, 47), (56, 47), (63, 52), (67, 76))  # noqa: E702
+        elif name in PEOPLE:
+            # 가슴 위의 윤곽. 아내는 땋은 머리, 영주의 아내는 관과 푼 머리로 구분한다
+            el(50, 41, 10, 11.5)
+            sh = [(24, 77), (26, 67), (33, 60), (43, 56), (45, 50)]
+            poly(*sh, *[(100 - x, y) for x, y in reversed(sh)])
+            if name == "wife":
+                el(50, 37, 12.5, 11)
+                for s in (-1, 1):
+                    for i in range(4): el(50 + s * (12.5 + i * 0.7), 43 + i * 6, 3.6, 4)  # noqa: E701
+            if name == "lady":
+                for s in (-1, 1):  # 어깨까지 푼 머리: 목의 양옆에 틈을 두어 얼굴이 둥글게 읽힌다
+                    poly(*[(50 + s * (x - 50), y) for x, y in ((57, 32), (62.5, 36), (64.5, 46), (68, 56), (66, 61), (60, 60), (60.5, 50))])
+                ln((38, 32.5), (62, 32.5), w=2.6, f=0)
+                poly((38.5, 31), (36, 19.5), (43.5, 25), (50, 16.5), (56.5, 25), (64, 19.5), (61.5, 31))
         elif name == "well":
             ln((33, 58), (33, 28), w=5); ln((67, 58), (67, 28), w=5); ln((28, 32), (72, 32), w=5); ln((50, 32), (50, 46), w=2.5); poly((44, 45), (56, 45), (54, 54), (46, 54))  # noqa: E702
             poly((27, 58), (73, 58), (69, 76), (31, 76)); ln((29, 67), (71, 67), w=2, f=0)  # noqa: E702
@@ -383,11 +396,22 @@ def icons(out):
             ln((22, 58), (36, 47), (64, 47), (78, 58), w=7)
             for x in (30, 43, 57, 70): ln((x, 50), (x, 36), w=3.5)  # noqa: E701
             ln((25, 42), (38, 34), (62, 34), (75, 42), w=3.5); ln((26, 70), (37, 66), (48, 70), (59, 66), (74, 70), w=3.5)  # noqa: E702
-        elif name == "grain":
-            for x, t in ((50, 26), (35, 33), (65, 33)):
-                ln((50 + (x - 50) * 0.25, 78), (x, t + 10), w=3)
-                for i in range(4):
-                    for s in (-1, 1): el(x + s * 4.2, t + 4 + i * 7.5, 3.6, 5)  # noqa: E701
+        elif name == "grain":  # 보리 이삭 하나: 두 줄로 붙은 낟알과 길게 뻗은 까끄라기
+            ln((50, 83), (50, 60), w=3.6)
+            for i in range(4):     # 까끄라기
+                for s in (-1, 1):
+                    ln((50 + s * 7, 60 - i * 9.5), (50 + s * (19 - i * 2.6), 37 - i * 6.5), w=2.0)
+            ln((50, 30), (50, 12), w=2.0)
+
+            def seed(x, y, k, f, g):  # 끝이 뾰족한 낟알
+                t = np.linspace(0, math.pi, 14)
+                q = [(3.9 * math.sin(v) ** 0.85, -7.4 * math.cos(v)) for v in t] + [(-3.9 * math.sin(v) ** 0.85, 7.4 * math.cos(v)) for v in t]
+                poly(*[(x + g * (u * math.cos(k) - v * math.sin(k)), y + g * (u * math.sin(k) + v * math.cos(k))) for u, v in q], f=f)
+
+            todo = [(50 + s * 5.2, 62 - i * 9.5, s * 0.50) for i in range(4) for s in (-1, 1)] + [(50, 26, 0.0)]
+            for q in todo:         # 낟알 둘레를 비워 하나하나 떨어져 보이게 한다
+                seed(*q, 0, 1.32)
+                seed(*q, 255, 1.0)
         elif name == "leaf":
             for a in (-50, 0, 50):
                 b = math.radians(a)
@@ -430,7 +454,7 @@ def icons(out):
             c = c * (1 - 0.75 * g[..., None]) + np.array([250, 226, 190], np.float32) * 0.75 * g[..., None]
         else:     # 뼈로 깎은 패
             c = np.empty((N, N, 3), np.float32)
-            c[:] = (238, 224, 192)
+            c[:] = (232, 180, 72) if name in PEOPLE else (238, 224, 192)
             c *= (1 - 0.18 * ss(30, 43, r))[..., None]
             ring = np.clip((r - 38.5) * U / 2, 0, 1)
             c = c * (1 - ring[..., None]) + np.array([62, 40, 26], np.float32) * ring[..., None]

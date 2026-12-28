@@ -225,7 +225,7 @@ static func _open(g: Dictionary, p: Vector2, q: Vector2, most: float) -> bool:
 
 # ---------------------------------------------------------------- 시작과 끝
 
-# 지도에서 고른 곳으로 간다. to는 {at, follow(움직이는 것의 사전), look(다 와서 바라볼 자리), then(다 와서 할 일)}
+# 지도에서 고른 곳으로 간다. to는 {at, follow(움직이는 것의 사전), look(다 와서 바라볼 자리)}
 func go(to: Dictionary) -> void:
 	spot = to
 	on = true
@@ -337,13 +337,10 @@ func drive(dt: float, stick: Dictionary) -> Dictionary:
 
 # 다 왔다: 고른 것을 바라보고 선다
 func _arrive() -> Dictionary:
-	var then: Callable = spot.get("then", Callable())
 	var to: Vector2 = _target() if spot.has("follow") else spot.get("look", spot.at)
 	var d := to - _here()
 	if d.length() > 0.5: main.hero.target_yaw = atan2(d.x, d.y)
-	var r := _halt()
-	if then.is_valid(): then.call()
-	return r
+	return _halt()
 
 # 카메라를 가는 쪽의 뒤로 천천히 돌린다. 손가락으로 돌린 뒤 3초 동안은 그대로 둔다
 func _camera(dt: float, yaw: float) -> void:

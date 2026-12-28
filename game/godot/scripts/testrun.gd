@@ -4325,7 +4325,8 @@ func _mapui() -> void:
 	for i in 3: _step(dt, IDLE)
 	if not Rect2(Vector2.ZERO, sh.view.size).has_point(sh.at(sh.here)): bad.append("밭에서 열면 내가 보이지 않음")
 	sh.toggle(false)
-	main.hero.place(6.0, 22.0, 0.0)
+	var inn: Vector2 = main.world.from_house(1.0, 1.2) # 집 안에서 골라도 된다
+	main.hero.place(inn.x, inn.y, 0.0)
 	for i in 3: _step(dt, IDLE)
 	sh.toggle(true)
 	if sh._tw: sh._tw.custom_step(1.0)
@@ -4338,8 +4339,8 @@ func _mapui() -> void:
 		_step(dt, IDLE)
 		waited += 1
 		while main.walker._task >= 0 and not WorkerThreadPool.is_task_completed(main.walker._task): await get_tree().process_frame # 시험은 진짜 시간보다 빨리 돈다
-	print("  선착장까지 걸어가 배를 타기까지 %.0f초" % (waited * dt))
-	if not main.sea.on: bad.append("배를 타러 가지 못함")
+	print("  고른 뒤 원해로 넘어가기까지 %.1f초" % (waited * dt))
+	if not main.sea.on or waited * dt > 3.0: bad.append("원해로 바로 넘어가지 않음")
 	for i in 60: _step(dt, IDLE)
 	main.ride.go_home()
 	for i in 120: _step(dt, IDLE)
@@ -4516,9 +4517,9 @@ func _walkto() -> void:
 	if sh._tw: sh._tw.custom_step(1.0)
 	for i in 3: _step(dt, IDLE)
 	var well := Vector2.ZERO
-	for s in sh.spots: if s.name == "우물": well = s.at
+	for s in sh.spots: if s.name == "수련장": well = s.at
 	_sheet_tap(sh.view.position + sh.at(well) + Vector2(6, 5))
-	if not wk.on or wk.spot.get("look", Vector2.ZERO) != well: bad.append("우물을 눌러도 가지 않음 %s" % wk.spot)
+	if not wk.on or wk.spot.get("look", Vector2.ZERO) != well: bad.append("수련장을 눌러도 가지 않음 %s" % wk.spot)
 	if main.input.stick != null or not main.input.look.is_empty(): bad.append("지도를 누른 손가락이 조작으로 샘")
 	var goal_now := [{}]
 	var wk_aim := func() -> Vector2: return goal_now[0].follow.pos if goal_now[0].has("follow") else goal_now[0].get("at", Vector2.ZERO)
@@ -4555,7 +4556,7 @@ func _walkto() -> void:
 		return r
 	var res: Dictionary = await follow.call(60.0)
 	if sh.visible: bad.append("지도가 닫히지 않음")
-	print("  우물까지: %.0f초, %.0f m, 남은 거리 %.1f m" % [res.t, res.way, Vector2(h.position.x, h.position.z).distance_to(well)])
+	print("  수련장까지: %.0f초, %.0f m, 남은 거리 %.1f m" % [res.t, res.way, Vector2(h.position.x, h.position.z).distance_to(well)])
 	# 모든 장소를 차례로
 	var worst := {"ms": 0.0, "jerk": 0.0}
 	var all := []
