@@ -1629,8 +1629,8 @@ func _face_seen(p: Dictionary, file: String) -> void:
 	var cam: Camera3D = main.camera
 	var to: Vector3 = at.basis.orthonormalized().inverse() * (cam.global_position - mid).normalized()
 	var px := cam.unproject_position(mid)
-	print("SEEN %s yaw %.2f pitch %.2f x %.1f y %.1f px_per_m %.1f dist %.3f" % [file, rad_to_deg(atan2(to.x, to.z)), rad_to_deg(asin(clampf(to.y, -1.0, 1.0))),
-		px.x, px.y, (cam.unproject_position(mid + cam.global_basis.y * 0.1) - px).length() * 10.0, cam.global_position.distance_to(mid)])
+	print("SEEN %s yaw %.2f pitch %.2f x %.1f y %.1f px_per_m %.1f dist %.3f view %.0f" % [file, rad_to_deg(atan2(to.x, to.z)), rad_to_deg(asin(clampf(to.y, -1.0, 1.0))),
+		px.x, px.y, (cam.unproject_position(mid + cam.global_basis.y * 0.1) - px).length() * 10.0, cam.global_position.distance_to(mid), main.get_viewport().get_visible_rect().size.y])
 
 # 노 젓기의 조작을 시험한다 (#61): 빨라지고 느려지는 시간, 도는 시간, 손과 노의 사이, 아무렇게나 몰 때 뭍과 선착장과 바위를 뚫거나
 # 끼지 않는지, 카메라가 튀지 않는지, 돌아와 내릴 수 있는지. --minutes=아무렇게나 모는 시간(분), --out=<파일>에 다닌 자리를 적는다
