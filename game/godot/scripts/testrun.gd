@@ -2183,6 +2183,31 @@ func _seaboat() -> void:
 	var N := int(args.get("n", "1800"))
 	var wet := 0
 	var most := 0
+	var rail := []
+	var holes := []
+	var keel := -0.25
+	if RaidShip.on(): # 레이드 배는 뱃전의 선을 모델에서 읽고, 노를 내미는 구멍도 함께 본다 (#64)
+		var hull := PackedVector3Array()
+		var m: Mesh = main.world.yard.boats[0][0].mesh
+		for k in m.get_surface_count(): hull.append_array(m.surface_get_arrays(k)[Mesh.ARRAY_VERTEX])
+		for k in 25:
+			var z := lerpf(-8.4, 8.4, k / 24.0)
+			for sd in [-1.0, 1.0]:
+				var wide := 0.0
+				for v in hull: if absf(v.z - z) < 0.45 and v.y < 2.2: wide = maxf(wide, v.x * sd)
+				var top := -9.0
+				for v in hull: if absf(v.z - z) < 0.45 and v.x * sd > wide - 0.12: top = maxf(top, v.y)
+				rail.append(Vector3(sd * wide, top, z))
+		for q in JSON.parse_string(FileAccess.get_file_as_string(RaidShip.INFO)).ship.locks:
+			for sd in [-1.0, 1.0]: holes.append(Vector3(sd * q[0], q[1], q[2]))
+		for v in hull: if absf(v.z) < 1.0: keel = minf(keel, v.y)
+	else:
+		for k in 13:
+			var z := lerpf(-2.6, 2.6, k / 12.0)
+			var hb := pow(maxf(1.0 - pow(absf(z) / 3.1, 2.3), 0.0), 0.8)
+			for sd in [-1.0, 1.0]: rail.append(Vector3(sd * 0.80 * hb, 0.45 + 0.55 * pow(absf(z) / 3.1, 2.0), z))
+	var over_hole := -9.0
+	var drowned := 0
 	for i in N:
 		var a := i * dt * 0.25
 		var stick := {"x": sin(a) * 0.5, "y": -0.85, "m": 0.95, "run": false} if i > 120 else {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
@@ -2193,26 +2218,33 @@ func _seaboat() -> void:
 		main.sea.ride(main.world.yard.boats[0][1], 0.0001)
 		us += Time.get_ticks_usec() - t0
 		var tf: Transform3D = main.world.yard.boats[0][0].transform
-		for k in 13: # 뱃전을 따라: 물의 높이가 뱃전보다 얼마나 낮은가
-			var z := lerpf(-2.6, 2.6, k / 12.0)
-			var hb := pow(maxf(1.0 - pow(absf(z) / 3.1, 2.3), 0.0), 0.8)
-			for sd in [-1.0, 1.0]:
-				var g: Vector3 = tf * Vector3(sd * 0.80 * hb, 0.45 + 0.55 * pow(absf(z) / 3.1, 2.0), z)
-				over = maxf(over, main.sea.height(Vector2(g.x, g.z)) - g.y)
-		var c: Vector3 = tf * Vector3(0, -0.25, 0) # 배의 바닥
+		for q in rail: # 뱃전을 따라: 물의 높이가 뱃전보다 얼마나 낮은가
+			var g: Vector3 = tf * q
+			over = maxf(over, main.sea.height(Vector2(g.x, g.z)) - g.y)
+		var deep := -9.0
+		for q in holes:
+			var g: Vector3 = tf * q
+			deep = maxf(deep, main.sea.height(Vector2(g.x, g.z)) - g.y)
+		over_hole = maxf(over_hole, deep)
+		drowned += int(deep > 0.0)
+		var c: Vector3 = tf * Vector3(0, keel, 0) # 배의 바닥
 		dry = minf(dry, main.sea.height(Vector2(c.x, c.z)) - c.y)
 		var e := tf.basis.get_euler()
 		tilt = Vector2(maxf(tilt.x, absf(e.x)), maxf(tilt.y, absf(e.z)))
 		var p: Vector3 = main.camera.position
 		low = minf(low, p.y - main.sea.height(Vector2(p.x, p.z)))
 		ys.append(p.y)
+		if maxf(r.dark, r.rig.dark) > 0.5: ys.clear() # 화면이 닫힌 사이에 자리를 옮기는 것은 보이지 않는다
 		if ys.size() > 2: jerk = maxf(jerk, absf(ys[-1] - 2.0 * ys[-2] + ys[-3]))
 	print("원해의 배: 물이 뱃전보다 %.2f m 아래(가장 가까울 때), 바닥이 잠긴 깊이 최소 %.2f m, 기울기 앞뒤 %.1f도 옆 %.1f도, 카메라와 물 최소 %.2f m, 카메라의 튐 %.1f mm, 물결을 타는 셈 %.0f us, 나아간 거리 %.0f m" % [-over, dry, rad_to_deg(tilt.x), rad_to_deg(tilt.y), low, jerk * 1000.0, float(us) / N, r.at.length()])
 	var bad := []
+	if not holes.is_empty(): print("노 구멍: 물이 가장 가까울 때 %.2f m, 물에 잠긴 때 %.1f%%" % [-over_hole, 100.0 * drowned / N])
 	print("물보라: 튀는 시간 %.0f%%, 모두 %d조각, 한꺼번에 많아야 %d조각" % [100.0 * wet / N, r.spray.made, most])
 	if over > -0.03: bad.append("물이 뱃전을 넘음")
 	if dry < 0.05: bad.append("배가 물 위로 뜸")
 	if low < 0.3: bad.append("카메라가 물에 가까움")
+	if jerk > 0.02: bad.append("카메라가 튐")
+	if 100.0 * drowned / N > 1.0 and not args.has("rough"): bad.append("노 구멍으로 물이 듦")
 	print("원해 시험: ", "통과" if bad.is_empty() else str(bad))
 
 # 배의 바닥에 쌓인 고기와 덕장에 건 고기를 굽는다: --test=fishfilm --shots= --haul=마릿수

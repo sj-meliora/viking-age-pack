@@ -116,7 +116,7 @@ static func fit(main) -> void:
 	for q in [[0.0, 9.6], [0.9, 8.2], [1.7, 5.6], [2.3, 2.8], [2.5, 0.0]]:
 		for sx in ([1.0] if q[0] == 0.0 else [1.0, -1.0]):
 			for sz in ([1.0] if q[1] == 0.0 else [1.0, -1.0]): ride.hull.append(Vector2(q[0] * sx, q[1] * sz))
-	main.sea.look = {"hull_line": 0.13, "hull_foam": 0.62}
+	main.sea.look = {"hull_line": 0.13, "hull_foam": 0.62, "hull_form": Vector4(2.0, 1.0, 1.15, 1.0), "hull_span": Vector2(-0.55, 0.60)} # 선체의 단면을 재서 맞춘 값
 	if main.sea.mat != null: for k in main.sea.look: main.sea.mat.set_shader_parameter(k, main.sea.look[k])
 	was.added = [sh, ride.crew]
 

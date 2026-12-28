@@ -35,6 +35,7 @@ void vertex() {
 	if (oar_px > 0.0) {
 		float px = 2.0 * -(VIEW_MATRIX * vec4(wv, 1.0)).z / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
 		VERTEX.yz += NORMAL.yz * max(oar_px * px * 0.5 - 0.034, 0.0);
+		UV.y += fract(float(INSTANCE_ID) * 0.618034); // 노마다 나뭇결의 자리를 옮긴다. 같으면 옹이가 한 줄로 이어져 갈색 얼룩으로 보인다
 	}
 	outer = smoothstep(0.0, 0.25, NORMAL.x * sign(VERTEX.x) + 0.35 * NORMAL.z * sign(VERTEX.z)) * (1.0 - oar); // 바깥을 보는 널
 }
@@ -52,6 +53,9 @@ void fragment() {
 	if (snow_amount > 0.001) ALBEDO = mix(ALBEDO, SNOW_COL, snow_on(up, dot(c, vec3(0.4)), 0.5, 0.8) * (1.0 - wet) * (1.0 - swept));
 	ROUGHNESS = mix(rough, 0.32, wet * 0.8);
 	SPECULAR = mix(0.2, 0.5, wet);
+	// 아래로 벌어진 뱃전에 비치는 것은 하늘이 아니라 어두운 물이다. 그대로 두면 젖은 띠가 하늘빛을 받아 물가에 흰 줄이 생긴다. 원해에서만 쓴다 (#64)
+	float below = smoothstep(0.10, -0.15, (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).y);
+	SPECULAR *= 1.0 - below * outer * smoothstep(1.0, 1.05, sea_k);
 	EMISSION = ALBEDO * sea_light * sea_k * outer * (0.62 - 0.38 * up) * (1.0 - smoothstep(0.0, 0.9, wy) * 0.6);
 	// 원해에서는 배 안쪽의 널에도 밝은 바닥과 하늘에서 되비친 빛이 든다. 없으면 그늘진 안쪽이 새까맣다 (#79)
 	EMISSION += ALBEDO * sea_light * max(sea_k - 1.0, 0.0) * (1.0 - outer) * (1.0 - oar) * 0.75;

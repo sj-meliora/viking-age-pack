@@ -27,6 +27,10 @@ uniform mat4 hull_inv;
 uniform vec4 hull_dim = vec4(0.0); // 물선의 반길이, 반폭(m), 빠르기(m/s), 거품이 뒤로 흐른 거리(m)
 uniform float hull_shade = 0.62;
 uniform float hull_foam = 0.40;
+// 선체의 모양: 물선의 반폭은 폭 × (1 - s^x)^y이고, 높이 h에서는 h·z - h²·w만큼 넓다. 처음 값은 낚싯배, 레이드 배는 raidship.gd가 넣는다.
+// 실제 선체보다 넓게 자르면 물이 비어서, 뱃전 밑에 뒤의 하늘빛이 흰 줄로 보인다 (#64)
+uniform vec4 hull_form = vec4(2.1, 1.0, 1.40, 3.0);
+uniform vec2 hull_span = vec2(-0.30, 0.30); // 단면을 맞춘 높이의 범위 (m)
 uniform float hull_line = 0.045;
 // 항적 (wake.gd)
 uniform sampler2D wake_tex : filter_linear, repeat_disable;
@@ -210,11 +214,11 @@ void fragment() {
 		vec3 q = (hull_inv * vec4(wpos, 1.0)).xyz;
 		vec2 hq = abs(q.xz);
 		if (hq.x < hull_dim.y + 1.2 && hq.y < hull_dim.x + 1.2) {
-			float sunk = clamp(q.y, -0.30, 0.60); // 이 자리의 배가 잠긴 깊이
+			float sunk = clamp(q.y, hull_span.x, hull_span.y); // 이 자리의 배가 잠긴 깊이
 			float hs = clamp(hq.y / hull_dim.x, 0.0, 0.995);
-			float hb = 1.0 - pow(hs, 2.3);
-			float hk = hull_dim.y / hull_dim.x * 1.84 * pow(hs, 1.3) * pow(hb, -0.2);
-			float he = max((hq.x - hull_dim.y * pow(hb, 0.8)) / sqrt(1.0 + hk * hk), hq.y - hull_dim.x) - sunk * 0.95;
+			float hb = 1.0 - pow(hs, hull_form.x);
+			float hk = hull_dim.y / hull_dim.x * hull_form.x * hull_form.y * pow(hs, hull_form.x - 1.0) * pow(hb, hull_form.y - 1.0);
+			float he = max((hq.x - hull_dim.y * pow(hb, hull_form.y)) / sqrt(1.0 + hk * hk), hq.y - hull_dim.x) - sunk * (hull_form.z - sunk * hull_form.w);
 			if (he < -0.06) discard;
 			hull_ao = exp(-max(he, 0.0) / 0.20) * hull_shade;
 			float run = clamp(hull_dim.z / 2.0, 0.0, 1.0);

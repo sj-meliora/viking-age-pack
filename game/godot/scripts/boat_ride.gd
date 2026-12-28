@@ -161,7 +161,7 @@ func sail(p: Vector2, y: float) -> void:
 	_board(p, y)
 
 func _sweep(k: float) -> void:
-	for m in ["hull", "oar"]:
+	for m in ["hull", "oar", "rope"]:
 		if yard.mats.has(m): yard.mats[m].set_shader_parameter("swept", k)
 
 # 배에서 내려 선착장에 선다

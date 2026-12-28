@@ -59,7 +59,7 @@ func step(dt: float, sea: Sea, tf: Transform3D, vel: Vector2, v: float, eye: Vec
 		var sd := -1.0 if rng.randf() < 0.5 else 1.0
 		var z := stem + 0.10 - rng.randf() * rng.randf() * 1.0
 		# 물선의 바깥: 뱃전은 위로 갈수록 벌어지므로 그만큼 더 비켜야 배 안으로 튀지 않는다
-		var wide := beam * pow(maxf(1.0 - pow(clampf(z / stem, 0.0, 1.0), 2.3), 0.0), 0.8)
+		var wide := beam * pow(maxf(1.0 - pow(clampf(z / stem, 0.0, 1.0), 2.05), 0.0), 1.0)
 		var at := tf * Vector3(sd * (wide + 0.12), 0.0, z)
 		at.y = sea.height(Vector2(at.x, at.z)) + 0.02
 		var out := tf.basis * Vector3(sd, 0, 0.25)
