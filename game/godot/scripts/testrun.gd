@@ -1718,7 +1718,7 @@ func _bakecrew() -> void:
 	var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
 	var co: PackedColorArray = arr[Mesh.ARRAY_COLOR]
 	raw.append_array(uv.to_byte_array())
-	for c in co: raw.append_array([c.r8, c.g8, c.b8, 255])
+	for c in co: raw.append_array([c.r8, c.g8, c.b8, c.a8])
 	raw.append_array((arr[Mesh.ARRAY_INDEX] as PackedInt32Array).to_byte_array())
 	raw.append_array(pos.get_data())
 	raw.append_array(nor.get_data())

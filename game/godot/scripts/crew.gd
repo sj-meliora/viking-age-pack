@@ -85,7 +85,7 @@ func setup(world: World, ship: Dictionary, oar_mesh: Mesh, wood: Material) -> vo
 		ns.append(Vector3.UP)
 		uvs.append(Vector2(uv[i * 2], uv[i * 2 + 1]))
 		uv2.append(Vector2((i + 1.5) / w, 0.0))
-		cs.append(Color8(col[i * 4], col[i * 4 + 1], col[i * 4 + 2]))
+		cs.append(Color8(col[i * 4], col[i * 4 + 1], col[i * 4 + 2], col[i * 4 + 3]))
 	list.clear()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 845
