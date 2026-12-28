@@ -10,6 +10,7 @@ import json, os, struct, sys
 import numpy as np
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
+from scipy.interpolate import PchipInterpolator
 from scipy.spatial import cKDTree
 sys.path.insert(0, os.path.dirname(__file__))
 import common as C
@@ -175,6 +176,19 @@ def band_rim(cfg, hp):
         t = h["uv"][:, 1][:, None] - np.array(S["strips"]); on = h["uv"][:, 0] > S["u"]; e = S["rows"][0]; rim = on & ((t > -1e-3) & (t < e[2] + 1e-4)).any(1); body = on & ((t > .4 * e[3]) & (t < e[3])).any(1)
         P = h["pos"].astype(float); d, i = cKDTree(P[body]).query(P[rim], k=8); way = P[body][i].mean(1) - P[rim]; h["pos"] = h["pos"].copy(); h["pos"][rim] += (way / np.linalg.norm(way, axis=1)[:, None] * S["back"]).astype(h["pos"].dtype); print("머리띠의 앞 가장자리 점 %d개를 %.1f mm 물림" % (rim.sum(), S["back"] * 1000))
     h["uv"] = uv; print("머리띠의 천을 두께면까지 이어 입힘: 점 %d개" % n); return hp
+
+
+def temple(cfg, hp):
+    """관자놀이부터 뒤쪽의 머리(살, 귀, 띠, 머리카락)를 가운데로 좌우 똑같이 조금 좁힌다.
+    정면에서 띠와 관자놀이가 원본보다 양쪽 평균으로 3~5 mm 바깥에 있어서 이마가 넓어 보였다(사용자 12-28: "헤어라인이 살짝 더 넓고 이게 인상에 미치는 영향이 크네").
+    머리선은 y -0.09~-0.08 m에 있다. 띠만 들이고 머리선을 두면 그 사이의 옆머리가 얇아져서 이마가 더 넓어 보이므로, 머리선을 띠보다 조금 더 들인다.
+    narrow: 앞뒤 자리(m)마다 좁히는 비율 [[y, 비율]…], mid: 얼굴의 가운데(m), z: 높이로 [시작, 다 좁히는 곳], parts: 옮길 부분(띠와 땋은 머리는 hair)"""
+    S = cfg["head_reuse"].get("temple")
+    if not S or not S.get("on", True): return hp
+    st = lambda v, a, b: (lambda t: t * t * (3 - 2 * t))(np.clip((v - a) / (b - a), 0, 1)); far = 0; N = np.array(S["narrow"], float); by = lambda y: PchipInterpolator(*N.T)(np.clip(y, *N[[0, -1], 0]))
+    for k in S.get("parts", ["skin", "hair", "strand", "lash"]):
+        p = hp["parts"][k]["pos"]; q = p.astype(float).copy(); d = (q[:, 0] - S["mid"]) * by(q[:, 1]) * st(q[:, 2], *S["z"]); q[:, 0] -= d; hp["parts"][k]["pos"] = q.astype(p.dtype); far = max(far, np.abs(d).max())
+    print("관자놀이부터 뒤를 좁힘: 가장 많이 들어간 곳 %.1f mm" % (far * 1000)); return hp
 
 
 def uv_patch(cfg, hp):

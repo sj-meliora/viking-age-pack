@@ -141,7 +141,7 @@ def main(cfg_path, out, dest):
     limb = limb_mesh(cfg, tp, hp, dn, bn)
     if "fine" in cfg:
         import fine; limb = fine.refine(limb, cfg["fine"])
-    skin = head_mesh(hp, names, "skin", bn, dn["v"])
+    HD.temple(cfg, hp); skin = head_mesh(hp, names, "skin", bn, dn["v"])
     hair, strand, lash = (head_mesh(hp, names, k) for k in ("hair", "strand", "lash"))
     LC = cfg.get("hair", {}).get("lining_cut")
     if LC:
