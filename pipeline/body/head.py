@@ -177,6 +177,93 @@ def band_rim(cfg, hp):
     h["uv"] = uv; print("머리띠의 천을 두께면까지 이어 입힘: 점 %d개" % n); return hp
 
 
+def uv_patch(cfg, hp):
+    """살 아틀라스의 한 구역에 잘못 묻은 색을 가린다: 그 구역에서 정한 밝기를 넘는 점을 다른 화소(to)를 가리키게 한다. 아틀라스는 칠하지 않는다. 두 귀는 위아래가 거울이라 함께 고친다."""
+    from PIL import Image
+    S = cfg["head_reuse"].get("uv_patch")
+    if not S or not S.get("on", True): return hp
+    im = np.asarray(Image.open(C.at(cfg["head_reuse"]["atlas"])).convert("RGB"), np.float32).mean(-1); H, W = im.shape; sk = hp["parts"]["skin"]; tri = sk["tri"].copy(); kept = np.nonzero(hp["skin_keep"])[0]; T = tri[kept]; n0 = len(sk["uv"]); add, nuv = [], []
+    for o in S["areas"]:
+        for side in (0, 1):
+            u = sk["uv"] * [W, H]; v = u[:, 1] if side == 0 else H - u[:, 1]; b = o["box"]; near = (u[:, 0] > b[0]) & (u[:, 0] < b[1]) & (v > b[2]) & (v < b[3]); c = u[T].mean(1); lum = im[np.clip(c[:, 1].astype(int), 0, H - 1), np.clip(c[:, 0].astype(int), 0, W - 1)]
+            hit = np.nonzero(near[T].any(1) & (lum > o["bright"]))[0]; vs = np.unique(T[hit]); m = np.full(n0, -1); m[vs] = n0 + sum(map(len, add)) + np.arange(len(vs)); tri[kept[hit]] = m[T[hit]]
+            q = np.array(o["to"], float) + (u[vs] - u[vs].mean(0)) * o.get("keep", .1) * [1, 1 if side == 0 else -1] if len(vs) else np.zeros((0, 2)); add.append(vs); nuv.append(np.stack([q[:, 0] / W, (q[:, 1] if side == 0 else H - q[:, 1]) / H], 1)); print("잘못 묻은 색을 가림, %s(%s): 삼각형 %d개" % (o["name"], "오른쪽" if side == 0 else "왼쪽", len(hit)))
+    vs = np.concatenate(add)
+    for k, v in list(sk.items()):
+        if isinstance(v, np.ndarray) and len(v) == n0 and k != "tri": sk[k] = np.concatenate([v, v[vs] if k != "uv" else np.concatenate(nuv).astype(v.dtype)])
+    sk["tri"] = tri; hp["skin_body"] = np.concatenate([hp["skin_body"], hp["skin_body"][vs]]); return hp
+
+
+def lash_curl(cfg, hp):
+    """윗속눈썹을 앞으로 뻗어 위로 말리는 가닥으로 다시 만든다. 뿌리와 뼈의 무게는 0.1.102의 가닥에서 그대로 가져온다.
+    0.1.102의 가닥은 정면 사진에만 맞춰서 2~3 mm로 짧게 서 있었다. 원본을 옆에서 보면 앞으로 8 mm쯤 뻗어 말려 있고, 정면에서는 그 길이가 줄어 짧게 보인다.
+    한 가닥은 세모난 대롱(turn 마디)이라 어느 쪽에서 봐도 폭이 있다. count: 눈마다 가닥 수, length/side: 눈머리에서 눈꼬리까지의 길이(m)와 바깥으로 벌어지는 몫, lift: 뿌리와 끝에서 위로 향하는 각(도),
+    width: 뿌리의 폭(m), clump: 끝이 모이는 가닥 수와 모이는 몫, wild: 길이와 방향의 흩어짐"""
+    S = cfg["head_reuse"].get("lash")
+    if not S or not S.get("on", True) or "lash" not in hp["parts"]: return hp
+    from scipy.sparse.csgraph import connected_components
+    q = hp["parts"]["lash"]; P = q["pos"].astype(float); T = q["tri"]; n = len(P); lab = connected_components(csr_matrix((np.ones(2 * len(T)), (np.r_[T[:, 0], T[:, 1]], np.r_[T[:, 1], T[:, 2]])), (n, n)), directed=False)[1]
+    size = np.bincount(lab)[lab]; old = size == 5; root = np.array([np.nonzero(lab == c)[0][:2] for c in np.unique(lab[old])]); R = P[root].mean(1); mid = R[:, 0].mean(); rng = np.random.default_rng(S.get("seed", 7)); K = S["turn"]; pos, nrm, tri, src = [], [], [], []; at = 0
+    for side in (-1, 1):
+        k = np.nonzero((R[:, 0] - mid) * side > 0)[0]; k = k[np.argsort(R[k, 0] * side)]; C0 = R[k]; u = np.r_[0, np.cumsum(np.linalg.norm(np.diff(C0, axis=0), axis=1))]; u /= u[-1]; N = S["count"]
+        t = np.clip((np.arange(N) + .5 + rng.uniform(-.3, .3, N)) / N, 0, 1); base = np.stack([np.interp(t, u, C0[:, i]) for i in range(3)], 1); own = root[k[np.abs(u[None] - t[:, None]).argmin(1)], 0]
+        length = np.interp(t, *S["length"]) * (1 + rng.uniform(-1, 1, N) * S["wild"][0]); out = np.interp(t, *S["side"]) + rng.uniform(-1, 1, N) * S["wild"][1]; g = np.arange(N) // S["clump"][0]; out += (np.array([out[g == x].mean() for x in g]) - out) * .5
+        h = np.stack([out * side, -np.ones(N), np.zeros(N)], 1); h /= np.linalg.norm(h, axis=1)[:, None]; w = np.linspace(0, 1, 24); a = np.radians(S["lift"][0] + (S["lift"][1] - S["lift"][0]) * w ** S.get("bend", 1.2))
+        fw, up = np.r_[0, np.cumsum((np.cos(a[1:]) + np.cos(a[:-1])) / 2 * np.diff(w))], np.r_[0, np.cumsum((np.sin(a[1:]) + np.sin(a[:-1])) / 2 * np.diff(w))]; z = np.linspace(0, 1, K + 1); fw, up = np.interp(z, w, fw), np.interp(z, w, up)
+        line = base[:, None] + length[:, None, None] * (h[:, None] * fw[None, :, None] + np.array([0, 0, 1.0]) * up[None, :, None]); mean = np.stack([line[g == x].mean(0) for x in g]); line += (mean - line) * (S["clump"][1] * z ** 1.5)[None, :, None]
+        rad = S["width"] / np.sqrt(3) * np.maximum(1 - z ** S.get("taper", 1.6), .0)
+        for i in range(N):
+            c = line[i]; d = np.gradient(c, axis=0); d /= np.linalg.norm(d, axis=1)[:, None]; b = np.cross(d, [0, 0, 1.0]); b /= np.linalg.norm(b, axis=1)[:, None]; e = np.cross(b, d)
+            for f in (0, 2 * np.pi / 3, 4 * np.pi / 3): o = b * np.sin(f) + e * np.cos(f); pos.append(c[:-1] + o[:-1] * rad[:-1, None]); nrm.append(o[:-1])
+            pos.append(c[-1:]); nrm.append(d[-1:]); m = 3 * K + 1; src += [own[i]] * m; ix = lambda r, j: at + r * K + j
+            for r in range(3):
+                r2 = (r + 1) % 3
+                for j in range(K - 1): tri += [[ix(r, j), ix(r2, j), ix(r2, j + 1)], [ix(r, j), ix(r2, j + 1), ix(r, j + 1)]]
+                tri.append([ix(r, K - 1), ix(r2, K - 1), at + 3 * K])
+            at += m
+    stay = np.nonzero(~old)[0]; new = np.full(n, -1); new[stay] = np.arange(len(stay)); keep = new[T[~old[T].any(1)]]; src = np.array(src); pos = np.concatenate(pos); nrm = np.concatenate(nrm)
+    for key, v in list(q.items()):
+        if isinstance(v, np.ndarray) and len(v) == n and key != "tri": q[key] = np.concatenate([v[stay], v[src]])
+    q["pos"][len(stay):] = pos.astype(q["pos"].dtype); q["nrm"][len(stay):] = nrm.astype(q["nrm"].dtype); q["tri"] = np.concatenate([keep, np.array(tri) + len(stay)]).astype(T.dtype)
+    print("윗속눈썹을 다시 만듦: 눈마다 %d가닥, 삼각형 %d → %d개" % (S["count"], len(T), len(q["tri"]))); return hp
+
+
+def ear_twin(cfg, hp):
+    """오른쪽 귀의 모양을 왼쪽 귀를 뒤집은 것으로 바꾼다. 살 아틀라스는 위아래가 거울처럼 같아서, UV를 뒤집으면 점마다 짝이 정해진다.
+    0.1.102의 오른쪽 귀는 귓구멍 앞의 살이 귀 안쪽을 덮을 만큼 접혀 있어서, 오른쪽에서 보면 각진 옅은 조각이 보였다. 그림은 두 귀가 같으므로 모양만 옮긴다.
+    uv: 귀의 가운데(아틀라스 화소, 오른쪽), r: 온전히 바꾸는 거리와 옮김이 사라지는 거리(화소), mid: 두 귀의 가운데 x(m), move: 뒤집은 다음 더 옮기는 양(m)"""
+    S = cfg["head_reuse"].get("ear_twin")
+    if not S or not S.get("on", True): return hp
+    sk = hp["parts"]["skin"]; W = np.array(S["tex"], float); U = sk["uv"] * W; P = sk["pos"].astype(float); P0 = P.copy(); used = np.unique(sk["tri"][hp["skin_keep"]]); c = np.array(S["uv"], float)
+    d = np.linalg.norm(U[used] - c, axis=1); R = used[d < S["r"][1]]; L = used[np.linalg.norm(U[used] * [1, -1] + [0, W[1]] - c, axis=1) < S["r"][1] + 2]
+    e, i = cKDTree(U[L]).query(U[R] * [1, -1] + [0, W[1]]); ok = e < S.get("near", .5); R, J = R[ok], L[i[ok]]; k = np.clip((S["r"][1] - np.linalg.norm(U[R] - c, axis=1)) / (S["r"][1] - S["r"][0]), 0, 1); k = (k * k * (3 - 2 * k))[:, None]
+    new = P[J] * [-1, 1, 1] + [2 * S["mid"], 0, 0] + np.array(S["move"], float); nn = sk["nrm"][J] * [-1, 1, 1]; to = P[R] * (1 - k) + new * k; print("오른쪽 귀를 왼쪽의 거울로: 점 %d개(짝 없는 점 %d개), 가장 많이 %.1f mm" % (len(R), (~ok).sum(), np.linalg.norm(to - P[R], axis=1).max() * 1e3))
+    lone = used[d < S["r"][1]][~ok]                                               # 짝이 없는 점은 둘레의 짝이 움직인 만큼 함께 움직인다
+    if len(lone): g, h = cKDTree(U[R]).query(U[lone], k=4); g = 1 / (g + .5); P[lone] += ((to - P[R])[h] * g[..., None]).sum(1) / g.sum(1)[:, None]; sk["pos"] = P.astype(sk["pos"].dtype)
+    n = sk["nrm"][R] * (1 - k) + nn * k; sk["pos"] = sk["pos"].copy(); sk["nrm"] = sk["nrm"].copy(); sk["pos"][R] = to; sk["nrm"][R] = n / (np.linalg.norm(n, axis=1)[:, None] + 1e-20)
+    _, w = np.unique(np.round(P0, 6), axis=0, return_inverse=True); w = w.ravel(); sum_, cnt = np.zeros((w.max() + 1, 3)), np.bincount(w); np.add.at(sum_, w, sk["pos"].astype(float)); q = np.unique(w[np.r_[R, lone]]); at = np.isin(w, q); sk["pos"][at] = (sum_ / cnt[:, None])[w[at]]      # 갈라진 UV의 같은 점은 함께 둔다
+    return hp
+
+
+def smooth_spots(cfg, hp):
+    """얼굴의 메시가 접히거나 톱니처럼 들쭉날쭉한 자리만 펴서 둥글게 한다(콧방울 밑, 귓불 끝). 텍스처의 자리는 그대로 둔다.
+    spots: 이름, at 가운데(m, 모형 좌표), r 온전히 펴는 거리와 옮김이 사라지는 거리(m), open 접힌 것을 펴는 횟수, turns 부피를 지키며 고르는 횟수. mirror가 있으면 얼굴의 가운데 x에서 뒤집은 자리도 함께 한다."""
+    S = cfg["head_reuse"].get("smooth")
+    if not S or not S.get("on", True): return hp
+    sk = hp["parts"]["skin"]; P0 = sk["pos"].astype(float); _, first, w = np.unique(np.round(P0, 6), axis=0, return_index=True, return_inverse=True); w = w.ravel(); X = P0[first]; T = w[sk["tri"][hp["skin_keep"]]]
+    T = T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 2] != T[:, 0])]; n = len(X); e = np.unique(np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1), axis=0)
+    A = csr_matrix((np.ones(2 * len(e)), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), (n, n)); deg = np.maximum(np.asarray(A.sum(1)).ravel(), 1)[:, None]; Y = X.copy(); full = np.zeros(n)
+    for o in S["spots"]:
+        for c in [np.array(o["at"], float)] + ([np.array(o["at"], float) * [-1, 1, 1] + [2 * o["mirror"], 0, 0]] if "mirror" in o else []):
+            d = np.linalg.norm((X - c) / np.array(o.get("shape", [1, 1, 1]), float), axis=1); k = np.clip((o["r"][1] - d) / (o["r"][1] - o["r"][0]), 0, 1); k = (k * k * (3 - 2 * k))[:, None]; full = np.maximum(full, k[:, 0])
+            for q in [.5] * o.get("open", 0) + [.5, -.53] * o.get("turns", 0): Y += k * q * (A @ Y / deg - Y)
+            print("메시를 폄(%s): 점 %d개, 가장 많이 %.1f mm" % (o["name"], (k > 0).sum(), np.linalg.norm(Y - X, axis=1)[k[:, 0] > 0].max() * 1e3))
+    N = np.zeros((n, 3)); f = np.cross(Y[T[:, 1]] - Y[T[:, 0]], Y[T[:, 2]] - Y[T[:, 0]])
+    for i in range(3): np.add.at(N, T[:, i], f)
+    N /= np.linalg.norm(N, axis=1)[:, None] + 1e-20; on = full[w] > 0; g = np.minimum(full[w] * 2, 1)[:, None]; nn = sk["nrm"] * (1 - g) + N[w] * g * np.where((N[w] * sk["nrm"]).sum(1).mean() < 0, -1, 1); nn /= np.linalg.norm(nn, axis=1)[:, None] + 1e-20
+    sk["pos"] = np.where(on[:, None], Y[w], P0).astype(sk["pos"].dtype); sk["nrm"] = np.where(on[:, None], nn, sk["nrm"]).astype(sk["nrm"].dtype); return hp
+
+
 def lobe_shade(cfg, hp):
     """귓불 밑에 구워진 검은 그늘을 덮는다.
     살 아틀라스는 머리카락이 드리운 그늘까지 그림에서 구웠다. 머리카락의 자리가 바뀌면(두개골을 손본 뒤) 그 그늘만 남아 구멍처럼 검게 보인다.
