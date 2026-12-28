@@ -6,7 +6,7 @@
 |---|---|
 | `lady-day.glb`, `lady-day.json` | 옷 입은 모델. 서 있기(`idle`)와 걷기(`walk`, 1.21 m/s) |
 | `lady-swim.glb`, `lady-swim-limb.png` | 수영복 차림의 체형 참고 모델과 몸 전체의 그림. 새 스크립트 [`pipeline/body/`](../../body)가 만든다(12-27). 얼굴, 머리카락, 속눈썹은 `lady-day.glb`의 것을 쓰고, 두개골은 보통 여성의 모양으로 손봤다(12-28). 몸은 수영복 그림 세 장에 맞췄다(7.8등신). 이 파일이 있으면 게임이 낮 옷 대신 쓴다. 사전 릴리즈용이고, 메인 릴리즈에는 옷을 더 입은 판을 넣는다(사용자의 결정) |
-| `lady-skin.png`, `lady-hair.png` | 살과 머리카락의 색. 살의 오른쪽에는 오른쪽 영상의 가는 결을 옮겼다(12-28, [`facedetail.py`](../../body/facedetail.py)). 옮기기 전의 바탕은 `work/skin-base.png`다 |
+| `lady-skin.png`, `lady-hair.png` | 살과 머리카락의 색. 살의 오른쪽에는 오른쪽 영상의 가는 결을 옮겼다(12-28, [`facedetail.py`](../../body/facedetail.py)). 옮기기 전의 바탕은 `work/skin-base.png`다. 12-28 저녁에 머리선, 눈가, 입술, 눈동자, 살결을 원본에 맞춰 다시 칠했다(차례대로 `hairpaint.py`, `eyepaint.py`, `photopaint.py`, `eyeball.py`, `neckgrain.py`, `skinpatch.py`). 사이사이에 게임에서 찍은 그림이 필요해서 아직 명령 하나로는 다시 만들 수 없다. `lady-swim-limb.png`는 `paint.py`의 결과에 `neckgrain.py`와 `skinpatch.py`를 차례로 돌린 것이다 |
 | `lady-turn-skin.png`, `lady-turn-hair.png` | 고개를 돌린 각도마다의 명암. 각도 다섯 층을 세로로 이은 그림이고, 게임이 화소를 읽어서 쌓으므로 압축하지 않고 불러들인다. 12-28에 커밋 `5666bd3`의 것으로 바꿨다: 오른쪽 두 층이 오른쪽 영상으로 잰 값이다 |
 | `lady-swim-turn-neck.png` | 목의 각도별 명암 지도([`neckturn.py`](../../body/neckturn.py)) |
 | `lady-cloth.png`, `lady-cloth-orm.png`, `lady-cloth-n.png`, `lady-weave.png` | 옷의 색, 거칠기와 금속, 굴곡, 가까이서 보이는 짜임 |
@@ -21,7 +21,6 @@
 | `compare-phone.jpg` | 폰과 같은 해상도(50%)로 찍은 지금 모습을 정면 사진, 영상의 44도와 견준 그림 |
 | `versions.jpg` | 사용자가 0.1.102를 고를 때 본 그림. 왼쪽부터 원본, 12-25 저녁 보고의 판, 0.1.100, 0.1.102, 0.1.103, 0.1.104. 위부터 정면, 왼쪽 44도, 왼쪽 80도, 오른쪽 44도다. 지금 게임의 모델은 0.1.102다 |
 | `work/` | 이어서 작업할 때 쓰는 중간 결과: 머리의 정점(`head.npz`), 머리카락, 색, 영상 240장의 카메라(`cam3.npz`), 시선, 떼어 낸 빛, 게임 화면에서 되먹인 색의 배율(`gain.npz`) |
-| `work/face-next/` | 게임에 넣을지 판정을 기다리는 얼굴 후보(12-28 저녁, 54.9점). 게임은 이 폴더를 읽지 않는다. 옮길 자리는 [그 폴더의 README](work/face-next/README.md)에 있다 |
 
 | 잰 것 | 값 |
 |---|---|
