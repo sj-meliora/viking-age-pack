@@ -103,6 +103,7 @@ def head_mesh(hp, names, part, bn=None, dnv=None):
         aid = np.zeros(len(used), bool)
         # 눈알, 이, 혀는 0.1.102의 가중치(머리)를 그대로 둔다. 살의 몸의 점은 새 가중치, 잘게 나눈 점은 가까운 몸의 점 셋에서 거리로 섞는다
         tp_body = hp["tp_body"]; aid[body] = ~tp_body[bo[body]]
+        lidded = (np.isin(p["joints"][used], ("lid.L", "lid.R")) & (p["weights"][used] > 0)).any(1)      # 눈꺼풀은 0.1.102의 가중치를 지킨다. 새 가중치로 덮으면 살이 눈꺼풀의 뼈를 12%만 따라가서, 눈을 감아도 속눈썹만 내려오고 눈은 떠 있었다(0.1.147~0.1.172)
         sb = body & ~aid
         jj = np.zeros((len(used), 4), np.int64); ww = np.zeros((len(used), 4))
         jj[sb], ww[sb] = bn["j"][bo[sb]], bn["w"][bo[sb]]
@@ -115,12 +116,16 @@ def head_mesh(hp, names, part, bn=None, dnv=None):
                 for s in range(4): np.add.at(acc, (np.arange(fine.sum()), bn["j"][k[:, c], s].astype(np.int64)), wk[:, c] * bn["w"][k[:, c], s])
             o = np.argsort(-acc, 1)[:, :4]; jj[fine] = o; ww[fine] = np.take_along_axis(acc, o, 1)
             helper = np.zeros(len(used), bool); helper[np.nonzero(fine)[0]] = hp["fine_helper"][used][fine]
-            keep_old = helper | aid
+            keep_old = helper | aid | lidded
             jj[keep_old], ww[keep_old] = j[keep_old], w[keep_old]
         else:
-            jj[aid], ww[aid] = j[aid], w[aid]
+            keep_old = aid | lidded; jj[keep_old], ww[keep_old] = j[keep_old], w[keep_old]
         j, w = jj, ww
     j, w = norm_w(j, w)
+    if part == "skin" and "lid.L" in idx:
+        for nm in ("lid.L", "lid.R"):
+            most = np.where(j == idx[nm], w, 0).sum(1).max()
+            if most < .8: raise SystemExit("눈꺼풀의 살이 %s를 %.2f만 따라간다. 눈이 감기지 않는다" % (nm, most))
     out = {"name": part, "pos": p["pos"][used], "nrm": p["nrm"][used], "uv": p["uv"][used], "joints": j, "weights": w, "tri": remap[tri]}
     if "color" in p: out["color"] = p["color"][used]
     return out
