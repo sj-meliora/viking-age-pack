@@ -13,8 +13,10 @@ const FOUL := {
 	"spring": {"name": "약한 비", "heave": 0.72, "breeze": 0.80, "gust": 0.12, "rain": 0.38, "snow": 0.0, "slant": 0.55, "veil": 0.20},
 	"summer": {"name": "강한 비", "heave": 0.72, "breeze": 1.08, "gust": 0.26, "rain": 1.0, "snow": 0.0, "slant": 0.50, "veil": 0.35},
 	"autumn": {"name": "비바람", "heave": 1.60, "breeze": 1.60, "gust": 0.24, "rain": 0.72, "snow": 0.0, "slant": 0.85, "veil": 0.35},
-	"winter": {"name": "눈보라", "heave": 1.95, "breeze": 1.85, "gust": 0.30, "rain": 0.0, "snow": 1.0, "slant": 0.90, "veil": 0.45},
+	"winter": {"name": "눈보라", "heave": WILD_SEA, "breeze": 1.85, "gust": 0.30, "rain": 0.0, "snow": 1.0, "slant": 0.90, "veil": 0.45},
 }
+# 겨울 눈보라의 너울 (사용자의 결정: 자료보다 과장해서, 뱃머리로 들이받으면 놀이기구처럼 타고 넘는다)
+const WILD_SEA := 4.2
 # 하늘과 공기: 흐린 날의 값(world.gd의 MOODS, SEASON_MOODS)에 덮어쓴다. haze는 물높이의 공기 1 m가 가리는 정도다
 const SKY := {
 	"spring": {
@@ -51,6 +53,7 @@ var swing := 0.20   # 바람이 오르내리는 폭
 var rain := 0.0
 var snow := 0.0
 var rough := 0.0    # 거친 정도: 0은 여느 날, 1은 겨울의 눈보라
+var wild := 0.0     # 큰 파도를 타는 정도: 가을의 비바람까지는 0, 겨울 눈보라의 너울이 다 일면 1
 var clock := 0.0
 var drops: MultiMeshInstance3D
 var sheet: MultiMeshInstance3D # 멀리 겹쳐 보이는 빗줄기와 눈발
@@ -106,7 +109,7 @@ func title() -> String:
 func news() -> String:
 	if not bad(): return "하늘이 개고 있어요. 너울은 천천히 잦아들어요."
 	return {"spring": "약한 비가 내려요.", "summer": "강한 비가 쏟아져요.", "autumn": "비바람이 몰려와요. 물결이 점점 거세져요.",
-		"winter": "눈보라가 몰려와요. 물결이 점점 거세져요."}[world.season]
+		"winter": "눈보라가 몰려와요. 큰 파도는 뱃머리로 맞받아 타고 넘어요."}[world.season]
 
 func bad() -> bool:
 	return world.mood == "cloud"
@@ -135,6 +138,7 @@ func step(dt: float) -> void:
 	snow = lerpf(snow, float(f.snow) if on else 0.0, a)
 	swell = lerpf(swell, float(f.heave) if on else 0.62 * float(FAIR[world.season]), 1.0 - exp(-dt / (SEA_TIME * 0.5)))
 	rough = clampf(((sea.heave if sea.fixed else swell) - 0.75) / 1.2, 0.0, 1.0)
+	wild = smoothstep(2.0, WILD_SEA * 0.95, sea.heave if sea.fixed else swell)
 	clock += minf(dt, 1.0)
 
 # 그리는 값: 물의 셰이더, 빗줄기와 눈발

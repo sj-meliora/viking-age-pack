@@ -11,10 +11,12 @@ extends Node3D
 const G := 9.81
 const WIND := Vector2(0.96, 0.28) # 먼바다에서 뭍으로 분다 (피요르드를 따라 동쪽으로)
 # 길이(m), 바람에서 벗어난 각(도), 세기가 1일 때의 진폭(m). 앞의 셋은 너울이다. 세기 1이면 물결의 높이(유의파고)는 1.4 m쯤이다
-const WAVES := [[78.0, -8.0, 0.34], [61.0, 12.0, 0.24], [47.0, -20.0, 0.15],
+const WAVES := [[96.0, -8.0, 0.34], [61.0, 12.0, 0.24], [47.0, -20.0, 0.15],
 	[24.0, 15.0, 0.130], [17.5, -25.0, 0.100], [12.7, 32.0, 0.075], [9.1, -6.0, 0.055], [6.7, 24.0, 0.042],
 	[4.9, -38.0, 0.030], [3.6, 10.0, 0.022], [2.6, 44.0, 0.016], [1.9, -19.0, 0.011]]
 const SWELLS := 3
+# 겨울의 큰 파도에서는 가장 긴 너울 하나가 이끈다. 셋이 비슷하면 서로 지워서, 배가 박자를 타지 못하고 들쭉날쭉 흔들린다 (Claude가 정한 결정)
+static var LEADER := [2.4, 0.7, 0.8]
 # 바람이 9 m/s보다 세질 때 물결마다 자라는 정도(지수). 긴 물결은 바람을 따라 계속 자라고, 짧은 물결은 부서져서 거의 자라지 않는다
 const GROW := [1.0, 1.0, 1.0, 1.15, 1.05, 0.95, 0.75, 0.55, 0.40, 0.25, 0.15, 0.10]
 const RINGS := 1.030 # 고리마다 반지름이 커지는 비율
@@ -25,6 +27,7 @@ const TURNS := 256   # 한 바퀴를 나눈 수
 # 카메라는 물이 오르내리는 만큼을 다 따라가지 않고, 배처럼 기울지도 않는다. 다 따라가면 어지럽다
 static var EYE_K := 0.55 # 따라가는 몫
 static var EYE_ROUGH := 0.88 # 풍랑이 가장 거셀 때 따라가는 몫
+static var EYE_WILD := 0.82 # 겨울의 큰 파도에서 따라가는 몫. 배가 화면 안에서도 솟았다 꺼진다
 static var EYE_T := 0.45 # 늦게 따라가는 시간 (초)
 const PARTS := 8     # 화면 밖의 조각은 그리지 않게 나눈다
 
@@ -104,9 +107,13 @@ func _waves(dt: float) -> void:
 		if on: heave = wx.swell
 	for i in _k.size():
 		_ph[i] = fposmod(_ph[i] - _w[i] * dt, TAU)
-		packed[i] = Vector4(_k[i].x, _k[i].y, _ph[i], WAVES[i][2] * (heave if i < SWELLS else (breeze if breeze <= 1.0 else pow(breeze, GROW[i]))))
+		packed[i] = Vector4(_k[i].x, _k[i].y, _ph[i], WAVES[i][2] * (heave * lerpf(1.0, LEADER[i], wx.wild if on else 0.0) if i < SWELLS else (breeze if breeze <= 1.0 else pow(breeze, GROW[i]))))
 	if mat != null: mat.set_shader_parameter("wave", packed)
 	if coast_mat != null: coast_mat.set_shader_parameter("swell", packed[0])
+
+# 가장 긴 너울의 빠르기에 견준, 그 너울을 따라가는 빠르기
+func chase(v: Vector2) -> float:
+	return v.dot(_dir[0]) * (_k[0] as Vector2).length() / float(_w[0])
 
 # 그 자리의 물의 높이(m). 물의 알갱이가 옆으로도 움직이므로, 이 자리로 온 알갱이의 처음 자리를 세 번 되짚어 찾는다.
 # 물결의 식을 알므로 ahead초 뒤의 높이도 셈할 수 있다
@@ -133,16 +140,21 @@ var buoy := Vector2(1.0, 0.05) # 풍랑이 가장 거셀 때: 물을 따라가�
 var look := {}              # 배마다 다른 물의 값 (sea.gdshader의 이름): 뱃전의 거품의 폭과 세기
 var arms := Vector2(1.9, 0.6) # 물의 높이를 재는 자리: 가운데에서 앞뒤와 옆으로 (m)
 const DAMP := 0.75
+# 큰 파도를 탈 때(wx.wild)의 값. 이물은 물의 기울기보다 더 들렸다가 더 깊이 내리꽂히고, 배는 물결을 조금 덜 늦게 따라간다 (Claude가 정한 결정)
+var nod := 1.30
+static var LEAD := 0.60 # 늦는 시간 가운데 물결의 식으로 앞을 내다보아 메우는 몫. 다 메우면 이물이 물마루를 파고들지 않는다
 func ride(tf: Transform3D, dt: float) -> Vector3:
 	var c := Vector2(tf.origin.x, tf.origin.z)
+	var tight := stiff * lerpf(1.0, buoy.x, wx.rough)
+	var early := 2.0 * DAMP / tight * LEAD * wx.wild
+	if early > 0.0: c += main.ride.vel * early
 	var f := Vector2(tf.basis.z.x, tf.basis.z.z).normalized()
 	var r := Vector2(tf.basis.x.x, tf.basis.x.z).normalized()
-	var bow := height(c + f * arms.x)
-	var stern := height(c - f * arms.x)
-	var one := height(c + r * arms.y)
-	var two := height(c - r * arms.y)
-	var want := Vector3(-atan2(bow - stern, arms.x * 2.0), atan2(one - two, arms.y * 2.0) * 0.85, (bow + stern + one + two) * 0.25 + buoy.y * wx.rough)
-	var tight := stiff * lerpf(1.0, buoy.x, wx.rough)
+	var bow := height(c + f * arms.x, early)
+	var stern := height(c - f * arms.x, early)
+	var one := height(c + r * arms.y, early)
+	var two := height(c - r * arms.y, early)
+	var want := Vector3(-atan2(bow - stern, arms.x * 2.0) * lerpf(1.0, nod, wx.wild), atan2(one - two, arms.y * 2.0) * 0.85, (bow + stern + one + two) * 0.25 + buoy.y * wx.rough)
 	if dt <= 0.0:
 		_at = want
 		_v = Vector3.ZERO

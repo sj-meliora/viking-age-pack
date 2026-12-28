@@ -274,6 +274,8 @@ void fragment() {
 			float hb = 1.0 - pow(hs, hull_form.x);
 			float hk = hull_dim.y / hull_dim.x * hull_form.x * hull_form.y * pow(hs, hull_form.x - 1.0) * pow(hb, hull_form.y - 1.0);
 			float he = max((hq.x - hull_dim.y * pow(hb, hull_form.y)) / sqrt(1.0 + hk * hk), hq.y - hull_dim.x) - sunk * (hull_form.z - sunk * hull_form.w);
+			float under = max(hull_span.x - 0.04 - q.y, 0.0); // 큰 파도에서 고물이나 이물이 물 밖으로 들리면, 그 밑의 물은 배 안이 아니므로 지우지 않는다
+			he = under > 0.0 ? max(he, 0.0) + under : he;
 			if (he < -0.06) discard;
 			hull_ao = exp(-max(he, 0.0) / 0.20) * hull_shade;
 			float run = clamp(hull_dim.z / 2.0, 0.0, 1.0);

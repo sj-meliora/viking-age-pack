@@ -409,7 +409,7 @@ func sail_on(dt: float, stick: Dictionary) -> void:
 	if signf(course) != _side and absf(course) > 0.35 and absf(course) < 2.8: _side = signf(course)
 
 func cam_off() -> float:
-	return SIDE * _side * eye_k
+	return SIDE * _side * eye_k * smoothstep(0.0, 0.5, hoist) # 돛을 내리고 노를 저을 때에는 바로 뒤에 선다. 비켜 서면 스틱을 곧게 밀어도 배가 그쪽으로 끝없이 돈다
 
 # ---------------------------------------------------------------- 자세와 그리기
 

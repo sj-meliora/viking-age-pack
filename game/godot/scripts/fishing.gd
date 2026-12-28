@@ -113,7 +113,9 @@ func busy() -> bool:
 
 # 줄을 내릴 수 있는가: 젓지 않고 있고, 배가 거의 멈췄고, 물이 깊다
 func can() -> bool:
-	return sinker != null and _stick < 0.05 and absf(ride.v) < 1.3 and -ride.ground(ride.at) > 2.5
+	return sinker != null and _stick < 0.05 and absf(ride.v) < 1.3 and -ride.ground(ride.at) > 2.5 and ride.main.sea.wx.wild < CHOP
+
+const CHOP := 0.25 # 눈보라의 파도가 이만큼 커지면 줄을 걷는다. 배가 25도씩 솟고 꺼져서 줄을 손으로 다룰 수 없다 (Claude가 정한 결정)
 
 func labels() -> Array:
 	match phase:
@@ -216,6 +218,9 @@ func step(dt: float, stick: Dictionary) -> void:
 	jerk = maxf(jerk - dt / 0.55, 0.0)
 	w = move_toward(w, 0.0 if phase == "stow" else 1.0, dt / 1.1)
 	if _stick > 0.4 and phase in ["hold", "sink", "jig"] and t > 0.3: _away()
+	if ride.main.sea.wx.wild > CHOP and phase in ["hold", "sink", "jig"]:
+		_away()
+		ride.main.show_toast("파도가 높아져서 줄을 걷어요.")
 	var before := depth
 	match phase:
 		"set":
@@ -556,6 +561,9 @@ func _fish(tf: Transform3D, h: Vector3) -> void:
 			head = (enter - Vector3(0, 0.10, 0)).lerp(head, smoothstep(0.0, 0.75, t))
 		var b := hang
 		var c := head - z * 0.5 * L
+		if t < 0.95: # 배가 물결에 기울면 꼬리가 뱃전에 걸린다. 꼬리가 뱃전보다 낮은 동안에는 그만큼 바깥으로 비킨다
+			var q := head - z * L
+			c.x += smoothstep(0.52, 0.42, q.y) * clampf(0.92 - q.x, 0.0, 0.25) * smoothstep(0.95, 0.80, t)
 		var k := smoothstep(1.62, 2.38, t)
 		if k > 0.0:
 			var to := _slot(landed % KEEP, L)

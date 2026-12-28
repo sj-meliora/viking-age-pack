@@ -692,10 +692,12 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 			var tk := 1.0 - exp(-dt * 4.0)
 			cam.yaw += wrapf(use_focus.cam_yaw - cam.yaw, -PI, PI) * tk
 			cam.pitch = lerpf(cam.pitch, float(use_focus.pitch) - INDOOR_PITCH, tk)
+	if sea != null and sea.on: dist += ride.back
 	var orbit := maxf(pitch, PITCH_ORBIT_MIN)
 	var tilt := orbit - pitch # 자리를 더 내리지 않고 고개만 드는 각
 	var c := cos(orbit)
 	var p: Vector3 = cam.target + Vector3(sin(cam.yaw) * c, sin(orbit), cos(cam.yaw) * c) * dist
+	if sea != null and sea.on: p.y += ride.rise # 뒤에서 솟는 큰 파도보다 높이 선다
 	# 카메라가 집 속으로 들어가지 않게 당긴다. 당길 때는 바로, 물러날 때는 천천히 움직인다.
 	var clear := world.camera_clear(cam.target, p)
 	cam_clear = clear if (snap or clear < cam_clear) else lerpf(cam_clear, clear, 1.0 - exp(-dt * 3.0))
@@ -718,6 +720,7 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 			talk.aim(dt, look)
 			p = camera.position
 	if sea != null and sea.on:
+		if ride.nod != 0.0: camera.rotate_object_local(Vector3.RIGHT, ride.nod) # 큰 파도를 넘을 때 배를 따라 고개를 조금 들고 숙인다
 		sea.follow(camera)
 		indoor_k = 0.0
 		world.env.tonemap_exposure = world.exposure_out * float(Sea.EXPOSURE.get(world.season, 1.0))

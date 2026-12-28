@@ -6,8 +6,12 @@ extends Node3D
 # - 모두 MultiMesh 하나로 그린다(그리기 1번). 한 조각도 없으면 그리지 않는다.
 # - 배의 크기는 setup의 값으로 받는다. 레이드 배에는 값만 바꿔 쓴다.
 
-const MAX := 130
+const MAX := 420 # 여느 날에는 130개까지만 쓴다
+const CALM := 130
 const G := 9.8
+var bang := Vector2(0.9, 2.4) # 이만큼 빠르게 잠겨 들 때 큰 물보라가 튀기 시작하고, 가장 크게 튄다 (m/s)
+
+var burst := 1.0  # 들이받을 때의 물보라의 크기. 레이드 배는 더 크다
 
 var mm := MultiMesh.new()
 var inst := MultiMeshInstance3D.new()
@@ -16,6 +20,10 @@ var stem := 2.55  # 가운데에서 물선의 이물까지 (m)
 var beam := 0.62  # 물선의 반폭
 var rail := Vector2(0.80, 3.1) # 뱃전의 반폭과 반길이
 var gun := 0.0
+var slam := 0.0  # 큰 파도에 이물이 내리꽂히는 세기 (0~1)
+var dive := 0.0  # 이물이 잠겨 드는 빠르기 (m/s)
+var slams := 0   # 내리꽂힌 횟수
+var _rest := 0.0
 var _gap := 0.0
 var _debt := 0.0
 var _fresh := true
@@ -34,7 +42,7 @@ func setup(world: World) -> void:
 	inst.multimesh = mm
 	inst.material_override = world._shader_mat("res://shaders/spray.gdshader")
 	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	inst.custom_aabb = AABB(Vector3(-9, -4, -9), Vector3(18, 9, 18))
+	inst.custom_aabb = AABB(Vector3(-18, -6, -18), Vector3(36, 18, 36))
 	inst.visible = false
 	add_child(inst)
 
@@ -48,24 +56,34 @@ func clear() -> void:
 func step(dt: float, sea: Sea, tf: Transform3D, vel: Vector2, v: float, eye: Vector3) -> void:
 	var tip := tf * Vector3(0, -0.05, stem)
 	var gap := sea.height(Vector2(tip.x, tip.z)) - tip.y # 이물이 물에 잠긴 깊이
-	var dive := 0.0 if _fresh else clampf((gap - _gap) / dt, 0.0, 2.0) # 잠겨 드는 빠르기 (m/s)
+	dive = 0.0 if _fresh else maxf((gap - _gap) / dt, 0.0) # 잠겨 드는 빠르기 (m/s)
 	_gap = gap
 	_fresh = false
 	gun = smoothstep(1.5, 3.8, v + 1.6 * sea.wx.rough) * smoothstep(0.10, 0.60, dive) * smoothstep(-0.05, 0.12, gap)
-	_debt += gun * 170.0 * dt
+	slam = sea.wx.wild * smoothstep(bang.x, bang.y, dive) * smoothstep(-0.05, 0.12, gap)
+	_rest -= dt
+	if slam > 0.35 and _rest <= 0.0: # 뱃머리가 물결을 들이받았다: 소리를 내고 양옆에 흰 거품을 남긴다
+		_rest = 1.2
+		slams += 1
+		var ride: BoatRide = sea.main.ride
+		if sea.main.sound != null and sea.main.sound.boat != null: sea.main.sound.boat.slam(tip, slam)
+		for sd in [-1.0, 1.0]:
+			var g := tf * Vector3(sd * beam * 1.6, 0.0, stem * 0.86)
+			ride.wake.puddle(Vector2(g.x, g.z), 0.55 + 0.45 * slam, 1.2 + beam)
+	_debt += (gun * 170.0 + slam * 620.0) * dt
 	while _debt >= 1.0:
 		_debt -= 1.0
-		if bits.size() >= MAX: continue
+		if bits.size() >= int(lerpf(CALM, MAX, sea.wx.wild)): continue
 		var sd := -1.0 if rng.randf() < 0.5 else 1.0
-		var z := stem + 0.10 - rng.randf() * rng.randf() * 1.0
+		var z := stem + 0.10 - rng.randf() * rng.randf() * (1.0 + slam * stem * 0.30)
 		# 물선의 바깥: 뱃전은 위로 갈수록 벌어지므로 그만큼 더 비켜야 배 안으로 튀지 않는다
 		var wide := beam * pow(maxf(1.0 - pow(clampf(z / stem, 0.0, 1.0), 2.05), 0.0), 1.0)
 		var at := tf * Vector3(sd * (wide + 0.12), 0.0, z)
 		at.y = sea.height(Vector2(at.x, at.z)) + 0.02
 		var out := tf.basis * Vector3(sd, 0, 0.25)
-		var k := rng.randf_range(0.55, 1.0) * (0.55 + 0.45 * gun)
+		var k := rng.randf_range(0.55, 1.0) * (0.55 + 0.45 * gun) * (1.0 + (0.35 + 0.95 * burst) * slam)
 		var fling := Vector3(out.x, 0, out.z) * k * rng.randf_range(1.0, 2.2) + Vector3.UP * k * rng.randf_range(1.8, 3.8)
-		bits.append([at, fling + Vector3(vel.x, 0, vel.y) * 0.72, 0.0, rng.randf_range(0.45, 0.85), rng.randf_range(0.10, 0.26) * (0.40 + 0.60 * gun), rng.randf(), k, sd]) # 약하게 튀면 작다. 크면 외따로 뜬 홀씨처럼 보인다
+		bits.append([at, fling + Vector3(vel.x, 0, vel.y) * 0.72, 0.0, rng.randf_range(0.45, 0.85) * (1.0 + 0.9 * burst * slam), rng.randf_range(0.10, 0.26) * (0.40 + 0.60 * gun) * (1.0 + 1.5 * burst * slam), rng.randf(), minf(k * (1.0 + 0.4 * slam), 1.25), sd]) # 약하게 튀면 작다. 크면 외따로 뜬 홀씨처럼 보인다
 		made += 1
 	var n := 0
 	var keep := []

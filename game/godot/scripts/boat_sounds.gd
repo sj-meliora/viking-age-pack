@@ -115,6 +115,12 @@ func plop(at: Vector3, k: float) -> void:
 func thump(at: Vector3) -> void:
 	play("step_wood", at, -15.0, 0.92)
 
+# 큰 파도를 뱃머리로 들이받는다: 무겁게 낮춘 물소리와, 뒤따라 쏟아지는 물결. k는 0~1
+func slam(at: Vector3, k: float) -> void:
+	play("splash", at, lerpf(-12.0, -5.0, k), 0.62)
+	play("hull_lap", at, lerpf(-14.0, -8.0, k), 0.60)
+	play("swash", at, lerpf(-14.0, -8.0, k), 0.92)
+
 func _rain(dt: float) -> void:
 	var s: Sea = ride.main.sea
 	var k: float = s.wx.rain if s != null and s.on and s.wx != null and sound.level > 0.0 else 0.0

@@ -167,6 +167,34 @@ func _board(p: Vector2, y: float) -> void:
 	_put(0.0)
 
 # 원해의 p에서 노를 잡는다 (#75). 뱃머리는 y를 본다. sea.gd의 enter가 부른다
+# 큰 파도에서의 카메라 (Claude가 정한 결정): 배의 앞뒤 기울기를 조금 나눠 받아 물마루에서는 하늘을, 내리막에서는 물골을 본다.
+# 카메라의 자리로 다음 물결이 솟으면 미리 천천히 올라간다. 닿을 때 갑자기 밀려 올라가면 화면이 튄다
+static var SLOPE := 0.35 # 물의 기울기가 배를 미는 몫
+static var NOD := 0.24
+static var CLEAR := 1.7  # 물과 카메라 사이에 두는 틈 (m)
+var nod := 0.0  # 고개를 드는 각
+var rise := 0.0 # 카메라의 자리만 더 올린 높이 (m). 보는 곳은 그대로여서 배가 화면의 가운데에 남는다
+static var BACK := 3.5
+var back := 0.0 # 카메라를 더 뒤로 물린 거리 (m). 낚싯배의 카메라는 가까워서, 큰 파도에서는 물러나야 물마루와 수평선이 보인다
+var _nod := 0.0
+var _rise := 0.0
+func _brace(dt: float, wild: float, y: float) -> void:
+	var cam: Dictionary = main.cam
+	back = BACK * wild * (1.0 - rig.eye_k) * (1.0 - fish.w)
+	var far: float = float(cam.dist) + back
+	var c := cos(cam.pitch) * far
+	var need := 0.0
+	if wild > 0.0:
+		for i in 6:
+			var ahead := 0.3 * i
+			var q := _eye_p + _eye_v * ahead + Vector2(sin(cam.yaw), cos(cam.yaw)) * c
+			need = maxf(need, main.sea.height(q, ahead) + CLEAR - (y + sin(cam.pitch) * far))
+	var k := 1.0 - exp(-dt / 0.40) if dt > 0.0 else 1.0
+	_rise = lerpf(_rise, need * wild, k)
+	rise = lerpf(rise, _rise, k)
+	k = 1.0 - exp(-dt / 0.22) if dt > 0.0 else 1.0
+	_nod = lerpf(_nod, -NOD * wild * float(main.sea._at.x) * cos(cam.yaw - PI - yaw), k)
+	nod = lerpf(nod, _nod, k)
 var lift := 0.0 # 카메라가 따라 오르내리는 물의 높이 (m)
 var _lift := 0.0
 func sail(p: Vector2, y: float) -> void:
@@ -256,6 +284,11 @@ func step(dt: float, stick := {}) -> bool:
 	if rig.on(): rig.step(dt, stick)
 	if phase == "go": dark = maxf(dark if going else 0.0, rig.dark)
 	_steer(dt, {} if fish.busy() else stick)
+	var wild: float = main.sea.wx.wild
+	if wild > 0.0: # 물마루를 오를 때 느려지고 내려갈 때 미끄러진다
+		var push: float = Sea.G * sin(main.sea._at.x) * SLOPE * wild
+		if push > 0.0: push *= 1.0 - smoothstep(0.62, 0.86, main.sea.chase(vel)) # 뒤에서 오는 물결만큼 빨라지면 그 앞면에 붙어서 끝없이 코를 박고 간다
+		vel += Vector2(sin(yaw), cos(yaw)) * push * dt
 	_free(dt, float(stick.get("m", 0.0)) if not fish.busy() else 0.0)
 	fish.step(dt, stick)
 	_put(dt)
@@ -467,9 +500,12 @@ func _put(dt: float) -> void:
 	# 풍랑이 거세면 물을 더 많이 따라간다. 조금만 따라가면 배가 화면의 위아래로 크게 오르내린다. 늦추는 만큼은 물결의 식으로 앞을 내다보아
 	# 메운다. 그러면 긴 너울은 배와 함께 오르내리고 짧은 물결만 걸러진다
 	var wait := Sea.EYE_T * (1.0 + 0.05 * absf(v))
-	var up: float = main.sea.height(_eye_p + _eye_v * wait * 2.0, wait * 2.0) * lerpf(Sea.EYE_K, Sea.EYE_ROUGH, main.sea.wx.rough)
+	var up: float = main.sea.height(_eye_p + _eye_v * wait * 2.0, wait * 2.0) * lerpf(lerpf(Sea.EYE_K, Sea.EYE_ROUGH, main.sea.wx.rough), Sea.EYE_WILD, main.sea.wx.wild)
 	# 두 번 늦춘다. 빠르게 달리면 짧은 물결을 1초에 한두 번씩 만나서, 한 번만 늦추면 화면 전체가 잘게 떤다
 	var ek := 1.0 - exp(-dt / wait) if dt > 0.0 else 1.0
 	_lift = lerpf(_lift, up, ek)
 	lift = lerpf(lift, _lift, ek)
-	eye = Vector3(_eye_p.x, home.origin.y + lift, _eye_p.y) + Basis(Vector3.UP, yaw) * EYE.lerp(Fishing.EYE, smoothstep(0.0, 1.0, fish.w)).lerp(Sailing.EYE, smoothstep(0.0, 1.0, rig.eye_k))
+	var wild: float = main.sea.wx.wild
+	var seat := Basis(Vector3.UP, yaw) * EYE.lerp(Fishing.EYE, smoothstep(0.0, 1.0, fish.w)).lerp(Sailing.EYE, smoothstep(0.0, 1.0, rig.eye_k))
+	if wild > 0.0 or rise > 0.001 or back > 0.001 or absf(nod) > 1e-4: _brace(dt, wild, home.origin.y + lift + seat.y)
+	eye = Vector3(_eye_p.x, home.origin.y + lift, _eye_p.y) + seat
