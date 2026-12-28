@@ -70,6 +70,8 @@ var ui_root: Control
 var debug_top: Control # 화면 위의 상태 글자와 흰 버튼들. 만드는 동안에만 쓰는 것이라 "디버그" 버튼으로 펴고 접는다
 var btn_debug: Button
 var debug_on := false
+var minimap: Minimap # 미니맵 (#91)
+var settings_ui: SettingsUI
 var toast: Label
 var result_panel: PanelContainer
 var result_label: Label
@@ -225,8 +227,8 @@ func _build_ui() -> void:
 	btn_debug.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	btn_debug.offset_left = -18 - 96
 	btn_debug.offset_right = -18
-	btn_debug.offset_top = 18
-	btn_debug.offset_bottom = 18 + 62
+	btn_debug.offset_top = 18 + 62 + 10 # 위는 "설정" 버튼의 자리 (settings_ui.gd)
+	btn_debug.offset_bottom = 18 + 62 + 10 + 62
 	input.blockers.append(btn_debug)
 	var dc := ConfigFile.new()
 	dc.load(SETTINGS_PATH)
@@ -237,6 +239,12 @@ func _build_ui() -> void:
 	root.add_child(act_ui)
 	act_ui.setup(input)
 	act_ui.chosen.connect(_press)
+	minimap = Minimap.new()
+	root.add_child(minimap)
+	minimap.setup(self)
+	settings_ui = SettingsUI.new()
+	root.add_child(settings_ui)
+	settings_ui.setup(self)
 
 	toast = Label.new()
 	toast.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -630,6 +638,7 @@ func step(dt: float) -> void:
 	world.wind_at = Vector2(hero.position.x, hero.position.z)
 	world.tick(dt)
 	_update_camera(dt, false, look)
+	minimap.step(dt)
 	RenderingServer.global_shader_parameter_set("hero_pos", hero.position)
 	# 물속에서 걸으면 다리 둘레에 물결이 퍼진다 (water.gdshader)
 	wake = lerpf(wake, clampf(hero.speed / 1.2, 0.0, 1.0) * smoothstep(0.02, 0.13, hero.wade), 1.0 - exp(-dt * 2.5))

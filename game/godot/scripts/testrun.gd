@@ -137,7 +137,7 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "debugui"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "debugui"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -185,6 +185,8 @@ func _ready() -> void:
 		"soles": _soles()
 		"waterview": _waterview()
 		"minimap": _minimap()
+		"mapui": await _mapui()
+		"mapfilm": await _mapfilm()
 		"debugui": await _debugui()
 	get_tree().quit()
 
@@ -2274,7 +2276,7 @@ func _seatrip() -> void:
 		var p: Vector2 = main.ride.at
 		var gone := p.distance_to(Vector2(main.sea.info.enter[0], main.sea.info.enter[1]))
 		if gone < 5.0: bad.append("배가 나아가지 않음")
-		if not (main.sea.menu.visible and main.sea.menu.button.visible): bad.append("빠른 메뉴가 없음")
+		if not (main.sea.menu.visible and (main.sea.menu.button.visible or main.minimap.visible)): bad.append("빠른 메뉴가 없음")
 		# 어장의 끝: 동쪽으로 끝까지 저어도 나가지 않고, 그 자리에서 메뉴로 돌아간다
 		var r: Array = main.sea.info.range
 		main.ride.at = Vector2(float(r[0]) + float(r[2]) - 12.0, float(r[1]))
@@ -4171,3 +4173,163 @@ func _debugui() -> void:
 				if r.intersects(knob): bad.append("%s 버튼이 디버그 버튼과 겹침" % b.text)
 				if not area.encloses(r): bad.append("%s 버튼이 화면 밖" % b.text)
 	print("디버그 버튼 시험: ", "통과" if bad.is_empty() else str(bad), "  화면 ", area.size, " 버튼 ", knob)
+
+# 미니맵의 놀이 시험 (#91, #92): 맵마다 보이고 숨는지, 자리가 버튼이나 조이스틱과 겹치지 않는지, 표시와 지도가 같은 자리를 가리키는지,
+# 걸을 때 고르게 흐르는지, 조이스틱을 민 채 눌러 원해의 메뉴가 열리는지, 한 장에 드는 시간을 본다
+func _mapui() -> void:
+	var bad := []
+	var mm: Minimap = main.minimap
+	var was := mm.pick.duplicate()
+	var dt := 1.0 / 30.0
+	mm.pick = {"show": "auto", "up": "north", "side": "left"}
+	main.set_debug(false)
+	for i in 20: _step(dt, IDLE)
+	if mm.visible: bad.append("농장에서 숨지 않음")
+	mm.pick.show = "on"
+	for i in 20: _step(dt, IDLE)
+	if not mm.visible: bad.append("늘 보기인데 보이지 않음")
+	# 자리
+	var pad: PlayerInput = main.input
+	for side in ["left", "right"]:
+		for open in [false, true]:
+			mm.pick.side = side
+			main.set_debug(open)
+			await get_tree().process_frame
+			_step(dt, IDLE)
+			var r := mm.get_global_rect()
+			if not main.ui_root.get_global_rect().encloses(r): bad.append("%s: 화면 밖" % side)
+			for b in [main.btn_debug, main.settings_ui.button, main.status_label.get_parent()] + pad.blockers.filter(func(x): return x is Button):
+				if b.is_visible_in_tree() and b.get_global_rect().intersects(r): bad.append("%s, 디버그 %s: 버튼과 겹침 (%s)" % [side, open, b.get("text")])
+	main.set_debug(false)
+	mm.pick.side = "left"
+	# 표시(at)와 셰이더가 읽는 자리가 같은가. 셰이더의 셈을 거꾸로 풀어 견준다
+	for up in ["north", "view"]:
+		mm.pick.up = up
+		main.cam.yaw = 1.1
+		_step(dt, IDLE)
+		var want := mm.mid + Vector2(13.0, -21.0)
+		var p := mm.at(want) / mm.size * 2.0 - Vector2.ONE
+		var c := cos(mm.turn)
+		var s := sin(mm.turn)
+		var uv: Vector2 = mm.mat.get_shader_parameter("mid") + Vector2(p.x * c + p.y * s, -p.x * s + p.y * c) * mm.mat.get_shader_parameter("span")
+		var got := mm._box().position + uv * mm._box().size
+		if got.distance_to(want) > 0.05: bad.append("%s: 표시와 지도가 %.2f m 어긋남" % [up, got.distance_to(want)])
+		var ahead := mm.at(mm.mid + Vector2(-sin(main.cam.yaw), -cos(main.cam.yaw)) * 20.0) - mm.size * 0.5
+		if up == "view" and (absf(ahead.x) > 0.1 or ahead.y > -1.0): bad.append("보는 쪽이 위가 아님")
+	mm.pick.up = "north"
+	# 걸을 때: 지도가 한 장에 흐르는 거리가 고른가 (1초 뒤부터)
+	var st: Dictionary = main.world.terrain.start
+	main.hero.place(st.pos[0], st.pos[1], PI * 0.5)
+	main.cam.yaw = PI * 0.5 + PI
+	main._update_camera(0.0, true)
+	var last := Vector2.ZERO
+	var jerk := 0.0
+	var way := 0.0
+	var body := 0.0
+	var body_v := Vector2.ZERO
+	var old := mm.mid
+	var old_b := Vector2(main.hero.position.x, main.hero.position.z)
+	for i in 120:
+		_step(dt, _stick(0, -1, 0.5))
+		var v := (mm.mid - old) * mm.px
+		var hb := Vector2(main.hero.position.x, main.hero.position.z)
+		var bv := (hb - old_b) * mm.px
+		if i > 45:
+			jerk = maxf(jerk, (v - last).length())
+			body = maxf(body, (bv - body_v).length())
+			way += v.length()
+		last = v
+		body_v = bv
+		old = mm.mid
+		old_b = hb
+	print("  걷기: 흐른 거리 %.1f단위, 한 장 사이의 튐 가장 큰 것 %.3f단위 (몸을 그대로 따라가면 %.3f)" % [way, jerk, body])
+	if way < 5.0 or jerk > 0.1: bad.append("걸을 때 고르지 않음")
+	var t0 := Time.get_ticks_usec()
+	for i in 300: mm.step(dt)
+	print("  셈 한 장: %.3f ms" % ((Time.get_ticks_usec() - t0) / 300000.0))
+	var spent := [0, 0]
+	mm.marks.draw.disconnect(mm._draw_marks)
+	var timed := func() -> void:
+		var t1 := Time.get_ticks_usec()
+		mm._draw_marks()
+		spent[0] += Time.get_ticks_usec() - t1
+		spent[1] += 1
+	mm.marks.draw.connect(timed)
+	# 원해
+	mm.pick.show = "auto"
+	for i in 20: _step(dt, IDLE)
+	_to_sea()
+	main.sea.flock.found[0] = true
+	main.ride.auto.go(Vector2(-190.0, -500.0))
+	for i in 60:
+		_step(dt, IDLE)
+		await get_tree().process_frame
+	if not mm.visible or mm.place() != "sea": bad.append("원해에서 보이지 않음")
+	if main.sea.menu.button.visible: bad.append("미니맵과 메뉴 버튼이 함께 보임")
+	var touch := func(i: int, p: Vector2, on: bool) -> void:
+		var e := InputEventScreenTouch.new()
+		e.index = i
+		e.position = main.ui_root.get_global_transform_with_canvas() * p
+		e.pressed = on
+		main.input._input(e)
+		mm._input(e)
+	var q := mm.position + mm.size * 0.5
+	touch.call(0, pad.rest, true)
+	touch.call(1, q, true)
+	if pad.look.has(1) or pad.stick == null: bad.append("미니맵을 누른 손가락이 조작으로 샘")
+	touch.call(1, q + Vector2(400, 200), false)
+	if main.sea.menu.panel.visible: bad.append("밖으로 끌어도 눌림")
+	touch.call(1, q, true)
+	touch.call(1, q, false)
+	touch.call(0, pad.rest, false)
+	if not main.sea.menu.panel.visible: bad.append("눌러도 메뉴가 열리지 않음")
+	for i in 20: _step(dt, IDLE)
+	if mm.visible: bad.append("메뉴와 겹침")
+	main.sea.menu.toggle(false)
+	mm.pick.show = "off"
+	for i in 20: _step(dt, IDLE)
+	if mm.visible or not main.sea.menu.button.visible: bad.append("숨기면 메뉴 버튼이 돌아와야 함")
+	mm.pick = was
+	print("  표시 그리기 한 장: %.3f ms (%d장)" % [spent[0] / 1000.0 / maxi(spent[1], 1), spent[1]])
+	if spent[1] < 5: bad.append("표시를 그리지 않음")
+	print("미니맵 시험: ", "통과" if bad.is_empty() else str(bad))
+
+# 미니맵의 그림: --looks=맵:계절:시각:위쪽:자리,... 마다 한 장. 맵은 farm 또는 sea다. --seq=N이면 걸으며 화면을 돌리는 동안의 지도를 북쪽 고정과 도는 방식으로 N장씩 굽는다
+func _mapfilm() -> void:
+	var out: String = args.get("out", "user://map")
+	DirAccess.make_dir_recursive_absolute(out)
+	var mm: Minimap = main.minimap
+	main.hint.visible = false
+	var dt := 1.0 / 30.0
+	var n := 0
+	for look in String(args.get("looks", "farm:summer:late:north:left")).split(","):
+		var e := look.split(":")
+		mm.pick = {"show": "on", "up": e[3], "side": e[4]}
+		main.world.set_season(e[1])
+		_set_time(e[2])
+		if e[0] == "sea" and not main.sea.on: _to_sea()
+		if args.has("auto") and main.sea.on:
+			var g := str(args.auto).split_floats(":")
+			main.ride.going = false
+			main.ride.auto.go(Vector2(g[0], g[1]))
+		for i in 45: _step(dt, IDLE)
+		for i in 4: await RenderingServer.frame_post_draw
+		_save(out.path_join("m%02d.png" % n))
+		n += 1
+	if args.has("panel"):
+		main.settings_ui.panel.visible = true
+		for i in 3: await RenderingServer.frame_post_draw
+		_save(out.path_join("panel.png"))
+		main.settings_ui.panel.visible = false
+	for up in ["north", "view"]: # 걸으면서 화면을 천천히 돌린다. 지도의 둘레만 남긴다
+		mm.pick.up = up
+		_reset_hero()
+		main.hero.place(-10.0, -5.0, 0.0)
+		main.cam.yaw = PI
+		for i in 45: _step(dt, _stick(0, -1, 0.5))
+		for k in int(args.get("seq", "0")):
+			main.cam.yaw += 0.015
+			_step(dt, _stick(0, -1, 0.5))
+			await RenderingServer.frame_post_draw
+			var img := get_viewport().get_texture().get_image()
+			img.get_region(Rect2i(mm.get_global_rect().grow(4.0))).save_png(out.path_join("%s%03d.png" % [up, k]))

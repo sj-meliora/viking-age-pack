@@ -128,8 +128,10 @@ func step(dt := 0.0) -> void:
 	if _shut > 0.0:
 		_shut -= dt
 		if _shut <= 0.0: toggle(false)
-	button.visible = main.ride.phase == "go" and not (main.bench and main.bench.running)
-	if not button.visible: panel.visible = false
+	var ok: bool = main.ride.phase == "go" and not (main.bench and main.bench.running)
+	button.visible = ok and not main.minimap.wanted() # 미니맵이 보이면 그것을 눌러 메뉴를 연다 (#92)
+	panel.position.y = 148.0 if button.visible else 74.0
+	if not ok: panel.visible = false
 	if panel.visible:
 		chart.queue_redraw()
 		var a: Autopilot = main.ride.auto
