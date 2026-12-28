@@ -182,7 +182,12 @@ void fragment() {
 	}
 	float curd = smoothstep(0.62 - 0.55 * brk, 1.02 - 0.55 * brk, lace + (0.5 - net * 2.0) * 0.35);
 	float foam = max(brk * curd, lattice(net, crest * 0.8, gl) * smoothstep(0.03, 0.40, crest) * 0.42) * foam_k;
-	if (wake.g > 0.004) foam = max(foam, clamp(wake.g, 0.0, 1.0) * wake_foam * smoothstep(0.25, 0.75, texture(noise_b, p * 0.32).r * 0.6 + texture(noise_b, p * 0.75 + 0.3).r * 0.4 + wake.g * 0.25));
+	if (wake.g > 0.004) {
+		// 그림을 서로 다른 각으로 돌리고, 서로 나누어떨어지지 않는 크기로 겹친다. 같은 방향으로 겹치면 레이드 배의 넓은 자취에 바둑판이 보인다
+		float churn = texture(noise_b, mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80)) * p * 0.113).r * 0.34 + texture(noise_b, mat2(vec2(0.31, 0.95), vec2(-0.95, 0.31)) * p * 0.29 + 0.3).r * 0.36
+			+ texture(noise_b, mat2(vec2(-0.54, 0.84), vec2(-0.84, -0.54)) * p * 0.71 + 0.6).r * 0.30;
+		foam = max(foam, clamp(wake.g, 0.0, 1.0) * wake_foam * smoothstep(0.30, 0.68, churn + wake.g * 0.25));
+	}
 
 	// 바위에 부딪는 흰 물: 너울을 맞는 쪽에서 마루가 닿을 때마다 부서지고, 물러난 자리에는 거품이 그물처럼 남아 흩어진다
 	vec2 lu = (p - land_rect.xy) * land_rect.zw;

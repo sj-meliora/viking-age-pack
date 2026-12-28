@@ -11,6 +11,7 @@ var button: Button
 var panel: PanelContainer
 var chart: TextureRect
 var tally: Label
+var other: Button # 다른 배로 바꾸기 (#64)
 
 func setup(m, s) -> void:
 	main = m
@@ -37,11 +38,12 @@ func setup(m, s) -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 14)
 	row.add_child(col)
-	for b in [["집으로 돌아가기", home], ["계속 있기", func(): toggle(false)]]:
+	for b in [["집으로 돌아가기", home], ["", swap], ["계속 있기", func(): toggle(false)]]:
 		var k: Button = main._button(col, b[0], b[1])
 		k.custom_minimum_size = Vector2(210, 70)
 		k.add_theme_font_size_override("font_size", 26)
 		main.input.blockers.append(k)
+		if b[0] == "": other = k
 	# 지도의 표시를 풀어 쓴다
 	for q in [["○", "찾은 고기 떼", Color(1, 1, 1)], ["―", "어장의 끝", Color(1.0, 0.84, 0.36)], ["▲", "내 배", Color(0.95, 0.42, 0.28)]]:
 		var line := HBoxContainer.new()
@@ -85,6 +87,11 @@ func open() -> void:
 
 func toggle(on: bool) -> void:
 	panel.visible = on
+	other.text = "낚싯배 타기" if RaidShip.on() else "레이드 배 타기"
+
+func swap() -> void:
+	toggle(false)
+	main.ride.swap()
 
 func home() -> void:
 	toggle(false)

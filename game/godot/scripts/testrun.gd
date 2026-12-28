@@ -137,7 +137,7 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "pads", "row", "fish", "sail", "flock", "seaboat", "seatrip", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "pads", "row", "fish", "sail", "flock", "seaboat", "seatrip", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -163,7 +163,9 @@ func _ready() -> void:
 		"sail": _sail()
 		"flock": _flock()
 		"seamem": await _seamem()
-		"seatrip": _seatrip()
+		"bakecrew": _bakecrew()
+		"crew": _crew()
+		"seatrip": await _seatrip()
 		"film": await _film()
 		"face": await _face()
 		"camera": _camera_sway()
@@ -1620,6 +1622,141 @@ func _sea_spot(spot: String) -> void:
 	main.cam.pitch = float(args.get("pitch", "0.16"))
 	main.cam.dist = float(args.get("dist", "5.8"))
 
+# 레이드 배의 노 젓는 사람을 굽는다 (#64). 주인공의 뼈대에 노 하나를 쥔 자세를 잡고, 가벼운 모델(pipeline/crew/rower.py)의
+# 꼭짓점이 간 자리를 때마다 적는다. crew.gd가 읽는다. --src=rower.glb --out=폴더
+func _bakecrew() -> void:
+	const FRAMES := 32
+	const REST := 8
+	_to_sea()
+	for i in 20: _step(1.0 / 30.0, IDLE)
+	var hero: Hero = main.hero
+	var row: Rowing = main.ride.row
+	var sk: Skeleton3D = hero.rig.sk
+	var doc := GLTFDocument.new()
+	var st := GLTFState.new()
+	if doc.append_from_file(str(args.src), st) != OK:
+		print("::error::모델을 읽지 못함")
+		return
+	var scene := doc.generate_scene(st)
+	var body: MeshInstance3D = scene.find_children("*", "MeshInstance3D", true, false)[0]
+	var arr: Array = body.mesh.surface_get_arrays(0)
+	var skin: Skin = body.skin
+	var own: Skeleton3D = body.get_parent()
+	var bone := PackedInt32Array()
+	for i in skin.get_bind_count():
+		var n := String(skin.get_bind_name(i))
+		if n == "": n = own.get_bone_name(skin.get_bind_bone(i))
+		bone.append(sk.find_bone(n))
+	if bone.has(-1): print("::error::뼈대가 다름")
+	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var bi: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+	var bw: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+	var per := bi.size() / vs.size()
+	var w := vs.size() + 1
+	var h := 2 * (FRAMES + 1) + REST + 1
+	var pos := Image.create(w, h, false, Image.FORMAT_RGBAF)
+	var nor := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	# 앉은 자리의 가운데가 원점이고, 사람은 고물(-z)을 본다
+	var tf := Transform3D(Basis(), -row.seat)
+	var d: Array = main.use.info.seat.center
+	hero.position = -(Basis(Vector3.UP, PI) * Vector3(d[0], float(main.use.info.seat.height), -d[1]))
+	hero.yaw = PI
+	hero.target_yaw = PI
+	hero.rotation.y = PI
+	var drop := row.seat.y - 0.36 - row.floor_y # 걸상에서 배 바닥까지 0.36 m
+	var far := 0.0
+	var low := INF
+	for y in h:
+		var hold := []
+		var to := {}
+		if y < 2 * (FRAMES + 1):
+			var p := float(y % (FRAMES + 1)) / FRAMES
+			var lim := Crew.span(fposmod(p, 1.0))
+			var o := Crew.oar(1.0, Crew.LOCK, fposmod(p, 1.0), lim.y if y > FRAMES else lim.x)
+			hold = Crew.hands(o)
+			to = {"lean": deg_to_rad(6.0 + 24.0 * Rowing.body(p)), "twist": -deg_to_rad(12.0) * Rowing.swing(p), "tilt": 0.0, "feet": 0.0, "floor": drop}
+			to["look"] = Vector2(0.0, to.lean * 0.2)
+		else: # 쉴 때: 두 손을 무릎에 얹고 숨을 쉰다
+			var b := sin(TAU * (y - 2 * (FRAMES + 1)) / REST)
+			hold = [[Vector3(0.17, 0.215, -0.42), Vector3(1, 0, -0.35).normalized()], [Vector3(-0.17, 0.215, -0.42), Vector3(-1, 0, -0.35).normalized()]]
+			to = {"lean": deg_to_rad(15.0 + 0.8 * b), "twist": 0.0, "tilt": 0.0, "feet": 0.0, "floor": drop, "look": Vector2(0.0, 0.05)}
+		hero.hold_use(0.0)
+		row._sit(tf, hold, to)
+		if maxf(row.gap[0], row.gap[1]) > 0.02: print("줄 %d: 바깥 손 %.1f cm, 안쪽 손 %.1f cm" % [y, row.gap[0] * 100.0, row.gap[1] * 100.0])
+		far = maxf(far, maxf(row.gap[0], row.gap[1]))
+		var m: Array[Transform3D] = []
+		for i in bone.size(): m.append(sk.global_transform * sk.get_bone_global_pose(bone[i]) * skin.get_bind_pose(i))
+		var nk := (sk.global_transform * sk.get_bone_global_pose(sk.find_bone("neck"))).origin
+		pos.set_pixel(0, y, Color(nk.x, nk.y, nk.z))
+		for v in vs.size():
+			var a := Vector3.ZERO
+			var n := Vector3.ZERO
+			for k in per:
+				var q := bw[v * per + k]
+				if q <= 0.0: continue
+				var t := m[bi[v * per + k]]
+				a += t * vs[v] * q
+				n += t.basis * ns[v] * q
+			n = n.normalized() * 0.5 + Vector3.ONE * 0.5
+			low = minf(low, a.y)
+			pos.set_pixel(v + 1, y, Color(a.x, a.y, a.z))
+			nor.set_pixel(v + 1, y, Color(n.x, n.y, n.z))
+	pos.convert(Image.FORMAT_RGBAH)
+	var raw := PackedByteArray()
+	var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+	var co: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+	raw.append_array(uv.to_byte_array())
+	for c in co: raw.append_array([c.r8, c.g8, c.b8, 255])
+	raw.append_array((arr[Mesh.ARRAY_INDEX] as PackedInt32Array).to_byte_array())
+	raw.append_array(pos.get_data())
+	raw.append_array(nor.get_data())
+	var out: String = args.get("out", "user://crew")
+	DirAccess.make_dir_recursive_absolute(out)
+	FileAccess.open(out.path_join("crew.bin"), FileAccess.WRITE).store_buffer(raw)
+	FileAccess.open(out.path_join("crew.json"), FileAccess.WRITE).store_string(JSON.stringify({"verts": vs.size(), "index": (arr[Mesh.ARRAY_INDEX] as PackedInt32Array).size(), "size": [w, h], "frames": FRAMES, "rest": REST}))
+	scene.free()
+	print("노 젓는 사람: 꼭짓점 %d, 때 %d, %d KB, 손과 노의 틈 %.1f cm, 가장 낮은 곳 %.3f m" % [vs.size(), h, raw.size() / 1024, far * 100.0, low])
+
+# 레이드 배를 젓는 시험 (#64): 배의 빠르기와 돌기, 당길 때 날이 잠긴 깊이, 되돌릴 때 물에 닿은 몫, 셈하는 시간. --ship=1과 함께 쓴다
+func _crew() -> void:
+	_to_sea()
+	var r: BoatRide = main.ride
+	var c: Crew = r.crew
+	var dt := 1.0 / 30.0
+	var deep := []
+	var wet := 0
+	var back := 0
+	var us := 0
+	var n := 0
+	var at0 := r.at
+	for i in 1500:
+		var turn := i >= 1200
+		_step(dt, {"x": 0.0, "y": -1.0, "m": 1.0, "run": false} if not turn else {"x": 1.0, "y": 0.0, "m": 1.0, "run": false})
+		if i == 1199: print("40초를 저어 %.1f m/s, 간 거리 %.0f m" % [r.v, r.at.distance_to(at0)])
+		var tf: Transform3D = main.world.yard.boats[0][0].transform
+		var t0 := Time.get_ticks_usec()
+		c.step(0.0, tf, 1.0)
+		us += Time.get_ticks_usec() - t0
+		n += 1
+		if i < 300: continue
+		for k in c.list.size():
+			var b: Vector3 = tf * (c.list[k][8] as Vector3) # 화면 없이 돌면 MultiMesh가 자리를 돌려주지 않는다
+			var d: float = main.sea.height(Vector2(b.x, b.z)) - b.y
+			var p := fposmod(c.phase + float(c.list[k][4]), 1.0)
+			if p > 0.08 and p < Rowing.PULL - 0.08: deep.append(d)
+			elif p > Rowing.PULL + 0.08 and p < 0.9:
+				back += 1
+				wet += int(d > 0.0)
+	deep.sort()
+	print("10초를 돌려 %.2f rad/s, %.1f m/s" % [r.turn, r.v])
+	print("당길 때 날이 잠긴 깊이: 10%% %.2f, 가운데 %.2f, 90%% %.2f m. 되돌릴 때 물에 닿은 몫 %.1f%%. 셈 %.2f ms" % [deep[deep.size() / 10], deep[deep.size() / 2], deep[deep.size() * 9 / 10], 100.0 * wet / back, us / 1000.0 / n])
+	var bad := []
+	if r.v < 0.8 or r.at.distance_to(at0) < 60.0: bad.append("배가 나아가지 않음")
+	if deep[deep.size() / 10] < -0.05: bad.append("날이 물에 들지 않음")
+	if wet > back * 0.10: bad.append("되돌리는 날이 물에 끌림")
+	print("노 젓는 사람 시험: ", "통과" if bad.is_empty() else str(bad))
+
 # 새 떼의 자리 고르기 (#80): 알맞은 물 위인지, 처음에 보이는 쪽인지, 찾으면 지도에 남는지
 func _flock() -> void:
 	_to_sea()
@@ -1764,6 +1901,12 @@ func _seafilm() -> void:
 			_save(out.path_join(e[0]).path_join("s%03d.png" % k))
 	for k in (0 if args.has("films") else int(args.get("seq", "0"))):
 		_step(dt, stick)
+		if args.has("chase"): # --chase=방위:거리:올려본각 : 배를 따라가는 카메라
+			var e := str(args.chase).split_floats(":")
+			var a: float = main.ride.yaw + deg_to_rad(e[0])
+			var to: Vector3 = Vector3(main.ride.at.x, 0.8, main.ride.at.y)
+			main.camera.look_at_from_position(to + Vector3(sin(a) * cos(deg_to_rad(e[2])), sin(deg_to_rad(e[2])), cos(a) * cos(deg_to_rad(e[2]))) * e[1], to)
+			main.sea.follow(main.camera)
 		await RenderingServer.frame_post_draw
 		_save(out.path_join("s%03d.png" % k))
 	var vp := get_viewport().get_viewport_rid()
@@ -1826,11 +1969,34 @@ func _seatrip() -> void:
 			_step(dt, {"x": 0.0, "y": -1.0, "m": 1.0, "run": true})
 			far = maxf(far, main.sea.outside(main.ride.at))
 		if far > 0.5 or far < -8.0: bad.append("어장의 끝에서 %.1f m" % far)
+		# 레이드 배로 바꿔 타고, 되돌아오고, 다시 바꿔 탄 채로 집에 간다 (#64)
+		var boat0 := str(RaidShip.values(main))
+		var objs := []
+		for turn in (7 if lap == 1 else 0): # 뒤의 넷은 바꿀 때마다 남는 것이 쌓이는지 본다
+			main.sea.menu.toggle(true)
+			main.sea.menu.swap()
+			for i in 120: _step(dt, none)
+			var raid: bool = turn % 2 == 0
+			if RaidShip.on() != raid or (main.ride.crew != null) != raid: bad.append("배가 바뀌지 않음 (%d)" % turn)
+			if not raid and str(RaidShip.values(main)) != boat0: bad.append("낚싯배의 값이 돌아오지 않음")
+			var from: Vector2 = main.ride.at
+			await get_tree().process_frame # 버린 노드는 장이 끝날 때 지워진다
+			await get_tree().process_frame
+			objs.append(int(Performance.get_monitor(Performance.OBJECT_COUNT)))
+			print("    노드 %d, 자원 %d, 떨어진 노드 %d" % [Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT), Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)])
+			if turn > 2: continue
+			for i in 450: _step(dt, {"x": 0.0, "y": -1.0, "m": 1.0, "run": false})
+			print("  배 바꾸기 %d: %s, 15초에 %.1f m, %.1f m/s" % [turn, "레이드 배" if raid else "낚싯배", from.distance_to(main.ride.at), main.ride.v])
+			if from.distance_to(main.ride.at) < 8.0: bad.append("바꾼 배가 나아가지 않음")
+		if objs.size() == 7:
+			print("  바꿀 때마다 센 물체: ", objs)
+			if objs[6] - objs[2] > 8: bad.append("배를 바꿀 때마다 물체가 쌓임")
 		main.sea.menu.toggle(true)
 		main.sea.menu.home()
 		if main.sea.menu.panel.visible: bad.append("메뉴가 닫히지 않음")
 		for i in 90: _step(dt, none)
 		if main.sea.on or main.ride.busy(): bad.append("집으로 돌아오지 못함")
+		if RaidShip.on() or str(RaidShip.values(main)) != boat0: bad.append("집에 온 뒤에 낚싯배로 돌아오지 않음")
 		var now: Dictionary = seen.call()
 		var off := 0
 		for k in was:

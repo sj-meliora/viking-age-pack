@@ -344,7 +344,7 @@ func rock(dt: float) -> void:
 
 const SEA_LIGHT := 1.6 # 원해에서 물이 뱃전에 되비추는 빛의 세기 (집 앞은 1)
 func _water(at: Vector3, sl: Vector2, k: float) -> void:
-	for n in ["hull", "oar"]:
+	for n in ["hull", "oar", "oars"]:
 		if not mats.has(n): continue
 		mats[n].set_shader_parameter("water_at", at)
 		mats[n].set_shader_parameter("water_sl", sl)

@@ -19,6 +19,7 @@ on:
       - "pipeline/results/furniture/furniture.json"
       - "pipeline/results/farm/**"
       - "pipeline/results/animals/**"
+      - "pipeline/results/raid/**"
       - "pipeline/results/wife/**"
       - "pipeline/results/lady/lady-*"
       - "pipeline/results/terrain/terrain.json"

@@ -41,6 +41,9 @@ var spray: Spray
 var going := false # 막 넘어와서 저절로 젓는 동안
 var fish := Fishing.new() # 배를 세우고 손낚싯줄로 낚는다 (#62)
 var rig := Sailing.new() # 돛 (#79)
+var crew: Crew # 노 젓는 사람들 (#64). 있으면 주인공은 고물에서 키를 잡고, 노는 이 사람들이 젓는다
+var need := NEED
+var hull: Array = HULL
 var _dipped := [false, false]
 var blocked := false # 이번 프레임에 뭍이나 어장의 끝에 밀렸다
 var _eye_v := Vector2.ZERO
@@ -86,7 +89,7 @@ func labels() -> Array:
 func _acts() -> Array:
 	if rig.on(): return ["row"] if rig.phase == "up" and rig.hoist >= 1.0 else []
 	var a := []
-	if fish.can(): a.append("fish")
+	if fish.can() and crew == null: a.append("fish")
 	if rig.can(): a.append("sail")
 	return a
 
@@ -113,6 +116,12 @@ func go_home() -> void:
 	phase = "out"
 	t = 0.0
 
+# 원해에서 배를 바꾼다 (#64): 어두워졌다 밝아지면 들어온 자리에서 다른 배에 타고 있다
+func swap() -> void:
+	if phase != "go" or going: return
+	phase = "swap"
+	t = 0.0
+
 func _board(p: Vector2, y: float) -> void:
 	phase = "go"
 	t = 0.0
@@ -127,6 +136,9 @@ func _board(p: Vector2, y: float) -> void:
 	wake.clear()
 	spray.clear()
 	rig.rig()
+	if crew != null:
+		rig.man()
+		main.cam.dist = Sailing.DIST
 	_eye_p = p
 	going = false
 	_eye_v = Vector2(sin(yaw), cos(yaw)) * v
@@ -160,6 +172,7 @@ func cancel() -> void:
 	fish.stop()
 	main.sea.leave()
 	rig.strike()
+	RaidShip.unfit(main) # 집 앞에는 낚싯배가 매여 있다
 	yard.riding = false
 	_sweep(0.0)
 	hero.afloat = false
@@ -205,6 +218,19 @@ func step(dt: float, stick := {}) -> bool:
 				main.cam.yaw = hero.yaw + PI
 				main._update_camera(0.0, false)
 				return true
+		"swap":
+			dark = smoothstep(0.0, FADE, t)
+			stick = {}
+			if t >= FADE:
+				if fish.busy(): fish.stop()
+				if RaidShip.on(): RaidShip.unfit(main)
+				else: RaidShip.fit(main)
+				main.sea.board()
+				main.cam.yaw = yaw + PI
+				main._update_camera(0.0, false)
+				going = true
+				dark = 1.0
+				return true
 		"go":
 			if going: # 넘어온 뒤 어두운 동안은 저절로 젓는다
 				dark = 1.0 - smoothstep(HOLD, HOLD + FADE, t)
@@ -235,6 +261,11 @@ func _steer(dt: float, stick: Dictionary) -> void:
 		_move(dt)
 		_look_back(dt, 0.0, stick)
 		return
+	if crew != null:
+		_command(dt, pull, veer)
+		_move(dt)
+		_look_back(dt, m, stick)
+		return
 	var done := _stroke(dt, pull, veer, bool(stick.get("run", false)) and m > 0.8)
 	# 힘: 당기는 동안만 민다
 	vel += fwd * done.x * PULL_ACC * dt
@@ -248,6 +279,21 @@ func _steer(dt: float, stick: Dictionary) -> void:
 	_move(dt)
 	_look_back(dt, m, stick)
 
+# 여럿이 젓는 긴 배 (#64): 주인공은 키로 돌리고, 조이스틱을 민 만큼 사람들이 젓는다. 무거워서 천천히 빨라지고 오래 미끄러진다
+const HEAVY := Vector2(0.012, 0.014) # 물의 저항
+const HEAVE := 0.60 # 당기는 동안의 가속 (m/s²)
+func _command(dt: float, pull: float, veer: float) -> void:
+	oarsmen = maxf(pull, absf(veer) * 0.45)
+	var fwd := Vector2(sin(yaw), cos(yaw))
+	v = vel.dot(fwd)
+	var side := vel - fwd * v
+	v += crew.pull * HEAVE * dt
+	v -= (HEAVY.x * v + HEAVY.y * v * absf(v)) * dt
+	rig.rudder = lerpf(rig.rudder, -veer, 1.0 - exp(-dt / 0.5))
+	turn += (-rig.rudder * (Sailing.TURN * minf(absf(v), 3.2) + 0.05) - turn) * (1.0 - exp(-dt / 1.2))
+	vel = fwd * v + side * exp(-SLIDE * dt)
+
+var oarsmen := 0.0 # 사람들이 젓는 세기 (0~1)
 func _look_back(dt: float, m: float, stick: Dictionary) -> void:
 	# 화면: 손가락으로 돌리지 않는 동안 천천히 배의 뒤로 돌아온다
 	_calm += dt
@@ -286,7 +332,7 @@ func water(p: Vector2) -> float:
 
 # 막힌 정도(m): 0보다 크면 배가 있을 수 없는 자리다
 func block(p: Vector2) -> float:
-	return maxf(main.sea.ground(p) + NEED, main.sea.outside(p))
+	return maxf(main.sea.ground(p) + need, main.sea.outside(p))
 
 # 배를 옮긴다. 막히면 막은 것에서 밀려나며 돌고, 그래도 막히면 그 자리에 둔다
 func _move(dt: float) -> void:
@@ -299,7 +345,7 @@ func _move(dt: float) -> void:
 		var worst := 0.0
 		var hit := Vector2.ZERO
 		var arm := Vector2.ZERO
-		for h in HULL:
+		for h in hull:
 			var r := Vector2(h.x * c + h.y * sn, -h.x * sn + h.y * c)
 			var b := block(p + r)
 			if b > worst:
@@ -348,6 +394,7 @@ func _put(dt: float) -> void:
 	if rig.aft: row.helm(tf, st, rig.pose(tf))
 	else: row.pose(tf, fish.pose(tf, dt))
 	rig.draw(dt, tf)
+	if crew != null: crew.step(dt, tf, 0.0 if rig.on() else oarsmen)
 	row.water(dt)
 	fish.draw(dt, tf)
 	if yard.mats.has("oar"): yard.mats.oar.set_shader_parameter("soak", 1.0)

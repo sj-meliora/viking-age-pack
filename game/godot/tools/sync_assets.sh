@@ -49,6 +49,11 @@ cp "$farm/beach.json" "$here/data/beach.json"
 cp "$farm/catch.glb" "$farm/catch.png" "$here/assets/farm/" # 낚은 물고기와 추 (catch.py, #62)
 cp "$farm/training.glb" "$farm/rope.png" "$farm/rope_nrm.png" "$here/assets/farm/" # 감긴 밧줄의 그림은 해변도 쓴다 (rope.py)
 cp "$farm/training.json" "$here/data/training.json"
+# 레이드 배와 노 젓는 사람 (#64): 배의 모델(raidship.py), 사람의 색(rower.py), 구워 둔 동작(testrun.gd의 --test=bakecrew)
+raid="$here/../../pipeline/results/raid"
+mkdir -p "$here/assets/raid"
+cp "$raid/raidship.glb" "$raid/rower-color.png" "$here/assets/raid/"
+cp "$raid/raidship.json" "$raid/crew.json" "$raid/crew.bin" "$here/data/"
 # 돼지와 양 (#23, pipeline/animals): 모델과 동작(glb), 그림 두 장씩. 그림은 폰의 압축 형식으로 불러들인다
 anim="$here/../../pipeline/results/animals"
 mkdir -p "$here/assets/animals"
@@ -122,6 +127,22 @@ if [ -f "$1.import" ] && grep -q "^compress/mode=$2" "$1.import" && grep -q "^mi
 }
 for t in farm_ground farm_crops; do tex_import "$here/assets/farm/$t.png" 0; done
 for t in crops crops_barley crops_oats crops_edge veg hay_col hay_nrm hay_card fish catch larder rope rope_nrm; do tex_import "$here/assets/farm/$t.png" 2; done
+# 노 젓는 사람의 색: 알파가 머리카락의 몫이라서, 비치는 그림으로 보고 가장자리의 색을 고치지 않게 한다
+r="$here/assets/raid/rower-color.png"
+grep -q "^process/fix_alpha_border=false" "$r.import" 2>/dev/null || cat > "$r.import" <<IMP
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+
+[params]
+
+compress/mode=2
+compress/high_quality=true
+mipmaps/generate=true
+process/fix_alpha_border=false
+detect_3d/compress_to=0
+IMP
 # 먼 땅의 상세 지도: 멀리서 보므로 밉맵을 만든다
 mkdir -p "$here/assets/terrain"
 cp "$terr/far.png" "$terr/offshore-map.png" "$terr/offshore-chart.png" "$here/assets/terrain/"

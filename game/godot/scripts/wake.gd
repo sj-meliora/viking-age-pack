@@ -11,7 +11,6 @@ var size := 48.0    # 그림이 덮는 물의 폭 (m)
 const PX := 640     # 그림의 화소
 const STEP := 0.40  # 자취의 점 사이 (m)
 const LIFE := 16.0  # 물결이 사라지는 시간 (초)
-const FOAM := 5.0   # 휘저은 길의 거품이 사라지는 시간
 const RING := 4.2   # 소용돌이가 사라지는 시간
 const TAN := 0.354  # 물결이 벌어지는 폭: 배에서 멀어진 거리의 몇 배 (19.5도, 켈빈의 항적)
 const CREST := 35.3 # 물결의 등성이가 나아가는 쪽 (도)
@@ -21,7 +20,10 @@ var stern := 2.5
 var beam := 0.6     # 물선의 반폭
 var power := 1.0    # 물결의 높이의 배율
 var longest := 4.0  # 가장 긴 물결 (m)
+var crowd := 24     # 함께 남는 소용돌이의 수. 여러 사람이 젓는 배에는 늘린다
 var feather := 0.0  # 등성이의 폭에 더하는 몫 (물결의 길이의 배). 긴 물결에 좁은 등성이를 주면 배에서 떨어진 띠로 보인다
+var curl := 0.0     # 뱃머리에서 갈라진 물결의 마루가 하얗게 부서지는 몫. 빠르고 큰 배에만 넣는다
+var trail := 5.0    # 휘저은 길의 거품이 사라지는 시간 (초)
 var vp: SubViewport
 var mesh := ArrayMesh.new()
 var mat: ShaderMaterial
@@ -66,7 +68,7 @@ func _stop() -> void:
 func puddle(at: Vector2, k: float, radius := 0.85) -> void:
 	if k < 0.05: return
 	rings.append([at, now, clampf(k, 0.0, 1.0), radius])
-	if rings.size() > 24: rings.pop_front()
+	if rings.size() > crowd: rings.pop_front()
 
 # 배의 자리(at), 뱃머리 방향(yaw), 빠르기(v)로 자취를 잇고 그림을 다시 그린다
 func step(dt: float, at: Vector2, yaw: float, v: float) -> void:
@@ -127,11 +129,12 @@ func _build(c: Vector2, at: Vector2, f: Vector2, v: float) -> void:
 			# 짧은 물결은 그만큼 낮다. 높이를 그대로 두면 막 출발한 배의 자취가 촘촘한 빗살로 보인다
 			var steep := clampf(_long(p) / 1.3, 0.0, 1.0)
 			var amp := power * steep * steep * smoothstep(0.35, 1.8, sp) * pow(1.0 + back * 0.55, -0.45) * (1.0 - smoothstep(LIFE * 0.45, LIFE, age)) * (1.0 - smoothstep(size * 0.34, size * 0.48, back)) 
+			var white := curl * smoothstep(1.4, 3.6, sp) * exp(-back / (bow * 0.9))
 			for e in [-1.0, 1.0]:
 				var y: float = o + e * w
 				vs.append(((p[0] as Vector2) + (p[2] as Vector2) * (sd * y) - c) * k + half)
 				uv.append(Vector2(e, turns[i] - y * sa / _long(p)))
-				co.append_array([amp, 0.0, 0.0, 0.0])
+				co.append_array([amp, white, 0.0, fposmod(float(p[3]), 400.0)])
 			if i > 0:
 				var q := base + i * 2
 				ix.append_array([q - 2, q - 1, q, q - 1, q + 1, q])
@@ -143,12 +146,12 @@ func _build(c: Vector2, at: Vector2, f: Vector2, v: float) -> void:
 		var sp := clampf(float(p[5]), 0.0, 3.0)
 		var g := smoothstep(0.3, 1.8, sp)
 		var w := 0.22 + beam * 0.35 + 0.07 * minf(age, 9.0)
-		var foam := g * exp(-age / (FOAM * 0.45)) * 0.6
+		var foam := g * exp(-age / (trail * 0.45)) * 0.6
 		var slick := g * (1.0 - smoothstep(LIFE * 0.35, LIFE * 0.95, age)) * 0.9
 		for e in [-1.0, 1.0]:
 			vs.append(((p[1] as Vector2) + (p[2] as Vector2) * (float(e) * w) - c) * k + half)
 			uv.append(Vector2(e, fposmod(float(p[3]), 400.0)))
-			co.append_array([foam, slick, 1.0, 0.0])
+			co.append_array([foam, slick, 1.0, w])
 		if i > 0:
 			var q := base + i * 2
 			ix.append_array([q - 2, q - 1, q, q - 1, q + 1, q])

@@ -774,7 +774,7 @@ func apply_mood(name: String) -> void:
 	var hl := sky_mean * 0.65 # 물이 되비추는 하늘의 몫
 	hull_light = Vector3(hl.r, hl.g, hl.b)
 	if yard != null and yard.mats.has("hull"):
-		for k in ["hull", "oar"]: yard.mats[k].set_shader_parameter("sea_light", hull_light)
+		for k in ["hull", "oar", "oars"]: if yard.mats.has(k): yard.mats[k].set_shader_parameter("sea_light", hull_light)
 	for sm_ in smoke_mats:
 		# 연기는 하늘빛을 받아 옅은 푸른 잿빛이다. 해가 나면 볕을 조금 더 받는다
 		var sl := sky_mean.get_luminance()

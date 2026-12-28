@@ -151,7 +151,7 @@ func enter() -> void:
 	w.water = mat
 	mat.set_shader_parameter("wake_tex", w.vp.get_texture())
 	for k in look: mat.set_shader_parameter(k, look[k])
-	main.ride.sail(Vector2(info.enter[0], info.enter[1]), PI - deg_to_rad(info.enter[2])) # 뱃머리는 북쪽, 바위섬 뒤의 산을 본다
+	board()
 	if menu == null:
 		menu = SeaMenu.new()
 		menu.setup(main, self)
@@ -160,6 +160,11 @@ func enter() -> void:
 	if not _shown: main.show_toast("조이스틱을 밀면 노를 저어요. " + ("새가 모여 도는 곳에 고기가 있어요." if world.birds_awake > 0.5 else "밤에는 새가 날지 않아요. 줄은 어디서나 내릴 수 있어요."))
 	_shown = true
 	follow(main.camera)
+
+# 들어오는 자리에서 배에 탄다. 뱃머리는 북쪽, 바위섬 뒤의 산을 본다
+func board() -> void:
+	_v = Vector3.ZERO
+	main.ride.sail(Vector2(info.enter[0], info.enter[1]), PI - deg_to_rad(info.enter[2]))
 
 func leave() -> void:
 	if not on: return

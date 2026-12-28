@@ -332,9 +332,9 @@ def ship_oar():
         for k in range(n):
             q = (k + 1) % n
             u0, u1 = 0.31 + 0.022 * k, 0.31 + 0.022 * (k + 1)
-            fresh.face([a[k], a[q], b[q], b[k]], [(u0, x0 / 4), (u1, x0 / 4), (u1, x1 / 4), (u0, x1 / 4)], [tone(x0), tone(x0), tone(x1), tone(x1)])
-    fresh.face(rings[0][::-1], [(0.5, 0.5)] * n, [g(0.6)] * n)
-    fresh.face(rings[-1], [(0.5, 0.5)] * n, [g(0.5)] * n)
+            fresh.face([a[q], a[k], b[k], b[q]], [(u1, x0 / 4), (u0, x0 / 4), (u0, x1 / 4), (u1, x1 / 4)], [tone(x0), tone(x0), tone(x1), tone(x1)])
+    fresh.face(rings[0], [(0.5, 0.5)] * n, [g(0.6)] * n)
+    fresh.face(rings[-1][::-1], [(0.5, 0.5)] * n, [g(0.5)] * n)
     return [fresh], {}
 
 

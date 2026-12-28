@@ -252,6 +252,12 @@ func strike() -> void:
 	_reset()
 	if root != null: root.visible = false
 
+# 돛대와 돛을 허문다. 배를 바꾸면 치수가 달라지므로 다음에 탈 때 새로 만든다 (#64)
+func scrap() -> void:
+	strike()
+	if root != null: root.queue_free()
+	root = null
+
 func _reset() -> void:
 	phase = ""
 	t = 0.0
@@ -268,7 +274,16 @@ func _reset() -> void:
 	_iron = false
 
 func start() -> void:
-	if phase == "": _to("board")
+	if phase != "": return
+	_to("board")
+	if ride.crew == null: return
+	_take() # 키잡이는 처음부터 고물에 있다
+	t = DIP
+
+# 여럿이 젓는 배에 오르면 고물에 앉는다 (#64)
+func man() -> void:
+	aft = true
+	eye_k = 1.0
 
 func stop() -> void:
 	if phase == "up": _to("lower")
@@ -309,27 +324,30 @@ func step(dt: float, stick: Dictionary) -> void:
 		"board":
 			dark = smoothstep(0.0, DIP, t)
 			if t >= DIP:
-				aft = true
-				trim = clampf(course * 0.55, -deg_to_rad(BRACE), deg_to_rad(BRACE))
-				_side = 1.0 if course >= 0.0 else -1.0
-				_dist = ride.main.cam.dist
-				_to("up")
+				_take()
 				dark = 1.0
 		"up":
 			dark = 1.0 - smoothstep(0.0, DIP, t)
 			hoist = move_toward(hoist, 1.0, dt / HOIST)
 		"lower":
 			hoist = move_toward(hoist, 0.0, dt / LOWER)
-			if hoist <= 0.0: _to("leave")
+			if hoist <= 0.0: _to("leave" if ride.crew == null else "")
 		"leave":
 			dark = smoothstep(0.0, DIP, t) if aft else 1.0 - smoothstep(0.0, DIP, t)
 			if aft and t >= DIP:
 				aft = false
 				t = 0.0
 			elif not aft and t >= DIP: phase = ""
-	eye_k = move_toward(eye_k, 1.0 if phase in ["up", "lower"] else 0.0, dt / (0.05 if dark > 0.9 else 1.6))
+	eye_k = move_toward(eye_k, 1.0 if phase in ["up", "lower"] or ride.crew != null else 0.0, dt / (0.05 if dark > 0.9 else 1.6))
 	if _dist > 0.0 and phase == "up" and t < 1.0: ride.main.cam.dist = maxf(ride.main.cam.dist, lerpf(_dist, DIST, eye_k))
 	if _dist > 0.0 and not aft and phase == "leave" and t == 0.0: ride.main.cam.dist = _dist
+
+func _take() -> void:
+	aft = true
+	trim = clampf(course * 0.55, -deg_to_rad(BRACE), deg_to_rad(BRACE))
+	_side = 1.0 if course >= 0.0 else -1.0
+	_dist = ride.main.cam.dist
+	_to("up")
 
 # 배를 끌고 돌린다. boat_ride.gd의 _steer 대신 부른다
 func sail_on(dt: float, stick: Dictionary) -> void:
