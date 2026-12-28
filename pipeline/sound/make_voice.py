@@ -252,15 +252,16 @@ def apart(a, b):
 
 
 def main():
-    global ENGINE
+    global ENGINE, KEEP
     ap = argparse.ArgumentParser()
     ap.add_argument("--audition", action="store_true")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--polish")
+    ap.add_argument("--keep", default="", help="자르기 전의 소리를 남길 폴더")
     ap.add_argument("--engine", choices=MODELS, default=ENGINE)
     ap.add_argument("--out", default=str(GAME))
     a = ap.parse_args()
-    ENGINE = a.engine
+    ENGINE, KEEP = a.engine, a.keep
     lines, out = script(), pathlib.Path(a.out)
     if a.audition:
         for who, c in CAST.items():
@@ -283,16 +284,34 @@ def main():
                 print(f"{i}: 다름 {d:.0%}\n  대본: {o['said']}\n  들림: {t}")
         print(f"{len(old)}줄 가운데 {bad}줄이 대본과 다르게 들린다")
         return
+    ready = {}  # 여러 줄씩 만든 소리
+    if ENGINE != "supertonic" and not a.polish:
+        for who, c in CAST.items():
+            v = c[ENGINE][0]
+            left = [l for i, l in lines.items() if l["by"] == who and not (old.get(i, {}).get("mark") == mark(l, v) and (out / f"assets/voice/{i}.ogg").exists())]
+            for k in range(0, len(left), BATCH):
+                part = left[k:k + BATCH]
+                try: got = together(part, v)
+                except Exception as e:  # 한도에 걸리거나 자르지 못하면, 만든 데까지만 바꾸고 나머지는 전의 소리를 둔다
+                    print(f"{part[0]['id']}부터 {len(part)}줄을 만들지 못함: {str(e)[:300]}", flush=True)
+                    continue
+                for l, (x, sr) in zip(part, got):
+                    x = polish(x, sr)
+                    t = heard(x)
+                    ready[l["id"]] = (x, apart(l["en"], t), t)
     new, made, size = {}, 0, 0
     for i, l in lines.items():
         f = out / f"assets/voice/{i}.ogg"
         v = "polish" if a.polish else CAST[l["by"]][ENGINE][0]
         m = mark(l, v)
         if i in old and old[i]["mark"] == m and f.exists() and not a.polish: new[i] = old[i] | {"text": l["text"]}  # 자막만 바뀌었으면 소리는 그대로 쓴다
+        elif ENGINE != "supertonic" and not a.polish and i not in ready:
+            if i in old and old[i]["said"] == l["en"] and f.exists(): new[i] = old[i] | {"text": l["text"]}
+            else: continue
         else:
             src = pathlib.Path(a.polish or "") / f"{i}.wav"
             if a.polish and not src.exists(): continue
-            x, off, t = (polish(*read(src)), 0, "") if a.polish else best(l, v)
+            x, off, t = (polish(*read(src)), 0, "") if a.polish else ready[i] if i in ready else best(l, v)
             if off > 0.1: print(f"{i}: 대본과 {off:.0%} 다르게 들림\n  대본: {l['en']}\n  들림: {t}", flush=True)
             write(x, f)
             made += 1
