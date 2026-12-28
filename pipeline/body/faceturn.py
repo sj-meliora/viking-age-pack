@@ -1,0 +1,54 @@
+"""faceturn.py: 얼굴의 각도별 빛의 지도(turn.gdshaderinc)를 원본 영상에 다시 맞춘다.
+
+    MODELS=<폴더> python3 pipeline/body/faceturn.py <설정.json> <모델.glb> <낮에 찍은 폴더> <지금 지도.png> <나갈 지도.png>
+
+사용자: "정면 같은 경우 얼굴의 위아래 길이가 원본보다 살짝 길어보이고, 특히 중안부가 그래보여"(12-28). 눈, 코, 입, 턱의 세로 자리는 원본과 0.8 mm 안에서 같았고, 얼굴의 양옆이 원본보다 어두워서 폭이 좁아 보였다.
+0.1.102의 지도는 옛 두상에서 잰 것이라, 두상과 빛을 바꾼 지금의 얼굴에는 맞지 않는 곳이 있다. 여기서는 지금의 게임 그림에서 남은 차이를 재서 지도에 더한다.
+- facescore.py와 같은 카메라의 그림에 영상의 장을 특징점으로 겹치고, 살에서만 넓은 명암(soft mm)의 비를 잰다. 눈, 눈썹, 콧구멍, 입술은 빼고 둘레의 값으로 잇는다.
+- 얼굴 전체의 노출만 맞추고 색조의 차이는 지도에 담는다.
+- 지도의 한 층(오른쪽 옆, 오른쪽, 정면, 왼쪽, 왼쪽 옆)마다 그 각도의 그림을 쓴다. 층에서 보이지 않는 자리는 가까운 자리의 값으로 잇고, reach(mm)를 넘으면 그대로 둔다.
+두 번쯤 되풀이하면 멈춘다. 결은 옮기지 않으므로 점이나 주근깨는 생기지 않는다.
+설정: face_turn = {shots 다섯 층에 쓸 그림의 이름, soft 번지는 폭(mm), step 한 번에 더하는 몫, limit 한 번에 더하는 한계(2의 거듭제곱), reach, rim 윤곽에서 빼는 폭(mm), near 자리를 맞출 때 특징점의 몫이 줄어드는 거리(mm)}. 값은 Claude가 정했다
+"""
+import json, os, sys
+import cv2
+import numpy as np
+from PIL import Image
+from scipy import ndimage as nd
+from scipy.spatial import cKDTree
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import facescore as F
+
+EYES = [[33, 246, 161, 160, 159, 158, 157, 173, 133, 155, 154, 153, 145, 144, 163, 7], [263, 466, 388, 387, 386, 385, 384, 398, 362, 382, 381, 380, 374, 373, 390, 249]]
+BROWS = [[70, 63, 105, 66, 107, 55, 65, 52, 53, 46], [300, 293, 334, 296, 336, 285, 295, 282, 283, 276]]
+LIPS = [61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146]; NOSTRIL = [[98, 97, 2, 326, 327]]
+
+
+def shapes(p, size, mm, grow):
+    """살의 명암을 재지 않을 곳: 눈, 눈썹, 입술, 콧구멍"""
+    m = np.zeros(size, np.uint8)
+    for q in EYES + BROWS + [LIPS] + NOSTRIL: cv2.fillPoly(m, [cv2.convexHull(np.round(p[q]).astype(np.int32))], 1)
+    return nd.binary_dilation(m > 0, iterations=max(int(round(grow * mm)), 1))
+
+
+def main(cfg, glb, shots, old, dest):
+    cfg = json.load(open(cfg)); S = cfg["face_turn"]; T = F.Tools(); V = F.Video(cfg, os.path.join(os.path.dirname(os.path.abspath(dest)), "video")); import common, ingame; from paint import texels; import hairpaint
+    A = json.load(open(os.path.join(F.ROOT, cfg["face_score"]["character"])))["atlas"]["skin"]; pr, names, inv = ingame.read_glb(glb); cam = json.load(open(os.path.join(shots, "cams.json"))); lay = np.asarray(Image.open(old).convert("RGB"), float); s = lay.shape[1]; lay = (lay.reshape(5, s, s, 3) - 128) / 127
+    order = [k for k in pr if pr[k]["v"] is not None]; off = np.cumsum([0] + [len(pr[k]["v"]) for k in order]); tri = np.concatenate([pr[k]["t"] + o for k, o in zip(order, off)]); X = np.concatenate([pr[k]["v"] for k in order])
+    uv = np.concatenate([pr[k]["uv"][pr[k]["t"]] if pr[k]["uv"] is not None else np.zeros((len(pr[k]["t"]), 3, 2)) for k in order]); part = np.concatenate([np.full(len(pr[k]["t"]), i) for i, k in enumerate(order)]); c = uv.mean(1); eye = (c[:, 0] * A["size"] > A["eye"][0]) & (c[:, 1] * A["size"] > A["eye"][1])
+    n = s * 2; sel = np.nonzero((part == order.index("skin")) & ~eye)[0]; t, w = texels(common.GL(n, n, 1), uv[sel], n); on = t >= 0; P = (X[tri[sel][t[on]]] * w[on][..., None]).sum(1) * 1000; kind = np.zeros(len(tri), int)
+    for i, ks in enumerate(S["shots"]):
+        G, D = np.zeros((n, n, 3)), np.zeros((n, n))
+        for k in ks if isinstance(ks, list) else [ks]:
+            q = cam[k]; p = V.P[q["video"]][q["frame"]]; mm = p[3]; a = V.image(q["video"], q["frame"]); png = os.path.join(shots, "noon-%s.png" % k); im = np.asarray(Image.open(png).convert("RGB")); M = np.array([[1, 0, p[4] - im.shape[1] / 2], [0, 1, p[5] - im.shape[0] / 2]], float); b = cv2.warpAffine(im, M, (a.shape[1], a.shape[0]), borderMode=cv2.BORDER_REPLICATE)
+            pa, pb = T.points(a), T.points(b); FIRM = hairpaint.FIRM; hairpaint.FIRM = FIRM + [1, 2, 98, 327, 61, 291, 0, 17, 152, 148, 377, 205, 425, 50, 280]; mx, my = hairpaint.lay(a, pa, pb, S["near"] * mm); hairpaint.FIRM = FIRM; put = lambda m: cv2.remap(m, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+            ha, hb = F.head(T, a, pa), F.head(T, b, pb); m = (put(ha["face"].astype(np.float32)) > .9) & hb["face"]; m = nd.binary_erosion(m, iterations=max(int(round(S["rim"] * mm)), 1)) & ~shapes(pb, m.shape, mm, 1.2) & (put(shapes(pa, m.shape, mm, 1.2).astype(np.float32)) < .1)
+            la, lb = put(F.lin(a).astype(np.float32)), F.lin(b); K = np.median(la[m], 0).mean() / np.median(lb[m], 0).mean(); g = np.log2(hairpaint.blur(la, m, S["soft"] * mm) + 2e-3) - np.log2(hairpaint.blur(lb * K, m, S["soft"] * mm) + 2e-3); wide = nd.distance_transform_edt(~m) < 1.5 * S["soft"] * mm
+            sh = ingame.Shot(png); Q = sh.project(np.concatenate([sh.pose(names, inv, pr[o]) for o in order])); Q[:, :2] = Q[:, :2] @ M[:, :2].T + M[:, 2]; gl = common.GL(a.shape[1], a.shape[0]); C, W = ingame.view(gl, Q, tri, uv, kind, sel, (t, w), g, 1 / mm); O, _ = ingame.view(gl, Q, tri, uv, kind, sel, (t, w), np.repeat((wide & hb["face"]).astype(float)[..., None], 3, -1), 1 / mm)
+            W = np.clip(W, 0, 1) * (O[..., 0] > .95); G += C * W[..., None]; D += W; print("%s: 얼굴의 화소 %d개, 밝기의 차이(2의 거듭제곱, 5~95%%) %.2f~%.2f" % (k, m.sum(), *np.percentile(g[m].mean(-1), [5, 95])))
+        v = (G / np.maximum(D, 1e-9)[..., None])[on]; have = np.nonzero(D[on] > .02)[0]; have = have[::max(len(have) // 40000, 1)]; dist, near = cKDTree(P[have]).query(P, k=24); ww = np.exp(-(dist / 2.5) ** 2 / 2) + 1e-6 / (1 + dist ** 2); val = (v[have][near] * ww[..., None]).sum(1) / ww.sum(1)[:, None] * np.clip(1 - (dist[:, :1] - 2) / S["reach"], 0, 1)
+        e = np.zeros((n, n, 3)); e[on] = np.clip(val * S["step"], -S["limit"], S["limit"]); d, (iy, ix) = nd.distance_transform_edt(~on, return_indices=True); e = e[iy, ix] * (d < 6)[..., None]; lay[i] += e.reshape(s, 2, s, 2, 3).mean((1, 3))          # 텍스처의 조각 밖으로 몇 칸 넓혀서 이음매를 막는다
+    Image.fromarray((128 + 127 * np.clip(lay, -1, 1)).round().astype(np.uint8).reshape(5 * s, s, 3)).save(dest); print("저장", dest)
+
+
+if __name__ == "__main__": main(*sys.argv[1:6])

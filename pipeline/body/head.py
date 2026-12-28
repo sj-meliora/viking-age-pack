@@ -259,6 +259,23 @@ def ear_twin(cfg, hp):
     return hp
 
 
+def ear_set(cfg, hp):
+    """두 귀를 원본의 자리에 맞춘다. 귀를 뒤집어 옮기고(ear_twin) 귓불을 펴는(smooth) 사이에, 정면에서 귀가 원본보다 바깥으로 벌어지고 귓불이 4 mm 위에서 끝났다. 귀가 짧으면 그 밑의 얼굴이 길어 보인다.
+    uv: 귀의 가운데(아틀라스 화소, 인물의 왼쪽 귀), r: 온전히 옮기는 거리와 옮김이 사라지는 거리(화소), in, back, down: [인물의 오른쪽 귀, 왼쪽 귀]를 안으로 들이고, 뒤로 물리고, 귓불을 내리는 양(m). 안으로만 들이면 비스듬히 볼 때 귀가 앞으로 밀려 보여서 뒤로도 물린다. hinge: 귀가 붙은 자리의 y와 다 옮기는 y(m),
+    z: [내리기 시작하는 높이, 다 내리는 높이, 귓불의 끝, 그 밑에서 그치는 높이](m), band {z: 띠의 끝을 들이기 시작하는 높이와 다 들이는 높이(m), more: 귀보다 더 들이는 양(m)}"""
+    S = cfg["head_reuse"].get("ear_set")
+    if not S or not S.get("on", True): return hp
+    sk = hp["parts"]["skin"]; W = np.array(S["tex"], float); U = sk["uv"] * W; P = sk["pos"].astype(float); c = np.array(S["uv"], float); up = lambda v, a, b: (lambda q: q * q * (3 - 2 * q))(np.clip((v - a) / (b - a), 0, 1))
+    for side, mv, bk, dn in zip((-1, 1), S["in"], S["back"], S["down"]):
+        d = np.linalg.norm(U * ([1, 1] if side > 0 else [1, -1]) + ([0, 0] if side > 0 else [0, W[1]]) - c, axis=1); k = (1 - up(d, *S["r"])) * up(P[:, 1], *S["hinge"]) * (P[:, 0] * side > 0)
+        z = up(-P[:, 2], -S["z"][0], -S["z"][1]) * up(P[:, 2], S["z"][3], S["z"][2]); P[:, 0] -= side * mv * k; P[:, 1] += bk * k; P[:, 2] -= dn * k * z
+        print("귀를 옮김(%s): 점 %d개, 안으로 %.1f mm, 뒤로 %.1f mm, 귓불을 %.1f mm 아래로" % ("인물의 왼쪽" if side > 0 else "인물의 오른쪽", (k > .01).sum(), mv * 1e3 * k.max(), bk * 1e3 * k.max(), dn * 1e3 * (k * z).max()))
+        B, R = S.get("band"), cfg["head_reuse"].get("band_rim")                   # 귀 뒤로 들어가는 띠의 끝도 함께 들인다. 그대로 두면 띠의 끝이 귀 위로 튀어나온다
+        if B and R:
+            h = hp["parts"]["hair"]; t_ = h["uv"][:, 1][:, None] - np.array(R["strips"]); on = (h["uv"][:, 0] > R["u"]) & ((t_ > -1e-3) & (t_ < R["rows"][0][-1] + 1e-3)).any(1); q = h["pos"].astype(float); g = on * (q[:, 0] * side > 0) * up(-q[:, 2], -B["z"][0], -B["z"][1]); q[:, 0] -= side * (mv + B["more"]) * g; q[:, 1] += bk * g; h["pos"] = q.astype(h["pos"].dtype); print("  띠의 끝: 점 %d개, 가장 낮은 곳 z %.3f" % ((g > .01).sum(), q[g > .01][:, 2].min() if (g > .01).any() else 0))
+    sk["pos"] = P.astype(sk["pos"].dtype); return hp
+
+
 def smooth_spots(cfg, hp):
     """얼굴의 메시가 접히거나 톱니처럼 들쭉날쭉한 자리만 펴서 둥글게 한다(콧방울 밑, 귓불 끝). 텍스처의 자리는 그대로 둔다.
     spots: 이름, at 가운데(m, 모형 좌표), r 온전히 펴는 거리와 옮김이 사라지는 거리(m), open 접힌 것을 펴는 횟수, turns 부피를 지키며 고르는 횟수. mirror가 있으면 얼굴의 가운데 x에서 뒤집은 자리도 함께 한다."""
