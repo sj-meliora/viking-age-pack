@@ -18,8 +18,8 @@ static var RAKE := 0.07  # 활대가 돛대에서 이물 쪽으로 떨어진 거
 static var BELLY := 0.62 # 다 부푼 돛의 깊이 (m)
 static var LAID := Vector3(-0.42, 0.335, 0.35) # 내린 활대의 가운데. 가로대 위에 길이로 눕힌다
 const BRACE := 62.0 # 활대가 도는 가장 큰 각 (도)
-static var VMAX := 4.2   # 보통 바람(breeze 0.72)에서 가장 빠른 빠르기 (m/s)
-static var GAIN := 0.20  # 돛이 배를 그 빠르기로 끌고 가는 세기 (1/초)
+static var VMAX := 4.2   # 보통 바람(breeze 0.72)에서 가장 빠른 빠르기 (m/s, 과장하기 전. 화면에서는 boat_ride.gd의 boost배)
+static var GAIN := 0.28  # 돛이 배를 그 빠르기로 끌고 가는 세기 (1/초)
 const AIR := 9.0    # breeze가 1일 때의 바람 (m/s)
 const DRIVE := [[0.0, 0.84], [35.0, 0.95], [70.0, 1.0], [95.0, 0.86], [115.0, 0.52], [130.0, 0.12], [142.0, 0.0], [180.0, -0.06]] # 바람에서 벗어난 각(0은 등진 바람)과 배를 미는 몫
 const HOIST := 2.8  # 올리는 데 걸리는 시간 (초)
@@ -368,25 +368,25 @@ func sail_on(dt: float, stick: Dictionary) -> void:
 	var fwd := Vector2(sin(ride.yaw), cos(ride.yaw))
 	var v: float = ride.vel.dot(fwd)
 	var side: Vector2 = ride.vel - fwd * v
-	var want := VMAX * push * gale
+	var want: float = VMAX * push * gale * ride.boost
 	# 돛은 배를 그 빠르기까지 끌고, 물은 노를 저을 때와 같이 막는다
 	if set_ > 0.0 and absf(want) > absf(v) * 0.2: v += (want - v) * GAIN * (1.0 if want > v else 0.55) * dt
-	else: v -= (ride.DRAG.x * v + ride.DRAG.y * v * absf(v)) * dt
+	else: v = ride.resist(v, ride.drag(), dt)
 	var lee := Vector2(cos(ride.yaw), -sin(ride.yaw)) * signf(course) * 0.05 * absf(v) * absf(sin(course)) # 바람에 옆으로 조금 밀린다
 	side = side.lerp(lee, 1.0 - exp(-ride.SLIDE * dt))
 	ride.vel = fwd * v + side
 	ride.v = v
 	# 키는 물이 흘러야 듣는다. 멈춘 배도 키를 노처럼 저어 조금은 돌린다
-	var bite := TURN * minf(absf(v), 3.2) + 0.06
+	var bite := TURN * minf(absf(v) / ride.boost, 3.2) + 0.06
 	var spin := -rudder * bite
 	# 바람을 마주한 배는 이물이 바람에 밀려, 돛이 다시 힘을 받을 때까지 돌아간다
 	if absf(sx) > 0.1 or deg < 98.0: _iron = false
-	elif push < 0.04 and ease_ < 0.3 and set_ > 0.5 and absf(v) < 0.8: _iron = true
+	elif push < 0.04 and ease_ < 0.3 and set_ > 0.5 and absf(v) < 0.8 * ride.boost: _iron = true
 	if _iron: spin += signf(course) * 0.12
 	ride.turn += (spin - ride.turn) * (1.0 - exp(-dt / 0.7))
 	list_ = lerpf(list_, deg_to_rad(HEEL) * gale * sin(course) * clampf(fill, 0.0, 1.0) * set_, 1.0 - exp(-dt / 0.9))
 	# 돛의 모양
-	var ap: Vector2 = _local(wind() - ride.vel * 0.6)
+	var ap: Vector2 = _local(wind() - ride.vel * 0.6 / ride.boost) # 과장한 빠르기를 그대로 빼면 배가 바람보다 빨라서 돛이 뒤집힌다
 	var blow := atan2(ap.x, ap.y)
 	var to := clampf(blow * 0.55, -deg_to_rad(BRACE), deg_to_rad(BRACE))
 	trim = lerpf(trim, to, 1.0 - exp(-dt / 0.8))

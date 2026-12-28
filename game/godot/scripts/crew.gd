@@ -22,7 +22,7 @@ const HOLD := 0.755  # 두 손의 가운데까지
 const DUCK := Vector2(0.17, 0.10) # 두 벌을 구운 노의 각 (rad): 잔잔한 물에서 날을 이만큼 내리고 올린다. 배가 좁은 이물에서는 손을 더 든다
 const TOP := -0.035  # 날을 가장 높이 든 각. 이보다 들면 손이 허벅지에 묻힌다
 const FEATHER := 60.0
-const PERIOD := Vector2(3.4, 2.5) # 한 번 젓는 시간 (초): 살살, 힘껏
+const PERIOD := Vector2(2.9, 2.0) # 한 번 젓는 시간 (초): 살살, 힘껏
 
 var info := {}
 var men: Array[MultiMeshInstance3D] = [] # 오른쪽, 왼쪽
@@ -30,7 +30,8 @@ var oars: MultiMeshInstance3D
 var list := [] # [뱃전(1이면 오른쪽), 앉은 자리, 배에 뚫린 노 구멍, 저마다 다른 수, 늦은 정도, 일하는 몫, 노의 각의 차이, 잠겼는가, 날의 자리(배에서)]
 var phase := 0.70
 var work := 0.0  # 노를 젓는 몫 (0이면 쉰다)
-var pull := 0.0  # 배를 미는 힘 (0~1). sailing.gd가 읽는다
+var pull := 0.0  # 노를 당기는 힘 (0~1)
+var push := 0.0  # 배를 미는 힘. 스물여섯 노가 조금씩 어긋나고 배가 무거워서 박자를 거의 타지 않는다. boat_ride.gd가 읽는다
 var wake: Wake
 var sea
 var voice: BoatSounds
@@ -151,12 +152,13 @@ static func _stowed(i: int, sd: float) -> Transform3D:
 
 # tf는 흔들린 배의 자리, want는 저으려는 세기 (0~1)
 func step(dt: float, tf: Transform3D, want: float) -> void:
-	work = move_toward(work, 1.0 if want > 0.05 else 0.0, dt / 1.6)
+	work = move_toward(work, 1.0 if want > 0.05 else 0.0, dt / 1.2)
 	var go := work > 0.9
 	var was := phase
 	phase = fposmod(phase + (dt / lerpf(PERIOD.x, PERIOD.y, want) if go else 0.0), 1.0)
 	if phase < was: beat += 1
 	pull = sin(PI * phase / Rowing.PULL) * want if phase < Rowing.PULL and go else 0.0
+	push = lerpf(Rowing.PULL * 2.0 / PI * want, pull, 0.30) if go else 0.0
 	var inv := tf.affine_inverse()
 	var n := [0, 0]
 	for i in list.size():

@@ -2,6 +2,7 @@ class_name SeaMenu
 extends Control
 # 원해의 빠른 메뉴 (#77). 사용자가 2026-12-28에 "집으로 복귀하는 건 퀵메뉴 같은 걸 쓰자"고 했다. 배로 집까지 가지 않고, 어장 어디에서든
 # 메뉴를 열어 돌아간다. 메뉴에는 어장의 작은 지도도 함께 둔다 (Claude가 정한 결정). 지도의 위쪽이 북쪽이다.
+# 지도의 물을 누르면 그곳까지 배가 스스로 가고, "둘러보기"를 누르면 어장을 끝없이 돈다 (autopilot.gd).
 
 const SIZE := 430.0
 const INK := Color(0.12, 0.14, 0.17)
@@ -12,6 +13,8 @@ var panel: PanelContainer
 var chart: TextureRect
 var tally: Label
 var other: Button # 다른 배로 바꾸기 (#64)
+var note: Label    # 자동 항해가 가는 곳
+var _shut := 0.0   # 이만큼 뒤에 메뉴를 닫는다 (초): 그어진 길을 한 번 보여 준다
 
 func setup(m, s) -> void:
 	main = m
@@ -34,13 +37,15 @@ func setup(m, s) -> void:
 	chart.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	chart.stretch_mode = TextureRect.STRETCH_SCALE
 	chart.draw.connect(_draw_chart)
+	chart.mouse_filter = Control.MOUSE_FILTER_STOP
+	chart.gui_input.connect(_tap)
 	row.add_child(chart)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 14)
 	row.add_child(col)
-	for b in [["집으로 돌아가기", home], ["", swap], ["계속 있기", func(): toggle(false)]]:
+	for b in [["둘러보기", tour], ["집으로 돌아가기", home], ["", swap], ["계속 있기", func(): toggle(false)]]:
 		var k: Button = main._button(col, b[0], b[1])
-		k.custom_minimum_size = Vector2(210, 70)
+		k.custom_minimum_size = Vector2(210, 58)
 		k.add_theme_font_size_override("font_size", 26)
 		main.input.blockers.append(k)
 		if b[0] == "": other = k
@@ -62,6 +67,12 @@ func setup(m, s) -> void:
 				l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			line.add_child(l)
 		col.add_child(line)
+	note = Label.new()
+	note.add_theme_font_size_override("font_size", 22)
+	note.add_theme_color_override("font_color", INK)
+	note.custom_minimum_size.x = 210.0
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(note)
 	tally = Label.new()
 	tally.add_theme_font_size_override("font_size", 22)
 	tally.add_theme_color_override("font_color", INK)
@@ -87,7 +98,23 @@ func open() -> void:
 
 func toggle(on: bool) -> void:
 	panel.visible = on
+	_shut = 0.0
 	other.text = "낚싯배 타기" if RaidShip.on() else "레이드 배 타기"
+
+# 지도의 한 곳을 누르면 그곳으로 간다. 뭍을 누르면 가장 가까운 물로 간다
+func _tap(e: InputEvent) -> void:
+	if not ((e is InputEventScreenTouch or (e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT)) and e.pressed) or _shut > 0.0: return
+	var c: Dictionary = sea.info.chart
+	if main.ride.auto.go(Vector2(float(c.x0), float(c.z0)) + e.position / chart.size * Vector2(float(c.w), float(c.h))):
+		main.show_toast("고른 곳으로 가요. 조이스틱을 밀면 멈춰요.")
+		_shut = 1.4
+	else: main.show_toast("그곳에는 배로 갈 수 없어요.")
+	chart.accept_event()
+
+func tour() -> void:
+	if not main.ride.auto.wander(): return
+	main.show_toast("어장을 둘러봐요. 조이스틱을 밀면 멈춰요.")
+	_shut = 1.4
 
 func swap() -> void:
 	toggle(false)
@@ -97,11 +124,16 @@ func home() -> void:
 	toggle(false)
 	main.ride.go_home()
 
-func step() -> void:
+func step(dt := 0.0) -> void:
+	if _shut > 0.0:
+		_shut -= dt
+		if _shut <= 0.0: toggle(false)
 	button.visible = main.ride.phase == "go" and not (main.bench and main.bench.running)
 	if not button.visible: panel.visible = false
 	if panel.visible:
 		chart.queue_redraw()
+		var a: Autopilot = main.ride.auto
+		note.text = "지도를 누르면\n그곳까지 스스로 가요" if not a.on else ("둘러보는 중이에요" if a.tour else "고른 곳까지 %d m" % (roundi(a.left / 10.0) * 10))
 		var n: int = main.ride.fish.caught.size()
 		tally.text = "낚은 고기 %d마리" % n if n > 0 else "낚은 고기 없음"
 
@@ -118,6 +150,13 @@ func _draw_chart() -> void:
 	var edge := PackedVector2Array()
 	for i in 97: edge.append(at(sea.rim(TAU * i / 96.0)))
 	chart.draw_polyline(edge, Color(1.0, 0.84, 0.36, 0.9), 2.0, true)
+	var a: Autopilot = main.ride.auto
+	if a.on and a.path.size() > 1: # 갈 길과 고른 곳
+		var way := PackedVector2Array([at(main.ride.at)])
+		for q in a.path.slice(a._i + 1): way.append(at(q))
+		if way.size() > 1: chart.draw_polyline(way, Color(1, 1, 1, 0.95), 2.5, true)
+		chart.draw_circle(way[-1], 6.0, Color(1.0, 0.84, 0.36))
+		chart.draw_arc(way[-1], 6.0, 0.0, TAU, 24, INK, 1.5, true)
 	var p := at(main.ride.at)
 	var f := Vector2(sin(main.ride.yaw), cos(main.ride.yaw))
 	var r := Vector2(-f.y, f.x)

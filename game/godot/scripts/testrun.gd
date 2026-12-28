@@ -137,7 +137,7 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "pads", "row", "fish", "sail", "flock", "seaboat", "seatrip", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "auto", "seatrip", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -160,6 +160,8 @@ func _ready() -> void:
 		"fishfilm": await _fishfilm()
 		"seafilm": await _seafilm()
 		"seaboat": _seaboat()
+		"seapace": _seapace()
+		"auto": await _auto()
 		"sail": _sail()
 		"flock": _flock()
 		"seamem": await _seamem()
@@ -1257,7 +1259,7 @@ func _row() -> void:
 	for i in int((BoatRide.FADE * 2.0 + BoatRide.HOLD) / dt) + 8: main.step(dt)
 	if r.phase != "go" or r.dark > 0.0 or not main.sea.on: bad.append("타기")
 	print("밝아질 때 배의 빠르기 %.2f m/s, 저절로 젓기 %s" % [r.v, r.going])
-	var s := {"gap": 0.0, "deep": -INF, "deep_at": Vector2.ZERO, "jerk": 0.0, "jerk_at": "", "prev": null, "vel": null, "far": 0.0, "foot": null, "slip": 0.0, "skim": 9.0, "dip": [9.0, -9.0]}
+	var s := {"gap": 0.0, "gap_at": "", "deep": -INF, "deep_at": Vector2.ZERO, "jerk": 0.0, "jerk_at": "", "prev": null, "vel": null, "far": 0.0, "foot": null, "slip": 0.0, "skim": 9.0, "dip": [9.0, -9.0]}
 	var track := []
 	var go := func(x: float, y: float, run: bool, secs: float) -> void:
 		stick.x = x
@@ -1266,7 +1268,9 @@ func _row() -> void:
 		stick.run = run
 		for i in int(secs / dt):
 			main.step(dt)
-			s.gap = maxf(s.gap, maxf(r.row.gap[0], r.row.gap[1]))
+			if maxf(r.row.gap[0], r.row.gap[1]) > s.gap:
+				s.gap = maxf(r.row.gap[0], r.row.gap[1])
+				s.gap_at = "젓는 때 %.2f 세기 %s v %.1f 도는 빠르기 %.2f 막힘 %s" % [r.row.phase, r.row.amp, r.v, r.turn, r.blocked]
 			var ft: Vector3 = main.world.yard.boats[0][0].transform.affine_inverse() * h.bone_world("foot.L") # 발이 배의 바닥에 붙어 있는지
 			if s.foot == null: s.foot = ft
 			s.slip = maxf(s.slip, ft.distance_to(s.foot))
@@ -1295,7 +1299,7 @@ func _row() -> void:
 	# 곧장 나아가기
 	go.call(0.0, -1.0, false, 1.0)
 	var t0 := 1.0
-	while r.v < 1.5 and t0 < 30.0:
+	while r.v < 4.0 and t0 < 30.0:
 		go.call(0.0, -1.0, false, 0.1)
 		t0 += 0.1
 	go.call(0.0, -1.0, false, 6.0)
@@ -1308,10 +1312,11 @@ func _row() -> void:
 	var fast := r.at.distance_to(a) / 8.0
 	a = r.at
 	var t1 := 0.0
-	while r.v > 0.4 and t1 < 60.0:
+	while r.v > 1.3 and t1 < 60.0:
 		go.call(0.0, 0.0, false, 0.1)
 		t1 += 0.1
-	print("1.5 m/s까지 %.1f초, 끝까지 밀 때 %.2f m/s, 달리기 %.2f m/s, 손을 놓고 0.4 m/s까지 %.1f초 %.0f m" % [t0, mean, fast, t1, r.at.distance_to(a)])
+	print("4 m/s까지 %.1f초, 끝까지 밀 때 %.2f m/s, 달리기 %.2f m/s, 손을 놓고 낚시할 수 있는 1.3 m/s까지 %.1f초 %.0f m" % [t0, mean, fast, t1, r.at.distance_to(a)])
+	if mean < 4.5 or t0 > 5.0 or t1 > 7.0: bad.append("빠르기")
 	# 제자리에서 반 바퀴
 	go.call(0.0, 0.0, false, 6.0)
 	var y0 := r.yaw
@@ -1344,12 +1349,15 @@ func _row() -> void:
 			an = wrapf(main.cam.yaw + PI - atan2(to.x, to.y), -PI, PI)
 		var p0 := r.at
 		var y1 := r.yaw
+		var to_go := Vector2(sin(main.cam.yaw + PI - an), cos(main.cam.yaw + PI - an)) # 미는 쪽. 바위를 향해 밀면 서 있는 것이 맞다
+		var open := [3.0, 5.0, 8.0].all(func(d): return r.block(p0 + to_go * float(d)) < 0.0)
 		go.call(sin(an), -cos(an), g.randf() < 0.3, secs)
 		left -= secs
-		if secs > 6.0 and p0.distance_to(r.at) < 0.3 and absf(wrapf(r.yaw - y1, -PI, PI)) < 0.1: stuck.append(r.at.snapped(Vector2.ONE * 0.1))
-	print("아무렇게나 몰기: 막힌 곳으로 들어간 깊이 %.3f m (%.1f, %.1f), 가장 먼 곳 %.0f m, 벌어진 손 %.1f cm, 카메라 %.3f m/s (%s), 끼인 자리 %d %s" % [s.deep, s.deep_at.x, s.deep_at.y, s.far, s.gap * 100.0, s.jerk, s.jerk_at, stuck.size(), stuck.slice(0, 6)])
+		if open and secs > 6.0 and p0.distance_to(r.at) < 0.3 and absf(wrapf(r.yaw - y1, -PI, PI)) < 0.1: stuck.append(r.at.snapped(Vector2.ONE * 0.1))
+	print("아무렇게나 몰기: 막힌 곳으로 들어간 깊이 %.3f m (%.1f, %.1f), 가장 먼 곳 %.0f m, 벌어진 손 %.1f cm, 카메라 %.3f m/s (%s), 열린 쪽으로 밀어도 끼인 자리 %d %s" % [s.deep, s.deep_at.x, s.deep_at.y, s.far, s.gap * 100.0, s.jerk, s.jerk_at, stuck.size(), stuck.slice(0, 6)])
 	if s.deep > 0.02: bad.append("뚫음")
-	if s.gap > 0.02: bad.append("손(아무렇게나)")
+	if s.gap > 0.02: bad.append("손(아무렇게나) " + s.gap_at)
+	if not stuck.is_empty(): bad.append("끼임")
 	stick.m = 0.0
 	main.sea.menu.home()
 	for i in int((BoatRide.FADE * 2.0 + BoatRide.HOLD) / dt) + 8: main.step(dt)
@@ -1730,10 +1738,13 @@ func _crew() -> void:
 	var us := 0
 	var n := 0
 	var at0 := r.at
+	var far := 0.0
 	for i in 1500:
 		var turn := i >= 1200
 		_step(dt, {"x": 0.0, "y": -1.0, "m": 1.0, "run": false} if not turn else {"x": 1.0, "y": 0.0, "m": 1.0, "run": false})
-		if i == 1199: print("40초를 저어 %.1f m/s, 간 거리 %.0f m" % [r.v, r.at.distance_to(at0)])
+		if i == 1199:
+			far = r.at.distance_to(at0)
+			print("40초를 저어 %.1f m/s, 간 거리 %.0f m" % [r.v, far])
 		var tf: Transform3D = main.world.yard.boats[0][0].transform
 		var t0 := Time.get_ticks_usec()
 		c.step(0.0, tf, 1.0)
@@ -1752,10 +1763,136 @@ func _crew() -> void:
 	print("10초를 돌려 %.2f rad/s, %.1f m/s" % [r.turn, r.v])
 	print("당길 때 날이 잠긴 깊이: 10%% %.2f, 가운데 %.2f, 90%% %.2f m. 되돌릴 때 물에 닿은 몫 %.1f%%. 셈 %.2f ms" % [deep[deep.size() / 10], deep[deep.size() / 2], deep[deep.size() * 9 / 10], 100.0 * wet / back, us / 1000.0 / n])
 	var bad := []
-	if r.v < 0.8 or r.at.distance_to(at0) < 60.0: bad.append("배가 나아가지 않음")
+	if r.v < 6.0 or far < 230.0: bad.append("배가 느림")
 	if deep[deep.size() / 10] < -0.05: bad.append("날이 물에 들지 않음")
 	if wet > back * 0.10: bad.append("되돌리는 날이 물에 끌림")
 	print("노 젓는 사람 시험: ", "통과" if bad.is_empty() else str(bad))
+
+# 배가 얼마나 빨리 붙고, 처음 보이는 새 떼의 거리(600 m)를 몇 초에 가는지. --ship=1은 레이드 배, --sail=1은 돛 (옆뒤 45도의 바람)
+func _seapace() -> void:
+	_to_sea()
+	var dt := 1.0 / 30.0
+	var r: BoatRide = main.ride
+	main.sea.fixed = true
+	main.sea.breeze = 0.72
+	r.going = false
+	r.sail(Vector2(560.0, 250.0), atan2(Sea.WIND.x, Sea.WIND.y) - deg_to_rad(45.0) if args.has("sail") else r.yaw)
+	main.cam.yaw = r.yaw + PI
+	if args.has("sail"): r.rig.start()
+	var go := {"x": 0.0, "y": -1.0, "m": 1.0, "run": args.has("run")}
+	var line := ""
+	var s := 0.0
+	var peak := 0.0
+	for i in 30 * 200:
+		_step(dt, IDLE if args.has("sail") else go)
+		s += r.vel.length() * dt
+		peak = maxf(peak, r.v)
+		if i in [59, 119, 179, 299, 449, 599, 899]: line += " %d초 %.1f m/s(%.0f m)" % [(i + 1) / 30, r.v, s]
+		if s >= 600.0:
+			line += ", 600 m까지 %.0f초" % ((i + 1) * dt)
+			break
+	print("빠르기:", line, ", 가장 빠를 때 %.1f m/s" % peak)
+	var y0 := r.yaw
+	var t := 0.0
+	while absf(wrapf(r.yaw - y0, -PI, PI)) < PI / 2.0 and t < 40.0:
+		_step(dt, {"x": 1.0, "y": 0.0, "m": 1.0, "run": false})
+		t += dt
+	print("90도를 도는 데 %.1f초, 그때 %.1f m/s, 자리 %.0f, %.0f" % [t, r.v, r.at.x, r.at.y])
+
+# 자동 항해: 고른 곳까지 바위에 닿지 않고 가는지, 다 와서 서는지, 사람이 밀면 바로 멈추는지, 둘러보기가 이어지는지. --ship=1은 레이드 배
+func _auto() -> void:
+	_to_sea()
+	var r: BoatRide = main.ride
+	var a: Autopilot = r.auto
+	var dt := 1.0 / 30.0
+	var bad := []
+	r.going = false
+	var t0 := Time.get_ticks_msec()
+	a._ready_now()
+	print("격자를 기다린 시간 %d ms" % (Time.get_ticks_msec() - t0))
+	var g := RandomNumberGenerator.new()
+	g.seed = int(args.get("seed", "845"))
+	a.rng.seed = g.seed
+	var e: Array = main.sea.info.range
+	var s := {"hits": 0, "worst": -99.0, "swing": 0.0, "weave": 0.0, "n": 1} # 람다는 바깥의 수를 베껴 쓰므로 사전에 모은다. worst는 얕은 곳까지 다가간 정도(block)
+	var trips := int(args.get("trips", "8"))
+	# 폰에서처럼 메뉴를 열고 지도를 손가락으로 누른다: 누른 곳으로 가고, 메뉴는 저절로 닫힌다
+	var menu: SeaMenu = main.sea.menu
+	menu.toggle(true)
+	for i in 3: await get_tree().process_frame
+	var tap := Vector2(900.0, 40.0)
+	var on_map: Vector2 = menu.chart.get_global_transform_with_canvas() * menu.at(tap)
+	for down in [true, false]:
+		var ev := InputEventScreenTouch.new()
+		ev.position = on_map
+		ev.pressed = down
+		get_viewport().push_input(ev, true) # 화면 없는 시험에서는 창과 화면의 크기가 달라서, 화면의 자리로 바로 넣는다
+	for i in 3: await get_tree().process_frame
+	print("지도 %s를 누름: 자동 항해 %s, 고른 곳 %s (바란 곳 %s)" % [on_map.round(), a.on, a.goal.round(), tap])
+	if not a.on or a.goal.distance_to(tap) > 25.0: bad.append("지도를 눌러도 가지 않음")
+	if main.input.stick != null: bad.append("지도를 누른 손가락이 조이스틱이 됨")
+	for i in 60: _step(dt, IDLE)
+	if menu.panel.visible: bad.append("메뉴가 닫히지 않음")
+	if not a.on: bad.append("메뉴가 닫히며 멈춤")
+	a.stop()
+	var follow := func(secs: float) -> float: # 다 갈 때까지 (길어야 secs초). 걸린 시간을 돌려준다
+		var t := 0.0
+		while a.on and t < secs:
+			_step(dt, IDLE)
+			t += dt
+			if r.blocked: s.hits += 1
+			s.swing = maxf(s.swing, absf(r.turn))
+			if a.on and r.vel.length() > 3.0 and absf(a._err(40.0) + r.turn * Autopilot.CALM) < 0.35: # 곧은 길에서 좌우로 흔들리는 몫
+				s.weave += r.turn * r.turn
+				s.n += 1
+			if int(t * 30.0) % 5 == 0:
+				for h in r.hull: s.worst = maxf(s.worst, r.block(r.at + Vector2(h.x * cos(r.yaw) + h.y * sin(r.yaw), -h.x * sin(r.yaw) + h.y * cos(r.yaw))))
+		return t
+	for n in trips:
+		var to := Vector2(float(e[0]) + float(e[2]) * g.randf_range(-0.9, 0.9), float(e[1]) + float(e[3]) * g.randf_range(-0.9, 0.9))
+		if n == 0: to = r.at + Vector2(0.0, -60.0) # 가까운 곳
+		main.cam.yaw = g.randf() * TAU # 카메라가 어디를 보든 같은 곳으로 간다
+		var from := r.at
+		t0 = Time.get_ticks_usec()
+		if not a.go(to):
+			bad.append("길 없음 %s" % to)
+			continue
+		var us := Time.get_ticks_usec() - t0
+		var goal := a.goal
+		var long := a.left
+		var h0: int = s.hits
+		var parts := a.path.size() - 1
+		var t: float = follow.call(420.0)
+		var miss := r.at.distance_to(goal)
+		print("%d. 곧은 거리 %.0f m, 길 %.0f m(%d토막, %.1f ms), %.0f초(평균 %.1f m/s), 고른 곳에서 %.0f m, 그때 %.1f m/s, 바위에 닿음 %d장" % [n + 1, from.distance_to(to), long, parts, us / 1000.0, t, long / maxf(t, 0.1), miss, r.v, s.hits - h0])
+		if a.on or miss > 45.0: bad.append("도착하지 못함 %s" % goal)
+		a.stop()
+	# 사람이 밀면 멈춘다
+	a.go(Vector2(e[0], e[1]))
+	if r.labels()[0] != "자동 항해 멈추기": bad.append("멈추기 버튼")
+	for i in 90: _step(dt, IDLE)
+	var was := a.on
+	for i in 8: _step(dt, {"x": 0.0, "y": -1.0, "m": 0.9, "run": false})
+	if not was or a.on: bad.append("밀어도 멈추지 않음")
+	# 둘러보기: 6분 동안 멈추지 않고 돈다
+	if not a.wander(): bad.append("둘러보기")
+	var seen := [r.at]
+	var goals := {}
+	var slow := 0
+	var road := 0.0
+	var h1: int = s.hits
+	for i in 30 * 360:
+		_step(dt, IDLE)
+		road += r.vel.length() * dt
+		slow += int(r.vel.length() < 1.0 and i > 300)
+		goals[a.goal] = true
+		if r.blocked: s.hits += 1
+		s.swing = maxf(s.swing, absf(r.turn))
+	print("둘러보기 6분: %.0f m, 고른 자리 %d곳, 거의 서 있던 몫 %.1f%%, 바위에 닿음 %d장, 아직 가는 중 %s" % [road, goals.size(), slow / 108.0, s.hits - h1, a.on])
+	if not a.on or goals.size() < 3 or slow > 540: bad.append("둘러보기가 이어지지 않음")
+	print("얕은 곳까지 남은 깊이 %.1f m, 가장 빨리 돈 때 %.2f rad/s, 곧은 길에서 좌우로 흔들림 %.1f도/초" % [-s.worst, s.swing, rad_to_deg(sqrt(s.weave / s.n))])
+	if s.hits > 0: bad.append("바위에 닿음 %d장" % s.hits)
+	print("자동 항해 시험: ", "통과" if bad.is_empty() else "::error::실패 " + ", ".join(PackedStringArray(bad)))
 
 # 새 떼의 자리 고르기 (#80): 알맞은 물 위인지, 처음에 보이는 쪽인지, 찾으면 지도에 남는지
 func _flock() -> void:
@@ -1832,6 +1969,11 @@ func _seafilm() -> void:
 	if args.has("sail"): # 돛을 올리고 시작한다 (#79)
 		main.ride.going = false
 		main.ride.rig.start()
+	if args.has("auto"): # --auto=x:z : 그곳으로 자동 항해를 하며 흐르게 한다. --auto=tour는 둘러보기
+		main.ride.going = false
+		var e := str(args.auto).split_floats(":")
+		if args.auto == "tour": main.ride.auto.wander()
+		else: main.ride.auto.go(Vector2(e[0], e[1]))
 	for i in int(float(args.get("from", "4")) * 30.0):
 		if args.has("lower") and i == int(float(args.lower) * 30.0): main.ride.rig.stop() # 그때 돛을 내린다
 		if args.has("cast") and i == int(float(args.cast) * 30.0): main.ride.fish.start()
@@ -2098,7 +2240,7 @@ func _sail() -> void:
 			var off := rad_to_deg(wrapf(r.yaw - y0, -PI, PI))
 			line += " %.0f도 %.1f m/s(%.0f도 틀어짐, 기움 %.1f도)" % [deg * sd, r.v, off, rad_to_deg(g.list_)]
 			if absf(off) > 4.0: bad.append("손을 놓으면 %.0f도 틀어짐" % off)
-			if deg <= 110.0 and r.v < 1.8: bad.append("%.0f도에서 느림" % deg)
+			if deg <= 110.0 and r.v < 1.8 * r.boost: bad.append("%.0f도에서 느림" % deg)
 	print("바람마다의 빠르기:", line)
 	# 키: 끝까지 돌릴 때 반 바퀴에 걸리는 시간
 	r.sail(Vector2(560.0, 150.0), to)
@@ -2116,10 +2258,10 @@ func _sail() -> void:
 	run.call(8.0, 0.0)
 	var stall := r.v
 	tt = 0.0
-	while r.v < 1.5 and tt < 60.0:
+	while r.v < 4.0 and tt < 60.0:
 		run.call(0.5, 0.0)
 		tt += 0.5
-	print("바람을 마주하면 %.2f m/s, 손을 놓고 %.0f초 뒤에 1.5 m/s" % [stall, tt])
+	print("바람을 마주하면 %.2f m/s, 손을 놓고 %.0f초 뒤에 4 m/s" % [stall, tt])
 	if tt >= 60.0: bad.append("바람에서 빠져나오지 못함")
 	# 줄을 늦추면 느려진다
 	run.call(12.0, 0.0)

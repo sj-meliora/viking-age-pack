@@ -109,7 +109,8 @@ func step(dt: float) -> void:
 	if ride.yard == null or ride.yard.boats.is_empty(): return
 	var tf: Transform3D = ride.yard.boats[0][0].transform
 	var on := ride.phase == "go" or ride.phase == "out"
-	var wash := smoothstep(0.35, 2.0, absf(ride.v)) * lerpf(1.0, 1.35, smoothstep(2.0, 4.2, absf(ride.v))) if on else 0.0
+	var pace: float = absf(ride.v) / sqrt(ride.boost) # 과장한 빠르기를 다 따르면 노를 살살 저어도 물소리가 가장 크다
+	var wash := smoothstep(0.35, 2.0, pace) * lerpf(1.0, 1.35, smoothstep(2.0, 4.2, pace)) if on else 0.0
 	if wash > 0.01 and sound.level > 0.0:
 		if not bow.playing: bow.play(rng.randf() * bow.stream.get_length())
 		bow.position = tf * Vector3(0, 0.1, 2.2 * signf(ride.v))

@@ -75,7 +75,7 @@ func tick(dt: float) -> void:
 	if mat != null: mat.set_shader_parameter("wave", packed)
 	if coast_mat != null: coast_mat.set_shader_parameter("swell", packed[0])
 	if not on: return
-	menu.step()
+	menu.step(dt)
 	flock.step(dt, main.ride.at)
 	coast_mat.set_shader_parameter("snow_line", SNOW_LINE[world.season])
 	_told += dt
@@ -156,6 +156,7 @@ func enter() -> void:
 		menu = SeaMenu.new()
 		menu.setup(main, self)
 	menu.open()
+	main.ride.auto.prepare(self)
 	main._hide_hint()
 	if not _shown: main.show_toast("조이스틱을 밀면 노를 저어요. " + ("새가 모여 도는 곳에 고기가 있어요." if world.birds_awake > 0.5 else "밤에는 새가 날지 않아요. 줄은 어디서나 내릴 수 있어요."))
 	_shown = true

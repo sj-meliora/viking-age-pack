@@ -13,7 +13,7 @@ const SAIL := ["SHIFT", "MAST", "TOP", "OWN_MAST", "SPAN", "DROP", "YARD", "HIGH
 const WAKE := ["bow", "stern", "beam", "power", "longest", "feather", "size", "crowd", "curl", "trail"]
 const SPRAY := ["stem", "beam", "rail"]
 const SEA := ["arms", "stiff", "look"]
-const RIDE := ["need", "hull", "crew"]
+const RIDE := ["need", "hull", "crew", "boost"]
 static var was := {} # 낚싯배의 값. 비어 있으면 낚싯배에 타고 있다
 
 static func on() -> bool:
@@ -54,7 +54,7 @@ static func fit(main) -> void:
 	var wl := Vector2(d.water[0], d.water[1])
 	yard.waterline = wl
 	main.sea.arms = Vector2(wl.x * 0.72, wl.y * 0.75)
-	main.sea.stiff = 2.6
+	main.sea.stiff = 3.0
 	var w: Wake = ride.wake
 	w.bow = wl.x
 	w.stern = wl.x * 0.96
@@ -90,9 +90,9 @@ static func fit(main) -> void:
 	Sailing.RUDDER_MESH = part.rudder
 	Sailing.STAYS = {"fore": Vector3(0.0, 1.95, 9.7), "side": [Vector3(2.45, 0.95, -0.9), Vector3(2.45, 0.95, 0.9)],
 		"halyard": Vector3(-1.9, 0.9, -1.9), "sheet": Vector3(2.25, 1.15, -4.9), "tack": Vector3(2.1, 1.2, 5.4), "brace": Vector3(1.75, 1.45, -6.9)}
-	Sailing.VMAX = 6.2
-	Sailing.GAIN = 0.10
-	Sailing.TURN = 0.035
+	Sailing.VMAX = 5.2
+	Sailing.GAIN = 0.18
+	Sailing.TURN = 0.055
 	Sailing.HEEL = 4.0
 	Sailing.EYE = Vector3(0.0, 3.4, -2.5)
 	Sailing.DIST = 17.0
@@ -112,6 +112,7 @@ static func fit(main) -> void:
 	ride.crew.voice = main.sound.boat if main.sound != null else null
 	# 막히는 곳: 배의 물선을 따라가는 점과 잠긴 깊이
 	ride.need = 1.1
+	ride.boost = 3.4
 	ride.hull = []
 	for q in [[0.0, 9.6], [0.9, 8.2], [1.7, 5.6], [2.3, 2.8], [2.5, 0.0]]:
 		for sx in ([1.0] if q[0] == 0.0 else [1.0, -1.0]):

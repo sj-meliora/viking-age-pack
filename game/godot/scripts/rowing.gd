@@ -204,7 +204,7 @@ func _sit(tf: Transform3D, hold: Array, to: Dictionary) -> void:
 	for q in [["spine", 0.32], ["chest", 0.34], ["upper_chest", 0.34]]:
 		_turn(sk, q[0], Basis(fwd, tilt * q[1]) * Basis(up, twist * q[1]) * Basis(side, lean * q[1]))
 	# 팔이 모자라면 윗몸을 더 숙이고, 한쪽만 모자라면 그쪽 어깨를 내민다
-	for r in 3:
+	for r in 5:
 		var short := [0.0, 0.0] # 왼손, 오른손
 		for i in 2:
 			var n: String = ["L", "R"][i]

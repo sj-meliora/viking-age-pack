@@ -44,7 +44,7 @@ func clear() -> void:
 	_debt = 0.0
 	inst.visible = false
 
-# tf 배의 자리, vel 배의 빠르기(물 위), v 앞으로 가는 빠르기
+# tf 배의 자리, vel 배의 빠르기(물 위), v 앞으로 가는 빠르기 (과장하기 전)
 func step(dt: float, sea: Sea, tf: Transform3D, vel: Vector2, v: float, eye: Vector3) -> void:
 	var tip := tf * Vector3(0, -0.05, stem)
 	var gap := sea.height(Vector2(tip.x, tip.z)) - tip.y # 이물이 물에 잠긴 깊이

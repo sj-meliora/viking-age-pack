@@ -146,8 +146,9 @@ func _build(c: Vector2, at: Vector2, f: Vector2, v: float) -> void:
 		var sp := clampf(float(p[5]), 0.0, 3.0)
 		var g := smoothstep(0.3, 1.8, sp)
 		var w := 0.22 + beam * 0.35 + 0.07 * minf(age, 9.0)
-		var foam := g * exp(-age / (trail * 0.45)) * 0.6
-		var slick := g * (1.0 - smoothstep(LIFE * 0.35, LIFE * 0.95, age)) * 0.9
+		var end := 1.0 - smoothstep(size * 0.30, size * 0.46, went - float(p[3])) # 빠른 배의 거품은 그림의 끝까지 남아서, 거리로도 옅어지지 않으면 네모난 끝이 보인다
+		var foam := g * exp(-age / (trail * 0.45)) * 0.6 * end
+		var slick := g * (1.0 - smoothstep(LIFE * 0.35, LIFE * 0.95, age)) * 0.9 * end
 		for e in [-1.0, 1.0]:
 			vs.append(((p[1] as Vector2) + (p[2] as Vector2) * (float(e) * w) - c) * k + half)
 			uv.append(Vector2(e, fposmod(float(p[3]), 400.0)))
