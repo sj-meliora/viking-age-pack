@@ -10,7 +10,7 @@ const DIR := "res://assets/voice/"
 const BOOK := "res://data/voice.json"
 const TAIL := 0.30     # 말이 끝나고 자막이 남아 있는 시간(초)
 const OUT := 0.10      # 끊을 때 잦아드는 시간(초)
-const DUCK := -10.0    # 말하는 동안 다른 소리를 낮추는 정도(dB)
+const DUCK := -13.0    # 말하는 동안 다른 소리를 낮추는 정도(dB)
 const DUCK_IN := 0.15  # 말하기 전에 낮추는 시간(초)
 const DUCK_OUT := 0.9  # 말이 끝난 뒤 돌아오는 시간(초)
 

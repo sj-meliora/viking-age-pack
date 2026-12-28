@@ -1,0 +1,804 @@
+{
+ "lines": {
+  "wife-greet-home-1": {
+   "text": "나 왔소.",
+   "secs": 0.746,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "f11119a9da078c22"
+  },
+  "wife-greet-home-2": {
+   "text": "왔어요? 손이 다 텄네요. 이리 줘 봐요.",
+   "secs": 2.888,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "1e6436ce0265cb69"
+  },
+  "wife-greet-sheep-1": {
+   "text": "별일 없었소?",
+   "secs": 0.967,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "c7d73b172bea498f"
+  },
+  "wife-greet-sheep-2": {
+   "text": "양 한 마리가 울타리를 넘은 것 말고는요.",
+   "secs": 2.808,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "c83887a1f4f28b51"
+  },
+  "wife-greet-hungry-1": {
+   "text": "바쁘오?",
+   "secs": 0.755,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "c2837447c94668cb"
+  },
+  "wife-greet-hungry-2": {
+   "text": "당신 얼굴 볼 틈은 있어요.",
+   "secs": 1.623,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "1eddaa085519bafc"
+  },
+  "wife-greet-morning-1": {
+   "text": "일찍 일어났구려.",
+   "secs": 1.024,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "e9a84e0c63b5f35e"
+  },
+  "wife-greet-morning-2": {
+   "text": "해가 먼저 깨우던걸요. 죽 먹고 나가요.",
+   "secs": 2.752,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "ea1c7a4f1657b47d"
+  },
+  "wife-greet-evening-1": {
+   "text": "오늘 일은 끝났소.",
+   "secs": 1.195,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "ec4dca6edd5e268d"
+  },
+  "wife-greet-evening-2": {
+   "text": "고생했어요. 불 옆에 와서 앉아요.",
+   "secs": 2.561,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "041382a194ef4b7b"
+  },
+  "wife-greet-night-1": {
+   "text": "아직 안 잤소?",
+   "secs": 0.901,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "8753e6a53c8d5507"
+  },
+  "wife-greet-night-2": {
+   "text": "불씨만 덮어 두고 자려고요.",
+   "secs": 1.637,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "682de2732658ffc4"
+  },
+  "wife-greet-snow-1": {
+   "text": "눈이 무릎까지 오겠소.",
+   "secs": 1.27,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "a1e23e33f0e689c5"
+  },
+  "wife-greet-snow-2": {
+   "text": "문부터 닫아요. 바람 들어와요.",
+   "secs": 2.048,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "01623e32973fefbc"
+  },
+  "wife-chat-barley-1": {
+   "text": "보리가 제법 여물었어요. 아침에 한 줌 비벼 봤어요.",
+   "secs": 3.733,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "e0458b9634929a0f"
+  },
+  "wife-chat-barley-2": {
+   "text": "올해는 겨울이 덜 무섭겠군.",
+   "secs": 1.665,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "8231ba10c324647b"
+  },
+  "wife-chat-barley-3": {
+   "text": "비가 오기 전에 베어야 할 텐데. 언제 시작할까요?",
+   "secs": 3.582,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "c2c0c64f8846e066"
+  },
+  "wife-chat-barley-a1": {
+   "text": "내일 해 뜨면 바로 하지.",
+   "secs": 1.394,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "b0010d26b1578d04"
+  },
+  "wife-chat-barley-a2": {
+   "text": "그럼 오늘 밤에 낫을 갈아 둘게요.",
+   "secs": 1.98,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "f6655f9a76c7cdb9"
+  },
+  "wife-chat-barley-b1": {
+   "text": "며칠만 더 두고 보지. 하늘이 맑소.",
+   "secs": 2.565,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "4d10bda6a1d9b92a"
+  },
+  "wife-chat-barley-b2": {
+   "text": "당신 하늘 보는 눈은 믿으니까요.",
+   "secs": 1.928,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "336e30002a591227"
+  },
+  "wife-chat-wind-1": {
+   "text": "오늘은 바람 소리가 낮네요. 물도 잔잔하겠어요.",
+   "secs": 3.512,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "5c073df2cac32004"
+  },
+  "wife-chat-wind-2": {
+   "text": "배를 띄우기 좋은 날이오.",
+   "secs": 1.474,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "8e180a464ed2f287"
+  },
+  "wife-chat-wind-3": {
+   "text": "나갈 거예요?",
+   "secs": 0.854,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "7752eb2b586c4930"
+  },
+  "wife-chat-wind-a1": {
+   "text": "해 지기 전에 돌아오겠소.",
+   "secs": 1.455,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "ab4a48c222a8e331"
+  },
+  "wife-chat-wind-a2": {
+   "text": "멀리는 가지 말아요. 국 식어요.",
+   "secs": 2.374,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "e5a5d541e641c860"
+  },
+  "wife-chat-wind-b1": {
+   "text": "오늘은 당신 곁에 있겠소.",
+   "secs": 1.546,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "c562628cd33accf4"
+  },
+  "wife-chat-wind-b2": {
+   "text": "그럼 장작이나 패 줘요.",
+   "secs": 1.429,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "456019a4f0b41bd6"
+  },
+  "wife-chat-wool-1": {
+   "text": "양털을 다 자았어요. 당신 윗도리 하나는 나오겠어요.",
+   "secs": 3.88,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "bfbe1995166a2633"
+  },
+  "wife-chat-wool-2": {
+   "text": "지금 것도 아직 입을 만하오.",
+   "secs": 1.573,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "330097efd9b677e4"
+  },
+  "wife-chat-wool-3": {
+   "text": "팔꿈치가 다 해졌잖아요. 무슨 색이 좋아요?",
+   "secs": 3.062,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "83b3e56ff17ac7d4"
+  },
+  "wife-chat-wool-a1": {
+   "text": "푸른색이 좋겠소. 지금처럼.",
+   "secs": 2.012,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "1dd5b8534f1b8617"
+  },
+  "wife-chat-wool-a2": {
+   "text": "대청이 남았나 봐야겠네요.",
+   "secs": 1.598,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "9a996e40939d74dc"
+  },
+  "wife-chat-wool-b1": {
+   "text": "붉은색으로 하지. 당신 옷처럼.",
+   "secs": 2.203,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "b4b1e3d51097597b"
+  },
+  "wife-chat-wool-b2": {
+   "text": "둘이 나란히 서면 볼 만하겠어요.",
+   "secs": 1.878,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "da6153e723cbdafb"
+  },
+  "wife-chat-guest-1": {
+   "text": "손님이 계시니 집이 환해졌어요. 불편하시진 않을까요?",
+   "secs": 3.794,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "d8ec07ee9666beed"
+  },
+  "wife-chat-guest-2": {
+   "text": "편해 보이시던데.",
+   "secs": 1.093,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "0ad89668f9cdd4b2"
+  },
+  "wife-chat-guest-3": {
+   "text": "그럼 내일은 아껴 둔 버터를 꺼낼래요.",
+   "secs": 2.203,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "6627e24230bfe86b"
+  },
+  "wife-chat-sleep-1": {
+   "text": "불을 보고 있으면 아무 생각이 안 나요.",
+   "secs": 2.291,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "5f501a6cf5f5434a"
+  },
+  "wife-chat-sleep-2": {
+   "text": "그래서 좋은 거요.",
+   "secs": 1.007,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "9bfb9cb78251f412"
+  },
+  "wife-chat-sleep-3": {
+   "text": "조금만 더 보다가 잘까요?",
+   "secs": 1.372,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "1ecbaef215c75195"
+  },
+  "wife-chat-sleep-a1": {
+   "text": "그럽시다. 장작 하나만 더 넣고.",
+   "secs": 2.089,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "6f54504dc80b6870"
+  },
+  "wife-chat-sleep-a2": {
+   "text": "당신 어깨 좀 빌려요.",
+   "secs": 1.344,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "7c749c0e14aef19b"
+  },
+  "wife-chat-sleep-b1": {
+   "text": "먼저 자오. 불은 내가 보겠소.",
+   "secs": 2.096,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "9772254cfb155c75"
+  },
+  "wife-chat-sleep-b2": {
+   "text": "너무 늦게까지 있지 말아요.",
+   "secs": 1.628,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "ef610b517f83ce7a"
+  },
+  "wife-chat-winter-1": {
+   "text": "광에 말린 생선이 아직 넉넉해요.",
+   "secs": 2.046,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "1e359d4736a6e2f1"
+  },
+  "wife-chat-winter-2": {
+   "text": "봄까지 가겠소?",
+   "secs": 0.866,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "b30221872bbdae2a"
+  },
+  "wife-chat-winter-3": {
+   "text": "아껴 먹으면요. 당신이 몰래 집어 먹지만 않으면.",
+   "secs": 3.434,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "89ea2fc3cc3fbbf1"
+  },
+  "wife-chat-spring-1": {
+   "text": "눈 녹은 자리에 풀이 올라왔어요. 봤어요?",
+   "secs": 2.708,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "8621af2a622aaa27"
+  },
+  "wife-chat-spring-2": {
+   "text": "양들이 먼저 알더군.",
+   "secs": 1.275,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "b15950ed98c2519f"
+  },
+  "wife-chat-spring-3": {
+   "text": "올해는 파를 더 심을까요, 순무를 더 심을까요?",
+   "secs": 3.06,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "5f76dafc4b5d8269"
+  },
+  "wife-chat-spring-a1": {
+   "text": "파가 좋소. 국에 넣으면 그만이지.",
+   "secs": 2.535,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "55d7d24146337da3"
+  },
+  "wife-chat-spring-a2": {
+   "text": "그 말 할 줄 알았어요.",
+   "secs": 1.189,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "cf4fea701eb55316"
+  },
+  "wife-chat-spring-b1": {
+   "text": "순무로 하지. 겨울에 든든하오.",
+   "secs": 2.185,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "4b0773ddca1fd10f"
+  },
+  "wife-chat-spring-b2": {
+   "text": "당신도 이제 살림꾼이 다 됐네요.",
+   "secs": 2.084,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "6ec13f8d9ba473d0"
+  },
+  "wife-chat-autumn-1": {
+   "text": "볏단이 서 있는 걸 보면 배가 불러요.",
+   "secs": 2.174,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "802124c625470727"
+  },
+  "wife-chat-autumn-2": {
+   "text": "당신이 반은 베었소.",
+   "secs": 1.226,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "49a261dbec54212f"
+  },
+  "wife-chat-autumn-3": {
+   "text": "반은 무슨. 셋 중에 둘이에요.",
+   "secs": 2.253,
+   "voice": "F1",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "d8c701dec9f5e7e8"
+  },
+  "lady-greet-quiet-1": {
+   "text": "편히 지내고 계십니까, 부인.",
+   "secs": 1.547,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "1d40917d4be50d9b"
+  },
+  "lady-greet-quiet-2": {
+   "text": "그대의 집은 조용해서 좋군요.",
+   "secs": 1.996,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "e1dfb926de53c968"
+  },
+  "lady-greet-wants-1": {
+   "text": "필요한 것이 있으면 말씀하십시오.",
+   "secs": 1.897,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "519a205c205792e5"
+  },
+  "lady-greet-wants-2": {
+   "text": "그럼 잠시 말동무가 되어 주세요.",
+   "secs": 2.113,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "633e2068066e092f"
+  },
+  "lady-greet-rest-1": {
+   "text": "불편한 것은 없으십니까.",
+   "secs": 1.485,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "9c4d7c84b7e7d539"
+  },
+  "lady-greet-rest-2": {
+   "text": "없어요. 오히려 떠나기 아쉬워 걱정이지요.",
+   "secs": 3.395,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "405bf97afe26ef94"
+  },
+  "lady-greet-morning-1": {
+   "text": "잘 주무셨습니까, 부인.",
+   "secs": 1.232,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "1139b1bd28c3ea56"
+  },
+  "lady-greet-morning-2": {
+   "text": "물소리에 깼어요. 나쁘지 않더군요.",
+   "secs": 2.717,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "69a015debb1e1c0c"
+  },
+  "lady-greet-night-1": {
+   "text": "밤이 깊었습니다, 부인.",
+   "secs": 1.256,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "24990b6a9d510794"
+  },
+  "lady-greet-night-2": {
+   "text": "알아요. 불이 꺼지는 것까지만 보려고요.",
+   "secs": 3.165,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "b8fd85a483c92073"
+  },
+  "lady-greet-snow-1": {
+   "text": "날이 찹니다. 겉옷을 내어 드릴까요.",
+   "secs": 2.546,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "a9c573653e4c826f"
+  },
+  "lady-greet-snow-2": {
+   "text": "괜찮아요. 찬 공기도 반갑군요.",
+   "secs": 2.709,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "f457d2e5702496a4"
+  },
+  "lady-chat-fjord-1": {
+   "text": "내 남편의 집에서는 물이 보이지 않아요. 여기는 어디서나 보이는군요.",
+   "secs": 5.57,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "6ddbde47589dbf55"
+  },
+  "lady-chat-fjord-2": {
+   "text": "저는 매일 봐서 모르고 살았습니다.",
+   "secs": 1.933,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "701721c70ecfcbe7"
+  },
+  "lady-chat-fjord-3": {
+   "text": "그대는 저 물 너머로 나가 본 적이 있나요?",
+   "secs": 2.537,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "540ee12f6d352413"
+  },
+  "lady-chat-fjord-a1": {
+   "text": "한 번 있습니다. 돌아오는 길이 더 길었습니다.",
+   "secs": 3.053,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "7156b41bcc4cf2d5"
+  },
+  "lady-chat-fjord-a2": {
+   "text": "돌아올 곳이 있었으니 그랬겠지요.",
+   "secs": 2.068,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "f539510017fa8caa"
+  },
+  "lady-chat-fjord-b1": {
+   "text": "아직입니다. 언젠가는 가겠지요.",
+   "secs": 2.309,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "4c474c0f88a5236e"
+  },
+  "lady-chat-fjord-b2": {
+   "text": "서두르지 말아요. 바다는 기다려 줍니다.",
+   "secs": 3.009,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "b3c626307e6f72d7"
+  },
+  "lady-chat-bread-1": {
+   "text": "그대 아내의 빵이 맛있더군요. 굽는 법을 물어봐야겠어요.",
+   "secs": 4.433,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "9d70d6ba5fa5165c"
+  },
+  "lady-chat-bread-2": {
+   "text": "들으면 기뻐할 겁니다.",
+   "secs": 1.219,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "adc80779aa05a885"
+  },
+  "lady-chat-bread-3": {
+   "text": "비밀이라고 하면 어쩌지요?",
+   "secs": 1.72,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "2d4c1b3c4d241812"
+  },
+  "lady-chat-bread-a1": {
+   "text": "그때는 제가 돕겠습니다.",
+   "secs": 1.273,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "12047a1f0113887e"
+  },
+  "lady-chat-bread-a2": {
+   "text": "든든한 편이 생겼군요.",
+   "secs": 1.599,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "1e55816819e9fa2c"
+  },
+  "lady-chat-bread-b1": {
+   "text": "저도 아직 못 들었습니다.",
+   "secs": 1.388,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "a5264a45d246e7d0"
+  },
+  "lady-chat-bread-b2": {
+   "text": "그럼 정말 귀한 비밀이겠어요.",
+   "secs": 1.907,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "07c0a3ff727da135"
+  },
+  "lady-chat-hall-1": {
+   "text": "큰 집에서는 말이 많아요. 벽에도 귀가 있지요.",
+   "secs": 3.494,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "810e429578b4fcd6"
+  },
+  "lady-chat-hall-2": {
+   "text": "여기 벽에는 바람만 듭니다.",
+   "secs": 1.591,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "61ca75042582e8e7"
+  },
+  "lady-chat-hall-3": {
+   "text": "그래서 숨이 쉬어지나 봐요.",
+   "secs": 1.667,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "0c442d6227e9ad7c"
+  },
+  "lady-chat-field-1": {
+   "text": "이 밭을 모두 그대가 일구었나요?",
+   "secs": 1.856,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "0bb1ca39579beb4b"
+  },
+  "lady-chat-field-2": {
+   "text": "아버지가 돌을 고르셨고, 저는 이어서 갈 뿐입니다.",
+   "secs": 3.494,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "2c80ce1021a309b4"
+  },
+  "lady-chat-field-3": {
+   "text": "이어 가는 일이 더 어려운 법이에요.",
+   "secs": 2.389,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "99ed0c895971160d"
+  },
+  "lady-chat-winter-1": {
+   "text": "눈이 오면 소리가 다 묻히는군요.",
+   "secs": 2.125,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "c772e0bd439184c0"
+  },
+  "lady-chat-winter-2": {
+   "text": "길이 열리려면 한참 남았습니다.",
+   "secs": 2.01,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "fe473ab5bc7974c9"
+  },
+  "lady-chat-winter-3": {
+   "text": "그럼 조금 더 신세를 져도 될까요?",
+   "secs": 2.155,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "0547e0fec79556ad"
+  },
+  "lady-chat-winter-a1": {
+   "text": "얼마든지 머무십시오.",
+   "secs": 1.212,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "4c5161db0358a4c3"
+  },
+  "lady-chat-winter-a2": {
+   "text": "그 말을 기다렸어요.",
+   "secs": 1.424,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "930fb7d357141bc9"
+  },
+  "lady-chat-winter-b1": {
+   "text": "아내가 더 좋아할 겁니다.",
+   "secs": 1.472,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "311d9e5942d4d131"
+  },
+  "lady-chat-winter-b2": {
+   "text": "그럼 빵값은 이야기로 치르지요.",
+   "secs": 2.043,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "60f9891a760ca1c1"
+  },
+  "lady-chat-fire-1": {
+   "text": "불가에 앉으면 다들 옛이야기를 하지요.",
+   "secs": 2.758,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "daffbf0200b6fee7"
+  },
+  "lady-chat-fire-2": {
+   "text": "저는 이야기 재주가 없습니다.",
+   "secs": 1.566,
+   "voice": "M2",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "68a51d2b48271358"
+  },
+  "lady-chat-fire-3": {
+   "text": "듣는 재주도 재주예요.",
+   "secs": 1.57,
+   "voice": "F5",
+   "model": "Supertone/supertonic-3",
+   "made": "2026-12-28",
+   "mark": "6562aabf4dc0ab5e"
+  }
+ }
+}

@@ -4,11 +4,15 @@
   python3 pipeline/sound/make_voice.py --audition [--out 폴더]   목소리를 고르기 위한 견본: 같은 줄을 후보마다 만든다
   python3 pipeline/sound/make_voice.py                            대본이 바뀐 줄만 만들어 게임에 넣는다
   python3 pipeline/sound/make_voice.py --check                    만든 소리를 글로 되돌려 대본과 견준다
+  python3 pipeline/sound/make_voice.py --engine gemini            다른 엔진으로 만든다 (기본은 supertonic)
   python3 pipeline/sound/make_voice.py --polish 폴더              이미 있는 wav(<줄의 번호>.wav)를 다듬어 넣는다
 
 대본은 game/godot/data/talk.json(tools/make_talk.py가 만든다)이다. 결과는 game/godot/assets/voice/<줄의 번호>.ogg와
 game/godot/data/voice.json이다. voice.json에는 줄마다 말한 글과 지문, 길이, 목소리, 만든 날을 적는다. 게임은 글이 대본과 같은 줄만 들려준다.
 
+엔진은 둘이다.
+- supertonic: 이 컴퓨터에서 돈다. 열쇠가 필요 없다. 말투의 지시는 듣지 않고, 줄마다 여러 번 만들어 대본과 가장 같게 들리는 것을 고른다.
+- gemini: 말투의 지시(tone)를 듣는다. API 열쇠가 있어야 한다.
 API 열쇠는 이 파일이나 저장소에 적지 않는다. 클라우드 환경의 네트워크 비밀(generativelanguage.googleapis.com의 x-goog-api-key)이나
 환경 변수 GEMINI_API_KEY에서 온다. 실제 사람의 목소리를 흉내 내거나 복제하지 않는다.
 """
@@ -22,18 +26,20 @@ GAME = ROOT / "game/godot"
 sys.path.insert(0, str(GAME / "tools"))
 from check_sound import blocks, kweight, loud  # noqa: E402  (게임의 소리를 재는 것과 같은 식을 쓴다)
 
-MODEL = "gemini-3.8-flash-tts"
-HEARD = "gemini-flash-latest"  # 만든 소리를 글로 되돌리는 모델
+MODELS = {"supertonic": "Supertone/supertonic-3", "gemini": "gemini-3.8-flash-tts"}
+ENGINE = "supertonic"
+HEARD = "large-v3-turbo"  # 만든 소리를 글로 되돌리는 Whisper의 모델
+TAKES = 4      # 대본과 다르게 들리면 이만큼까지 다시 만든다 (supertonic)
 SR = 24000
 LOUD = -20.0   # 한 줄의 크기(LUFS). 물가와 화덕의 소리보다 크고, 크기를 맞춘 뒤 봉우리가 PEAK를 넘지 않는다
 PEAK = -2.0
 HEAD, TAIL = 0.04, 0.12  # 말의 앞뒤에 남기는 시간(초)
 
-# 사람마다의 목소리. picks의 첫째를 쓴다. 사용자가 견본을 듣고 고르기 전이다 (#70)
+# 사람마다의 목소리. 엔진마다 첫째를 쓴다. speed는 supertonic의 빠르기다. 사용자가 견본을 듣고 고르기 전이다 (#70)
 CAST = {
-    "hero": {"picks": ["Algenib", "Orus"], "style": "한국어. 9세기 노르웨이의 농부이자 전사인 30대 남자. 낮고 굵고 조금 거칠다. 말이 적고 서두르지 않는다."},
-    "wife": {"picks": ["Sulafat", "Achernar"], "style": "한국어. 농장의 안주인인 20대 여자. 따뜻하고 또렷하다. 남편에게 편하고 다정하게 말한다."},
-    "lady": {"picks": ["Gacrux", "Vindemiatrix"], "style": "한국어. 영주의 부인인 30대 여자. 조금 낮고 차분하다. 천천히, 품위 있게 말한다."},
+    "hero": {"gemini": ["Algenib", "Orus"], "supertonic": ["M2", "M5"], "speed": 0.95, "style": "한국어. 9세기 노르웨이의 농부이자 전사인 30대 남자. 낮고 굵고 조금 거칠다. 말이 적고 서두르지 않는다."},
+    "wife": {"gemini": ["Sulafat", "Achernar"], "supertonic": ["F1", "F4"], "speed": 1.0, "style": "한국어. 농장의 안주인인 20대 여자. 따뜻하고 또렷하다. 남편에게 편하고 다정하게 말한다."},
+    "lady": {"gemini": ["Gacrux", "Vindemiatrix"], "supertonic": ["F5", "F3"], "speed": 0.9, "style": "한국어. 영주의 부인인 30대 여자. 조금 낮고 차분하다. 천천히, 품위 있게 말한다."},
 }
 STAGE = "바로 앞에 선 사람에게 나누는 대화다. 성우의 해설이나 글을 읽는 것처럼 하지 않는다."
 AUDITION = ["wife-greet-home-1", "wife-chat-wind-a1", "wife-greet-home-2", "wife-chat-wind-3", "lady-greet-quiet-2", "lady-chat-fjord-3"]
@@ -46,9 +52,10 @@ def script():
     return out
 
 
-def mark(line, voice, model=MODEL):
+def mark(line, voice):
     c = CAST[line["by"]]
-    return hashlib.sha256("|".join([model, voice, c["style"], STAGE, line["tone"], line["text"]]).encode()).hexdigest()[:16]
+    how = [str(c["speed"])] if ENGINE == "supertonic" else [c["style"], STAGE, line["tone"]] # 소리를 바꾸는 것만 넣는다
+    return hashlib.sha256("|".join([MODELS[ENGINE], voice, *how, line["text"]]).encode()).hexdigest()[:16]
 
 
 _client = None
@@ -72,10 +79,35 @@ def patient(f):
             time.sleep(min(60, 8 * 2 ** k))
 
 
+_tts = None
+
+
+def supertonic(line, voice):
+    global _tts
+    if _tts is None:
+        from supertonic import TTS  # pip install supertonic. 처음에는 모델 400 MB를 huggingface.co에서 받는다
+        _tts = TTS(auto_download=True)
+    w, _ = _tts.synthesize(line["text"], voice_style=_tts.get_voice_style(voice_name=voice), total_steps=12, speed=CAST[line["by"]]["speed"], lang="ko")
+    return np.ravel(w).astype(float), _tts.sample_rate
+
+
+def best(line, voice):
+    """다듬은 소리와, 글로 되돌렸을 때 대본과 다른 몫. supertonic은 만들 때마다 조금씩 달라서 여러 번 만들어 고른다."""
+    top = None
+    for _ in range(TAKES if ENGINE == "supertonic" else 1):
+        x = polish(*speak(line, voice))
+        t = heard(x)
+        d = apart(line["text"], t) + 0.2 * len(faults(x, line))
+        if top is None or d < top[1]: top = (x, d, t)
+        if d == 0: break
+    return top
+
+
 def speak(line, voice):
+    if ENGINE == "supertonic": return supertonic(line, voice)
     c = CAST[line["by"]]
     r = patient(lambda: client().interactions.create(
-        model=MODEL,
+        model=MODELS["gemini"],
         input=[{"type": "text", "text": line["text"], "annotations": [{"type": "speech_metadata", "style": f"{c['style']} {STAGE} 이 줄은 {line['tone']}."}]}],
         response_format={"type": "audio"},
         generation_config={"speech_config": [{"voice": voice}]}))
@@ -140,11 +172,19 @@ def write(x, path):
                     "-c:a", "libvorbis", "-q:a", "4", str(path)], input=x.astype("<f4").tobytes(), check=True)
 
 
-def heard(path):
-    from google.genai import types
-    r = patient(lambda: client().models.generate_content(model=HEARD, contents=[
-        types.Part.from_bytes(data=path.read_bytes(), mime_type="audio/ogg"), "이 한국어 말소리를 들리는 그대로 받아 적는다. 받아 적은 글만 답한다."]))
-    return (r.text or "").strip()
+_ear = None
+
+
+def heard(x):
+    global _ear
+    if _ear is None:
+        from faster_whisper import WhisperModel  # pip install faster-whisper
+        _ear = WhisperModel(HEARD, device="cpu", compute_type="int8")
+    if not isinstance(x, np.ndarray):
+        raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(x), "-f", "f32le", "-ar", str(SR), "-ac", "1", "-"], capture_output=True, check=True).stdout
+        x = np.frombuffer(raw, "<f4")
+    x = ss.resample_poly(np.pad(x, int(0.3 * SR)), 16000, SR).astype("f4")
+    return "".join(q.text for q in _ear.transcribe(x, language="ko", beam_size=5, condition_on_previous_text=False)[0]).strip()
 
 
 def apart(a, b):
@@ -158,16 +198,19 @@ def apart(a, b):
 
 
 def main():
+    global ENGINE
     ap = argparse.ArgumentParser()
     ap.add_argument("--audition", action="store_true")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--polish")
+    ap.add_argument("--engine", choices=MODELS, default=ENGINE)
     ap.add_argument("--out", default=str(GAME))
     a = ap.parse_args()
+    ENGINE = a.engine
     lines, out = script(), pathlib.Path(a.out)
     if a.audition:
         for who, c in CAST.items():
-            for v in c["picks"]:
+            for v in c[ENGINE]:
                 part = []
                 for i in AUDITION:
                     if lines[i]["by"] == who: part += [polish(*speak(lines[i], v)), np.zeros(int(0.7 * SR))]
@@ -189,16 +232,17 @@ def main():
     new, made, size = {}, 0, 0
     for i, l in lines.items():
         f = out / f"assets/voice/{i}.ogg"
-        v = "polish" if a.polish else CAST[l["by"]]["picks"][0]
+        v = "polish" if a.polish else CAST[l["by"]][ENGINE][0]
         m = mark(l, v)
         if i in old and old[i]["mark"] == m and f.exists() and not a.polish: new[i] = old[i]
         else:
             src = pathlib.Path(a.polish or "") / f"{i}.wav"
             if a.polish and not src.exists(): continue
-            x = polish(*(read(src) if a.polish else speak(l, v)))
+            x, off, t = (polish(*read(src)), 0, "") if a.polish else best(l, v)
+            if off > 0.1: print(f"{i}: 대본과 {off:.0%} 다르게 들림\n  대본: {l['text']}\n  들림: {t}", flush=True)
             write(x, f)
             made += 1
-            new[i] = {"text": l["text"], "secs": round(len(x) / SR, 3), "voice": v, "model": "" if a.polish else MODEL, "made": str(datetime.date.today()), "mark": m}
+            new[i] = {"text": l["text"], "secs": round(len(x) / SR, 3), "voice": v, "model": "" if a.polish else MODELS[ENGINE], "made": str(datetime.date.today()), "mark": m}
             for w in faults(x, l): print(f"{i}: {w}")
         size += f.stat().st_size
         book.parent.mkdir(parents=True, exist_ok=True)
