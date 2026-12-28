@@ -67,6 +67,9 @@ var btn_bench: Button
 var btn_photo: Button
 var ui_layer: CanvasLayer
 var ui_root: Control
+var debug_top: Control # 화면 위의 상태 글자와 흰 버튼들. 만드는 동안에만 쓰는 것이라 "디버그" 버튼으로 펴고 접는다
+var btn_debug: Button
+var debug_on := false
 var toast: Label
 var result_panel: PanelContainer
 var result_label: Label
@@ -175,7 +178,9 @@ func _build_ui() -> void:
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for side in ["left", "right", "top"]:
 		top.add_theme_constant_override("margin_" + side, 18)
+	top.add_theme_constant_override("margin_right", 18 + 96 + 10) # 오른쪽 끝은 "디버그" 버튼의 자리
 	root.add_child(top)
+	debug_top = top
 	var col := VBoxContainer.new()
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_theme_constant_override("separation", 10)
@@ -198,7 +203,6 @@ func _build_ui() -> void:
 	btn_quality = _button(row, "", _on_quality)
 	btn_mood = _button(row, "", _on_mood)
 	_mood_label()
-	btn_swap = _button(row, "조작 좌우 바꾸기", func(): input.set_swapped(not input.swapped))
 	# 둘째 줄: 사진(조작 버튼을 뺀 화면을 폰의 사진 폴더에 저장)과 재기(정해 둔 길을 30초 돌며 fps를 잰다) (#26)
 	var row2 := HBoxContainer.new()
 	row2.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -207,6 +211,7 @@ func _build_ui() -> void:
 	spacer2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer2.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row2.add_child(spacer2)
+	btn_swap = _button(row2, "조작 좌우 바꾸기", func(): input.set_swapped(not input.swapped))
 	btn_smooth = _button(row2, "", _on_smooth)
 	btn_season = _button(row2, "", _on_season)
 	btn_time = _button(row2, "", _on_time)
@@ -216,6 +221,16 @@ func _build_ui() -> void:
 	btn_photo = _button(row2, "사진", func(): take_photo(false))
 	btn_bench = _button(row2, "재기 (1분)", start_bench)
 	input.blockers = [btn_outfit, btn_model, btn_quality, btn_smooth, btn_mood, btn_swap, btn_season, btn_time, btn_sound, btn_photo, btn_bench]
+	btn_debug = _button(root, "디버그", func(): set_debug(not debug_on, true))
+	btn_debug.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	btn_debug.offset_left = -18 - 96
+	btn_debug.offset_right = -18
+	btn_debug.offset_top = 18
+	btn_debug.offset_bottom = 18 + 62
+	input.blockers.append(btn_debug)
+	var dc := ConfigFile.new()
+	dc.load(SETTINGS_PATH)
+	set_debug(bool(dc.get_value("view", "debug", false)))
 
 	# 사람이나 물건 가까이에서만 뜨는 버튼. 화면을 돌리는 엄지손가락 가까이에 둔다
 	act_ui = InteractUI.new()
@@ -259,6 +274,17 @@ func _build_ui() -> void:
 	hint.position.y -= 56
 	hint.add_theme_stylebox_override("normal", _panel_style(0.5))
 	root.add_child(hint)
+
+# 디버그 버튼들을 펴고 접는다 (사용자가 정함, 2026-12-28). 접으면 상태 글자까지 사라져 풍경과 미니맵만 남는다. 고른 것을 기억한다
+func set_debug(on: bool, save := false) -> void:
+	debug_on = on
+	debug_top.visible = on or (bench != null and bench.running) # 재는 동안에는 남은 시간이 보여야 한다
+	btn_debug.self_modulate.a = 1.0 if on else 0.55
+	if not save: return
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("view", "debug", on)
+	cfg.save(SETTINGS_PATH)
 
 func _theme() -> Theme:
 	var t := Theme.new()
@@ -819,6 +845,7 @@ func _update_hud(dt: float) -> void:
 	hud_t += dt
 	if hud_t < 0.5: return
 	hud_t = 0.0
+	if debug_top.visible != (debug_on or (bench != null and bench.running)): set_debug(debug_on)
 	if bench and bench.running:
 		status_label.text = bench.progress()
 		return

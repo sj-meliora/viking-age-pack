@@ -137,7 +137,7 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "debugui"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -185,6 +185,7 @@ func _ready() -> void:
 		"soles": _soles()
 		"waterview": _waterview()
 		"minimap": _minimap()
+		"debugui": await _debugui()
 	get_tree().quit()
 
 func _stick(x: float, y: float, m: float) -> Dictionary:
@@ -3141,7 +3142,22 @@ func _touch() -> void:
 		await _wait(0.05)
 	_touch_ev(1, r + Vector2(-200, 0), false)
 	res["look"] = {"yaw_change": snappedf(main.cam.yaw - yaw0, 0.01)}
-	# 5. 버튼 위의 터치는 조작으로 쓰지 않고 버튼을 누른다: 조작 좌우 바꾸기
+	# 5. "디버그"를 누르면 흰 버튼들이 펴지고, 접힌 동안에는 그 자리의 터치가 카메라로 간다
+	main.set_debug(false)
+	var hidden: Vector2 = main.btn_swap.get_global_rect().get_center()
+	res["debug"] = {"closed": not main.btn_swap.is_visible_in_tree(), "blocked_closed": main.input._blocked(hidden)}
+	_save(out.path_join("touch-debug-off.png"))
+	var dc: Vector2 = main.btn_debug.get_global_rect().get_center()
+	_touch_ev(4, dc, true)
+	_mouse_ev(dc, true)
+	await _wait(0.1)
+	_touch_ev(4, dc, false)
+	_mouse_ev(dc, false)
+	await _wait(0.3)
+	res["debug"]["opened"] = main.btn_swap.is_visible_in_tree()
+	res["debug"]["blocked_open"] = main.input._blocked(main.btn_swap.get_global_rect().get_center())
+	_save(out.path_join("touch-debug-on.png"))
+	# 버튼 위의 터치는 조작으로 쓰지 않고 버튼을 누른다: 조작 좌우 바꾸기
 	var b: Button = main.btn_swap
 	var bc := b.get_global_rect().get_center()
 	_touch_ev(2, bc, true)
@@ -3160,6 +3176,7 @@ func _touch() -> void:
 	res["swapped_walk"] = {"state": h.state, "moved": snappedf((h.position - p0).length(), 0.01)}
 	_touch_ev(3, c2, false)
 	_save(out.path_join("touch-swapped.png"))
+	main.set_debug(false, true) # 시험이 고른 것을 남기지 않는다
 	var f := FileAccess.open(out.path_join("touch.json"), FileAccess.WRITE)
 	f.store_string(JSON.stringify(res, "  "))
 	f.close()
@@ -4120,3 +4137,37 @@ func _minimap() -> void:
 		if not d < 1.0: bad += 1
 		print("  %s: 게임 %s, 지도 %s, 어긋남 %.2f m" % [e[0], e[1].snapped(Vector2.ONE * 0.1), e[2].snapped(Vector2.ONE * 0.1), d])
 	print("지도 시험: ", "통과" if bad == 0 else "실패 %d" % bad)
+
+# "디버그" 버튼: 처음에는 접혀 있고, 누르면 펴지고, 다시 누르면 접힌다. 접힌 자리의 터치는 카메라가 쓰고, 고른 것은 파일에 남는다
+func _debugui() -> void:
+	var bad := []
+	main.set_debug(false, true)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var click := func(at: Vector2) -> void:
+		for down in [true, false]:
+			var e := InputEventMouseButton.new()
+			e.button_index = MOUSE_BUTTON_LEFT
+			e.position = at
+			e.global_position = at
+			e.pressed = down
+			get_viewport().push_input(e, true)
+	var knob: Rect2 = main.btn_debug.get_global_rect()
+	var area := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
+	for want in [true, false]:
+		var before: Vector2 = main.btn_swap.get_global_rect().get_center()
+		if want and (main.status_label.is_visible_in_tree() or main.input._blocked(before)): bad.append("접혀 있는데 보이거나 터치를 막음")
+		click.call(knob.get_center())
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if main.btn_swap.is_visible_in_tree() != want or main.status_label.is_visible_in_tree() != want: bad.append("누른 뒤 %s가 아님" % ("펴짐" if want else "접힘"))
+		var cfg := ConfigFile.new()
+		cfg.load(main.SETTINGS_PATH)
+		if cfg.get_value("view", "debug", null) != want: bad.append("고른 것이 남지 않음")
+		if want:
+			if not main.input._blocked(main.btn_swap.get_global_rect().get_center()): bad.append("펴진 버튼이 터치를 막지 않음")
+			for b in [main.btn_outfit, main.btn_model, main.btn_quality, main.btn_mood, main.btn_swap, main.btn_smooth, main.btn_season, main.btn_time, main.btn_sound, main.btn_photo, main.btn_bench]:
+				var r: Rect2 = b.get_global_rect()
+				if r.intersects(knob): bad.append("%s 버튼이 디버그 버튼과 겹침" % b.text)
+				if not area.encloses(r): bad.append("%s 버튼이 화면 밖" % b.text)
+	print("디버그 버튼 시험: ", "통과" if bad.is_empty() else str(bad), "  화면 ", area.size, " 버튼 ", knob)
