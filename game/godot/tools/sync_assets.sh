@@ -153,6 +153,11 @@ tex_import "$here/assets/terrain/offshore-chart.png" 0
 cp "$terr/home-map.png" "$terr/home-map-winter.png" "$here/assets/terrain/"
 cp "$terr/home-map.json" "$here/data/"
 for t in home-map home-map-winter; do tex_import "$here/assets/terrain/$t.png" 2; done
+# 확대 지도의 테두리와 원해의 항해 지도, 표시자의 아이콘 (#93, pipeline/ui/map_art.py)
+mkdir -p "$here/assets/ui"
+cp "$here/../../pipeline/results/ui"/*.png "$here/assets/ui/"
+cp "$here/../../pipeline/results/ui/map-art.json" "$here/data/"
+for f in "$here/assets/ui"/*.png; do tex_import "$f" 2; done
 # 나무: 가까이 심는 모델(GLB)과 숲에 심는 멀리서 쓰는 그림(아틀라스)을 pipeline/results/vegetation에서 가져온다
 veg="$here/../../pipeline/results/vegetation"
 if [ -f "$veg/impostor.json" ]; then

@@ -1,0 +1,42 @@
+{
+ "note": "pipeline/ui/map_art.py가 만든다",
+ "size": [
+  2400,
+  1360
+ ],
+ "window": [
+  160,
+  140,
+  2080,
+  1080
+ ],
+ "sea": {
+  "x0": -2328.8888888888887,
+  "z0": -1350.0,
+  "w": 5777.777777777777,
+  "h": 3000.0
+ },
+ "icons": [
+  "home",
+  "house",
+  "jetty",
+  "ship",
+  "boat",
+  "tour",
+  "fish",
+  "person",
+  "well",
+  "store",
+  "bridge",
+  "grain",
+  "leaf",
+  "pig",
+  "sheep",
+  "smoke",
+  "sword",
+  "hay",
+  "rack",
+  "sail",
+  "pin"
+ ]
+}

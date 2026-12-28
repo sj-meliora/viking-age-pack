@@ -72,6 +72,7 @@ var btn_debug: Button
 var debug_on := false
 var minimap: Minimap # 미니맵 (#91)
 var settings_ui: SettingsUI
+var sheet: MapSheet # 확대 지도 (#93)
 var walker := Walker.new() # 지도에서 고른 곳까지 스스로 걸어가기 (#93)
 var toast: Label
 var result_panel: PanelContainer
@@ -243,8 +244,12 @@ func _build_ui() -> void:
 	minimap = Minimap.new()
 	root.add_child(minimap)
 	minimap.setup(self)
+	sheet = MapSheet.new()
+	root.add_child(sheet)
+	sheet.setup(self)
 	settings_ui = SettingsUI.new()
 	root.add_child(settings_ui)
+	root.move_child(sheet, settings_ui.get_index()) # 지도가 위의 버튼들을 덮는다
 	settings_ui.setup(self)
 	walker.setup(self)
 
@@ -454,10 +459,17 @@ func _java_why(what: String) -> String:
 	if ex != null: return ("%s: " % what if what != "" else "") + str(ex.toString())
 	return "%s가 null을 돌려줌" % what if what != "" else ""
 
+var _toast_tw: Tween
+func hush() -> void: # 떠 있는 안내 글을 지운다
+	if _toast_tw: _toast_tw.kill()
+	toast.modulate.a = 0.0
+
 func show_toast(text: String) -> void:
+	hush() # 앞의 글을 지우던 움직임이 새 글을 지우지 않게 한다
 	toast.text = text
 	toast.modulate.a = 1.0
 	var tw := create_tween()
+	_toast_tw = tw
 	tw.tween_interval(3.0)
 	tw.tween_property(toast, "modulate:a", 0.0, 0.8)
 
@@ -642,6 +654,7 @@ func step(dt: float) -> void:
 	world.tick(dt)
 	_update_camera(dt, false, look)
 	minimap.step(dt)
+	sheet.step(dt)
 	RenderingServer.global_shader_parameter_set("hero_pos", hero.position)
 	# 물속에서 걸으면 다리 둘레에 물결이 퍼진다 (water.gdshader)
 	wake = lerpf(wake, clampf(hero.speed / 1.2, 0.0, 1.0) * smoothstep(0.02, 0.13, hero.wade), 1.0 - exp(-dt * 2.5))
