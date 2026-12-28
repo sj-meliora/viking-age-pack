@@ -1261,7 +1261,7 @@ func _lines() -> void:
 	if tk.labels() != ["", ""]: bad.append("대답이 바로 뜸 %s" % [tk.labels()])
 	for i in 200: _step(dt, IDLE) # 대답은 기다려 준다
 	print("대답: %s, 자막 \"%s\"" % [tk.labels(), tk.sub.shown.get("text", "")])
-	if tk.labels() != ["내일 하지", "더 두고 보지"] or say.call() != "wife-chat-barley-3": bad.append("대답의 버튼 %s" % [tk.labels()])
+	if tk.labels() != ["내일 합시다", "더 두고 봅시다"] or say.call() != "wife-chat-barley-3": bad.append("대답의 버튼 %s" % [tk.labels()])
 	touch.call(0, mid, true)
 	touch.call(0, mid, false)
 	if not ln.waiting(): bad.append("화면을 눌러 대답을 지나침")
@@ -1364,7 +1364,7 @@ func _voice() -> void:
 	var rate := AudioServer.get_mix_rate()
 	var info := []
 	var bad := []
-	for c in [["shore", "wife", "late", "wife-chat-barley"], ["hearth", "wife", "night", "wife-chat-sleep"], ["hall", "lady", "night", "lady-chat-fjord"]]:
+	for c in [["shore", "wife", "late", "wife-chat-barley"], ["hearth", "wife", "night", "wife-chat-sleep"], ["hall", "lady", "night", "lady-chat-bread"]]:
 		tk.cancel()
 		args["who"] = c[1]
 		w.set_time(c[2])

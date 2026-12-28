@@ -22,19 +22,19 @@
 ### morning (아침)
 
 - **나:** 일찍 일어났구려. _(잠이 덜 깬 목소리로)_<br>You're up early.
-- **아내:** 해가 먼저 깨우던걸요. 죽 먹고 나가요. _(산뜻하게)_<br>The sun woke me first. Have some porridge before you go.
+- **아내:** 햇살이 먼저 깨우던걸요. 죽 먹고 나가요. _(산뜻하게)_<br>The sun woke me first. Have some porridge before you go.
 
 ### evening (저녁)
 
 - **나:** 오늘 일은 끝났소. _(지쳤지만 후련하게)_<br>That's the work done for today.
-- **아내:** 고생했어요. 불 옆에 와서 앉아요. _(포근하게)_<br>You've worked hard. Come, sit by the fire.
+- **아내:** 고생했어요. 이제 불 옆에 앉아 쉬어요. _(포근하게)_<br>You've worked hard. Come, sit by the fire.
 
 ### night (밤)
 
 - **나:** 아직 안 잤소? _(낮은 목소리로)_<br>Still awake?
 - **아내:** 불씨만 덮어 두고 자려고요. _(졸린 듯 조용히)_<br>I'll just cover the embers, then I'm off to bed.
 
-### snow (겨울)
+### snow (겨울 · 집 안)
 
 - **나:** 눈이 무릎까지 오겠소. _(발을 털며)_<br>It'll be knee-deep by morning.
 - **아내:** 문부터 닫아요. 바람 들어와요. _(다급하지만 다정하게)_<br>Shut the door first! You're letting the wind in.
@@ -46,16 +46,16 @@
 - **아내:** 보리가 제법 여물었어요. 아침에 한 줌 비벼 봤어요. _(들떠서)_<br>The barley's nearly ripe. I rubbed a handful this morning.
 - **나:** 올해는 겨울이 덜 무섭겠군. _(안심하며 느긋하게)_<br>Winter won't bite so hard this year.
 - **아내:** 비가 오기 전에 베어야 할 텐데. 언제 시작할까요? _(조금 걱정하며)_<br>We should cut it before the rain comes. When shall we start?
-- 대답 **[내일 하지]**
-  - **나:** 내일 해 뜨면 바로 하지. _(단단하게)_<br>Tomorrow. First light.
+- 대답 **[내일 합시다]**
+  - **나:** 내일 해 뜨면 바로 합시다. _(단단하게)_<br>Tomorrow. First light.
   - **아내:** 그럼 오늘 밤에 낫을 갈아 둘게요. _(기운차게)_<br>Then I'll sharpen the sickles tonight.
-- 대답 **[더 두고 보지]**
-  - **나:** 며칠만 더 두고 보지. 하늘이 맑소. _(하늘을 살피듯)_<br>Give it a few more days. The sky's clear.
+- 대답 **[더 두고 봅시다]**
+  - **나:** 며칠만 더 두고 봅시다. 비는 아직 멀었소. _(하늘을 살피듯)_<br>Give it a few more days. No rain coming yet.
   - **아내:** 당신 하늘 보는 눈은 믿으니까요. _(장난스럽게)_<br>Well, I do trust your eye for the sky.
 
 ### wind (봄, 늦여름, 가을 · 아침, 낮, 늦은 오후 · 바깥)
 
-- **아내:** 오늘은 바람 소리가 낮네요. 물도 잔잔하겠어요. _(귀를 기울이듯 천천히)_<br>The wind is low today. The water must be calm.
+- **아내:** 오늘은 바람이 순하네요. 물도 잔잔하겠어요. _(귀를 기울이듯 천천히)_<br>The wind is low today. The water must be calm.
 - **나:** 배를 띄우기 좋은 날이오. _(느긋하게)_<br>Good day to take the boat out.
 - **아내:** 나갈 거예요? _(아무렇지 않은 척)_<br>Are you going out?
 - 대답 **[다녀오겠소]**
@@ -72,15 +72,15 @@
 - **아내:** 팔꿈치가 다 해졌잖아요. 무슨 색이 좋아요? _(다정하게 타박하듯)_<br>The elbows are worn right through! What colour would you like?
 - 대답 **[푸른색]**
   - **나:** 푸른색이 좋겠소. 지금처럼. _(잠시 생각하고)_<br>Blue. Same as this one.
-  - **아내:** 대청이 남았나 봐야겠네요. _(셈하듯)_<br>I'll have to see if there's any woad left.
+  - **아내:** 대청풀이 남았나 봐야겠네요. _(셈하듯)_<br>I'll have to see if there's any woad left.
 - 대답 **[붉은색]**
-  - **나:** 붉은색으로 하지. 당신 옷처럼. _(슬쩍 웃으며)_<br>Red. Like yours.
+  - **나:** 붉은색으로 합시다. 당신 옷처럼. _(슬쩍 웃으며)_<br>Red. Like yours.
   - **아내:** 둘이 나란히 서면 볼 만하겠어요. _(웃음을 터뜨리며)_<br>We'd make quite a sight, side by side.
 
 ### guest (언제나)
 
 - **아내:** 손님이 계시니 집이 환해졌어요. 불편하시진 않을까요? _(목소리를 조금 낮춰서)_<br>The house feels brighter with a guest. Do you think she's comfortable?
-- **나:** 편해 보이시던데. _(담담하게)_<br>She seems comfortable enough.
+- **나:** 편해 보이셨소. _(담담하게)_<br>She seems comfortable enough.
 - **아내:** 그럼 내일은 아껴 둔 버터를 꺼낼래요. _(신이 나서)_<br>Then tomorrow I'll bring out the good butter.
 
 ### sleep (밤 · 집 안)
@@ -90,15 +90,15 @@
 - **아내:** 조금만 더 보다가 잘까요? _(속삭이듯)_<br>Shall we watch it a little longer?
 - 대답 **[그럽시다]**
   - **나:** 그럽시다. 장작 하나만 더 넣고. _(편안하게)_<br>Let's. One more log first.
-  - **아내:** 당신 어깨 좀 빌려요. _(졸린 듯)_<br>Lend me your shoulder, then.
-- 대답 **[먼저 자오]**
-  - **나:** 먼저 자오. 불은 내가 보겠소. _(부드럽게)_<br>You go on to bed. I'll mind the fire.
+  - **아내:** 그럼 어깨 좀 빌려줘요. _(졸린 듯)_<br>Lend me your shoulder, then.
+- 대답 **[먼저 주무시오]**
+  - **나:** 먼저 주무시오. 불은 내가 보겠소. _(부드럽게)_<br>You go on to bed. I'll mind the fire.
   - **아내:** 너무 늦게까지 있지 말아요. _(하품을 참으며)_<br>Don't stay up too late.
 
 ### winter (겨울)
 
 - **아내:** 광에 말린 생선이 아직 넉넉해요. _(안심시키듯)_<br>There's still plenty of dried fish in the storehouse.
-- **나:** 봄까지 가겠소? _(조심스럽게)_<br>Will it last till spring?
+- **나:** 봄까지 버티겠소? _(조심스럽게)_<br>Will it last till spring?
 - **아내:** 아껴 먹으면요. 당신이 몰래 집어 먹지만 않으면. _(눈을 흘기듯)_<br>If we're careful. And if you stop sneaking bites.
 
 ### spring (봄 · 바깥)
@@ -107,17 +107,17 @@
 - **나:** 양들이 먼저 알더군. _(빙긋이)_<br>The sheep knew before we did.
 - **아내:** 올해는 파를 더 심을까요, 순무를 더 심을까요? _(즐겁게 고민하며)_<br>Shall we plant more leeks this year, or more turnips?
 - 대답 **[파가 좋소]**
-  - **나:** 파가 좋소. 국에 넣으면 그만이지. _(입맛을 다시듯)_<br>Leeks. Nothing better in a soup.
+  - **나:** 파가 좋소. 국에는 파만 한 게 없소. _(입맛을 다시듯)_<br>Leeks. Nothing better in a soup.
   - **아내:** 그 말 할 줄 알았어요. _(웃으며)_<br>I knew you'd say that.
-- 대답 **[순무로 하지]**
-  - **나:** 순무로 하지. 겨울에 든든하오. _(진지하게)_<br>Turnips. They'll see us through winter.
+- 대답 **[순무로 합시다]**
+  - **나:** 순무로 합시다. 겨울에 든든하오. _(진지하게)_<br>Turnips. They'll see us through winter.
   - **아내:** 당신도 이제 살림꾼이 다 됐네요. _(놀리듯)_<br>Listen to you. Quite the householder now.
 
 ### autumn (가을 · 바깥)
 
-- **아내:** 볏단이 서 있는 걸 보면 배가 불러요. _(흐뭇하게)_<br>Just seeing those sheaves standing there makes me feel full.
+- **아내:** 보릿단이 서 있는 걸 보면 배가 불러요. _(흐뭇하게)_<br>Just seeing those sheaves standing there makes me feel full.
 - **나:** 당신이 반은 베었소. _(고마움을 담아 짧게)_<br>You cut half of them yourself.
-- **아내:** 반은 무슨. 셋 중에 둘이에요. _(으스대듯)_<br>Half? More like two out of three.
+- **아내:** 반은 무슨. 셋에 둘은 내가 했어요. _(으스대듯)_<br>Half? More like two out of three.
 
 ## 영주의 아내: 인사하기
 
@@ -134,36 +134,36 @@
 ### rest (언제나)
 
 - **나:** 불편한 것은 없으십니까. _(공손하게)_<br>Any troubles, my lady?
-- **영주의 아내:** 없어요. 오히려 떠나기 아쉬워 걱정이지요. _(웃으며 가볍게)_<br>None at all. My only worry is that I won't want to leave.
+- **영주의 아내:** 없어요. 떠나기 싫어질까 봐 걱정인걸요. _(웃으며 가볍게)_<br>None at all. My only worry is that I won't want to leave.
 
 ### morning (아침)
 
 - **나:** 잘 주무셨습니까, 부인. _(예를 갖춰 짧게)_<br>Did you sleep well, my lady?
-- **영주의 아내:** 물소리에 깼어요. 나쁘지 않더군요. _(맑고 상쾌하게)_<br>The sound of the water woke me. It was rather lovely.
+- **영주의 아내:** 물소리에 깼어요. 참 좋던걸요. _(맑고 상쾌하게)_<br>The sound of the water woke me. It was rather lovely.
 
 ### night (밤)
 
 - **나:** 밤이 깊었습니다, 부인. _(낮은 목소리로)_<br>It's late, my lady.
-- **영주의 아내:** 알아요. 불이 꺼지는 것까지만 보려고요. _(목소리를 낮춰 장난스럽게)_<br>I know. I only want to watch the fire go out.
+- **영주의 아내:** 알아요. 불 꺼지는 것만 보고 잘게요. _(목소리를 낮춰 장난스럽게)_<br>I know. I only want to watch the fire go out.
 
 ### snow (겨울 · 바깥)
 
 - **나:** 날이 찹니다. 겉옷을 내어 드릴까요. _(걱정하며 공손하게)_<br>It's cold out. Shall I fetch you a cloak?
-- **영주의 아내:** 괜찮아요. 찬 공기도 반갑군요. _(상쾌하게 숨을 들이마시듯)_<br>No, thank you. Even the cold air is welcome.
+- **영주의 아내:** 괜찮아요. 찬 공기도 반가운걸요. _(상쾌하게 숨을 들이마시듯)_<br>No, thank you. Even the cold air is welcome.
 
 ## 영주의 아내: 이야기하기
 
-### fjord (언제나)
+### fjord (바깥)
 
 - **영주의 아내:** 내 남편의 집에서는 물이 보이지 않아요. 여기는 어디서나 보이는군요. _(감탄하며)_<br>You can't see the water from my husband's hall. Here, it's everywhere.
-- **나:** 저는 매일 봐서 모르고 살았습니다. _(멋쩍게)_<br>I see it every day. I suppose I'd stopped noticing.
-- **영주의 아내:** 그대는 저 물 너머로 나가 본 적이 있나요? _(눈을 반짝이며)_<br>Have you ever sailed beyond that water?
+- **나:** 매일 보니 좋은 줄도 모르고 살았습니다. _(멋쩍게)_<br>I see it every day. I suppose I'd stopped noticing.
+- **영주의 아내:** 그대는 저 물 너머로 가 본 적이 있나요? _(눈을 반짝이며)_<br>Have you ever sailed beyond that water?
 - 대답 **[있습니다]**
   - **나:** 한 번 있습니다. 돌아오는 길이 더 길었습니다. _(담담하게)_<br>Once. The way home was longer.
   - **영주의 아내:** 돌아올 곳이 있었으니 그랬겠지요. _(다정하게 헤아리며)_<br>Perhaps because you had a home to come back to.
 - 대답 **[아직입니다]**
   - **나:** 아직입니다. 언젠가는 가겠지요. _(솔직하게)_<br>Not yet. Someday, maybe.
-  - **영주의 아내:** 서두르지 말아요. 바다는 기다려 줍니다. _(북돋우듯 밝게)_<br>Don't rush. The sea will wait for you.
+  - **영주의 아내:** 서두르지 말아요. 바다는 기다려 줄 거예요. _(북돋우듯 밝게)_<br>Don't rush. The sea will wait for you.
 
 ### bread (언제나)
 
@@ -172,14 +172,14 @@
 - **영주의 아내:** 비밀이라고 하면 어쩌지요? _(장난스럽게, 그러나 점잖게)_<br>And if she says it's a secret?
 - 대답 **[돕겠습니다]**
   - **나:** 그때는 제가 돕겠습니다. _(웃음을 머금고)_<br>Then I'll put in a word for you.
-  - **영주의 아내:** 든든한 편이 생겼군요. _(즐거워하며)_<br>Then I have a strong ally.
+  - **영주의 아내:** 든든한 제 편이 생겼네요. _(즐거워하며)_<br>Then I have a strong ally.
 - 대답 **[저도 모릅니다]**
-  - **나:** 저도 아직 못 들었습니다. _(진지한 척)_<br>She's never told me, either.
-  - **영주의 아내:** 그럼 정말 귀한 비밀이겠어요. _(작게 웃으며)_<br>Then it must be a precious secret indeed.
+  - **나:** 저한테도 안 알려 줍니다. _(진지한 척)_<br>She's never told me, either.
+  - **영주의 아내:** 그럼 정말 귀한 비밀인가 봐요. _(작게 웃으며)_<br>Then it must be a precious secret indeed.
 
 ### hall (언제나)
 
-- **영주의 아내:** 큰 집에서는 말이 많아요. 벽에도 귀가 있지요. _(씁쓸하게, 가볍게)_<br>In a great hall, people talk. Even the walls have ears.
+- **영주의 아내:** 큰 집에는 말이 많아요. 벽에도 귀가 있지요. _(씁쓸하게, 가볍게)_<br>In a great hall, people talk. Even the walls have ears.
 - **나:** 여기 벽에는 바람만 듭니다. _(무뚝뚝하게)_<br>The only thing in these walls is the wind.
 - **영주의 아내:** 그래서 숨이 쉬어지나 봐요. _(안도하듯)_<br>Perhaps that's why I can breathe here.
 
@@ -199,7 +199,7 @@
   - **영주의 아내:** 그 말을 기다렸어요. _(환하게, 그러나 조용히)_<br>I was hoping you'd say that.
 - 대답 **[좋다마다요]**
   - **나:** 아내가 더 좋아할 겁니다. _(웃음을 머금고)_<br>My wife would be happier than anyone.
-  - **영주의 아내:** 그럼 빵값은 이야기로 치르지요. _(장난스럽게)_<br>Then I'll pay for my bread with stories.
+  - **영주의 아내:** 그럼 밥값은 이야기로 치를게요. _(장난스럽게)_<br>Then I'll pay for my bread with stories.
 
 ### fire (밤 · 집 안)
 
