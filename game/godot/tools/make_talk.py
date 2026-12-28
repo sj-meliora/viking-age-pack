@@ -90,20 +90,20 @@ talk("autumn", "wife", "chat", [
     (나, "당신이 반은 베었소.", "고마움을 담아 짧게"),
     (그, "반은 무슨. 셋 중에 둘이에요.", "으스대듯", "Half? More like two out of three.", "playfully boastful")], {"season": ["autumn"], "in": False})
 
-# ---- 영주의 아내: 손님이다. 천천히, 높은 자리의 말. 주인공은 "~습니다"로 높인다 ----
-talk("quiet", "lady", "greet", [(나, "편히 지내고 계십니까, 부인.", "예를 갖춰 짧게"), (그, "그대의 집은 조용해서 좋군요.", "차분하고 천천히", "Your home is so quiet. I like that.", "calm and slow")])
-talk("wants", "lady", "greet", [(나, "필요한 것이 있으면 말씀하십시오.", "공손하게"), (그, "그럼 잠시 말동무가 되어 주세요.", "부드럽게", "Then keep me company for a while.", "gentle")])
-talk("rest", "lady", "greet", [(나, "불편한 것은 없으십니까.", "공손하게"), (그, "없어요. 오히려 떠나기 아쉬워 걱정이지요.", "옅게 웃으며", "None at all. My only worry is that I won't want to leave.", "with a faint smile")])
-talk("morning", "lady", "greet", [(나, "잘 주무셨습니까, 부인.", "예를 갖춰 짧게"), (그, "물소리에 깼어요. 나쁘지 않더군요.", "맑고 느리게", "The sound of the water woke me. It was rather lovely.", "clear and unhurried")], {"time": ["morning"]})
-talk("night", "lady", "greet", [(나, "밤이 깊었습니다, 부인.", "낮은 목소리로"), (그, "알아요. 불이 꺼지는 것까지만 보려고요.", "나직하게", "I know. I only want to watch the fire go out.", "low and quiet")], {"time": ["night"]})
-talk("snow", "lady", "greet", [(나, "날이 찹니다. 겉옷을 내어 드릴까요.", "걱정하며 공손하게"), (그, "괜찮아요. 찬 공기도 반갑군요.", "숨을 들이마시듯", "No, thank you. Even the cold air is welcome.", "as if breathing it in")], {"season": ["winter"], "in": False})
+# ---- 영주의 아내: 손님이다. 젊고 발랄하지만 품위가 있다 (사용자가 정함). 주인공은 "~습니다"로 높인다 ----
+talk("quiet", "lady", "greet", [(나, "편히 지내고 계십니까, 부인.", "예를 갖춰 짧게"), (그, "그대의 집은 조용해서 좋군요.", "산뜻하게, 진심으로", "Your home is so quiet. I like that.", "bright and sincere")])
+talk("wants", "lady", "greet", [(나, "필요한 것이 있으면 말씀하십시오.", "공손하게"), (그, "그럼 잠시 말동무가 되어 주세요.", "반갑게, 살짝 조르듯", "Then keep me company for a while.", "glad, with a playful hint of pleading")])
+talk("rest", "lady", "greet", [(나, "불편한 것은 없으십니까.", "공손하게"), (그, "없어요. 오히려 떠나기 아쉬워 걱정이지요.", "웃으며 가볍게", "None at all. My only worry is that I won't want to leave.", "light, smiling")])
+talk("morning", "lady", "greet", [(나, "잘 주무셨습니까, 부인.", "예를 갖춰 짧게"), (그, "물소리에 깼어요. 나쁘지 않더군요.", "맑고 상쾌하게", "The sound of the water woke me. It was rather lovely.", "fresh and sunny")], {"time": ["morning"]})
+talk("night", "lady", "greet", [(나, "밤이 깊었습니다, 부인.", "낮은 목소리로"), (그, "알아요. 불이 꺼지는 것까지만 보려고요.", "목소리를 낮춰 장난스럽게", "I know. I only want to watch the fire go out.", "hushed but playful")], {"time": ["night"]})
+talk("snow", "lady", "greet", [(나, "날이 찹니다. 겉옷을 내어 드릴까요.", "걱정하며 공손하게"), (그, "괜찮아요. 찬 공기도 반갑군요.", "상쾌하게 숨을 들이마시듯", "No, thank you. Even the cold air is welcome.", "invigorated, breathing it in")], {"season": ["winter"], "in": False})
 
 talk("fjord", "lady", "chat", [
-    (그, "내 남편의 집에서는 물이 보이지 않아요. 여기는 어디서나 보이는군요.", "먼 곳을 보듯 천천히", "You can't see the water from my husband's hall. Here, it's everywhere.", "slowly, looking into the distance"),
+    (그, "내 남편의 집에서는 물이 보이지 않아요. 여기는 어디서나 보이는군요.", "감탄하며", "You can't see the water from my husband's hall. Here, it's everywhere.", "full of wonder"),
     (나, "저는 매일 봐서 모르고 살았습니다.", "멋쩍게"),
-    (그, "그대는 저 물 너머로 나가 본 적이 있나요?", "궁금해하며", "Have you ever sailed beyond that water?", "curious")], None, [
-    ("있습니다", [(나, "한 번 있습니다. 돌아오는 길이 더 길었습니다.", "담담하게"), (그, "돌아올 곳이 있었으니 그랬겠지요.", "조용히 헤아리며", "Perhaps because you had a home to come back to.", "quiet, understanding")]),
-    ("아직입니다", [(나, "아직입니다. 언젠가는 가겠지요.", "솔직하게"), (그, "서두르지 말아요. 바다는 기다려 줍니다.", "타이르듯 부드럽게", "Don't rush. The sea will wait for you.", "soft, gently advising")])])
+    (그, "그대는 저 물 너머로 나가 본 적이 있나요?", "눈을 반짝이며", "Have you ever sailed beyond that water?", "eager and curious")], None, [
+    ("있습니다", [(나, "한 번 있습니다. 돌아오는 길이 더 길었습니다.", "담담하게"), (그, "돌아올 곳이 있었으니 그랬겠지요.", "다정하게 헤아리며", "Perhaps because you had a home to come back to.", "warm, understanding")]),
+    ("아직입니다", [(나, "아직입니다. 언젠가는 가겠지요.", "솔직하게"), (그, "서두르지 말아요. 바다는 기다려 줍니다.", "북돋우듯 밝게", "Don't rush. The sea will wait for you.", "bright and encouraging")])])
 talk("bread", "lady", "chat", [
     (그, "그대 아내의 빵이 맛있더군요. 굽는 법을 물어봐야겠어요.", "즐거워하며", "Your wife's bread is wonderful. I must ask her how she bakes it.", "pleased"),
     (나, "들으면 기뻐할 겁니다.", "흐뭇하게"),
@@ -119,7 +119,7 @@ talk("field", "lady", "chat", [
     (나, "아버지가 돌을 고르셨고, 저는 이어서 갈 뿐입니다.", "겸손하게"),
     (그, "이어 가는 일이 더 어려운 법이에요.", "진심을 담아", "Carrying it on is often the harder part.", "sincere")], {"time": DAY, "in": False})
 talk("winter", "lady", "chat", [
-    (그, "눈이 오면 소리가 다 묻히는군요.", "나직하게", "When it snows, every sound disappears.", "hushed"),
+    (그, "눈이 오면 소리가 다 묻히는군요.", "신기해하며 소곤소곤", "When it snows, every sound disappears.", "hushed with wonder"),
     (나, "길이 열리려면 한참 남았습니다.", "조심스럽게"),
     (그, "그럼 조금 더 신세를 져도 될까요?", "미안한 듯 웃으며", "Then may I trouble you a little longer?", "apologetic smile")], {"season": ["winter"]}, [
     ("얼마든지요", [(나, "얼마든지 머무십시오.", "선뜻"), (그, "그 말을 기다렸어요.", "환하게, 그러나 조용히", "I was hoping you'd say that.", "quietly radiant")]),

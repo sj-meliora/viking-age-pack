@@ -124,46 +124,46 @@
 ### quiet (언제나)
 
 - **나:** 편히 지내고 계십니까, 부인. _(예를 갖춰 짧게)_
-- **영주의 아내:** 그대의 집은 조용해서 좋군요. _(차분하고 천천히)_<br>Your home is so quiet. I like that.
+- **영주의 아내:** 그대의 집은 조용해서 좋군요. _(산뜻하게, 진심으로)_<br>Your home is so quiet. I like that.
 
 ### wants (언제나)
 
 - **나:** 필요한 것이 있으면 말씀하십시오. _(공손하게)_
-- **영주의 아내:** 그럼 잠시 말동무가 되어 주세요. _(부드럽게)_<br>Then keep me company for a while.
+- **영주의 아내:** 그럼 잠시 말동무가 되어 주세요. _(반갑게, 살짝 조르듯)_<br>Then keep me company for a while.
 
 ### rest (언제나)
 
 - **나:** 불편한 것은 없으십니까. _(공손하게)_
-- **영주의 아내:** 없어요. 오히려 떠나기 아쉬워 걱정이지요. _(옅게 웃으며)_<br>None at all. My only worry is that I won't want to leave.
+- **영주의 아내:** 없어요. 오히려 떠나기 아쉬워 걱정이지요. _(웃으며 가볍게)_<br>None at all. My only worry is that I won't want to leave.
 
 ### morning (아침)
 
 - **나:** 잘 주무셨습니까, 부인. _(예를 갖춰 짧게)_
-- **영주의 아내:** 물소리에 깼어요. 나쁘지 않더군요. _(맑고 느리게)_<br>The sound of the water woke me. It was rather lovely.
+- **영주의 아내:** 물소리에 깼어요. 나쁘지 않더군요. _(맑고 상쾌하게)_<br>The sound of the water woke me. It was rather lovely.
 
 ### night (밤)
 
 - **나:** 밤이 깊었습니다, 부인. _(낮은 목소리로)_
-- **영주의 아내:** 알아요. 불이 꺼지는 것까지만 보려고요. _(나직하게)_<br>I know. I only want to watch the fire go out.
+- **영주의 아내:** 알아요. 불이 꺼지는 것까지만 보려고요. _(목소리를 낮춰 장난스럽게)_<br>I know. I only want to watch the fire go out.
 
 ### snow (겨울 · 바깥)
 
 - **나:** 날이 찹니다. 겉옷을 내어 드릴까요. _(걱정하며 공손하게)_
-- **영주의 아내:** 괜찮아요. 찬 공기도 반갑군요. _(숨을 들이마시듯)_<br>No, thank you. Even the cold air is welcome.
+- **영주의 아내:** 괜찮아요. 찬 공기도 반갑군요. _(상쾌하게 숨을 들이마시듯)_<br>No, thank you. Even the cold air is welcome.
 
 ## 영주의 아내: 이야기하기
 
 ### fjord (언제나)
 
-- **영주의 아내:** 내 남편의 집에서는 물이 보이지 않아요. 여기는 어디서나 보이는군요. _(먼 곳을 보듯 천천히)_<br>You can't see the water from my husband's hall. Here, it's everywhere.
+- **영주의 아내:** 내 남편의 집에서는 물이 보이지 않아요. 여기는 어디서나 보이는군요. _(감탄하며)_<br>You can't see the water from my husband's hall. Here, it's everywhere.
 - **나:** 저는 매일 봐서 모르고 살았습니다. _(멋쩍게)_
-- **영주의 아내:** 그대는 저 물 너머로 나가 본 적이 있나요? _(궁금해하며)_<br>Have you ever sailed beyond that water?
+- **영주의 아내:** 그대는 저 물 너머로 나가 본 적이 있나요? _(눈을 반짝이며)_<br>Have you ever sailed beyond that water?
 - 대답 **[있습니다]**
   - **나:** 한 번 있습니다. 돌아오는 길이 더 길었습니다. _(담담하게)_
-  - **영주의 아내:** 돌아올 곳이 있었으니 그랬겠지요. _(조용히 헤아리며)_<br>Perhaps because you had a home to come back to.
+  - **영주의 아내:** 돌아올 곳이 있었으니 그랬겠지요. _(다정하게 헤아리며)_<br>Perhaps because you had a home to come back to.
 - 대답 **[아직입니다]**
   - **나:** 아직입니다. 언젠가는 가겠지요. _(솔직하게)_
-  - **영주의 아내:** 서두르지 말아요. 바다는 기다려 줍니다. _(타이르듯 부드럽게)_<br>Don't rush. The sea will wait for you.
+  - **영주의 아내:** 서두르지 말아요. 바다는 기다려 줍니다. _(북돋우듯 밝게)_<br>Don't rush. The sea will wait for you.
 
 ### bread (언제나)
 
@@ -191,7 +191,7 @@
 
 ### winter (겨울)
 
-- **영주의 아내:** 눈이 오면 소리가 다 묻히는군요. _(나직하게)_<br>When it snows, every sound disappears.
+- **영주의 아내:** 눈이 오면 소리가 다 묻히는군요. _(신기해하며 소곤소곤)_<br>When it snows, every sound disappears.
 - **나:** 길이 열리려면 한참 남았습니다. _(조심스럽게)_
 - **영주의 아내:** 그럼 조금 더 신세를 져도 될까요? _(미안한 듯 웃으며)_<br>Then may I trouble you a little longer?
 - 대답 **[얼마든지요]**
