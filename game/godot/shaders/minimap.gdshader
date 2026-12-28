@@ -5,6 +5,7 @@ uniform vec2 mid = vec2(0.5);   // 가운데의 자리 (그림의 0~1)
 uniform vec2 span = vec2(0.1);  // 가운데에서 가장자리까지 (그림의 0~1)
 uniform float turn = 0.0;       // 지도를 돌린 각 (rad)
 uniform float look = 0.0;       // 카메라가 보는 쪽의 화면의 각 (rad)
+uniform vec2 eye = vec2(0.0);    // 내가 있는 자리 (가운데가 0, 가장자리가 1). 지도를 끌면 가운데에서 벗어난다
 uniform float dim = 1.0;        // 밤에는 어둡게 한다
 
 void fragment() {
@@ -15,9 +16,11 @@ void fragment() {
 	vec2 q = vec2(p.x * c + p.y * s, -p.x * s + p.y * c);
 	vec3 col = texture(chart, mid + q * span).rgb;
 	// 보는 쪽의 부채꼴
-	float a = abs(mod(atan(p.y, p.x) - look + PI, TAU) - PI);
-	float w = e / max(r, 0.02);
-	col = mix(col, vec3(1.0), 0.30 * (1.0 - smoothstep(0.45 - w, 0.45 + w, a)) * (1.0 - smoothstep(0.72 - e, 0.72 + e, r)));
+	vec2 o = p - eye;
+	float d = length(o);
+	float a = abs(mod(atan(o.y, o.x) - look + PI, TAU) - PI);
+	float w = e / max(d, 0.02);
+	col = mix(col, vec3(1.0), 0.30 * (1.0 - smoothstep(0.45 - w, 0.45 + w, a)) * (1.0 - smoothstep(0.72 - e, 0.72 + e, d)));
 	col *= dim;
 	// 테두리: 바깥은 검고 안은 희다. 눈밭과 밤하늘 앞에서 모두 보인다
 	col = mix(col, vec3(0.95) * mix(0.75, 1.0, dim), smoothstep(0.945 - e, 0.945 + e, r));

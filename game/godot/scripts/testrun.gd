@@ -1964,24 +1964,27 @@ func _auto() -> void:
 	var e: Array = main.sea.info.range
 	var s := {"hits": 0, "worst": -99.0, "swing": 0.0, "weave": 0.0, "n": 1} # 람다는 바깥의 수를 베껴 쓰므로 사전에 모은다. worst는 얕은 곳까지 다가간 정도(block)
 	var trips := int(args.get("trips", "8"))
-	# 폰에서처럼 메뉴를 열고 지도를 손가락으로 누른다: 누른 곳으로 가고, 메뉴는 저절로 닫힌다
-	var menu: SeaMenu = main.sea.menu
-	menu.toggle(true)
-	for i in 3: await get_tree().process_frame
-	var tap := Vector2(900.0, 40.0)
-	var on_map: Vector2 = menu.chart.get_global_transform_with_canvas() * menu.at(tap)
-	for down in [true, false]:
-		var ev := InputEventScreenTouch.new()
-		ev.position = on_map
-		ev.pressed = down
-		get_viewport().push_input(ev, true) # 화면 없는 시험에서는 창과 화면의 크기가 달라서, 화면의 자리로 바로 넣는다
-	for i in 3: await get_tree().process_frame
-	print("지도 %s를 누름: 자동 항해 %s, 고른 곳 %s (바란 곳 %s)" % [on_map.round(), a.on, a.goal.round(), tap])
+	# 폰에서처럼 미니맵을 눌러 키우고, 그 안을 누른다: 누른 곳으로 가고, 저절로 작아진다
+	var mm: Minimap = main.minimap
+	mm.pick.show = "on"
+	for i in 10: _step(dt, IDLE)
+	var press := func(p: Vector2) -> void:
+		for down in [true, false]:
+			var ev := InputEventScreenTouch.new()
+			ev.position = main.ui_root.get_global_transform_with_canvas() * p
+			ev.pressed = down
+			main.input._input(ev)
+			mm._input(ev)
+	press.call(mm.position + mm.size * 0.5)
+	for i in 10: _step(dt, IDLE)
+	var tap := r.at + Vector2(300.0, -200.0)
+	press.call(mm.position + mm.at(tap))
+	print("지도를 누름: 자동 항해 %s, 고른 곳 %s (바란 곳 %s)" % [a.on, a.goal.round(), tap.round()])
 	if not a.on or a.goal.distance_to(tap) > 25.0: bad.append("지도를 눌러도 가지 않음")
 	if main.input.stick != null: bad.append("지도를 누른 손가락이 조이스틱이 됨")
 	for i in 60: _step(dt, IDLE)
-	if menu.panel.visible: bad.append("메뉴가 닫히지 않음")
-	if not a.on: bad.append("메뉴가 닫히며 멈춤")
+	if mm.open: bad.append("지도가 작아지지 않음")
+	if not a.on: bad.append("지도가 작아지며 멈춤")
 	a.stop()
 	var follow := func(secs: float) -> float: # 다 갈 때까지 (길어야 secs초). 걸린 시간을 돌려준다
 		var t := 0.0
@@ -4182,6 +4185,8 @@ func _mapui() -> void:
 	var mm: Minimap = main.minimap
 	var was := mm.pick.duplicate()
 	var dt := 1.0 / 30.0
+	main.ui_root.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	main.ui_root.size = Vector2(1600, 720) # 화면 없는 시험의 화면은 정사각형이라, 폰의 비율로 맞춘다
 	mm.pick = {"show": "auto", "up": "north", "side": "left"}
 	main.set_debug(false)
 	for i in 20: _step(dt, IDLE)
@@ -4256,15 +4261,31 @@ func _mapui() -> void:
 		spent[0] += Time.get_ticks_usec() - t1
 		spent[1] += 1
 	mm.marks.draw.connect(timed)
-	# 걸어 다니는 맵에서 누르면 큰 지도가 열리고 미니맵은 물러난다 (#93)
-	for down in [true, false]:
-		var e := InputEventScreenTouch.new()
-		e.position = main.ui_root.get_global_transform_with_canvas() * (mm.position + mm.size * 0.5)
-		e.pressed = down
-		mm._input(e)
-	for i in 20: _step(dt, IDLE)
-	if not main.land_map.visible or mm.visible: bad.append("눌러도 큰 지도가 열리지 않음")
-	main.land_map.toggle(false)
+	# 누르면 모양 그대로 면적이 두 배가 되고, 바깥을 누르면 다시 작아진다. 커져도 다른 것과 겹치지 않는다 (#93)
+	var tap := func(p: Vector2) -> void:
+		for down in [true, false]:
+			var e := InputEventScreenTouch.new()
+			e.position = main.ui_root.get_global_transform_with_canvas() * p
+			e.pressed = down
+			mm._input(e)
+	for side in ["left", "right"]:
+		mm.pick.side = side
+		for i in 10: _step(dt, IDLE)
+		var d0 := mm.size.x
+		tap.call(mm.position + mm.size * 0.5)
+		for i in 20: _step(dt, IDLE)
+		var ratio := pow(mm.size.x / d0, 2.0)
+		if absf(ratio - 2.0) > 0.02 or not mm.open: bad.append("%s: 면적이 %.2f배" % [side, ratio])
+		if mm.get_global_rect().intersects(Rect2(pad.rest - Vector2.ONE * pad.radius, Vector2.ONE * pad.radius * 2.0)) or not main.ui_root.get_global_rect().encloses(mm.get_global_rect()): bad.append("%s: 커지면 조이스틱과 겹치거나 화면 밖" % side)
+		var least := INF # 이웃한 점 사이가 손가락으로 가를 만큼 벌어져 있는가
+		for x in mm.spots:
+			for y in mm.spots:
+				if not is_same(x, y) and not x.has("follow") and not y.has("follow"): least = minf(least, mm.at(mm._pos(x)).distance_to(mm.at(mm._pos(y))))
+		print("  길잡이: 지름 %.0f단위 (%.0f mm), 가장 가까운 두 점 사이 %.0f단위" % [mm.size.x, mm.size.x / main.act_ui._mm(), least])
+		tap.call(Vector2(900, 500))
+		for i in 20: _step(dt, IDLE)
+		if mm.open or absf(mm.size.x - d0) > 0.5: bad.append("%s: 바깥을 눌러도 작아지지 않음" % side)
+	mm.pick.side = "left"
 	# 원해
 	mm.pick.show = "auto"
 	for i in 20: _step(dt, IDLE)
@@ -4275,7 +4296,7 @@ func _mapui() -> void:
 		_step(dt, IDLE)
 		await get_tree().process_frame
 	if not mm.visible or mm.place() != "sea": bad.append("원해에서 보이지 않음")
-	if main.sea.menu.button.visible: bad.append("미니맵과 메뉴 버튼이 함께 보임")
+	if not main.sea.menu.button.visible or main.sea.menu.button.get_global_rect().intersects(mm.get_global_rect()): bad.append("메뉴 버튼이 없거나 미니맵과 겹침")
 	var touch := func(i: int, p: Vector2, on: bool) -> void:
 		var e := InputEventScreenTouch.new()
 		e.index = i
@@ -4288,17 +4309,23 @@ func _mapui() -> void:
 	touch.call(1, q, true)
 	if pad.look.has(1) or pad.stick == null: bad.append("미니맵을 누른 손가락이 조작으로 샘")
 	touch.call(1, q + Vector2(400, 200), false)
-	if main.sea.menu.panel.visible: bad.append("밖으로 끌어도 눌림")
+	if mm.open: bad.append("밖으로 끌어도 눌림")
 	touch.call(1, q, true)
 	touch.call(1, q, false)
 	touch.call(0, pad.rest, false)
-	if not main.sea.menu.panel.visible: bad.append("눌러도 메뉴가 열리지 않음")
+	if not mm.open: bad.append("원해에서 눌러도 커지지 않음")
 	for i in 20: _step(dt, IDLE)
-	if mm.visible: bad.append("메뉴와 겹침")
-	main.sea.menu.toggle(false)
+	if main.sea.menu.button.get_global_rect().intersects(mm.get_global_rect()): bad.append("커진 미니맵과 메뉴 버튼이 겹침")
+	if main.sea.menu.button.get_global_rect().intersects(Rect2(pad.rest - Vector2.ONE * pad.radius, Vector2.ONE * pad.radius * 2.0)): bad.append("메뉴 버튼이 조이스틱과 겹침")
+	main.ride.auto.stop()
+	var fl := Vector2(main.sea.flock.sites[0][0], main.sea.flock.sites[0][1])
+	tap.call(mm.position + mm._held(fl) + Vector2(3, 3)) # 멀어서 테두리에 붙어 있는 고기 떼
+	if not main.ride.auto.on or main.ride.auto.goal.distance_to(fl) > 60.0: bad.append("테두리의 고기 떼를 눌러도 가지 않음 %s" % main.ride.auto.goal)
+	for i in 60: _step(dt, IDLE)
+	if mm.open: bad.append("고른 뒤에 작아지지 않음")
 	mm.pick.show = "off"
 	for i in 20: _step(dt, IDLE)
-	if mm.visible or not main.sea.menu.button.visible: bad.append("숨기면 메뉴 버튼이 돌아와야 함")
+	if mm.visible or not main.sea.menu.button.visible: bad.append("숨겨도 메뉴 버튼은 있어야 함")
 	mm.pick = was
 	print("  표시 그리기 한 장: %.3f ms (%d장)" % [spent[0] / 1000.0 / maxi(spent[1], 1), spent[1]])
 	if spent[1] < 5: bad.append("표시를 그리지 않음")
@@ -4326,21 +4353,25 @@ func _mapfilm() -> void:
 		for i in 4: await RenderingServer.frame_post_draw
 		_save(out.path_join("m%02d.png" % n))
 		n += 1
-	if args.has("big"): # 큰 지도: 걸어 다니는 맵이면 장소로 가는 길을, 원해면 자동 항해의 길을 함께 보인다
-		if main.sea.on: main.sea.menu.toggle(true)
+	if args.has("big"): # 길잡이로 커진 미니맵. 걸어 다니는 맵이면 다리로 가는 길을 함께 보인다
+		if main.sea.on:
+			main.sea.flock.found.fill(true)
 		else:
-			main.land_map.toggle(true)
+			main.walker.prepare()
 			while not main.walker.ready_now():
 				_step(dt, IDLE)
 				await get_tree().process_frame
-			main.walker.go({"name": "다리", "at": Vector2(59.4, -11.5)})
-			for i in 20:
+		mm.toggle(true)
+		for i in 8: _step(dt, IDLE)
+		for i in 2: await RenderingServer.frame_post_draw
+		_save(out.path_join("big.png"))
+		if not main.sea.on:
+			main.walker.go({"at": Vector2(26.0, -8.0)})
+			for i in 14:
 				_step(dt, IDLE)
 				await get_tree().process_frame
-		for i in 12:
-			_step(dt, IDLE)
-			await RenderingServer.frame_post_draw
-		_save(out.path_join("big.png"))
+			_save(out.path_join("way.png"))
+		mm.toggle(false)
 	if args.has("panel"):
 		main.settings_ui.panel.visible = true
 		for i in 3: await RenderingServer.frame_post_draw
@@ -4365,13 +4396,15 @@ func _walkto() -> void:
 	var bad := []
 	var dt := 1.0 / 30.0
 	var wk: Walker = main.walker
-	var lm: LandMap = main.land_map
+	var mm: Minimap = main.minimap
+	var was_pick := mm.pick.duplicate()
+	mm.pick = {"show": "on", "up": "north", "side": "left"}
 	var h: Hero = main.hero
 	var st: Dictionary = main.world.terrain.start
 	h.place(st.pos[0], st.pos[1], st.hero_yaw)
 	for i in 30: _step(dt, IDLE)
 	var t0 := Time.get_ticks_msec()
-	lm.toggle(true)
+	mm.toggle(true)
 	print("  지도를 여는 데 %d ms" % (Time.get_ticks_msec() - t0))
 	while not wk.ready_now():
 		_step(dt, IDLE)
@@ -4379,37 +4412,41 @@ func _walkto() -> void:
 	var solid := 0
 	for v in wk._g.reach: solid += int(v)
 	print("  격자 %d×%d, 갈 수 있는 넓이 %.0f m², 만드는 데 %d ms (다른 일꾼)" % [wk._g.w, wk._g.h, solid * Walker.CELL * Walker.CELL, Time.get_ticks_msec() - t0])
-	for i in 20: await get_tree().process_frame
+	for i in 10: _step(dt, IDLE)
 	# 지도의 손가락: 끌면 옮기고, 벌리면 키우고, 누르면 그곳으로 간다
-	var map: MapView = lm.chart
 	var send := func(i: int, p: Vector2, on: bool, slide := false) -> void:
 		var e: InputEvent = InputEventScreenDrag.new() if slide else InputEventScreenTouch.new()
 		e.index = i
-		e.position = map.get_global_transform_with_canvas() * p
+		e.position = main.ui_root.get_global_transform_with_canvas() * (mm.position + p)
 		if not slide: e.pressed = on
-		get_viewport().push_input(e, true)
-	var mid0 := map.mid
-	var c := map.size * 0.5
-	send.call(0, c, true)
-	for n in 6: send.call(0, c + Vector2(-20.0 * n, 0), true, true)
-	send.call(0, c + Vector2(-100, 0), false)
-	if wk.on: bad.append("끌었는데 걸어감")
-	if absf((map.mid - mid0).x * map.k - 80.0) > 2.0: bad.append("끌어도 옮겨지지 않음 (%.1f)" % ((map.mid - mid0).x * map.k))
-	var k0 := map.k
-	send.call(0, c + Vector2(-50, 0), true)
-	send.call(1, c + Vector2(50, 0), true)
-	send.call(1, c + Vector2(150, 0), true, true)
-	send.call(1, c + Vector2(150, 0), false)
-	send.call(0, c + Vector2(-50, 0), false)
-	if absf(map.k / k0 - 2.0) > 0.05 or wk.on: bad.append("두 손가락으로 키우기 (%.2f배, %s)" % [map.k / k0, wk.on])
-	map.look_at_place(lm._me(), LandMap.WIDE)
-	map.queue_redraw()
-	for i in 3: await get_tree().process_frame
+		main.input._input(e)
+		mm._input(e)
+	for up in ["north", "view"]:
+		mm.pick.up = up
+		_step(dt, IDLE)
+		var c := mm.size * 0.5
+		var held := mm.world_at(c + Vector2(20, 0))
+		send.call(0, c, true)
+		for n in 6: send.call(0, c + Vector2(-20.0 * n, 0), true, true)
+		send.call(0, c + Vector2(-100, 0), false)
+		_step(dt, IDLE)
+		if wk.on: bad.append("끌었는데 걸어감")
+		if mm.at(held).distance_to(c + Vector2(-60, 0)) > 2.0: bad.append("%s: 끈 만큼 옮겨지지 않음 %s" % [up, (mm.at(held) - c).round()])
+		send.call(0, c + Vector2(-40, 0), true)
+		send.call(1, c + Vector2(40, 0), true)
+		send.call(1, c + Vector2(120, 0), true, true)
+		send.call(1, c + Vector2(120, 0), false)
+		send.call(0, c + Vector2(-40, 0), false)
+		if absf(mm.zoom - 2.0) > 0.05 or wk.on: bad.append("두 손가락으로 키우기 (%.2f배, %s)" % [mm.zoom, wk.on])
+		mm.toggle(false)
+		mm.toggle(true)
+	mm.pick.up = "north"
+	for i in 5: _step(dt, IDLE)
 	var well := Vector2.ZERO
-	for s in map.spots: if s.name == "우물": well = s.at
-	send.call(0, map.at(well) + Vector2(6, 5), true)
-	send.call(0, map.at(well) + Vector2(6, 5), false)
-	if not wk.on or wk.spot.get("name", "") != "우물": bad.append("우물을 눌러도 가지 않음 %s" % wk.spot)
+	for s in mm.spots: if s.name == "우물": well = s.at
+	send.call(0, mm.at(well) + Vector2(6, 5), true)
+	send.call(0, mm.at(well) + Vector2(6, 5), false)
+	if not wk.on or wk.spot.get("look", Vector2.ZERO) != well: bad.append("우물을 눌러도 가지 않음 %s" % wk.spot)
 	if main.input.stick != null or not main.input.look.is_empty(): bad.append("지도를 누른 손가락이 조작으로 샘")
 	var goal_now := [{}]
 	var wk_aim := func() -> Vector2: return goal_now[0].follow.pos if goal_now[0].has("follow") else goal_now[0].get("at", Vector2.ZERO)
@@ -4445,12 +4482,13 @@ func _walkto() -> void:
 			turn = now
 		return r
 	var res: Dictionary = await follow.call(60.0)
-	if lm.visible: bad.append("지도가 닫히지 않음")
+	if mm.open: bad.append("지도가 작아지지 않음")
+	mm.pick = was_pick
 	print("  우물까지: %.0f초, %.0f m, 남은 거리 %.1f m" % [res.t, res.way, Vector2(h.position.x, h.position.z).distance_to(well)])
 	# 모든 장소를 차례로
 	var worst := {"ms": 0.0, "jerk": 0.0}
 	var all := []
-	for s in lm._spots():
+	for s in Places.farm(main):
 		var to := {"name": s.name}
 		if s.has("follow"): to.follow = s.follow
 		else:
