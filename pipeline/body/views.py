@@ -34,7 +34,7 @@ from down import calibrate
 import judge as J
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-GAME = os.path.join(ROOT, "game", "godot")
+GAME = os.environ.get("GAME", os.path.join(ROOT, "game", "godot"))                              # 빌드처럼 푼 사본에서 찍을 때 바꾼다
 GODOT = os.environ.get("GODOT", "/opt/godot-dl/Godot_v4.8-stable_linux.x86_64")
 FONT = "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"
 REUSE = False                                                                                  # --reuse: 이미 찍은 그림이 있으면 판만 다시 만든다
