@@ -3,9 +3,9 @@ extends RefCounted
 # 말 걸기의 대사 (#83, #84): 표(data/talk.json)에서 그때에 맞는 대화를 고르고, 한 줄씩 넘기고, 대답을 기다린다.
 # 화면과 카메라는 모른다. 자막은 subtitle.gd, 카메라와 사람은 talk.gd가 맡는다. (Claude가 정한 결정)
 #
-# 표의 대화 하나:
+# 표와 사람이 읽는 대본(game/design/talk-script.md)은 tools/make_talk.py가 만든다. 표의 대화 하나:
 #   id, who(상대), act(고른 일: greet, chat), when(조건. 없으면 언제나): {"time": [..], "season": [..], "in": 집 안인지}
-#   lines: 줄의 목록 {"id": 소리 파일의 이름이 될 번호, "by": "hero"나 상대, "text": 대사, "tone": 말투의 지시, "shot": 카메라의 자리(없으면 고른 일의 자리)}
+#   lines: 줄의 목록 {"id": 소리 파일의 이름이 될 번호, "by": "hero"나 상대, "text": 대사, "tone": 말투의 지시}
 #   ask: 대답 [{"text": 버튼의 글, "lines": 그 뒤의 줄}] (둘까지, 없어도 된다)
 
 const PATH := "res://data/talk.json"

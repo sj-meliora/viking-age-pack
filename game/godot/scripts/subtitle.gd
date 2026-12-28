@@ -2,10 +2,7 @@ class_name Subtitle
 extends Control
 # 말 걸기의 자막 (#84). 말하는 사람과 대사를 보이고, 화면을 짧게 누른 것을 알린다.
 # 화면 위의 다른 글과 같은 층에 있어서 "사진"을 찍을 때 함께 숨는다. (모양과 수치는 Claude가 정한 결정이다)
-# 자리의 후보는 셋이다. 사용자가 고르면 나머지를 지운다
-#   low:  아래 가운데. 바탕 없이 글자에 어두운 테를 두른다
-#   band: 아래 가운데. 화면의 아래를 옅게 어둡힌다
-#   side: 얼굴의 옆, 버튼의 위
+# 자리는 사용자가 골랐다(2026-12-28): 아래 가운데에 두고, 이야기하는 동안 화면의 아래를 어둡힌다.
 
 signal tapped
 
@@ -18,11 +15,10 @@ const TAP_MS := 350   # 이보다 오래 누르면 쉬고 있는 손가락으로
 
 var ui: InteractUI
 var input: PlayerInput
-var spot := "band"
 var want := {}        # 보일 줄 {name, text, hero}
 var shown := {}       # 그려진 줄 (사라지는 동안 남는다)
 var alpha := 0.0
-var dim := 0.0        # band의 어두운 정도. 줄 사이에서 깜박이지 않게 천천히 바뀐다
+var dim := 0.0        # 바탕의 어두운 정도. 줄 사이에서 깜박이지 않게 천천히 바뀐다
 var rows: PackedStringArray = []
 var box := Rect2()    # 글이 놓인 자리
 var fingers := {}     # 눌린 손가락 -> {at, ms, ok}
@@ -88,18 +84,15 @@ func _layout() -> void:
 	var font := get_theme_default_font()
 	var f := font_size()
 	var r := room()
-	if spot == "side":
-		r = Vector2(ui.pads[0].position.x + ui.pads[0].size.x - size.x * 0.29, size.x - InteractUI.EDGE) if not input.swapped else Vector2(InteractUI.EDGE, InteractUI.EDGE + size.x * 0.29)
 	rows = break_rows(font, shown.text, r.y - r.x, f)
 	var wide := 0.0
 	for q in rows: wide = maxf(wide, font.get_string_size(q, HORIZONTAL_ALIGNMENT_LEFT, -1, f).x)
 	var tall := rows.size() * f * 1.34 + ui._mm() * NAME_MM * 1.5
 	var mid := clampf(size.x * 0.5, r.x + wide * 0.5, maxf(r.y - wide * 0.5, r.x + wide * 0.5)) # 되도록 화면의 가운데에 둔다
 	box = Rect2(mid - wide * 0.5, size.y * 0.955 - tall, wide, tall)
-	if spot == "side": box.position = Vector2(r.x, size.y * 0.40 - tall * 0.5)
 
 func _draw() -> void:
-	if spot == "band" and dim > 0.0:
+	if dim > 0.0:
 		var top := size.y * 0.66
 		var c := Color(0.03, 0.03, 0.03, 0.0)
 		var d := Color(0.03, 0.03, 0.03, 0.72 * smoothstep(0.0, 1.0, dim))
@@ -118,7 +111,7 @@ func _draw() -> void:
 
 func _row(font: Font, s: String, y: float, f: int, c: Color) -> void:
 	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, f).x
-	var p := Vector2(box.position.x if spot == "side" else box.get_center().x - w * 0.5, y)
+	var p := Vector2(box.get_center().x - w * 0.5, y)
 	# 어두운 테를 넓고 옅게, 좁고 짙게 두 번 두른다. 눈밭과 하늘에서도 글자의 가장자리가 보인다
 	draw_string_outline(font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, f, int(f * 0.42), Color(0.05, 0.05, 0.04, 0.30 * c.a))
 	draw_string_outline(font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, f, int(f * 0.20), Color(0.05, 0.05, 0.04, 0.80 * c.a))

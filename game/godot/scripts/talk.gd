@@ -61,6 +61,9 @@ var flick := Vector2.ZERO  # 눈과 입 사이를 옮겨 다니는 작은 눈짓
 var flick_t := 0.0
 var hum_t := 0.0           # 다음에 고개를 끄덕일 때까지의 시간
 var hum := 0.0             # 끄덕이는 크기
+var line := {}             # 지금 들리는 줄
+var beat := 9.0            # 상대가 말을 시작한 뒤 지난 시간
+const HEAR := 0.35         # 주인공의 말이 끝나기 이만큼 앞에서 상대가 끄덕이기 시작한다(초)
 
 # 카메라: 자리, 보는 점, 화각과 그 빠르기
 var cam_on := false
@@ -226,7 +229,7 @@ func hero_face() -> Vector3:
 
 # 한 프레임. 주인공을 움직였으면 참을 돌려준다
 func step(dt: float, stick: Dictionary) -> bool:
-	if p != null: lines.step(dt)
+	if p != null: _follow_line(dt)
 	else: lines.clock += dt
 	_show(dt)
 	if p == null: return false
@@ -258,6 +261,26 @@ func step(dt: float, stick: Dictionary) -> bool:
 	_attend(dt)
 	return true
 
+# 대사에 맞춘 몸짓과 카메라의 때 (#85). 주인공의 말이 끝날 무렵 상대가 끄덕이고, 상대는 말을 시작하며 고개를 조금 움직인다.
+# 인사할 때 주인공이 말하는 동안에는 어깨 너머에 있다가, 상대가 대답할 때 다가가고 상대가 고개를 숙인다
+func _follow_line(dt: float) -> void:
+	lines.step(dt)
+	beat += dt
+	var l := lines.line()
+	if act != null and l.get("by", "") == "hero":
+		if act.secs > 0.0: act_t = 0.0
+		var left := TalkLines.secs(l) - lines.t
+		if act.secs <= 0.0 and hum_t > 0.0 and left < HEAR:
+			hum_t = 0.0
+			hum = randf_range(0.09, 0.13)
+	if l != line:
+		line = l
+		if not l.is_empty() and l.by != "hero": beat = 0.0
+	if act != null and lines.on and hum_t > 0.0: hum_t = maxf(hum_t, 1.0) # 말이 오가는 동안에는 아무 때나 끄덕이지 않는다
+
+func _hero_says() -> bool:
+	return act != null and lines.on and lines.lines[lines.i].by == "hero"
+
 # 상대가 이쪽에 주목한다. 처음 판은 눈을 자주 돌리게 두었는데, 사용자가 이야기 중에 시선이 다른 데로 간다고 했다.
 # people.gd는 서 있는 동작에 고개를 더 돌리기만 하므로, 동작이 고개를 돌린 만큼 시선이 빗나간다. 그래서 지난 프레임의 고개를 재서
 # 그만큼 되돌리고, 남는 것은 눈동자가 메운다. 굳은 얼굴로 쏘아보지 않도록(#44) 눈과 입 사이의 작은 눈짓과 끄덕임을 넣는다.
@@ -285,6 +308,7 @@ func _attend(dt: float) -> void:
 		hum = randf_range(0.06, 0.11)
 	var bow := hum * sin(PI * clampf(-hum_t / 0.8, 0.0, 1.0)) if act != null and act.nod <= 0.0 else 0.0
 	if act != null and act.nod > 0.0: bow = act.nod * sin(PI * clampf((act_t - 0.55) / 1.1, 0.0, 1.0))
+	if act != null and act.nod <= 0.0 and beat < 1.0: bow -= 0.035 * sin(TAU * beat) * (1.0 - beat) # 말을 꺼내며 고개를 살짝 들었다 내린다
 	var want := to * 0.9 - sway * 0.85
 	head = head.lerp(Vector2(clampf(want.x, -0.92, 0.92), clampf(want.y, -0.3, 0.3)), 1.0 - exp(-dt * 3.5))
 	p.gaze = head.x
@@ -299,7 +323,7 @@ func _attend(dt: float) -> void:
 
 # 고른 자리의 카메라 [자리, 보는 점, 화각]
 func _shot() -> Array:
-	var s: Dictionary = SHOTS[act.shot if act != null else "over"]
+	var s: Dictionary = SHOTS[act.shot if act != null and not (act.secs > 0.0 and _hero_says()) else "over"]
 	var h := Vector2(from.to)
 	var u: Vector2 = ((p.pos as Vector2) - h).normalized()
 	var right := Vector2(-u.y, u.x) * side

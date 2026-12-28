@@ -1210,12 +1210,16 @@ func _lines() -> void:
 	# 인사: 가만히 두면 두 줄이 차례로 지나고 어깨 너머로 돌아온다
 	main._press(0)
 	var seen := []
+	var far := {"hero": 0.0, "wife": 0.0}
 	for i in 400:
 		_step(dt, IDLE)
 		var s: String = say.call()
+		if s != "": far[ln.line().by] = main.camera.position.distance_to(tk.face) # 그 줄의 끝에서 얼굴과의 거리
 		if s != "" and (seen.is_empty() or seen[-1] != s): seen.append(s)
 		if tk.act == null: break
 	print("인사: ", seen)
+	print("인사의 카메라: 내가 말할 때 %.2f m, 상대가 말할 때 %.2f m" % [far.hero, far.wife])
+	if far.hero < far.wife + 0.5: bad.append("인사할 때 카메라가 상대의 말에 맞춰 다가가지 않음")
 	if seen.size() != 2 or tk.act != null: bad.append("인사의 흐름 %s" % [seen])
 	# 이야기: 화면을 눌러 넘기고, 대답을 고른다
 	only.call("wife-chat-barley")
@@ -1244,19 +1248,19 @@ func _lines() -> void:
 	touch.call(0, mid, true)
 	touch.call(0, mid + Vector2(4, 3), false)
 	for i in 18: _step(dt, IDLE)
-	if say.call() != "wife-chat-barley2": bad.append("눌러도 넘어가지 않음: " + say.call())
+	if say.call() != "wife-chat-barley-2": bad.append("눌러도 넘어가지 않음: " + say.call())
 	touch.call(0, left, true) # 조이스틱 쪽을 눌러도 넘어가고, 이야기는 끊기지 않는다
 	_step(dt, IDLE)
 	touch.call(0, left, false)
 	for i in 18: _step(dt, IDLE)
-	if not tk.busy() or say.call() != "wife-chat-barley3": bad.append("왼쪽을 눌러도 넘어가지 않음: " + say.call())
+	if not tk.busy() or say.call() != "wife-chat-barley-3": bad.append("왼쪽을 눌러도 넘어가지 않음: " + say.call())
 	touch.call(0, mid, true)
 	touch.call(0, mid, false)
 	_step(dt, IDLE)
 	if tk.labels() != ["", ""]: bad.append("대답이 바로 뜸 %s" % [tk.labels()])
 	for i in 200: _step(dt, IDLE) # 대답은 기다려 준다
 	print("대답: %s, 자막 \"%s\"" % [tk.labels(), tk.sub.shown.get("text", "")])
-	if tk.labels() != ["내일 하지", "더 두고 보지"] or say.call() != "wife-chat-barley3": bad.append("대답의 버튼 %s" % [tk.labels()])
+	if tk.labels() != ["내일 하지", "더 두고 보지"] or say.call() != "wife-chat-barley-3": bad.append("대답의 버튼 %s" % [tk.labels()])
 	touch.call(0, mid, true)
 	touch.call(0, mid, false)
 	if not ln.waiting(): bad.append("화면을 눌러 대답을 지나침")
@@ -1264,14 +1268,14 @@ func _lines() -> void:
 	touch.call(0, c1, true)
 	touch.call(0, c1, false)
 	for i in 10: _step(dt, IDLE)
-	if say.call() != "wife-chat-barley6": bad.append("고른 대답: " + say.call())
+	if say.call() != "wife-chat-barley-b1": bad.append("고른 대답: " + say.call())
 	if not wait.call(func(): return not ln.on): bad.append("이야기가 끝나지 않음")
 	for i in 10: _step(dt, IDLE)
 	if tk.labels() != ["돌아가기", "더 이야기하기"] or tk.act == null or tk.sub.alpha > 0.0: bad.append("이야기가 끝난 뒤 %s" % [tk.labels()])
 	# 끊기: 둘째 줄에서 조이스틱을 밀고, 다시 걸면 그 줄부터 잇는다. 오래 지나면 처음부터 한다
 	for late in [false, true]:
 		main._press(1)
-		wait.call(func(): return say.call() == "wife-chat-barley2")
+		wait.call(func(): return say.call() == "wife-chat-barley-2")
 		for i in 12: _step(dt, _stick(0, 1, 0.5))
 		if tk.busy() or ln.on or tk.sub.alpha > 0.0 or say.call() != "": bad.append("조이스틱으로 끊기지 않음")
 		for i in 40: _step(dt, IDLE)
@@ -1280,11 +1284,25 @@ func _lines() -> void:
 		main._press(1)
 		for i in 10: _step(dt, IDLE)
 		print("%s 다시 걸면 %s" % ["오래 지나" if late else "바로", say.call()])
-		if say.call() != ("wife-chat-barley1" if late else "wife-chat-barley2"): bad.append("다시 걸었을 때 " + say.call())
+		if say.call() != ("wife-chat-barley-1" if late else "wife-chat-barley-2"): bad.append("다시 걸었을 때 " + say.call())
 		main._press(0)
 		for i in 10: _step(dt, IDLE)
 		if ln.on or tk.act != null or tk.sub.alpha > 0.0: bad.append("돌아가기로 끊기지 않음")
 		ln.cuts.clear()
+	# 끄덕임은 주인공의 말이 끝날 때에만, 줄마다 한 번 있다. 상대가 말하는 동안에는 없다
+	meet.call()
+	tk.act = null
+	main._press(1)
+	var nods := {"hero": 0, "wife": 0, "gap": 0}
+	var was := tk.hum_t
+	for i in 600:
+		_step(dt, IDLE)
+		if was > 0.0 and tk.hum_t <= 0.0: nods[ln.line().get("by", "gap")] += 1
+		was = tk.hum_t
+		if ln.waiting(): break
+	print("끄덕임: ", nods)
+	if nods != {"hero": 1, "wife": 0, "gap": 0}: bad.append("끄덕임의 때 %s" % [nods])
+	main._press(0)
 	# 같은 말이 이어지지 않는다
 	ln.talks = table
 	for who in ["wife", "lady"]:
@@ -1434,12 +1452,10 @@ func _talkfilm() -> void:
 				if not tk.lines.answers().is_empty(): break
 			for i in 10: _step(dt, IDLE)
 		RenderingServer.render_loop_enabled = true
-		for spot in String(args.get("spots", "band")).split(","): # 자막의 자리를 견준다
-			if tk.sub != null: tk.sub.spot = spot
-			for i in 3:
-				_step(0.0001, IDLE)
-				await RenderingServer.frame_post_draw
-			_save(out.path_join("%s-%s%s.png" % [tag, sh.replace(":", ""), "-" + spot if args.has("spots") else ""]))
+		for i in 3:
+			_step(0.0001, IDLE)
+			await RenderingServer.frame_post_draw
+		_save(out.path_join("%s-%s.png" % [tag, sh.replace(":", "")]))
 		RenderingServer.render_loop_enabled = false
 	RenderingServer.render_loop_enabled = true
 
