@@ -1,8 +1,9 @@
 class_name Training
 extends Node3D
 # 무술 훈련 (#68). 사용자가 정했다: 말뚝에서는 검과 방패나 손도끼와 방패로, 활쏘기는 따로 한다. 방법과 수치는 Claude가 정한 결정이다.
-# - 말뚝이나 과녁에 다가가 고르면 설 자리로 걸어가 돌아서고(go, align), 준비 자세를 잡는다(in). 그 뒤에는 버튼을 누를 때마다
-#   베거나 막고, 활은 당겼다가 놓는다. 조이스틱을 밀면 그만둔다(out).
+# - 말뚝이나 과녁에 다가가 고르면 설 자리로 걸어가 돌아서고(go, align), 준비 자세를 잡는다(in). 조이스틱을 밀면 그만둔다(out).
+# - 그 뒤의 조작은 전투에서도 쓸 것이다(fight_ui.gd). 막기를 누르고 있는 동안 방패를 들고(guard), 든 채로 베면 다시 방패로 돌아온다.
+#   활은 화살을 메긴 채 기다리다가(ready) 누르고 있는 동안 당기고(act, hold), 떼면 쏜다. 덜 당기고 떼면 거둔다.
 # - 동작은 pipeline/humanoid/training_motion.py가 모션 캡처로 만든다(data/training-motion.bin). 닿는 때와 쥐는 자리는 training-motion.json에 있다.
 # - 칼날이 말뚝에 닿는 거리에 정확히 세운다. 활은 화면의 가운데를 겨누고, 화살은 날아가 닿은 자리에 꽂힌다.
 
@@ -12,8 +13,9 @@ const NAME := {"sword": "검과 방패", "axe": "손도끼와 방패", "bow": "�
 const SHOW := [0.36, 0.52]        # 들어가는 동작에서 물건이 나타나는 사이(초). 손은 이때 이미 쥔 자세로 올라와 있다
 const BOW_AT := Vector2(23.4, -12.7) # 활을 쏘는 자리. 과녁까지 7.6 m이고, 화살의 길에 말뚝이 없다
 const ARROW_V := 38.0             # 화살의 빠르기(m/s)
-const SOUNDS := {"hit_wood": 5, "hit_axe": 4, "hit_shield": 3, "swing": 4, "bow_loose": 4, "arrow_hit": 4} # 가짓수 (pipeline/sound/make_training.py)
+const SOUNDS := {"hit_wood": 5, "hit_axe": 4, "swing": 4, "bow_loose": 4, "arrow_hit": 4} # 가짓수 (pipeline/sound/make_training.py)
 const KEEP := 14                  # 꽂아 두는 화살의 수
+const DRAWN := 0.86               # 당기는 동작의 이만큼을 넘기면 떼었을 때 쏜다
 const LIMB := 0.86                # 활의 팔 길이(m)
 const BENDS := 24                 # 활이 휜 모양을 이만큼으로 나눠 미리 만든다
 const AIM_X := 0.30               # 겨눌 수 있는 폭(rad): 옆
@@ -27,7 +29,7 @@ var frames := {}                  # 동작의 이름 → [골반의 자리들, �
 var ok := false
 
 var kind := ""                    # sword, axe, bow
-var phase := ""                   # go, align, in, ready, act, hold, out
+var phase := ""                   # go, align, in, ready, act, guard, hold, out
 var t := 0.0
 var clip := ""
 var stand := Vector2.ZERO
@@ -36,7 +38,9 @@ var armed := false
 var from := {}
 var align_s := 0.4
 var combo := 0
-var queue := ""
+var queue := false                # 베기를 눌렀다. 하던 동작의 끝에 이어서 한다
+var guard := false                # 막기를 누르고 있다
+var draw := false                 # 활을 누르고 있다
 var struck := false
 var swung := false
 var hits := 0                     # 시험이 읽는다
@@ -53,6 +57,7 @@ var bow_node: MeshInstance3D
 var string_node: Array[MeshInstance3D] = []
 var nock: MeshInstance3D          # 시위에 건 화살
 var pull := 0.17                  # 주먹에서 시위까지(m)
+var arrow_out := false            # 화살을 든 채 그만두었다
 var twang := 9.0                  # 놓은 뒤 지난 시간
 var flying := []                  # [노드, 자리, 빠르기, 지난 시간]
 var chips: CPUParticles3D
@@ -76,7 +81,7 @@ func setup(m) -> void:
 	info = JSON.parse_string(FileAccess.get_file_as_string(p))
 	_read("res://data/training-motion.bin")
 	_load_gear()
-	hero.use_loops.append_array(["train_guard", "bow_ready", "bow_hold"])
+	hero.use_loops.append_array(["train_guard", "train_shield", "bow_ready", "bow_hold"])
 	hero.use_more.append(_add_clips)
 	var pell: Transform3D = world.yard.spots.pell
 	var pp := Vector2(pell.origin.x, pell.origin.z)
@@ -97,7 +102,7 @@ func setup(m) -> void:
 # 겨누는 자리에 작은 점을 찍는다. 자리를 잡을수록 둘레의 고리가 좁아진다
 func _dot() -> void:
 	var c := dot.size * 0.5
-	var r := lerpf(26.0, 9.0, smoothstep(0.0, 0.8, t)) + 10.0 * smoothstep(4.0, 8.0, t) if phase == "hold" else 26.0
+	var r := lerpf(26.0, 9.0, smoothstep(0.0, 0.8, t)) + 10.0 * smoothstep(4.0, 8.0, t) if phase == "hold" else 26.0 + 20.0 * (1.0 - drawn())
 	dot.draw_circle(c, 3.6, Color(0, 0, 0, 0.45 * zoom))
 	dot.draw_circle(c, 2.4, Color(1, 1, 1, 0.95 * zoom))
 	dot.draw_arc(c, r, 0.0, TAU, 40, Color(1, 1, 1, 0.55 * zoom), 1.6, true)
@@ -156,26 +161,37 @@ func _len() -> float:
 func busy() -> bool:
 	return phase != ""
 
-func title() -> String:
-	return NAME.get(kind, "")
+# 활이 당겨진 정도. 1이면 떼었을 때 쏜다
+func drawn() -> float:
+	if clip == "bow_hold": return 1.0
+	return clampf(t / (_len() * DRAWN), 0.0, 1.0) if clip == "bow_pull" else 0.0
 
-func labels() -> Array:
-	if phase in ["", "go", "align", "in", "out"]: return ["", ""]
-	if kind == "bow":
-		if phase == "hold": return ["놓기", ""]
-		return ["당기기", "그만하기"] if phase == "ready" else ["", ""]
-	return ["베기", "막기"]
+# 싸움의 버튼에 보일 것: "", pell, bow
+func mode() -> String:
+	if phase in ["", "go", "align", "in", "out"]: return ""
+	return "bow" if kind == "bow" else "pell"
 
-func press(i: int) -> void:
-	if labels()[i] == "": return
-	if kind == "bow":
-		if phase == "hold": _loose()
-		elif i == 1: leave()
-		else:
-			phase = "act"
-			_play("bow_draw", 0.15)
-		return
-	queue = "cut" if i == 0 else "block" # 동작을 하는 중에 누르면 이어서 한다
+func press(id: String) -> void:
+	if mode() == "": return
+	if id == "cut": queue = true
+	elif id == "guard": guard = true
+	elif id == "bow": draw = true
+
+func release(id: String, go := true) -> void:
+	if id == "guard": guard = false
+	elif id == "bow":
+		draw = false
+		if mode() != "bow": return
+		if go and drawn() >= 1.0: _loose()
+		elif clip in ["bow_pull", "bow_hold"]: _lower()
+
+# 당긴 만큼만 거꾸로 되돌린다
+func _lower() -> void:
+	var at := _len() - t if clip == "bow_pull" else 0.0
+	phase = "act"
+	_play("bow_lower", 0.12)
+	hero.use_slot[hero.use_cur].t = at
+	t = at
 
 func start(k: String) -> void:
 	if not ok or busy(): return
@@ -183,7 +199,9 @@ func start(k: String) -> void:
 	phase = "go"
 	t = 0.0
 	armed = false
-	queue = ""
+	queue = false
+	guard = false
+	draw = false
 	combo = 0
 	aim = Vector2.ZERO
 	lean = Vector2.ZERO
@@ -215,6 +233,7 @@ func leave() -> void:
 	if phase in ["go", "align"]:
 		_end()
 		return
+	arrow_out = nock != null and nock.visible
 	phase = "out"
 	_play("bow_out" if kind == "bow" else "train_out", 0.28)
 
@@ -273,25 +292,40 @@ func step(dt: float, stick: Dictionary) -> bool:
 		"in":
 			if kind != "bow": _side_cam(dt)
 			shown = clampf((t - SHOW[0]) / (SHOW[1] - SHOW[0]), 0.0, 1.0)
-			if t >= _len(): _ready_pose(0.0)
-		"ready":
-			if queue != "": _act()
+			if t >= _len(): _nock(0.0) if kind == "bow" else _ready_pose(0.0)
+		"ready", "guard":
+			if kind == "bow":
+				if draw:
+					phase = "act"
+					_play("bow_pull", 0.10)
+			elif queue: _act()
+			elif guard and phase == "ready": _shield("train_raise")
+			elif not guard and phase == "guard": _shield("train_lower")
 		"act":
 			if kind == "bow":
-				if clip == "bow_draw" and t >= _len():
+				if clip == "bow_pull" and t >= _len():
 					phase = "hold"
 					_play("bow_hold", 0.12)
-				elif clip == "bow_loose" and t >= _len(): _ready_pose(0.1)
+				elif clip == "bow_loose" and t >= (0.55 if draw else _len()): _nock(0.25 if draw else 0.0) # 누르고 있으면 서둘러 다음 화살을 메긴다
+				elif clip in ["bow_nock", "bow_lower"] and t >= _len(): _ready_pose(0.0)
+			elif clip in ["train_raise", "train_lower"]:
+				if queue and t > 0.08: _act()
+				elif t >= _len():
+					if clip == "train_raise": _guard_pose(0.0)
+					else: _ready_pose(0.0)
 			else:
 				var hit: Array = info.hit[clip]
-				if not swung and t >= float(hit[0]) - 0.16 and clip != "train_block":
+				if not swung and t >= float(hit[0]) - 0.16:
 					swung = true
 					_sound("swing", hero.position + Vector3.UP * 1.3, 0.0)
 				if not struck and t >= float(hit[0]):
 					hero.use_slot[hero.use_cur].t = float(hit[0]) - dt # 닿는 순간을 꼭 한 장 보인다. 초당 30장에서는 지나쳐서 날이 4 cm 떠 보였다
 					_strike(float(hit[1]))
-				if queue != "" and t > float(hit[0]) + 0.42: _act()
-				elif t >= _len(): _ready_pose(0.0)
+				if queue and t > float(hit[0]) + 0.40: _act()
+				elif guard and not clip.ends_with("s") and t > float(hit[0]) + 0.28: _guard_pose(0.30) # 베는 사이에 막기를 눌렀다
+				elif t >= _len():
+					if clip.ends_with("s"): _guard_pose(0.0)
+					else: _ready_pose(0.0)
 		"out":
 			var left := _len() - t
 			shown = clampf((left - SHOW[0]) / (SHOW[1] - SHOW[0]), 0.0, 1.0)
@@ -324,23 +358,29 @@ func _ready_pose(fade: float) -> void:
 	phase = "ready"
 	_play("bow_ready" if kind == "bow" else "train_guard", fade)
 
-func _act() -> void:
-	var fade := 0.16 if phase == "act" else 0.10
+func _guard_pose(fade: float) -> void:
+	phase = "guard"
+	_play("train_shield", fade)
+
+func _shield(c: String) -> void:
 	phase = "act"
-	if queue == "block": _play("train_block", fade)
-	else:
-		combo = combo % 3 + 1
-		_play("%s_cut%d" % [kind, combo], fade)
-	queue = ""
+	_play(c, 0.05)
+
+func _nock(fade: float) -> void:
+	phase = "act"
+	_play("bow_nock", fade)
+
+func _act() -> void:
+	combo = combo % 3 + 1
+	_play("%s_cut%d%s" % [kind, combo, "s" if guard else ""], 0.10 if phase in ["ready", "guard"] else 0.16)
+	phase = "act"
+	queue = false
 
 func _strike(y: float) -> void:
 	struck = true
 	hits += 1
 	var o: Vector3 = world.yard.spots.pell.origin
 	var f := Vector3(sin(face), 0, cos(face))
-	if clip == "train_block":
-		_sound("hit_shield", hero.position + f * 0.6 + Vector3.UP * 1.3, -9.0)
-		return
 	var side := Vector3(-f.z, 0, f.x) # 주인공의 오른쪽
 	var at := Vector3(o.x, hero.position.y + y, o.z) + side * 0.115 - f * 0.04
 	chips.position = at
@@ -529,7 +569,7 @@ func _hold(_dt: float) -> void:
 	var hr: Transform3D = sk.get_bone_global_pose(sk.find_bone("hand.R"))
 	var n: Array = info.grip.nock
 	var finger: Vector3 = hr * Vector3(n[0], n[1], n[2])
-	var on_string := (clip == "bow_draw" and t > 1.22) or clip == "bow_hold"
+	var on_string := (clip == "bow_nock" and t > 1.22) or clip in ["bow_ready", "bow_pull", "bow_lower", "bow_hold"]
 	var local := bw.affine_inverse() * finger
 	var mid := Vector3(0, 0, -float(info.brace))
 	if on_string:
@@ -546,12 +586,15 @@ func _hold(_dt: float) -> void:
 		var x := d.cross(Vector3.RIGHT if absf(d.normalized().x) < 0.9 else Vector3.UP).normalized()
 		string_node[i].transform = Transform3D(Basis(x, d, x.cross(d).normalized()), (mid + tip) * 0.5)
 	# 화살: 화살통에서 꺼낼 때에는 촉이 아래를 보고, 메기면 주먹 위에 얹힌다
-	nock.visible = clip in ["bow_draw", "bow_hold"] and (t > 0.5 or clip == "bow_hold")
+	nock.visible = on_string or clip == "bow_nock" and t > 0.5 or clip == "bow_out" and arrow_out
+	nock.transparency = 1.0 - shown if clip == "bow_out" else 0.0
 	if nock.visible:
 		var rest_at := bw * Vector3(0.020, 0.040, 0.0) # 활의 왼쪽(주인공이 보기에), 주먹의 바로 위
 		var at := finger
 		var dir := (rest_at - at).normalized()
-		if clip == "bow_draw" and t < 1.22:
+		if clip == "bow_out": # 화살을 쥔 채 손을 내린다
+			dir = dir.slerp(Vector3(-0.05, -1.0, 0.25).normalized(), smoothstep(0.0, 0.35, t))
+		elif not on_string:
 			dir = Vector3(-0.05, -1.0, 0.25).normalized().slerp(dir, smoothstep(0.62, 1.20, t))
 		var up := Vector3.UP if absf(dir.y) < 0.95 else Vector3.BACK
 		nock.transform = Transform3D(Basis.looking_at(-dir, up), at)
@@ -571,7 +614,7 @@ func _aim_dir() -> Vector3:
 # 겨누는 만큼 허리에서 몸을 돌린다. 두 발은 그대로다
 func _lean(dt: float) -> void:
 	if kind != "bow": return
-	var on := phase == "hold" or clip in ["bow_loose"] or (clip == "bow_draw" and t > 1.4)
+	var on := phase == "hold" or clip in ["bow_loose", "bow_pull"]
 	lean = lean.lerp(Vector2(aim.x, asin(_aim_dir().y) - 0.035) if on else Vector2.ZERO, 1.0 - exp(-dt * 7.0))
 	if lean.length() < 0.0005: return
 	var sk: Skeleton3D = hero.rig.sk
@@ -583,7 +626,7 @@ func _lean(dt: float) -> void:
 
 func _loose() -> void:
 	# 오래 들고 있으면 팔이 떨린다. 당기자마자 놓아도 자리를 덜 잡았다
-	var shake := 0.004 + 0.010 * smoothstep(0.7, 0.0, t) + 0.012 * smoothstep(4.0, 8.0, t)
+	var shake := 0.004 + 0.010 * (smoothstep(0.7, 0.0, t) if clip == "bow_hold" else 1.0) + 0.012 * (smoothstep(4.0, 8.0, t) if clip == "bow_hold" else 0.0)
 	var from_at: Vector3 = hero.rig.sk.global_transform * nock.position
 	var d := _aim_dir()
 	# 화면의 가운데가 닿는 곳을 겨눈다. 떨어지는 만큼 조금 위로 쏜다
@@ -680,7 +723,7 @@ func has_view() -> bool:
 func view(dt: float) -> void:
 	var on := kind == "bow" and phase in ["align", "in", "ready", "act", "hold"]
 	cam_w = move_toward(cam_w, 1.0 if on else 0.0, dt / 0.9)
-	zoom = lerpf(zoom, 1.0 if phase == "hold" or (clip == "bow_draw" and t > 1.5) or (clip == "bow_loose" and t < 0.8) else 0.0, 1.0 - exp(-dt * 3.0))
+	zoom = lerpf(zoom, 1.0 if phase == "hold" or (clip == "bow_pull" and t > 0.15) or (clip == "bow_loose" and t < 0.6) else 0.0, 1.0 - exp(-dt * 3.0))
 	var cam: Camera3D = main.camera
 	dot.visible = on and zoom > 0.03
 	dot.queue_redraw()

@@ -8,48 +8,78 @@
   "train_in": 1.15,
   "train_guard": 3.2,
   "train_out": 1.15,
-  "sword_cut1": 1.65,
-  "sword_cut2": 1.65,
-  "sword_cut3": 1.65,
-  "axe_cut1": 1.65,
-  "axe_cut2": 1.65,
-  "axe_cut3": 1.65,
-  "train_block": 1.45,
+  "sword_cut1": 1.4,
+  "sword_cut1s": 1.4,
+  "sword_cut2": 1.4,
+  "sword_cut2s": 1.4,
+  "sword_cut3": 1.4,
+  "sword_cut3s": 1.4,
+  "axe_cut1": 1.4,
+  "axe_cut1s": 1.4,
+  "axe_cut2": 1.4,
+  "axe_cut2s": 1.4,
+  "axe_cut3": 1.4,
+  "axe_cut3s": 1.4,
+  "train_raise": 0.2167,
+  "train_shield": 2.8,
+  "train_lower": 0.2167,
   "bow_in": 1.15,
-  "bow_ready": 3.4,
   "bow_out": 1.15,
-  "bow_draw": 2.8,
+  "bow_nock": 1.35,
+  "bow_ready": 3.4,
+  "bow_pull": 1.05,
+  "bow_lower": 1.05,
   "bow_hold": 2.6,
-  "bow_loose": 1.55
+  "bow_loose": 1.2
  },
  "hit": {
   "sword_cut1": [
-   0.85,
+   0.6,
+   1.36
+  ],
+  "sword_cut1s": [
+   0.6,
    1.36
   ],
   "sword_cut2": [
-   0.85,
+   0.6,
+   0.74
+  ],
+  "sword_cut2s": [
+   0.6,
    0.74
   ],
   "sword_cut3": [
-   0.85,
+   0.6,
+   1.1
+  ],
+  "sword_cut3s": [
+   0.6,
    1.1
   ],
   "axe_cut1": [
-   0.85,
+   0.6,
+   1.36
+  ],
+  "axe_cut1s": [
+   0.6,
    1.36
   ],
   "axe_cut2": [
-   0.85,
+   0.6,
+   0.84
+  ],
+  "axe_cut2s": [
+   0.6,
    0.84
   ],
   "axe_cut3": [
-   0.85,
+   0.6,
    1.1
   ],
-  "train_block": [
-   0.8,
-   1.3
+  "axe_cut3s": [
+   0.6,
+   1.1
   ]
  },
  "grip": {

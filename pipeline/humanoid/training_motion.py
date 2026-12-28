@@ -138,14 +138,14 @@ def stick(q, tilt=TILT):
     f, l = q.palm["R"][:, 0], q.palm["R"][:, 1]; c, k = np.cos(np.radians(tilt)), np.sin(np.radians(tilt)); return c * l + k * f, c * f - k * l
 
 
-def cut(c, gear):
-    """돌려주는 것: 자세들, 닿는 때(초), 그 무기로 설 때 말뚝까지의 거리에서 벗어난 만큼."""
+def cut(c, gear, rest):
+    """돌려주는 것: 자세들, 닿는 때(초), 그 무기로 설 때 말뚝까지의 거리에서 벗어난 만큼. rest에서 시작해 rest로 돌아온다."""
     g = GEAR[gear]; k = cut_pose(c, 0.0, c["sink"]); d, e = stick(k)
     # 날이 닿는 점이 말뚝의 오른쪽 겉에 오게 손을 옮긴다
     want = V(-POST_R * 0.92, c["y"] + (0.10 if gear == "axe" and c["y"] < 0.8 else 0.0), POST[gear] - POST_R * 0.35); now = hold_point(k) + d * g["at"] + e * g["edge"]; off = want - now
     tl, out = [], []
-    # [게임의 시간, 기록의 시간(닿는 때에서)]: 당기는 것은 기록의 빠르기로, 베는 것은 1.5배로
-    B, HIT = 0.6166667, 0.85; BACK, END = HIT + 0.16, HIT + 0.80
+    # [게임의 시간, 기록의 시간(닿는 때에서)]: 누르고 0.6초에 닿게 당기는 것을 줄이고, 베는 것은 1.5배로
+    B, HIT = 0.3666667, 0.60; BACK, END = HIT + 0.16, HIT + 0.80
     for i in range(int(round(END * FPS)) + 1):
         t = i / FPS
         if t <= B: tau = -0.34 - 0.10 * (1 - ease(t / B))
@@ -153,19 +153,21 @@ def cut(c, gear):
         else: tau = -0.085 * np.sin(0.5 * np.pi * np.clip((t - HIT) / (BACK - HIT), 0, 1))   # 튕겨 나온다
         tau = min(tau, 0.0); q = cut_pose(c, tau, c["sink"] * ease(t / HIT))
         w = np.exp(-0.5 * (tau / 0.12) ** 2); q.wrist["R"] = q.wrist["R"] + off * w
-        if t < B: q = mix(GUARD, q, ease(t / (B * 0.82)))
-        if t > BACK - 0.03: q = mix(q, GUARD, ease((t - BACK + 0.03) / (END - BACK + 0.03)))
+        if t < B: q = mix(rest, q, ease(t / (B * 0.82)))
+        if t > BACK - 0.03: q = mix(q, rest, ease((t - BACK + 0.03) / (END - BACK + 0.03)))
         out.append(q)
     return out, HIT, off
 
 
-def block():
-    up = GUARD.copy(); H = up.hips = GUARD.hips + V(0.0, -0.06, -0.03); up.wrist["L"] = H + V(0.03, 0.56, 0.36); up.palm["L"] = boss(V(-0.02, 0.42, 0.9), V(0.3, 1, 0)); up.elbow["L"] = norm(V(0.7, -0.6, -0.1))
-    up.wrist["R"] = GUARD.wrist["R"] + V(-0.08, -0.06, -0.20); up.palm["R"] = grip(V(-0.30, 0.80, -0.50), V(-0.2, 0.45, 0.85), "R"); up.clav["L"] = V(14, 8); up.torso["head"] = rot([1, 0, 0], 8)
-    for k in ("spine", "chest", "upper_chest"): up.torso[k] = rot([1, 0, 0], 6) @ GUARD.torso[k]
-    bash = up.copy(); bash.hips = GUARD.hips + V(0.02, -0.04, 0.09); bash.wrist["L"] = bash.hips + V(0.00, 0.40, 0.50); bash.palm["L"] = boss(V(-0.05, 0.10, 1), V(0.3, 1, 0)); bash.clav["L"] = V(6, 16)
-    for k in ("spine", "chest", "upper_chest"): bash.torso[k] = rot(UP, -10) @ GUARD.torso[k]
-    return keys([(0, GUARD), (0.24, up), (0.62, up), (0.80, bash), (0.92, bash), (1.45, GUARD)]), 0.80
+def shield():
+    """막기를 누르고 있는 자세: 몸을 낮추고 방패를 턱 아래까지 들어 앞을 가린다. 무기는 오른쪽 어깨 옆에서 바로 나갈 수 있게 든다."""
+    q = GUARD.copy(); H = q.hips = GUARD.hips + V(0.0, -0.055, 0.015); q.wrist["L"] = H + V(0.05, 0.43, 0.43); q.palm["L"] = boss(V(-0.06, 0.12, 1), V(0.22, 1, 0)); q.elbow["L"] = norm(V(0.7, -0.7, -0.1)); q.clav["L"] = V(9, 12)
+    q.wrist["R"] = GUARD.wrist["R"] + V(-0.07, 0.10, -0.13); q.palm["R"] = grip(V(-0.22, 0.88, -0.30), V(-0.05, 0.35, 0.92), "R")
+    for k in ("spine", "chest", "upper_chest"): q.torso[k] = rot([1, 0, 0], 5) @ GUARD.torso[k]
+    q.torso["head"] = rot(UP, -4) @ rot([1, 0, 0], 7); q.torso["neck"] = slerp(q.torso["upper_chest"], q.torso["head"], 0.5); return q
+
+
+SHIELD = shield(); RAISE = 0.2166667   # 방패를 드는 시간(초). 누르면 바로 막혀야 한다
 
 
 def keys(ks):
@@ -234,7 +236,7 @@ def bow_ready():
 
 
 def bow_draw():
-    """화살을 꺼내(0.55초) 메기고(1.25초) 들어서 당긴다(2.75초)."""
+    """화살을 꺼내(0.55초) 메긴다(1.22초). 메긴 채 기다리다가, 누르면 들어서 당긴다(1.05초). 돌려주는 것: 메기기, 메긴 자세, 당기기, 다 당긴 자세."""
     r = READY; H = r.hips; take = r.copy(); take.wrist["R"] = H + V(-0.27, 0.10, -0.10); take.palm["R"] = np.stack([norm(V(0.05, -0.9, -0.35)), norm(V(0.75, 0.2, -0.4)), norm(V(0.6, -0.1, 0.5))], 1)
     f, l = take.palm["R"][:, 0], take.palm["R"][:, 1]; l = norm(l - (l @ f) * f); take.palm["R"] = np.stack([f, l, np.cross(f, l)], 1); take.elbow["R"] = norm(V(-0.6, 0.1, -0.8)); take.fist["R"] = np.array(0.7)
     take.torso["upper_chest"] = rot(UP, -8) @ r.torso["upper_chest"]; take.torso["head"] = rot(UP, -28) @ rot([1, 0, 0], 16); take.torso["neck"] = slerp(take.torso["upper_chest"], take.torso["head"], 0.5)
@@ -243,8 +245,7 @@ def bow_draw():
     n0 = nock.wrist["L"] + nock.palm["L"] @ V(0.085, 0, 0.028) - nock.palm["L"][:, 0] * BRACE; nock.wrist["R"] = nock.wrist["R"] + n0 - fingers(nock); nock.elbow["R"] = norm(V(-0.75, -0.3, -0.5))
     nock.torso["head"] = rot(UP, -6) @ rot([1, 0, 0], 22); nock.torso["neck"] = slerp(nock.torso["upper_chest"], nock.torso["head"], 0.5)
     up = bow_pose(2.85, 1.0, BRACE_PULL); full = bow_pose(3.62, 1.0, 1.0)
-    ks = [(0, r), (0.42, take), (0.55, take), (0.78, pull), (1.22, nock), (1.42, nock), (1.95, up), (2.80, full)]
-    return keys(ks), full
+    return keys([(0, r), (0.42, take), (0.55, take), (0.78, pull), (1.22, nock), (1.35, nock)]), nock, keys([(0, nock), (0.40, up), (1.05, full)]), full
 
 
 BRACE = 0.17           # 당기지 않은 시위와 주먹 사이 (m)
@@ -256,7 +257,7 @@ READY = bow_ready()
 def loose(full):
     """놓는 순간 오른손이 뒤로 빠지고, 활을 잠깐 들고 있다가 내린다."""
     fly = full.copy(); fly.wrist["R"] = full.wrist["R"] + V(-0.05, -0.01, -0.13); fly.fist["R"] = np.array(0.2); fly.wrist["L"] = full.wrist["L"] + V(0.015, -0.01, 0.02); fly.elbow["R"] = norm(V(-0.4, 0.1, -0.9))
-    out = keys([(0, full), (0.10, fly), (0.75, fly), (1.55, READY)]); return out
+    out = keys([(0, full), (0.10, fly), (0.60, fly), (1.20, READY)]); return out
 
 
 # ------------------------------------------------ 모으기
@@ -265,9 +266,12 @@ def build():
     enter = step_in(GUARD, FIGHT); clips["train_in"] = enter; clips["train_guard"] = loop(GUARD, 3.2); clips["train_out"] = enter[::-1]
     for g in GEAR:
         for i, c in enumerate(CUTS):
-            p, hit, off = cut(c, g); clips[f"{g}_cut{i + 1}"] = p; info["hit"][f"{g}_cut{i + 1}"] = [round(hit, 3), c["y"] + (0.10 if g == "axe" and c["y"] < 0.8 else 0.0)]; print(g, i + 1, "손을 옮긴 거리", np.round(off, 3), round(float(np.linalg.norm(off)), 3))
-    clips["train_block"], info["hit"]["train_block"] = block()[0], [0.80, 1.3]
-    enter = step_in(READY, ARCH); clips["bow_in"] = enter; clips["bow_ready"] = loop(READY, 3.4); clips["bow_out"] = enter[::-1]; d, full = bow_draw(); clips["bow_draw"] = d; clips["bow_hold"] = loop(full, 2.6, 0.35); clips["bow_loose"] = loose(full)
+            for w, rest in (("", GUARD), ("s", SHIELD)):   # s: 방패를 든 자세에서 나가서 그 자세로 돌아온다
+                p, hit, off = cut(c, g, rest); n = f"{g}_cut{i + 1}{w}"; clips[n] = p; info["hit"][n] = [round(hit, 3), c["y"] + (0.10 if g == "axe" and c["y"] < 0.8 else 0.0)]
+            print(g, i + 1, "손을 옮긴 거리", np.round(off, 3), round(float(np.linalg.norm(off)), 3))
+    up = keys([(0, GUARD), (RAISE, SHIELD)]); clips["train_raise"] = up; clips["train_shield"] = loop(SHIELD, 2.8, 0.6); clips["train_lower"] = up[::-1]
+    enter = step_in(READY, ARCH); clips["bow_in"] = enter; clips["bow_out"] = enter[::-1]; nock, wait, pull, full = bow_draw()
+    clips["bow_nock"] = nock; clips["bow_ready"] = loop(wait, 3.4, 0.6); clips["bow_pull"] = pull; clips["bow_lower"] = pull[::-1]; clips["bow_hold"] = loop(full, 2.6, 0.35); clips["bow_loose"] = loose(full)
     return clips, info
 
 

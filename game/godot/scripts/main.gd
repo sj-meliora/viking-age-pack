@@ -77,6 +77,7 @@ var use: FurnitureUse # 가구 쓰기: 앉기, 눕기, 전리품 보기 (#47)
 var talk: Talk # 사람에게 집중하기: 마주 서기와 어깨 너머의 카메라 (#67, #69)
 var train: Training # 무술 훈련: 말뚝과 활쏘기 (#68)
 var act_ui: InteractUI # 할 일의 이름과 버튼 (#67)
+var fight_ui: FightUI # 막기, 베기, 활 (#68)
 var dark_rect: ColorRect
 
 # 자동 화질
@@ -123,8 +124,11 @@ func _ready() -> void:
 	train = Training.new()
 	add_child(train)
 	train.setup(self)
+	fight_ui.pressed.connect(train.press)
+	fight_ui.released.connect(train.release)
 	var vc := ConfigFile.new()
 	vc.load(SETTINGS_PATH)
+	_set_latch(bool(vc.get_value("fight", "latch", false)), false)
 	var pick := int(vc.get_value("view", "fps", Pace.ORDER[0]))
 	_set_smooth(pick if pick in Pace.ORDER else Pace.ORDER[0], false)
 	screen_hz = Pace.screen()
@@ -210,15 +214,19 @@ func _build_ui() -> void:
 	_season_label()
 	_time_label()
 	btn_sound = _button(row2, "", _on_sound)
+	btn_latch = _button(row2, "", func(): _set_latch(not fight_ui.latch, true))
 	btn_photo = _button(row2, "사진", func(): take_photo(false))
 	btn_bench = _button(row2, "재기 (45초)", start_bench)
-	input.blockers = [btn_outfit, btn_model, btn_quality, btn_smooth, btn_mood, btn_swap, btn_season, btn_time, btn_sound, btn_photo, btn_bench]
+	input.blockers = [btn_outfit, btn_model, btn_quality, btn_smooth, btn_mood, btn_swap, btn_season, btn_time, btn_sound, btn_latch, btn_photo, btn_bench]
 
 	# 사람이나 물건 가까이에서만 뜨는 버튼. 화면을 돌리는 엄지손가락 가까이에 둔다
 	act_ui = InteractUI.new()
 	root.add_child(act_ui)
 	act_ui.setup(input)
 	act_ui.chosen.connect(_press)
+	fight_ui = FightUI.new()
+	root.add_child(fight_ui)
+	fight_ui.setup(input)
 
 	toast = Label.new()
 	toast.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -597,7 +605,7 @@ func step(dt: float) -> void:
 func _press(i: int) -> void:
 	if ride.busy(): ride.press(i)
 	elif talk.busy(): talk.press(i)
-	elif train.busy(): train.press(i)
+	elif train.busy(): pass # 싸움의 버튼은 fight_ui.gd가 따로 받는다
 	elif not use.busy(): interact.run(i)
 	elif i == 0: use.press()
 	else: use.press_sleep()
@@ -611,13 +619,12 @@ func _use_ui(dt: float) -> void:
 	elif talk.busy():
 		l = talk.labels()
 		title = talk.title()
-	elif train.busy():
-		l = train.labels()
-		title = train.title()
+	elif train.busy(): pass
 	else:
 		l = interact.labels()
 		title = interact.title()
 	act_ui.update(dt, title, l)
+	fight_ui.update(dt, train.mode(), act_ui._mm(), train.drawn())
 	var dk := maxf(use.dark, ride.dark)
 	dark_rect.visible = dk > 0.0
 	dark_rect.color.a = dk
@@ -785,6 +792,17 @@ func _start_sound() -> void:
 	add_child(sound)
 	sound.setup(self)
 	btn_sound.text = "소리: " + ("켬" if sound.on else "끔")
+
+# 막기와 활: 누르고 있기, 또는 한 번 눌러 켜고 끄기 (fight_ui.gd)
+var btn_latch: Button
+func _set_latch(v: bool, save: bool) -> void:
+	fight_ui.set_latch(v)
+	btn_latch.text = "막기·활: " + ("한 번" if v else "누른 동안")
+	if not save: return
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("fight", "latch", v)
+	cfg.save(SETTINGS_PATH)
 
 func _on_sound() -> void:
 	if sound == null: return

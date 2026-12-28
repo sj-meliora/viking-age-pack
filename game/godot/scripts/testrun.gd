@@ -1291,30 +1291,34 @@ func _train() -> void:
 			var gaps := []
 			var swing := [] # 동작마다 오른손(막기는 왼손)이 실제로 움직인 폭(m)
 			var off := 0    # 훈련하는 동안 동작이 꺼지거나 덜 섞인 장의 수. 가구 쓰기가 동작을 풀어서 몸이 굳은 적이 있다
-			for c in 4:
+			# 그냥 베기 셋, 방패를 들기, 든 채로 베기 셋, 내리기
+			for c in 8:
+				var cuts := c not in [3, 7]
 				var lo := Vector3.ONE * 99.0
 				var hi := -lo
-				tr.press(0 if c < 3 else 1)
+				if cuts: tr.press("cut")
+				elif c == 3: tr.press("guard")
+				else: tr.release("guard")
 				var seen := false
 				for i in int(2.3 / dt):
 					_step(dt, IDLE)
-					var hq: Vector3 = h.rig.sk.global_transform * (h.rig.sk as Skeleton3D).get_bone_global_pose(h.rig.sk.find_bone("hand.R" if c < 3 else "hand.L")).origin
+					var hq: Vector3 = h.rig.sk.global_transform * (h.rig.sk as Skeleton3D).get_bone_global_pose(h.rig.sk.find_bone("hand.R" if cuts else "hand.L")).origin
 					lo = lo.min(hq)
 					hi = hi.max(hq)
 					if not h.use_on or h.use_w < 0.99: off += 1
 					slide = maxf(slide, feet.call())
 					if not seen and tr.struck:
 						seen = true
-						if c < 3:
-							var q := _gear_at(0.60 if kind == "sword" else 0.335, 0.022 if kind == "sword" else 0.085)
-							gaps.append(snappedf((Vector2(q.x - pell.x, q.z - pell.z).length() - 0.118) * 100.0, 0.1))
-					if tr.phase == "ready" and tr.queue == "": break
-				if not seen: bad.append(name + ": 닿지 않음")
+						var q := _gear_at(0.60 if kind == "sword" else 0.335, 0.022 if kind == "sword" else 0.085)
+						gaps.append(snappedf((Vector2(q.x - pell.x, q.z - pell.z).length() - 0.118) * 100.0, 0.1))
+					if tr.phase in ["ready", "guard"] and not tr.queue and i > 1: break
+				if cuts and not seen: bad.append(name + ": 닿지 않음")
+				if tr.phase != ("guard" if c in [3, 4, 5, 6] else "ready"): bad.append(name + ": %d번 뒤의 자세가 %s" % [c, tr.phase])
 				swing.append(snappedf(lo.distance_to(hi), 0.01))
 			for i in 90: _step(dt, IDLE)
 			print("%s: 닿는 때 날과 말뚝의 겉 사이 %s cm, 발이 밀린 거리 %.1f mm, 손이 움직인 폭 %s m, 동작이 꺼진 장 %d" % [name, gaps, slide, swing, off])
 			if off > 0: bad.append(name + ": 동작이 꺼짐")
-			if swing.slice(0, 3).min() < 0.7 or swing[3] < 0.15: bad.append(name + ": 몸이 움직이지 않음 %s" % [swing])
+			if swing.slice(0, 3).min() < 0.7 or swing.slice(4, 7).min() < 0.7 or minf(swing[3], swing[7]) < 0.10: bad.append(name + ": 몸이 움직이지 않음 %s" % [swing])
 			for g in gaps:
 				if absf(g) > 2.0: bad.append(name + ": 날이 말뚝과 %.1f cm" % g)
 			if slide > 12.0: bad.append(name + ": 발이 밀림")
@@ -1348,7 +1352,7 @@ func _train() -> void:
 				_step(dt, _stick(0, -1, 0.6) if n % 4 < 2 and k < 30 else IDLE)
 			if tr.phase != "ready": what = "말뚝에서 준비 못 함"
 			else:
-				main._press(0)
+				tr.press("cut" if n % 3 else "guard")
 				for k in 30: _step(dt, IDLE)
 				for k in 70: _step(dt, _stick(0, 1, 0.6)) # 조이스틱을 밀어 그만둔다
 				for k in 20: _step(dt, IDLE)
@@ -1360,8 +1364,8 @@ func _train() -> void:
 						_step(dt, IDLE)
 					if tr.phase != "ready": what = "활터에 못 감"
 					else:
-						tr.press(1)
-						for k in 80: _step(dt, IDLE)
+						for k in 70: _step(dt, _stick(0, 1, 0.6))
+						for k in 20: _step(dt, IDLE)
 						what = "됨" if _walks(dt) else "떠난 뒤 걷지 못함"
 		tally[what] = tally.get(what, 0) + 1
 		if what != "됨": print("  %d도에서: %s, 주인공 %s, 설 자리 %s" % [n * 15, what, h.position.snapped(Vector3.ONE * 0.01), tr.stand])
@@ -1372,7 +1376,7 @@ func _train() -> void:
 	else:
 		for q in [Vector2.ZERO, Vector2(0.03, 0.02), Vector2(-0.03, -0.02), Vector2(0.0, 0.03), Vector2(0.25, 0.0)]:
 			tr.aim = q
-			tr.press(0)
+			tr.press("bow")
 			var n := 0
 			while tr.phase != "hold" and n < 400:
 				_step(dt, IDLE)
@@ -1384,19 +1388,126 @@ func _train() -> void:
 			var goal: Vector3 = want.at if not want.is_empty() else o - main.camera.global_basis.z * 30.0
 			var line := rad_to_deg(arrow_dir.angle_to(goal - h.rig.sk.global_transform * tr.nock.position))
 			var drawn := tr.pull
-			tr.press(0)
-			for i in 90: _step(dt, IDLE)
+			tr.release("bow")
+			for i in 60: _step(dt, IDLE)
 			var shot: Array = tr.shots[-1] if not tr.shots.is_empty() else [null, "없음", 0.0]
 			print("활 %s: 화면의 가운데가 과녁에서 %.2f m, 꽂힌 곳 %s %.2f m, 화살과 겨눈 곳의 각 %.1f도, 당긴 길이 %.2f m" % [q, want.get("off", 9.0), shot[1], shot[2], line, drawn])
 			if q.length() < 0.1 and (shot[1] != "과녁" or absf(shot[2] - want.get("off", 9.0)) > 0.16): bad.append("활: 겨눈 곳에 꽂히지 않음 %s" % q)
 			if q.length() > 0.1 and shot[1] == "과녁": bad.append("활: 빗나가야 할 화살이 과녁에 꽂힘")
 			if line > 4.0: bad.append("활: 화살이 겨눈 쪽을 보지 않음 %.1f도" % line)
 			while tr.phase != "ready": _step(dt, IDLE)
-		tr.press(1)
-		for i in 120: _step(dt, IDLE)
+		var had := tr.shots.size()
+		tr.press("bow")
+		for i in 30: _step(dt, IDLE)
+		tr.release("bow") # 덜 당기고 떼면 거둔다
+		for i in 90: _step(dt, IDLE)
+		if tr.shots.size() != had or tr.phase != "ready": bad.append("활: 덜 당기고 떼었는데 거두지 않음 (%s)" % tr.phase)
+		for i in 80: _step(dt, _stick(0, 1, 0.6))
+		for i in 60: _step(dt, IDLE)
 		if tr.busy() or tr.cam_w > 0.0 or main.camera.fov != 48.0: bad.append("활: 그만두지 못함")
 		if not _walks(dt): bad.append("활: 그만둔 뒤 걷지 못함")
+	_fight_pads(bad)
 	print("무술 훈련 시험: ", "통과" if bad.is_empty() else "::error::실패 " + ", ".join(bad))
+
+# 싸움의 버튼 (fight_ui.gd): 진짜 터치로 막고 베고 쏜다. 화면의 크기와 좌우마다 본다
+func _fight_pads(bad: Array) -> void:
+	var tr: Training = main.train
+	var ui: FightUI = main.fight_ui
+	var dt := 1.0 / 40.0
+	var send := func(e: InputEvent, p: Vector2) -> void:
+		e.position = ui.get_global_transform_with_canvas() * p
+		main.input._input(e)
+		ui._input(e)
+	var touch := func(i: int, p: Vector2, on: bool) -> void:
+		var e := InputEventScreenTouch.new()
+		e.index = i
+		e.pressed = on
+		send.call(e, p)
+	var drag := func(i: int, p: Vector2) -> void:
+		var e := InputEventScreenDrag.new()
+		e.index = i
+		send.call(e, p)
+	var mid := func(k: String) -> Vector2: return ui.pads[k].get_rect().get_center()
+	var wait := func(n: int, until: Callable) -> bool:
+		for i in n:
+			if until.call(): return true
+			main.step(dt)
+		return until.call()
+	main.input.override = null
+	for c in [[Vector2(1560, 720), false], [Vector2(1560, 720), true], [Vector2(1152, 720), false], [Vector2(1152, 720), true]]:
+		var name := "화면 %s%s" % [c[0], " 좌우 바꿈" if c[1] else ""]
+		for q in [main.input, ui]:
+			q.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+			q.size = c[0]
+		main.input.set_swapped(c[1])
+		main.input.override = {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
+		var pell: Vector3 = main.world.yard.spots.pell.origin
+		if not _train_to("sword", Vector2(pell.x - 1.2, pell.z + 1.3)): bad.append(name + ": 말뚝에서 준비 못 함")
+		main.input.override = null
+		main.step(dt)
+		var home := Rect2(main.input.rest - Vector2.ONE * main.input.radius, Vector2.ONE * main.input.radius * 2.0)
+		var view := Rect2(Vector2.ZERO, ui.size)
+		var gap: float = (mid.call("cut") as Vector2).distance_to(mid.call("guard")) - (ui.pads.cut.size.x + ui.pads.guard.size.x) * 0.5
+		print("%s: 베기 %s 막기 %s, 두 버튼의 틈 %.1f mm" % [name, ui.pads.cut.get_rect(), ui.pads.guard.get_rect(), gap / main.act_ui._mm()])
+		for k in ["cut", "guard"]:
+			if not view.encloses(ui.pads[k].get_rect()) or home.intersects(ui.pads[k].get_rect()) or main.input._is_stick_side(mid.call(k).x): bad.append(name + ": 버튼의 자리 " + k)
+		if gap < 10.0: bad.append(name + ": 버튼이 붙음")
+		# 한 엄지로: 막기를 누르고, 베기로 밀고, 돌아와도 방패는 든 채다
+		touch.call(0, mid.call("guard"), true)
+		if not wait.call(20, func(): return tr.phase == "guard"): bad.append(name + ": 누르고 있어도 막지 않음")
+		var h0 := tr.hits
+		drag.call(0, mid.call("cut"))
+		drag.call(0, mid.call("guard"))
+		if not wait.call(80, func(): return tr.hits == h0 + 1): bad.append(name + ": 엄지를 밀어도 베지 않음")
+		if not wait.call(80, func(): return tr.phase == "guard"): bad.append(name + ": 벤 뒤 방패로 돌아오지 않음")
+		# 두 손가락으로
+		touch.call(1, mid.call("cut"), true)
+		touch.call(1, mid.call("cut"), false)
+		if not wait.call(80, func(): return tr.hits == h0 + 2): bad.append(name + ": 다른 손가락으로 베지 않음")
+		touch.call(0, mid.call("guard"), false)
+		if not wait.call(120, func(): return tr.phase == "ready"): bad.append(name + ": 떼어도 내리지 않음")
+		if main.input.take_look().x != 0.0: bad.append(name + ": 버튼을 누른 손가락이 카메라를 돌림")
+		# 그만두면 누른 것이 풀린다
+		touch.call(0, mid.call("guard"), true)
+		wait.call(10, func(): return false)
+		tr.leave()
+		if not wait.call(80, func(): return not tr.busy()) or ui.is_held("guard"): bad.append(name + ": 그만두어도 막기가 눌려 있음")
+		main.input.override = {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
+		if not _train_to("bow", Training.BOW_AT + Vector2(0.8, -0.9)): bad.append(name + ": 활을 준비 못 함")
+		main.input.override = null
+		main.step(dt)
+		var b: Vector2 = mid.call("bow")
+		if not view.encloses(ui.pads.bow.get_rect()) or home.intersects(ui.pads.bow.get_rect()): bad.append(name + ": 활 버튼의 자리")
+		var s0 := tr.shots.size()
+		touch.call(0, b, true)
+		main.step(dt)
+		drag.call(0, b + Vector2(-30, -40))
+		if not wait.call(60, func(): return tr.phase == "hold"): bad.append(name + ": 누르고 있어도 당기지 않음")
+		if tr.aim.x < 0.02 or tr.aim.y < 0.02: bad.append(name + ": 끌어도 겨누지 않음 %s" % tr.aim)
+		if ui.pads.drop.position.y < 110.0 or not ui.pads.drop.visible: bad.append(name + ": 거두기의 자리")
+		var up: float = b.y - mid.call("drop").y - ui.pads.drop.size.y * 0.575
+		if up * 0.0016 < Training.AIM_Y.y: bad.append(name + ": 거두기가 겨누는 범위 안에 있음 (%.0f)" % up)
+		drag.call(0, mid.call("drop"))
+		touch.call(0, mid.call("drop"), false)
+		if not wait.call(80, func(): return tr.phase == "ready") or tr.shots.size() + tr.flying.size() != s0: bad.append(name + ": 거두기에서 떼었는데 쏨")
+		touch.call(0, b, true)
+		wait.call(60, func(): return tr.phase == "hold")
+		touch.call(0, b, false)
+		if not wait.call(60, func(): return tr.notes.any(func(q): return q[1] == "bow_loose")): bad.append(name + ": 떼어도 쏘지 않음")
+		tr.notes.clear()
+		# 한 번 누르기: 눌렀다 떼도 당긴 채이고, 다시 누르면 쏜다
+		wait.call(160, func(): return tr.phase == "ready")
+		ui.set_latch(true)
+		touch.call(0, b, true)
+		touch.call(0, b, false)
+		if not wait.call(60, func(): return tr.phase == "hold"): bad.append(name + ": 한 번 누르기로 당기지 않음")
+		touch.call(0, b, true)
+		touch.call(0, b, false)
+		if not wait.call(20, func(): return tr.notes.any(func(q): return q[1] == "bow_loose")): bad.append(name + ": 한 번 누르기로 쏘지 않음")
+		tr.notes.clear()
+		ui.set_latch(false)
+		tr.cancel()
+	main.input.set_swapped(false)
 
 # 훈련하는 장면을 굽는다. --kind=sword|axe|bow, --shots=이름:동작:시각,… --cam=방위:거리:높이(몸에서 잰 도, m). 없으면 게임의 카메라
 func _trainfilm() -> void:
@@ -1408,6 +1519,7 @@ func _trainfilm() -> void:
 	main.paused = true
 	if args.get("ui", "") == "0": main.ui_layer.visible = false
 	main.world.set_time(args.get("time", "late"))
+	main.hint.visible = false
 	var pell: Vector3 = main.world.yard.spots.pell.origin
 	print("준비 ", _train_to(kind, Training.BOW_AT + Vector2(0.6, -0.8) if kind == "bow" else Vector2(pell.x - 1.2, pell.z + 1.3)))
 	if args.has("camyaw"): main.cam.yaw = tr.face + PI + deg_to_rad(float(args.camyaw))
@@ -1416,6 +1528,10 @@ func _trainfilm() -> void:
 		if tr.clip != f[1] or tr.t > float(f[2]):
 			tr.phase = "act"
 			if f[1] in ["train_guard", "bow_ready"]: tr.phase = "ready"
+			if f[1] == "train_shield": tr.phase = "guard"
+			tr.guard = f[1] in ["train_shield", "train_raise"] or f[1].ends_with("s")
+			tr.draw = f[1] in ["bow_pull", "bow_hold"]
+			for k in [["guard", tr.guard], ["bow", tr.draw]]: main.fight_ui.held[k[0]] = k[1]
 			if f[1] == "bow_hold": tr.phase = "hold"
 			tr._play(f[1], 0.0)
 		while tr.t < float(f[2]) and tr.clip == f[1]: _step(1.0 / 60.0, IDLE)
