@@ -1,0 +1,57 @@
+"""anglepaint.py: 눈꺼풀, 입술, 코를 여러 각도의 원본에 한꺼번에 맞춘다.
+
+    MODELS=<폴더> python3 pipeline/body/anglepaint.py <설정.json> <모델.glb> <찍은 폴더> <지금 살 텍스처.png> <나갈 png>
+
+photopaint.py는 정면 사진과 옆 장 하나씩만 보므로, 비스듬히만 보이는 자리에 두 그림의 어긋남이 남았다. 쌍꺼풀의 선이 흐리고 눈썹 밑이 허옇게 떴다.
+원본을 텍스처에 펼쳐 보면 쌍꺼풀의 선은 어느 각도에서나 같은 자리에 있다. 그래서 각도마다 (원본 / 게임의 그림)을 텍스처에 펼치고, 잘 보이는 만큼의 몫으로 평균해서 텍스처를 되돌린다.
+- 3D 속눈썹이 가린 화소는 셈에서 뺀다. 속눈썹의 그늘을 살의 색으로 읽지 않는다.
+- 한 번에 gain만큼만 되돌리고, 다시 찍어서 되풀이한다.
+- 여러 각도를 평균하면 눈꺼풀의 선처럼 굵은 것은 맞지만, 입술의 세로 주름처럼 텍스처의 두세 화소마다 되풀이되는 결은 번져 사라진다. 그런 자리는 정면 사진(1 mm에 5화소)만 쓰거나 정면의 몫을 키우고, sigma를 줄인다.
+설정: angle_paint = {views 볼 각도, away 눈이 벌어진 곳에서 띄우는 거리(mm), box 텍스처의 상자 [x0, x1, y0, y1], feather 보이는 자리의 경계에서 이만큼(텍스처의 화소)에 걸쳐 옅어진다, iris 눈동자의 [가운데 x, y, 반지름, 옅어지는 폭(텍스처의 화소), 색에 곱할 값(선형) 셋](없으면 건드리지 않는다),
+passes [차례로 할 일: {name, on [[특징점의 번호 묶음들], 넓히는 폭(mm), 옅어지는 폭(mm)], weight {각도: 몫}(적지 않은 각도는 1), sigma 되돌릴 차이를 번지게 하는 폭(텍스처의 화소), wide 이보다 넓은 차이는 빛의 몫이라서 broad만큼만 되돌린다, gain, most 한 번에 바꾸는 한도(log), dark 어둡게 하는 쪽만 따로 두는 한도(log. 볼에 점이 옮겨 가지 않게 한다)}]}
+"""
+import json, os, sys
+import cv2
+import numpy as np
+from PIL import Image
+from scipy import ndimage as nd
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import facescore as F
+import photopaint as PP
+from faceturn import EYES
+
+
+def main(cfg, glb, shots, tex, dest):
+    cfg = json.load(open(cfg)); S = cfg["angle_paint"]; near = cfg["photo_paint"]["near"]; T = F.Tools(); V = F.Video(cfg, os.path.join(os.path.dirname(os.path.abspath(dest)), "video")); import common, ingame; from paint import texels
+    A = json.load(open(os.path.join(F.ROOT, cfg["face_score"]["character"])))["atlas"]["skin"]; pr, names, inv = ingame.read_glb(glb); cam = json.load(open(os.path.join(shots, "cams.json"))); whole = np.asarray(Image.open(tex).convert("RGBA")).copy(); n = whole.shape[0]
+    order = [k for k in pr if pr[k]["v"] is not None]; off = np.cumsum([0] + [len(pr[k]["v"]) for k in order]); tri = np.concatenate([pr[k]["t"] + o for k, o in zip(order, off)]); uv = np.concatenate([pr[k]["uv"][pr[k]["t"]] if pr[k]["uv"] is not None else np.zeros((len(pr[k]["t"]), 3, 2)) for k in order]); part = np.concatenate([np.full(len(pr[k]["t"]), i) for i, k in enumerate(order)]); c = uv.mean(1); eye = (c[:, 0] * A["size"] > A["eye"][0]) & (c[:, 1] * A["size"] > A["eye"][1])
+    sel = np.nonzero((part == order.index("skin")) & ~eye)[0]; t, w = texels(common.GL(n, n, 1), uv[sel], n); b = S["box"]; cut = np.s_[b[2]:b[3], b[0]:b[1]]; t, w = t[cut].copy(), w[cut].copy(); src = np.log(F.lin(whole[cut][..., :3]) + 1e-4); kind = np.zeros(len(tri), int); s = 2.0; R, P = [], S["passes"]
+    for k in S["views"]:
+        q = cam[k]; p = V.P[q["video"]][q["frame"]]; mm = p[3] * s; a = np.asarray(Image.open(os.path.join(F.ROOT, cfg["photo_paint"]["photo"])).convert("RGB")) if k == "y0" else V.image(q["video"], q["frame"]); png = os.path.join(shots, "noon-%s.png" % k); im = np.asarray(Image.open(png).convert("RGB")); B = cv2.resize(im, None, fx=s, fy=s, interpolation=cv2.INTER_CUBIC); size = B.shape[:2]; pa, pb = T.points(a), T.points(im) * s; mx, my = PP.lay(pa, pb, size, near * mm)
+        la = F.lin(a); fa, fb = F.head(T, a, pa)["face"], F.head(T, im, T.points(im))["face"]; K = np.median(F.lin(im)[fb], 0).mean() / np.median(la[fa], 0).mean(); a2 = cv2.remap(la.astype(np.float32) * K, mx, my, cv2.INTER_AREA if a.shape[0] >= 1000 else cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        g = np.zeros(size, np.uint8)
+        for e in EYES: cv2.fillPoly(g, [np.round(pb[e]).astype(np.int32)], 1)
+        far = np.clip((nd.distance_transform_edt(g == 0) / mm - S["away"]) / .6, 0, 1); sh = ingame.Shot(png); Q = sh.project(np.concatenate([sh.pose(names, inv, pr[o]) for o in order])); Q[:, :2] *= s; gl = common.GL(size[1], size[0]); see = lambda x: ingame.view(gl, Q, tri, uv, kind, sel, (t, w), x.astype(np.float32), 1 / mm)
+        C, W = see(a2); D, _ = see(F.lin(B)); W = np.clip(W, 0, 1) ** 1.5 * (t >= 0) * (W > .12); r = np.clip(np.log(C + 2e-3) - np.log(D + 2e-3), -1.2, 1.2); Z = []
+        for i in range(0, len(P), 3):                                              # 자리의 가면은 그림의 세 색에 하나씩 실어 한꺼번에 펼친다
+            z3 = np.zeros(size + (3,))
+            for j, q_ in enumerate(P[i:i + 3]):
+                ids, grow, soft = q_["on"]; g = np.zeros(size, np.uint8)
+                for h in ids: cv2.fillPoly(g, [cv2.convexHull(np.round(pb[h]).astype(np.int32))], 1)
+                v = np.clip((grow + soft - nd.distance_transform_edt(g == 0) / mm) / soft, 0, 1); z3[..., j] = v * v * (3 - 2 * v) * far
+            z3 = see(z3)[0]; Z += [z3[..., j] * (W > 0) for j in range(len(P[i:i + 3]))]
+        R.append((k, r, W, Z)); print("%s: %s" % (k, ", ".join("%s %.3f" % (q_["name"], np.abs(r[(z > .5) & (W > .1)]).mean() if ((z > .5) & (W > .1)).any() else 0) for q_, z in zip(P, Z))))
+    seen = np.zeros(t.shape)
+    for i, q_ in enumerate(P):
+        num, den, near_ = np.zeros(t.shape + (3,)), np.zeros(t.shape), np.zeros(t.shape)
+        for k, r, W, Z in R: u = W * q_.get("weight", {}).get(k, 1); num += r * u[..., None]; den += u; near_ = np.maximum(near_, Z[i] * (u > 0))
+        r = num / np.maximum(den, 1e-4)[..., None]; f = np.clip(den, 0, .6) + 1e-6; blur = lambda x, g: nd.gaussian_filter(x * f[..., None], (g, g, 0)) / nd.gaussian_filter(f, g)[..., None]; wide = blur(r, q_["wide"]); d = (blur(r, q_["sigma"]) - wide) * q_["gain"] + wide * q_["broad"]
+        lim = np.where(d < 0, q_.get("dark", q_["most"]), q_["most"]); d = lim * np.tanh(d / lim); v = np.clip(nd.distance_transform_edt(nd.binary_closing(den > .02, iterations=2)) / S.get("feather", 5) - .2, 0, 1); z = np.minimum(nd.gaussian_filter(near_, 1.0), near_) * v * v * (3 - 2 * v); src = src + d * z[..., None]; seen = np.maximum(seen, z); m = z > .5; print("%s: 바꾼 양(log) %.2f~%.2f, 평균 폭 %.3f" % (q_["name"], *np.percentile(d[m].mean(-1), [1, 99]), np.abs(d[m]).mean()))
+    z = seen; out = np.exp(src); out = np.where(out > .0031308, 1.055 * out ** (1 / 2.4) - .055, 12.92 * out); res = whole[cut].copy(); res[..., :3] = np.where(z[..., None] > .004, np.clip(out * 255 + .5, 0, 255), res[..., :3]).astype(np.uint8)
+    e = t < 0; i = nd.distance_transform_edt(e, return_distances=False, return_indices=True); m = nd.distance_transform_edt(e); m = (m > 0) & (m < 5) & (z[i[0], i[1]] > .02); res[m, :3] = res[i[0][m], i[1][m], :3]; whole[cut] = res
+    if S.get("iris"):
+        x, y, rad, soft, mul = S["iris"]; yy, xx = np.mgrid[:n, :n]; v = np.clip((rad - np.hypot(xx - x, yy - y)) / soft, 0, 1)[..., None]; m = v[..., 0] > 0; lin = F.lin(whole[..., :3][m]) * (1 + v[m] * (np.array(mul) - 1)); whole[..., :3][m] = np.clip(np.where(lin > .0031308, 1.055 * lin ** (1 / 2.4) - .055, 12.92 * lin) * 255 + .5, 0, 255).astype(np.uint8)
+    Image.fromarray(whole).save(dest); print("저장", dest)
+
+
+if __name__ == "__main__": main(*sys.argv[1:6])

@@ -8,6 +8,7 @@
 - how "skin": 천의 곁에 남은 자국을 지운다. 천(남색)은 건드리지 않고, 색은 다각형 밖의 살에서만 가져온다. wide는 살을 모으는 폭이다.
 - how "join": 끈과 천 사이의 가는 틈을 천의 색으로 메운다. gap 화소의 두 배보다 좁은 틈만 메워진다.
 - how "dark": 빛이 닿지 않는 구멍. color의 색으로 amount만큼 덮는다.
+- how "rim": 콧구멍처럼 까만 구멍의 가장자리를 부드럽게 잇는다. 구멍(at, r)의 color에서 둘레의 살까지 r의 out배 폭에 걸쳐 옅어진다. 가장자리에 남은 밝은 조각과 톱니가 사라진다.
 - how "even": 결(fine 화소보다 가는 것)과 넓은 명암(wide 화소보다 넓은 것)은 두고, 그 사이의 얼룩만 편다. tone은 색조를, light는 밝기를 펴는 몫이다. 파란 천은 빼고 잰다.
 - how "specks": 천이나 끈에서 떨어져 나온 짙은 점만 찾아 둘레의 살로 지운다. 둘레보다 dark만큼 어둡고 most 화소보다 작은 덩이이고, 천(굵은 남색)에서 apart 화소 넘게 떨어진 것만 지운다.
 - how "tone": 밝기는 두고 색조만 둘레의 살에 맞춘다. amount만큼 옮긴다. wide는 둘레를 보는 폭이다.
@@ -32,7 +33,7 @@ def shape(sp, size):
 def main(cfg, src, dest, key="spots"):
     spots = json.load(open(cfg))["skin_patch"][key]; whole = np.asarray(Image.open(src).convert("RGBA")).copy(); im = whole[..., :3].astype(np.float32); rng = np.random.default_rng(5)
     for sp in spots:
-        m, v = shape(sp, im.shape[:2]); was = im.copy()
+        im = im.astype(np.float32); m, v = shape(sp, im.shape[:2]); was = im.copy()
         if sp["how"] == "around":
             ys, xs = np.nonzero(v > 0); pad = 24; c = np.s_[max(ys.min() - pad, 0):ys.max() + pad, max(xs.min() - pad, 0):xs.max() + pad]
             new = cv2.inpaint(np.clip(im[c] + .5, 0, 255).astype(np.uint8), (v[c] > .5).astype(np.uint8), sp.get("radius", 4), cv2.INPAINT_TELEA).astype(np.float32)
@@ -50,6 +51,10 @@ def main(cfg, src, dest, key="spots"):
             low = (nd.percentile_filter(L, 60, size=21) - L > sp["dark"]) & ~cloth & m[c]; lab, n = nd.label(low, np.ones((3, 3))); size = np.bincount(lab.ravel()); size[0] = 0; hit = nd.binary_dilation(((size >= 3) & (size <= sp["most"]))[lab], iterations=2) & ~cloth
             new = cv2.inpaint(np.clip(a + .5, 0, 255).astype(np.uint8), hit.astype(np.uint8), 4, cv2.INPAINT_TELEA).astype(np.float32); im[c] = np.where(hit[..., None], new, a); v = np.zeros_like(v); v[c] = hit
         elif sp["how"] == "dark": im = im * (1 - v[..., None] * sp["amount"]) + np.array(sp["color"], np.float32) * v[..., None] * sp["amount"]
+        elif sp["how"] == "rim":
+            yy, xx = np.mgrid[:im.shape[0], :im.shape[1]]; d = np.hypot((xx - sp["at"][0]) / sp["r"][0], (yy - sp["at"][1]) / sp["r"][1]); o = sp["out"]; st = lambda a, b: (lambda t: t * t * (3 - 2 * t))(np.clip((d - a) / (b - a), 0, 1))
+            f = ((d > 1 + o) & (im.mean(-1) > sp.get("dark", 90))).astype(np.float32); w = sp.get("wide", 3); den = nd.gaussian_filter(f, w) + 1e-5; skin = np.stack([nd.gaussian_filter(im[..., i] * f, w) / den for i in range(3)], -1)
+            t = st(1 - sp.get("inner", .3), 1 + o)[..., None]; v = 1 - st(1 + o, 1 + 1.8 * o); new = np.array(sp["color"], np.float32) * (1 - t) + skin * t; hi = im - nd.gaussian_filter(im, (1.2, 1.2, 0)); im = im * (1 - v[..., None]) + (new + np.clip(hi, -4, 4) * t) * v[..., None]
         elif sp["how"] == "even":
             lab = cv2.cvtColor(im / 255, cv2.COLOR_RGB2LAB); f = nd.binary_erosion(im[..., 0] > im[..., 2], iterations=2).astype(np.float32); blur = lambda a, w: nd.gaussian_filter(a * f, w) / (nd.gaussian_filter(f, w) + 1e-4)
             for i, k in enumerate((sp["light"], sp["tone"], sp["tone"])): lab[..., i] -= (blur(lab[..., i], sp["fine"]) - blur(lab[..., i], sp["wide"])) * v * f * k
