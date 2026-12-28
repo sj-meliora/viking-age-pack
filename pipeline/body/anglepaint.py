@@ -7,8 +7,9 @@ photopaint.py는 정면 사진과 옆 장 하나씩만 보므로, 비스듬히�
 - 3D 속눈썹이 가린 화소는 셈에서 뺀다. 속눈썹의 그늘을 살의 색으로 읽지 않는다.
 - 한 번에 gain만큼만 되돌리고, 다시 찍어서 되풀이한다.
 - 여러 각도를 평균하면 눈꺼풀의 선처럼 굵은 것은 맞지만, 입술의 세로 주름처럼 텍스처의 두세 화소마다 되풀이되는 결은 번져 사라진다. 그런 자리는 정면 사진(1 mm에 5화소)만 쓰거나 정면의 몫을 키우고, sigma를 줄인다.
-설정: angle_paint = {views 볼 각도, away 눈이 벌어진 곳에서 띄우는 거리(mm), box 텍스처의 상자 [x0, x1, y0, y1], feather 보이는 자리의 경계에서 이만큼(텍스처의 화소)에 걸쳐 옅어진다, iris 눈동자의 [가운데 x, y, 반지름, 옅어지는 폭(텍스처의 화소), 색에 곱할 값(선형) 셋](없으면 건드리지 않는다),
-passes [차례로 할 일: {name, on [[특징점의 번호 묶음들], 넓히는 폭(mm), 옅어지는 폭(mm)], weight {각도: 몫}(적지 않은 각도는 1), sigma 되돌릴 차이를 번지게 하는 폭(텍스처의 화소), wide 이보다 넓은 차이는 빛의 몫이라서 broad만큼만 되돌린다, gain, most 한 번에 바꾸는 한도(log), dark 어둡게 하는 쪽만 따로 두는 한도(log. 볼에 점이 옮겨 가지 않게 한다)}]}
+설정: angle_paint = {views 볼 각도, away 눈이 벌어진 곳에서 띄우는 거리(mm), box 텍스처의 상자 [x0, x1, y0, y1], bare: 속눈썹(3D)을 끄고 찍은 그림일 때 켠다. 속눈썹에 가려 고치지 못하던 눈꺼풀 가장자리까지 맞춘다, feather 보이는 자리의 경계에서 이만큼(텍스처의 화소)에 걸쳐 옅어진다, iris 눈동자의 [가운데 x, y, 반지름, 옅어지는 폭(텍스처의 화소), 색에 곱할 값(선형) 셋](없으면 건드리지 않는다),
+passes [차례로 할 일: {name, on [[특징점의 번호 묶음들], 넓히는 폭(mm), 옅어지는 폭(mm)], weight {각도: 몫}(적지 않은 각도는 1), sigma 되돌릴 차이를 번지게 하는 폭(텍스처의 화소), wide 이보다 넓은 차이는 빛의 몫이라서 broad만큼만 되돌린다, gain, most 한 번에 바꾸는 한도(log), dark 어둡게 하는 쪽만 따로 두는 한도(log. 볼에 점이 옮겨 가지 않게 한다), off [피할 특징점의 묶음들, 띄우는 폭(mm), 짙어지는 폭(mm)], own [가는 쪽, 굵은 쪽](텍스처의 화소): 이것이 있으면 원본을 옮기지 않고, 텍스처가 이미 가진 이 굵기의 결만 gain만큼 더 세게 한다}]}
+- 살결의 세기는 굵기마다 다르게 모자랐다. 0.6 mm보다 가는 결은 원본과 같은데 0.6~1.4 mm(모공이 만드는 명암)는 60%뿐이어서 인형처럼 보였다. own은 그 굵기만 채운다.
 """
 import json, os, sys
 import cv2
@@ -24,7 +25,7 @@ from faceturn import EYES
 def main(cfg, glb, shots, tex, dest):
     cfg = json.load(open(cfg)); S = cfg["angle_paint"]; near = cfg["photo_paint"]["near"]; T = F.Tools(); V = F.Video(cfg, os.path.join(os.path.dirname(os.path.abspath(dest)), "video")); import common, ingame; from paint import texels
     A = json.load(open(os.path.join(F.ROOT, cfg["face_score"]["character"])))["atlas"]["skin"]; pr, names, inv = ingame.read_glb(glb); cam = json.load(open(os.path.join(shots, "cams.json"))); whole = np.asarray(Image.open(tex).convert("RGBA")).copy(); n = whole.shape[0]
-    order = [k for k in pr if pr[k]["v"] is not None]; off = np.cumsum([0] + [len(pr[k]["v"]) for k in order]); tri = np.concatenate([pr[k]["t"] + o for k, o in zip(order, off)]); uv = np.concatenate([pr[k]["uv"][pr[k]["t"]] if pr[k]["uv"] is not None else np.zeros((len(pr[k]["t"]), 3, 2)) for k in order]); part = np.concatenate([np.full(len(pr[k]["t"]), i) for i, k in enumerate(order)]); c = uv.mean(1); eye = (c[:, 0] * A["size"] > A["eye"][0]) & (c[:, 1] * A["size"] > A["eye"][1])
+    order = [k for k in pr if pr[k]["v"] is not None and not (S.get("bare") and "lash" in k)]; off = np.cumsum([0] + [len(pr[k]["v"]) for k in order]); tri = np.concatenate([pr[k]["t"] + o for k, o in zip(order, off)]); uv = np.concatenate([pr[k]["uv"][pr[k]["t"]] if pr[k]["uv"] is not None else np.zeros((len(pr[k]["t"]), 3, 2)) for k in order]); part = np.concatenate([np.full(len(pr[k]["t"]), i) for i, k in enumerate(order)]); c = uv.mean(1); eye = (c[:, 0] * A["size"] > A["eye"][0]) & (c[:, 1] * A["size"] > A["eye"][1])
     sel = np.nonzero((part == order.index("skin")) & ~eye)[0]; t, w = texels(common.GL(n, n, 1), uv[sel], n); b = S["box"]; cut = np.s_[b[2]:b[3], b[0]:b[1]]; t, w = t[cut].copy(), w[cut].copy(); src = np.log(F.lin(whole[cut][..., :3]) + 1e-4); kind = np.zeros(len(tri), int); s = 2.0; R, P = [], S["passes"]
     for k in S["views"]:
         q = cam[k]; p = V.P[q["video"]][q["frame"]]; mm = p[3] * s; a = np.asarray(Image.open(os.path.join(F.ROOT, cfg["photo_paint"]["photo"])).convert("RGB")) if k == "y0" else V.image(q["video"], q["frame"]); png = os.path.join(shots, "noon-%s.png" % k); im = np.asarray(Image.open(png).convert("RGB")); B = cv2.resize(im, None, fx=s, fy=s, interpolation=cv2.INTER_CUBIC); size = B.shape[:2]; pa, pb = T.points(a), T.points(im) * s; mx, my = PP.lay(pa, pb, size, near * mm)
@@ -39,6 +40,10 @@ def main(cfg, glb, shots, tex, dest):
                 ids, grow, soft = q_["on"]; g = np.zeros(size, np.uint8)
                 for h in ids: cv2.fillPoly(g, [cv2.convexHull(np.round(pb[h]).astype(np.int32))], 1)
                 v = np.clip((grow + soft - nd.distance_transform_edt(g == 0) / mm) / soft, 0, 1); z3[..., j] = v * v * (3 - 2 * v) * far
+                if q_.get("off"):
+                    g = np.zeros(size, np.uint8)
+                    for h in q_["off"][0]: cv2.fillPoly(g, [cv2.convexHull(np.round(pb[h]).astype(np.int32))], 1)
+                    z3[..., j] *= np.clip((nd.distance_transform_edt(g == 0) / mm - q_["off"][1]) / q_["off"][2], 0, 1)
             z3 = see(z3)[0]; Z += [z3[..., j] * (W > 0) for j in range(len(P[i:i + 3]))]
         R.append((k, r, W, Z)); print("%s: %s" % (k, ", ".join("%s %.3f" % (q_["name"], np.abs(r[(z > .5) & (W > .1)]).mean() if ((z > .5) & (W > .1)).any() else 0) for q_, z in zip(P, Z))))
     seen = np.zeros(t.shape)
@@ -46,6 +51,7 @@ def main(cfg, glb, shots, tex, dest):
         num, den, near_ = np.zeros(t.shape + (3,)), np.zeros(t.shape), np.zeros(t.shape)
         for k, r, W, Z in R: u = W * q_.get("weight", {}).get(k, 1); num += r * u[..., None]; den += u; near_ = np.maximum(near_, Z[i] * (u > 0))
         r = num / np.maximum(den, 1e-4)[..., None]; f = np.clip(den, 0, .6) + 1e-6; blur = lambda x, g: nd.gaussian_filter(x * f[..., None], (g, g, 0)) / nd.gaussian_filter(f, g)[..., None]; wide = blur(r, q_["wide"]); d = (blur(r, q_["sigma"]) - wide) * q_["gain"] + wide * q_["broad"]
+        if q_.get("own"): ink = (t >= 0).astype(float); lum = src.mean(-1); soft = lambda g: nd.gaussian_filter(lum * ink, g) / np.maximum(nd.gaussian_filter(ink, g), 1e-3); d = np.repeat(((soft(q_["own"][0]) - soft(q_["own"][1])) * q_["gain"] * ink)[..., None], 3, -1)
         lim = np.where(d < 0, q_.get("dark", q_["most"]), q_["most"]); d = lim * np.tanh(d / lim); v = np.clip(nd.distance_transform_edt(nd.binary_closing(den > .02, iterations=2)) / S.get("feather", 5) - .2, 0, 1); z = np.minimum(nd.gaussian_filter(near_, 1.0), near_) * v * v * (3 - 2 * v); src = src + d * z[..., None]; seen = np.maximum(seen, z); m = z > .5; print("%s: 바꾼 양(log) %.2f~%.2f, 평균 폭 %.3f" % (q_["name"], *np.percentile(d[m].mean(-1), [1, 99]), np.abs(d[m]).mean()))
     z = seen; out = np.exp(src); out = np.where(out > .0031308, 1.055 * out ** (1 / 2.4) - .055, 12.92 * out); res = whole[cut].copy(); res[..., :3] = np.where(z[..., None] > .004, np.clip(out * 255 + .5, 0, 255), res[..., :3]).astype(np.uint8)
     e = t < 0; i = nd.distance_transform_edt(e, return_distances=False, return_indices=True); m = nd.distance_transform_edt(e); m = (m > 0) & (m < 5) & (z[i[0], i[1]] > .02); res[m, :3] = res[i[0][m], i[1][m], :3]; whole[cut] = res

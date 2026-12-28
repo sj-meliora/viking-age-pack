@@ -11,6 +11,7 @@
 - how "rim": 콧구멍처럼 까만 구멍의 가장자리를 부드럽게 잇는다. 구멍(at, r)의 color에서 둘레의 살까지 r의 out배 폭에 걸쳐 옅어진다. 가장자리에 남은 밝은 조각과 톱니가 사라진다.
 - how "even": 결(fine 화소보다 가는 것)과 넓은 명암(wide 화소보다 넓은 것)은 두고, 그 사이의 얼룩만 편다. tone은 색조를, light는 밝기를 펴는 몫이다. 파란 천은 빼고 잰다.
 - how "specks": 천이나 끈에서 떨어져 나온 짙은 점만 찾아 둘레의 살로 지운다. 둘레보다 dark만큼 어둡고 most 화소보다 작은 덩이이고, 천(굵은 남색)에서 apart 화소 넘게 떨어진 것만 지운다.
+- how "warm": 밝기는 두고 색조만 color의 것으로 amount만큼 옮긴다. 둘레에 본받을 색이 없는 골에 쓴다.
 - how "tone": 밝기는 두고 색조만 둘레의 살에 맞춘다. amount만큼 옮긴다. wide는 둘레를 보는 폭이다.
 4번째 채널(머리카락의 자리 등)은 건드리지 않는다.
 """
@@ -50,6 +51,7 @@ def main(cfg, src, dest, key="spots"):
             lab, n = nd.label(blue & (L < 90), np.ones((3, 3))); size = np.bincount(lab.ravel()); size[0] = 0; cloth = nd.binary_dilation((size >= 400)[lab], iterations=sp.get("apart", 4))
             low = (nd.percentile_filter(L, 60, size=21) - L > sp["dark"]) & ~cloth & m[c]; lab, n = nd.label(low, np.ones((3, 3))); size = np.bincount(lab.ravel()); size[0] = 0; hit = nd.binary_dilation(((size >= 3) & (size <= sp["most"]))[lab], iterations=2) & ~cloth
             new = cv2.inpaint(np.clip(a + .5, 0, 255).astype(np.uint8), hit.astype(np.uint8), 4, cv2.INPAINT_TELEA).astype(np.float32); im[c] = np.where(hit[..., None], new, a); v = np.zeros_like(v); v[c] = hit
+        elif sp["how"] == "warm": c = np.array(sp["color"], np.float32); im = im * (1 - v[..., None] * sp["amount"]) + c / c.mean() * im.mean(-1, keepdims=True) * v[..., None] * sp["amount"]
         elif sp["how"] == "dark": im = im * (1 - v[..., None] * sp["amount"]) + np.array(sp["color"], np.float32) * v[..., None] * sp["amount"]
         elif sp["how"] == "rim":
             yy, xx = np.mgrid[:im.shape[0], :im.shape[1]]; d = np.hypot((xx - sp["at"][0]) / sp["r"][0], (yy - sp["at"][1]) / sp["r"][1]); o = sp["out"]; st = lambda a, b: (lambda t: t * t * (3 - 2 * t))(np.clip((d - a) / (b - a), 0, 1))
