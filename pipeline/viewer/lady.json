@@ -1,0 +1,111 @@
+{
+  "name": "lady",
+  "title": "영주의 아내",
+  "note": "모델 검증대의 설정. versions는 견줄 판(rev를 적으면 그 브랜치나 커밋의 파일을 읽는다), refs는 원본 자료다. turn의 c0와 lens는 pipeline/people/turn/common.py의 C0와 pipeline/characters/lady.json의 turn.distance다. turn의 join은 영상의 크기로 만든 머리를 몸에 얹을 때 줄이고 옮긴 값(join.from, to, scale)이 든 설정이다: 카메라는 줄이기 전의 머리에 맞춰 풀었으므로 같은 만큼 옮긴다. still의 height_m은 그림의 정수리에서 발바닥까지(m)이고, 없으면 모델의 키에 맞춘다. 값은 Claude가 정했다",
+  "versions": [
+    {
+      "id": "main",
+      "label": "main",
+      "about": "main에 있는 옷 입은 판 (lady-day)",
+      "glb": "pipeline/results/lady/lady-day.glb",
+      "info": "pipeline/results/lady/lady-day.json",
+      "textures": {
+        "skin": "pipeline/results/lady/lady-skin.png",
+        "hair": "pipeline/results/lady/lady-hair.png",
+        "strand": "pipeline/results/lady/lady-hair.png",
+        "cloth": "pipeline/results/lady/lady-cloth.png"
+      }
+    },
+    {
+      "id": "swim",
+      "label": "작업 브랜치",
+      "about": "작업 브랜치의 수영복 체형 판 (lady-swim)",
+      "rev": "origin/claude/admiring-thompson-02p4va",
+      "glb": "pipeline/results/lady/lady-swim.glb",
+      "info": "pipeline/results/lady/lady-day.json",
+      "textures": {
+        "skin": "pipeline/results/lady/lady-skin.png",
+        "hair": "pipeline/results/lady/lady-hair.png",
+        "strand": "pipeline/results/lady/lady-hair.png",
+        "limb": "pipeline/results/lady/lady-swim-limb.png"
+      }
+    }
+  ],
+  "refs": [
+    {
+      "id": "turn-left",
+      "label": "얼굴 영상 (왼쪽으로)",
+      "kind": "turn",
+      "rev": "origin/claude/admiring-thompson-02p4va",
+      "video": "inputs/people/lady-face-turn.mp4",
+      "cams": "pipeline/results/lady/work/cam3.npz",
+      "step": 4,
+      "c0": [0, -60, 1510],
+      "lens": 1600,
+      "join": "pipeline/characters/lady.json"
+    },
+    {
+      "id": "turn-right",
+      "label": "얼굴 영상 (오른쪽으로)",
+      "kind": "turn",
+      "rev": "origin/claude/admiring-thompson-02p4va",
+      "video": "inputs/people/lady-face-turn-right.mp4",
+      "cams": "pipeline/results/lady/work/cam-right.npz",
+      "step": 4,
+      "c0": [0, -60, 1510],
+      "lens": 1600,
+      "join": "pipeline/characters/lady.json"
+    },
+    {
+      "id": "down-front",
+      "label": "몸 앞 (팔 내림)",
+      "kind": "still",
+      "view": "front",
+      "rev": "origin/claude/admiring-thompson-02p4va",
+      "image": "inputs/people/lady-body-down.png",
+      "height_m": 1.605,
+      "about": "그림은 7.5등신이고 모델은 다리를 늘인 7.8등신이라, 머리를 맞추면 다리 길이가 다르다 (사용자의 결정)"
+    },
+    {
+      "id": "down-left",
+      "label": "몸 옆 (팔 내림)",
+      "kind": "still",
+      "view": "left",
+      "rev": "origin/claude/admiring-thompson-02p4va",
+      "image": "inputs/people/lady-body-down-left.png",
+      "height_m": 1.605,
+      "about": "그림은 7.5등신이고 모델은 다리를 늘인 7.8등신이라, 머리를 맞추면 다리 길이가 다르다 (사용자의 결정)"
+    },
+    {
+      "id": "down-back",
+      "label": "몸 뒤 (팔 내림)",
+      "kind": "still",
+      "view": "back",
+      "rev": "origin/claude/admiring-thompson-02p4va",
+      "image": "inputs/people/lady-body-down-back.png",
+      "height_m": 1.605,
+      "about": "그림은 7.5등신이고 모델은 다리를 늘인 7.8등신이라, 머리를 맞추면 다리 길이가 다르다 (사용자의 결정)"
+    },
+    {
+      "id": "clothed-front",
+      "label": "옷 앞 (T 자세)",
+      "kind": "still",
+      "view": "front",
+      "image": "inputs/people/lady-clothed-t.png"
+    },
+    {
+      "id": "clothed-left",
+      "label": "옷 옆 (T 자세)",
+      "kind": "still",
+      "view": "left",
+      "image": "inputs/people/lady-clothed-t-left.png"
+    },
+    {
+      "id": "clothed-back",
+      "label": "옷 뒤 (T 자세)",
+      "kind": "still",
+      "view": "back",
+      "image": "inputs/people/lady-clothed-t-back.png"
+    }
+  ]
+}

@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>모델 검증대</title>
+<meta name="claude:search" content="3D 인물 모델을 원본 그림과 영상에 겹쳐 놓고 눈으로 견주는 검증대. 판을 고르고, 원본의 각도에 카메라를 맞추고, 나란히 놓거나 겹치거나 갈라서 보고, 설정의 차이를 표로 본다. 잿빛 바탕의 뷰어로, 모델 뷰어나 턴테이블 비교 도구와 비슷하다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>모델 검증대</h1>
+    <p id="subject"></p>
+    <p id="status" role="status">자료를 읽는 중</p>
+  </header>
+
+  <section id="view" aria-label="비교 화면">
+    <div id="stage" data-mode="side">
+      <div class="pane" id="pane-ref">
+        <canvas id="ref"></canvas>
+        <span class="tag" id="tag-ref">원본</span>
+      </div>
+      <div class="pane" id="pane-model">
+        <canvas id="gl"></canvas>
+        <span class="tag" id="tag-model">모델</span>
+      </div>
+    </div>
+    <p id="hint"></p>
+  </section>
+
+  <section id="panel" aria-label="조작">
+    <div class="group">
+      <h2>판</h2>
+      <div class="chips" id="versions" role="radiogroup" aria-label="판"></div>
+      <p class="note" id="version-about"></p>
+    </div>
+
+    <div class="group">
+      <h2>원본</h2>
+      <div class="chips" id="refs" role="radiogroup" aria-label="원본 자료"></div>
+      <p class="note" id="ref-about"></p>
+      <div class="chips" id="focus-row"><div class="chips" id="focus" role="radiogroup" aria-label="보는 곳"></div></div>
+      <div class="row" id="frame-row" hidden>
+        <label for="frame">각도</label>
+        <input type="range" id="frame" min="0" max="1" value="0" step="1">
+        <output id="frame-out" for="frame"></output>
+      </div>
+      <div id="fit-row" hidden>
+        <div class="row">
+          <label for="fit-scale">크기</label>
+          <input type="range" id="fit-scale" min="0.9" max="1.1" value="1" step="0.001">
+          <output id="fit-scale-out" for="fit-scale"></output>
+        </div>
+        <div class="row">
+          <label for="fit-x">가로</label>
+          <input type="range" id="fit-x" min="-0.15" max="0.15" value="0" step="0.001">
+          <output id="fit-x-out" for="fit-x"></output>
+        </div>
+        <div class="row">
+          <label for="fit-y">세로</label>
+          <input type="range" id="fit-y" min="-0.15" max="0.15" value="0" step="0.001">
+          <output id="fit-y-out" for="fit-y"></output>
+        </div>
+        <button type="button" id="fit-reset">맞춤을 처음으로</button>
+      </div>
+    </div>
+
+    <div class="group" id="compare-group">
+      <h2>견주기</h2>
+      <div class="chips" id="modes" role="radiogroup" aria-label="견주는 방법"></div>
+      <div class="row" id="mix-row" hidden>
+        <label for="mix" id="mix-label">모델의 짙기</label>
+        <input type="range" id="mix" min="0" max="1" value="0.5" step="0.01">
+        <output id="mix-out" for="mix"></output>
+      </div>
+      <button type="button" id="view-reset">화면을 처음 크기로</button>
+    </div>
+
+    <div class="group">
+      <h2>그리기</h2>
+      <div class="chips" id="shades" role="radiogroup" aria-label="그리는 방법"></div>
+      <p class="note" id="shade-about"></p>
+      <div class="row">
+        <label for="gain">밝기</label>
+        <input type="range" id="gain" min="0.6" max="2" value="1" step="0.01">
+        <output id="gain-out" for="gain">100%</output>
+      </div>
+      <div class="chips" id="parts" aria-label="보일 부위"></div>
+    </div>
+
+    <div class="group">
+      <h2>자세</h2>
+      <div class="chips" id="poses" role="radiogroup" aria-label="자세"></div>
+      <div class="row" id="time-row" hidden>
+        <label for="time">시각</label>
+        <input type="range" id="time" min="0" max="1" value="0" step="0.001">
+        <button type="button" id="play" aria-pressed="false">재생</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <h2>설정 점검</h2>
+      <p class="note">두 판의 값이 다른 줄에는 표시가 붙는다.</p>
+      <div class="chips" id="only-diff-wrap">
+        <button type="button" id="only-diff" aria-pressed="false">다른 줄만</button>
+      </div>
+      <div class="table-wrap"><table id="settings"></table></div>
+    </div>
+  </section>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
