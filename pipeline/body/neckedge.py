@@ -34,10 +34,10 @@ def main(cfg, glb, shots, old, dest, mode="neck"):
     top = X[tri][..., 1].max(1) / 1000 > E["z"][0]; sel = np.nonzero((part == order.index(mine)) & top)[0]; n = 1024; gl = common.GL(n, n, 1); t, w = texels(gl, uv[sel], n); at = t >= 0; P = np.zeros(t.shape + (3,)); P[at] = (X[tri[sel][t[at]]] * w[at][..., None]).sum(1)
     was = (np.asarray(Image.open(old).convert("RGB"), float).reshape(5, s, s, 3) - 128) / 127 * Q["range"]; out = was.copy()
     t0, w0 = texels(common.GL(s, s, 1), uv[sel], s); a0 = t0 >= 0; P0 = (X[tri[sel][t0[a0]]] * w0[a0][..., None]).sum(1); fade = np.clip((P0[:, 1] / 1000 - E["z"][0]) / E["z"][1], 0, 1)
-    if mode == "face": fade = fade * np.clip((E["high"][0] - P0[:, 1] / 1000) / E["high"][1], 0, 1)
-    if mode == "jaw":                                                                # 얼굴 메시에서는 몸 메시와 맞닿는 가장자리만 고친다
-        L = np.nonzero((part == order.index("limb")) & top)[0]; b = np.random.default_rng(0).dirichlet((1, 1, 1), (len(L), 12)); body = cKDTree(np.einsum("nkv,nvd->nkd", b, X[tri[L]]).reshape(-1, 3)); edge = lambda Y: np.clip((E["near"][0] + E["near"][1] - body.query(Y)[0]) / E["near"][1], 0, 1) * np.clip((E["high"][0] - Y[:, 1] / 1000) / E["high"][1], 0, 1)
-        fade = fade * edge(P0); on = np.zeros(at.shape, bool); on[at] = edge(P[at]) > 0; at = on
+    if jaw:                                                                          # 턱 가장자리의 띠(몸 메시와 맞닿는 곳)는 --jaw가 맡고, --face는 나머지를 맡는다. 그래서 같은 그림으로 둘을 이어서 돌려도 두 번 고쳐지지 않는다
+        J = cfg["jaw_edge"]; L = np.nonzero((part == order.index("limb")) & top)[0]; b = np.random.default_rng(0).dirichlet((1, 1, 1), (len(L), 12)); body = cKDTree(np.einsum("nkv,nvd->nkd", b, X[tri[L]]).reshape(-1, 3)); edge = lambda Y: np.clip((J["near"][0] + J["near"][1] - body.query(Y)[0]) / J["near"][1], 0, 1) * np.clip((J["high"][0] - Y[:, 1] / 1000) / J["high"][1], 0, 1)
+        if mode == "jaw": fade = fade * edge(P0); on = np.zeros(at.shape, bool); on[at] = edge(P[at]) > 0; at = on
+        else: fade = fade * np.clip((E["high"][0] - P0[:, 1] / 1000) / E["high"][1], 0, 1) * (1 - edge(P0))
     for i, k in enumerate(Q["shots"]):
         c = cam[k]; p = V.P[c["video"]][c["frame"]]; a = V.image(c["video"], c["frame"]); png = os.path.join(shots, "noon-%s.png" % k); g = np.asarray(Image.open(png).convert("RGB")); H, W_ = g.shape[:2]; mm = p[3]; pa = T.points(a)
         HA, HB = F.head(T, a, pa), F.head(T, g, T.points(g)); la, lb = F.lin(a), F.lin(g); K = np.median(la[HA["face"]], 0) / np.median(lb[HB["face"]], 0); low = np.arange(a.shape[0])[:, None] > pa[152][1] - E.get("up", 25) * mm

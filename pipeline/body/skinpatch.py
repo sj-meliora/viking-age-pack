@@ -6,6 +6,7 @@
 설정: skin_patch.spots(얼굴의 텍스처)와 skin_patch.limb(몸의 텍스처) = [{name, how, at [x, y], r [x, y] 또는 poly [[x, y], ...], soft 옅어지는 폭(화소), ...}]
 - how "around": 조각을 지우고 둘레의 색으로 잇는다(cv2.inpaint). 결이 끊기지 않게 둘레의 잔결만큼 고운 결을 얹는다.
 - how "melt": 자리의 테두리에 있는 색을 안쪽으로 고르게 이어서 채운다(라플라스 방정식). 위는 그늘이고 아래는 밝은 살인 입꼬리처럼, 둘레의 색이 쪽마다 다른 자리에 쓴다. hole보다 어두운 화소(입 안)는 테두리로 보지 않고 그대로 둔다.
+- how "mirror": 반대쪽 얼굴의 같은 자리를 뒤집어 옮긴다. 옮긴 것과 테두리의 색 차이는 안쪽으로 고르게 이어서(라플라스 방정식) 빛의 좌우 차이는 남긴다. sum은 뒤집는 축(두 자리의 y의 합)이고, off는 메시의 밖이라 테두리로 보지 않을 다각형이다.
 - how "skin": 천의 곁에 남은 자국을 지운다. 천(남색)은 건드리지 않고, 색은 다각형 밖의 살에서만 가져온다. wide는 살을 모으는 폭이다.
 - how "join": 끈과 천 사이의 가는 틈을 천의 색으로 메운다. gap 화소의 두 배보다 좁은 틈만 메워진다.
 - how "dark": 빛이 닿지 않는 구멍. color의 색으로 amount만큼 덮는다.
@@ -46,6 +47,11 @@ def main(cfg, src, dest, key="spots"):
             at = nd.distance_transform_edt(~ring, return_indices=True)[1]; new = np.where(ring[..., None], b, b[at[0], at[1]]); free = inside | hole
             for _ in range(sp.get("steps", 3000)): q = np.pad(new, ((1, 1), (1, 1), (0, 0)), "edge"); new = np.where(free[..., None], (q[2:, 1:-1] + q[:-2, 1:-1] + q[1:-1, 2:] + q[1:-1, :-2]) / 4, new)
             hi = a - nd.gaussian_filter(a, (1.5, 1.5, 0)); g = nd.gaussian_filter(rng.standard_normal(inside.shape), .6); new = new + (g / g.std() * np.median(np.abs(hi[ring])) * 1.2)[..., None]; k = (v[c] * ~nd.binary_erosion(hole, iterations=2))[..., None]; im[c] = a * (1 - k) + new * k
+        elif sp["how"] == "mirror":
+            ys, xs = np.nonzero(m); c = np.s_[ys.min() - 12:ys.max() + 12, xs.min() - 12:xs.max() + 12]; a = im[c]; b = im[sp["sum"] - (ys.max() + 12) + 1:sp["sum"] - (ys.min() - 12) + 1, c[1]][::-1]; inside = m[c]; off = shape({"poly": sp["off"], "soft": 0}, im.shape[:2])[0][c] if "off" in sp else np.zeros_like(inside); free = inside | off
+            ring = ~free; w = nd.gaussian_filter(ring.astype(np.float32), 3) + 1e-5; d = np.stack([nd.gaussian_filter((a - b)[..., i] * ring, 3) / w for i in range(3)], -1); at = nd.distance_transform_edt(~ring, return_indices=True)[1]; new = np.where(ring[..., None], d, d[at[0], at[1]])
+            for _ in range(sp.get("steps", 6000)): q = np.pad(new, ((1, 1), (1, 1), (0, 0)), "edge"); new = np.where(free[..., None], (q[2:, 1:-1] + q[:-2, 1:-1] + q[1:-1, 2:] + q[1:-1, :-2]) / 4, new)
+            k = v[c][..., None]; im[c] = a * (1 - k) + (b + new) * k
         elif sp["how"] == "skin":
             cloth = nd.binary_dilation((im[..., 2] > im[..., 0]) & (im.mean(-1) < 90), iterations=1); f = (~m & ~cloth & ~nd.binary_dilation(cloth, iterations=2)).astype(np.float32); den = nd.gaussian_filter(f, sp["wide"]) + 1e-5; new = np.stack([nd.gaussian_filter(im[..., i] * f, sp["wide"]) / den for i in range(3)], -1)
             v = v * ~cloth; im = im * (1 - v[..., None]) + new * v[..., None]
