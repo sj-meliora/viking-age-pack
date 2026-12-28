@@ -61,7 +61,7 @@ func wanted() -> bool:
 
 func _away() -> bool:
 	return main.talk.busy() or (main.bench != null and main.bench.running) or maxf(main.use.dark, main.ride.dark) > 0.3 \
-		or (main.sea.menu != null and main.sea.menu.is_visible_in_tree() and main.sea.menu.panel.visible)
+		or (main.land_map != null and main.land_map.visible) or (main.sea.menu != null and main.sea.menu.is_visible_in_tree() and main.sea.menu.panel.visible)
 
 func step(dt: float) -> void:
 	var on := wanted() and not _away()
@@ -169,6 +169,12 @@ func _draw_marks() -> void:
 		for p in main.world.people.list:
 			var q := at(Vector2(p.node.position.x, p.node.position.z))
 			if _inside(q, 9.0): _dot(q, 4.5, GOLD, INK)
+		var l := PackedVector2Array()
+		for q in main.walker.line(): l.append(at(q))
+		if l.size() > 1:
+			l[0] = c
+			_line(l, Color(1, 1, 1, 0.95), 2.5)
+			_dot(_held(main.walker.path[-1]), 4.5, GOLD, INK)
 		var hp: Array = main.world.terrain.house.pos
 		var h := _held(Vector2(hp[0], hp[2]))
 		var roof := PackedVector2Array([h + Vector2(-8, 0), h + Vector2(0, -8), h + Vector2(8, 0), h + Vector2(5.5, 0), h + Vector2(5.5, 6.5), h + Vector2(-5.5, 6.5), h + Vector2(-5.5, 0)])
@@ -189,7 +195,7 @@ func _draw_marks() -> void:
 	var wide := font.get_string_size("N", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	marks.draw_string(font, u + Vector2(-wide * 0.5, (font.get_ascent(fs) - font.get_descent(fs)) * 0.5), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 
-# 누르면 원해에서는 메뉴(큰 지도)가 열린다. 집에서는 아직 아무 일도 하지 않는다 (#93). 터치를 직접 받아 조이스틱을 민 채로도 눌린다
+# 누르면 큰 지도가 열린다: 원해에서는 메뉴(sea_menu.gd), 걸어 다니는 맵에서는 land_map.gd (#93). 터치를 직접 받아 조이스틱을 민 채로도 눌린다
 func _input(e: InputEvent) -> void:
 	var id := -2
 	if e is InputEventScreenTouch: id = e.index
@@ -200,4 +206,6 @@ func _input(e: InputEvent) -> void:
 		if hit and _press == -2: _press = id
 	elif id == _press:
 		_press = -2
-		if hit and _place == "sea" and main.ride.phase == "go": main.sea.menu.toggle(true)
+		if not hit: return
+		if _place != "sea": main.land_map.toggle(true)
+		elif main.ride.phase == "go": main.sea.menu.toggle(true)

@@ -137,7 +137,7 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "debugui"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "walkto", "debugui"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -186,6 +186,7 @@ func _ready() -> void:
 		"waterview": _waterview()
 		"minimap": _minimap()
 		"mapui": await _mapui()
+		"walkto": await _walkto()
 		"mapfilm": await _mapfilm()
 		"debugui": await _debugui()
 	get_tree().quit()
@@ -4255,6 +4256,15 @@ func _mapui() -> void:
 		spent[0] += Time.get_ticks_usec() - t1
 		spent[1] += 1
 	mm.marks.draw.connect(timed)
+	# 걸어 다니는 맵에서 누르면 큰 지도가 열리고 미니맵은 물러난다 (#93)
+	for down in [true, false]:
+		var e := InputEventScreenTouch.new()
+		e.position = main.ui_root.get_global_transform_with_canvas() * (mm.position + mm.size * 0.5)
+		e.pressed = down
+		mm._input(e)
+	for i in 20: _step(dt, IDLE)
+	if not main.land_map.visible or mm.visible: bad.append("눌러도 큰 지도가 열리지 않음")
+	main.land_map.toggle(false)
 	# 원해
 	mm.pick.show = "auto"
 	for i in 20: _step(dt, IDLE)
@@ -4316,6 +4326,21 @@ func _mapfilm() -> void:
 		for i in 4: await RenderingServer.frame_post_draw
 		_save(out.path_join("m%02d.png" % n))
 		n += 1
+	if args.has("big"): # 큰 지도: 걸어 다니는 맵이면 장소로 가는 길을, 원해면 자동 항해의 길을 함께 보인다
+		if main.sea.on: main.sea.menu.toggle(true)
+		else:
+			main.land_map.toggle(true)
+			while not main.walker.ready_now():
+				_step(dt, IDLE)
+				await get_tree().process_frame
+			main.walker.go({"name": "다리", "at": Vector2(59.4, -11.5)})
+			for i in 20:
+				_step(dt, IDLE)
+				await get_tree().process_frame
+		for i in 12:
+			_step(dt, IDLE)
+			await RenderingServer.frame_post_draw
+		_save(out.path_join("big.png"))
 	if args.has("panel"):
 		main.settings_ui.panel.visible = true
 		for i in 3: await RenderingServer.frame_post_draw
@@ -4333,3 +4358,135 @@ func _mapfilm() -> void:
 			await RenderingServer.frame_post_draw
 			var img := get_viewport().get_texture().get_image()
 			img.get_region(Rect2i(mm.get_global_rect().grow(4.0))).save_png(out.path_join("%s%03d.png" % [up, k]))
+
+# 스스로 걸어가기 (#93): 지도를 눌러 시작하고, 모든 장소와 아무 곳까지 막히지 않고 가는지, 밀면 멈추는지, 지도를 끌고 키울 수 있는지,
+# 한 장에 드는 시간이 튀지 않는지 본다. --trips=아무 곳의 수
+func _walkto() -> void:
+	var bad := []
+	var dt := 1.0 / 30.0
+	var wk: Walker = main.walker
+	var lm: LandMap = main.land_map
+	var h: Hero = main.hero
+	var st: Dictionary = main.world.terrain.start
+	h.place(st.pos[0], st.pos[1], st.hero_yaw)
+	for i in 30: _step(dt, IDLE)
+	var t0 := Time.get_ticks_msec()
+	lm.toggle(true)
+	print("  지도를 여는 데 %d ms" % (Time.get_ticks_msec() - t0))
+	while not wk.ready_now():
+		_step(dt, IDLE)
+		await get_tree().process_frame
+	var solid := 0
+	for v in wk._g.reach: solid += int(v)
+	print("  격자 %d×%d, 갈 수 있는 넓이 %.0f m², 만드는 데 %d ms (다른 일꾼)" % [wk._g.w, wk._g.h, solid * Walker.CELL * Walker.CELL, Time.get_ticks_msec() - t0])
+	for i in 20: await get_tree().process_frame
+	# 지도의 손가락: 끌면 옮기고, 벌리면 키우고, 누르면 그곳으로 간다
+	var map: MapView = lm.chart
+	var send := func(i: int, p: Vector2, on: bool, slide := false) -> void:
+		var e: InputEvent = InputEventScreenDrag.new() if slide else InputEventScreenTouch.new()
+		e.index = i
+		e.position = map.get_global_transform_with_canvas() * p
+		if not slide: e.pressed = on
+		get_viewport().push_input(e, true)
+	var mid0 := map.mid
+	var c := map.size * 0.5
+	send.call(0, c, true)
+	for n in 6: send.call(0, c + Vector2(-20.0 * n, 0), true, true)
+	send.call(0, c + Vector2(-100, 0), false)
+	if wk.on: bad.append("끌었는데 걸어감")
+	if absf((map.mid - mid0).x * map.k - 80.0) > 2.0: bad.append("끌어도 옮겨지지 않음 (%.1f)" % ((map.mid - mid0).x * map.k))
+	var k0 := map.k
+	send.call(0, c + Vector2(-50, 0), true)
+	send.call(1, c + Vector2(50, 0), true)
+	send.call(1, c + Vector2(150, 0), true, true)
+	send.call(1, c + Vector2(150, 0), false)
+	send.call(0, c + Vector2(-50, 0), false)
+	if absf(map.k / k0 - 2.0) > 0.05 or wk.on: bad.append("두 손가락으로 키우기 (%.2f배, %s)" % [map.k / k0, wk.on])
+	map.look_at_place(lm._me(), LandMap.WIDE)
+	map.queue_redraw()
+	for i in 3: await get_tree().process_frame
+	var well := Vector2.ZERO
+	for s in map.spots: if s.name == "우물": well = s.at
+	send.call(0, map.at(well) + Vector2(6, 5), true)
+	send.call(0, map.at(well) + Vector2(6, 5), false)
+	if not wk.on or wk.spot.get("name", "") != "우물": bad.append("우물을 눌러도 가지 않음 %s" % wk.spot)
+	if main.input.stick != null or not main.input.look.is_empty(): bad.append("지도를 누른 손가락이 조작으로 샘")
+	var goal_now := [{}]
+	var wk_aim := func() -> Vector2: return goal_now[0].follow.pos if goal_now[0].has("follow") else goal_now[0].get("at", Vector2.ZERO)
+	# 다 갈 때까지. 걸린 시간, 가장 무거운 한 장(ms), 물이나 밭에 있던 몫을 돌려준다
+	var follow := func(secs: float) -> Dictionary:
+		var r := {"t": 0.0, "ms": 0.0, "way": 0.0, "wet": 0.0, "crop": 0.0, "jerk": 0.0, "stop": 0.0}
+		var was := Vector2(h.position.x, h.position.z)
+		var turn := 0.0
+		while wk.on and r.t < secs:
+			var u := Time.get_ticks_usec()
+			wk.drive(0.0, IDLE)
+			r.ms = maxf(r.ms, (Time.get_ticks_usec() - u) / 1000.0)
+			var y0: float = main.cam.yaw
+			_step(dt, IDLE)
+			if wk._task >= 0: await get_tree().process_frame
+			r.t += dt
+			var p := Vector2(h.position.x, h.position.z)
+			r.way += p.distance_to(was)
+			was = p
+			var kind := Walker._kind(main.world, p)
+			r.wet += dt * int(kind == "water")
+			r.crop += dt * int(kind == "crop")
+			var now := wrapf(main.cam.yaw - y0, -PI, PI) / dt
+			r.jerk = maxf(r.jerk, absf(now - turn) / dt)
+			turn = now
+		r["end"] = Vector2(h.position.x, h.position.z)
+		r["aim"] = wk_aim.call()
+		for i in 30: # 다 온 뒤에도 카메라가 뚝 멈추지 않는가
+			var y0: float = main.cam.yaw
+			_step(dt, IDLE)
+			var now := wrapf(main.cam.yaw - y0, -PI, PI) / dt
+			r.jerk = maxf(r.jerk, absf(now - turn) / dt)
+			turn = now
+		return r
+	var res: Dictionary = await follow.call(60.0)
+	if lm.visible: bad.append("지도가 닫히지 않음")
+	print("  우물까지: %.0f초, %.0f m, 남은 거리 %.1f m" % [res.t, res.way, Vector2(h.position.x, h.position.z).distance_to(well)])
+	# 모든 장소를 차례로
+	var worst := {"ms": 0.0, "jerk": 0.0}
+	var all := []
+	for s in lm._spots():
+		var to := {"name": s.name}
+		if s.has("follow"): to.follow = s.follow
+		else:
+			to.at = s.get("go", s.at)
+			to.look = s.get("look", s.at)
+		all.append(to)
+	var g := RandomNumberGenerator.new()
+	g.seed = int(args.get("seed", "93"))
+	for n in int(args.get("trips", "12")): # 아무 곳: 막힌 곳이나 범위 밖이면 가장 가까운 곳까지 간다
+		all.append({"name": "", "at": Vector2(g.randf_range(-60.0, 190.0), g.randf_range(-65.0, 40.0))})
+	all.append({"name": "집 안", "at": main.world.from_house(1.0, 1.2)})
+	all.append({"name": "집 안에서 나오기", "at": Vector2(-13.5, 2.0)})
+	for to in all:
+		var from := Vector2(h.position.x, h.position.z)
+		goal_now[0] = to
+		wk.go(to)
+		var r: Dictionary = await follow.call(240.0)
+		var p: Vector2 = r.end # 다 온 순간의 자리. 사람은 그 뒤에 걸어가 버린다
+		var aim: Vector2 = r.aim
+		var end := Walker._near(wk._g, aim, 400.0)
+		var gap := p.distance_to(aim) - 1.0 if to.has("follow") else p.distance_to(wk._g.o + Vector2(end) * Walker.CELL)
+		var ok: bool = not wk.on and gap < 0.9
+		if not ok: bad.append("%s %s에 가지 못함 (%.1f m 남음)" % [to.name, aim.round(), gap])
+		worst.ms = maxf(worst.ms, r.ms)
+		worst.jerk = maxf(worst.jerk, r.jerk)
+		print("  %s %s: 곧은 거리 %.0f m, 걸은 길 %.0f m, %.0f초, 물 %.0f초, 밭 %.0f초, 다시 찾음 %d%s" % [to.name, aim.round(), from.distance_to(aim), r.way, r.t, r.wet, r.crop, wk._tries, "" if ok else "  실패"])
+		wk.stop()
+	print("  가장 무거운 한 장 %.2f ms, 카메라가 도는 빠르기의 가장 큰 바뀜 %.2f rad/s²" % [worst.ms, worst.jerk])
+	if worst.ms > 4.0: bad.append("한 장에 몰리는 셈")
+	if worst.jerk > 3.0: bad.append("카메라가 갑자기 돌거나 멈춤")
+	# 밀면 멈춘다
+	wk.go({"at": Vector2(30.0, -10.0)})
+	for i in 40:
+		_step(dt, IDLE)
+		await get_tree().process_frame
+	var was_on := wk.on
+	for i in 6: _step(dt, _stick(0, -1, 0.6))
+	if not was_on or wk.on: bad.append("밀어도 멈추지 않음")
+	print("걸어가기 시험: ", "통과" if bad.is_empty() else str(bad))

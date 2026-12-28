@@ -72,6 +72,8 @@ var btn_debug: Button
 var debug_on := false
 var minimap: Minimap # 미니맵 (#91)
 var settings_ui: SettingsUI
+var walker := Walker.new() # 지도에서 고른 곳까지 스스로 걸어가기 (#93)
+var land_map: LandMap
 var toast: Label
 var result_panel: PanelContainer
 var result_label: Label
@@ -245,6 +247,9 @@ func _build_ui() -> void:
 	settings_ui = SettingsUI.new()
 	root.add_child(settings_ui)
 	settings_ui.setup(self)
+	walker.setup(self)
+	land_map = LandMap.new()
+	land_map.setup(self)
 
 	toast = Label.new()
 	toast.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -632,6 +637,7 @@ func step(dt: float) -> void:
 	var look := input.take_look()
 	var stick := input.vector()
 	if sea.on: sea.tick(dt)
+	stick = walker.drive(dt, stick)
 	if not ride.step(dt, stick) and not use.step(dt, stick) and not talk.step(dt, stick): hero.step(dt, stick, cam.yaw)
 	interact.step(dt, not use.busy() and not ride.busy() and not talk.busy())
 	_use_ui(dt)
@@ -639,6 +645,7 @@ func step(dt: float) -> void:
 	world.tick(dt)
 	_update_camera(dt, false, look)
 	minimap.step(dt)
+	land_map.step(dt)
 	RenderingServer.global_shader_parameter_set("hero_pos", hero.position)
 	# 물속에서 걸으면 다리 둘레에 물결이 퍼진다 (water.gdshader)
 	wake = lerpf(wake, clampf(hero.speed / 1.2, 0.0, 1.0) * smoothstep(0.02, 0.13, hero.wade), 1.0 - exp(-dt * 2.5))
