@@ -4,7 +4,8 @@ extends Node
 # 수치와 방법은 Claude가 정한 결정이다.
 # - 자리가 없는 소리로 들려준다. 이야기하는 동안 두 사람의 거리는 바뀌지 않는데 카메라는 돈다. 자리를 주면 카메라를 돌릴 때마다 말소리가 좌우로 옮겨 간다.
 # - 말하는 동안 바깥과 화덕의 소리를 조금 낮춘다. soundscape.gd가 정하는 크기는 두고, 줄에 붙인 효과로만 낮춘다.
-# - 글이 대본과 다른 줄은 들려주지 않는다. 대본을 고치고 소리를 다시 만들지 않으면 글만 나온다.
+# - 상대의 줄에만 영어 음성이 있고, 자막은 한국어다. 주인공의 줄은 글만 나온다 (사용자가 정함).
+# - 대사가 대본과 다른 줄은 들려주지 않는다. 대본을 고치고 소리를 다시 만들지 않으면 글만 나온다.
 
 const DIR := "res://assets/voice/"
 const BOOK := "res://data/voice.json"
@@ -30,7 +31,7 @@ func setup(m) -> void:
 # 그 줄의 소리의 길이(초). 소리가 없으면 0이다
 func secs(line: Dictionary) -> float:
 	var b: Dictionary = book.get(line.id, {})
-	return float(b.secs) if b.get("text", "") == line.text and ResourceLoader.exists(DIR + line.id + ".ogg") else 0.0
+	return float(b.secs) if b.get("said", "") == line.get("en", "-") and ResourceLoader.exists(DIR + line.id + ".ogg") else 0.0
 
 func _ready() -> void:
 	for i in 2:
