@@ -2243,6 +2243,12 @@ func _seafilm() -> void:
 			_step(dt, row)
 			await RenderingServer.frame_post_draw
 			_save(out.path_join(e[0]).path_join("s%03d.png" % k))
+	if args.has("slam"): # --slam=N : 이물이 N번째로 물을 들이받을 때까지 간 뒤에 --seq를 굽는다
+		var w := 0
+		while main.ride.spray.slams < int(args.slam) and w < 4000:
+			_step(dt, stick)
+			w += 1
+		print("들이받음: %.1f초 뒤, 잠겨 드는 빠르기 %.1f m/s, 배 %.1f m/s, 조각 %d" % [w * dt, main.ride.spray.dive, main.ride.v, main.ride.spray.bits.size()])
 	for k in (0 if args.has("films") else int(args.get("seq", "0"))):
 		_step(dt, stick)
 		if args.has("chase"): # --chase=방위:거리:올려본각 : 배를 따라가는 카메라

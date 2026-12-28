@@ -98,6 +98,7 @@ func tick(dt: float) -> void:
 	coast_mat.set_shader_parameter("moonlit", dim)
 	mat.set_shader_parameter("froth", dim)
 	(main.ride.spray.inst.material_override as ShaderMaterial).set_shader_parameter("froth", dim)
+	(main.ride.spray.sheet.material_override as ShaderMaterial).set_shader_parameter("froth", dim)
 	mat.set_shader_parameter("net_k", NET * clampf(world.sun.light_energy / 1.2, 0.0, 1.0) * smoothstep(0.02, 0.35, world.sun.global_basis.z.y) * smoothstep(0.3, 0.9, world.day_k) * (1.0 - wx.foul))
 	mat.set_shader_parameter("gleam", minf(1.0, pow(GLEAM.x / maxf(world.exposure_out, 0.1), GLEAM.y)))
 	_told += dt

@@ -11,7 +11,7 @@ const INFO := "res://data/raidship.json"
 const SAIL := ["SHIFT", "MAST", "TOP", "OWN_MAST", "SPAN", "DROP", "YARD", "HIGH", "RAKE", "BELLY", "LAID", "THICK", "CLOTHS", "DYE", "RUDDER_MESH", "STAYS",
 	"VMAX", "GAIN", "TURN", "HEEL", "EYE", "DIST", "BACK"]
 const WAKE := ["bow", "stern", "beam", "power", "longest", "feather", "size", "crowd", "curl", "trail"]
-const SPRAY := ["bang", "burst", "stem", "beam", "rail"]
+const SPRAY := ["bang", "burst", "stem", "beam", "rail", "gush"]
 const SEA := ["arms", "stiff", "buoy", "look"]
 const RIDE := ["need", "hull", "crew", "boost"]
 static var was := {} # 낚싯배의 값. 비어 있으면 낚싯배에 타고 있다
@@ -72,6 +72,7 @@ static func fit(main) -> void:
 	s.beam = wl.y
 	s.rail = Vector2(float(d.size[1]) * 0.5 + 0.05, float(d.size[0]) * 0.5)
 	s.burst = 2.2
+	s.gush = 17.0
 	s.bang = Vector2(1.6, 4.5) # 긴 배의 이물은 크게 오르내려서 더 빠르게 잠긴다
 	s.inst.custom_aabb = AABB(Vector3(-30, -8, -30), Vector3(60, 26, 60))
 	# 돛

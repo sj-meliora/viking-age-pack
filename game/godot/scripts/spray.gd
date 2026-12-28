@@ -4,6 +4,8 @@ extends Node3D
 # - 배가 빠르고, 이물이 물에 내리꽂힐 때에만 튄다. 고르게 계속 튀면 분수처럼 보인다.
 # - 조각은 물선의 양옆에서 바깥 위로 튀었다가 떨어진다. 물에 닿으면 사라진다.
 # - 모두 MultiMesh 하나로 그린다(그리기 1번). 한 조각도 없으면 그리지 않는다.
+# - 큰 파도에 이물이 내리꽂히면 물의 막이 부채처럼 솟는다(sheet). 흩어진 조각만으로는 덩어리로 보이지 않는다.
+#   막은 삼각형 1,728개짜리 메시 하나이고, 점들의 포물선은 bowsheet.gdshader가 셈한다.
 # - 배의 크기는 setup의 값으로 받는다. 레이드 배에는 값만 바꿔 쓴다.
 
 const MAX := 420 # 여느 날에는 130개까지만 쓴다
@@ -32,6 +34,14 @@ var _debt := 0.0
 var _fresh := true
 var rng := RandomNumberGenerator.new()
 var made := 0
+const PLUME := 26  # 한 번 들이받을 때 막과 함께 솟는 물안개의 수
+const SHEET := 2.4 # 막 하나의 수명 (초)
+var gush := 9.0    # 막의 가장 빠른 물 (m/s)
+var sheet := MeshInstance3D.new()
+var _sheet_age := 9.0
+var _sheet_power := 0.0
+var _sheet_vel := Vector3.ZERO
+var _sheet_lean := 0.0
 
 func setup(world: World) -> void:
 	rng.seed = 79
@@ -48,8 +58,87 @@ func setup(world: World) -> void:
 	inst.custom_aabb = AABB(Vector3(-18, -6, -18), Vector3(36, 18, 36))
 	inst.visible = false
 	add_child(inst)
+	sheet.mesh = _fan()
+	sheet.material_override = world._shader_mat("res://shaders/bowsheet.gdshader")
+	sheet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sheet.custom_aabb = AABB(Vector3(-22, -6, -22), Vector3(44, 24, 44))
+	sheet.visible = false
+	add_child(sheet)
+
+# 양옆에 두 겹씩, 이물에서 뒤로 24칸, 솟은 차례로 9칸. 자리는 셰이더가 정하고, 여기에서는 표만 붙인다
+func _fan() -> ArrayMesh:
+	const U := 24
+	const V := 9
+	var uv := PackedVector2Array()
+	var uv2 := PackedVector2Array()
+	var at := PackedVector3Array()
+	var tri := PackedInt32Array()
+	for layer in 2:
+		for side in [-1.0, 1.0]:
+			var base := at.size()
+			for j in V + 1:
+				for i in U + 1:
+					at.append(Vector3.ZERO)
+					uv.append(Vector2(float(i) / U, float(j) / V))
+					uv2.append(Vector2(side, layer))
+			for j in V:
+				for i in U:
+					var k := base + j * (U + 1) + i
+					tri.append_array([k, k + 1, k + U + 1, k + 1, k + U + 2, k + U + 1])
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = at
+	a[Mesh.ARRAY_TEX_UV] = uv
+	a[Mesh.ARRAY_TEX_UV2] = uv2
+	a[Mesh.ARRAY_INDEX] = tri
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	return m
+
+# 물의 막을 이물의 자리에서 솟게 하고, 그 뒤로는 배보다 조금 느리게 앞으로 흘린다
+func _gush(dt: float, sea: Sea, tf: Transform3D, vel: Vector2, fire: bool, air: Vector3) -> void:
+	var mat: ShaderMaterial = sheet.material_override
+	if fire:
+		_sheet_age = 0.0
+		_sheet_power = 0.0
+		_sheet_lean = _lean
+		_sheet_vel = Vector3(vel.x, 0, vel.y) * 0.72
+		var ahead := Vector3(tf.basis.z.x, 0, tf.basis.z.z).normalized()
+		sheet.transform = Transform3D(Basis(Vector3.UP.cross(ahead), Vector3.UP, ahead), tf.origin)
+		var push: Vector3 = sheet.basis.inverse() * air * 0.45
+		mat.set_shader_parameter("seed", rng.randf())
+		mat.set_shader_parameter("lean", _lean * 0.45)
+		mat.set_shader_parameter("speed", gush)
+		mat.set_shader_parameter("hull", Vector2(stem, beam))
+		mat.set_shader_parameter("rail", rail)
+		mat.set_shader_parameter("drift", push.limit_length(5.0))
+		mat.set_shader_parameter("slip", vel.length() * 0.28)
+		# 막의 뿌리에서 피어오르는 큰 물안개. 막이 찢어진 뒤에도 남아서 덩어리로 보이게 한다
+		for i in PLUME:
+			if bits.size() >= MAX: break
+			var sd := -1.0 if rng.randf() < 0.5 - _lean else 1.0
+			var u := rng.randf()
+			var at := tf * Vector3(sd * beam * (0.5 + 0.9 * u), 0.0, stem * (1.02 - 0.50 * u))
+			at.y = sea.height(Vector2(at.x, at.z)) + 0.2 * burst
+			var up := gush * rng.randf_range(0.28, 0.72) * (1.0 - 0.45 * u)
+			var go := Vector3.UP * up + tf.basis.x * sd * gush * rng.randf_range(0.10, 0.42) * (0.4 + 0.8 * u) + _sheet_vel
+			bits.append([at, go, -rng.randf() * 0.12, rng.randf_range(1.3, 2.3), gush * rng.randf_range(0.085, 0.15), rng.randf(), rng.randf_range(0.65, 1.0), sd, true])
+	else: _sheet_age += dt
+	if _sheet_age >= SHEET:
+		sheet.visible = false
+		return
+	if _sheet_age < 0.30: _sheet_power = maxf(_sheet_power, slam)
+	sheet.visible = true
+	sheet.position += _sheet_vel * dt * (0.0 if fire else 1.0)
+	var tip := sheet.position + sheet.basis.z * stem * 0.7
+	var y := sea.height(Vector2(tip.x, tip.z)) - 0.10
+	sheet.position.y = y if fire else lerpf(sheet.position.y, y, 1.0 - exp(-dt * 8.0))
+	mat.set_shader_parameter("age", _sheet_age)
+	mat.set_shader_parameter("power", _sheet_power)
 
 func clear() -> void:
+	_sheet_age = 9.0
+	sheet.visible = false
 	bits.clear()
 	_fresh = true
 	_debt = 0.0
@@ -65,6 +154,7 @@ func step(dt: float, sea: Sea, tf: Transform3D, vel: Vector2, v: float, eye: Vec
 	gun = smoothstep(1.5, 3.8, v + 1.6 * sea.wx.rough) * smoothstep(0.10, 0.60, dive) * smoothstep(-0.05, 0.12, gap)
 	slam = sea.wx.wild * smoothstep(bang.x, bang.y, dive) * smoothstep(-0.05, 0.12, gap)
 	_rest -= dt
+	var hit := slam > 0.35 and _rest <= 0.0
 	if slam > 0.35 and _rest <= 0.0: # 뱃머리가 물결을 들이받았다: 소리를 내고 양옆에 흰 거품을 남긴다
 		_rest = 1.2
 		_lean = rng.randf_range(-0.30, 0.30)
@@ -102,6 +192,7 @@ func step(dt: float, sea: Sea, tf: Transform3D, vel: Vector2, v: float, eye: Vec
 		var up := Vector3.UP * rng.randf_range(1.6, 3.4) * sqrt(burst) + tf.basis.x * sd * rng.randf_range(0.5, 2.0) * burst
 		bits.append([at, up + Vector3(vel.x, 0, vel.y) * 0.5, 0.0, rng.randf_range(1.1, 2.0), rng.randf_range(0.55, 1.05) * burst, rng.randf(), rng.randf_range(0.55, 1.0) * slam, sd, true])
 	var air := Sea.WIND.normalized() * Sailing.AIR * sea.breeze * 0.55
+	_gush(dt, sea, tf, vel, hit, Vector3(air.x, 0, air.y))
 	var n := 0
 	var keep := []
 	var inv := tf.affine_inverse()
@@ -120,7 +211,7 @@ func step(dt: float, sea: Sea, tf: Transform3D, vel: Vector2, v: float, eye: Vec
 		if absf(q.x) < lim and absf(q.z) < rail.y: b[0] = tf * Vector3(lim * (1.0 if b[7] > 0.0 else -1.0), q.y, q.z)
 		if b[2] >= b[3] or b[0].y < sea.height(Vector2(b[0].x, b[0].z)) - (0.8 if mist else 0.06): continue
 		keep.append(b)
-		var age: float = b[2] / b[3]
+		var age: float = maxf(b[2], 0.0) / b[3]
 		var go: Vector3 = b[1] - Vector3(vel.x, 0, vel.y) * 0.6
 		var y := go.normalized()
 		var x := y.cross((eye - b[0]).normalized())
