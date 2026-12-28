@@ -28,7 +28,7 @@ def look(gl, q, tri, uv, kind, sel, tx, mm):
 
 
 def main(cfg, glb, shots, old, dest, mode="neck"):
-    jaw = mode != "neck"; cfg = json.load(open(cfg)); Q, E = ({**cfg["face_turn"], "range": 1.0}, cfg[mode + "_edge"]) if jaw else (cfg["neck_turn"], cfg["neck_edge"]); mine = "skin" if jaw else "limb"; T = F.Tools(); V = F.Video(cfg, os.path.join(os.path.dirname(os.path.abspath(dest)), "video")); import common, ingame; from paint import texels
+    jaw = mode != "neck"; cfg = json.load(open(cfg)); Q, E = ({"range": 1.0, **cfg["face_turn"]}, cfg[mode + "_edge"]) if jaw else (cfg["neck_turn"], cfg["neck_edge"]); mine = "skin" if jaw else "limb"; T = F.Tools(); V = F.Video(cfg, os.path.join(os.path.dirname(os.path.abspath(dest)), "video")); import common, ingame; from paint import texels
     pr, names, inv = ingame.read_glb(glb); cam = json.load(open(os.path.join(shots, "cams.json"))); order = [k for k in pr if pr[k]["v"] is not None]; off = np.cumsum([0] + [len(pr[k]["v"]) for k in order]); tri = np.concatenate([pr[k]["t"] + o for k, o in zip(order, off)])
     uv = np.concatenate([pr[k]["uv"][pr[k]["t"]] if pr[k]["uv"] is not None else np.zeros((len(pr[k]["t"]), 3, 2)) for k in order]); part = np.concatenate([np.full(len(pr[k]["t"]), i) for i, k in enumerate(order)]); X = np.concatenate([pr[k]["v"] for k in order]) * 1000; s = Q["size"]; kind = np.zeros(len(tri), int)
     top = X[tri][..., 1].max(1) / 1000 > E["z"][0]; sel = np.nonzero((part == order.index(mine)) & top)[0]; n = 1024; gl = common.GL(n, n, 1); t, w = texels(gl, uv[sel], n); at = t >= 0; P = np.zeros(t.shape + (3,)); P[at] = (X[tri[sel][t[at]]] * w[at][..., None]).sum(1)

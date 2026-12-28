@@ -8,7 +8,7 @@
 - 얼굴 전체의 노출만 맞추고 색조의 차이는 지도에 담는다.
 - 지도의 한 층(오른쪽 옆, 오른쪽, 정면, 왼쪽, 왼쪽 옆)마다 그 각도의 그림을 쓴다. 층에서 보이지 않는 자리는 가까운 자리의 값으로 잇고, reach(mm)를 넘으면 그대로 둔다.
 두 번쯤 되풀이하면 멈춘다. 결은 옮기지 않으므로 점이나 주근깨는 생기지 않는다. 이미 멈춘 지도에 또 되풀이하면 재지 않는 입술 옆까지 색이 쌓여 입꼬리가 주황빛이 된다(12-28). 끝에 fine을 붙이면 넓은 명암은 그대로 두고 코의 윤기(fine)만 더한다.
-설정: face_turn = {shots 다섯 층에 쓸 그림의 이름, soft 번지는 폭(mm), step 한 번에 더하는 몫, limit 한 번에 더하는 한계(2의 거듭제곱), reach, rim 윤곽에서 빼는 폭(mm), size 지도 한 층의 크기(없으면 받은 지도 그대로. 512면 한 칸이 1.3 mm), fine = {on 특징점의 묶음들, grow, fade(mm), soft(mm), most, dark}: 코끝과 콧등에 작게 맺히는 윤기는 이만큼 가는 폭으로 재서 더한다. 윤기는 고개를 돌리면 자리가 옮겨 가므로 텍스처에 칠하면 옆에서 흰 줄로 남는다. dark는 어둡게 하는 쪽의 한도로, 작게 두면 영상의 주근깨가 옮겨 오지 않는다, near 자리를 맞출 때 특징점의 몫이 줄어드는 거리(mm), hair 살에서 이만큼(mm) 안의 그려진 머리카락도 맞춘다(없으면 살만)}. 값은 Claude가 정했다
+설정: face_turn = {shots 다섯 층에 쓸 그림의 이름, soft 번지는 폭(mm), step 한 번에 더하는 몫, limit 한 번에 더하는 한계(2의 거듭제곱), reach, rim 윤곽에서 빼는 폭(mm), range 지도에 적는 값의 한도(2의 거듭제곱. 게임의 look.turn_at의 셋째 값과 같아야 한다. 없으면 1), size 지도 한 층의 크기(없으면 받은 지도 그대로. 512면 한 칸이 1.3 mm), fine = {on 특징점의 묶음들, grow, fade(mm), soft(mm), most, dark}: 코끝과 콧등에 작게 맺히는 윤기는 이만큼 가는 폭으로 재서 더한다. 윤기는 고개를 돌리면 자리가 옮겨 가므로 텍스처에 칠하면 옆에서 흰 줄로 남는다. dark는 어둡게 하는 쪽의 한도로, 작게 두면 영상의 주근깨가 옮겨 오지 않는다, near 자리를 맞출 때 특징점의 몫이 줄어드는 거리(mm), hair 살에서 이만큼(mm) 안의 그려진 머리카락도 맞춘다(없으면 살만)}. 값은 Claude가 정했다
 """
 import json, os, sys
 import cv2
@@ -33,7 +33,7 @@ def shapes(p, size, mm, grow):
 
 def main(cfg, glb, shots, old, dest, only=""):
     cfg = json.load(open(cfg)); S = cfg["face_turn"]; S["step"] *= only != "fine"; T = F.Tools(); V = F.Video(cfg, os.path.join(os.path.dirname(os.path.abspath(dest)), "video")); import common, ingame; from paint import texels; import hairpaint
-    A = json.load(open(os.path.join(F.ROOT, cfg["face_score"]["character"])))["atlas"]["skin"]; pr, names, inv = ingame.read_glb(glb); cam = json.load(open(os.path.join(shots, "cams.json"))); lay = np.asarray(Image.open(old).convert("RGB"), float); s = lay.shape[1]; lay = (lay.reshape(5, s, s, 3) - 128) / 127; f = S.get("fine")
+    A = json.load(open(os.path.join(F.ROOT, cfg["face_score"]["character"])))["atlas"]["skin"]; pr, names, inv = ingame.read_glb(glb); cam = json.load(open(os.path.join(shots, "cams.json"))); lay = np.asarray(Image.open(old).convert("RGB"), float); s = lay.shape[1]; far = S.get("range", 1.0); lay = (lay.reshape(5, s, s, 3) - 128) / 127 * far; f = S.get("fine")
     if S.get("size", s) != s: s = S["size"]; lay = np.stack([cv2.resize(x, (s, s), interpolation=cv2.INTER_LINEAR) for x in lay])
     order = [k for k in pr if pr[k]["v"] is not None]; off = np.cumsum([0] + [len(pr[k]["v"]) for k in order]); tri = np.concatenate([pr[k]["t"] + o for k, o in zip(order, off)]); X = np.concatenate([pr[k]["v"] for k in order])
     uv = np.concatenate([pr[k]["uv"][pr[k]["t"]] if pr[k]["uv"] is not None else np.zeros((len(pr[k]["t"]), 3, 2)) for k in order]); part = np.concatenate([np.full(len(pr[k]["t"]), i) for i, k in enumerate(order)]); c = uv.mean(1); eye = (c[:, 0] * A["size"] > A["eye"][0]) & (c[:, 1] * A["size"] > A["eye"][1])
@@ -57,7 +57,7 @@ def main(cfg, glb, shots, old, dest, only=""):
         v = (G / np.maximum(D, 1e-9)[..., None])[on]; have = np.nonzero(D[on] > .02)[0]; have = have[::max(len(have) // 40000, 1)]; dist, near = cKDTree(P[have]).query(P, k=24); ww = np.exp(-(dist / 2.5) ** 2 / 2) + 1e-6 / (1 + dist ** 2); val = (v[have][near] * ww[..., None]).sum(1) / ww.sum(1)[:, None] * np.clip(1 - (dist[:, :1] - 2) / S["reach"], 0, 1)
         e = np.zeros((n, n, 3)); e[on] = np.clip(val * S["step"], -S["limit"], S["limit"]); d, (iy, ix) = nd.distance_transform_edt(~on, return_indices=True); e = e[iy, ix] * (d < 6)[..., None]; lay[i] += e.reshape(s, 2, s, 2, 3).mean((1, 3))          # 텍스처의 조각 밖으로 몇 칸 넓혀서 이음매를 막는다
         if f: lay[i] += nd.gaussian_filter(H, (.8, .8, 0)).reshape(s, 2, s, 2, 3).mean((1, 3)) * f.get("step", 1)
-    Image.fromarray((128 + 127 * np.clip(lay, -1, 1)).round().astype(np.uint8).reshape(5 * s, s, 3)).save(dest); print("저장", dest)
+    Image.fromarray((128 + 127 * np.clip(lay / far, -1, 1)).round().astype(np.uint8).reshape(5 * s, s, 3)).save(dest); print("저장", dest)
 
 
 if __name__ == "__main__": main(*sys.argv[1:7])

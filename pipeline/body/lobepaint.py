@@ -53,11 +53,11 @@ def main(cfg, glb, atlas, dest, turn=None, neck=None, turn_out=None):
     if src.mode == "RGBA": done.putalpha(src.getchannel("A"))                     # 네 번째 채널에는 셰이더가 읽는 값이 들어 있다. 버리면 얼굴 전체의 그늘이 짙어진다
     done.save(dest); print("귓불 밑을 다시 칠함: 점 %d개(목과 만나는 끝 %d개), 화소 %d, 가장 어두운 밝기 %.0f → %.0f" % (todo.sum(), edge.sum(), (a > 0.5).sum(), c0[todo].mean(1).min(), c[todo].mean(1).min()))
 
-    if turn:                                                                      # 각도별 빛(turn.gdshaderinc): 층마다 (값 - 128) / 127이 2의 지수다. 목의 지도는 neck_turn배로 쓴다
+    if turn:                                                                      # 각도별 빛(turn.gdshaderinc): 층마다 (값 - 128) / 127이 2의 지수다. 목의 지도는 neck_turn배, 얼굴의 지도는 face_range배로 쓴다
         kn = S.get("neck_turn", 2.0); M = np.asarray(Image.open(turn).convert("RGB"), np.float32).copy(); N = np.asarray(Image.open(neck).convert("RGB"), np.float32); s = M.shape[1]; q = N.shape[1]
         tid, bary, _ = raster(uv * s, T[hot], s, s); has = tid >= 0; tv = T[hot][np.maximum(tid, 0)]; tw = (bary * todo[w[tv]]).sum(2) * has; near = nd.distance_transform_edt(~has, return_distances=False, return_indices=True); far = nd.distance_transform_edt(~has) < 2; other = raster(uv * s, T[~hot], s, s)[0] >= 0
         for i in range(M.shape[0] // s):
-            v = sample(M[i * s:(i + 1) * s], uv, 0.0); v = np.stack([np.bincount(w, v[:, k], m) / n for k in range(3)], 1); nv = sample(N[i * q:(i + 1) * q], lb["uv"].astype(float), 0.0); v[edge] = 128 + (nv[k_[edge]] - 128) * kn
+            v = sample(M[i * s:(i + 1) * s], uv, 0.0); v = np.stack([np.bincount(w, v[:, k], m) / n for k in range(3)], 1); nv = sample(N[i * q:(i + 1) * q], lb["uv"].astype(float), 0.0); v[edge] = 128 + (nv[k_[edge]] - 128) * kn / S.get("face_range", 1.0)
             v[free] = lu.solve(-Lf @ v[fixed]); new = (bary[..., None] * v[w[tv]]).sum(2)[near[0], near[1]]; a = np.clip(tw[near[0], near[1]] * 1.5, 0, 1) * far; a = np.where(other & ~has, 0, a)[..., None]; M[i * s:(i + 1) * s] = M[i * s:(i + 1) * s] * (1 - a) + new * a
         Image.fromarray(np.clip(M, 0, 255).round().astype(np.uint8)).save(turn_out); print("각도별 명암 지도의 같은 자리도 이음: %d층" % (M.shape[0] // s))
 
