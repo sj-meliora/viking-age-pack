@@ -4294,7 +4294,7 @@ func _mapui() -> void:
 	for i in 20: _step(dt, IDLE)
 	if sh._tw: sh._tw.custom_step(1.0)
 	if not sh.visible or mm.visible or main.act_ui.visible: bad.append("눌러도 확대 지도가 열리지 않거나 밑의 것이 남음")
-	var pr := Rect2(sh.paper.get_transform() * Vector2.ZERO, MapSheet.PAPER * sh.paper.scale)
+	var pr := Rect2(sh.paper.get_transform() * Vector2.ZERO, sh.sheet * sh.paper.scale)
 	if not Rect2(Vector2.ZERO, sh.size).encloses(pr) or pr.get_center().distance_to(sh.size * 0.5) > 1.0: bad.append("확대 지도가 가운데에 있지 않음 %s" % pr)
 	var least := INF
 	for x in sh.spots:
@@ -4415,7 +4415,7 @@ func _mapfilm() -> void:
 				_step(dt, IDLE)
 				await get_tree().process_frame
 		sh.toggle(true)
-		if args.has("style"): sh.frame.texture = load("res://assets/ui/frame-%s.png" % args.style)
+		if args.has("style"): sh._cut("frame-" + str(args.style))
 		if sh._tw: sh._tw.custom_step(1.0)
 		if not main.sea.on: main.walker.go({"at": Vector2(59.4, -11.5)})
 		for i in 4:
@@ -4469,7 +4469,7 @@ func _walkto() -> void:
 	if sh._tw: sh._tw.custom_step(1.0)
 	for i in 3: _step(dt, IDLE)
 	# 지도의 손가락: 벌리면 키우고, 끌면 옮기고, 누르면 그곳으로 간다
-	var c := MapSheet.PAPER * 0.5
+	var c := sh.sheet * 0.5
 	var k0 := sh.k
 	_sheet_touch(0, c + Vector2(-50, 0), true)
 	_sheet_touch(1, c + Vector2(50, 0), true)

@@ -3,11 +3,10 @@ extends Control
 # 확대 지도 (#93). 미니맵을 누르면 화면 가운데에 사각형 지도가 펼쳐진다 (사용자가 정함, 2026-12-29).
 # - 땅의 표시자나 아무 자리를 누르면 그곳으로 간다. 가장자리의 붉은 밀랍 도장은 맵을 옮기거나 배를 바꾸는 일이고, 누르면 먼저 물어본다.
 #   원해의 메뉴(집으로 돌아가기, 둘러보기, 배 바꾸기)를 이것이 대신한다 (사용자가 정함).
-# - 테두리는 맵마다 다르다 (사용자가 정함): 원해는 펼친 항해 지도, 농장은 꼰 무늬를 새긴 나무 틀, 대도시는 금박을 입힌 가죽. pipeline/ui/map_art.py가 그린다.
+# - 테두리는 맵마다 다르다 (사용자가 정함): 원해는 낡은 양피지에 미니맵과 같은 색의 정사각형 지도, 농장은 꼰 무늬를 새긴 나무 틀, 대도시는 금박을 입힌 가죽. pipeline/ui/map_art.py가 그린다.
 # - 끌면 옮기고 두 손가락으로 키운다. 지도의 바깥을 누르면 닫힌다. 위쪽이 언제나 북쪽이다.
 # (모양과 수치는 Claude가 정한 결정이다)
 
-const PAPER := Vector2(1200, 680)
 const FRAME := {"sea": "frame-sea", "farm": "frame-farm", "town": "frame-town", "raid": "frame-town"}
 const INK := Color(0.24, 0.15, 0.09)
 const RED := Color(0.80, 0.20, 0.13)
@@ -16,6 +15,7 @@ const SPOT := 44.0  # 표시자의 지름
 const SEAL := 88.0  # 도장의 지름
 
 var main
+var sheet := Vector2(1200, 680) # 종이의 크기. 맵마다 다르다 (map-art.json의 frames)
 var paper := Control.new()
 var view := Control.new()  # 지도가 보이는 창
 var frame := TextureRect.new()
@@ -49,18 +49,11 @@ func setup(m) -> void:
 	mouse_filter = MOUSE_FILTER_STOP
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	art = JSON.parse_string(FileAccess.get_file_as_string("res://data/map-art.json"))
-	var win := Rect2(art.window[0], art.window[1], art.window[2], art.window[3])
-	paper.size = PAPER
-	paper.pivot_offset = PAPER * 0.5
 	add_child(paper)
-	view.position = win.position * 0.5
-	view.size = win.size * 0.5
 	view.clip_contents = true
 	view.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	view.draw.connect(_draw_view)
 	frame.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	frame.size = PAPER
-	top.size = PAPER
 	top.draw.connect(_draw_top)
 	for c: Control in [paper, view, frame, top]:
 		c.mouse_filter = MOUSE_FILTER_IGNORE
@@ -121,7 +114,7 @@ func toggle(on: bool) -> void:
 	if not on: return
 	main.hush() # 안내 글이 도장을 가리지 않게 한다
 	place = main.minimap.place()
-	frame.texture = load("res://assets/ui/%s.png" % FRAME.get(place, "frame-farm"))
+	_cut(str(FRAME.get(place, "frame-farm")))
 	icons = load("res://assets/ui/map-icons.png")
 	if place == "sea":
 		var c: Dictionary = art.sea
@@ -160,11 +153,21 @@ func _round() -> void:
 			_rim.append(q)
 			last = q
 
+# 테두리의 그림에 맞춰 종이와 창의 크기를 정한다
+func _cut(f: String) -> void:
+	frame.texture = load("res://assets/ui/%s.png" % f)
+	var g: Dictionary = art.frames[f.trim_prefix("frame-")]
+	sheet = Vector2(g.size[0], g.size[1]) * 0.5
+	view.position = Vector2(g.window[0], g.window[1]) * 0.5
+	view.size = Vector2(g.window[2], g.window[3]) * 0.5
+	for c: Control in [paper, frame, top]: c.size = sheet
+	paper.pivot_offset = sheet * 0.5
+
 func _scale() -> Vector2:
-	return Vector2.ONE * minf(size.y * 0.965 / PAPER.y, size.x * 0.94 / PAPER.x)
+	return Vector2.ONE * minf(size.y * 0.965 / sheet.y, size.x * 0.94 / sheet.x)
 
 func _fit() -> void:
-	paper.position = (size - PAPER) * 0.5
+	paper.position = (size - sheet) * 0.5
 
 func _busy() -> bool:
 	return main.use.busy() or main.talk.busy() or not main.ride.phase in ["", "go"] or (main.bench != null and main.bench.running)
@@ -277,7 +280,7 @@ func _tap(q: Vector2) -> void:
 		if seal_at(s).distance_to(q) < SEAL * 0.62:
 			_question(s)
 			return
-	if not Rect2(Vector2.ZERO, PAPER).has_point(q):
+	if not Rect2(Vector2.ZERO, sheet).has_point(q):
 		toggle(false)
 		return
 	if not Rect2(view.position, view.size).has_point(q): return
@@ -304,7 +307,7 @@ func _question(s: Dictionary) -> void:
 	ask_text.text = s.text
 	ask.visible = true
 	ask.reset_size()
-	ask.position = (PAPER - ask.size) * 0.5
+	ask.position = (sheet - ask.size) * 0.5
 
 func _answer(ok: bool) -> void:
 	ask.visible = false
@@ -331,14 +334,14 @@ func _draw_view() -> void:
 	if place == "sea":
 		var l := PackedVector2Array()
 		for q in _rim: l.append(at(q))
-		for i in range(0, l.size() - 1, 2): view.draw_line(l[i], l[i + 1], Color(INK, 0.55), 2.0, true) # 어장의 끝
+		for i in range(0, l.size() - 1, 2): view.draw_line(l[i], l[i + 1], Color(1.0, 0.84, 0.36, 0.95), 2.5, true) # 어장의 끝
 		for i in main.sea.flock.sites.size():
 			var b: Array = main.sea.flock.sites[i]
-			if main.sea.flock.found[i]: view.draw_arc(at(Vector2(b[0], b[1])), float(b[2]) * k, 0.0, TAU, 48, Color(INK, 0.5), 2.0, true)
+			if main.sea.flock.found[i]: view.draw_arc(at(Vector2(b[0], b[1])), float(b[2]) * k, 0.0, TAU, 48, Color(1, 1, 1, 0.9), 2.0, true)
 	if way.size() > 1:
 		var l := PackedVector2Array()
 		for q in way: l.append(at(q))
-		if place != "sea": view.draw_polyline(l, Color(1, 0.97, 0.9, 0.9), 6.0, true)
+		view.draw_polyline(l, Color(1, 0.97, 0.9, 0.9), 6.0, true)
 		_dashed(l, RED, 3.5, 11.0)
 		var e := l[-1] # 갈 곳에는 가위표를 친다
 		for s in [Vector2(9, 9), Vector2(9, -9)]:
@@ -356,4 +359,4 @@ func _draw_view() -> void:
 func _draw_top() -> void:
 	for s in seals: _icon(top, s.icon, seal_at(s), SEAL)
 	if place == "sea": # 높이 자료의 사용 조건 (CC BY 4.0). 지도 여백의 글씨처럼 적는다
-		top.draw_string(get_theme_default_font(), Vector2(850, 634), "© Kartverket, CC BY 4.0", HORIZONTAL_ALIGNMENT_RIGHT, 270, 12, Color(INK, 0.7))
+		top.draw_string(get_theme_default_font(), Vector2(view.position.x + 24.0, view.position.y + view.size.y + 27.0), "© Kartverket, CC BY 4.0", HORIZONTAL_ALIGNMENT_LEFT, 270, 11, Color(INK, 0.75))

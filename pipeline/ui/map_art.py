@@ -1,12 +1,12 @@
 """확대 지도의 그림: 맵마다 다른 테두리, 원해의 항해 지도, 표시자의 아이콘 (#93).
 
-쓰는 법: python3 pipeline/ui/map_art.py [out_dir] [--only=frames,chart,icons]   (기본: pipeline/results/ui)
+쓰는 법: python3 pipeline/ui/map_art.py [out_dir] [--only=frames,chart,icons] (frames,sea면 원해의 테두리만)   (기본: pipeline/results/ui)
 
 만드는 것:
-- frame-sea.png   펼친 양피지 두루마리. 양옆이 말려 있고, 지도의 둘레에 눈금 테두리가 있다
+- frame-sea.png   낡은 양피지. 가장자리는 찢기고 그을렸고 두 귀퉁이가 접혔다. 지도의 둘레에 잉크로 눈금을 그렸다
 - frame-farm.png  나무 널에 꼰 무늬를 새기고 쇠못을 박은 틀
 - frame-town.png  금박 꼰 무늬를 넣은 붉은 가죽과 청동 귀퉁이 (대도시를 만들 때 쓴다)
-- sea-chart.png   양피지에 잉크로 그린 어장의 지도. offshore.py의 실제 높이 자료로 그린다
+- sea-chart.png   어장의 지도. 미니맵과 같은 색으로, offshore.py의 실제 높이 자료로 그린다
 - map-icons.png   표시자의 아이콘 (한 칸 128화소, 차례는 ICONS)
 - map-art.json    그림의 크기와 지도의 범위, 아이콘의 차례
 
@@ -25,15 +25,24 @@ from scipy import ndimage
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "terrain"))
 
-W, H = 2400, 1360                 # 틀의 크기 (게임의 단위로 1200x680)
-WIN = (160, 140, 2080, 1080)      # 지도가 보이는 창: x, y, 너비, 높이
+# 테두리마다의 크기와 지도가 보이는 창 (x, y, 너비, 높이). 게임의 단위는 이것의 절반이다
+GEO = {"farm": ((2400, 1360), (160, 140, 2080, 1080)), "town": ((2400, 1360), (160, 140, 2080, 1080)), "sea": ((1424, 1360), (140, 108, 1144, 1144))}
+W = H = 0
+WIN = XX = YY = None
+
+
+def use(name):
+    global W, H, WIN, XX, YY
+    (W, H), WIN = GEO[name]
+    YY, XX = np.mgrid[:H, :W].astype(np.float32)
+
+
 _J = json.load(open(HERE.parent / "results" / "terrain" / "offshore.json"))["range"]  # 어장: 가운데 x, z와 반지름 x, z (게임의 좌표)
-_SH = _J[3] * 2 + 300.0           # 어장 전체와 둘레 150 m
-SEA = dict(x0=_J[0] - _SH / 2 * WIN[2] / WIN[3], z0=_J[1] - _SH / 2, w=_SH * WIN[2] / WIN[3], h=_SH)  # 항해 지도가 덮는 범위
+_SIDE = max(_J[2], _J[3]) * 2 + 200.0   # 어장 전체와 둘레 100 m
+SEA = dict(x0=_J[0] - _SIDE / 2, z0=_J[1] - _SIDE / 2, w=_SIDE, h=_SIDE)  # 원해의 지도가 덮는 범위 (정사각형)
 ICONS = ["home", "house", "jetty", "ship", "boat", "tour", "fish", "person", "well", "store", "bridge", "grain", "leaf", "pig", "sheep", "smoke", "sword", "hay",
          "rack", "sail", "pin"]
 SEALS = {"home", "ship", "boat", "tour", "sail"}  # 누르면 물어보는 것은 붉은 밀랍 도장으로 그린다
-YY, XX = np.mgrid[:H, :W].astype(np.float32)
 ss = lambda a, b, v: (lambda k: k * k * (3 - 2 * k))(np.clip((v - a) / (b - a), 0, 1))  # noqa: E731
 
 
@@ -121,53 +130,82 @@ def finish(c, solid, name, out, inner=26.0, dark=0.55):
 
 
 def frame_sea(out):
-    c = paper((H, W))
-    # 뜯긴 가장자리
-    m = 26
-    wob = 7 * noise(41, (1, W), 60, 1)[0] + 3 * noise(42, (1, W), 9, 1)[0]
-    wob2 = 7 * noise(43, (1, W), 60, 1)[0] + 3 * noise(44, (1, W), 9, 1)[0]
-    edge = np.minimum(YY - m - wob[None, :], H - 1 - m - wob2[None, :] - YY)
-    c *= (1 - 0.42 * np.exp(-np.maximum(edge, 0) / 14) - 0.10 * np.exp(-np.maximum(edge, 0) / 60))[..., None] ** np.array([0.8, 1.0, 1.35])
-    # 접었던 자리
-    for fx in (W * 0.355, W * 0.645):
-        d = XX - fx - 3 * np.sin(YY / 190)
-        c *= (1 + 0.07 * np.exp(-((d - 4) / 5) ** 2) - 0.10 * np.exp(-((d + 4) / 6) ** 2))[..., None]
-    # 양옆의 말린 끝: 기둥처럼 비추고, 안쪽에 그늘을 드리운다
-    roll, rw = np.zeros((H, W), bool), 92
-    side = np.minimum(XX, W - 1 - XX)
-    left = XX < W / 2
-    u = (side - 10) / rw
-    ends = np.minimum(YY - 8, H - 1 - 8 - YY)
-    roll = (u >= 0) & (u <= 1) & (ends > 0)
-    v = np.where(left, u, 1 - u) * 2 - 1
-    lum = 0.36 + 0.74 * np.sqrt(np.clip(1 - (v + 0.28) ** 2 / 1.65, 0, 1))
-    p = paper((H, W), 77)
-    p *= (lum * (1 - 0.22 * np.exp(-np.abs(u - 0.90) * rw / 2.5)))[..., None] ** np.array([0.9, 1.0, 1.2])
-    p *= (1 - 0.5 * np.exp(-np.maximum(ends, 0) / 7))[..., None]
-    c *= (1 - 0.45 * np.exp(-np.maximum(side - 10 - rw, 0) / 20) * (side > 10 + rw))[..., None]
-    c = np.where(roll[..., None], p, c)
-    # 지도 둘레의 눈금 테두리
-    ink = np.array([66, 42, 26], np.float32)
+    use("sea")
+    shape = (H, W)
+    c = paper(shape)
+    r = np.random.default_rng(5)
+    # 찢긴 가장자리: 네 변이 따로 울퉁불퉁하고, 군데군데 깊이 찢겼다
+    edge = np.full(shape, 1e4, np.float32)
+    for i, (d, t, n) in enumerate(((YY, XX, W), (H - 1 - YY, XX, W), (XX, YY, H), (W - 1 - XX, YY, H))):
+        w = 26 + 9 * noise(41 + i, (1, n), 90, 1)[0] + 4.5 * noise(51 + i, (1, n), 16, 1)[0] + 2.0 * noise(61 + i, (1, n), 4, 1)[0]
+        for _ in range(4):
+            x, dep, wid = r.uniform(0.12, 0.88) * n, r.uniform(16, 34), r.uniform(5, 13)
+            u = np.arange(n) - x
+            w = w + dep * np.clip(1 - np.abs(u + 0.25 * np.abs(u)) / wid, 0, 1) ** 0.8
+        edge = np.minimum(edge, d - (w[None, :] if n == W and i < 2 else w[:, None]))
+    # 울고 접힌 자리: 높이를 만들어 비춘다
+    hgt = 26 * fbm(70, shape, 150, 4) + 7 * noise(75, shape, 90, 22) + 7 * noise(76, shape, 22, 90)
+    for d in (XX - W * 0.36 - 5 * np.sin(YY / 120), XX - W * 0.69 + 4 * np.sin(YY / 90), YY - H * 0.47 - 5 * np.sin(XX / 110)):
+        hgt -= 6 * np.exp(-(d / 5) ** 2)
+        c *= (1 - 0.10 * np.exp(-(d / 3) ** 2))[..., None]
+    hgt += 9 * ss(26, 0, edge) * (1 + 0.5 * noise(77, shape, 30, 30))  # 가장자리가 들렸다
+    c *= np.clip(light(hgt, 0.34), 0.62, 1.32)[..., None]
+    # 물에 번진 얼룩: 안보다 테두리가 짙다
+    for x, y, q in ((0.06, 0.80, 120), (0.93, 0.16, 90), (0.62, 0.985, 110), (0.25, 0.02, 80)):
+        d = np.hypot(XX - x * W, (YY - y * H) * 1.1) + 9 * noise(int(q), shape, 26, 26)
+        c *= (1 - 0.09 * ss(q, q - 14, d) - 0.17 * np.exp(-((d - q) / 5) ** 2))[..., None] ** np.array([0.7, 1.0, 1.4])
+    # 그을음
+    burn = np.maximum(edge, 0) * (1 + 0.35 * noise(80, shape, 45, 45))
+    burn = np.maximum(burn, 0)
+    c *= np.maximum(1 - 0.72 * np.exp(-burn / 7) - 0.26 * np.exp(-burn / 34), 0.02)[..., None] ** np.array([0.75, 1.0, 1.3])
+    # 지도 둘레의 잉크 눈금. 손으로 그은 듯 조금 흔들린다
+    ink = np.array([58, 36, 22], np.float32)
     win = window()
+    shake = win + 0.9 * noise(90, shape, 40, 40)
+    wear = np.clip(0.88 + 0.20 * fbm(60, shape, 26, 3), 0.35, 1)
 
     def line(at, w, k):
         nonlocal c
-        g = np.clip(w / 2 + 0.5 - np.abs(win - at), 0, 1) * k * (0.86 + 0.14 * np.clip(fbm(60, (H, W), 30, 2), -1, 1))
+        g = np.clip(w / 2 + 0.5 - np.abs(shake - at), 0, 1) * k * wear
         c = c * (1 - g[..., None]) + ink * g[..., None]
 
-    line(3, 5, 0.9)
-    line(22, 2.5, 0.8)
-    line(27, 4, 0.85)
+    line(4, 5, 0.92)
+    line(20, 2.5, 0.8)
+    line(25, 3.5, 0.85)
     x0, y0, w, h = WIN
-    along = np.where((XX > x0 - 3) & (XX < x0 + w + 3), (XX - x0) / (w / 52), (YY - y0) / (h / 27))
-    tick = (np.floor(along) % 2 == 0) & (win > 6) & (win < 20)
+    along = np.where((XX > x0 - 3) & (XX < x0 + w + 3), (XX - x0) / (w / 26), (YY - y0) / (h / 26))
     corner = ((XX < x0) | (XX > x0 + w)) & ((YY < y0) | (YY > y0 + h))
-    c = np.where((tick & ~corner)[..., None], c * 0.25 + ink * 0.75, c)
-    solid = np.where(roll, np.clip(ends, 0, 1), np.clip(edge + 0.5, 0, 1) * (side > 14))
-    finish(c, solid, "frame-sea.png", out, 9.0, 0.22)
+    g = ((np.floor(along) % 2 == 0) & (shake > 7) & (shake < 18.5) & ~corner) * 0.78 * wear
+    c = c * (1 - g[..., None]) + ink * g[..., None]
+    # 귀퉁이의 매듭: 고리 넷을 엮은 무늬
+    im = Image.new("L", (W * 2, H * 2), 0)
+    d = ImageDraw.Draw(im)
+    for cx in (x0 - 13, x0 + w + 13):
+        for cy in (y0 - 13, y0 + h + 13):
+            for a in range(4):
+                qx, qy = cx + 8 * math.cos(math.pi * (a / 2 + 0.25)), cy + 8 * math.sin(math.pi * (a / 2 + 0.25))
+                d.ellipse([(qx - 8) * 2, (qy - 8) * 2, (qx + 8) * 2, (qy + 8) * 2], outline=255, width=5)
+    g = np.asarray(im.resize((W, H), Image.LANCZOS), np.float32) / 255 * 0.9
+    c = c * (1 - g[..., None]) + ink * g[..., None]
+    solid = np.clip(edge + 0.5, 0, 1)
+    # 접힌 귀퉁이 (왼쪽 위, 오른쪽 아래): 뒷면이 넘어와 그늘을 드리운다
+    for flip, size in ((False, 118), (True, 134)):
+        x, y = (W - 1 - XX, H - 1 - YY) if flip else (XX, YY)
+        s_ = x * 0.92 + y * 1.08 + 3.5 * noise(95, shape, 50, 50)
+        off = np.abs(x * 1.08 - y * 0.92)
+        flap = (s_ > size) & (s_ < size * 1.74 - 0.62 * off + 3 * noise(96, shape, 9, 9))
+        c *= (1 - 0.42 * np.exp(-np.maximum(s_ - (size * 1.74 - 0.62 * off), 0) / 11) * ((s_ > size) & (off < size * 1.25)))[..., None]
+        u = np.clip((s_ - size) / (size * 0.74), 0, 1)
+        back = paper(shape, 33) * (np.array([0.93, 0.89, 0.82]) * (0.66 + 0.46 * np.maximum(np.sin(np.pi * np.clip(u * 1.25, 0, 1)), 0) ** 0.8)[..., None])
+        rim = size * 1.74 - 0.62 * off - s_
+        back *= (1 - 0.45 * np.exp(-np.maximum(rim, 0) / 5))[..., None]
+        c = np.where(flap[..., None], back, c)
+        solid = np.where(s_ < size, 0, np.where(flap, 1, solid))
+    finish(c, solid, "frame-sea.png", out, 14.0, 0.30)
 
 
 def frame_farm(out):
+    use("farm")
     # 널 넷: 위아래의 널이 옆의 널을 덮는다
     x0, y0, w, h = WIN
     flat = (YY < y0) | (YY > H - y0)
@@ -209,6 +247,7 @@ def frame_farm(out):
 
 
 def frame_town(out):
+    use("town")
     shape = (H, W)
     cell = noise(200, shape, 3.2, 3.2) + 0.6 * noise(201, shape, 7, 7)
     c = np.empty(shape + (3,), np.float32)
@@ -246,40 +285,11 @@ def frame_town(out):
 
 def chart(out):
     import offshore as O
-    w, h = WIN[2], WIN[3]
-    m = SEA["w"] / w
-    x = SEA["x0"] + m * (np.arange(w) + 0.5)
-    y = -(SEA["z0"] + m * (np.arange(h) + 0.5))
-    X, Y = np.meshgrid(x, y)
-    q = np.concatenate([O.heights(X[j:j + 128], Y[j:j + 128]) for j in range(0, h, 128)])
-    land = q > 0
-    c = paper((h, w), 11)
-    sea = np.array([150, 174, 160], np.float32)
-    far = ndimage.distance_transform_edt(~land) * m
-    c = np.where(land[..., None], c * np.array([0.95, 0.88, 0.76]), c * (1 - 0.55 * np.exp(-far / 190)[..., None]) + sea * 0.55 * np.exp(-far / 190)[..., None])
-    s = light(ndimage.gaussian_filter(q, 1.1) / m, 0.9)
-    c = np.where(land[..., None], c * np.clip(0.42 + 0.58 * s, 0.45, 1.25)[..., None], c)
-    ink = np.array([74, 46, 28], np.float32)
-
-    def draw(k):
-        nonlocal c
-        c = c * (1 - k[..., None]) + ink * k[..., None]
-
-    sd = np.where(land, -ndimage.distance_transform_edt(land), ndimage.distance_transform_edt(~land))  # 물가에서의 거리 (화소)
-    sd = ndimage.gaussian_filter(sd, 0.7)
-    for at, k in ((9, 0.34), (18, 0.22), (29, 0.13)):  # 물가를 따라 도는 물결 선
-        draw(np.clip(1.1 - np.abs(sd - at), 0, 1) * k)
-    draw(np.clip(1.9 - np.abs(sd), 0, 1) * 0.92)
-    # 방위의 줄: 두 점에서 열여섯 방위로 뻗는다
-    im = Image.new("L", (w * 2, h * 2), 0)
-    d = ImageDraw.Draw(im)
-    for cx, cy in ((0.30, 0.62), (0.80, 0.30)):
-        for i in range(16):
-            a = math.pi * i / 8
-            d.line([cx * w * 2, cy * h * 2, cx * w * 2 + 9000 * math.sin(a), cy * h * 2 - 9000 * math.cos(a)], fill=[150, 62, 96, 62][i % 4], width=2)
-    draw(np.asarray(im.resize((w, h), Image.LANCZOS), np.float32) / 255 * 0.55 * ~land)
-    Image.fromarray(c.clip(0, 255).astype(np.uint8)).save(out / "sea-chart.png", optimize=True)
-    print("sea-chart.png", (w, h), "%.2f m/화소, %.2f MB" % (m, (out / "sea-chart.png").stat().st_size / 1e6))
+    n = GEO["sea"][1][2]
+    m = SEA["w"] / n
+    im = O.paint(SEA["x0"], -SEA["z0"], m, n, n)  # 미니맵의 그림과 같은 함수라서 색이 이어진다
+    im.save(out / "sea-chart.png", optimize=True)
+    print("sea-chart.png", im.size, "%.2f m/화소, %.2f MB" % (m, (out / "sea-chart.png").stat().st_size / 1e6))
 
 
 def icons(out):
@@ -397,12 +407,13 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     if "frames" in only:
         for f in (frame_sea, frame_farm, frame_town):
-            f(out)
+            if "sea" not in only or f is frame_sea:
+                f(out)
     if "chart" in only:
         chart(out)
     if "icons" in only:
         icons(out)
-    json.dump(dict(note="pipeline/ui/map_art.py가 만든다", size=[W, H], window=WIN, sea=SEA, icons=ICONS), open(out / "map-art.json", "w"), ensure_ascii=False, indent=1)
+    json.dump(dict(note="pipeline/ui/map_art.py가 만든다", frames={k: dict(size=v[0], window=v[1]) for k, v in GEO.items()}, sea=SEA, icons=ICONS), open(out / "map-art.json", "w"), ensure_ascii=False, indent=1)
 
 
 if __name__ == "__main__":

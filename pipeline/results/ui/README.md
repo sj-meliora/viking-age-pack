@@ -4,7 +4,7 @@
 
 | 파일 | 내용 |
 |---|---|
-| `frame-sea.png`, `frame-farm.png`, `frame-town.png` | 맵마다 다른 확대 지도의 테두리: 펼친 양피지, 꼰 무늬를 새긴 나무 틀, 금박을 입힌 가죽과 청동 귀퉁이 |
-| `sea-chart.png` | 양피지에 그린 어장의 지도. 높이 자료 © Kartverket, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)([자세한 출처](../terrain/README.md)). 게임의 확대 지도 여백에도 출처를 적는다 |
+| `frame-sea.png`, `frame-farm.png`, `frame-town.png` | 맵마다 다른 확대 지도의 테두리: 찢기고 그을린 양피지, 꼰 무늬를 새긴 나무 틀, 금박을 입힌 가죽과 청동 귀퉁이 |
+| `sea-chart.png` | 어장의 지도(정사각형). 미니맵과 같은 색이다. 높이 자료 © Kartverket, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)([자세한 출처](../terrain/README.md)). 게임의 확대 지도 여백에도 출처를 적는다 |
 | `map-icons.png` | 표시자의 아이콘. 붉은 밀랍 도장은 누르면 물어보는 일이다 |
 | `map-art.json` | 그림의 크기와 지도의 범위, 아이콘의 차례 |
