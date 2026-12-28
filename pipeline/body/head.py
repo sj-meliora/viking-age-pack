@@ -8,6 +8,8 @@ head_parts(): 위의 것들과, 살과 몸의 그림(limb)이 만나는 경계�
 """
 import json, os, struct, sys
 import numpy as np
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 sys.path.insert(0, os.path.dirname(__file__))
 import common as C
@@ -120,6 +122,10 @@ def head_parts(cfg, out):
     aid = np.array([not tp.body[t[t >= 0]].any() for t in bt])                  # 눈알, 이, 혀 (바탕 메시의 도우미 메시이거나 0.1.102가 더한 것)
     keep = np.array([(aid[i] and (helper[i] or (bt[i] >= 0).any())) or (owner[i] >= 0 and hq[owner[i]]) for i in range(len(bt))])
     keep &= np.array([same[t[t >= 0]].all() for t in bt])
+    # 눈알은 몸의 면과 이어지지 않은 조각이다. 눈꺼풀에 가까운 삼각형만 "몸의 면 위의 살"로 잘못 읽혀 빠지면 흰자에 구멍이 나므로, 그런 조각은 통째로 남긴다
+    _, w = np.unique(np.round(sk["pos"], 6), axis=0, return_inverse=True); w = w.ravel()[sk["tri"]]; n = w.max() + 1
+    _, part = connected_components(csr_matrix((np.ones(2 * len(w)), (np.r_[w[:, 0], w[:, 1]], np.r_[w[:, 1], w[:, 2]])), (n, n)), directed=False); part = part[w[:, 0]]
+    whole = np.array([aid[part == c].all() for c in range(part.max() + 1)])[part]; print("눈알처럼 몸과 떨어진 조각에서 되살린 삼각형: %d개" % (whole & ~keep).sum()); keep |= whole
     if F is not None:
         n = SK.move_skin(cfg, sk, body_of)
         for k in ("hair", "strand"): P[k]["pos"] = SK.lift_hair(cfg, P[k]["pos"]).astype(P[k]["pos"].dtype)
@@ -140,6 +146,19 @@ def seam_colors(cfg, hp):
     return np.array(cols)
 
 
+def band_rim(cfg, hp):
+    """머리띠의 천을 앞 두께면까지 이어 입힌다.
+    머리카락 아틀라스에서 띠의 줄은 위와 아래의 몇 줄이 옆의 머리카락 색으로 늘어나 있다. 두께면의 점이 그 줄을 가리켜서, 게임에서는 띠의 앞 가장자리에 검은 털이 난 것처럼 보였고,
+    무늬는 앞면에만 몰려서 원본보다 위로 올라가 있었다. 아틀라스는 다른 옷차림도 함께 쓰므로 칠하지 않고, 띠의 점의 v만 옮긴다.
+    rows: 줄 안의 v를 옮기는 표([지금], [새 자리]). 두께면과 앞면의 길이(mm)에 맞춰서 천의 촘촘함이 고르다."""
+    S = cfg["head_reuse"].get("band_rim")
+    if not S or not S.get("on", True): return hp
+    h = hp["parts"]["hair"]; uv = h["uv"].copy(); n = 0
+    for v0 in S["strips"]:
+        t = uv[:, 1] - v0; m = (uv[:, 0] > S["u"]) & (t > -1e-3) & (t < S["rows"][0][-1] + 1e-3); uv[m, 1] = v0 + np.interp(t[m], *S["rows"]); n += m.sum()
+    h["uv"] = uv; print("머리띠의 천을 두께면까지 이어 입힘: 점 %d개" % n); return hp
+
+
 def lobe_shade(cfg, hp):
     """귓불 밑에 구워진 검은 그늘을 덮는다.
     살 아틀라스는 머리카락이 드리운 그늘까지 그림에서 구웠다. 머리카락의 자리가 바뀌면(두개골을 손본 뒤) 그 그늘만 남아 구멍처럼 검게 보인다.
@@ -156,7 +175,7 @@ def lobe_shade(cfg, hp):
 
 def _cover(hp, L, lum):
     """lobe_shade의 한 곳. L: 이름, box, dark, floor, ramp"""
-    from scipy.sparse import csr_matrix, diags
+    from scipy.sparse import diags
     from scipy.sparse.linalg import spsolve
     H, W = lum.shape; sk = hp["parts"]["skin"]; T0 = sk["tri"][hp["skin_keep"]]; uv = sk["uv"]; x, y = uv[:, 0] * W, uv[:, 1] * H; n = len(uv)
     own = lum[np.clip(y.astype(int), 0, H - 1), np.clip(x.astype(int), 0, W - 1)]

@@ -404,7 +404,20 @@ def main(cfg_path, out):
         rim = ok & (d < NE["rim"]); low0 = lambda im, m, sg: np.stack([nd.gaussian_filter(np.where(m, im[..., c], 0), sg) for c in range(3)], -1) / np.maximum(nd.gaussian_filter(m.astype(float), sg), 1e-3)[..., None]
         rimc = np.median(acol[k[rim]], 0); src = np.where(rim[..., None], acol[k] * (1 - NE["rim_flat"]) + rimc * NE["rim_flat"], low0(col, ok, NE["sigma"]))    # 턱선의 색도 가운데 값 쪽으로 모은다(귀 밑의 머리카락 그늘 색)
         tgt = mesh_fill(V, T, tid, bary, src, np.where(rim, 1.0, np.where(ok & (t <= 0), 1.0, 0.0)))
+        if NE.get("head_neck"):
+            # 목의 색을 0.1.102의 목(도는 영상에서 옮긴 그림)에서 바로 읽는다. 턱선의 색만 이으면 턱 밑 그늘의 짙은 주황이 목 전체로 번져서, 얼굴과 목이 다른 사람처럼 갈라졌다(12-28)
+            HN = NE["head_neck"]; tr = sk["tri"]; zt = sk["pos"][tr][..., 2]; tr = tr[(zt.max(1) > HN["z"][0] - 0.02) & (zt.min(1) < Pt["seam_top"] + 0.01) & (sk["pos"][tr][..., 1].min(1) > HN["front"])]
+            g = np.linspace(0, 1, 13); bu, bv = np.meshgrid(g, g); m = bu + bv <= 1; w3 = np.stack([1 - bu[m] - bv[m], bu[m], bv[m]], 1); raw = np.asarray(Image.open(C.at(cfg["head_reuse"]["atlas"])).convert("RGB"), np.float32)
+            sp_, su_ = np.einsum("kj,tjc->tkc", w3, sk["pos"][tr]).reshape(-1, 3), np.einsum("kj,tjc->tkc", w3, sk["uv"][tr]).reshape(-1, 2); sc_ = raw[np.clip((su_[:, 1] * Ha).astype(int), 0, Ha - 1), np.clip((su_[:, 0] * Wa).astype(int), 0, Wa - 1)]
+            need = ok & (Pd[..., 2] > HN["z"][0]); _, kk = cKDTree(sp_).query(Pd[need], k=HN["near"]); nc = np.zeros_like(tgt); nc[need] = np.median(sc_[kk], 1); nc = np.where(need[..., None], low0(nc, need, HN["sigma"]), tgt)
+            mid = np.median(nc[need & (Pd[..., 2] > HN["z"][1]) & (Nn[..., 1] < -0.5)], 0); nc = np.where(need[..., None], mid * np.clip(nc / mid, 0.5, 2.0) ** (1 - HN["flat"]), nc)      # 머리카락의 그늘과 목 가운데의 짙은 홈은 0.1.102의 얼룩이라 버리고, 목의 가운데 색만 쓴다
+            wn = np.clip((Pd[..., 2] - HN["z"][0]) / (HN["z"][1] - HN["z"][0]), 0, 1); wn = wn * wn * (3 - 2 * wn); bk = np.clip((Nn[..., 1] - HN["back"][0]) / (HN["back"][1] - HN["back"][0]), 0, 1); wn = (wn * (1 - bk * bk * (3 - 2 * bk)) * need)[..., None]
+            tgt = tgt * (1 - wn) + nc * wn
+            if HN.get("seam"):                                                       # 귀 뒤와 목 옆의 경계: 머리의 그림은 머리카락의 그늘로 어둡고 목은 밝아서 톱니 모양의 선이 보였다. 경계에서 seam(m) 안은 머리의 색에서 목의 색으로 서서히 넘어간다
+                q = np.clip(d / HN["seam"], 0, 1); ws = (1 - q * q * (3 - 2 * q)) * np.clip((Nn[..., 1] + 0.6) / 0.4, 0, 1) * ok * (Nn[..., 2] > -0.5); near = np.where(ok[..., None], low0(acol[k], ok & (d < HN["seam"] * 1.5), 3), tgt); tgt = tgt * (1 - ws[..., None]) + near * ws[..., None]
+            print("목의 색을 0.1.102의 목에서 읽음: 화소 %d, 가운데 색 (%.0f, %.0f, %.0f)" % ((wn > 0.5).sum(), *np.median(nc[wn[..., 0] > 0.5], 0)))
         seen = ok & (conf > 0.5); det = np.where(seen[..., None], np.clip(col / np.maximum(low0(col, seen, NE["sigma"]), 1), 1 - NE["detail"], 1 + NE["detail"]), 1.0)
+        if NE.get("detail_top"): q = np.clip((Pd[..., 2] - NE["detail_top"][0]) / (NE["detail_top"][1] - NE["detail_top"][0]), 0, 1); det = 1 + (det - 1) * (1 - q * (1 - NE["detail_top"][2]))[..., None]      # 목의 위쪽에서는 앞 그림과 옆 그림이 만나는 선이 톱니처럼 남아서 잔결을 줄인다
         fe = np.clip(nd.gaussian_filter(seen.astype(float), 4) * 2 - 1, 0, 1)[..., None]; det = 1 + (det - 1) * fe
         col = col * (1 - t[..., None]) + tgt * det * t[..., None]; print("목의 넓은 색을 턱선과 가슴 사이에서 고르게 이음: 화소 %d, 턱선의 색 (%.0f, %.0f, %.0f)" % ((t > 0.5).sum(), *rimc))
     if Pt.get("no_spots"):

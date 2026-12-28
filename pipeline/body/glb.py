@@ -134,7 +134,7 @@ def main(cfg_path, out, dest):
     cfg = C.config(cfg_path); E = cfg["export"]; who = E["name"]
     tp = Template.of(cfg); dn = np.load(os.path.join(out, "down.npz")); bn = np.load(os.path.join(out, "bones.npz")); mv = np.load(os.path.join(out, "move.npz"))
     names = [str(x) for x in bn["names"]]; parent = bn["parent"]; rest = dn["rest"]; assert names == [str(x) for x in mv["names"]]
-    hp = HD.lobe_shade(cfg, HD.head_parts(cfg, out)); hp["tp_body"] = tp.body
+    hp = HD.band_rim(cfg, HD.lobe_shade(cfg, HD.head_parts(cfg, out))); hp["tp_body"] = tp.body
     # 잘게 나눈 점 가운데 눈과 입속(도우미)인 것: 그 점을 쓰는 남긴 삼각형이 모두 몸의 면에서 멀다
     sk = hp["parts"]["skin"]; hp["fine_helper"] = np.zeros(len(sk["pos"]), bool)
     d, _ = cKDTree(dn["v"][tp.body]).query(sk["pos"]); hp["fine_helper"] = (hp["skin_body"] < 0) & (d > cfg["head_reuse"]["helper_gap"] * 2)
@@ -183,6 +183,7 @@ def main(cfg_path, out, dest):
         w.g["animations"].append({"name": clip, "samplers": samplers, "channels": channels})
     os.makedirs(dest, exist_ok=True); path = os.path.join(dest, who + ".glb"); w.save(path)
     shutil.copy(os.path.join(out, "limb.png"), os.path.join(dest, who + "-limb.png"))
+    if (cfg.get("neck_turn") or {}).get("on"): shutil.copy(C.at(cfg["neck_turn"]["map"]), os.path.join(dest, who + "-turn.png"))      # 목의 각도별 빛의 지도(neckturn.py)
     # 확인: 쓴 파일을 다시 읽어 동작을 풀고, 뼈의 자리가 move.npz와 같은지 본다 (예전의 move.npz로 쓴 파일을 내지 않게)
     import judge
     gl = judge.Glb(path)

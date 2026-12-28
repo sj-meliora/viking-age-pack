@@ -224,7 +224,8 @@ def _field(cfg):
         on_s = on & (np.sign(Tgt[:, 0] - mid) == s); root = on_s & ~ear & (d_ear < Q["root"])          # 귀의 뿌리가 겉에 닿게 옆으로 옮긴다
         dx = np.median(sh.put(goal[root], sh.at(Gs, goal[root]))[:, 0] - goal[root, 0]); shift[s] = np.array([dx, *at]); goal[on_s & ear, 0] += dx
         if Q.get("keep"):
-            m = on_s & ear; t = A[m] + (goal[m].mean(0) - A[m].mean(0)); off = np.linalg.norm(t - goal[m], axis=1); goal[m] = t
+            place = (Q.get("place") or {}).get("left" if s > 0 else "right")        # 0.1.102의 자리에서 옮길 양(m). 원본 영상의 귀에 맞춘 값이다. 없으면 새 머리의 겉에 닿게 옮긴다
+            m = on_s & ear; t = A[m] + (goal[m].mean(0) - A[m].mean(0) if place is None else np.array(place)); off = np.linalg.norm(A[m] - A[m].mean(0) + goal[m].mean(0) - goal[m], axis=1); goal[m] = t
             root_e = ring_dist(len(A), e_uv, on & ~ear, 3); drop = np.nonzero(m)[0][(off > Q["tol"]) & (root_e[m] <= 3) & (Tgt[m, 1] > Tgt[m, 1].mean() + 0.002)]      # 귓바퀴 뒤쪽 뿌리에서 늘어난 점은 놓아주고 둘레에서 고르게 잇는다
             torn.append((len(drop), np.round(np.percentile(off, [50, 90, 100]) * 1000, 1).tolist())); loose_e[drop] = True
     near = fix_t & (ws > 0)
@@ -268,9 +269,21 @@ def _field(cfg):
         P2 = P2 - d3 * q[:, None]; P2[:, 2] -= R["drop"] * u ** R["power"]
     D = P2 - A
     D[~on] = 0
+    if K.get("keep_seen"): D *= hidden(cfg, A, on)[:, None]
     info = dict(scale=sc, pitch=pitch, err_mm=err * 1000, mid_cm=mid * 100, scalp=int(scalp.sum()), face=int(face.sum()), ear=int(ear.sum()),
                 fix_t=int(fix_t.sum()), fix_0=int(fix_0.sum()), free=int(free.sum()), ear_torn=torn, flipped=nflip[:1] + nflip[-1:], relax=len(nflip), ear_shift_cm=[np.round(shift[s] * 100, 2).tolist() for s in (1, -1)], max_cm=float(np.linalg.norm(D, axis=1).max() * 100))
     return D, info, Tgt, dict(scalp=scalp, face=face, ear=ear, fix_t=fix_t, fix_0=fix_0, free=free)
+
+
+def hidden(cfg, A, on):
+    """점마다 두개골을 손볼 몫(0~1): 위쪽에서 살이 보이는 곳은 0, 머리카락에 깊이 덮인 곳은 1.
+    보이는 살(이마 위의 머리선, 머리띠 앞)은 원본 영상에 맞춘 0.1.102의 자리를 지켜야 얼굴이 원본과 같다(사용자, 12-28: "두상 고치고 등등을 해서인지 얼굴이 원본과 멀어졌어")"""
+    import head as HD
+    q = cfg["head"]["skull"]["keep_seen"]; h = HD.primitives(C.at(cfg["head_reuse"]["glb"]))["hair"]; H = tri_samples(np.asarray(h["pos"], float), np.asarray(h["tri"]).reshape(-1, 3), 9)
+    B = cfg["head"]["skull"]["blend"]; o = np.array([0, *B["center"]]); ball = lambda P: (P - o) / np.linalg.norm(P - o, axis=1, keepdims=True) * Shell.R0; r = lambda P: np.linalg.norm(P - o, axis=1)
+    H = H[H[:, 2] > q["z"][0] - 0.03]; i = np.nonzero(on & (A[:, 2] > q["z"][0] - 0.03))[0]; near = cKDTree(ball(H)).query_ball_point(ball(A[i]), 0.0025); rh = r(H); ra = r(A[i])
+    bare = np.array([not len(n) or rh[n].max() < x - 0.001 for n, x in zip(near, ra)]); d = cKDTree(ball(A[i[bare]])).query(ball(A[i]))[0]
+    w = np.ones(len(A)); k = smoothstep(q["z"][0], q["z"][1], A[i, 2]); w[i] = 1 - k * (1 - smoothstep(*q["reach"], d)); return w
 
 
 def _all(cfg):
@@ -321,7 +334,7 @@ def lift_hair(cfg, P):
     K = cfg["head"]["skull"]; D, info, _, cls = _all(cfg); h = C.Head(C.at(cfg["head"]["from"])); A = h.v; B = K["blend"]; P0 = np.asarray(P, np.float64)
     on = np.zeros(len(A), bool); on[h.idx[A[h.idx, 2] > K["z_min"]]] = True; T = h.face_t[on[h.face_t].all(1)]; T = T[~cls["ear"][T].any(1)]
     sh = Shell(info["mid_cm"] / 100, *B["center"], B["z0"]); G0 = sh.smooth(sh.grid(tri_samples(A, T)), 1, 1); G1 = sh.smooth(sh.grid(tri_samples(A + D, T)), 1, 1)
-    _, s0, r0 = sh.to(P0); g0 = sh.at(G0, P0); gap = K["hair_gap"]; P = P0; Q = K.get("follow")
+    _, s0, r0 = sh.to(P0); g0 = sh.at(G0, P0); gap = K["hair_gap"]; P = P0; Q = K.get("follow") if not (K.get("follow") or {}).get("off") else None
     if Q:                                                                       # 머리에서 흘러내린 아래쪽(z)으로 갈수록 줄여서, 등에 닿는 머리카락은 그대로 둔다
         P = sh.put(P0, r0 + sh.at(sh.smooth(G1 - G0, *Q["smooth"]), P0) * smoothstep(Q["z"][0], Q["z"][1], P0[:, 2]))
     _, s, r = sh.to(P); g1 = sh.at(G1, P)

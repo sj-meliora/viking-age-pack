@@ -1411,5 +1411,16 @@
    }
   ],
   "note": "어깨와 가슴의 면을 잘게 나누고(levels) 펴서(smooth) 빗장뼈, 어깨뼈, 세모근의 굴곡(reliefs)을 새긴다. soft: 겨드랑이의 오목한 곳만 더 편다. bust: 가슴을 둥글게 펴고 forward(m)만큼 앞으로 키운다(12-28, 사용자: \"가슴 크기는 앞으로 좀 더 커져야해. 그래야 텍스처와 주름이랑 맞을 것 같아\"). 값은 Claude가 정했다"
+ },
+ "face_score": {
+  "note": "facescore.py: 게임의 얼굴을 도는 영상과 같은 카메라로 찍어 100점으로 채점한다(사용자가 12-28에 만들라고 함). character: 영상을 찍은 거리를 읽는 설정, yaws: 재는 각도, ear: 영상마다 보이는 귀의 가운데(머리의 좌표, mm, 왼쪽이 +, 뒤가 +, 위. 영상의 장에서 눈으로 맞췄다), scale: 항목마다 100점의 차이(영상의 이웃한 장끼리)와 0점의 차이(농부 아내). 값은 Claude가 정했다",
+  "character": "pipeline/characters/lady.json",
+  "yaws": [-74, -60, -40, -20, 0, 20, 40, 60, 79],
+  "ear": {"left": [86, -15, 1530], "right": [-72, -8, 1529]},
+  "videos": {
+   "left": {"file": "inputs/people/lady-face-turn.mp4", "cams": "pipeline/results/lady/work/cam3.npz"},
+   "right": {"file": "inputs/people/lady-face-turn-right.mp4", "cams": "pipeline/results/lady/work/cam-right.npz"}
+  },
+  "scale": {"이목구비": [0.303, 2.686], "얼굴 윤곽": [0.156, 2.145], "귀": [0.044, 7.703], "머리 윤곽": [0.141, 8.132], "머리선과 띠": [0.182, 2.89], "살의 색": [0.313, 11.697], "목의 색": [0.334, 27.393], "머리카락의 색": [0.72, 22.921], "명암의 결": [0.005, 0.877], "같은 사람": [0.046, 0.529]}
  }
 }
