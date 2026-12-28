@@ -24,6 +24,7 @@
 | `oar_stroke_*`, `hull_lap_*`, `splash_*` | AGFX, [freesound 꾸러미 1253](https://freesound.org/people/AGFX/packs/1253/) (minetest-game의 `default_water_footstep`) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | 빠르기를 바꾸고, 날이 드는 때에 맞게 앞을 자름. 뱃전의 물결은 낮은 쪽을 남김 |
 | `oar_creak_*`, `oar_back_0` | Falcet, [freesound 439365](https://freesound.org/people/Falcet/sounds/439365/) | CC0 1.0 | 삐걱이는 자리만 잘라 바탕의 잡음을 줄임 |
 | `oar_drip_*` | Yuval, freesound 197023 (위의 개울) | CC0 1.0 | 높은 소리만 남겨 1초씩 자름 |
+| `hit_wood_*`, `hit_axe_*`, `hit_shield_*`, `swing_*`, `bow_loose_*`, `arrow_hit_*` | Wildfire Games, 0 A.D. (`sling_wood`, `lumber_tree`, `shield_wood`, `pike_attack`, `bow_attack`, `arrow_dirt`). https://www.wildfiregames.com/ | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | 필요한 자리만 자르고 빠르기와 높은 소리를 고름 (`make_training.py`) |
 | `sheep_*` | Unknown Horizons Team | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | 울음 여섯을 잘라 냄 |
 | `pig_*` | MegaGlest (Titus Tscharntke) | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | 앞뒤를 자르고 크기를 맞춤 |
 
@@ -38,6 +39,7 @@
 ```sh
 python3 pipeline/sound/make_sounds.py                       # 모두 다시 만든다 (약 20초. 처음에는 0 A.D.의 꾸러미 1.4 GB를 받아 풀 자리 5 GB가 든다. numpy, scipy, ffmpeg, dpkg-deb)
 python3 pipeline/sound/make_life.py                         # 발소리와 짐승의 소리 (약 1분, 꾸러미 500 MB를 임시 폴더에 받는다)
+python3 pipeline/sound/make_training.py                     # 무술 훈련의 소리 (#68, 처음에는 1.4 GB를 받는다)
 python3 pipeline/sound/make_boat.py                         # 배의 소리 (#63, 약 10초)
 python3 pipeline/sound/listen.py <yamnet.tflite> <파일> ...  # 분류기가 무엇으로 듣는지
 ```
@@ -62,6 +64,8 @@ python3 pipeline/sound/listen.py <yamnet.tflite> <파일> ...  # 분류기가 �
 | `oar_creak_0~2.ogg`, `oar_back_0.ogg` | 0.4~1초, 한 번 | 당길 때와 되돌릴 때 노걸이의 삐걱임 |
 | `hull_lap_0~5.ogg` | 1.4초, 한 번 | 뱃전에 닿는 잔물결 하나 |
 | `splash_0~2.ogg` | 0.8초, 한 번 | 물고기가 물을 치는 소리 |
+| `hit_wood_0~4.ogg`, `hit_axe_0~3.ogg`, `hit_shield_0~2.ogg` | 0.3~0.5초, 한 번 | 말뚝을 치는 목검과 도끼, 방패로 막기 |
+| `swing_0~3.ogg`, `bow_loose_0~3.ogg`, `arrow_hit_0~3.ogg` | 0.3~0.9초, 한 번 | 휘두르는 바람, 튕기는 시위, 꽂히는 화살 |
 | `sheep_0~5.ogg`, `pig_0~5.ogg` | 0.3~1.7초, 한 번 | 양과 돼지의 울음 하나 |
 
 갈매기와 까마귀는 사용 조건이 맞는 녹음을 찾지 못해서 넣지 않았다. `tuxpaint-stamps`의 갈매기와 까마귀는 GPL-2라서 쓰지 않는다. 새의 녹음은 북아메리카에서 한 것이라, 노르웨이의 새로 바꾸는 것이 낫다.

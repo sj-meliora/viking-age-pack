@@ -132,7 +132,7 @@ func _ready() -> void:
 		main.world.grass_counts.fill(0)
 		for c in main.world.grass_chunks: c.visible = false
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "pads", "ride", "row", "fish", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "pads", "train", "ride", "row", "fish", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -147,6 +147,8 @@ func _ready() -> void:
 		"interact": _interact()
 		"talk": _talk()
 		"pads": _pads()
+		"train": _train()
+		"trainfilm": await _trainfilm()
 		"talkfilm": await _talkfilm()
 		"ride": _ride()
 		"row": _row()
@@ -1226,6 +1228,140 @@ func _talkfilm() -> void:
 			_step(0.0001, IDLE)
 			await RenderingServer.frame_post_draw
 		_save(out.path_join("%s-%s.png" % [tag, sh.replace(":", "")]))
+		RenderingServer.render_loop_enabled = false
+	RenderingServer.render_loop_enabled = true
+
+# 훈련하는 자리로 가서 준비 자세를 잡을 때까지 넘긴다
+func _train_to(kind: String, from: Vector2) -> bool:
+	var tr: Training = main.train
+	tr.cancel()
+	_reset_hero()
+	main.hero.place(from.x, from.y, 0.0)
+	_set_cam(0.5, 0.14, 4.2)
+	for i in 4: _step(1.0 / 30.0, IDLE)
+	tr.start(kind)
+	for i in 600:
+		_step(1.0 / 30.0, IDLE)
+		if tr.phase == "ready": return true
+	return false
+
+# 손에 쥔 것의 자리: 쥔 자리의 가운데에서 자루를 따라 u, 날 쪽으로 e (m)
+func _gear_at(u: float, e: float) -> Vector3:
+	var g: Array = main.train.info.grip.R
+	var v := Vector3.ZERO
+	for i in 3: v += Vector3(g[i][0], g[i][1], g[i][2]) * [1.0, u, e][i]
+	var sk: Skeleton3D = main.hero.rig.sk
+	return sk.global_transform * (sk.get_bone_global_pose(sk.find_bone("hand.R")) * v)
+
+# 무술 훈련 (#68): 날이 말뚝의 겉에 닿는지, 디딘 발이 밀리지 않는지, 겨눈 곳에 화살이 꽂히는지, 조이스틱을 밀면 그만두고 걷는지를 본다
+func _train() -> void:
+	var tr: Training = main.train
+	var h: Hero = main.hero
+	var dt := 1.0 / 60.0
+	var bad := []
+	if not tr.ok:
+		print("무술 훈련 시험: ::error::실패 준비되지 않음")
+		return
+	var pell: Vector3 = main.world.yard.spots.pell.origin
+	for kind in ["sword", "axe"]:
+		for a in [0.3, 2.2, 4.4]:
+			var name := "%s %.1f" % [kind, a]
+			if not _train_to(kind, Vector2(pell.x + sin(a) * 1.7, pell.z + cos(a) * 1.7)):
+				bad.append(name + ": 준비하지 못함 (%s)" % tr.phase)
+				continue
+			var foot := {}
+			var slide := 0.0
+			var feet := func() -> float:
+				var m := 0.0
+				for b in ["foot.L", "foot.R", "toe.L", "toe.R"]:
+					var q := h.bone_world(b)
+					if foot.has(b): m = maxf(m, Vector2(q.x - foot[b].x, q.z - foot[b].z).length() * 1000.0)
+					else: foot[b] = q
+				return m
+			var gaps := []
+			for c in 4:
+				tr.press(0 if c < 3 else 1)
+				var seen := false
+				for i in 140:
+					_step(dt, IDLE)
+					slide = maxf(slide, feet.call())
+					if not seen and tr.struck:
+						seen = true
+						if c < 3:
+							var q := _gear_at(0.60 if kind == "sword" else 0.335, 0.022 if kind == "sword" else 0.085)
+							gaps.append(snappedf((Vector2(q.x - pell.x, q.z - pell.z).length() - 0.118) * 100.0, 0.1))
+					if tr.phase == "ready" and tr.queue == "": break
+				if not seen: bad.append(name + ": 닿지 않음")
+			for i in 90: _step(dt, IDLE)
+			print("%s: 닿는 때 날과 말뚝의 겉 사이 %s cm, 발이 밀린 거리 %.1f mm" % [name, gaps, slide])
+			for g in gaps:
+				if absf(g) > 2.0: bad.append(name + ": 날이 말뚝과 %.1f cm" % g)
+			if slide > 12.0: bad.append(name + ": 발이 밀림")
+			for i in 100: _step(dt, _stick(0, 1, 0.5))
+			if tr.busy() or h.use_on: bad.append(name + ": 그만두지 못함")
+			for i in 30: _step(dt, _stick(0, 1, 0.5))
+			if h.state != "walk": bad.append(name + ": 그만둔 뒤 걷지 않음")
+	if not _train_to("bow", Training.BOW_AT + Vector2(0.8, -0.9)): bad.append("활: 준비하지 못함 (%s)" % tr.phase)
+	else:
+		for q in [Vector2.ZERO, Vector2(0.03, 0.02), Vector2(-0.03, -0.02), Vector2(0.0, 0.03), Vector2(0.25, 0.0)]:
+			tr.aim = q
+			tr.press(0)
+			var n := 0
+			while tr.phase != "hold" and n < 400:
+				_step(dt, IDLE)
+				n += 1
+			for i in 60: _step(dt, IDLE)
+			var o: Vector3 = main.camera.position
+			var want := tr._butt_hit(o, o - main.camera.global_basis.z * 40.0, 1.6)
+			var arrow_dir: Vector3 = (h.rig.sk.global_transform * tr.nock.transform).basis.z
+			var goal: Vector3 = want.at if not want.is_empty() else o - main.camera.global_basis.z * 30.0
+			var line := rad_to_deg(arrow_dir.angle_to(goal - h.rig.sk.global_transform * tr.nock.position))
+			var drawn := tr.pull
+			tr.press(0)
+			for i in 90: _step(dt, IDLE)
+			var shot: Array = tr.shots[-1] if not tr.shots.is_empty() else [null, "없음", 0.0]
+			print("활 %s: 화면의 가운데가 과녁에서 %.2f m, 꽂힌 곳 %s %.2f m, 화살과 겨눈 곳의 각 %.1f도, 당긴 길이 %.2f m" % [q, want.get("off", 9.0), shot[1], shot[2], line, drawn])
+			if q.length() < 0.1 and (shot[1] != "과녁" or absf(shot[2] - want.get("off", 9.0)) > 0.16): bad.append("활: 겨눈 곳에 꽂히지 않음 %s" % q)
+			if q.length() > 0.1 and shot[1] == "과녁": bad.append("활: 빗나가야 할 화살이 과녁에 꽂힘")
+			if line > 4.0: bad.append("활: 화살이 겨눈 쪽을 보지 않음 %.1f도" % line)
+			while tr.phase != "ready": _step(dt, IDLE)
+		tr.press(1)
+		for i in 120: _step(dt, IDLE)
+		if tr.busy() or tr.cam_w > 0.0 or main.camera.fov != 48.0: bad.append("활: 그만두지 못함")
+	print("무술 훈련 시험: ", "통과" if bad.is_empty() else "::error::실패 " + ", ".join(bad))
+
+# 훈련하는 장면을 굽는다. --kind=sword|axe|bow, --shots=이름:동작:시각,… --cam=방위:거리:높이(몸에서 잰 도, m). 없으면 게임의 카메라
+func _trainfilm() -> void:
+	var out: String = args.get("out", "user://train")
+	DirAccess.make_dir_recursive_absolute(out)
+	var tr: Training = main.train
+	var kind: String = args.get("kind", "sword")
+	RenderingServer.render_loop_enabled = false # 그림을 남길 때만 그린다
+	main.paused = true
+	if args.get("ui", "") == "0": main.ui_layer.visible = false
+	main.world.set_time(args.get("time", "late"))
+	var pell: Vector3 = main.world.yard.spots.pell.origin
+	print("준비 ", _train_to(kind, Training.BOW_AT + Vector2(0.6, -0.8) if kind == "bow" else Vector2(pell.x - 1.2, pell.z + 1.3)))
+	if args.has("camyaw"): main.cam.yaw = tr.face + PI + deg_to_rad(float(args.camyaw))
+	for sh in String(args.get("shots", "ready:train_guard:0.5")).split(","):
+		var f := sh.split(":")
+		if tr.clip != f[1] or tr.t > float(f[2]):
+			tr.phase = "act"
+			if f[1] in ["train_guard", "bow_ready"]: tr.phase = "ready"
+			if f[1] == "bow_hold": tr.phase = "hold"
+			tr._play(f[1], 0.0)
+		while tr.t < float(f[2]) and tr.clip == f[1]: _step(1.0 / 60.0, IDLE)
+		RenderingServer.render_loop_enabled = true
+		for i in 3:
+			_step(0.0001, IDLE)
+			if args.has("cam"):
+				var c := String(args.cam).split_floats(":")
+				var a := tr.face + deg_to_rad(c[0])
+				var o: Vector3 = main.hero.position + Vector3(sin(tr.face), 0, cos(tr.face)) * 0.35 + Vector3.UP * 1.05
+				main.camera.fov = 40.0
+				main.camera.look_at_from_position(o + Vector3(sin(a) * c[1], c[2], cos(a) * c[1]), o)
+			await RenderingServer.frame_post_draw
+		_save(out.path_join("%s-%s.png" % [kind, f[0]]))
 		RenderingServer.render_loop_enabled = false
 	RenderingServer.render_loop_enabled = true
 

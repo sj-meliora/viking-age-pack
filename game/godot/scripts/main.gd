@@ -75,6 +75,7 @@ var cam_look := 0.0 # 이번 프레임에 손가락으로 화면을 돌린 크�
 var ride: BoatRide # 배에 앉아 물 위를 미끄러지는 시험 (#59)
 var use: FurnitureUse # 가구 쓰기: 앉기, 눕기, 전리품 보기 (#47)
 var talk: Talk # 사람에게 집중하기: 마주 서기와 어깨 너머의 카메라 (#67, #69)
+var train: Training # 무술 훈련: 말뚝과 활쏘기 (#68)
 var act_ui: InteractUI # 할 일의 이름과 버튼 (#67)
 var dark_rect: ColorRect
 
@@ -119,6 +120,9 @@ func _ready() -> void:
 	camera.cull_mask = 0xFFFFF & ~world.REFLECT_LAYER # 물에 비친 그림만 그리는 판은 반사 카메라만 본다
 	add_child(camera)
 	_build_ui()
+	train = Training.new()
+	add_child(train)
+	train.setup(self)
 	var vc := ConfigFile.new()
 	vc.load(SETTINGS_PATH)
 	var pick := int(vc.get_value("view", "fps", Pace.ORDER[0]))
@@ -576,8 +580,8 @@ func step(dt: float) -> void:
 	hero.set_bounce(lerpf(world.bounce, 0.012, hero_in_k))
 	var look := input.take_look()
 	var stick := input.vector()
-	if not ride.step(dt, stick) and not use.step(dt, stick) and not talk.step(dt, stick): hero.step(dt, stick, cam.yaw)
-	interact.step(dt, not use.busy() and not ride.busy() and not talk.busy())
+	if not ride.step(dt, stick) and not use.step(dt, stick) and not talk.step(dt, stick) and not train.step(dt, stick): hero.step(dt, stick, cam.yaw)
+	interact.step(dt, not use.busy() and not ride.busy() and not talk.busy() and not train.busy())
 	_use_ui(dt)
 	world.wind_at = Vector2(hero.position.x, hero.position.z)
 	world.tick(dt)
@@ -593,6 +597,7 @@ func step(dt: float) -> void:
 func _press(i: int) -> void:
 	if ride.busy(): ride.press(i)
 	elif talk.busy(): talk.press(i)
+	elif train.busy(): train.press(i)
 	elif not use.busy(): interact.run(i)
 	elif i == 0: use.press()
 	else: use.press_sleep()
@@ -606,6 +611,9 @@ func _use_ui(dt: float) -> void:
 	elif talk.busy():
 		l = talk.labels()
 		title = talk.title()
+	elif train.busy():
+		l = train.labels()
+		title = train.title()
 	else:
 		l = interact.labels()
 		title = interact.title()
@@ -646,7 +654,8 @@ func _cam_floor(p: Vector3) -> float:
 func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom": 1.0}) -> void:
 	var px := 720.0 / maxf(get_viewport().get_visible_rect().size.y, 1.0) # 화면의 크기와 상관없이 같은 빠르기로 돈다
 	cam_look = absf(look.x) + absf(look.y)
-	if not talk.busy():
+	if train.has_view(): train.look(look)
+	elif not talk.busy():
 		cam.yaw -= look.x * 0.0065 * px
 		cam.pitch = clampf(cam.pitch + look.y * 0.004 * px, PITCH_MIN, 1.1)
 		cam.dist = clampf(cam.dist * look.zoom, 2.0, 9.0)
@@ -693,6 +702,11 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 		if snap: talk.cancel()
 		else:
 			talk.aim(dt, look)
+			p = camera.position
+	if train.has_view(): # 활을 들면 어깨 뒤에서 과녁을 본다
+		if snap: train.cancel()
+		else:
+			train.view(dt)
 			p = camera.position
 	world.update_reflection(camera)
 	world.update_grass(p)
