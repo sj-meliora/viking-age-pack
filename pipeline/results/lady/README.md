@@ -6,8 +6,9 @@
 |---|---|
 | `lady-day.glb`, `lady-day.json` | 옷 입은 모델. 서 있기(`idle`)와 걷기(`walk`, 1.21 m/s) |
 | `lady-swim.glb`, `lady-swim-limb.png` | 수영복 차림의 체형 참고 모델과 몸 전체의 그림. 새 스크립트 [`pipeline/body/`](../../body)가 만든다(12-27). 얼굴, 머리카락, 속눈썹은 `lady-day.glb`의 것을 쓰고, 두개골은 보통 여성의 모양으로 손봤다(12-28). 몸은 수영복 그림 세 장에 맞췄다(7.8등신). 이 파일이 있으면 게임이 낮 옷 대신 쓴다. 사전 릴리즈용이고, 메인 릴리즈에는 옷을 더 입은 판을 넣는다(사용자의 결정) |
-| `lady-skin.png`, `lady-hair.png` | 살과 머리카락의 색 |
-| `lady-turn-skin.png`, `lady-turn-hair.png` | 고개를 돌린 각도마다의 명암. 각도 다섯 층을 세로로 이은 그림이고, 게임이 화소를 읽어서 쌓으므로 압축하지 않고 불러들인다 |
+| `lady-skin.png`, `lady-hair.png` | 살과 머리카락의 색. 살의 오른쪽에는 오른쪽 영상의 가는 결을 옮겼다(12-28, [`facedetail.py`](../../body/facedetail.py)). 옮기기 전의 바탕은 `work/skin-base.png`다 |
+| `lady-turn-skin.png`, `lady-turn-hair.png` | 고개를 돌린 각도마다의 명암. 각도 다섯 층을 세로로 이은 그림이고, 게임이 화소를 읽어서 쌓으므로 압축하지 않고 불러들인다. 12-28에 커밋 `5666bd3`의 것으로 바꿨다: 오른쪽 두 층이 오른쪽 영상으로 잰 값이다 |
+| `lady-swim-turn-neck.png` | 목의 각도별 명암 지도([`neckturn.py`](../../body/neckturn.py)) |
 | `lady-cloth.png`, `lady-cloth-orm.png`, `lady-cloth-n.png`, `lady-weave.png` | 옷의 색, 거칠기와 금속, 굴곡, 가까이서 보이는 짜임 |
 | `compare-head.jpg` | 도는 영상의 여섯 장(위)과, 같은 카메라와 빛으로 그린 옷 입은 모델(아래). 모델의 머리는 몸에 맞춰 0.878배로 줄여 두었으므로, 견줄 때에만 영상의 크기로 되돌렸다 |
 | `compare-clothed.jpg`, `compare-top.jpg` | 옷 입은 사진 석 장(위)과 같은 카메라로 그린 모델(아래) |

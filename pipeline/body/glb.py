@@ -183,7 +183,7 @@ def main(cfg_path, out, dest):
         w.g["animations"].append({"name": clip, "samplers": samplers, "channels": channels})
     os.makedirs(dest, exist_ok=True); path = os.path.join(dest, who + ".glb"); w.save(path)
     shutil.copy(os.path.join(out, "limb.png"), os.path.join(dest, who + "-limb.png"))
-    if (cfg.get("neck_turn") or {}).get("on"): shutil.copy(C.at(cfg["neck_turn"]["map"]), os.path.join(dest, who + "-turn.png"))      # 목의 각도별 빛의 지도(neckturn.py)
+    if (cfg.get("neck_turn") or {}).get("on"): shutil.copy(C.at(cfg["neck_turn"]["map"]), os.path.join(dest, who + "-turn-neck.png"))      # 목의 각도별 빛의 지도(neckturn.py)
     # 확인: 쓴 파일을 다시 읽어 동작을 풀고, 뼈의 자리가 move.npz와 같은지 본다 (예전의 move.npz로 쓴 파일을 내지 않게)
     import judge
     gl = judge.Glb(path)

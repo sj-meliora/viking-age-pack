@@ -62,6 +62,7 @@ uniform vec4 glint = vec4(0.0);                     // 눈동자에 맺힌 빛: 
 uniform float eye_lod = 0.0;                        // 멀리서 눈동자를 흐리게 읽는 한계. 0이면 늘 가장 큰 그림을 읽어서 눈동자가 거칠게 깨진다
 uniform float soft = 0.24;                          // 그림에 이미 든 그늘(눈썹 밑, 코 옆)을 옅게 하는 정도. 게임의 빛과 겹쳐 두 번 어두워진다
 uniform float eye_tone = 1.0;
+uniform float hair_sheen = 1.0;                    // 살에 그린 머리카락(이마의 머리선)에 맺히는 해의 반사. 매끈한 살처럼 셈하면 해를 등질 때 허옇게 뜬다
 uniform vec3 eye_deep = vec3(0.0);                  // 눈에서 가장 어두운 자리의 바탕색. 사진의 눈동자와 속눈썹 밑은 새까맣지 않다. 새까맣게 두면 눈빛이 세 보인다
 uniform float eye_fill = 1.0;
 
@@ -206,5 +207,5 @@ void light() {
 	float d = nh * ag, k = ag / max(1.0 - nh * nh + d * d, 1e-7);
 	float V = 0.5 / max(mix(2.0 * n * nv, n + nv, ag), 1e-5);
 	float f = 1.0 - lh;
-	SPECULAR_LIGHT += LIGHT_COLOR * (n * k * k / PI * V * (v_f0 + (1.0 - v_f0) * f * f * f * f * f)) * SPECULAR_AMOUNT * a * o * step(0.001, v_f0);
+	SPECULAR_LIGHT += LIGHT_COLOR * (n * k * k / PI * V * (v_f0 + (1.0 - v_f0) * f * f * f * f * f)) * SPECULAR_AMOUNT * a * o * step(0.001, v_f0) * mix(1.0, hair_sheen, v_hair);
 }

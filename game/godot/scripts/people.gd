@@ -166,6 +166,9 @@ func _bare(who: String, mats: Dictionary) -> Dictionary:
 			m.set_shader_parameter(k, v if not (v is Array) else (Vector2(v[0], v[1]) if v.size() == 2 else (Vector3(v[0], v[1], v[2]) if v.size() == 3 else Vector4(v[0], v[1], v[2], v[3]))))
 		m.set_shader_parameter("under_from", 0.0)
 		if look.has("fall_neck"): m.set_shader_parameter("fall_neck", Vector2(-1.0, look.fall_neck[1]))
+		if look.has("turn_at") and ResourceLoader.exists("res://assets/people/%s-swim-turn-neck.png" % who): # 목에도 얼굴과 같은 각도별 빛을 준다
+			m.set_shader_parameter("turn_map", _turn_map(who + "-swim-turn-neck"))
+			m.set_shader_parameter("turn_at", Vector3(look.turn_at[0], look.turn_at[1], look.get("neck_turn", 1.0)))
 	return {"skin": mats.skin, "hair": mats.hair, "cloth": mats.cloth, "limb": limb, "feet": limb, "lash": mats.get("lash"), "strand": mats.get("strand")}
 
 func _cloth(tex: String, inf: Dictionary) -> ShaderMaterial:

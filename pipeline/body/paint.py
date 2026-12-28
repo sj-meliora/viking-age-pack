@@ -414,7 +414,10 @@ def main(cfg_path, out):
             wn = np.clip((Pd[..., 2] - HN["z"][0]) / (HN["z"][1] - HN["z"][0]), 0, 1); wn = wn * wn * (3 - 2 * wn); bk = np.clip((Nn[..., 1] - HN["back"][0]) / (HN["back"][1] - HN["back"][0]), 0, 1); wn = (wn * (1 - bk * bk * (3 - 2 * bk)) * need)[..., None]
             tgt = tgt * (1 - wn) + nc * wn
             if HN.get("seam"):                                                       # 귀 뒤와 목 옆의 경계: 머리의 그림은 머리카락의 그늘로 어둡고 목은 밝아서 톱니 모양의 선이 보였다. 경계에서 seam(m) 안은 머리의 색에서 목의 색으로 서서히 넘어간다
-                q = np.clip(d / HN["seam"], 0, 1); ws = (1 - q * q * (3 - 2 * q)) * np.clip((Nn[..., 1] + 0.6) / 0.4, 0, 1) * ok * (Nn[..., 2] > -0.5); near = np.where(ok[..., None], low0(acol[k], ok & (d < HN["seam"] * 1.5), 3), tgt); tgt = tgt * (1 - ws[..., None]) + near * ws[..., None]
+                q = np.clip(d / HN["seam"], 0, 1); ws = (1 - q * q * (3 - 2 * q)) * np.clip((Nn[..., 1] + 0.6) / 0.4, 0, 1) * ok * (Nn[..., 2] > -0.5); near = np.where(ok[..., None], low0(acol[k], ok & (d < HN["seam"] * 1.5), 3), tgt)
+                if HN.get("seam_floor"):                                             # 귓불 밑의 앞쪽: 머리의 그림에 머리카락의 그늘이 보라색과 갈색으로 구워져 있어서, 목에 얼룩으로 번졌다(12-28). 앞(front의 두 높이 사이에서 넘어감)에서는 목의 색조를 지키고 밝기도 min 밑으로 내리지 않는다
+                    SF = HN["seam_floor"]; g = np.clip((-Pd[..., 1] - SF["front"][0]) / (SF["front"][1] - SF["front"][0]), 0, 1)[..., None]; g = g * g * (3 - 2 * g); near = near * (1 - g) + tgt * np.clip(near.mean(-1, keepdims=True) / np.maximum(tgt.mean(-1, keepdims=True), 1), SF["min"], 1) * g
+                tgt = tgt * (1 - ws[..., None]) + near * ws[..., None]
             print("목의 색을 0.1.102의 목에서 읽음: 화소 %d, 가운데 색 (%.0f, %.0f, %.0f)" % ((wn > 0.5).sum(), *np.median(nc[wn[..., 0] > 0.5], 0)))
         seen = ok & (conf > 0.5); det = np.where(seen[..., None], np.clip(col / np.maximum(low0(col, seen, NE["sigma"]), 1), 1 - NE["detail"], 1 + NE["detail"]), 1.0)
         if NE.get("detail_top"): q = np.clip((Pd[..., 2] - NE["detail_top"][0]) / (NE["detail_top"][1] - NE["detail_top"][0]), 0, 1); det = 1 + (det - 1) * (1 - q * (1 - NE["detail_top"][2]))[..., None]      # 목의 위쪽에서는 앞 그림과 옆 그림이 만나는 선이 톱니처럼 남아서 잔결을 줄인다
@@ -439,6 +442,8 @@ def main(cfg_path, out):
         col = seam.level(Pt["legs_even"], col, flesh, suit, tid, bary, T, Tt, V, uv); col = seam.pad(col, old, has)
     if Pt.get("suit_navy"): import seam; col = seam.suit_navy(Pt["suit_navy"], col, suit)
     if Pt.get("hands"): col = hand_skin(Pt["hands"], col, P, has & arm_px & ~suit, bn, nm)
+    if Pt.get("pad_last"):                                                           # 목의 색을 바꾼 뒤에 여백에 옛 색이 남아서, 이음매를 따라 밝은 점선이 보였다(12-28). 마지막 색으로 여백을 모두 다시 채운다
+        nr = nd.distance_transform_edt(~has, return_distances=False, return_indices=True); col = col[nr[0], nr[1]]
     out_img = np.clip(col, 0, 255).astype(np.uint8)
     Image.fromarray(out_img).save(os.path.join(out, "limb.png"))
     print("살 %.0f%%, 수영복 %.0f%%, 그림에 없어 채운 곳 %.0f%%" % (100 * skin[has].mean(), 100 * suit[has].mean(), 100 * (conf[has] == 0).mean()))
