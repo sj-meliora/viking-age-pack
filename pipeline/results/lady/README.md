@@ -5,9 +5,9 @@
 | 파일 | 내용 |
 |---|---|
 | `lady-day.glb`, `lady-day.json` | 옷 입은 모델. 서 있기(`idle`)와 걷기(`walk`, 1.21 m/s) |
-| `lady-swim.glb`, `lady-swim-limb.png` | 수영복 차림의 체형 참고 모델과 몸 전체의 그림. 새 스크립트 [`pipeline/body/`](../../body)가 만든다(12-27). 얼굴, 머리카락, 속눈썹은 `lady-day.glb`의 것을 쓰고, 두개골은 보통 여성의 모양으로 손봤다(12-28). 몸은 수영복 그림 세 장에 맞췄다(7.8등신). 이 파일이 있으면 게임이 낮 옷 대신 쓴다. 사전 릴리즈용이고, 메인 릴리즈에는 옷을 더 입은 판을 넣는다(사용자의 결정) |
-| `lady-skin.png`, `lady-hair.png` | 살과 머리카락의 색. 살의 오른쪽에는 오른쪽 영상의 가는 결을 옮겼다(12-28, [`facedetail.py`](../../body/facedetail.py)). 옮기기 전의 바탕은 `work/skin-base.png`다. 12-28 저녁에 머리선, 눈가, 입술, 눈동자, 살결을 원본에 맞춰 다시 칠했다(차례대로 `hairpaint.py`, `eyepaint.py`, `photopaint.py`, `eyeball.py`, `neckgrain.py`, `skinpatch.py`). 사이사이에 게임에서 찍은 그림이 필요해서 아직 명령 하나로는 다시 만들 수 없다. `lady-swim-limb.png`는 `paint.py`의 결과에 `neckgrain.py`와 `skinpatch.py`를 차례로 돌린 것이다 |
-| `lady-turn-skin.png`, `lady-turn-hair.png` | 고개를 돌린 각도마다의 명암. 각도 다섯 층을 세로로 이은 그림이고, 게임이 화소를 읽어서 쌓으므로 압축하지 않고 불러들인다. 12-28에 커밋 `5666bd3`의 것으로 바꿨다: 오른쪽 두 층이 오른쪽 영상으로 잰 값이다 |
+| `lady-swim.glb`, `lady-swim-limb.png` | 수영복 차림의 체형 참고 모델과 몸 전체의 그림. 새 스크립트 [`pipeline/body/`](../../body)가 만든다(12-27). 얼굴, 머리카락은 `lady-day.glb`의 것을 쓰고, 속눈썹은 두 모델에 같은 스크립트([`lashes.py`](../../body/lashes.py))로 만들었고, 두개골은 보통 여성의 모양으로 손봤다(12-28). 몸은 수영복 그림 세 장에 맞췄다(7.8등신). 이 파일이 있으면 게임이 낮 옷 대신 쓴다. 사전 릴리즈용이고, 메인 릴리즈에는 옷을 더 입은 판을 넣는다(사용자의 결정) |
+| `lady-skin.png`, `lady-hair.png` | 살과 머리카락의 색. 살의 오른쪽에는 오른쪽 영상의 가는 결을 옮겼다(12-28, [`facedetail.py`](../../body/facedetail.py)). 옮기기 전의 바탕은 `work/skin-base.png`다. 12-28 저녁에 머리선, 눈가, 입술, 눈동자, 살결을 원본에 맞춰 다시 칠했다(차례대로 `hairpaint.py`, `eyepaint.py`, `photopaint.py`, `eyeball.py`, `neckgrain.py`, `skinpatch.py`). 12-29 아침에 눈썹의 털, 눈꺼풀, 흰자, 콧구멍, 입꼬리, 살결의 세기를 다시 맞췄다(`anglepaint.py`, `evenpaint.py`, `skinpatch.py`, `grainlevel.py`). 사이사이에 게임에서 찍은 그림이 필요해서 아직 명령 하나로는 다시 만들 수 없다. 코 둘레의 맞춤은 결과를 조금 부드럽게 한 뒤에 얹었는데, 그 단계는 스크립트에 없다. `lady-swim-limb.png`는 `paint.py`의 결과에 `neckgrain.py`와 `skinpatch.py`를 차례로 돌린 것이다 |
+| `lady-turn-skin.png`, `lady-turn-hair.png` | 고개를 돌린 각도마다의 명암. 각도 다섯 층을 세로로 이은 그림이고, 게임이 화소를 읽어서 쌓으므로 압축하지 않고 불러들인다. 12-28에 커밋 `5666bd3`의 것으로 바꿨다: 오른쪽 두 층이 오른쪽 영상으로 잰 값이다. 12-29 아침에 윤곽의 가장자리와 귓불 밑까지 다시 맞추고, 담는 한도를 4분의 1에서 네 배까지로 넓혔다(`neckedge.py`, `turnrange.py`, `eartone.py`, `turnspots.py`, `underear.py`). 한도는 `lady-day.json`의 `look.turn_at`의 셋째 값(2)이다. 지도와 이 값은 반드시 함께 바꾼다 |
 | `lady-swim-turn-neck.png` | 목의 각도별 명암 지도([`neckturn.py`](../../body/neckturn.py)) |
 | `lady-cloth.png`, `lady-cloth-orm.png`, `lady-cloth-n.png`, `lady-weave.png` | 옷의 색, 거칠기와 금속, 굴곡, 가까이서 보이는 짜임 |
 | `compare-head.jpg` | 도는 영상의 여섯 장(위)과, 같은 카메라와 빛으로 그린 옷 입은 모델(아래). 모델의 머리는 몸에 맞춰 0.878배로 줄여 두었으므로, 견줄 때에만 영상의 크기로 되돌렸다 |
@@ -24,7 +24,7 @@
 
 | 잰 것 | 값 |
 |---|---|
-| 삼각형 | 43,755 (살 22,309, 머리카락 9,378, 잔머리 894, 옷 10,730, 속눈썹 444) |
+| 삼각형 | 44,675 (살 22,309, 머리카락 9,378, 잔머리 894, 옷 10,730, 속눈썹 1,364) |
 | 뼈 | 116 |
 | 키 | 파일 안에서는 1.68 m. 게임이 1.0238배로 키워 172 cm로 그린다 |
 | 옷 입은 사진과 겹친 비율 (12-25 아침에 잰 값) | 앞 95.6%, 왼쪽 94.6%, 뒤 93.7% |
