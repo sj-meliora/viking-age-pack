@@ -1,0 +1,65 @@
+{
+ "note": "말 걸기의 대사 (#83). 지금의 줄은 모두 Claude가 쓴 보기이고, 사용자가 고르기 전이다. 형식은 scripts/talk_lines.gd에 있다.",
+ "talks": [
+  {"id": "wife-greet-a", "who": "wife", "act": "greet", "lines": [
+   {"id": "wife-greet-a1", "by": "hero", "text": "나 왔소.", "tone": "짧고 편하게"},
+   {"id": "wife-greet-a2", "by": "wife", "text": "왔어요? 손이 다 텄네요. 이리 줘 봐요.", "tone": "반갑다가 걱정스럽게"}]},
+  {"id": "wife-greet-night", "who": "wife", "act": "greet", "when": {"time": ["night"]}, "lines": [
+   {"id": "wife-greet-night1", "by": "hero", "text": "아직 안 잤소?", "tone": "낮은 목소리로"},
+   {"id": "wife-greet-night2", "by": "wife", "text": "불씨만 덮어 두고 자려고요.", "tone": "졸린 듯 조용히"}]},
+  {"id": "wife-greet-b", "who": "wife", "act": "greet", "lines": [
+   {"id": "wife-greet-b1", "by": "hero", "text": "별일 없었소?", "tone": "무심한 듯 다정하게"},
+   {"id": "wife-greet-b2", "by": "wife", "text": "양 한 마리가 울타리를 넘은 것 말고는요.", "tone": "웃음을 참으며"}]},
+  {"id": "wife-chat-barley", "who": "wife", "act": "chat", "when": {"season": ["summer"], "in": false}, "lines": [
+   {"id": "wife-chat-barley1", "by": "wife", "text": "보리가 제법 여물었어요. 아침에 한 줌 비벼 봤어요.", "tone": "들떠서"},
+   {"id": "wife-chat-barley2", "by": "hero", "text": "올해는 겨울이 덜 무섭겠군.", "tone": "안심하며 느긋하게"},
+   {"id": "wife-chat-barley3", "by": "wife", "text": "비가 오기 전에 베어야 할 텐데. 언제 시작할까요?", "tone": "조금 걱정하며"}],
+   "ask": [
+    {"text": "내일 하지", "lines": [
+     {"id": "wife-chat-barley4", "by": "hero", "text": "내일 해 뜨면 바로 하지.", "tone": "단단하게"},
+     {"id": "wife-chat-barley5", "by": "wife", "text": "그럼 오늘 밤에 낫을 갈아 둘게요.", "tone": "기운차게"}]},
+    {"text": "더 두고 보지", "lines": [
+     {"id": "wife-chat-barley6", "by": "hero", "text": "며칠만 더 두고 보지. 하늘이 맑소.", "tone": "하늘을 살피듯"},
+     {"id": "wife-chat-barley7", "by": "wife", "text": "당신 하늘 보는 눈은 믿으니까요.", "tone": "장난스럽게"}]}]},
+  {"id": "wife-chat-wind", "who": "wife", "act": "chat", "when": {"time": ["morning", "noon", "late"], "season": ["spring", "summer", "autumn"], "in": false}, "lines": [
+   {"id": "wife-chat-wind1", "by": "wife", "text": "오늘은 바람 소리가 낮네요. 물도 잔잔하겠어요.", "tone": "귀를 기울이듯 천천히"},
+   {"id": "wife-chat-wind2", "by": "hero", "text": "배를 띄우기 좋은 날이오.", "tone": "느긋하게"},
+   {"id": "wife-chat-wind3", "by": "wife", "text": "멀리는 가지 말아요. 국 식어요.", "tone": "다정하게 나무라듯"}]},
+  {"id": "wife-chat-wool", "who": "wife", "act": "chat", "lines": [
+   {"id": "wife-chat-wool1", "by": "wife", "text": "양털을 다 자았어요. 당신 윗도리 하나는 나오겠어요.", "tone": "뿌듯하게"},
+   {"id": "wife-chat-wool2", "by": "hero", "text": "지금 것도 아직 입을 만하오.", "tone": "대수롭지 않게"},
+   {"id": "wife-chat-wool3", "by": "wife", "text": "팔꿈치가 다 해졌잖아요. 가만있어 봐요.", "tone": "다정하게 타박하듯"}]},
+  {"id": "wife-chat-guest", "who": "wife", "act": "chat", "lines": [
+   {"id": "wife-chat-guest1", "by": "wife", "text": "손님이 계시니 집이 환해졌어요. 불편하시진 않을까요?", "tone": "목소리를 조금 낮춰서"},
+   {"id": "wife-chat-guest2", "by": "hero", "text": "편해 보이시던데.", "tone": "담담하게"},
+   {"id": "wife-chat-guest3", "by": "wife", "text": "그럼 내일은 아껴 둔 버터를 꺼낼래요.", "tone": "신이 나서"}]},
+  {"id": "lady-greet-a", "who": "lady", "act": "greet", "when": {"time": ["morning"]}, "lines": [
+   {"id": "lady-greet-a1", "by": "hero", "text": "잘 주무셨습니까, 부인.", "tone": "예를 갖춰 짧게"},
+   {"id": "lady-greet-a2", "by": "lady", "text": "그대의 집은 조용해서 좋군요.", "tone": "차분하고 천천히"}]},
+  {"id": "lady-greet-b", "who": "lady", "act": "greet", "lines": [
+   {"id": "lady-greet-b1", "by": "hero", "text": "불편한 것은 없으십니까.", "tone": "공손하게"},
+   {"id": "lady-greet-b2", "by": "lady", "text": "없어요. 이 바람만으로도 넉넉합니다.", "tone": "옅게 웃으며"}]},
+  {"id": "lady-greet-c", "who": "lady", "act": "greet", "lines": [
+   {"id": "lady-greet-c1", "by": "hero", "text": "필요한 것이 있으면 말씀하십시오, 부인.", "tone": "공손하게"},
+   {"id": "lady-greet-c2", "by": "lady", "text": "그럼 잠시 말동무가 되어 주세요.", "tone": "부드럽게"}]},
+  {"id": "lady-chat-bread", "who": "lady", "act": "chat", "lines": [
+   {"id": "lady-chat-bread1", "by": "lady", "text": "그대 아내의 빵이 맛있더군요. 굽는 법을 물어봐야겠어요.", "tone": "즐거워하며"},
+   {"id": "lady-chat-bread2", "by": "hero", "text": "들으면 기뻐할 겁니다.", "tone": "흐뭇하게"},
+   {"id": "lady-chat-bread3", "by": "lady", "text": "비밀이라고 하면 어쩌지요?", "tone": "장난스럽게, 그러나 점잖게"}]},
+  {"id": "lady-chat-fjord", "who": "lady", "act": "chat", "lines": [
+   {"id": "lady-chat-fjord1", "by": "lady", "text": "내 남편의 집에서는 물이 보이지 않아요. 여기서는 온종일 보이는군요.", "tone": "먼 곳을 보듯 천천히"},
+   {"id": "lady-chat-fjord2", "by": "hero", "text": "저는 매일 봐서 모르고 살았습니다.", "tone": "멋쩍게"},
+   {"id": "lady-chat-fjord3", "by": "lady", "text": "그대는 저 물 너머로 나가 본 적이 있나요?", "tone": "궁금해하며"}],
+   "ask": [
+    {"text": "있습니다", "lines": [
+     {"id": "lady-chat-fjord4", "by": "hero", "text": "한 번 있습니다. 돌아오는 길이 더 길었습니다.", "tone": "담담하게"},
+     {"id": "lady-chat-fjord5", "by": "lady", "text": "돌아올 곳이 있었으니 그랬겠지요.", "tone": "조용히 헤아리며"}]},
+    {"text": "아직입니다", "lines": [
+     {"id": "lady-chat-fjord6", "by": "hero", "text": "아직입니다. 언젠가는 가겠지요.", "tone": "솔직하게"},
+     {"id": "lady-chat-fjord7", "by": "lady", "text": "서두르지 말아요. 바다는 기다려 줍니다.", "tone": "타이르듯 부드럽게"}]}]},
+  {"id": "lady-chat-winter", "who": "lady", "act": "chat", "when": {"season": ["winter"]}, "lines": [
+   {"id": "lady-chat-winter1", "by": "lady", "text": "눈이 오면 소리가 다 묻히는군요.", "tone": "나직하게"},
+   {"id": "lady-chat-winter2", "by": "hero", "text": "길이 열리려면 한참 남았습니다. 더 머무시지요.", "tone": "공손하게"},
+   {"id": "lady-chat-winter3", "by": "lady", "text": "그 말을 기다렸어요.", "tone": "옅게 웃으며"}]}
+ ]
+}

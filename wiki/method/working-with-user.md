@@ -31,7 +31,7 @@ sources:
 
 ## 세션을 나눠서 일하기 (2026-12-28)
 
-사용자가 새 마일스톤 가운데 나란히 할 수 있는 둘을 골라, 하나는 하던 세션이 맡고 하나는 새 세션을 열라고 했다. 세션은 셋이 됐다. 나눈 기준은 Claude가 정했다: **같은 파일을 고치지 않고, 서로의 결과를 기다리지 않는 것**.
+사용자가 새 마일스톤 가운데 나란히 할 수 있는 둘을 골라, 하나는 하던 세션이 맡고 하나는 새 세션을 열라고 했다. 세션은 셋이 됐고, 같은 날 말 걸기의 대사와 음성을 맡는 넷째가 더해졌다. 나눈 기준은 Claude가 정했다: **같은 파일을 고치지 않고, 서로의 결과를 기다리지 않는 것**.
 
 | 세션 | 브랜치 | 맡은 것 | 고치는 파일 |
 |---|---|---|---|
@@ -39,6 +39,9 @@ sources:
 | 상호 작용 | `claude/interact` | 마일스톤 7 (#65, #67~#69) | `interact.gd`, `furniture_use.gd`, `main.gd`의 버튼(`_use_ui` 둘레), 새로 만드는 동작과 화면의 파일 |
 | 영주의 아내 | `claude/admiring-thompson-02p4va` | 영주의 아내의 모델 | `pipeline/people/`, `pipeline/body/`, `pipeline/characters/lady.json`, `pipeline/results/lady/`, `inputs/lady.md`, `skin.gdshader`, `hair.gdshaderinc`, `turn.gdshaderinc` |
 
+| 말 걸기의 대사와 음성 | `claude/talk-voice` | 마일스톤 10 (#83~#86), 필요한 만큼의 마일스톤 8 | `talk.gd`, `talk_lines.gd`, `subtitle.gd`, `interact_ui.gd`, `data/talk.json`, `pipeline/sound/`에 새로 만드는 대사의 스크립트 |
+
+- **`talk.gd`와 `interact_ui.gd`:** 넷째 세션이 생긴 뒤로는 상호 작용 세션이 고치지 않는다.
 - **함께 고치게 되는 파일:** `testrun.gd`, `game/README.md`, `wiki/log.md`, `wiki/index.md`. 자기 시험의 함수와 자기 절에만 더하고, 부딪치면 두 쪽을 모두 남긴다. `wiki/index.md`는 `lint.py --index`로 다시 만든다.
 - **`people.gd`:** 영주의 아내도 이 파일로 움직인다. 고쳐야 하면 가장 작게 고치고, 사용자에게 먼저 알린다.
 - **배의 버튼:** 원해 항해가 `main.interact.add()`로 한 줄을 넣고, 보이는 모습은 상호 작용이 정한다.

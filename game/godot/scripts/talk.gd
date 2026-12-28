@@ -3,6 +3,7 @@ extends RefCounted
 # 사람에게 집중하기 (#67, #69). 사용자가 고른 방식 "바"다: "말 걸기"를 누르면 두 사람이 마주 서고 카메라가 어깨 너머로 가며,
 # 고른 일에 따라 상대에게 더 다가간다(사용자의 말: "뭘 골랐느냐에 따라 상대방 클로즈업이 더 들어가면 어때?").
 # 수치와 방법은 Claude가 정한 결정이다. 무엇을 할 수 있는지는 ACTS에 한 줄씩 적는다. 지금의 둘은 보기이고, 사용자가 정한다(#69).
+# 주고받는 말은 talk_lines.gd가 표(data/talk.json)에서 골라 넘기고, 자막은 subtitle.gd가 보인다 (#84).
 # 사람은 people.gd가 움직인다. 여기서는 그 사전의 값(서 있을 시간, 바라보기)만 채워서, 하던 일을 멈추고 이쪽을 보게 한다.
 
 # 카메라의 자리. over는 주인공의 등 뒤, 나머지는 상대의 얼굴에서 잰다
@@ -20,7 +21,7 @@ const PUSH_S := 9.0
 const ARC := 15.0      # 옆으로 도는 폭(도)
 const ARC_S := 24.0
 const HERO_GAP := 0.36 # 카메라가 주인공의 몸의 가운데에 이보다 가까워지지 않는다(m)
-# 할 수 있는 일. shot: 고르면 갈 자리, secs: 이만큼 뒤에 어깨 너머로 돌아온다(0이면 돌아가기를 누를 때까지), nod: 상대가 고개를 숙이는 정도(rad)
+# 할 수 있는 일. shot: 고르면 갈 자리, secs: 이만큼 지나고 말도 끝나면 어깨 너머로 돌아온다(0이면 돌아가기를 누를 때까지), nod: 상대가 고개를 숙이는 정도(rad)
 const ACTS := [
 	{"id": "greet", "text": "인사하기", "shot": "bust", "secs": 3.2, "nod": 0.30},
 	{"id": "chat", "text": "이야기하기", "shot": "face", "secs": 0.0, "nod": 0.0},
@@ -39,6 +40,10 @@ var p = null          # 상대 (People.list의 하나)
 var act = null        # 고른 일 (ACTS의 하나)
 var t := 0.0
 var act_t := 0.0
+var lines: TalkLines
+var sub: Subtitle      # 처음 말을 걸 때 만든다
+var push_t := 0.0      # 조이스틱을 민 시간. 화면을 눌러 넘기는 짧은 손짓을 민 것으로 보지 않는다
+const PUSH_HOLD := 0.1
 var armed := false    # 조이스틱을 한 번 놓은 뒤부터 "밀면 그만둔다"를 듣는다
 var side := 1.0       # 카메라가 서는 쪽: 1이면 주인공의 오른쪽
 var from := {}
@@ -73,6 +78,7 @@ func setup(m) -> void:
 	main = m
 	world = m.world
 	hero = m.hero
+	lines = TalkLines.new()
 	for q in world.people.list:
 		main.interact.add({"id": q.who, "name": NAME.get(q.who, ""), "follow": q, "r": People.RADIUS,
 			"acts": [{"id": "talk", "text": "말 걸기"}], "run": func(_a): start(q)})
@@ -81,25 +87,57 @@ func busy() -> bool:
 	return p != null
 
 func title() -> String:
-	return NAME.get(p.who, "") if p != null else ""
+	return NAME.get(p.who, "") if p != null and act == null else "" # 이야기 중에는 자막에 이름이 있다
+
+# 지금이 언제이고 어디인지. 대사의 조건(when)과 견준다
+func now() -> Dictionary:
+	var s := world.time_name
+	if s == "flow":
+		s = "night" if world.day_k < People.NIGHT else ("morning" if world.clock < 10.0 else ("noon" if world.clock < 14.0 else ("late" if world.clock < 18.0 else "evening")))
+	return {"time": s, "season": world.season, "in": p.inside}
 
 func labels() -> Array:
 	if p == null or t < align_s: return ["", ""]
-	if act != null: return ["돌아가기", ""] if act.secs <= 0.0 else ["", ""]
-	return [ACTS[0].text, ACTS[1].text]
+	if act == null: return [ACTS[0].text, ACTS[1].text]
+	if lines.waiting():
+		var a := lines.answers()
+		return [a[0].text if a.size() > 0 else "", a[1].text if a.size() > 1 else ""]
+	if act.secs > 0.0: return ["", ""]
+	return ["돌아가기", "" if lines.on or lines.talk.is_empty() else "더 이야기하기"]
 
 func press(i: int) -> void:
 	if p == null or labels()[i] == "": return
+	if act != null and lines.waiting():
+		lines.answer(i)
+		return
+	if act != null and i == 1: # 더 이야기하기: 카메라는 하던 대로 둔다
+		lines.begin(p.who, act.id, now())
+		return
+	lines.cut()
 	act = null if act != null else ACTS[i]
+	if act != null: lines.begin(p.who, act.id, now())
 	act_t = 0.0
 	roam = 0.0
 	orbit = Vector2.ZERO
 	zoom = 1.0
 
+func _show(dt: float) -> void:
+	if sub == null:
+		if p == null: return
+		sub = Subtitle.new()
+		main.ui_root.add_child(sub)
+		main.ui_root.move_child(sub, main.act_ui.get_index()) # 버튼의 아래에 그린다
+		sub.setup(main.input, main.act_ui)
+		sub.tapped.connect(func(): if p != null: lines.skip())
+	var l := lines.line() if p != null else {}
+	if not l.is_empty(): l = {"name": "나" if l.by == "hero" else NAME.get(l.by, ""), "text": l.text, "hero": l.by == "hero"}
+	sub.update(dt, l, p != null and lines.on)
+
 func start(q: Dictionary) -> void:
 	if p != null: return
 	p = q
 	act = null
+	push_t = 0.0
 	t = 0.0
 	armed = false
 	orbit = Vector2.ZERO
@@ -153,6 +191,7 @@ func leave() -> void:
 	p.held = 0.0
 	p.wait = 0.0
 	p.left = maxf(p.left, 1.5) # 헤어지자마자 돌아서지 않는다
+	lines.cut()
 	p = null
 	act = null
 	out_t = 0.0
@@ -187,10 +226,13 @@ func hero_face() -> Vector3:
 
 # 한 프레임. 주인공을 움직였으면 참을 돌려준다
 func step(dt: float, stick: Dictionary) -> bool:
+	if p != null: lines.step(dt)
+	else: lines.clock += dt
+	_show(dt)
 	if p == null: return false
-	var pushed: bool = stick.m > PlayerInput.DEAD
-	if not pushed: armed = true
-	elif armed:
+	push_t = push_t + dt if stick.m > PlayerInput.DEAD else 0.0
+	if push_t <= 0.0: armed = true
+	elif armed and push_t > PUSH_HOLD:
 		leave()
 		return false
 	t += dt
@@ -212,7 +254,7 @@ func step(dt: float, stick: Dictionary) -> bool:
 		if absf(a) < 0.12: _settle()
 	if act != null:
 		act_t += dt
-		if act.secs > 0.0 and act_t > act.secs: act = null
+		if act.secs > 0.0 and act_t > act.secs and not lines.on: act = null
 	_attend(dt)
 	return true
 
