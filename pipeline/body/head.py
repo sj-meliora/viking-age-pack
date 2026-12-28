@@ -146,6 +146,21 @@ def seam_colors(cfg, hp):
     return np.array(cols)
 
 
+def hair_warp(cfg, hp):
+    """이마의 머리선을 원본의 자리로 옮긴다: hairline.py가 잰 짝(자리, 옮길 UV)을 점마다 섞어서 UV를 옮긴다.
+    아틀라스는 다른 옷차림도 함께 쓰므로 칠하지 않는다. 튀는 짝은 둘레의 가운데 값으로 누르고, 머리선에서 멀어질수록 옅어져서 눈썹과 머리띠 밑은 그대로다."""
+    S = cfg["head_reuse"].get("hairline")
+    if not S or not S.get("on", True): return hp
+    sk = hp["parts"]["skin"]; X = np.stack([sk["pos"][:, 0], sk["pos"][:, 2], -sk["pos"][:, 1]], 1) if S.get("z_up", True) else sk["pos"]; W = np.array(S["tex"], float); total = 0
+    for f in S["maps"]:                                                           # 되풀이해 잰 것은 차례로 더한다
+        z = np.load(C.at(f)); ok = z["face"] > S["face"]; P, D = z["pos"][ok].astype(float), z["shift"][ok].astype(float); t = cKDTree(P)
+        for _ in range(2): D = np.median(D[t.query(P, k=S["near"])[1]], 1)
+        d, i = t.query(X, k=min(60, len(P))); g = np.exp(-(d / S["soft"]) ** 2 / 2) + 1e-12; far = np.clip((S["reach"][1] - d[:, 0]) / (S["reach"][1] - S["reach"][0]), 0, 1); far = far * far * (3 - 2 * far) * np.clip((X[:, 2] - S["ear"][0]) / (S["ear"][1] - S["ear"][0]), 0, 1)      # 귀는 그대로 둔다
+        m = far > 0; mv = (D[i] * g[..., None]).sum(1) / g.sum(1)[:, None] * far[:, None]; sk["uv"] = (sk["uv"] + mv * S["gain"]).astype(sk["uv"].dtype); total = np.linalg.norm(mv * W, axis=1).max()
+        print("머리선을 옮김(%s): 점 %d개, 가장 많이 %.1f px" % (os.path.basename(f), m.sum(), total))
+    return hp
+
+
 def band_rim(cfg, hp):
     """머리띠의 천을 앞 두께면까지 이어 입힌다.
     머리카락 아틀라스에서 띠의 줄은 위와 아래의 몇 줄이 옆의 머리카락 색으로 늘어나 있다. 두께면의 점이 그 줄을 가리켜서, 게임에서는 띠의 앞 가장자리에 검은 털이 난 것처럼 보였고,
@@ -156,6 +171,9 @@ def band_rim(cfg, hp):
     h = hp["parts"]["hair"]; uv = h["uv"].copy(); n = 0
     for v0 in S["strips"]:
         t = uv[:, 1] - v0; m = (uv[:, 0] > S["u"]) & (t > -1e-3) & (t < S["rows"][0][-1] + 1e-3); uv[m, 1] = v0 + np.interp(t[m], *S["rows"]); n += m.sum()
+    if S.get("back"):                                                             # 앞 가장자리를 띠의 폭 방향으로 뒤로 조금 물린다: 두께면이 천으로 보이면서 띠가 원본보다 넓어졌다
+        t = h["uv"][:, 1][:, None] - np.array(S["strips"]); on = h["uv"][:, 0] > S["u"]; e = S["rows"][0]; rim = on & ((t > -1e-3) & (t < e[2] + 1e-4)).any(1); body = on & ((t > .4 * e[3]) & (t < e[3])).any(1)
+        P = h["pos"].astype(float); d, i = cKDTree(P[body]).query(P[rim], k=8); way = P[body][i].mean(1) - P[rim]; h["pos"] = h["pos"].copy(); h["pos"][rim] += (way / np.linalg.norm(way, axis=1)[:, None] * S["back"]).astype(h["pos"].dtype); print("머리띠의 앞 가장자리 점 %d개를 %.1f mm 물림" % (rim.sum(), S["back"] * 1000))
     h["uv"] = uv; print("머리띠의 천을 두께면까지 이어 입힘: 점 %d개" % n); return hp
 
 

@@ -124,8 +124,9 @@ def head(T, a, p):
     """얼굴, 머리카락, 머리띠, 머리 전체의 마스크. 배경의 헛것을 빼려고 얼굴과 이어진 것만 남긴다"""
     at = p[[50, 280, 4]].mean(0); g = T.parts(a); f = main_part(g == 3, at); c = a.astype(int); w = p[:, 0].max() - p[:, 0].min(); y = np.arange(a.shape[0])[:, None]
     navy = (c[..., 2] > c[..., 0] + 6) & (c.max(-1) < 190) & (y < p[33][1] + 10); color = nd.gaussian_filter(((c.max(-1) - c.min(-1)) / np.maximum(c.max(-1), 1)).astype(float), 2) > .15
-    allm = main_part(nd.binary_closing((g == 1) | (g == 3) | (g == 5) | (g == 2) | (g == 4) | color, iterations=2), at)      # 배경은 늘 회색이다. 밝은 목을 배경으로 잘못 읽는 일이 있어서, 색이 있는 화소는 배경으로 치지 않는다
-    band = main_part(nd.binary_opening(nd.binary_closing(navy & nd.binary_erosion(allm, iterations=3), iterations=4), iterations=3)); return {"face": f, "skin": (g == 2) | (g == 3), "hair": (g == 1) & allm & ~band, "band": band, "all": nd.binary_fill_holes(allm), "w": w}
+    # 배경은 늘 회색이다. 밝은 목을 배경으로 잘못 읽는 일이 있어서, 색이 있는 화소는 배경으로 치지 않는다. 띠의 흰 무늬는 회색이라, 남색으로 둘러싸인 곳은 띠로 친다
+    n = max(int(round(w / 22)), 4); q = nd.binary_closing(np.pad(navy, n), iterations=n)[n:-n, n:-n]; allm = main_part(nd.binary_closing((g == 1) | (g == 3) | (g == 5) | (g == 2) | (g == 4) | color | (q & (y < p[33][1])), iterations=2), at)
+    band = main_part(nd.binary_opening(q & nd.binary_erosion(allm, iterations=3), iterations=3)); return {"face": f, "skin": (g == 2) | (g == 3), "hair": (g == 1) & allm & ~band, "band": band, "all": nd.binary_fill_holes(allm), "w": w}
 
 
 def patch(la, lb, at, r, reach):
@@ -188,7 +189,7 @@ class Video:
         for yaw in cfg["face_score"]["yaws"]:
             k = "left" if yaw >= 0 else "right"; i = int(np.argmin(abs(np.degrees(self.P[k][:, 0]) - yaw))); p = self.P[k][i]; Q = self.C.rot(*p[:3]); X = np.eye(4)
             X[:3, 0], X[:3, 1], X[:3, 2], X[:3, 3] = UP @ Q[0], UP @ Q[2], -UP @ Q[1], UP @ put(self.C.C0 + Q.T @ np.array([0, -self.lens, 0]))
-            out["y%d" % yaw] = dict(m=(B @ X)[:3].ravel().round(7).tolist(), fov=float(np.degrees(2 * np.arctan(450 / (p[3] * self.lens)))), gaze=round(float(p[0]) * .25, 3), video=k, frame=i, yaw=float(np.degrees(p[0])))
+            out["y%d" % yaw] = dict(m=(B @ X)[:3].ravel().round(7).tolist(), fov=float(np.degrees(2 * np.arctan(450 / (p[3] * self.lens)))), gaze=cfg["face_score"].get("gaze", {}).get("y%d" % yaw, 0.0), video=k, frame=i, yaw=float(np.degrees(p[0])))
         return out
 
 
@@ -203,7 +204,7 @@ def measure(T, V, folder, scene="noon", refit=False):
     out = {}; folder, _, sun = folder.partition(",")
     for shot, c in json.load(open(os.path.join(folder, "cams.json"))).items():
         f = os.path.join(folder, "%s-%s.png" % (scene, shot))
-        if not os.path.exists(f): continue
+        if not os.path.exists(f) or shot == "warm": continue                                    # warm: 빛이나 모델을 바꾼 바로 뒤의 장. 카메라가 자리를 잡기 전이라 버린다
         p = V.P[c["video"]][c["frame"]]; a = V.image(c["video"], c["frame"]); g = np.asarray(Image.open(f).convert("RGB")); A = np.array([[1, 0, p[4] - g.shape[1] / 2], [0, 1, p[5] - g.shape[0] / 2]], float); pa = T.points(a)
         if refit: pg = T.points(g); v = sum(seen(c["yaw"]).values(), []); A = fit(pg[v], pa[v]) if pg is not None else A
         b = cv2.warpAffine(g, A, (a.shape[1], a.shape[0]), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE); day = None; pb = pa                    # 카메라가 같으므로 얼굴의 자리는 원본의 특징점을 함께 쓴다
