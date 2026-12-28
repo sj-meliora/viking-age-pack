@@ -281,6 +281,20 @@ def ear_set(cfg, hp):
     sk["pos"] = P.astype(sk["pos"].dtype); return hp
 
 
+def lid_down(cfg, hp):
+    """윗눈꺼풀을 살짝 내린다. 눈을 감는 뼈(lid.L, lid.R)의 자리와 무게로 살과 속눈썹을 함께 돌려서, 깜박임과 같은 길로 내려온다.
+    사용자: "원본은 눈동자 윗부분 일부는 눈꺼풀로 가려지는데 모델은 안구 전체가 가려지는 것이 없다보니 사백안에 가깝게 보이는게"(12-28). down: 도는 각도(rad, 눈을 다 감으면 0.62), at: 뼈의 자리(m, 모형 좌표)"""
+    S = cfg["head_reuse"].get("lid")
+    if not S or not S.get("on", True): return hp
+    for part in ("skin", "lash"):
+        q = hp["parts"].get(part)
+        if q is None: continue
+        for nm, at in S["at"].items():
+            w = np.where(q["joints"] == nm, q["weights"], 0).sum(1)[:, None]; c, s = np.cos(S["down"]), np.sin(S["down"]); R = np.array([[1, 0, 0], [0, c, -s], [0, s, c]]); d = q["pos"].astype(float) - at; m = (d @ R.T - d) * w
+            q["pos"] = (q["pos"] + m).astype(q["pos"].dtype); print("윗눈꺼풀을 내림(%s, %s): 점 %d개, 가장 많이 %.2f mm" % (part, nm, (w > 0).sum(), -m[:, 2].min() * 1e3))
+    return hp
+
+
 def smooth_spots(cfg, hp):
     """얼굴의 메시가 접히거나 톱니처럼 들쭉날쭉한 자리만 펴서 둥글게 한다(콧방울 밑, 귓불 끝). 텍스처의 자리는 그대로 둔다.
     spots: 이름, at 가운데(m, 모형 좌표), r 온전히 펴는 거리와 옮김이 사라지는 거리(m), open 접힌 것을 펴는 횟수, turns 부피를 지키며 고르는 횟수. mirror가 있으면 얼굴의 가운데 x에서 뒤집은 자리도 함께 한다."""

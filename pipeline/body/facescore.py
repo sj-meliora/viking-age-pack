@@ -162,6 +162,20 @@ def compare(T, A, pa, HA, B, pb, HB, yaw, mm, ears, day=None):
     out["같은 사람"] = float(np.linalg.norm(T.face(A, pa) - T.face(B, pb))); return out
 
 
+def cover(T, im, mm, yaw):
+    """동공의 가운데에서 위와 아래 눈꺼풀까지의 높이(mm, 화면의 왼눈과 오른눈). 눈꺼풀이 눈동자의 위를 덮지 않으면 놀란 눈으로 보인다(사용자, 12-28: "사백안에 가깝게 보이는게 인상 차이를 유발하는 것 같아").
+    점수에는 넣지 않고 함께 적기만 한다(Claude가 정했다). 넣으면 전의 점수와 견줄 수 없게 된다"""
+    P = T.points(im); out = []
+    if P is None: return out
+    L = nd.gaussian_filter(lin(im).mean(-1), .3 * mm); yy, xx = np.mgrid[:L.shape[0], :L.shape[1]]
+    for i, up, low in ((468, 159, 145), (473, 386, 374)):
+        if (i == 473 and yaw < -30) or (i == 468 and yaw > 30): continue                       # 코 너머의 눈은 동공이 잘려서 재지 않는다
+        w = np.hypot(xx - P[i][0], yy - P[i][1]) < 3.2 * mm
+        if w.sum() < 20: continue
+        y = yy[w & (L <= np.percentile(L[w], 12))].mean(); out.append([round(float((y - P[up][1]) / mm), 1), round(float((P[low][1] - y) / mm), 1)])
+    return out
+
+
 class Video:
     """원본: 왼쪽으로 도는 영상과 오른쪽으로 도는 영상의 장과 카메라"""
 
@@ -211,6 +225,7 @@ def measure(T, V, folder, scene="noon", refit=False):
         if sun:
             day = np.asarray(Image.open(os.path.join(sun, "%s-%s.png" % (scene, shot))).convert("RGB")); day = cv2.warpAffine(day, A, (a.shape[1], a.shape[0]), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         out[shot] = dict(d=compare(T, a, pa, head(T, a, pa), b, pb, head(T, b, pb), c["yaw"], p[3], V.ears(p, c["yaw"]), day), yaw=c["yaw"], mm=p[3], a=a, b=b if day is None else day, pa=pa, pb=pb, cam=p)
+        if abs(c["yaw"]) < 45: out[shot]["cover"] = (cover(T, a, p[3], c["yaw"]), cover(T, out[shot]["b"], p[3], c["yaw"]))
     return out
 
 
@@ -246,6 +261,7 @@ def main():
         rep[nm] = dict(mean=mean, raw=raw, shots={s: dict(score=sc[s], diff=m[s]["d"], yaw=m[s]["yaw"]) for s in sc})
         print("%s: %.1f점" % (nm, mean["합"])); print("   ", ", ".join("%s %.0f(%.2f)" % (k, mean[k], raw[k]) for k in WEIGHT)); print("    각도마다", {s: round(sc[s]["합"]) for s in sc})
         print("    귀가 원본에서 벗어난 양(mm, 화면의 오른쪽과 아래가 +): ", {s: m[s]["d"]["_귀"][0][2] for s in m if m[s]["d"]["_귀"]})
+        print("    동공에서 위, 아래 눈꺼풀까지(mm, 원본과 모델): ", {s: m[s]["cover"] for s in m if m[s].get("cover")})
     json.dump(rep, open(os.path.join(dest, "score.json"), "w"), ensure_ascii=False, indent=1); board(sets, scores, os.path.join(dest, "board.jpg"))
 
 
