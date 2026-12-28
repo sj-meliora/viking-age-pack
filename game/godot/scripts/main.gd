@@ -624,7 +624,7 @@ func _use_ui(dt: float) -> void:
 		l = interact.labels()
 		title = interact.title()
 	act_ui.update(dt, title, l)
-	fight_ui.update(dt, train.mode(), act_ui._mm(), train.drawn())
+	fight_ui.update(dt, train.mode(), act_ui._mm())
 	var dk := maxf(use.dark, ride.dark)
 	dark_rect.visible = dk > 0.0
 	dark_rect.color.a = dk
@@ -715,6 +715,7 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 		else:
 			train.view(dt)
 			p = camera.position
+	if not snap: train.shake(dt)
 	world.update_reflection(camera)
 	world.update_grass(p)
 	world.farm.update(p)

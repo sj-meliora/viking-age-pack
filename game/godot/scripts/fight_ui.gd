@@ -2,7 +2,7 @@ class_name FightUI
 extends Control
 # 싸움의 버튼 (#68). 사용자가 정했다: 활은 메뉴처럼 하나씩 누르지 않고 능동적으로 당기고 놓으며, 방패를 들고 막다가 공격을 누르면 친다.
 # 지금은 수련장(training.gd)에서 쓰고, 나중의 전투도 이것을 쓴다. 모양과 수치는 Claude가 정한 결정이다.
-# - 활: 누르고 있으면 당기고, 그 손가락을 끌어 겨누고, 떼면 쏜다. 위의 "거두기"에서 떼면 쏘지 않는다.
+# - 활: 누르고 있으면 당기고, 그 손가락을 끌어 겨누고, 떼면 쏜다. 당긴 세기는 겨누는 점의 둘레에 보인다(training.gd). 위의 "거두기"에서 떼면 쏘지 않는다.
 # - 막기: 누르고 있는 동안 든다. 베기는 댄 순간에 나간다. 막기를 누른 엄지를 베기로 밀어도 베고, 방패는 떼기 전까지 든 채다.
 # - 누르고 있기 어려운 사람을 위해 "한 번 누르기"로 바꿀 수 있다(latch): 막기는 켜고 끄고, 활은 한 번에 당기고 다시 누르면 쏜다.
 
@@ -11,7 +11,7 @@ signal released(id: String, go: bool) # go가 거짓이면 그만둔 것이다
 
 const R_MM := {"cut": 8.2, "guard": 7.2, "bow": 8.6, "drop": 7.0} # 반지름(mm)
 const TEXT := {"cut": "베기", "guard": "막기", "bow": "활", "drop": "거두기"}
-const HELP := {"pell": "막기를 누른 채 베기 · 조이스틱을 밀면 그만두기", "bow": "누른 채 끌어 겨누고, 떼면 쏘기 · 조이스틱을 밀면 그만두기"}
+const HELP := {"pell": "막기를 누른 채 베기 · 조이스틱을 밀면 그만두기", "bow": "누른 채 끌어 겨누고, 떼면 쏘기 · 오래 당길수록 세게"}
 const HELP_LATCH := {"pell": "막기를 눌러 들고 내리기 · 조이스틱을 밀면 그만두기", "bow": "눌러 당기고, 화면을 끌어 겨누고, 다시 눌러 쏘기"}
 
 var input: PlayerInput
@@ -22,7 +22,6 @@ var fingers := {}     # 손가락 → {id: 누른 버튼, at: 지난 자리, on:
 var held := {}        # 이름 → 켜져 있는가
 var alpha := 0.0
 var help := 0.0       # 도움말의 남은 시간
-var ready_k := 0.0    # 활이 당겨진 정도 (0~1)
 var last := ""
 var helped := {}
 
@@ -51,8 +50,7 @@ func drop_all() -> void:
 	fingers.clear()
 	for k in held.keys(): _off(k, false)
 
-func update(dt: float, m: String, mm: float, drawn := 0.0) -> void:
-	ready_k = drawn
+func update(dt: float, m: String, mm: float) -> void:
 	if m != mode:
 		drop_all()
 		mode = m
@@ -153,8 +151,6 @@ func _draw() -> void:
 			if k == "drop" and _over("drop", f.at, 1.15): hot = true
 		draw_circle(c, r, Color(0.92, 0.90, 0.84, 0.86 * a) if hot else Color(0.09, 0.09, 0.08, 0.56 * a), true, -1.0, true)
 		draw_arc(c, r, 0.0, TAU, 56, Color(1, 1, 1, (0.9 if k in ["cut", "bow"] else 0.6) * a), 3.0 if k in ["cut", "bow"] else 2.0, true)
-		if k == "bow" and hot and ready_k > 0.0: # 당긴 만큼 테가 차고, 다 차면 쏠 수 있다
-			draw_arc(c, r + 9.0, -PI / 2.0, -PI / 2.0 + TAU * ready_k, 56, Color(1.0, 0.86, 0.45, a) if ready_k >= 1.0 else Color(1, 1, 1, 0.8 * a), 6.0, true)
 		var fs := int(r * (0.50 if k in ["cut", "guard"] else 0.60 if k == "bow" else 0.40))
 		var w := font.get_string_size(TEXT[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		draw_string(font, c + Vector2(-w * 0.5, (font.get_ascent(fs) - font.get_descent(fs)) * 0.5), TEXT[k], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.1, 0.1, 0.09, a) if hot else Color(1, 1, 1, a))

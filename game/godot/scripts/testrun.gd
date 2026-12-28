@@ -1306,19 +1306,47 @@ func _train() -> void:
 					lo = lo.min(hq)
 					hi = hi.max(hq)
 					if not h.use_on or h.use_w < 0.99: off += 1
-					slide = maxf(slide, feet.call())
+					if tr.phase in ["ready", "guard"] and tr.t > 0.1: slide = maxf(slide, feet.call()) # 내디딘 발이 제자리로 돌아왔는가
 					if not seen and tr.struck:
 						seen = true
 						var q := _gear_at(0.60 if kind == "sword" else 0.335, 0.022 if kind == "sword" else 0.085)
 						gaps.append(snappedf((Vector2(q.x - pell.x, q.z - pell.z).length() - 0.118) * 100.0, 0.1))
-					if tr.phase in ["ready", "guard"] and not tr.queue and i > 1: break
+					if tr.phase in ["ready", "guard"] and not tr.queue and i > 1 and tr.t > 0.15: break
 				if cuts and not seen: bad.append(name + ": 닿지 않음")
 				if tr.phase != ("guard" if c in [3, 4, 5, 6] else "ready"): bad.append(name + ": %d번 뒤의 자세가 %s" % [c, tr.phase])
 				swing.append(snappedf(lo.distance_to(hi), 0.01))
+			# 이어 치기: 누르고 있는 듯 거듭 누르면 세 번이 내디딘 자리에서 이어지고, 막은 채로는 두 번이 이어진다
+			for g in [false, true]:
+				if g: tr.press("guard")
+				for i in int(1.0 / dt): _step(dt, IDLE)
+				var seq := []
+				var gap := 0.0
+				for i in int(3.6 / dt):
+					if seq.size() < (2 if g else 3): tr.press("cut")
+					var h0 := tr.hits
+					var was := {}
+					for b in ["toe.L", "toe.R"]: was[b] = h.bone_world(b)
+					var c0 := tr.clip
+					_step(dt, IDLE)
+					if tr.clip != c0: # 동작을 갈아탈 때 디딘 발이 튀는가
+						for k in 4:
+							for b in was: if was[b].y < h.position.y + 0.06: gap = maxf(gap, Vector2(h.bone_world(b).x - was[b].x, h.bone_world(b).z - was[b].z).length() * 1000.0)
+							_step(dt, IDLE)
+					if tr.hits > h0:
+						seq.append(tr.clip.get_slice("_", 1))
+						var q := _gear_at(0.60 if kind == "sword" else 0.335, 0.022 if kind == "sword" else 0.085)
+						gaps.append(snappedf((Vector2(q.x - pell.x, q.z - pell.z).length() - 0.118) * 100.0, 0.1))
+						if seq.size() == (2 if g else 3): break
+				tr.queue = false
+				for i in int(1.3 / dt): _step(dt, IDLE)
+				print("  이어 치기 %s, 갈아탈 때 디딘 발 %.0f mm" % [seq, gap])
+				if seq != (["cut1s", "cut2sc"] if g else ["cut1", "cut2c", "cut3c"]): bad.append(name + ": 이어 치기 %s" % [seq])
+				if gap > 60.0: bad.append(name + ": 갈아탈 때 발이 튐 %.0f mm" % gap)
+			tr.release("guard")
 			for i in 90: _step(dt, IDLE)
 			print("%s: 닿는 때 날과 말뚝의 겉 사이 %s cm, 발이 밀린 거리 %.1f mm, 손이 움직인 폭 %s m, 동작이 꺼진 장 %d" % [name, gaps, slide, swing, off])
 			if off > 0: bad.append(name + ": 동작이 꺼짐")
-			if swing.slice(0, 3).min() < 0.7 or swing.slice(4, 7).min() < 0.7 or minf(swing[3], swing[7]) < 0.10: bad.append(name + ": 몸이 움직이지 않음 %s" % [swing])
+			if swing.slice(0, 3).min() < 0.7 or swing.slice(4, 7).min() < 0.7 or minf(swing[3], swing[7]) < 0.08: bad.append(name + ": 몸이 움직이지 않음 %s" % [swing])
 			for g in gaps:
 				if absf(g) > 2.0: bad.append(name + ": 날이 말뚝과 %.1f cm" % g)
 			if slide > 12.0: bad.append(name + ": 발이 밀림")
@@ -1396,9 +1424,30 @@ func _train() -> void:
 			if q.length() > 0.1 and shot[1] == "과녁": bad.append("활: 빗나가야 할 화살이 과녁에 꽂힘")
 			if line > 4.0: bad.append("활: 화살이 겨눈 쪽을 보지 않음 %.1f도" % line)
 			while tr.phase != "ready": _step(dt, IDLE)
+		# 약하게: 덜 당기고 떼면 점보다 아래에, 마름모가 가리킨 곳에 떨어진다. 세게 당길수록 멀리 간다
+		tr.aim = Vector2.ZERO
+		var drops := []
+		for want_p in [0.3, 0.6, 0.85]:
+			tr.press("bow")
+			var n := 0
+			while tr.power() < want_p and n < 200:
+				_step(dt, IDLE)
+				n += 1
+			var says := tr._landing()
+			var mid := tr._goal()
+			var p := tr.power()
+			tr.release("bow")
+			for i in 150: _step(dt, IDLE)
+			var sh: Array = tr.shots[-1]
+			var tip: Vector3 = sh[0].position + sh[0].basis.z * 0.74
+			drops.append(mid.y - says.y)
+			print("활 세기 %.2f: 겨눈 곳보다 %.2f m 아래를 가리킴, %s에 꽂힘, 가리킨 곳에서 %.2f m" % [p, mid.y - says.y, sh[1], tip.distance_to(says)])
+			if sh[1] == "과녁" and tip.distance_to(says) > 0.45: bad.append("활: 약하게 쏜 화살이 가리킨 곳과 다름")
+		if not (drops[0] > drops[1] and drops[1] > drops[2] and drops[2] > 0.0): bad.append("활: 세기의 차이가 없음 %s" % [drops])
+		while tr.phase != "ready": _step(dt, IDLE)
 		var had := tr.shots.size()
 		tr.press("bow")
-		for i in 30: _step(dt, IDLE)
+		for i in 20: _step(dt, IDLE)
 		tr.release("bow") # 덜 당기고 떼면 거둔다
 		for i in 90: _step(dt, IDLE)
 		if tr.shots.size() != had or tr.phase != "ready": bad.append("활: 덜 당기고 떼었는데 거두지 않음 (%s)" % tr.phase)

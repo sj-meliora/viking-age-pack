@@ -414,16 +414,18 @@ CPU로 그린 값이라 폰의 시간과는 다르다. 폰에서는 아직 재�
 
 - **무술 훈련 (`training.gd`, #68):** 수련장의 말뚝에서 "검과 방패"나 "손도끼와 방패"를, 과녁에서 "활쏘기"를 고른다(사용자가 정함). 방법과 수치는 Claude가 정한 결정이다.
   - **조작 (`fight_ui.gd`):** 나중의 전투에서도 그대로 쓰려고 만든 둥근 버튼이다. 방향은 사용자가 정했고, 까닭은 [위키](../wiki/world/training-yard.md)에 있다.
-  - **말뚝:** "막기"를 누르고 있는 동안 방패를 든다. 든 채로 "베기"를 누르면 베고 방패로 돌아온다. 막기를 누른 엄지를 베기로 밀어도 벤다. 베기는 높게, 낮게, 가운데로 이어지고, 누른 뒤 0.6초에 닿는다.
-  - **활:** 화살을 메긴 채 기다린다. "활"을 누르고 있으면 당기고, 그 손가락을 끌어 겨누고, 떼면 쏜다. 버튼의 테가 다 차기 전에 떼거나 위의 "거두기"에서 떼면 쏘지 않는다. 당기자마자 놓거나 오래 들고 있으면 흔들린다. 화살은 14대까지 꽂혀 있다.
+  - **말뚝:** "베기"는 사선으로 내려 베기, 손등으로 가르기, 뒷발을 내디디며 내려찍기의 셋으로 이어진다. "막기"를 누르고 있는 동안 웅크려 방패를 든다. 든 채로 베면 다른 공격이 나간다: 방패로 들이받고 그 위로 내려찍기, 방패 밑으로 다리 베기. 막기를 누른 엄지를 베기로 밀어도 벤다.
+  - **활:** 화살을 메긴 채 기다린다. "활"을 누르고 있으면 당기고, 그 손가락을 끌어 겨누고, 떼면 쏜다. 겨누는 점의 둘레에 게이지가 차오르고, 끝까지 당기면 주황색이 된다. 덜 당기면 느리게 날아가 처지며, 닿을 자리를 마름모로 보여 준다. 눈금에 못 미치거나 위의 "거두기"에서 떼면 쏘지 않는다.
   - **한 번 누르기:** 화면 위의 "막기·활" 버튼으로 바꾼다. 막기는 한 번 눌러 켜고 끄고, 활은 한 번에 당기고 다시 누르면 쏜다.
   - **그만두기:** 조이스틱을 민다.
-  - **만드는 것:** 동작은 [`pipeline/humanoid/training_motion.py`](../pipeline/humanoid/training_motion.py), 목검과 도끼와 화살은 [`pipeline/structures/gear.py`](../pipeline/structures/gear.py), 소리는 [`pipeline/sound/make_training.py`](../pipeline/sound/make_training.py)다. 활은 당기는 만큼 휘어야 해서 게임이 식으로 만든다.
-  - **시험:** `--headless -- --test=train`이 닿는 때 날과 말뚝의 틈(2 cm), 디딘 발의 밀림(12 mm), 화살이 겨눈 곳에 꽂히는지, 터치로 누르고 밀고 떼는 조작이 되는지를 본다. `--test=trainfilm --kind=sword|axe|bow --shots=이름:동작:시각,… --cam=방위:거리:높이 --out=<폴더>`는 그 장면을 굽는다.
+  - **만드는 것:** 동작은 [`pipeline/humanoid/training_motion.py`](../pipeline/humanoid/training_motion.py)와 [`fight_motion.py`](../pipeline/humanoid/fight_motion.py), 목검과 도끼와 화살은 [`pipeline/structures/gear.py`](../pipeline/structures/gear.py), 소리는 [`pipeline/sound/make_training.py`](../pipeline/sound/make_training.py)다. 활은 당기는 만큼 휘어야 해서 게임이 식으로 만든다.
+  - **시험:** `--headless -- --test=train`이 닿는 때 날과 말뚝의 틈(2 cm), 디딘 발이 제자리로 돌아오는지(12 mm), 이어 치기, 화살이 겨눈 곳에 꽂히는지, 터치로 누르고 밀고 떼는 조작이 되는지를 본다. `--test=trainfilm --kind=sword|axe|bow --shots=이름:동작:시각,… --cam=방위:거리:높이 --out=<폴더>`는 그 장면을 굽는다.
 
 ![방패를 들기, 든 채로 베기, 당기는 중, 다 당긴 활](screenshots/fight-controls.jpg)
 
-![뒤로 당기기, 베기, 막기, 도끼, 화살 메기기, 당기기](screenshots/training.jpg)
+![위: 준비, 감기, 내려 베기, 머리 위로 감기. 아래: 내려찍기, 막기, 들이받기, 방패 너머로 찍기](screenshots/fight-moves.jpg)
+
+![활의 게이지: 약하게, 중간, 끝까지](screenshots/bow-gauge.jpg)
 
 - **배 타기 (`boat_ride.gd`, `rowing.gd`, `wake.gd`, #59~#61, Claude가 정한 결정):** 낚시(마일스톤 6)의 바탕이다. 사용자가 집 앞에는 넣지 않기로 해서, main의 게임에서는 버튼이 뜨지 않는다(`AT_HOME`). [원해](../wiki/world/open-sea.md)로 옮길 때까지 시험과 사전 릴리즈에서만 쓴다. 선착장의 배 옆에서 "배 타기"를 누르면 주인공이 배에 앉고, 조이스틱을 민 쪽으로 노를 저어 간다. 배를 맨 자리에서 7 m 안에서는 "내리기", 멀리에서는 "선착장으로 돌아가기"가 뜬다.
   - **범위:** 농장 앞의 240 m × 140 m다. 그림은 [`design/boat-range.jpg`](design/boat-range.jpg)다(`python3 game/design/boat_range.py <게임의 data 폴더> <길.json> <출력.jpg>`). `PATH`는 "재기"와 구간 굽기가 늘 같은 물을 지나도록 남겨 둔 길이다.
