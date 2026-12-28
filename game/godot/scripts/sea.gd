@@ -50,6 +50,8 @@ var parts: Array[MeshInstance3D] = []
 var lands: Array[MeshInstance3D] = []
 var hidden := []
 var _redone := -1
+var _home: Array[Node3D] = []
+var _listed := ""
 var _season := ""
 var menu: SeaMenu
 var flock: Flock # 오늘의 어장과 그 위의 새 떼 (#80)
@@ -81,7 +83,7 @@ func tick(dt: float) -> void:
 	if not on: return
 	if _redone != world.redone: # 계절이나 시각을 바꾸면 집의 밭, 눈, 횃불이 다시 켜져서 수평선에 떠 보인다
 		_redone = world.redone
-		_clear(world)
+		_put_all_away(world.season != _listed)
 	menu.step(dt)
 	flock.step(dt, main.ride.at)
 	coast_mat.set_shader_parameter("snow_line", SNOW_LINE[world.season])
@@ -167,7 +169,7 @@ func enter() -> void:
 	if parts.is_empty(): _build()
 	on = true
 	flock.pick(Vector2(info.enter[0], info.enter[1]), PI - deg_to_rad(info.enter[2]))
-	_clear(world)
+	_put_all_away(true)
 	_season = world.season
 	world.wx = wx
 	wx.settle()
@@ -219,18 +221,24 @@ func leave() -> void:
 	main.camera.far = _far
 	_fog(1.0)
 
-# 배와 해만 남기고 집의 것을 모두 숨긴다. 배를 품은 마디는 그 안을 다시 고른다
-func _clear(top: Node) -> void:
+# 배와 해만 남기고 집의 것을 모두 숨긴다. 시각이 흐르는 동안에는 장마다 부르므로, 목록은 새 마디가 생길 수 있는 계절의 바뀜에만 다시 만든다
+func _put_all_away(anew: bool) -> void:
+	if anew:
+		_listed = world.season
+		_home.clear()
+		_list(world)
+	for n in _home:
+		if not is_instance_valid(n) or not n.visible: continue
+		n.visible = false
+		hidden.append(n)
+
+# 배를 품은 마디는 그 안을 다시 고른다
+func _list(top: Node) -> void:
 	var boat: Node3D = world.yard.boats[0][0]
 	for n in top.get_children():
 		if n == boat or n is Light3D: continue
-		if n.is_ancestor_of(boat): _clear(n)
-		elif n is Node3D: _put_away(n)
-
-func _put_away(n: Node3D) -> void:
-	if not n.visible: return
-	n.visible = false
-	hidden.append(n)
+		if n.is_ancestor_of(boat): _list(n)
+		elif n is Node3D: _home.append(n)
 
 # 물의 판을 카메라 밑으로 옮긴다
 func follow(cam: Camera3D) -> void:

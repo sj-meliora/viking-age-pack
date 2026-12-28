@@ -2253,6 +2253,11 @@ func _weather() -> void:
 		if main.ride.rig.on(): bad.append("돛이 내려가지 않음")
 	print("눈보라에서 올린 돛 %.2f" % up)
 	stray.call("눈보라")
+	var cost := {"집을 숨기는 셈": s._put_all_away.bind(false), "날씨의 셈": s.wx.step.bind(dt), "비와 눈의 자리": s.wx.draw.bind(dt, main.camera), "하늘과 빛을 새로 정하는 셈": main.world.apply_mood.bind(main.world.mood)}
+	for k in cost:
+		var t0 := Time.get_ticks_usec()
+		for i in 60: cost[k].call()
+		print("  %s %.0f us" % [k, (Time.get_ticks_usec() - t0) / 60.0])
 	main.sea.menu.toggle(true)
 	main.sea.menu.home()
 	for i in 90: _step(dt, none)
