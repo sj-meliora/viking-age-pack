@@ -1,13 +1,13 @@
 class_name Bench
 extends Node
-# 폰에서 한 번 눌러 그리는 빠르기를 재는 길 (#26). 정해 둔 네 자리(처음 화면, 물가, 숲 비탈, 집 안)를
-# 7.5초씩 돌며 프레임마다 걸린 시간을 모은다. 자리를 옮긴 직후 0.5초는 풀과 그림자를 새로 만드느라 튀므로 세지 않는다.
+# 폰에서 한 번 눌러 그리는 빠르기를 재는 길 (#26). 정해 둔 여덟 자리(처음 화면, 물가, 달리기, 숲 비탈, 원해, 섬 근처, 눈보라, 집 안)를
+# 6초씩 돌며 프레임마다 걸린 시간을 모은다. 자리를 옮긴 직후 0.5초는 풀과 그림자를 새로 만드느라 튀므로 세지 않는다.
 # 끝나면 평균 fps, 느린 1%의 fps, 자동 화질이 머문 해상도의 비율, GPU 시간을 돌려준다. (길과 셈은 Claude가 정한 결정)
 # Godot이 넘겨주는 delta는 고르게 다듬어진 값이라, 화면에 나가는 간격이 33/25/42 ms로 흔들려도 30 fps로 고르게 보인다.
 # 그래서 실제 시계(Time.get_ticks_usec)로 잰 간격도 모아, 목표(33.3 ms)에서 4.2 ms(120 Hz 화면의 반 칸) 넘게
 # 벗어난 프레임의 몫을 "고르지 않은 프레임"으로 센다. 움직이는 물결이 덜컥거리며 떨려 보이는지 가늠하는 값이다.
 
-# 네 자리를 돈 뒤에는 처음 화면에 멈춰서, 무리를 하나씩 숨기며 GPU 시간이 얼마나 줄어드는지 잰다. 무엇이 무거운지는
+# 자리를 다 돈 뒤에는 처음 화면에 멈춰서, 무리를 하나씩 숨기며 GPU 시간이 얼마나 줄어드는지 잰다. 무엇이 무거운지는
 # 폰에서만 알 수 있어서다. 이 환경에서는 CPU로 그리므로 GPU 시간이 뜻이 없다. 부하가 줄면 GPU가 빠르기를 스스로
 # 낮춰 시간이 줄지 않은 것처럼 보이므로, 재는 동안에는 30 fps 제한을 풀어 GPU를 끝까지 쓰게 한다. (Claude가 정한 결정)
 
@@ -19,6 +19,8 @@ var PROBE_N := 26 # 재는 프레임
 const IDLE := {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
 const RUN := {"x": 0.0, "y": -1.0, "m": 1.0, "run": true}
 const WALK := {"x": 0.0, "y": -1.0, "m": 0.5, "run": false}
+# 뱃머리를 눈이 날아오는 쪽으로 두고 파도를 맞받는다
+const STORM := {"ship": true, "season": "winter", "at": Vector2(560, 260), "head": -106.0}
 const SKIP := 0.5 # 자리를 옮긴 뒤 세지 않는 시간(초)
 
 var main
@@ -62,7 +64,10 @@ func start() -> void:
 		{"name": "달리기", "pos": Vector2(-20, 17), "yaw": PI / 2.0, "cam": [PI * 1.5, 0.14, 4.2], "stick": RUN, "spin": 0.0},
 		{"name": "숲 비탈", "pos": Vector2(6, -26), "yaw": PI, "cam": [0.0, 0.2, 5.0], "stick": WALK, "spin": 0.0},
 		# 원해: 솟는 물이 화면의 절반이고, 집의 것은 모두 숨는다. 노를 저으며 산 쪽으로 간다 (#75)
-		{"name": "원해", "sea": true, "pos": Vector2(st.pos[0], st.pos[1]), "yaw": st.hero_yaw, "cam": [0.0, 0.20, 5.4], "stick": WALK, "spin": 0.05},
+		{"name": "원해", "sea": {}, "pos": Vector2(st.pos[0], st.pos[1]), "yaw": st.hero_yaw, "cam": [0.0, 0.20, 5.4], "stick": WALK, "spin": 0.05},
+		# 바닥이 비치는 얕은 물 (#78)과, 가장 무거울 겨울의 눈보라 속 레이드 배 (#64). 끝나면 계절과 날씨를 되돌린다 (Claude가 정한 결정)
+		{"name": "섬 근처", "sea": {"at": Vector2(-640, -500), "head": -90.0, "look": -50.0}, "pos": Vector2(st.pos[0], st.pos[1]), "yaw": st.hero_yaw, "cam": [0.0, 0.20, 5.4], "stick": IDLE, "spin": 0.05},
+		{"name": "눈보라", "sea": STORM, "pos": Vector2(st.pos[0], st.pos[1]), "yaw": st.hero_yaw, "cam": [0.0, 0.20, 17.0], "stick": WALK, "spin": 0.0},
 		{"name": "집 안", "pos": hall, "yaw": PI / 2.0 + hy, "cam": [-PI / 2.0 + 0.25 + hy, 0.18, 4.2], "stick": IDLE, "spin": 0.08},
 	]
 	saved = {"pos": main.hero.position, "yaw": main.hero.yaw, "cam": main.cam.duplicate()}
@@ -94,22 +99,40 @@ func _next() -> void:
 		_probe_start()
 		return
 	var s: Dictionary = segs[seg]
+	_calm()
 	main.ride.cancel()
 	main.hero.place(s.pos.x, s.pos.y, s.yaw)
 	main.cam.yaw = s.cam[0]
-	if s.has("sea"): _to_sea()
+	if s.has("sea"): _to_sea(s.sea)
 	main.cam.pitch = s.cam[1]
 	main.cam.dist = s.cam[2]
+	last_us = 0 # 자리를 옮기느라 든 시간은 그리는 간격이 아니다
 	main._update_camera(0.0, true)
 	main.input.override = s.stick
 
-func _to_sea() -> void:
+# 배, 계절, 자리(x, z), 뱃머리의 각(도, 180이 북쪽), 배에서 본 카메라의 각(도)
+var _was := [] # 눈보라를 만들기 전의 계절과 날씨
+func _to_sea(o := {}) -> void:
+	if o.has("ship"): RaidShip.fit(main)
 	main.sea.enter()
-	main.cam.yaw = main.ride.yaw + PI
+	if o.has("season"):
+		_was = [main.world.season, main.world.mood]
+		main.world.set_season(o.season)
+		main.world.apply_mood("cloud")
+		main.sea.wx.settle()
+	if o.has("at"): main.ride.sail(o.at, deg_to_rad(o.head))
+	main.cam.yaw = main.ride.yaw + PI + deg_to_rad(o.get("look", 0.0))
 	main.cam.pitch = 0.20
-	main.cam.dist = 5.4
+	main.cam.dist = 17.0 if o.has("ship") else 5.4
 	main._update_camera(0.0, true)
 	main.input.override = IDLE
+
+func _calm() -> void:
+	if _was.is_empty(): return
+	main.world.set_season(_was[0])
+	main.world.apply_mood(_was[1])
+	main.sea.wx.settle()
+	_was = []
 
 func _process(delta: float) -> void:
 	if not running: return
@@ -214,6 +237,13 @@ func _probe_start() -> void:
 		_hide("원해의 뭍", [main.sea.lands]),
 		_hide("배와 사람", [[main.hero, main.world.yard.boats[0][0]]]),
 		{"name": "원해 전체", "off": nop, "on": func(): main.ride.cancel()},
+		{"name": "눈보라 전체", "off": _to_sea.bind(STORM), "on": nop},
+		{"name": "눈발", "off": func(): main.sea.wx.visible = false, "on": func(): main.sea.wx.visible = true},
+		_hide("눈보라의 물", [main.sea.parts]),
+		{"name": "노 젓는 사람들", "off": func(): main.ride.crew.visible = false, "on": func(): main.ride.crew.visible = true},
+		{"name": "눈보라 전체", "off": nop, "on": func():
+			_calm()
+			main.ride.cancel()},
 	]
 	probes = _with_base(probes, "전체")
 	probe_out = []
@@ -370,7 +400,7 @@ static func text(r: Dictionary) -> String:
 	var parts := []
 	for s in r.segments: parts.append("%s %.1f/%.0f/%.0f%% (%.1f)" % [s.name, s.fps, s.get("low1", 0.0), s.get("uneven", 0.0), s.get("gpu", 0.0)])
 	lines.append("자리마다 평균/느린 1%% fps/고르지 않은 몫 (GPU ms): %s," % ", ".join(parts.slice(0, 3)))
-	lines.append("    " + ", ".join(parts.slice(3)))
+	for i in range(3, parts.size(), 4): lines.append("    " + ", ".join(parts.slice(i, i + 4)))
 	if r.get("why", "") != "": lines.append("%d장에서 낮춘 까닭: %s" % [r.pick, r.why])
 	if r.get("breaks", 0) > 0: lines.append("재는 도중에 멈춘 횟수 %d (멈춘 동안은 세지 않음)" % r.breaks)
 	var all: Array = r.get("probe", [])
@@ -380,7 +410,11 @@ static func text(r: Dictionary) -> String:
 			cut = i
 			break
 	var pr := all.slice(0, cut)
-	var out := all.slice(cut)
+	var end := all.size()
+	for i in range(all.size() - 1, -1, -1):
+		if all[i][0] == "눈보라 전체": end = i
+	var out := all.slice(cut, end)
+	var storm := all.slice(end)
 	if pr.size() > 2 and float(pr[0][1]) > 0.0:
 		var q := savings(pr, "전체")
 		var b := _base_range(pr, "전체")
@@ -394,6 +428,10 @@ static func text(r: Dictionary) -> String:
 		var w := []
 		for x in savings(out, "원해 전체"): w.append("%s %.1f" % [x[1], x[0]])
 		lines.append("원해 (전체 %.1f~%.1f ms): %s" % [out[0][1], out[-1][1], ", ".join(w)])
+	if storm.size() > 2 and float(storm[0][1]) > 0.0:
+		var w := []
+		for x in savings(storm, "눈보라 전체"): w.append("%s %.1f" % [x[1], x[0]])
+		lines.append("눈보라 (전체 %.1f~%.1f ms): %s" % [storm[0][1], storm[-1][1], ", ".join(w)])
 	lines.append("CPU: 계산 %.1f ms (느린 1%% %.1f ms), 그리기 준비 %.1f ms" % [r.get("step_ms", 0.0), r.get("step_p99", 0.0), r.get("cpu_ms", 0.0)])
 	lines.append("%s   화질 %s   화면 %s   %d프레임, %.0f초" % [r.get("when", ""), r.quality, r.screen, r.frames, r.seconds])
 	lines.append("기기 %s   %s" % [r.device, r.os])

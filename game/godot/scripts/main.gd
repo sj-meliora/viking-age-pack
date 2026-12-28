@@ -214,7 +214,7 @@ func _build_ui() -> void:
 	_time_label()
 	btn_sound = _button(row2, "", _on_sound)
 	btn_photo = _button(row2, "사진", func(): take_photo(false))
-	btn_bench = _button(row2, "재기 (45초)", start_bench)
+	btn_bench = _button(row2, "재기 (1분)", start_bench)
 	input.blockers = [btn_outfit, btn_model, btn_quality, btn_smooth, btn_mood, btn_swap, btn_season, btn_time, btn_sound, btn_photo, btn_bench]
 
 	# 사람이나 물건 가까이에서만 뜨는 버튼. 화면을 돌리는 엄지손가락 가까이에 둔다
