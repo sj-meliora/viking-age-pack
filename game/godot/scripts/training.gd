@@ -107,7 +107,7 @@ func setup(m) -> void:
 	main.ui_root.add_child(dot)
 	ok = true
 
-# 겨누는 자리의 점과, 그 둘레의 게이지. 당길수록 고리가 좁아지며 차오른다. 화살이 실제로 닿을 자리는 작은 마름모로 보인다:
+# 겨누는 자리의 점과, 그 둘레의 게이지(3/4 고리와 색은 사용자가 정했다). 당길수록 좁아지며 차오르고, 초록에서 노랑, 주황으로 바뀐다. 화살이 실제로 닿을 자리는 작은 마름모로 보인다:
 # 약하게 당기면 점의 아래로 처지고, 세게 당길수록 올라와 점에 겹친다
 func _dot() -> void:
 	var c := dot.size * 0.5
@@ -120,13 +120,15 @@ func _dot() -> void:
 	dot.draw_circle(c, 3.8, Color(0, 0, 0, 0.45 * a), true, -1.0, true)
 	dot.draw_circle(c, 2.5, Color(1, 1, 1, 0.95 * a), true, -1.0, true)
 	if not on or not clip in ["bow_pull", "bow_hold"]: return
-	var ink := Color(1.0, 0.42, 0.10) if full else Color(1, 1, 1) if p >= WEAK else Color(0.75, 0.75, 0.75)
-	dot.draw_arc(c, r, 0.0, TAU, 56, Color(0.05, 0.05, 0.05, 0.50 * a), 15.0, true)
-	if p > 0.01: dot.draw_arc(c, r, PI * 0.5 - PI * p, PI * 0.5 + PI * p, 56, Color(ink, 0.95 * a), 8.0 if not full else 12.0, true) # 아래에서 양쪽으로 차오른다
-	var k := PI * WEAK # 쏠 수 있는 세기의 눈금
-	for g in [-k, k]:
-		var u := Vector2.DOWN.rotated(g)
-		dot.draw_line(c + u * (r - 9.0), c + u * (r + 11.0), Color(1, 1, 1, 0.9 * a), 3.0, true)
+	var green := Color(0.36, 0.82, 0.30)
+	var yellow := Color(1.0, 0.86, 0.18)
+	var ink := green.lerp(yellow, smoothstep(0.30, 0.62, p)).lerp(Color(1.0, 0.42, 0.10), smoothstep(0.70, 0.98, p))
+	const A0 := PI * 0.75 # 왼쪽 아래에서 시작해 시계 방향으로 3/4 바퀴. 아래는 비워서 처지는 화살의 자리가 가리지 않는다
+	const TURN := PI * 1.5
+	dot.draw_arc(c, r, A0 - 0.03, A0 + TURN + 0.03, 56, Color(0.05, 0.05, 0.05, 0.50 * a), 15.0, true)
+	if p > 0.01: dot.draw_arc(c, r, A0, A0 + TURN * p, 56, Color(ink, (0.95 if p >= WEAK else 0.6) * a), 9.0 if not full else 12.0, true)
+	var u := Vector2.RIGHT.rotated(A0 + TURN * WEAK) # 쏠 수 있는 세기의 눈금
+	dot.draw_line(c + u * (r - 9.0), c + u * (r + 11.0), Color(1, 1, 1, 0.9 * a), 3.0, true)
 	if p < WEAK or full: return
 	var at: Vector3 = _landing()
 	if main.camera.is_position_behind(at): return
