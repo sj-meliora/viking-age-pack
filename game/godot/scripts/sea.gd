@@ -49,6 +49,9 @@ var mat: ShaderMaterial
 var coast_mat: ShaderMaterial
 static var GLEAM := Vector2(3.2, 1.1) # 이 노출을 넘으면 물에 비친 하늘을 줄인다: (노출, 지수) (Claude가 정한 결정)
 static var NET := 1.0 # 얕은 물의 바닥에 맺히는 빛그물의 세기 (#78, Claude가 정한 결정)
+# 겨울의 큰 파도는 섬 가까이에서 이만큼으로 낮아진다. 그대로 두면 골이 섬의 메시가 끝나는 5 m보다 깊이 꺼져서, 잘린 밑동이 검은 조각으로 드러난다.
+# 실제 바다의 파도도 얕은 곳에서 부서지고 낮아진다 (#78, Claude가 정한 결정)
+static var SHORE := 0.35
 static var NIGHT_LAND := 0.4 # 밤에 섬과 산, 물거품의 밝기에 곱하는 값 (Claude가 정한 결정)
 var parts: Array[MeshInstance3D] = []
 var lands: Array[MeshInstance3D] = []
@@ -112,7 +115,37 @@ func _waves(dt: float) -> void:
 		_ph[i] = fposmod(_ph[i] - _w[i] * dt, TAU)
 		packed[i] = Vector4(_k[i].x, _k[i].y, _ph[i], WAVES[i][2] * (heave * lerpf(1.0, LEADER[i], wx.wild if on else 0.0) if i < SWELLS else (breeze if breeze <= 1.0 else pow(breeze, GROW[i]))))
 	if mat != null: mat.set_shader_parameter("wave", packed)
-	if coast_mat != null: coast_mat.set_shader_parameter("swell", packed[0])
+	_calm_k = (1.0 - SHORE) * wx.wild if on else 0.0
+	_even = _calm_k <= 0.0 or _open(main.ride.at)
+	if mat != null: mat.set_shader_parameter("calm_k", _calm_k)
+	if coast_mat != null: coast_mat.set_shader_parameter("swell", Vector4(packed[0].x, packed[0].y, packed[0].z, packed[0].w * (1.0 - _calm_k)))
+
+# ---- 섬 가까이에서 파도가 낮아지는 정도 (pipeline/terrain/offshore_calm.py). 셰이더의 calm()과 같은 셈이다
+var _calm := PackedByteArray() # 0 섬, 255 먼바다
+var _calm_k := 0.0
+var _even := true # 배 둘레가 모두 먼바다다. 그러면 표를 읽지 않는다
+var _even_at := Vector2.ZERO
+func _open(at: Vector2) -> bool:
+	_even_at = at
+	var c: Dictionary = info.calm
+	var i := int((at.x - c.x0) / c.step)
+	var j := int((at.y - c.z0) / c.step)
+	for b in range(j - 4, j + 6):
+		for a in range(i - 4, i + 6):
+			if _calm[clampi(b, 0, int(c.nz) - 1) * int(c.nx) + clampi(a, 0, int(c.nx) - 1)] < 255: return false
+	return true
+
+func calm(p: Vector2) -> float:
+	if _calm_k <= 0.0 or (_even and p.distance_squared_to(_even_at) < 3600.0): return 1.0
+	var c: Dictionary = info.calm
+	var nx := int(c.nx)
+	var u := clampf((p.x - c.x0) / c.step, 0.0, nx - 1.001)
+	var v := clampf((p.y - c.z0) / c.step, 0.0, c.nz - 1.001)
+	var i := int(u)
+	var j := int(v)
+	var o := j * nx + i
+	var q := lerpf(lerpf(_calm[o], _calm[o + 1], u - i), lerpf(_calm[o + nx], _calm[o + nx + 1], u - i), v - j) / 255.0
+	return lerpf(1.0, q, _calm_k)
 
 # 가장 긴 너울의 빠르기에 견준, 그 너울을 따라가는 빠르기
 func chase(v: Vector2) -> float:
@@ -127,12 +160,12 @@ func height(p: Vector2, ahead := 0.0) -> float:
 		for i in packed.size():
 			var w: Vector4 = packed[i]
 			o += _dir[i] * (w.w * cos(w.x * q.x + w.y * q.y + w.z - _w[i] * ahead))
-		q = p - o
+		q = p - o * calm(q)
 	var h := 0.0
 	for i in packed.size():
 		var w: Vector4 = packed[i]
 		h += w.w * sin(w.x * q.x + w.y * q.y + w.z - _w[i] * ahead)
-	return h
+	return h * calm(q)
 
 # 배가 물결을 탄다: 배 밑의 물이 이루는 평면을 무거운 배가 조금 늦게 따라간다.
 # 돌려주는 값: 이물이 숙는 각, 옆으로 기우는 각, 떠오르는 높이(m)
@@ -325,6 +358,10 @@ func _coast() -> void:
 	for m in [coast_mat, mat]:
 		m.set_shader_parameter("land_map", map)
 		m.set_shader_parameter("land_rect", rect)
+	_calm = FileAccess.get_file_as_bytes("res://data/offshore-calm.bin")
+	var c: Dictionary = info.calm
+	mat.set_shader_parameter("calm_map", ImageTexture.create_from_image(Image.create_from_data(int(c.nx), int(c.nz), false, Image.FORMAT_R8, _calm)))
+	mat.set_shader_parameter("calm_rect", Vector4(c.x0 - c.step * 0.5, c.z0 - c.step * 0.5, 1.0 / (c.nx * c.step), 1.0 / (c.nz * c.step)))
 	for p in info.parts:
 		var nv := int(p.verts)
 		var at := int(p.off)

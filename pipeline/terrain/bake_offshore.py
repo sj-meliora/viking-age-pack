@@ -2,6 +2,7 @@
 
 쓰는 법: python3 bake_offshore.py <나올 폴더>
 - offshore.bin, offshore.json: 조각마다의 점(x, y, z와 법선의 x, z)과 삼각형, 배가 읽는 깊이의 격자.
+- offshore-calm.bin: 섬 가까이에서 큰 파도가 낮아지는 정도 (offshore_calm.py). 20 m마다 0~255.
 - offshore-chart.png: 빠른 메뉴에 띄우는 어장의 작은 지도.
 - offshore-map.png: 10 m마다의 땅의 기울기(R, G)와 우묵한 정도(B), 떨어진 물가까지의 거리(A).
 좌표는 게임의 것이다: x = 동쪽, z = -북쪽, y = 물 높이에서 잰 높이.
@@ -21,6 +22,7 @@ from scipy import ndimage
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import offshore as O  # noqa: E402
+import offshore_calm  # noqa: E402
 
 N = 2048
 DX, DY = 10.0, 10.0               # 그림(offshore-map.png)의 화소
@@ -160,6 +162,7 @@ def main(out):
                    range=[cx, -cy, ax, ay], source="© Kartverket, CC BY 4.0 (AWS Terrain Tiles)", chart=chart,
                    map=dict(x0=float(gx[0]), z0=-(Y0 + DY * N), w=DX * N, h=DY * N),
                    stats=dict(tris=int(len(tri)), top=float(h.max()))), open(out / "offshore.json", "w"), ensure_ascii=False, indent=1)
+    offshore_calm.bake(out)
     # 그림: 기울기와 우묵한 정도. 메시가 성긴 먼 산도 바위의 결이 보이게 한다
     H = field(X0 + DX * np.arange(N), Y0 + DY * np.arange(N))[2]
     dy, dx = np.gradient(H, DY, DX)

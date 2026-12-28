@@ -1869,6 +1869,21 @@ func _ram() -> void:
 	if low < 0.5: bad.append("카메라가 물에 가까움")
 	if acc > 0.0020: bad.append("카메라가 튐")
 	if head and r.spray.slams < 5: bad.append("물보라가 튀지 않음")
+	# 섬의 메시는 물 밑 5 m에서 끝난다. 물결이 모두 겹쳐 꺼져도 그 밑동이 드러나지 않아야 한다
+	var dip := 0.0
+	for w in s.packed: dip += w.w
+	var c: Dictionary = s.info.calm
+	var area := Rect2(c.x0, c.z0, (c.nx - 1) * c.step, (c.nz - 1) * c.step) # 배가 다니는 범위에서 700 m까지. 더 먼 물은 평평하게 그린다
+	var bare := 0
+	var most := 0.0
+	for m in s.lands:
+		for v in m.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+			if v.y > -4.9 or not area.has_point(Vector2(v.x, v.z)): continue
+			var d: float = dip * s.calm(Vector2(v.x, v.z))
+			most = maxf(most, d)
+			bare += int(d > 4.9)
+	print("  섬의 밑동: 가장 깊은 골 %.1f m, 섬의 가장자리에서는 %.1f m, 드러날 수 있는 점 %d" % [dip, most, bare])
+	if bare > 0: bad.append("파도의 골에서 섬의 밑동이 드러남")
 	print("큰 파도 시험: ", "통과" if bad.is_empty() else str(bad))
 
 const AHEAD_STICK := {"x": 0.0, "y": -1.0, "m": 1.0, "run": false}

@@ -210,6 +210,7 @@ python3 pipeline/terrain/glacial/hillshade.py 그림.jpg pipeline/terrain/fjord.
 ```sh
 python3 pipeline/terrain/offshore.py                                  # 어장 안의 뭍의 비율과 깊이를 확인한다 (처음에는 높이 타일을 받는다)
 python3 pipeline/terrain/bake_offshore.py pipeline/results/terrain    # 메시, 그림, 작은 지도를 굽는다 (15초)
+python3 pipeline/terrain/offshore_calm.py pipeline/results/terrain    # 섬 가까이에서 큰 파도가 낮아지는 표만 다시 굽는다 (위의 스크립트도 부른다, 2초)
 python3 game/design/sea_map.py game/design/sea-map.jpg                # 사용자에게 보인 지도
 ```
 

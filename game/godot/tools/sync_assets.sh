@@ -33,7 +33,7 @@ cp "$furn"/*.glb "$here/assets/furniture/"
 cp "$furn/furniture.json" "$here/data/furniture.json"
 terr="$here/../../pipeline/results/terrain"
 cp "$terr/terrain.json" "$terr/terrain.bin" "$here/data/"
-cp "$terr/offshore.json" "$terr/offshore.bin" "$here/data/" # 원해의 땅 (#76)
+cp "$terr/offshore.json" "$terr/offshore.bin" "$terr/offshore-calm.bin" "$here/data/" # 원해의 땅 (#76)과 섬 가까이에서 파도가 낮아지는 표 (#78)
 # 바자울과 길: 메시(wattle.glb), 자리(farm.json), 땅에 칠할 그림(farm_ground.png). 다리(bridge.glb)와 밭(farm_crops.png, crops*.png)
 farm="$here/../../pipeline/results/farm"
 mkdir -p "$here/assets/farm"

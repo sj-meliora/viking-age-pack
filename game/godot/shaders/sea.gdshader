@@ -60,18 +60,28 @@ uniform float shoal = 1.0;  // 얕은 물의 빛깔의 세기
 uniform float bend = 0.12;  // 물결의 면이 바닥의 모습을 옮기는 정도. 실제만큼(0.5) 옮기면 폰의 낮은 해상도에서 바닥이 떨린다
 uniform float net_k = 0.0;  // 빛그물의 세기 (sea.gd: 해가 나고 높을 때)
 
+// 섬 가까이에서 큰 파도가 낮아지는 정도 (sea.gd의 calm()과 같은 셈)
+uniform sampler2D calm_map : repeat_disable, filter_linear;
+uniform vec4 calm_rect = vec4(0.0);
+uniform float calm_k = 0.0;
+
 varying vec2 x0;    // 물의 알갱이의 처음 자리
 varying float rise; // 솟은 높이
+
+float calm(vec2 p) {
+	return calm_k > 0.0 ? mix(1.0, textureLod(calm_map, (p - calm_rect.xy) * calm_rect.zw, 0.0).r, calm_k) : 1.0;
+}
 
 void vertex() {
 	x0 = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
 	float cell = max(length(VERTEX.xz) * 0.030, 0.03);
 	vec3 o = vec3(0.0);
+	float low = calm(x0);
 	for (int i = 0; i < WAVES; i++) {
 		vec2 k = wave[i].xy;
 		float kl = length(k);
 		float len = TAU / kl;
-		float a = wave[i].w * (1.0 - smoothstep(len * 0.14, len * 0.30, cell));
+		float a = low * wave[i].w * (1.0 - smoothstep(len * 0.14, len * 0.30, cell));
 		float th = dot(k, x0) + wave[i].z;
 		o.y += a * sin(th);
 		o.xz += k / kl * (crisp * a * cos(th));
@@ -151,10 +161,11 @@ void fragment() {
 
 	vec2 sl = vec2(0.0);
 	float jxx = 0.0, jzz = 0.0, jxz = 0.0, lost = 0.0, past = 0.0;
+	float low = calm(x0);
 	for (int i = 0; i < WAVES; i++) {
 		vec2 k = wave[i].xy;
 		float kl = length(k);
-		float a = wave[i].w;
+		float a = low * wave[i].w;
 		float step_px = abs(dot(k, vh)) * gv + abs(dot(k, vs)) * gl; // 화소 하나를 지날 때의 위상
 		float w = 1.0 - smoothstep(0.8, 2.4, step_px);
 		lost += 0.5 * a * a * kl * kl * (1.0 - w * w);
