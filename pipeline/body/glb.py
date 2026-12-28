@@ -134,7 +134,7 @@ def main(cfg_path, out, dest):
     cfg = C.config(cfg_path); E = cfg["export"]; who = E["name"]
     tp = Template.of(cfg); dn = np.load(os.path.join(out, "down.npz")); bn = np.load(os.path.join(out, "bones.npz")); mv = np.load(os.path.join(out, "move.npz"))
     names = [str(x) for x in bn["names"]]; parent = bn["parent"]; rest = dn["rest"]; assert names == [str(x) for x in mv["names"]]
-    hp = HD.head_parts(cfg, out); hp["tp_body"] = tp.body
+    hp = HD.lobe_shade(cfg, HD.head_parts(cfg, out)); hp["tp_body"] = tp.body
     # 잘게 나눈 점 가운데 눈과 입속(도우미)인 것: 그 점을 쓰는 남긴 삼각형이 모두 몸의 면에서 멀다
     sk = hp["parts"]["skin"]; hp["fine_helper"] = np.zeros(len(sk["pos"]), bool)
     d, _ = cKDTree(dn["v"][tp.body]).query(sk["pos"]); hp["fine_helper"] = (hp["skin_body"] < 0) & (d > cfg["head_reuse"]["helper_gap"] * 2)

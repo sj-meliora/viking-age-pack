@@ -140,6 +140,45 @@ def seam_colors(cfg, hp):
     return np.array(cols)
 
 
+def lobe_shade(cfg, hp):
+    """귓불 밑에 구워진 검은 그늘을 덮는다.
+    살 아틀라스는 머리카락이 드리운 그늘까지 그림에서 구웠다. 머리카락의 자리가 바뀌면(두개골을 손본 뒤) 그 그늘만 남아 구멍처럼 검게 보인다.
+    아틀라스는 다른 옷차림의 모델도 함께 쓰므로 칠하지 않는다. 대신 어두운 점의 밝기를 턱, 귓불, 목의 밝기 사이에서 고르게 다시 정하고(조화 보간), 그 밝기를 가진
+    깨끗한 살의 줄(ramp: 턱 밑에서 목으로 곧게 어두워지는 세로줄)을 가리키게 UV만 바꾼다. 바뀐 삼각형은 점을 따로 둬서 둘레의 UV가 끌려오지 않는다."""
+    from PIL import Image
+    from scipy import ndimage as nd
+    from scipy.sparse import csr_matrix, diags
+    from scipy.sparse.linalg import spsolve
+    L = cfg["head_reuse"].get("lobe")
+    if not L or not L.get("on", True): return hp
+    im = np.asarray(Image.open(C.at(cfg["head_reuse"]["atlas"])).convert("RGB"), np.float32); H, W = im.shape[:2]; lum = nd.gaussian_filter(im.mean(-1), 2)
+    sk = hp["parts"]["skin"]; T0 = sk["tri"][hp["skin_keep"]]; uv = sk["uv"]; x, y = uv[:, 0] * W, uv[:, 1] * H; n = len(uv)
+    own = lum[np.clip(y.astype(int), 0, H - 1), np.clip(x.astype(int), 0, W - 1)]
+    _, weld = np.unique(np.round(sk["pos"], 6), axis=0, return_inverse=True); weld = weld.ravel(); m = weld.max() + 1       # UV가 갈린 같은 자리의 점은 하나로 본다
+    ru, r0, r1 = L["ramp"]; rows = np.arange(r0, r1 + 1); extra = []; tri = sk["tri"].copy(); kept = np.nonzero(hp["skin_keep"])[0]
+    for side in (0, 1):                                                           # 아틀라스는 위아래가 두 귀다: 왼쪽은 세로를 뒤집어 본다
+        yy = y if side == 0 else H - y; b = L["box"]
+        inside = (x > b[0]) & (x < b[1]) & (yy > b[2]) & (yy < b[3]) & ((sk["pos"][:, 0] < 0) == (side == 0)); tin = inside[T0].any(1); t = weld[T0[tin]]
+        val = np.full(m, -1.0); val[weld[T0[tin].ravel()]] = own[T0[tin].ravel()]
+        free = np.zeros(m, bool); free[weld[np.nonzero(inside)[0]]] = True; free &= (val >= 0) & (val < L["dark"])
+        e = np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), 1); ue, cnt = np.unique(e, axis=0, return_counts=True)
+        rim = np.zeros(m, bool); rim[ue[cnt == 1].ravel()] = True                 # 구역의 끝: 제 밝기를 지키되 목의 밝기(floor)보다 어둡게 두지 않는다
+        val[rim & free] = np.maximum(val[rim & free], L["floor"]); solve = free & ~rim; idx = np.full(m, -1); idx[solve] = np.arange(solve.sum())
+        A = csr_matrix((np.ones(2 * len(ue)), (np.r_[ue[:, 0], ue[:, 1]], np.r_[ue[:, 1], ue[:, 0]])), (m, m)); D = diags(np.asarray(A.sum(1)).ravel())
+        fixed = (val >= 0) & ~solve; K = (D - A).tocsr()[np.nonzero(solve)[0]]; new = val.copy()
+        new[solve] = np.maximum(spsolve(K[:, np.nonzero(solve)[0]].tocsc(), -K[:, np.nonzero(fixed)[0]] @ val[fixed]), val[solve])
+        col = np.minimum.accumulate(lum[rows if side == 0 else H - rows, ru])       # 줄은 아래로 갈수록 어두워진다
+        hit = np.nonzero(free[weld[T0]].any(1))[0]; vs = np.unique(T0[hit]); vv = np.interp(-new[weld[vs]], -col, rows)
+        nu = np.stack([np.full(len(vs), ru / W), (vv if side == 0 else H - vv) / H], 1); m2 = np.full(n, -1); m2[vs] = n + sum(len(a[0]) for a in extra) + np.arange(len(vs))
+        tri[kept[hit]] = m2[T0[hit]]; extra.append((vs, nu))
+        print("귓불 밑의 구워진 그늘(%s): 삼각형 %d개, 가장 어두운 밝기 %.0f → %.0f" % ("오른쪽" if side == 0 else "왼쪽", len(hit), val[free & ~rim].min() if (free & ~rim).any() else -1, new[free].min()))
+    vs = np.concatenate([a[0] for a in extra])
+    for k in ("pos", "nrm", "color", "joints", "weights"):
+        if k in sk: sk[k] = np.concatenate([sk[k], sk[k][vs]])
+    sk["uv"] = np.concatenate([uv, np.concatenate([a[1] for a in extra]).astype(uv.dtype)]); sk["tri"] = tri; hp["skin_body"] = np.concatenate([hp["skin_body"], hp["skin_body"][vs]])
+    return hp
+
+
 if __name__ == "__main__":
     cfg = C.config(sys.argv[1]); hp = head_parts(cfg, sys.argv[2]); P = hp["parts"]
     print({k: (len(v["pos"]), len(v["tri"])) for k, v in P.items()})

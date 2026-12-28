@@ -77,6 +77,8 @@ def tpose_glb(cfg, work, dest):
 def restore(cfg):
     people = os.path.join(GAME, "assets", "people")
     for src in cfg["views"]["restore"]: shutil.copy(C.at(src), people)
+    # 파일만 되돌리면 게임은 마지막에 찍은 판의 캐시(.godot/imported)를 계속 쓴다
+    subprocess.run([GODOT, "--headless", "--path", GAME, "--import"], stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, timeout=1500)
     for f in subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "shaders/"], cwd=GAME, capture_output=True, text=True).stdout.split():
         os.remove(os.path.join(GAME, f))                               # 가져오기가 만든 셰이더의 .uid (저장소에 넣지 않는다)
 

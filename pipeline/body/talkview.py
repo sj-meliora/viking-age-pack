@@ -70,6 +70,8 @@ def main():
             name, glb = a.split("=", 1); sets.append((name, shoot(T, glb, os.path.join(work, "v%d" % k), time, "reuse" in opt)))
     finally:
         for f in cfg["views"]["restore"]: shutil.copy(os.path.join(ROOT, f), os.path.join(GAME, "assets", "people"))
+        # 파일만 되돌리면 게임은 마지막에 찍은 판의 캐시(.godot/imported)를 계속 쓴다. 그 폴더에서 다른 시험을 하면 옛 모델로 재게 된다(12-28에 겪었다)
+        subprocess.run([GODOT, "--headless", "--path", GAME, "--import"], stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, timeout=1500)
     V = video(T); font = ImageFont.truetype(FONT, 22); size = T["size"]
     n = len(sets[0][1]); assert all(len(s[1]) == n for s in sets), "찍은 장의 수가 판마다 다르다"
     order = np.argsort([s[1] for s in sets[0][1]]); rows = []
