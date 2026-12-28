@@ -11,11 +11,12 @@ const FRAME := {"sea": "frame-sea", "farm": "frame-farm", "town": "frame-town", 
 const INK := Color(0.24, 0.15, 0.09)
 const RED := Color(0.80, 0.20, 0.13)
 const SLOP := 14.0
+const FARM_WIDE := 140.0 # 농장에서 처음 보이는 너비(m). 동서 230 m를 다 넣으면 표시자가 겹쳐서, 내 둘레만 보이고 끌어서 옮긴다
 const SPOT := 44.0  # 표시자의 지름
 const SEAL := 88.0  # 도장의 지름
 
 var main
-var sheet := Vector2(1200, 680) # 종이의 크기. 맵마다 다르다 (map-art.json의 frames)
+var sheet := Vector2(712, 680) # 종이의 크기 (map-art.json의 frames)
 var paper := Control.new()
 var view := Control.new()  # 지도가 보이는 창
 var frame := TextureRect.new()
@@ -132,9 +133,9 @@ func toggle(on: bool) -> void:
 		var c: Dictionary = main.minimap._farm
 		image = load("res://assets/terrain/home-map%s.png" % ("-winter" if main.world.season == "winter" else ""))
 		box = Rect2(float(c.x0), float(c.z0), float(c.w), float(c.h))
-		_look(Vector2(65.0, -12.0), 262.0) # 마당에서 귀리밭까지 한눈에
+		_look(Vector2(clampf(main.follow.x, 20.0, 125.0), -14.0), FARM_WIDE) # 마당에 있으면 마당 전체와 다리, 밭에 있으면 밭이 보인다
 		main.walker.prepare()
-		seals = [{"icon": "sail", "edge": Vector2(at(Vector2(main.ride.stand)).x / view.size.x, 1.0), "text": "배를 타고 원해로 나갈까요?", "run": _set_sail}]
+		seals = [{"icon": "sail", "edge": Vector2(0.5, 1.0), "at": main.ride.stand, "text": "배를 타고 원해로 나갈까요?", "run": _set_sail}]
 	_fit()
 	modulate.a = 0.0
 	paper.scale = _scale() * (Vector2(0.12, 1.0) if place == "sea" else Vector2(0.9, 0.9)) # 항해 지도는 양옆으로 펼쳐진다
@@ -221,8 +222,10 @@ func world_at(q: Vector2) -> Vector2:
 func _pos(s: Dictionary) -> Vector2:
 	return s.follow.pos if s.has("follow") else s.at
 
-func seal_at(s: Dictionary) -> Vector2: # 종이의 자리
-	return view.position + s.edge * view.size
+func seal_at(s: Dictionary) -> Vector2: # 종이의 자리. at이 있으면 지도를 끄는 대로 그쪽을 따라간다
+	var e: Vector2 = s.edge
+	if s.has("at"): e.x = clampf(at(s.at).x / view.size.x, 0.10, 0.90)
+	return view.position + e * view.size
 
 # ---------------------------------------------------------------- 누르기
 

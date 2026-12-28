@@ -26,7 +26,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "terrain"))
 
 # 테두리마다의 크기와 지도가 보이는 창 (x, y, 너비, 높이). 게임의 단위는 이것의 절반이다
-GEO = {"farm": ((2400, 1360), (160, 140, 2080, 1080)), "town": ((2400, 1360), (160, 140, 2080, 1080)), "sea": ((1424, 1360), (140, 108, 1144, 1144))}
+_G = ((1424, 1360), (140, 108, 1144, 1144))
+GEO = {"farm": _G, "town": _G, "sea": _G}  # 맵이 바뀌어도 같은 자리에 같은 크기로 열린다 (사용자가 정함)
 W = H = 0
 WIN = XX = YY = None
 
@@ -90,15 +91,17 @@ def braid(t, y, length, amp, wide, n):
     return out
 
 
-def border(amp, wide, step):
-    """틀의 네 변을 따라 도는 꼰 무늬의 높이와, 변의 가운데 줄에서 벗어난 거리."""
+def border(amp, wide, step, hand=0.0):
+    """틀의 네 변을 따라 도는 꼰 무늬의 높이. hand는 손으로 깎아 고르지 않은 정도."""
+    wx, wy = (hand * 4.0 * noise(150 + k, (H, W), 34, 34) + hand * 0.8 * noise(152 + k, (H, W), 7, 7) for k in (0, 1))
+    wy = wy * 0.5
     x0, y0, w, h = WIN
     cx, cy = x0 / 2, y0 / 2
     top = np.minimum(YY, H - 1 - YY) - cy
     side = np.minimum(XX, W - 1 - XX) - cx
     lx, ly = W - 2 * x0, H - 2 * y0
-    a = np.where((XX > x0) & (XX < W - x0), braid(XX - x0, top, lx, amp, wide, round(lx / step)), 0)
-    b = np.where((YY > y0) & (YY < H - y0), braid(YY - y0, side, ly, amp, wide, round(ly / step)), 0)
+    a = np.where((XX > x0) & (XX < W - x0), braid(XX - x0 + wx, top + wy, lx, amp, wide, round(lx / step)), 0)
+    b = np.where((YY > y0) & (YY < H - y0), braid(YY - y0 + wx, side + wy, ly, amp, wide, round(ly / step)), 0)
     return np.where((YY < y0) | (YY > H - y0), a, b)
 
 
@@ -129,79 +132,112 @@ def finish(c, solid, name, out, inner=26.0, dark=0.55):
     print(name, im.size, "%.2f MB" % ((out / name).stat().st_size / 1e6))
 
 
+def rough(seed, n, lo, hi, power=1.0):
+    """길이 n의 거친 선: 파장 hi에서 lo까지, 파장이 짧을수록 낮다. 자연스러운 찢긴 가장자리에는 고른 파장이 없다."""
+    out, wl, tot = np.zeros(n), hi, 0
+    while wl >= lo:
+        k = (wl / hi) ** power
+        out += k * noise(seed + int(wl * 7), (1, n), wl / 3, 1)[0]
+        tot += k * k
+        wl /= 1.7
+    return out / math.sqrt(tot)
+
+
 def frame_sea(out):
     use("sea")
     shape = (H, W)
-    c = paper(shape)
-    r = np.random.default_rng(5)
-    # 찢긴 가장자리: 네 변이 따로 울퉁불퉁하고, 군데군데 깊이 찢겼다
+    r = np.random.default_rng(23)
+    c = np.empty(shape + (3,), np.float32)
+    c[:] = (211, 190, 150)
+    # 가죽의 바탕: 큰 얼룩, 구름 같은 무늬, 잔 결과 털구멍
+    c += fbm(11, shape, 330, 5)[..., None] * np.array([13, 14, 15]) + fbm(21, shape, 60, 4)[..., None] * np.array([5, 5.5, 6])
+    c += noise(31, shape, 1.4, 1.4)[..., None] * 3.0 + noise(32, shape, 7, 1.8)[..., None] * 1.6 + noise(33, shape, 1.8, 7)[..., None] * 1.6
+    pore = ss(2.3, 3.2, noise(34, shape, 1.5, 1.5)) * ss(-0.5, 1.2, fbm(35, shape, 120, 2))
+    c *= (1 - 0.22 * pore)[..., None]
+    vein = np.exp(-(fbm(36, shape, 130, 3) / 0.035) ** 2) * ss(0.2, 1.4, fbm(37, shape, 170, 2))
+    c *= (1 - 0.07 * vein)[..., None] ** np.array([0.8, 1.0, 1.3])
+    # 가장자리: 곧게 잘린 데와 닳아 해진 데가 섞인다. 찢긴 틈은 몇 군데뿐이고 크기와 방향이 다르다
     edge = np.full(shape, 1e4, np.float32)
-    for i, (d, t, n) in enumerate(((YY, XX, W), (H - 1 - YY, XX, W), (XX, YY, H), (W - 1 - XX, YY, H))):
-        w = 26 + 9 * noise(41 + i, (1, n), 90, 1)[0] + 4.5 * noise(51 + i, (1, n), 16, 1)[0] + 2.0 * noise(61 + i, (1, n), 4, 1)[0]
-        for _ in range(4):
-            x, dep, wid = r.uniform(0.12, 0.88) * n, r.uniform(16, 34), r.uniform(5, 13)
+    for i, (d, n) in enumerate(((YY, W), (H - 1 - YY, W), (XX, H), (W - 1 - XX, H))):
+        worn = ss(-0.6, 1.4, rough(300 + i, n, 90, 500))
+        w = 22 + 6.5 * rough(310 + i, n, 60, 700) + (0.8 + 4.2 * worn) * rough(320 + i, n, 3, 60, 0.75) + 5 * worn
+        for _ in range((1, 2, 1, 2)[i]):
+            x, dep = r.uniform(0.14, 0.86) * n, r.uniform(14, 40)
             u = np.arange(n) - x
-            w = w + dep * np.clip(1 - np.abs(u + 0.25 * np.abs(u)) / wid, 0, 1) ** 0.8
-        edge = np.minimum(edge, d - (w[None, :] if n == W and i < 2 else w[:, None]))
-    # 울고 접힌 자리: 높이를 만들어 비춘다
-    hgt = 26 * fbm(70, shape, 150, 4) + 7 * noise(75, shape, 90, 22) + 7 * noise(76, shape, 22, 90)
-    for d in (XX - W * 0.36 - 5 * np.sin(YY / 120), XX - W * 0.69 + 4 * np.sin(YY / 90), YY - H * 0.47 - 5 * np.sin(XX / 110)):
-        hgt -= 6 * np.exp(-(d / 5) ** 2)
-        c *= (1 - 0.10 * np.exp(-(d / 3) ** 2))[..., None]
-    hgt += 9 * ss(26, 0, edge) * (1 + 0.5 * noise(77, shape, 30, 30))  # 가장자리가 들렸다
-    c *= np.clip(light(hgt, 0.34), 0.62, 1.32)[..., None]
-    # 물에 번진 얼룩: 안보다 테두리가 짙다
-    for x, y, q in ((0.06, 0.80, 120), (0.93, 0.16, 90), (0.62, 0.985, 110), (0.25, 0.02, 80)):
-        d = np.hypot(XX - x * W, (YY - y * H) * 1.1) + 9 * noise(int(q), shape, 26, 26)
-        c *= (1 - 0.09 * ss(q, q - 14, d) - 0.17 * np.exp(-((d - q) / 5) ** 2))[..., None] ** np.array([0.7, 1.0, 1.4])
-    # 그을음
-    burn = np.maximum(edge, 0) * (1 + 0.35 * noise(80, shape, 45, 45))
-    burn = np.maximum(burn, 0)
-    c *= np.maximum(1 - 0.72 * np.exp(-burn / 7) - 0.26 * np.exp(-burn / 34), 0.02)[..., None] ** np.array([0.75, 1.0, 1.3])
-    # 지도 둘레의 잉크 눈금. 손으로 그은 듯 조금 흔들린다
-    ink = np.array([58, 36, 22], np.float32)
+            lean = r.uniform(1.6, 4.0)
+            u = np.where(u > 0, u * lean, u) if r.random() < 0.5 else np.where(u < 0, u * lean, u)
+            w = np.maximum(w, w + dep * np.clip(1 - np.abs(u) / (dep * r.uniform(0.35, 0.6)), 0, 1) ** 1.5)
+        edge = np.minimum(edge, d - (w[None, :] if i < 2 else w[:, None]))
+    # 네 귀퉁이는 닳아서 둥글다
+    for sx in (0, 1):
+        for sy in (0, 1):
+            x, y = (W - 1 - XX if sx else XX) - 20, (H - 1 - YY if sy else YY) - 20
+            q = (46, 30, 34, 58)[sx * 2 + sy]
+            edge = np.where((x < q) & (y < q), np.minimum(edge, q - np.hypot(np.minimum(x - q, 0), np.minimum(y - q, 0)) + 3 * noise(340 + sx * 2 + sy, shape, 9, 9)), edge)
+    # 살짝 운 종이와 접었던 자국. 접힌 데는 빛보다 닳은 색으로 보인다
+    hgt = 30 * fbm(70, shape, 260, 3)
+    crease = np.zeros(shape, np.float32)
+    for k, d in enumerate((XX - W * 0.345 - 6 * noise(71, shape, 160, 160), XX - W * 0.668 - 5 * noise(72, shape, 190, 190), YY - H * 0.512 - 6 * noise(73, shape, 170, 170))):
+        on = 0.45 + 0.55 * ss(-1.0, 1.0, fbm(74 + k, shape, 60, 3))
+        crease = np.maximum(crease, np.exp(-(d / 1.8) ** 2) * on)
+        hgt -= 3.0 * np.exp(-(d / 13) ** 2)
+    c *= np.clip(light(hgt, 0.30), 0.80, 1.16)[..., None]
+    c *= (1 - 0.20 * crease)[..., None] ** np.array([0.8, 1.0, 1.25])
+    # 물에 번진 얼룩
+    stain = np.zeros(shape, np.float32)
+    for x, y, q in ((0.03, 0.83, 150), (0.99, 0.10, 120), (0.70, 1.0, 105), (0.17, 0.0, 95)):
+        d = np.hypot(XX - x * W, YY - y * H) + 16 * fbm(int(q), shape, 60, 3)
+        stain += 0.10 * ss(q, q - 60, d) + 0.13 * np.exp(-((d - q) / 4.5) ** 2) * ss(-0.8, 0.8, fbm(int(q) + 7, shape, 70, 2))
+    c *= (1 - np.clip(stain, 0, 0.5))[..., None] ** np.array([0.75, 1.0, 1.35])
+    # 손때와 그을음: 가장자리로 갈수록 짙어지되 곳마다 다르다
+    grime = ss(-1.2, 1.6, fbm(80, shape, 200, 3))
+    e = np.maximum(edge + 5 * fbm(81, shape, 24, 3), 0)
+    c *= np.maximum(1 - (0.10 + 0.38 * grime) * np.exp(-e / 30) - (0.12 + 0.42 * grime ** 2) * np.exp(-e / 6), 0.05)[..., None] ** np.array([0.75, 1.0, 1.3])
+    c *= (1 + 0.10 * np.exp(-((np.maximum(edge, 0) - 1.2) / 1.2) ** 2) * (1 - grime))[..., None]  # 해진 섬유의 밝은 단면
+    # 지도 둘레의 잉크: 가늘고, 바래고, 끊긴다
+    ink = np.array([84, 56, 36], np.float32)
     win = window()
-    shake = win + 0.9 * noise(90, shape, 40, 40)
-    wear = np.clip(0.88 + 0.20 * fbm(60, shape, 26, 3), 0.35, 1)
+    shake = win + 1.6 * noise(90, shape, 70, 70) + 0.5 * noise(92, shape, 9, 9)
+    wear = np.clip(0.62 + 0.30 * fbm(91, shape, 70, 4), 0.12, 1)
 
-    def line(at, w, k):
+    def draw(g):
         nonlocal c
-        g = np.clip(w / 2 + 0.5 - np.abs(shake - at), 0, 1) * k * wear
         c = c * (1 - g[..., None]) + ink * g[..., None]
 
-    line(4, 5, 0.92)
-    line(20, 2.5, 0.8)
-    line(25, 3.5, 0.85)
+    for at, w in ((13, 1.6), (22, 2.6)):
+        draw(np.clip(w / 2 + 0.6 - np.abs(shake - at), 0, 1) * 0.85 * wear)
     x0, y0, w, h = WIN
-    along = np.where((XX > x0 - 3) & (XX < x0 + w + 3), (XX - x0) / (w / 26), (YY - y0) / (h / 26))
-    corner = ((XX < x0) | (XX > x0 + w)) & ((YY < y0) | (YY > y0 + h))
-    g = ((np.floor(along) % 2 == 0) & (shake > 7) & (shake < 18.5) & ~corner) * 0.78 * wear
-    c = c * (1 - g[..., None]) + ink * g[..., None]
-    # 귀퉁이의 매듭: 고리 넷을 엮은 무늬
-    im = Image.new("L", (W * 2, H * 2), 0)
-    d = ImageDraw.Draw(im)
-    for cx in (x0 - 13, x0 + w + 13):
-        for cy in (y0 - 13, y0 + h + 13):
-            for a in range(4):
-                qx, qy = cx + 8 * math.cos(math.pi * (a / 2 + 0.25)), cy + 8 * math.sin(math.pi * (a / 2 + 0.25))
-                d.ellipse([(qx - 8) * 2, (qy - 8) * 2, (qx + 8) * 2, (qy + 8) * 2], outline=255, width=5)
-    g = np.asarray(im.resize((W, H), Image.LANCZOS), np.float32) / 255 * 0.9
-    c = c * (1 - g[..., None]) + ink * g[..., None]
+    side = (XX > x0 - 13) & (XX < x0 + w + 13)
+    along = np.where(side, (XX - x0) / (w / 32), (YY - y0) / (h / 32))
+    near = np.abs(along - np.round(along)) * (w / 32)
+    mark = np.where(np.round(along) % 4 == 0, 22, 18)   # 눈금: 넷마다 하나가 길다
+    corner = ((XX < x0 - 13) | (XX > x0 + w + 13)) & ((YY < y0 - 13) | (YY > y0 + h + 13))
+    draw(np.clip(1.5 - near, 0, 1) * ((shake > 13) & (shake < mark) & ~corner) * 0.8 * wear)
     solid = np.clip(edge + 0.5, 0, 1)
-    # 접힌 귀퉁이 (왼쪽 위, 오른쪽 아래): 뒷면이 넘어와 그늘을 드리운다
-    for flip, size in ((False, 118), (True, 134)):
-        x, y = (W - 1 - XX, H - 1 - YY) if flip else (XX, YY)
-        s_ = x * 0.92 + y * 1.08 + 3.5 * noise(95, shape, 50, 50)
-        off = np.abs(x * 1.08 - y * 0.92)
-        flap = (s_ > size) & (s_ < size * 1.74 - 0.62 * off + 3 * noise(96, shape, 9, 9))
-        c *= (1 - 0.42 * np.exp(-np.maximum(s_ - (size * 1.74 - 0.62 * off), 0) / 11) * ((s_ > size) & (off < size * 1.25)))[..., None]
-        u = np.clip((s_ - size) / (size * 0.74), 0, 1)
-        back = paper(shape, 33) * (np.array([0.93, 0.89, 0.82]) * (0.66 + 0.46 * np.maximum(np.sin(np.pi * np.clip(u * 1.25, 0, 1)), 0) ** 0.8)[..., None])
-        rim = size * 1.74 - 0.62 * off - s_
-        back *= (1 - 0.45 * np.exp(-np.maximum(rim, 0) / 5))[..., None]
-        c = np.where(flap[..., None], back, c)
-        solid = np.where(s_ < size, 0, np.where(flap, 1, solid))
-    finish(c, solid, "frame-sea.png", out, 14.0, 0.30)
+    # 들려서 말린 귀퉁이 하나 (오른쪽 아래)
+    x, y = W - 1 - XX, H - 1 - YY
+    t = x * 0.80 + y * 1.17 + 5 * noise(95, shape, 90, 90)
+    off = x * 1.17 - y * 0.80
+    size, deep = 104.0, 52 - 0.0042 * (off + 6) ** 2 + 2.0 * noise(96, shape, 14, 14)
+    flap = (t > size) & (t < size + deep)
+    c *= (1 - 0.34 * np.exp(-np.maximum(t - size - np.maximum(deep, 0), 0) / 15) * ss(0, 30, deep) * (t > size))[..., None]
+    u = np.clip((t - size) / np.maximum(deep, 1), 0, 1)
+    back = (np.array([200, 176, 134], np.float32) + fbm(97, shape, 50, 3)[..., None] * 7 + noise(98, shape, 1.5, 1.5)[..., None] * 3) * (0.70 + 0.42 * np.sin(np.pi * np.clip(0.12 + 0.72 * u, 0, 1)))[..., None]
+    back *= (1 - 0.30 * np.exp(-np.maximum(size + deep - t, 0) / 4))[..., None]
+    c = np.where(flap[..., None], back, c)
+    solid = np.where(t < size, 0, solid)
+    # 안쪽: 물감이 종이에 스며 가장자리가 고르지 않고, 종이의 결과 접힌 자국이 지도 위에도 옅게 비친다
+    bleed = win + 3.0 * fbm(99, shape, 34, 4) + 1.2 * noise(100, shape, 3, 3)
+    over = ss(-9, 5, bleed)
+    dim = np.clip(0.22 * crease + 0.05 * ss(-0.5, 2.0, fbm(21, shape, 60, 4)) + 0.10 * np.exp(np.minimum(win, 0) / 26), 0, 0.4)
+    shade = ndimage.gaussian_filter(np.roll(solid, (12, 4), (0, 1)), 12) * 0.5 * (win > 0)
+    a = solid * np.where(win > 5, 1, over)
+    s_ = np.where(win <= 5, dim, shade) * (1 - a)
+    al = a + s_
+    rgb = c * (a / np.maximum(al, 1e-4))[..., None] + np.array([46, 30, 18]) * (s_ / np.maximum(al, 1e-4))[..., None] * (win <= 5)[..., None]
+    im = Image.fromarray(np.dstack([rgb, al * 255]).clip(0, 255).astype(np.uint8), "RGBA")
+    im.save(out / "frame-sea.png", optimize=True)
+    print("frame-sea.png", im.size, "%.2f MB" % ((out / "frame-sea.png").stat().st_size / 1e6))
 
 
 def frame_farm(out):
@@ -214,7 +250,7 @@ def frame_farm(out):
     for k, (mask, sx, sy) in enumerate([(~flat, 1.5, 90), (flat, 90, 1.5)]):
         warp = noise(90 + k, (H, W), 240, 240) * 0.8
         g = noise(100 + k, (H, W), sx, sy) * 0.6 + noise(110 + k, (H, W), sx * 3, sy * 4) * 0.8 + 0.5 * np.sin((XX if k == 0 else YY) / 6.5 + warp * 5)
-        col = np.array([116, 82, 50], np.float32) + g[..., None] * np.array([12, 10, 8]) + warp[..., None] * np.array([8, 7, 5])
+        col = np.array([104, 80, 56], np.float32) + g[..., None] * np.array([12, 10, 8]) + warp[..., None] * np.array([8, 7, 5])
         c = np.where(mask[..., None], col, c) if k else col
         hgt = np.where(mask, g * 0.55, hgt)
     out_d = np.minimum(np.minimum(XX, W - 1 - XX), np.minimum(YY, H - 1 - YY)) - 12 - 2.5 * noise(120, (H, W), 40, 40)
@@ -227,22 +263,27 @@ def frame_farm(out):
     y_in = np.minimum(YY, H - 1 - YY) - y0 / 2
     off = np.where(flat, np.abs(y_in), np.abs(x_in))
     run = np.where(flat, np.minimum(XX - x0 - 6, W - x0 - 6 - XX), np.minimum(YY - y0 - 18, H - y0 - 18 - YY))
-    bed = ss(0, 5, 41 - off) * ss(0, 5, run)
-    b = border(24, 11.5, 128) * bed
-    hgt += -8 * bed + 13 * b
+    bed = ss(0, 6, 34 - off + 1.5 * noise(140, (H, W), 50, 50)) * ss(0, 5, run)
+    b = border(20, 9.5, 112, 1.0) * bed
+    crack = np.exp(-(noise(160, (H, W), 150, 5) / 0.022) ** 2) * flat + np.exp(-(noise(161, (H, W), 5, 150) / 0.022) ** 2) * ~flat
+    crack *= ss(0.4, 1.5, fbm(162, (H, W), 170, 2)) * (win > 6)
+    hgt += -5.5 * bed + 8.5 * b * (1 + 0.12 * noise(163, (H, W), 12, 12)) + 0.9 * noise(164, (H, W), 6, 6) - 3.5 * crack
     lum = light(ndimage.gaussian_filter(hgt, 0.8), 0.55)
-    c *= np.clip(lum, 0.35, 1.7)[..., None]
-    c *= (1 - 0.50 * bed * (1 - ss(0.02, 0.3, b)))[..., None]                    # 파낸 바닥은 그을음이 껴 어둡다
-    c *= (1 + 0.16 * bed * ss(0.3, 0.8, b))[..., None]
+    c *= np.clip(0.18 + 0.80 * lum, 0.35, 1.38)[..., None]
+    c *= (1 - 0.45 * crack)[..., None]
+    c *= np.clip(0.92 + 0.13 * fbm(165, (H, W), 140, 4), 0.6, 1.2)[..., None]  # 비바람에 바랜 얼룩
+    c *= (1 - 0.30 * np.exp(-np.maximum(out_d, 0) / 9))[..., None]
+    c *= (1 - 0.42 * bed * (1 - ss(0.02, 0.3, b)))[..., None]                    # 파낸 바닥은 그을음이 껴 어둡다
+    c *= (1 + 0.08 * bed * ss(0.3, 0.8, b))[..., None]
     c *= (1 - 0.5 * np.exp(-(seam / 3.0) ** 2))[..., None]
     # 귀퉁이의 쇠못
     r, _, dx, dy = corners()
-    for ax, ay in ((-30, 0), (30, 0)):
+    for ax, ay in ((-26, 3), (28, -2)):
         d = np.hypot(dx - ax, dy - ay)
-        dome = np.sqrt(np.clip(1 - (d / 17) ** 2, 0, 1))
-        iron = np.array([74, 72, 72], np.float32) * np.clip(light(dome * 15, 1.0) + 0.05 * noise(130, (H, W), 3, 3), 0.25, 2.2)[..., None]
-        c *= (1 - 0.45 * np.exp(-np.maximum(np.hypot(dx - ax - 3, dy - ay - 5) - 16, 0) / 5))[..., None]
-        c = np.where((d < 17)[..., None], iron, c)
+        dome = np.sqrt(np.clip(1 - (d / 13) ** 2, 0, 1))
+        iron = (np.array([64, 58, 54], np.float32) + 14 * np.clip(noise(131, (H, W), 5, 5), 0, 3)[..., None] * np.array([1.0, 0.55, 0.3])) * np.clip(0.3 + 0.7 * light(dome * 9, 0.8) + 0.08 * noise(130, (H, W), 2.5, 2.5), 0.25, 1.6)[..., None]
+        c *= (1 - 0.45 * np.exp(-np.maximum(np.hypot(dx - ax - 3, dy - ay - 5) - 12, 0) / 5))[..., None]
+        c = np.where((d < 13)[..., None], iron, c)
     finish(c, np.clip(out_d + 0.5, 0, 1), "frame-farm.png", out, 20.0, 0.55)
 
 
@@ -260,12 +301,13 @@ def frame_town(out):
     d_out = np.where((qx > 0) & (qy > 0), rad - np.hypot(qx, qy), rad - np.maximum(qx, qy))
     win = window()
     hgt = cell * 0.35 + 12 * ss(0, 16, d_out) + 8 * ss(0, 10, win)
-    b = border(21, 8.0, 118)
+    b = border(17, 6.6, 98)
     gold = ss(0.06, 0.16, b)
     for at, wd in ((12, 5), (21, 2.5)):
         gold = np.maximum(gold, np.clip(wd / 2 + 0.5 - np.abs(win - at), 0, 1))
         gold = np.maximum(gold, np.clip(wd / 2 + 0.5 - np.abs(d_out - at - 4), 0, 1))
     r, th, dx, dy = corners()
+    r = r / 0.80
     boss = r < 62
     gold *= ~(r < 66)
     hgt += 7 * b - 2.0 * gold
@@ -278,7 +320,7 @@ def frame_town(out):
     dome = 20 * np.sqrt(np.clip(1 - (r / 64) ** 2, 0, 1)) + 6 * ss(4, -4, r - pet) + 9 * np.sqrt(np.clip(1 - (r / 19) ** 2, 0, 1))
     dome += 4 * np.exp(-((r - 56) / 3.5) ** 2)
     br = np.array([168, 118, 58], np.float32) * np.clip(light(dome, 0.9), 0.3, 2.1)[..., None] * (1 + 0.05 * noise(220, shape, 4, 4))[..., None]
-    c *= (1 - 0.5 * np.exp(-np.maximum(np.hypot(dx - 3, dy - 6) - 60, 0) / 7))[..., None]
+    c *= (1 - 0.5 * np.exp(-np.maximum(np.hypot(dx - 3, dy - 6) - 48, 0) / 7))[..., None]
     c = np.where(boss[..., None], br, c)
     finish(c, np.clip(d_out + 0.5, 0, 1), "frame-town.png", out, 18.0, 0.55)
 
