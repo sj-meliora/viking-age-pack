@@ -5,6 +5,7 @@
 원본 사진과 영상을 옮기는 단계는 잘 보이는 화소만 칠한다. 그래서 정면에서도 옆에서도 비스듬한 자리에는 옛 텍스처의 주황색, 흰색 조각이 남고, 게임에서는 콧구멍과 아랫입술에 주황색 테로 보인다.
 설정: skin_patch.spots(얼굴의 텍스처)와 skin_patch.limb(몸의 텍스처) = [{name, how, at [x, y], r [x, y] 또는 poly [[x, y], ...], soft 옅어지는 폭(화소), ...}]
 - how "around": 조각을 지우고 둘레의 색으로 잇는다(cv2.inpaint). 결이 끊기지 않게 둘레의 잔결만큼 고운 결을 얹는다.
+- how "melt": 자리의 테두리에 있는 색을 안쪽으로 고르게 이어서 채운다(라플라스 방정식). 위는 그늘이고 아래는 밝은 살인 입꼬리처럼, 둘레의 색이 쪽마다 다른 자리에 쓴다. hole보다 어두운 화소(입 안)는 테두리로 보지 않고 그대로 둔다.
 - how "skin": 천의 곁에 남은 자국을 지운다. 천(남색)은 건드리지 않고, 색은 다각형 밖의 살에서만 가져온다. wide는 살을 모으는 폭이다.
 - how "join": 끈과 천 사이의 가는 틈을 천의 색으로 메운다. gap 화소의 두 배보다 좁은 틈만 메워진다.
 - how "dark": 빛이 닿지 않는 구멍. color의 색으로 amount만큼 덮는다.
@@ -40,6 +41,11 @@ def main(cfg, src, dest, key="spots"):
             new = cv2.inpaint(np.clip(im[c] + .5, 0, 255).astype(np.uint8), (v[c] > .5).astype(np.uint8), sp.get("radius", 4), cv2.INPAINT_TELEA).astype(np.float32)
             hi = im[c] - nd.gaussian_filter(im[c], (1.5, 1.5, 0)); ring = (v[c] <= 0) & (nd.distance_transform_edt(v[c] <= 0) < 10); g = rng.standard_normal(m[c].shape); g = nd.gaussian_filter(g, .6); new += (g / g.std() * np.median(np.abs(hi[ring])) * 1.2)[..., None]
             im[c] = im[c] * (1 - v[c][..., None]) + new * v[c][..., None]
+        elif sp["how"] == "melt":
+            ys, xs = np.nonzero(m); c = np.s_[ys.min() - 12:ys.max() + 12, xs.min() - 12:xs.max() + 12]; a = im[c]; hole = nd.binary_dilation(a.mean(-1) < sp.get("hole", 40), iterations=2); inside = m[c]; ring = ~inside & ~hole; b = np.stack([nd.gaussian_filter(a[..., i] * ring, 1.2) / (nd.gaussian_filter(ring.astype(np.float32), 1.2) + 1e-5) for i in range(3)], -1)
+            at = nd.distance_transform_edt(~ring, return_indices=True)[1]; new = np.where(ring[..., None], b, b[at[0], at[1]]); free = inside | hole
+            for _ in range(sp.get("steps", 3000)): q = np.pad(new, ((1, 1), (1, 1), (0, 0)), "edge"); new = np.where(free[..., None], (q[2:, 1:-1] + q[:-2, 1:-1] + q[1:-1, 2:] + q[1:-1, :-2]) / 4, new)
+            hi = a - nd.gaussian_filter(a, (1.5, 1.5, 0)); g = nd.gaussian_filter(rng.standard_normal(inside.shape), .6); new = new + (g / g.std() * np.median(np.abs(hi[ring])) * 1.2)[..., None]; k = (v[c] * ~nd.binary_erosion(hole, iterations=2))[..., None]; im[c] = a * (1 - k) + new * k
         elif sp["how"] == "skin":
             cloth = nd.binary_dilation((im[..., 2] > im[..., 0]) & (im.mean(-1) < 90), iterations=1); f = (~m & ~cloth & ~nd.binary_dilation(cloth, iterations=2)).astype(np.float32); den = nd.gaussian_filter(f, sp["wide"]) + 1e-5; new = np.stack([nd.gaussian_filter(im[..., i] * f, sp["wide"]) / den for i in range(3)], -1)
             v = v * ~cloth; im = im * (1 - v[..., None]) + new * v[..., None]
