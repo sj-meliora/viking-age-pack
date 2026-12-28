@@ -9,6 +9,7 @@ extends RefCounted
 
 const CELL := 14.0
 const SAIL_FROM := 150.0 # 이보다 짧게 남았으면 돛을 올리지 않는다 (m)
+const REACH := {"boat": 1100.0, "ship": 1700.0} # 둘러볼 때 한 번에 가는 가장 먼 거리 (m). 더 멀면 같은 바다를 3분씩 본다
 const CALM := 1.6        # 돌고 있는 몫을 미리 빼는 시간 (초). 작으면 배가 갈지자로 간다
 const GIVE_UP := 14.0    # 이만큼의 시간(초) 동안 10 m도 못 가면 길을 다시 찾는다
 
@@ -78,21 +79,17 @@ static func _build(deep: PackedFloat32Array, g: Dictionary, r: Array, out: Dicti
 	for j in h:
 		var b := pow(absf((z0 + j * CELL - float(r[1])) / float(r[3])), 4.0)
 		for i in w: edge[j * w + i] = int(pow(absf((x0 + i * CELL - float(r[0])) / float(r[2])), 4.0) + b > 0.86)
+	var isle := PackedFloat32Array() # 물 위로 보이는 섬까지의 거리
+	isle.resize(w * h)
+	for k in w * h: isle[k] = 0.0 if top[k] > 1.0 else 1e4
+	_spread(isle, w, h)
+	out.isle = isle
 	for n in NEEDS:
 		var q: Array = NEEDS[n]
 		var far := PackedFloat32Array()
 		far.resize(w * h)
 		for k in w * h: far[k] = 0.0 if top[k] > -float(q[0]) or edge[k] == 1 else 1e4
-		# 얕은 곳까지의 거리: 두 번 훑는다
-		var d := CELL * 1.4142
-		for j in range(1, h - 1):
-			for i in range(1, w - 1):
-				var k := j * w + i
-				far[k] = minf(far[k], minf(minf(far[k - 1], far[k - w]) + CELL, minf(far[k - w - 1], far[k - w + 1]) + d))
-		for j in range(h - 2, 0, -1):
-			for i in range(w - 2, 0, -1):
-				var k := j * w + i
-				far[k] = minf(far[k], minf(minf(far[k + 1], far[k + w]) + CELL, minf(far[k + w + 1], far[k + w - 1]) + d))
+		_spread(far, w, h)
 		var a := AStarGrid2D.new()
 		a.region = Rect2i(0, 0, w, h)
 		a.cell_size = Vector2(CELL, CELL)
@@ -106,7 +103,24 @@ static func _build(deep: PackedFloat32Array, g: Dictionary, r: Array, out: Dicti
 				var f := far[j * w + i]
 				if f < float(q[1]) or i == 0 or j == 0 or i == w - 1 or j == h - 1: a.set_point_solid(Vector2i(i, j))
 				elif f < float(q[2]): a.set_point_weight_scale(Vector2i(i, j), 1.0 + 5.0 * pow(1.0 - f / float(q[2]), 2.0))
-		out[n] = [a, far, w, h]
+		var by := PackedVector2Array() # 섬 곁의 볼 만한 자리
+		for j in range(0, h, 2):
+			for i in range(0, w, 2):
+				var k := j * w + i
+				if far[k] > float(q[1]) + 14.0 and isle[k] < float(q[1]) + 110.0: by.append(Vector2(x0 + i * CELL, z0 + j * CELL))
+		out[n] = [a, far, w, h, by]
+
+# 0인 칸까지의 거리를 두 번 훑어 채운다 (m)
+static func _spread(far: PackedFloat32Array, w: int, h: int) -> void:
+	var d := CELL * 1.4142
+	for j in range(1, h - 1):
+		for i in range(1, w - 1):
+			var k := j * w + i
+			far[k] = minf(far[k], minf(minf(far[k - 1], far[k - w]) + CELL, minf(far[k - w - 1], far[k - w + 1]) + d))
+	for j in range(h - 2, 0, -1):
+		for i in range(w - 2, 0, -1):
+			var k := j * w + i
+			far[k] = minf(far[k], minf(minf(far[k + 1], far[k + w]) + CELL, minf(far[k + w + 1], far[k + w - 1]) + d))
 
 func _grid() -> Array:
 	return grids["ship" if ride.crew != null else "boat"]
@@ -114,6 +128,13 @@ func _grid() -> Array:
 func _cell(p: Vector2) -> Vector2i:
 	var a: AStarGrid2D = _grid()[0]
 	return Vector2i(((p - a.offset) / CELL).round())
+
+# 물 위로 보이는 섬까지의 거리 (m)
+func isle(p: Vector2) -> float:
+	var g := _grid()
+	var c := _cell(p)
+	if c.x < 0 or c.y < 0 or c.x >= int(g[2]) or c.y >= int(g[3]): return 1e4
+	return grids.isle[c.y * int(g[2]) + c.x]
 
 # 얕은 곳까지의 거리 (m)
 func clear(p: Vector2) -> float:
@@ -208,19 +229,24 @@ func stop() -> void:
 	path = PackedVector2Array()
 	left = 0.0
 
-# 다음에 볼 자리: 새 떼와 아무 곳을 섞되, 바람을 받는 쪽과 가 보지 않은 쪽을 먼저 고른다
+# 다음에 볼 자리: 새 떼와 아무 곳을 섞되, 섬 곁, 바람을 받는 쪽, 가 보지 않은 쪽을 먼저 고른다
 func _next() -> bool:
 	var best := Vector2.ZERO
 	var top := -INF
 	var r: Array = sea.info.range
-	for n in 24:
+	var by: PackedVector2Array = _grid()[4]
+	var reach: float = REACH["ship" if ride.crew != null else "boat"]
+	for n in 32:
 		var p := Vector2(float(r[0]) + float(r[2]) * rng.randf_range(-0.85, 0.85), float(r[1]) + float(r[3]) * rng.randf_range(-0.85, 0.85))
 		var plus := 0.0
 		if n < sea.flock.sites.size():
 			p = Vector2(sea.flock.sites[n][0], sea.flock.sites[n][1])
 			plus = 0.8
+		elif n % 2 == 0 and not by.is_empty(): # 섬 곁
+			p = by[rng.randi_range(0, by.size() - 1)]
+			plus = 0.9
 		var d: float = p.distance_to(ride.at)
-		if d < 450.0 or d > 1700.0 or sea.outside(p) > -120.0 or sea.ground(p) > -6.0: continue
+		if d < 350.0 or d > reach or sea.outside(p) > -120.0 or sea.ground(p) > -6.0: continue
 		var k := plus + 0.8 * Sailing.drive(rad_to_deg(absf(wrapf(_wind() - (p - ride.at).angle(), -PI, PI))))
 		for q in _seen: k -= 0.7 * (1.0 - smoothstep(150.0, 700.0, p.distance_to(q)))
 		k -= 0.4 * absf(wrapf((p - ride.at).angle() - Vector2(sin(ride.yaw), cos(ride.yaw)).angle(), -PI, PI)) / PI # 뒤로 돌아가지 않는다

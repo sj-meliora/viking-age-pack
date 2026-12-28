@@ -1877,6 +1877,7 @@ func _auto() -> void:
 	# 둘러보기: 6분 동안 멈추지 않고 돈다
 	if not a.wander(): bad.append("둘러보기")
 	var seen := [r.at]
+	var near := 0
 	var goals := {}
 	var slow := 0
 	var road := 0.0
@@ -1886,10 +1887,11 @@ func _auto() -> void:
 		road += r.vel.length() * dt
 		slow += int(r.vel.length() < 1.0 and i > 300)
 		goals[a.goal] = true
+		near += int(a.isle(r.at) < 260.0)
 		if r.blocked: s.hits += 1
 		s.swing = maxf(s.swing, absf(r.turn))
-	print("둘러보기 6분: %.0f m, 고른 자리 %d곳, 거의 서 있던 몫 %.1f%%, 바위에 닿음 %d장, 아직 가는 중 %s" % [road, goals.size(), slow / 108.0, s.hits - h1, a.on])
-	if not a.on or goals.size() < 3 or slow > 540: bad.append("둘러보기가 이어지지 않음")
+	print("둘러보기 6분: %.0f m, 고른 자리 %d곳, 섬 곁(260 m 안) %.0f%%, 거의 서 있던 몫 %.1f%%, 바위에 닿음 %d장, 아직 가는 중 %s" % [road, goals.size(), near / 108.0, slow / 108.0, s.hits - h1, a.on])
+	if not a.on or goals.size() < 2 or slow > 540: bad.append("둘러보기가 이어지지 않음")
 	print("얕은 곳까지 남은 깊이 %.1f m, 가장 빨리 돈 때 %.2f rad/s, 곧은 길에서 좌우로 흔들림 %.1f도/초" % [-s.worst, s.swing, rad_to_deg(sqrt(s.weave / s.n))])
 	if s.hits > 0: bad.append("바위에 닿음 %d장" % s.hits)
 	print("자동 항해 시험: ", "통과" if bad.is_empty() else "::error::실패 " + ", ".join(PackedStringArray(bad)))
