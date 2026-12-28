@@ -8,7 +8,7 @@ static func farm(main) -> Array:
 	var w: World = main.world
 	var f: Dictionary = w.farm.info
 	var l := [{"name": "집", "farm": true, "icon": "house", "at": Vector2(w.terrain.house.pos[0], w.terrain.house.pos[2]), "go": w.from_house(-4.2, 4.4)}]
-	l.append({"name": "선착장", "icon": "jetty", "at": Vector2(7.0, 38.0), "go": main.ride.stand, "look": Vector2(main.ride.home.origin.x, main.ride.home.origin.z)})
+	# 선착장은 다른 맵으로 나가는 붉은 도장이 맡는다 (map_sheet.gd)
 	for p in w.people.list: l.append({"name": Talk.NAME.get(p.who, "사람"), "icon": "person", "follow": p})
 	var b: Dictionary = w.terrain.bridge
 	l.append({"name": "다리", "icon": "bridge", "at": (Vector2(b.a[0], b.a[1]) + Vector2(b.b[0], b.b[1])) * 0.5})

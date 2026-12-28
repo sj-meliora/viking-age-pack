@@ -4308,8 +4308,14 @@ func _mapui() -> void:
 	for i in 3: _step(dt, IDLE)
 	_sheet_tap(sh.seal_at(sh.seals[0]))
 	if not sh.ask.visible: bad.append("도장을 눌러도 묻지 않음")
-	sh.no.pressed.emit()
-	if sh.ask.visible or not sh.visible or main.walker.on: bad.append("아니요를 눌러도 그대로가 아님")
+	if sh.picks.map(func(b): return b.text) != ["원해", "대도시"]: bad.append("농장에서 고를 곳 %s" % [sh.picks.map(func(b): return b.text)])
+	sh.picks[1].pressed.emit()
+	if not sh.ask.visible or not "갈 수 없는" in sh.ask_text.text or sh.picks.size() != 1 or main.walker.on: bad.append("대도시를 골랐을 때 %s" % sh.ask_text.text)
+	sh.picks[0].pressed.emit()
+	if sh.ask.visible or not sh.visible: bad.append("확인을 누르면 지도로 돌아와야 함")
+	_sheet_tap(sh.seal_at(sh.seals[0]))
+	_sheet_tap(Vector2(4, 4))
+	if sh.ask.visible or not sh.visible or main.walker.on: bad.append("바깥을 눌러도 그만두지 않음")
 	# 밭에 있을 때에도 내가 지도 안에 있고, 도장이 창 안의 아래쪽에 남는다
 	sh.toggle(false)
 	main.hero.place(160.0, -30.0, 0.0)
@@ -4318,12 +4324,15 @@ func _mapui() -> void:
 	if sh._tw: sh._tw.custom_step(1.0)
 	for i in 3: _step(dt, IDLE)
 	if not Rect2(Vector2.ZERO, sh.view.size).has_point(sh.at(sh.here)): bad.append("밭에서 열면 내가 보이지 않음")
-	if absf(sh.seal_at(sh.seals[0]).x - sh.sheet.x * 0.5) > sh.view.size.x * 0.41: bad.append("도장이 창을 벗어남")
+	sh.toggle(false)
 	main.hero.place(6.0, 22.0, 0.0)
 	for i in 3: _step(dt, IDLE)
+	sh.toggle(true)
+	if sh._tw: sh._tw.custom_step(1.0)
+	for i in 3: _step(dt, IDLE)
 	_sheet_tap(sh.seal_at(sh.seals[0]))
-	sh.yes.pressed.emit()
-	if sh.visible: bad.append("네를 눌러도 지도가 남음")
+	sh.picks[0].pressed.emit()
+	if sh.visible: bad.append("원해를 골라도 지도가 남음")
 	var waited := 0
 	while not main.sea.on and waited < 900:
 		_step(dt, IDLE)
@@ -4379,7 +4388,13 @@ func _mapui() -> void:
 		for i in 3: _step(dt, IDLE)
 		_sheet_tap(sh.seal_at(sh.seals[n]))
 		if not sh.ask.visible or main.ride.phase != "go": bad.append("%s: 묻지 않음" % sh.seals[n].icon)
-		sh.yes.pressed.emit()
+		if n == 0:
+			if sh.picks.map(func(b): return b.text) != ["집", "대도시"]: bad.append("원해에서 고를 곳")
+			sh.picks[1].pressed.emit()
+			if not "갈 수 없는" in sh.ask_text.text or main.ride.phase != "go": bad.append("원해에서 대도시를 골랐을 때")
+			sh.picks[0].pressed.emit()
+			_sheet_tap(sh.seal_at(sh.seals[0]))
+		sh.picks[0].pressed.emit()
 		for i in (30 if n == 2 else 150): _step(dt, IDLE)
 		if n == 2 and not main.ride.auto.tour: bad.append("둘러보지 않음")
 		if n == 1 and not RaidShip.on(): bad.append("배가 바뀌지 않음")
@@ -4437,6 +4452,9 @@ func _mapfilm() -> void:
 		_step(dt, IDLE)
 		for i in 2: await RenderingServer.frame_post_draw
 		_save(out.path_join("ask.png"))
+		sh.picks[1].pressed.emit()
+		for i in 2: await RenderingServer.frame_post_draw
+		_save(out.path_join("no.png"))
 		sh.toggle(false)
 	if args.has("panel"):
 		main.settings_ui.panel.visible = true

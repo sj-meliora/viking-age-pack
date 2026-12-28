@@ -1,8 +1,9 @@
 class_name MapSheet
 extends Control
 # 확대 지도 (#93). 미니맵을 누르면 화면 가운데에 사각형 지도가 펼쳐진다 (사용자가 정함, 2026-12-29).
-# - 땅의 표시자나 아무 자리를 누르면 그곳으로 간다. 가장자리의 붉은 밀랍 도장은 맵을 옮기거나 배를 바꾸는 일이고, 누르면 먼저 물어본다.
-#   원해의 메뉴(집으로 돌아가기, 둘러보기, 배 바꾸기)를 이것이 대신한다 (사용자가 정함).
+# - 땅의 표시자나 아무 자리를 누르면 그곳으로 간다. 붉은 밀랍 도장은 다른 맵으로 나가는 곳이고, 맵마다 하나다.
+#   누르면 어디로 갈지 고른다: 농장은 선착장에서 원해와 대도시, 원해는 뱃길에서 집과 대도시 (사용자가 정함).
+# - 가장자리의 초록 도장은 배 바꾸기와 둘러보기다. 원해의 메뉴를 지도의 도장이 대신한다 (사용자가 정함).
 # - 테두리는 맵마다 다르다 (사용자가 정함): 원해는 낡은 양피지에 미니맵과 같은 색의 정사각형 지도, 농장은 꼰 무늬를 새긴 나무 틀, 대도시는 금박을 입힌 가죽. pipeline/ui/map_art.py가 그린다.
 # - 끌면 옮기고 두 손가락으로 키운다. 지도의 바깥을 누르면 닫힌다. 위쪽이 언제나 북쪽이다.
 # (모양과 수치는 Claude가 정한 결정이다)
@@ -11,9 +12,12 @@ const FRAME := {"sea": "frame-sea", "farm": "frame-farm", "town": "frame-town", 
 const INK := Color(0.24, 0.15, 0.09)
 const RED := Color(0.80, 0.20, 0.13)
 const SLOP := 14.0
+const NO := ["아니요", null]
+const CITY := ["대도시", "아직은 갈 수 없는 지역이에요."] # 갈 수 없는 곳은 할 일 대신 알릴 말을 적는다. 맵을 만들면 할 일로 바꾼다
 const FARM_WIDE := 140.0 # 농장에서 처음 보이는 너비(m). 동서 230 m를 다 넣으면 표시자가 겹쳐서, 내 둘레만 보이고 끌어서 옮긴다
 const SPOT := 44.0  # 표시자의 지름
-const SEAL := 88.0  # 도장의 지름
+const SEAL := 80.0  # 가장자리의 도장의 지름
+const GATE := 70.0  # 다른 맵으로 나가는 도장의 지름
 
 var main
 var sheet := Vector2(712, 680) # 종이의 크기 (map-art.json의 frames)
@@ -23,8 +27,8 @@ var frame := TextureRect.new()
 var top := Control.new()   # 테두리 위에 놓는 도장
 var ask := PanelContainer.new()
 var ask_text := Label.new()
-var yes: Button
-var no: Button
+var ask_row := HBoxContainer.new()
+var picks := [] # 묻는 창의 버튼들
 var art := {}
 var icons: Texture2D
 var place := ""
@@ -41,7 +45,6 @@ var _hold := {}
 var _from := Vector2.ZERO
 var _moved := false
 var _shut := 0.0
-var _run := Callable()
 var _rim := PackedVector2Array()
 var _tw: Tween
 
@@ -78,18 +81,15 @@ func setup(m) -> void:
 	ask_text.add_theme_color_override("font_color", INK)
 	ask_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(ask_text)
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 20)
-	col.add_child(row)
-	yes = _choice(row, "네", RED, Color(1, 0.95, 0.86), func(): _answer(true))
-	no = _choice(row, "아니요", Color(0.84, 0.74, 0.56), INK, func(): _answer(false))
+	ask_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	ask_row.add_theme_constant_override("separation", 18)
+	col.add_child(ask_row)
 	ask.visible = false
 	main.input.blockers.append(self)
 	visible = false
 
-func _choice(row: Control, text: String, back: Color, ink: Color, cb: Callable) -> Button:
-	var b: Button = main._button(row, text, cb)
+func _choice(text: String, back: Color, ink: Color, cb: Callable) -> Button:
+	var b: Button = main._button(ask_row, text, cb)
 	b.custom_minimum_size = Vector2(170, 72)
 	b.add_theme_font_size_override("font_size", 28)
 	for n in ["normal", "hover", "pressed"]:
@@ -124,10 +124,11 @@ func toggle(on: bool) -> void:
 		_look(box.get_center(), box.size.x)
 		if _rim.is_empty(): _round()
 		var ship := not RaidShip.on()
+		var g: Array = main.sea.info.range
 		seals = [
-			{"icon": "home", "edge": Vector2(1.0, 0.5), "text": "집으로 돌아갈까요?", "run": main.ride.go_home}, # 뭍은 동쪽에 있다
-			{"icon": "ship" if ship else "boat", "edge": Vector2(0.5, 1.0), "text": "레이드 배로 갈아탈까요?" if ship else "낚싯배로 갈아탈까요?", "run": main.ride.swap},
-			{"icon": "tour", "edge": Vector2(0.0, 0.72), "text": "어장을 한 바퀴 둘러볼까요?", "run": main.ride.auto.wander},
+			{"icon": "sail", "at": Vector2(float(g[0]) + float(g[2]) - 35.0, float(g[1])), "text": "어디로 갈까요?", "to": [["집", main.ride.go_home], CITY]}, # 뭍은 동쪽에 있다
+			{"icon": "ship" if ship else "boat", "edge": Vector2(0.5, 1.0), "text": "레이드 배로 갈아탈까요?" if ship else "낚싯배로 갈아탈까요?", "to": [["네", main.ride.swap], NO]},
+			{"icon": "tour", "edge": Vector2(0.0, 0.72), "text": "어장을 한 바퀴 둘러볼까요?", "to": [["네", main.ride.auto.wander], NO]},
 		]
 	else:
 		var c: Dictionary = main.minimap._farm
@@ -135,7 +136,7 @@ func toggle(on: bool) -> void:
 		box = Rect2(float(c.x0), float(c.z0), float(c.w), float(c.h))
 		_look(Vector2(clampf(main.follow.x, 20.0, 125.0), -14.0), FARM_WIDE) # 마당에 있으면 마당 전체와 다리, 밭에 있으면 밭이 보인다
 		main.walker.prepare()
-		seals = [{"icon": "sail", "edge": Vector2(0.5, 1.0), "at": main.ride.stand, "text": "배를 타고 원해로 나갈까요?", "run": _set_sail}]
+		seals = [{"icon": "sail", "at": Vector2(7.0, 38.0), "text": "어디로 갈까요?", "to": [["원해", _set_sail], CITY]}] # 선착장
 	_fit()
 	modulate.a = 0.0
 	paper.scale = _scale() * (Vector2(0.12, 1.0) if place == "sea" else Vector2(0.9, 0.9)) # 항해 지도는 양옆으로 펼쳐진다
@@ -222,10 +223,8 @@ func world_at(q: Vector2) -> Vector2:
 func _pos(s: Dictionary) -> Vector2:
 	return s.follow.pos if s.has("follow") else s.at
 
-func seal_at(s: Dictionary) -> Vector2: # 종이의 자리. at이 있으면 지도를 끄는 대로 그쪽을 따라간다
-	var e: Vector2 = s.edge
-	if s.has("at"): e.x = clampf(at(s.at).x / view.size.x, 0.10, 0.90)
-	return view.position + e * view.size
+func seal_at(s: Dictionary) -> Vector2: # 종이의 자리. 땅에 놓인 것(at)은 지도와 함께 움직인다
+	return view.position + (at(s.at) if s.has("at") else s.edge * view.size)
 
 # ---------------------------------------------------------------- 누르기
 
@@ -276,11 +275,12 @@ func _zoom(f: float, q: Vector2) -> void:
 
 func _tap(q: Vector2) -> void:
 	if ask.visible: # 묻는 창의 바깥을 누르면 그만둔다
-		if not Rect2(ask.position, ask.size).has_point(q): _answer(false)
+		if not Rect2(ask.position, ask.size).has_point(q): _close_ask()
 		return
 	if _shut > 0.0: return
 	for s in seals:
-		if seal_at(s).distance_to(q) < SEAL * 0.62:
+		if s.has("at") and not Rect2(view.position, view.size).grow(10.0).has_point(q): continue
+		if seal_at(s).distance_to(q) < (GATE if s.has("at") else SEAL) * 0.6:
 			_question(s)
 			return
 	if not Rect2(Vector2.ZERO, sheet).has_point(q):
@@ -306,17 +306,30 @@ func _tap(q: Vector2) -> void:
 	_shut = 1.0 # 그어진 길을 한 번 보여 주고 닫는다
 
 func _question(s: Dictionary) -> void:
-	_run = s.run
-	ask_text.text = s.text
+	_say(s.text, s.to)
+
+# 묻는 창. to는 [버튼의 글, 할 일]의 목록이다. 할 일이 글이면 그 글을 알리고, 없으면 닫는다
+func _say(text: String, to: Array) -> void:
+	for b in picks: b.queue_free()
+	picks.clear()
+	ask_text.text = text
+	for t in to:
+		var calm: bool = t[1] == null
+		picks.append(_choice(t[0], Color(0.84, 0.74, 0.56) if calm else RED, INK if calm else Color(1, 0.95, 0.86), _answer.bind(t[1])))
+	for b in ask_row.get_children(): b.visible = b in picks # 지워질 버튼이 자리를 차지하지 않게 한다
 	ask.visible = true
 	ask.reset_size()
 	ask.position = (sheet - ask.size) * 0.5
 
-func _answer(ok: bool) -> void:
+func _close_ask() -> void:
 	ask.visible = false
-	if not ok: return
-	toggle(false)
-	_run.call()
+
+func _answer(run) -> void:
+	_close_ask()
+	if run is String: _say(run, [["확인", null]])
+	elif run is Callable:
+		toggle(false)
+		run.call()
 
 # ---------------------------------------------------------------- 그리기
 
@@ -351,6 +364,7 @@ func _draw_view() -> void:
 			view.draw_line(e - s, e + s, Color(1, 0.97, 0.9), 8.0, true)
 			view.draw_line(e - s, e + s, RED, 4.5, true)
 	for s in spots: _icon(view, s.get("icon", "pin"), at(_pos(s)), SPOT)
+	for s in seals: if s.has("at"): _icon(view, s.icon, at(s.at), GATE)
 	var p := at(here)
 	var f := Vector2(sin(yaw), cos(yaw))
 	var n := f.orthogonal()
@@ -360,6 +374,6 @@ func _draw_view() -> void:
 	view.draw_polyline(arrow, Color.WHITE, 2.5, true)
 
 func _draw_top() -> void:
-	for s in seals: _icon(top, s.icon, seal_at(s), SEAL)
+	for s in seals: if s.has("edge"): _icon(top, s.icon, seal_at(s), SEAL)
 	if place == "sea": # 높이 자료의 사용 조건 (CC BY 4.0). 지도 여백의 글씨처럼 적는다
 		top.draw_string(get_theme_default_font(), Vector2(view.position.x + 24.0, view.position.y + view.size.y + 27.0), "© Kartverket, CC BY 4.0", HORIZONTAL_ALIGNMENT_LEFT, 270, 11, Color(INK, 0.75))

@@ -43,7 +43,8 @@ _SIDE = max(_J[2], _J[3]) * 2 + 200.0   # 어장 전체와 둘레 100 m
 SEA = dict(x0=_J[0] - _SIDE / 2, z0=_J[1] - _SIDE / 2, w=_SIDE, h=_SIDE)  # 원해의 지도가 덮는 범위 (정사각형)
 ICONS = ["home", "house", "jetty", "ship", "boat", "tour", "fish", "person", "well", "store", "bridge", "grain", "leaf", "pig", "sheep", "smoke", "sword", "hay",
          "rack", "sail", "pin"]
-SEALS = {"home", "ship", "boat", "tour", "sail"}  # 누르면 물어보는 것은 붉은 밀랍 도장으로 그린다
+# 누르면 물어보는 것은 밀랍 도장으로 그린다. 붉은 것은 다른 맵으로 나가는 곳뿐이다 (사용자가 정함)
+SEALS = {"home": (158, 32, 28), "sail": (158, 32, 28), "ship": (44, 74, 58), "boat": (44, 74, 58), "tour": (44, 74, 58)}
 ss = lambda a, b, v: (lambda k: k * k * (3 - 2 * k))(np.clip((v - a) / (b - a), 0, 1))  # noqa: E731
 
 
@@ -425,7 +426,7 @@ def icons(out):
         a = np.clip((R - r) * U / 2 + 0.5, 0, 1)
         if seal:  # 밀랍: 가장자리가 두툼하고, 그림이 솟아 있다
             hgt = 60 * ss(0, 7, R - r) - 26 * ss(6.5, 9, R - r) + 26 * ndimage.gaussian_filter(g, 3)
-            c = np.array([158, 32, 28], np.float32) * np.clip(light(ndimage.gaussian_filter(hgt, 2.5), 0.30), 0.4, 1.8)[..., None]
+            c = np.array(SEALS[name], np.float32) * np.clip(light(ndimage.gaussian_filter(hgt, 2.5), 0.30), 0.4, 1.8)[..., None]
             c = c * (1 - 0.75 * g[..., None]) + np.array([250, 226, 190], np.float32) * 0.75 * g[..., None]
         else:     # 뼈로 깎은 패
             c = np.empty((N, N, 3), np.float32)
