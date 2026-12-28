@@ -730,7 +730,7 @@
   "arm_margin": 0.004
  },
  "head_reuse": {
-  "glb": "pipeline/results/lady/lady-day.glb",
+  "glb": "pipeline/results/lady/work/head-base.glb",
   "rig": "pipeline/results/lady/work/rig/skin.npz",
   "atlas": "pipeline/results/lady/work/skin-base.png",
   "note": "0.1.102의 게임 파일에서 머리, 머리카락, 머리카락 가닥, 속눈썹을 그대로 꺼내 쓴다(사용자의 결정: 얼굴을 다시 만들지 않는다). helper_gap: 무게중심이 몸의 면에서 이보다(m) 멀면 눈과 입속으로 본다. shrink: 자리가 같은 곳의 경계에서 머리가 맡는 곳을 안으로 줄이는 칸 수. sink: 경계 안쪽 한 칸의 몸을 살 밑으로 넣는 깊이(m). 모두 Claude가 정한 값.",
@@ -2262,7 +2262,8 @@
   "down": {
    "skin": "x",
    "limb": "y"
-  }
+  },
+  "skin": "pipeline/results/lady/lady-skin.png"
  },
  "photo_paint": {
   "photo": "inputs/people/lady-face-blonde.png",
@@ -6990,7 +6991,7 @@
   "tint": 0.4
  },
  "face_make": {
-  "note": "얼굴을 처음의 그림부터 명령 하나로 다시 만드는 차례(facemake.py). 차례는 Claude가 정한 결정이다",
+  "note": "얼굴을 처음의 그림부터 명령 하나로 다시 만드는 차례(facemake.py). 12-28과 12-29에 손으로 돌린 차례를 옮겼다. 차례는 Claude가 정한 결정이다",
   "who": "lady",
   "look": "pipeline/results/lady/lady-day.json",
   "lids": "pipeline/results/lady/work/lidline.json",
@@ -7011,23 +7012,68 @@
    "photopaint",
    "lids",
    "shoot",
-   "anglepaint",
+   "anglepaint match",
+   "shoot",
+   "anglepaint match",
+   "anglepaint grain",
    "skinpatch spots",
+   "shoot bare",
+   "anglepaint lash",
+   "shoot",
+   "anglepaint nose",
+   "shoot",
+   "anglepaint lid",
+   "skinpatch new",
+   "skinpatch last",
+   "shoot",
+   "anglepaint wing",
+   "shoot",
+   "anglepaint corner",
+   "shoot",
+   "anglepaint corner",
+   "shoot",
+   "anglepaint eye",
+   "shoot",
+   "anglepaint wing2",
+   "anglepaint hole",
+   "anglepaint iris",
+   "shoot",
+   "anglepaint eye2",
+   "shoot",
+   "anglepaint brow",
+   "anglepaint white",
+   "shoot",
+   "anglepaint brow_tone",
    "evenpaint",
+   "shoot",
+   "anglepaint lower",
+   "skinpatch jaw",
+   "skinpatch nose_end",
+   "shoot",
+   "anglepaint under_nose",
+   "shoot",
+   "grainlevel",
+   "shoot",
+   "grainlevel",
    "shoot",
    "faceturn",
    "neckturn --start",
    "shoot",
    "faceturn",
    "neckturn",
-   "turnspots",
-   "eartone",
-   "shoot",
-   "grainlevel",
    "shoot",
    "neckedge",
    "neckedge --jaw",
    "neckedge --face",
+   "shoot",
+   "neckedge",
+   "neckedge --jaw",
+   "neckedge --face",
+   "eartone",
+   "turnspots",
+   "shoot",
+   "underear",
+   "shoot",
    "underear",
    "shoot",
    "cornerpaint",
@@ -7045,5 +7091,50 @@
   "limit": 1.2,
   "out": 5,
   "rim": 4
+ },
+ "shoulder_strap": {
+  "note": "어깨끈을 팔 내린 앞 그림의 자리에 매끈하게 다시 칠한다(strappaint.py). at은 [높이, 가운데에서의 거리](m). 아래 끝은 컵의 꼭짓점에 잇는다. 값은 Claude가 정한 결정이다",
+  "at": [
+   [
+    1.325,
+    0.099
+   ],
+   [
+    1.34,
+    0.0965
+   ],
+   [
+    1.358,
+    0.088
+   ],
+   [
+    1.377,
+    0.078
+   ],
+   [
+    1.389,
+    0.0715
+   ],
+   [
+    1.401,
+    0.0655
+   ],
+   [
+    1.43,
+    0.055
+   ]
+  ],
+  "width_mm": 7.0,
+  "soft_mm": 1.6,
+  "shadow": 0.12,
+  "old": {
+   "z": 1.336,
+   "x": 0.125,
+   "px": 11
+  },
+  "nape": [
+   0.055,
+   1.43
+  ]
  }
 }

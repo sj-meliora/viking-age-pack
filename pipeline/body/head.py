@@ -1,4 +1,4 @@
-"""head.py: 0.1.102의 게임 파일(results/lady/lady-day.glb)에서 다시 쓰는 머리를 꺼낸다.
+"""head.py: 0.1.102의 게임 파일(results/lady/work/head-base.glb. 게임의 lady-day.glb는 속눈썹 등을 고치며 바뀌므로 따로 보관한다)에서 다시 쓰는 머리를 꺼낸다.
 
 - 살(skin): 머리와 목의 윗부분(새 몸에서 0.1.102와 점의 자리가 같은 곳), 눈과 입속. 살 아틀라스(lady-skin.png)의 UV와 정점 색(눈과 입이 열리는 정도)을 그대로 쓴다.
 - 머리카락(hair), 머리카락 가닥(strand), 속눈썹(lash): 그대로 쓴다. 뼈는 이름으로 새 뼈대에 잇는다.

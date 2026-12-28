@@ -5,14 +5,14 @@
   --from=move   앞 단계의 결과가 작업 폴더에 있으면 그 단계부터 다시 돌린다
   --judge=...   다 만든 뒤 judge.py로 새 파일과 견준다(여러 개 가능)
 
-단계: see shape bones down move hair paint glb (각 스크립트의 맨 위 설명을 본다)
+단계: see shape bones down move hair paint glb finish (각 스크립트의 맨 위 설명을 본다)
 """
 import os
 import subprocess
 import sys
 import time
 
-STEPS = ["see", "shape", "bones", "down", "move", "hair", "paint", "glb"]
+STEPS = ["see", "shape", "bones", "down", "move", "hair", "paint", "glb", "finish"]
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -33,7 +33,7 @@ def main(argv):
     judge = [a.split("=", 1)[1] for a in argv if a.startswith("--judge=")]
     os.makedirs(work, exist_ok=True); os.makedirs(out, exist_ok=True)
     for step in STEPS[STEPS.index(start):]:
-        if not run(step, [cfg, work] + ([out] if step == "glb" else [])): return 1
+        if not run(step, [cfg, work] + ([out] if step in ("glb", "finish") else [])): return 1
     if judge:
         import json
         name = json.load(open(cfg))["export"]["name"]

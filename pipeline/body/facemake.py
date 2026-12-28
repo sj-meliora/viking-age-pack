@@ -4,7 +4,7 @@
 
 make.py가 몸을 만드는 것처럼, 얼굴도 설정 하나로 다시 만들 수 있게 한다(사용자: "모델과 모델을 만드는 과정 그 자체까지 재사용 가능한 자산으로 확보"). 전에는 스크립트를 하나씩 손으로 돌렸다.
 설정: face_make = {start 처음의 파일들(<작업>/now에 넣는다: 이름 → 경로), look 촬영에 쓸 게임 설정, steps 차례}. 차례의 한 줄은 다음의 하나다.
-  - "shoot": 지금의 파일들을 촬영장에 넣고 한낮을 찍는다. 뒤의 단계는 가장 가까운 앞의 그림을 쓴다
+  - "shoot": 지금의 파일들을 촬영장에 넣고 한낮을 찍는다. 뒤의 단계는 가장 가까운 앞의 그림을 쓴다. "shoot bare"는 3D 속눈썹을 끄고 찍는다(anglepaint.py의 lash 차례가 쓴다)
   - "이름" 또는 "이름 덧붙일 말": 아래의 STEPS에 있는 스크립트를 지금의 파일에 돌리고, 결과로 바꾼다. 덧붙일 말은 스크립트에 그대로 넘긴다
 단계마다 <작업>/<번호>-<이름>/에 결과를 남기므로 --from으로 중간부터 다시 돌릴 수 있다. 하나라도 실패하면 멈춘다.
 메모리를 많이 쓰는 단계(HEAVY)의 앞에서는 촬영장의 게임을 닫는다. 도는 영상의 그림은 <작업>/video에서 읽는다(없으면 facescore.py가 만든다).
@@ -34,8 +34,9 @@ def main():
         if name == "shoot":
             shots.append(to)
             if done or i > last: continue
-            print("%02d 찍기" % i, flush=True)
-            if "dry" not in o and run(shoot("shot", stage, to, "--model=" + now, "--look=" + os.path.join(ROOT, M["look"])), work + "/%02d-shoot.log" % i): sys.exit("찍지 못했다: %s/%02d-shoot.log" % (work, i))
+            print("%02d 찍기%s" % (i, " (속눈썹 없이)" if more else ""), flush=True); look = os.path.join(ROOT, M["look"])
+            if more == ["bare"]: L = json.load(open(look)); L["look"]["lash"] = L["look"].get("lash", [0, 0, 0, 0])[:3] + [0.0]; look = work + "/bare.json"; json.dump(L, open(look, "w"))
+            if "dry" not in o and run(shoot("shot", stage, to, "--model=" + now, "--look=" + look), work + "/%02d-shoot.log" % i): sys.exit("찍지 못했다: %s/%02d-shoot.log" % (work, i))
             continue
         if done: continue
         if i > last: break

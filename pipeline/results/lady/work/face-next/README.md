@@ -9,6 +9,7 @@
 - **눈에 맺힌 빛과 흰자의 가장자리:** 맺힌 빛의 세기를 낮추고, 흰자 가장자리의 그늘을 원본에 맞췄다.
 - **60도의 이마와 관자놀이:** 빛 지도의 두 층 사이에 있는 각도라서 원본보다 어둡던 것을 밝혔다. 정면과 코는 건드리지 않았다.
 - **저녁과 집 안의 콧등:** 콧등과 볼에 보이는 붉은 띠가 없어진다. 살이 해와 하늘을 비추는 정도가 원본보다 세서 생기는 띠다. **이것만 게임의 코드(셰이더 두 줄)를 고쳐야 한다.**
+- **어깨끈:** 곧게 서 있고 톱니처럼 보이던 비키니의 어깨끈을, 팔을 내린 원본처럼 목 쪽으로 모이는 매끈한 끈으로 다시 칠했다. 몸의 텍스처와 목의 빛 지도가 바뀐다.
 
 점수는 58.9점이다(0.1.183은 57.6점, main은 46.4점). 재는 오차는 1~2점이라 점수만으로는 0.1.183보다 낫다고 할 수 없다.
 
@@ -16,12 +17,12 @@
 
 | 파일 | 코드를 고칠 때 | 코드를 고치지 않을 때 |
 |---|---|---|
-| `lady-skin.png`, `lady-turn-hair.png` | `pipeline/results/lady/`의 같은 이름에 옮긴다 | 같다 |
-| `lady-turn-skin.png`, `lady-swim-turn-neck.png` | 옮긴다 | 옮기지 않는다. 대신 `no-code/lady-turn-skin.png`를 옮긴다 |
+| `lady-skin.png`, `lady-turn-hair.png`, `lady-swim-limb.png` | `pipeline/results/lady/`의 같은 이름에 옮긴다 | 같다 |
+| `lady-turn-skin.png`, `lady-swim-turn-neck.png` | 옮긴다 | 대신 `no-code/`의 두 파일을 옮긴다 |
 | `skin.patch` | `git apply`로 `game/godot/shaders/skin.gdshader`에 넣는다. 기본값이 1이라 다른 인물은 그대로다 | 넣지 않는다 |
 | `settings.json`의 `look` | `pipeline/results/lady/lady-day.json`과 `pipeline/characters/lady.json`의 `look`에 합친다 | `gloss`를 빼고 합친다 |
 
-- 모델(`lady-swim.glb`)과 몸의 텍스처는 게임에 넣은 판과 같다.
-- 만든 차례: `cornerpaint.py`(눈머리) → `hairlight.py` → `relight.py`와 `relight.py --hair` → `faceturn.py between`. 윤기를 낮춘 판의 지도에는 같은 변화만큼 더했다.
+- 모델(`lady-swim.glb`)은 게임에 넣은 판과 같다. 몸의 텍스처는 어깨끈만 다르다.
+- 만든 차례: `cornerpaint.py`(눈머리) → `hairlight.py` → `relight.py`와 `relight.py --hair` → `faceturn.py between` → `strappaint.py`. 윤기를 낮춘 판의 지도에는 같은 변화만큼 더했다.
 - 확인한 것: 한낮의 아홉 각도, 저녁과 집 안의 네 각도, 반쯤 감은 눈, 낮 옷 모델의 한낮. 새로 깨진 곳은 없었다.
 - 셰이더를 넣을 때에는 [`wiki/game/render-techniques.md`](../../../../../wiki/game/render-techniques.md)도 함께 고친다.
