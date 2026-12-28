@@ -127,7 +127,7 @@ func step(dt: float, stick: Dictionary) -> bool:
 	cam_k = smoothstep(0.0, 1.0, cam_u)
 	cam_turn = maxf(cam_turn - dt, 0.0)
 	if phase == "":
-		hero.blend_use(dt)
+		if not main.train.busy(): hero.blend_use(dt) # 무술 훈련도 같은 동작의 자리를 쓴다. 훈련하는 동안 풀면 몸이 굳는다 (#68)
 		return false
 	t += dt
 	match phase:

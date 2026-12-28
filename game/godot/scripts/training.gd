@@ -287,7 +287,9 @@ func step(dt: float, stick: Dictionary) -> bool:
 				if not swung and t >= float(hit[0]) - 0.16 and clip != "train_block":
 					swung = true
 					_sound("swing", hero.position + Vector3.UP * 1.3, 0.0)
-				if not struck and t >= float(hit[0]): _strike(float(hit[1]))
+				if not struck and t >= float(hit[0]):
+					hero.use_slot[hero.use_cur].t = float(hit[0]) - dt # 닿는 순간을 꼭 한 장 보인다. 초당 30장에서는 지나쳐서 날이 4 cm 떠 보였다
+					_strike(float(hit[1]))
 				if queue != "" and t > float(hit[0]) + 0.42: _act()
 				elif t >= _len(): _ready_pose(0.0)
 		"out":
