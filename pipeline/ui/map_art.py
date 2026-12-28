@@ -27,7 +27,9 @@ sys.path.insert(0, str(HERE.parent / "terrain"))
 
 W, H = 2400, 1360                 # 틀의 크기 (게임의 단위로 1200x680)
 WIN = (160, 140, 2080, 1080)      # 지도가 보이는 창: x, y, 너비, 높이
-SEA = dict(x0=560 - 1500 * WIN[2] / WIN[3], z0=150.0 - 1500, w=3000 * WIN[2] / WIN[3], h=3000.0)  # 어장 전체 (게임의 x, z)
+_J = json.load(open(HERE.parent / "results" / "terrain" / "offshore.json"))["range"]  # 어장: 가운데 x, z와 반지름 x, z (게임의 좌표)
+_SH = _J[3] * 2 + 300.0           # 어장 전체와 둘레 150 m
+SEA = dict(x0=_J[0] - _SH / 2 * WIN[2] / WIN[3], z0=_J[1] - _SH / 2, w=_SH * WIN[2] / WIN[3], h=_SH)  # 항해 지도가 덮는 범위
 ICONS = ["home", "house", "jetty", "ship", "boat", "tour", "fish", "person", "well", "store", "bridge", "grain", "leaf", "pig", "sheep", "smoke", "sword", "hay",
          "rack", "sail", "pin"]
 SEALS = {"home", "ship", "boat", "tour", "sail"}  # 누르면 물어보는 것은 붉은 밀랍 도장으로 그린다

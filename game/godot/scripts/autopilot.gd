@@ -9,7 +9,7 @@ extends RefCounted
 
 const CELL := 14.0
 const SAIL_FROM := 150.0 # 이보다 짧게 남았으면 돛을 올리지 않는다 (m)
-const REACH := {"boat": 1100.0, "ship": 1700.0} # 둘러볼 때 한 번에 가는 가장 먼 거리 (m). 더 멀면 같은 바다를 3분씩 본다
+const REACH := {"boat": 800.0, "ship": 1200.0} # 둘러볼 때 한 번에 가는 가장 먼 거리 (m). 더 멀면 같은 바다를 오래 본다
 const CALM := 1.6        # 돌고 있는 몫을 미리 빼는 시간 (초). 작으면 배가 갈지자로 간다
 const GIVE_UP := 14.0    # 이만큼의 시간(초) 동안 10 m도 못 가면 길을 다시 찾는다
 
@@ -103,12 +103,32 @@ static func _build(deep: PackedFloat32Array, g: Dictionary, r: Array, out: Dicti
 				var f := far[j * w + i]
 				if f < float(q[1]) or i == 0 or j == 0 or i == w - 1 or j == h - 1: a.set_point_solid(Vector2i(i, j))
 				elif f < float(q[2]): a.set_point_weight_scale(Vector2i(i, j), 1.0 + 5.0 * pow(1.0 - f / float(q[2]), 2.0))
+		_only_open(a, far, w, h)
 		var by := PackedVector2Array() # 섬 곁의 볼 만한 자리
 		for j in range(0, h, 2):
 			for i in range(0, w, 2):
 				var k := j * w + i
-				if far[k] > float(q[1]) + 14.0 and isle[k] < float(q[1]) + 110.0: by.append(Vector2(x0 + i * CELL, z0 + j * CELL))
+				if far[k] > float(q[1]) + 14.0 and not a.is_point_solid(Vector2i(i, j)) and isle[k] < float(q[1]) + 110.0: by.append(Vector2(x0 + i * CELL, z0 + j * CELL))
 		out[n] = [a, far, w, h, by]
+
+# 트인 바다와 이어지지 않은 칸을 막는다. 섬 사이의 외딴 칸을 고르면 길이 없다
+static func _only_open(a: AStarGrid2D, far: PackedFloat32Array, w: int, h: int) -> void:
+	var top := 0
+	for k in w * h:
+		if far[k] > far[top]: top = k
+	var seen := PackedByteArray()
+	seen.resize(w * h)
+	seen[top] = 1
+	var todo := PackedInt32Array([top])
+	while not todo.is_empty():
+		var k := todo[-1]
+		todo.remove_at(todo.size() - 1)
+		for o in [1, -1, w, -w]: # 막힌 칸이 테두리를 두르고 있어서 밖으로 나가지 않는다
+			var n: int = k + o
+			if seen[n] == 1 or a.is_point_solid(Vector2i(n % w, n / w)): continue
+			seen[n] = 1
+			todo.append(n)
+	for k in w * h: if seen[k] == 0: a.set_point_solid(Vector2i(k % w, k / w))
 
 # 0인 칸까지의 거리를 두 번 훑어 채운다 (m)
 static func _spread(far: PackedFloat32Array, w: int, h: int) -> void:
@@ -246,9 +266,9 @@ func _next() -> bool:
 			p = by[rng.randi_range(0, by.size() - 1)]
 			plus = 0.9
 		var d: float = p.distance_to(ride.at)
-		if d < 350.0 or d > reach or sea.outside(p) > -120.0 or sea.ground(p) > -6.0: continue
+		if d < 250.0 or d > reach or sea.outside(p) > -120.0 or sea.ground(p) > -6.0: continue
 		var k := plus + 0.8 * Sailing.drive(rad_to_deg(absf(wrapf(_wind() - (p - ride.at).angle(), -PI, PI))))
-		for q in _seen: k -= 0.7 * (1.0 - smoothstep(150.0, 700.0, p.distance_to(q)))
+		for q in _seen: k -= 0.7 * (1.0 - smoothstep(120.0, 480.0, p.distance_to(q)))
 		k -= 0.4 * absf(wrapf((p - ride.at).angle() - Vector2(sin(ride.yaw), cos(ride.yaw)).angle(), -PI, PI)) / PI # 뒤로 돌아가지 않는다
 		if k > top:
 			top = k
@@ -303,7 +323,10 @@ func drive(dt: float, stick: Dictionary) -> Dictionary:
 	left = _rest()
 	var v := absf(ride.v)
 	if tour and left < 130.0 and _next(): left = _rest()
-	if not tour and (left < (22.0 if big else 9.0) or (v < 0.6 and left < 30.0 and not rig.on())) and not rig.on():
+	# 고른 곳을 바로 옆으로 지나치면 그만 간다. 배가 도는 폭보다 가까워서, 그대로 두면 그 둘레를 끝없이 맴돈다
+	var by: Vector2 = goal - ride.at
+	var past: bool = _i >= path.size() - 2 and by.length() < (44.0 if big else 20.0) and absf(wrapf(atan2(by.x, by.y) - ride.yaw, -PI, PI)) > 1.2
+	if not tour and (left < (22.0 if big else 9.0) or past or (v < 0.6 and left < 30.0 and not rig.on())) and not rig.on():
 		stop()
 		ride.main.show_toast("다 왔어요." + (" 새 떼 밑이에요. 줄을 내려 보세요." if not big and sea.bank(ride.at) > 0.5 else ""))
 		return {}

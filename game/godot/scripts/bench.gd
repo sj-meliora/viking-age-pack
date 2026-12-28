@@ -20,7 +20,7 @@ const IDLE := {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
 const RUN := {"x": 0.0, "y": -1.0, "m": 1.0, "run": true}
 const WALK := {"x": 0.0, "y": -1.0, "m": 0.5, "run": false}
 # 뱃머리를 눈이 날아오는 쪽으로 두고 파도를 맞받는다
-const STORM := {"ship": true, "season": "winter", "at": Vector2(560, 260), "head": -106.0}
+const STORM := {"ship": true, "season": "winter", "at": Vector2(560, -260), "head": -106.0}
 const SKIP := 0.5 # 자리를 옮긴 뒤 세지 않는 시간(초)
 
 var main

@@ -6,7 +6,7 @@ extends Control
 # 새 맵을 만들면 SHOW에 한 줄, _chart()에 그림과 범위를 더한다.
 
 const SHOW := {"farm": false, "sea": true, "town": true, "raid": true} # "자동"일 때 맵마다 보이는가
-const REACH := {"farm": 48.0, "sea": 520.0}  # 가운데에서 가장자리까지의 거리(m)
+const REACH := {"farm": 48.0, "sea": 420.0}  # 가운데에서 가장자리까지의 거리(m)
 const MM := 23.0         # 지름(mm)
 const EDGE := 18.0
 const FADE := 0.2
@@ -142,7 +142,7 @@ func _draw_marks() -> void:
 	if _place == "sea":
 		yaw = main.ride.yaw
 		var edge := PackedVector2Array()
-		if main.sea.outside(mid) > -620.0:
+		if main.sea.outside(mid) > -470.0:
 			for q in _rim: edge.append(at(q))
 			_line(edge, Color(GOLD, 0.9), 2.0)
 		for i in main.sea.flock.sites.size():
