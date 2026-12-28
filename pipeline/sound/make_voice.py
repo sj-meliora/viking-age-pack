@@ -38,7 +38,7 @@ HEAD, TAIL = 0.04, 0.12  # 말의 앞뒤에 남기는 시간(초)
 
 # 사람마다의 목소리. 엔진마다 첫째를 쓴다. speed는 supertonic의 빠르기다. 사용자가 견본을 듣고 고르기 전이다 (#70)
 CAST = {
-    "wife": {"gemini": ["Sulafat", "Achernar"], "gemini-lite": ["Sulafat", "Achernar"], "supertonic": ["F3", "F4"], "speed": 1.0, "style": "A farmer's wife in her twenties in Viking Age Norway. Warm, clear, down to earth. Speaks easily and fondly to her husband."},
+    "wife": {"gemini": ["Achernar", "Sulafat"], "gemini-lite": ["Achernar", "Sulafat"], "supertonic": ["F3", "F4"], "speed": 1.0, "style": "A farmer's wife in her twenties in Viking Age Norway. Warm, clear, down to earth. Speaks easily and fondly to her husband."},
     "lady": {"gemini": ["Leda", "Aoede"], "gemini-lite": ["Leda", "Aoede"], "supertonic": ["F1", "F2"], "speed": 1.0, "style": "A chieftain's young wife in her early twenties in Viking Age Norway. Youthful, bright and lively, with a sparkle and a smile in the voice, yet well-bred: poised, gracious, never childish or shrill."},
 }
 STAGE = "Natural, understated film acting in soft British English. Talking quietly to someone an arm's length away; never like narration or reading aloud."
@@ -105,7 +105,7 @@ def best(line, voice):
     return top
 
 
-BATCH = 10  # gemini에 한 번에 보내는 줄. 무료 몫은 줄이 아니라 요청의 수로 센다(하루 10번)
+BATCH = 12  # gemini에 한 번에 보내는 줄. 무료 몫은 줄이 아니라 요청의 수로 센다(하루 10번)
 
 
 def together(lines, voice):
