@@ -16,6 +16,8 @@ sources:
   - '세가락갈매기: https://pmc.ncbi.nlm.nih.gov/articles/PMC5773323, https://munin.uit.no/bitstream/10037/5494/1/thesis.pdf (검색 결과만)'
   - '북방가넷: https://seapop.no/en/2017/12/the-northern-gannet-is-becoming-a-polar-species/ (검색 결과만)'
   - game/godot/scripts/flock.gd
+  - game/godot/scripts/boat_sounds.gd
+  - pipeline/sound/make_gulls.py
   - 'Museum Nord (https://www.museumnord.no/en/stories/fishing-and-sea-capture-in-the-viking-age/)'
 ---
 
@@ -72,7 +74,7 @@ sources:
 - **어떤 새인가:** 세가락갈매기로 정했다. 물낯 가까이 올라온 물고기만 먹는 새여서, 모여 있으면 그 밑에 고기가 있다는 뜻이 된다(노르웨이 북쪽의 세가락갈매기를 살핀 논문의 요약을 검색 결과에서만 읽었고, 본문은 열어 보지 않았다). 물에 곧게 내리꽂는 모습으로 더 이름난 북방가넷은 노르웨이에서 1946년 무렵부터 새끼를 쳤다고 하므로(역시 검색 결과에서만 읽었다) 넣지 않았다.
 - **확인하지 못한 것:** 로포텐의 어부가 새를 보고 고기를 찾았다는 기록, 이 새가 얼마나 높은 데서 얼마나 자주 내리꽂는지는 찾아본 자료에서 확인하지 못했다. 높이(6~45 m)와 때(한 바퀴에 절반의 새가 한 번)는 보기 좋게 지은 값이다.
 - **밤:** 집의 새들처럼 밤에는 날지 않는다. 밤에는 떼가 보이지 않으므로 고기 떼를 찾기 어렵다. 낚시는 물이 깊은 곳이면 어디에서나 되고, 밤에 나가면 그렇게 알린다.
-- **소리:** 갈매기의 녹음이 아직 없다([개선 거리](../insights/improvements.md)).
+- **소리:** 새 떼 쪽에서 울음이 들린다. 350 m쯤부터 작게 들려서, 귀로도 고기 떼가 있는 쪽을 안다. 떼 곁에서는 3초에 한 번꼴로 울고, 밤에는 조용하다. 아이슬란드의 절벽에서 녹음한 CC0 녹음을 썼다. 바탕에 되풀이되는 소리를 깔지 않고 마디마다 하나씩 낸다. 사용자가 되풀이되는 녹음의 잡음을 거슬려했기 때문이다. 자르는 법은 [`pipeline/sound/README.md`](../../pipeline/sound/README.md)에 있다.
 
 ## 의견: 나누는 것이 맞다
 

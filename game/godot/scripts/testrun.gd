@@ -1799,6 +1799,26 @@ func _flock() -> void:
 	main.sea.leave()
 	main.sea.enter()
 	if was == f.sites: bad.append("다시 나갔을 때의 자리")
+	# 소리: 떼의 곁에서 잦고, 멀면 드물고, 아주 멀거나 밤이면 울지 않는다
+	if main.sound == null: # 돛의 시험과 같이, 끈 채로 만들어 언제 우는지만 적는다
+		main.sound = Soundscape.new()
+		main.sound.on = false
+		main.add_child(main.sound)
+		main.sound.setup(main)
+		main.sound.set_process(false)
+	var b: BoatSounds = main.sound.boat
+	b.keep_log = true
+	var cries := []
+	for k in [[50.0, 1.0], [300.0, 1.0], [650.0, 1.0], [50.0, 0.0]]:
+		var o := Vector2(f.sites[0][0], f.sites[0][1])
+		var other := Vector2(f.sites[1][0], f.sites[1][1])
+		main.ride.at = o + (o - other).normalized() * float(k[0])
+		main.world.birds_awake = k[1]
+		b.notes = []
+		for i in 3600: b._gulls(1.0 / 30.0)
+		cries.append(b.notes.size())
+	print("2분 동안 우는 소리: 50 m에서 %d번, 300 m에서 %d번, 650 m에서 %d번, 밤에 50 m에서 %d번" % cries)
+	if cries[0] < 30 or cries[0] > 80 or cries[1] >= cries[0] or cries[1] < 15 or cries[2] > 0 or cries[3] > 0: bad.append("우는 소리")
 	print("새 떼 시험: ", "통과" if bad.is_empty() else "::error::실패 " + ", ".join(bad))
 	main.get_tree().quit(0 if bad.is_empty() else 1)
 
@@ -3366,6 +3386,9 @@ const SOUND_SPOTS := [
 	["birds", -10.0, 5.0, -1.25, 1.89, 40.0, "life"],
 	["sty", -18.6, -13.2, -1.57, 1.47, 30.0, "life"],
 	["pasture", 4.4, -33.6, 2.7, 5.5, 40.0, "life"],
+	# 원해의 새 떼 (#80): 둘째 값은 배에서 떼까지의 거리(m)다
+	["flock-near", 60.0, 0.0, 0.0, 0.0, 24.0, "flock"],
+	["flock-far", 260.0, 0.0, 0.0, 0.0, 24.0, "flock"],
 	# 배 (#63): 원해에서 끝까지 밀어 젓기, 노를 들고 떠 있기
 	["row", 9.0, 34.0, 0.0, 3.14, 24.0, "row"],
 	["drift", 9.0, 34.0, 0.0, 3.14, 24.0, "drift"],
@@ -3413,9 +3436,13 @@ func _sound() -> void:
 			main.cam.yaw = q[4]
 		var feet_only := str(q[6]) in ["walk", "run"]
 		main.ride.cancel()
-		if str(q[6]) in ["row", "drift"]:
+		if str(q[6]) in ["row", "drift", "flock"]:
 			_to_sea()
 			main.cam.yaw = main.ride.yaw + PI
+			if q[6] == "flock": # 떼를 이물에서 오른쪽 앞으로 30도쯤에 둔다
+				var c: Vector2 = main.ride.at + Vector2(sin(main.ride.yaw - 0.5), cos(main.ride.yaw - 0.5)) * float(q[1])
+				main.sea.flock.sites[0] = [c.x, c.y, Flock.RADIUS]
+				main.sea.flock.groups[0].position = Vector3(c.x, 0, c.y)
 			if q[6] == "row": stick = {"x": 0.0, "y": -1.0, "m": 1.0, "run": false}
 			main.sound.boat.keep_log = true
 			main.sound.boat.notes = []

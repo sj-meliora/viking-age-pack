@@ -6,10 +6,11 @@ extends Node
 # - 뱃전의 잔물결은 가끔 하나씩 난다. 바람이 세면 잦고 크다. 매여 있는 배 곁에 서도 들린다.
 # - 바람이 세면 둘레의 물결도 작게 들린다. 뱃전의 소리만 있으면 조용한 가운데 툭툭 치는 소리로 들렸다.
 # - 돛은 바람을 잃거나 줄을 늦췄을 때, 올리고 내릴 때에만 펄럭인다 (#79). 바람을 잘 받은 돛은 조용하고, 가끔 줄이 삐걱인다.
+# - 새 떼는 우는 자리에서 들린다 (#80). 350 m쯤부터 작게 들리기 시작해서, 귀로도 고기 떼가 있는 쪽을 안다. 밤에는 새가 쉬므로 조용하다.
 # - 이물이 물을 가르는 소리는 개울의 녹음을 높여 쓰고, 배가 빠를 때에만 들린다. 바탕의 잡음을 늘 깔지 않는다.
 
 const DIR := "res://assets/sound/"
-const COUNT := {"oar_stroke": 6, "oar_creak": 3, "oar_back": 1, "oar_drip": 4, "hull_lap": 6, "splash": 3, "swash": 7, "step_wood": 6, "step_water": 5, "sail_flap": 4}
+const COUNT := {"oar_stroke": 6, "oar_creak": 3, "oar_back": 1, "oar_drip": 4, "hull_lap": 6, "splash": 3, "swash": 7, "step_wood": 6, "step_water": 5, "sail_flap": 4, "gull": 6}
 const STROKE_DB := -11.0
 const CREAK_DB := -21.0
 const DRIP_DB := -21.0
@@ -19,6 +20,10 @@ const SEA_DB := -17.0  # 바람이 셀 때 둘레에서 이는 물결 하나
 const BOW_DB := -19.0 # 2 m/s로 갈 때
 const FLAP_DB := -13.0 # 돛이 다 펄럭일 때
 const STRAIN_DB := -25.0 # 팽팽한 줄과 돛대
+const GULL_DB := -16.0 # 60 m에서 집의 새소리보다 조금 크다
+const GULL_UNIT := 70.0 # 이 거리까지는 크기가 거의 줄지 않는다(m). 떼가 36 m 안팎으로 흩어져 있어서 한 점에서 나는 소리와 다르다
+const GULL_FAR := 700.0
+const GULL_GAP := Vector2(2.6, 4.2) # 울음 사이의 평균 시간(초): 떼 곁에서와 400 m 밖에서
 const NEAR := 13.0 # 매인 배의 잔물결이 들리는 거리(m)
 
 var sound: Soundscape
@@ -27,6 +32,8 @@ var clips := {}
 var last := {}
 var pool: Array[AudioStreamPlayer3D] = []
 var bow: AudioStreamPlayer3D
+var gulls: Array[AudioStreamPlayer3D] = []
+var cry := 1.0
 var rng := RandomNumberGenerator.new()
 var lap := 2.0
 var sea := 1.0
@@ -47,7 +54,12 @@ func setup(s: Soundscape, r: BoatRide) -> void:
 		last[n] = -1
 	for i in 10: pool.append(sound._p3("", 3.2, 40.0))
 	bow = sound._p3("brook", 3.0, 40.0)
-	for p in pool + [bow]: p.bus = "World"
+	for i in 4:
+		var g := sound._p3("", GULL_UNIT, GULL_FAR)
+		g.attenuation_filter_cutoff_hz = 3500.0 # 멀수록 높은 소리부터 줄어든다
+		g.attenuation_filter_db = -14.0
+		gulls.append(g)
+	for p in pool + gulls + [bow]: p.bus = "World"
 
 func play(n: String, at: Vector3, db: float, pitch := 1.0) -> void:
 	if keep_log: notes.append([snappedf(ride.settle, 0.01), n, snappedf(db, 0.1)])
@@ -56,15 +68,19 @@ func play(n: String, at: Vector3, db: float, pitch := 1.0) -> void:
 	for p in pool:
 		if not p.playing: v = p
 	if v == null: return # 모두 울리고 있으면 새로 내지 않는다. 끊고 새로 내면 툭 끊긴 자리가 들린다
-	var a: Array = clips[n]
-	var i := rng.randi() % a.size()
-	if i == last[n]: i = (i + 1) % a.size()
-	last[n] = i
-	v.stream = a[i]
+	v.stream = _next(n)
 	v.position = at
 	v.volume_db = db + rng.randf_range(-1.5, 1.0)
 	v.pitch_scale = pitch * rng.randf_range(0.95, 1.05)
 	v.play()
+
+# 바로 앞에 낸 것과 다른 파일을 고른다
+func _next(n: String) -> AudioStream:
+	var a: Array = clips[n]
+	var i := rng.randi() % a.size()
+	if i == last[n]: i = (i + 1) % a.size()
+	last[n] = i
+	return a[i]
 
 # 날이 물에 들었다. k는 젓는 세기(0~1), quick은 젓는 박자(1이면 끝까지 밀 때)
 func dip(i: int, blade: Vector3, k: float, quick: float) -> void:
@@ -110,6 +126,7 @@ func step(dt: float) -> void:
 		sea = rng.randf_range(1.6, 3.4)
 		var a := rng.randf() * TAU
 		play("swash", tf.origin + Vector3(cos(a), 0, sin(a)) * rng.randf_range(4.0, 9.0), SEA_DB - 9.0 * (1.0 - c), rng.randf_range(1.10, 1.30))
+	_gulls(dt)
 	_sail(dt, tf)
 	lap -= dt
 	if lap > 0.0: return
@@ -118,6 +135,34 @@ func step(dt: float) -> void:
 	var side := -1.0 if rng.randf() < 0.62 else 1.0 # 바람이 오는 쪽의 뱃전에 더 자주 친다
 	if tf.basis.x.dot(Vector3(World.WIND_DIR.x, 0, World.WIND_DIR.y)) < 0.0: side = -side
 	play("hull_lap", tf * Vector3(side * 0.8 * (1.0 - absf(z) / 4.0), 0.05, z), lerpf(LAP_DB.x, LAP_DB.y, c) + rng.randf_range(-2.0, 2.0), rng.randf_range(0.88, 1.08))
+
+# 새 떼의 울음 (#80). 가장 가까운 떼에서 난다. 새가 높낮이와 자리를 달리해 돌므로, 울 때마다 떼 안의 다른 자리를 고른다
+func _gulls(dt: float) -> void:
+	if ride.main.sea == null or not ride.main.sea.on or ride.main.sea.flock == null: return
+	var f: Flock = ride.main.sea.flock
+	cry -= dt
+	if cry > 0.0 or f.sites.is_empty(): return
+	var best := Vector2.ZERO
+	var d := INF
+	for b in f.sites:
+		var c := Vector2(b[0], b[1])
+		if c.distance_to(ride.at) < d:
+			d = c.distance_to(ride.at)
+			best = c
+	cry = lerpf(GULL_GAP.x, GULL_GAP.y, smoothstep(80.0, 400.0, d)) * clampf(-log(maxf(rng.randf(), 1e-4)), 0.25, 2.6)
+	if d > GULL_FAR * 0.85 or rng.randf() > sound.world.birds_awake: return
+	var o := Vector2.from_angle(rng.randf() * TAU) * Flock.SPREAD * sqrt(rng.randf())
+	var at := Vector3(best.x + o.x, rng.randf_range(7.0, 32.0), best.y + o.y)
+	if keep_log: notes.append([snappedf(ride.settle, 0.01), "gull", snappedf(d, 1.0)])
+	if sound.level <= 0.0: return
+	for p in gulls:
+		if p.playing: continue
+		p.stream = _next("gull")
+		p.position = at
+		p.volume_db = GULL_DB + rng.randf_range(-3.0, 1.0)
+		p.pitch_scale = rng.randf_range(0.94, 1.08)
+		p.play()
+		return
 
 # 돛과 줄 (#79). 펄럭이는 정도(luff)를 따라 하나씩 울리고, 올리고 내리는 동안에는 활대의 줄이 삐걱인다
 func _sail(dt: float, tf: Transform3D) -> void:
