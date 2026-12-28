@@ -16,7 +16,7 @@ uniform float slip = 2.0;   // 막이 솟는 동안 배가 막을 앞질러 가�
 uniform float froth = 1.0;  // 밤의 물거품의 밝기
 uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap;
 
-const float SPAN = 0.34; // 물이 솟아 나오는 동안 (초)
+// 작은 막은 짧게 솟고 빨리 떨어진다. 물이 솟아 나오는 동안과 찢어지는 때를 막의 빠르기에 맞춘다
 
 varying vec4 bit; // 이물에서 뒤로(0~1), 먼저 솟은 물에서 나중 물로(0~1), 이 물의 나이, 층
 varying float away; // 좌우와 층마다 다른 수
@@ -27,14 +27,15 @@ void vertex() {
 	float side = UV2.x;
 	float layer = UV2.y;
 	float own = seed + side * 0.23 + layer * 0.41;
-	float t0 = s * SPAN + layer * 0.09;
+	float span = clamp(0.034 * speed, 0.14, 0.40);
+	float t0 = s * span + layer * span * 0.26;
 	float a = max(age - t0, 0.0);
 	// 막의 윗자락은 느슨하게만 굽이친다. 크게 다르게 하면 얼음 조각처럼 뾰족해진다. 물줄기의 끝은 fragment가 가른다
 	float f1 = textureLod(noise_b, vec2(u * 0.22 + own * 3.1, own), 0.0).r;
 	float f2 = textureLod(noise_b, vec2(u * 0.71 + own * 1.7, own * 2.3), 0.0).r;
 	float finger = 0.72 + 0.36 * f1 + 0.20 * f2;
 	float rise = mix(1.42, 0.50, u); // 솟는 각 (라디안)
-	float v = speed * mix(0.55, 1.0, power) * finger * (1.0 - 0.50 * s) * (1.0 - 0.28 * layer) * (1.0 + side * lean);
+	float v = speed * mix(0.78, 1.0, power) * finger * (1.0 - 0.50 * s) * (1.0 - 0.28 * layer) * (1.0 + side * lean);
 	vec3 dir = vec3(side * cos(rise), sin(rise), mix(0.30, 0.02, u));
 	float z = hull.x * (1.0 - 0.60 * u);
 	float x = hull.y * max(1.0 - pow(z / hull.x, 2.05), 0.0) + 0.10;
@@ -58,7 +59,7 @@ void fragment() {
 	float big = texture(noise_b, vec2(u * 0.80 + away * 5.3, s * 0.30 - away)).r;
 	float mid = texture(noise_b, vec2(u * 2.70 + away * 2.1, s * 0.85 + away * 3.7)).r;
 	float fine = texture(noise_b, vec2(u * 6.50 - away, s * 2.60 + away)).r;
-	float old = smoothstep(0.25, 2.0, a);
+	float old = smoothstep(0.13, 1.05, a / (speed * 0.204)); // 솟았다가 떨어지는 시간(2v/g)에 견준 나이
 	float n = big * mix(0.34, 0.22, old) + mid * 0.36 + fine * mix(0.30, 0.42, old); // 늙을수록 잘게 부서진다
 	float jet = texture(noise_b, vec2(u * 3.40 + away * 1.3, away * 7.7 + s * 0.12)).r; // 물줄기마다 끝까지 간 길이가 다르다
 	float tear = mix(0.16, 0.56, old); // 나이가 들수록 구멍이 넓어진다
