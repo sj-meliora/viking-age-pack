@@ -53,6 +53,7 @@
 - [롱하우스의 바깥](world/longhouse.md): 롱하우스는 농장 묶음의 첫 구조물이고, 생성 도구 없이 Blender 스크립트(`pipeline/structures/longhouse.py`)로 만든다.
 - [집 쪽 벽과 집 양옆의 곧은 줄](world/north-wall.md): 빙하가 깎은 벽을 만든 뒤에도 집 쪽(북쪽) 벽은 두 번 더 고쳐야 했다.
 - [원해, 항해를 위한 두 번째 맵](world/open-sea.md): 배에서 "원해로 나가기"를 고르면 새 맵으로 넘어가 항해를 중심으로 논다.
+- [약탈의 후보 (제안)](world/raid-options.md): 레이드 배로 무엇을 할지 사용자가 고를 수 있게 Claude가 정리한 후보다.
 - [레이드 배와 노 젓는 사람](world/raid-ship.md): 약탈하러 갈 때 탈 긴 배다.
 - [바위와 서쪽 곶](world/rocks-and-cape.md): 마당의 서쪽 경계인 바위 곶과 바위 등성이는 처음에 높이 지형만으로 만들어서 매끈한 잿빛 반죽 덩어리처럼 보였다.
 - [구조물의 텍스처와 색 맞추기](world/structure-textures.md): 롱하우스와 가구의 텍스처는 사진이나 다른 사람의 에셋 없이 numpy로 그리고, 가로세로가 이어지게 그려서 반복해 붙여도 이음매가 없다.
