@@ -72,6 +72,9 @@ float lattice(float net, float cover, float px) {
 	return mix(web, cover * cover, smoothstep(0.25, 1.2, px)); // 그물의 줄이 화소보다 가늘면 덮인 몫으로 바꾼다
 }
 
+uniform float gleam = 1.0; // 비친 하늘의 밝기에 곱하는 값 (sea.gd): 노출을 크게 올린 흐린 밤에 물이 하늘보다 밝아지지 않게 한다
+uniform float froth = 1.0; // 거품의 밝기에 곱하는 값 (sea.gd): 밤에는 거품이 홀로 빛나지 않게 낮춘다
+
 void fragment() {
 	vec3 wpos = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec3 to = CAMERA_POSITION_WORLD - wpos;
@@ -236,10 +239,10 @@ void fragment() {
 	float glow = thin_k * clamp(rise * 0.9 + 0.35, 0.0, 1.4) * (0.25 + 0.75 * back) * clamp(dot(sl, -vh) * 2.2 + 0.25, 0.0, 1.0);
 	vec3 body = mix(deep, thin, clamp(glow, 0.0, 1.0) * 0.6);
 
-	ALBEDO = mix(body * (1.0 - fres), vec3(0.70, 0.74, 0.76), foam) * (1.0 - hull_ao * (1.0 - foam * 0.7));
+	ALBEDO = mix(body * (1.0 - fres), vec3(0.70, 0.74, 0.76) * froth, foam) * (1.0 - hull_ao * (1.0 - foam * 0.7));
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	ROUGHNESS = mix(clamp(sqrt(1.42 * sg * 0.75 + 0.0036), 0.10, 0.62), 0.9, foam);
-	SPECULAR = mix(0.26, 0.1, foam) * (1.0 - hull_ao * 0.8);
+	SPECULAR = mix(0.26, 0.1, foam) * (1.0 - hull_ao * 0.8) * sqrt(gleam); // 엔진의 되비침은 SPECULAR의 제곱을 따른다
 	METALLIC = 0.0;
 	float hz = sea_haze(wpos, CAMERA_POSITION_WORLD);
 	ALBEDO *= 1.0 - hz;

@@ -21,6 +21,7 @@ uniform float snow_line = 700.0;
 uniform float relief = 1.0; // 먼 산의 우묵한 곳을 어둡게 하는 정도
 uniform float deep = 0.65;  // 먼 산의 바위와 풀의 밝기
 uniform float air = 0.7;    // 먼 산을 덮는 공기에 곱하는 값
+uniform float moonlit = 1.0; // 밤에 섬의 밝기에 곱하는 값 (sea.gd). 노출을 올린 밤에는 섬이 바다보다 훨씬 밝아서, 여름의 바위까지 눈이 온 것처럼 희게 떴다
 uniform vec4 swell = vec4(0.0); // 가장 긴 너울 (sea.gd의 wave[0]): 파수 x, z, 위상, 진폭
 global uniform vec3 day_tint;
 
@@ -98,6 +99,7 @@ void fragment() {
 	}
 	col *= mix(1.0, mix(0.45, 1.12, smoothstep(0.30, 0.95, m.b)), relief * smoothstep(900.0, 2500.0, dist));
 	col *= mix(1.0, deep, smoothstep(900.0, 2500.0, dist) * (1.0 - white));
+	col *= mix(moonlit, 1.0, 0.5 * smoothstep(900.0, 2500.0, dist) * (1.0 - white)); // 먼 산의 바위는 이미 deep으로 어두워서 절반만 낮춘다
 	float hz = 1.0 - pow(1.0 - sea_haze(wp, CAMERA_POSITION_WORLD), air);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	ALBEDO = col * (1.0 - hz);

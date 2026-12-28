@@ -41,6 +41,8 @@ const BREEZE := Vector2(0.72, 0.20) # 가운데와 폭: 0.52~0.92
 var packed := PackedVector4Array() # 셰이더에 넘기는 값: 파수 x, z, 위상, 진폭
 var mat: ShaderMaterial
 var coast_mat: ShaderMaterial
+static var GLEAM := Vector2(3.2, 1.1) # 이 노출을 넘으면 물에 비친 하늘을 줄인다: (노출, 지수) (Claude가 정한 결정)
+static var NIGHT_LAND := 0.4 # 밤에 섬과 산, 물거품의 밝기에 곱하는 값 (Claude가 정한 결정)
 var parts: Array[MeshInstance3D] = []
 var lands: Array[MeshInstance3D] = []
 var hidden := []
@@ -78,6 +80,10 @@ func tick(dt: float) -> void:
 	menu.step(dt)
 	flock.step(dt, main.ride.at)
 	coast_mat.set_shader_parameter("snow_line", SNOW_LINE[world.season])
+	var dim := lerpf(NIGHT_LAND, 1.0, smoothstep(0.08, 0.45, world.day_k))
+	coast_mat.set_shader_parameter("moonlit", dim)
+	mat.set_shader_parameter("froth", dim)
+	mat.set_shader_parameter("gleam", minf(1.0, pow(GLEAM.x / maxf(world.exposure_out, 0.1), GLEAM.y)))
 	_told += dt
 	if main.ride.blocked and _told > 6.0 and outside(main.ride.at) > -8.0:
 		_told = 0.0

@@ -68,6 +68,11 @@ uniform float cloud_run = 450.0;      // 층이 옆으로 벌어지는 거리의
 uniform float cloud_comb = 0.7;       // 층마다 읽는 그림을 층 사이 간격의 이만큼으로 흐린다. 0이면 옛 방식
 uniform int cloud_steps = 8;          // 층의 수 (낮은 화질에서는 5)
 
+// 구름에 비치는 노을: 해가 4도 넘게 지면 식고, 15도에서 꺼진다. 전에는 한밤에도 해 쪽의 구름이 붉었고, 물에 비친 하늘은 더 붉었다
+float afterglow() {
+	return smoothstep(-0.26, -0.07, sky_sun.y);
+}
+
 vec4 cloud_volume(vec3 d, vec3 pos, vec3 sky_col, float sd) {
 	float th = 1.0 - cloud_cover + sky_night.w;
 	vec2 sun2 = normalize(sky_sun.xz + vec2(1e-4)) * (420.0 / cloud_scale);
@@ -102,7 +107,7 @@ vec4 cloud_volume(vec3 d, vec3 pos, vec3 sky_col, float sd) {
 		float core = clamp((c.r - th) * 3.2, 0.0, 1.0);
 		float l = clamp(mix(0.50 - 0.50 * core, 1.0, smoothstep(0.05, 0.85, h)) + side * 0.7, 0.0, 1.0);
 		vec3 cc = mix(sky_cloud_shade, sky_cloud_lit, l);
-		cc += sky_sun_col * (pow(sd, 5.0) * 0.45) * (1.0 - core);
+		cc += sky_sun_col * (pow(sd, 5.0) * 0.45 * afterglow()) * (1.0 - core);
 		cc += sky_under * (1.0 - 0.7 * h) * (0.30 + 0.70 * saz * saz) * (1.0 - 0.55 * core);
 		acc += cc * a * left;
 		left *= 1.0 - a;
@@ -177,7 +182,7 @@ void sky() {
 				cc = mix(sky_cloud_lit, sky_cloud_shade, shade);
 				// 해 쪽의 얇은 가장자리: 은빛 둘레
 				float rimlit = (1.0 - thick) * (1.0 - smoothstep(-0.2, 0.4, side));
-				cc += sky_sun_col * (pow(sd, 4.0) * 0.5 + 0.06) * rimlit;
+				cc += sky_sun_col * (pow(sd, 4.0) * 0.5 + 0.06) * rimlit * afterglow();
 				// 얇은 곳은 뒤의 하늘빛이 비친다
 				cc = mix(cc, col, (1.0 - thick) * 0.15);
 			} else {
@@ -185,7 +190,7 @@ void sky() {
 				float thick = clamp((n - (1.0 - cloud_cover)) * 3.0, 0.0, 1.0);
 				float shade = clamp((n2 - n) * 4.0 + thick * 0.55, 0.0, 1.0);
 				cc = mix(sky_cloud_lit, sky_cloud_shade, shade);
-				cc += sky_sun_col * pow(sd, 5.0) * (1.0 - thick) * 0.45;
+				cc += sky_sun_col * pow(sd, 5.0) * (1.0 - thick) * 0.45 * afterglow();
 			}
 			// 먼 구름은 지평선의 옅은 공기에 묻힌다
 			float far = smoothstep(0.32, 0.0, d.y);

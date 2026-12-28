@@ -87,9 +87,9 @@ func _build() -> void:
 	root = Node3D.new()
 	boat.add_child(root)
 	var wood: Material = world.yard.mats.get("fresh", world.yard.mats.wood)
-	if wood.next_pass != null: # 사람이 탄 배의 활대에서는 겨울의 눈을 털어 낸다 (boat_ride.gd의 _sweep과 같이)
-		wood = wood.duplicate()
-		wood.next_pass = null
+	# 사람이 탄 배의 활대에서는 겨울의 눈을 털어 낸다 (boat_ride.gd의 _sweep과 같이). 배를 만든 뒤에 계절을 바꿔도 눈이 앉지 않게 늘 따로 둔다
+	wood = wood.duplicate()
+	wood.next_pass = null
 	# 돛대: 위로 갈수록 가늘다
 	if OWN_MAST: _spar(root, [[0.0, 0.052], [1.2, 0.050], [2.8, 0.043], [TOP - MAST.y - 0.12, 0.032], [TOP - MAST.y, 0.036]], wood, MAST, Basis())
 	# 활대와 돛
