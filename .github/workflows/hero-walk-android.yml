@@ -25,6 +25,8 @@ on:
       - "pipeline/results/terrain/terrain.json"
       - "pipeline/results/terrain/terrain.bin"
       - "pipeline/results/terrain/far.png"
+      - "pipeline/results/terrain/home-map*"
+      - "pipeline/results/ui/**"
       - "pipeline/results/vegetation/*.glb"
       - "pipeline/results/vegetation/impostor*"
       - "pipeline/results/vegetation/trees.json"
