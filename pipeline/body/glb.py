@@ -211,6 +211,9 @@ def main(cfg_path, out, dest):
         import neckslim; far = []
         for nm in ("skin", "limb", "hair", "strand"): q, d = neckslim.slim(locals()[nm], cfg["neck_slim"]); far.append("%s %.1f" % (nm, d.max() * 1000)); skin, limb, hair, strand = (q if nm == k else v for k, v in (("skin", skin), ("limb", limb), ("hair", hair), ("strand", strand)))
         print("목을 좁힘: 가장 많이 들인 거리(mm) " + ", ".join(far))
+    if cfg.get("hair", {}).get("open"):                                                     # 옆머리의 앞끝을 승모의 등성이 뒤로 물린다(12-30)
+        import hairopen; HO = cfg["hair"]["open"]; body = np.r_[limb["pos"], skin["pos"]]; bn = np.r_[limb["nrm"], skin["nrm"]]; line = hairopen.edges(hair["pos"], HO)
+        for nm, q in (("머리카락", hair), ("잔머리", strand)): d = hairopen.pull(q["pos"], line, HO, body, bn); print("%s의 앞끝을 뒤로 물림: 가장 많이 %.0f mm, 1 cm 넘게 옮긴 점 %d개" % (nm, np.linalg.norm(d - q["pos"], axis=1).max() * 1000, (np.linalg.norm(d - q["pos"], axis=1) > .01).sum())); q["pos"] = d
     w = Writer()
     # 뼈: 노드의 자리는 부모에 대한 상대값 (뿌리만 C를 곱한다)
     Wg = np.einsum("ij,njk->nik", np.block([[CB, np.zeros((3, 1))], [np.zeros((1, 3)), np.ones((1, 1))]]), rest)
