@@ -111,7 +111,9 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # 시험은 5분 안쪽이다. 시험이 끝난 뒤 에뮬레이터를 끄다가 40분을 멈춰 있던 적이 있어서(0.1.170) 따로 제한을 둔다
       - name: 에뮬레이터에서 기기 시험
+        timeout-minutes: 20
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -121,7 +123,9 @@ jobs:
           disable-animations: true
           script: bash game/godot/tools/device_test.sh game/build/device-test.apk game/build/device
 
+      # 위의 단계가 시간을 넘겨 실패해도 시험의 결과는 읽어서 남긴다. 작업은 그대로 실패로 끝난다
       - name: 결과 판정 (사진이 갤러리의 HeroWalk 앨범에 들어가야 함)
+        if: ${{ !cancelled() }}
         run: |
           python3 - <<'PY'
           import json, sys

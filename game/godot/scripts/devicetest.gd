@@ -35,4 +35,11 @@ func _ready() -> void:
 	# 4. 게임의 "사진" 버튼과 같은 길
 	var path: String = await main.take_photo(false)
 	r["take_photo"] = path
+	# 5. 화면의 주사율: 알려진 값과 모드를 읽고, 그리는 창에 120 Hz를 청할 수 있는가 (#26)
+	Pace.screen()
+	r["hz"] = [Pace.told, Pace.mode_hz, Pace.rates()]
+	r["hz_ask"] = "OK" if Pace.ask(Pace.WANT) else Pace.ask_err
+	await get_tree().create_timer(1.0).timeout
+	Pace.screen()
+	r["hz_after"] = [Pace.told, Pace.mode_hz]
 	print("DEVICE_TEST ", JSON.stringify(r))

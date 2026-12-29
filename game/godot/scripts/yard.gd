@@ -75,6 +75,7 @@ func _materials() -> void:
 		hm.set_shader_parameter("nrm", wm.normal_scale)
 		hm.set_shader_parameter("rough", wm.roughness)
 		hm.set_shader_parameter("tint", Vector3(wm.albedo_color.srgb_to_linear().r, wm.albedo_color.srgb_to_linear().g, wm.albedo_color.srgb_to_linear().b))
+		hm.set_shader_parameter("sea_light", w.hull_light)
 		mats["hull"] = hm
 		var om: ShaderMaterial = hm.duplicate()
 		om.set_shader_parameter("oar", 1.0)
@@ -313,23 +314,9 @@ var rack_gaps := []
 var glide := 0.0 # 배의 빠르기 (m/s)
 var _drift := 0.0 # 뱃전의 거품이 배에 대해 뒤로 흐른 거리 (m)
 var aboard := Vector3.ZERO # 배에 앉은 사람의 자리(배의 x, z)와 1. 아무도 없으면 0
-const WATERLINE := Vector2(2.665, 0.665) # 물선의 반길이와 반폭 (m). 배의 모형에서 물의 높이를 잘라 쟀다
+var waterline := Vector2(2.665, 0.665) # 물선의 반길이와 반폭 (m). 배의 모형에서 물의 높이를 잘라 쟀다
 
-# 물결을 타는 배 (#63): 배가 덮은 물의 높이 다섯에서 기운 정도를 얻는다. 배보다 짧은 물결은 앞뒤에서 서로 지워진다.
-# 돌려주는 값: 이물이 숙는 각, 옆으로 기우는 각, 떠오르는 높이(m)
-func _ride_swell(tf: Transform3D) -> Vector3:
-	var sw: Swell = w.swell
-	if sw.chop < 0.002: return Vector3.ZERO
-	var c := Vector2(tf.origin.x, tf.origin.z)
-	var f := Vector2(tf.basis.z.x, tf.basis.z.z)
-	var r := Vector2(tf.basis.x.x, tf.basis.x.z)
-	var deep := smoothstep(0.6, 4.0, -w.height(c.x, c.y)) # 얕은 물가에서는 물결이 낮다 (셰이더와 같은 식)
-	var bow := sw.height(c + f * 1.9)
-	var stern := sw.height(c - f * 1.9)
-	var one := sw.height(c + r * 0.55)
-	var two := sw.height(c - r * 0.55)
-	return Vector3(-atan2(bow - stern, 3.8) * 0.75, atan2(one - two, 1.1) * 0.70, (bow + stern + one + two) * 0.25 * 0.6) * deep
-
+var sea: Sea # 원해에 나가 있으면 그 바다 (#75)
 func rock(dt: float) -> void:
 	_bob_t += dt
 	_drift = fposmod(_drift + glide * 0.25 * dt, 200.0) # 노이즈 그림이 되풀이되는 거리(0.45와 1.2의 배수)에서 처음으로 돌아간다
@@ -339,15 +326,31 @@ func rock(dt: float) -> void:
 	var pitch := deg_to_rad(0.4 * sin(t * 0.61 + 2.0))
 	for b in boats:
 		var tf: Transform3D = b[1]
-		var s := _ride_swell(tf)
+		var s := sea.ride(tf, dt) if sea != null else Vector3.ZERO
 		b[0].transform = Transform3D(tf.basis * Basis.from_euler(Vector3(pitch + heel.x + s.x, 0, roll + heel.y + s.y)), tf.origin + Vector3(0, y - heel.z + s.z, 0))
-	if w.water_mat != null and not boats.is_empty():
+	if sea != null:
+		sea.mat.set_shader_parameter("hull_inv", boats[0][0].global_transform.affine_inverse())
+		sea.mat.set_shader_parameter("hull_dim", Vector4(waterline.x, waterline.y, maxf(glide, 0.0), _drift))
+		# 배 둘레의 물낯을 평면으로 본다: 젖은 띠와 되비친 빛이 이 면에서 잰 높이를 쓴다
+		var o: Vector3 = boats[0][0].global_position
+		var c := Vector2(o.x, o.z)
+		_water(Vector3(o.x, sea.height(c), o.z), Vector2(sea.height(c + Vector2(1.5, 0.0)) - sea.height(c - Vector2(1.5, 0.0)),
+			sea.height(c + Vector2(0.0, 1.5)) - sea.height(c - Vector2(0.0, 1.5))) / 3.0, SEA_LIGHT)
+	elif w.water_mat != null and not boats.is_empty():
 		var at: Transform3D = boats[0][1]
 		w.water_mat.set_shader_parameter("hull_pos", Vector4(at.origin.x, at.origin.z, at.basis.z.x, at.basis.z.z))
 		var now: Transform3D = boats[0][0].transform
 		w.water_mat.set_shader_parameter("hull_tilt", Vector3(-now.basis.x.y, -now.basis.z.y, at.origin.y - now.origin.y))
 		w.water_mat.set_shader_parameter("hull_man", aboard)
-		w.water_mat.set_shader_parameter("hull_dim", Vector4(WATERLINE.x, WATERLINE.y, maxf(glide, 0.0), _drift))
+		w.water_mat.set_shader_parameter("hull_dim", Vector4(waterline.x, waterline.y, maxf(glide, 0.0), _drift))
+
+const SEA_LIGHT := 1.6 # 원해에서 물이 뱃전에 되비추는 빛의 세기 (집 앞은 1)
+func _water(at: Vector3, sl: Vector2, k: float) -> void:
+	for n in ["hull", "oar", "oars"]:
+		if not mats.has(n): continue
+		mats[n].set_shader_parameter("water_at", at)
+		mats[n].set_shader_parameter("water_sl", sl)
+		mats[n].set_shader_parameter("sea_k", k)
 
 # 카메라가 들어가면 안 되는 곳인가: 창고의 벽과 지붕
 func solid(p: Vector3) -> bool:
