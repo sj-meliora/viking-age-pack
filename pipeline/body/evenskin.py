@@ -9,6 +9,7 @@ keep: {base 칠하기 전의 텍스처(저장소의 뿌리에서), 부위: [펴�
 hem: 수영복의 가장자리에서 이만큼(텍스처의 화소)의 살을 바로 바깥의 살로 메운다. 이 띠는 위의 두 단계가 건드리지 않아 밝은 테와 푸른 조각으로 남아 있었다.
 trim: [넓은 천, 가는 끈]의 가장자리를 다듬는 반지름(텍스처의 화소).
 first_only: 첫 차례(마지막 인자가 first)에만 쓰는 keep의 부위와 calm의 이름. 몸통은 첫 차례에 T 자세 그림의 굴곡을 지워 두고, 그다음 차례에 팔 내린 원본의 굴곡을 한 번만 옮긴다
+end: 마지막 인자가 end일 때에만 고칠 자리(calm과 같은 꼴). 다른 부위와 수영복의 가장자리는 건드리지 않는다. 겨드랑이 밑은 팔 내린 그림에 가려 T 자세 그림 세 장이 만나는 얼룩이 있었고, 어깨 앞에는 원본의 조명이 만든 윤기가 칠해져 있어 위에서 보면 어깨 끝만 툭 튀어나와 보였다(12-29, 사용자가 0.1.213에서 찾음)
 calm: [{name, at 묶은 자세의 자리(m, 왼쪽), r [안, 밖](m), grain 남기는 결의 굵기(mm), wide 이 자리에서만 더 넓게 펴는 거리 [빛깔, 밝기](mm, 없어도 된다)}] 잔주름을 지울 자리.
 """
 import os, sys
@@ -63,7 +64,8 @@ def keep(o, base, lin, r, c, part, near, deg, pos, v, w, skin, n):
 
 def main(cfg_path, glb, tex, out, turn="last"):
     o = C.config(cfg_path)["even_skin"]
-    if turn != "first":                                                             # 첫 차례에만 쓰는 설정을 뺀다(first_only)
+    if turn == "end": o = {"neck": o["neck"], "calm": o["end"]}                          # 맨 끝에는 정한 자리만 고친다. 굴곡을 옮기는 단계(reliefpaint.py)가 나중에 다시 칠한 자국을 지운다
+    elif turn != "first":                                                             # 첫 차례에만 쓰는 설정을 뺀다(first_only)
         no = o.get("first_only", []); o["keep"] = {k: v for k, v in o.get("keep", {}).items() if k not in no}; o["calm"] = [q for q in o.get("calm", []) if q["name"] not in no]
     gl = J.Glb(glb); im = np.asarray(Image.open(tex)).copy(); size = im.shape[0]; p = next(p for p in gl.prims if p["name"] == "limb"); prim = next(q for me in gl.g["meshes"] for q in me["primitives"] if gl.g["materials"][q["material"]]["name"] == "limb")
     uv = J.HD.accessor(gl.g, gl.b, prim["attributes"]["TEXCOORD_0"]).astype(float); (r, c), k, w = BP.texels(uv, p["tri"], size); idx = {n: i for i, n in enumerate(gl.jname)}; at = lambda n: np.linalg.inv(gl.ibm[idx[n]])[:3, 3]

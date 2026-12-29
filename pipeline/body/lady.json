@@ -6939,7 +6939,7 @@
   "who": "lady",
   "look": "pipeline/results/lady/lady-day.json",
   "start": {"swim.glb": "pipeline/results/lady/lady-swim.glb", "swim-limb.png": "pipeline/results/lady/work/limb-base.png", "swim-turn-neck.png": "pipeline/results/lady/work/neck-turn.png", "hair.png": "pipeline/results/lady/work/hair-base.png", "skin.png": "pipeline/results/lady/lady-skin.png", "turn-skin.png": "pipeline/results/lady/lady-turn-skin.png", "turn-hair.png": "pipeline/results/lady/lady-turn-hair.png"},
-  "steps": ["glb", "plain", "lashes", "hairlock", "shoot body", "bodylight", "shoot body", "bodypaint", "shoot body", "bodypaint", "evenskin first", "shoot body", "bodypaint", "evenskin", "bowpaint", "cuppaint", "bottompaint", "navelpaint", "shoot body", "reliefpaint", "shoot body", "reliefpaint", "skingrain", "shoot body", "bodyscore"]
+  "steps": ["glb", "plain", "lashes", "hairlock", "shoot body", "bodylight", "shoot body", "bodypaint", "shoot body", "bodypaint", "evenskin first", "shoot body", "bodypaint", "evenskin", "bowpaint", "cuppaint", "bottompaint", "navelpaint", "shoot body", "reliefpaint", "shoot body", "reliefpaint", "evenskin end", "skingrain", "hairshade", "shoot body", "bodyscore"]
  },
  "face_make": {
   "note": "얼굴을 처음의 그림부터 명령 하나로 다시 만드는 차례(facemake.py). 12-28과 12-29에 손으로 돌린 차례를 옮겼다. 차례는 Claude가 정한 결정이다",
@@ -7066,6 +7066,7 @@
  },
  "bottom_paint": {"note": "bottompaint.py: 비키니의 아랫도리를 팔 내린 앞, 뒤 그림의 선에 맞춰 다시 칠한다. 옆의 끈은 팔에 가려 보이지 않아 앞과 뒤의 끝을 잇는다. 값은 Claude가 정했다", "z": [0.79, 1.04], "low": 0.818, "center": 0.01, "side": [46, 91], "string_mm": 9, "color": [19, 19, 33], "soft": 1.6, "smooth": 1.2, "trim": 4, "core": [0.012, 0.8, 0.87], "wide": 22, "fold": [12, 0.7], "clear": [14, 26], "calm": [40, 70], "fill": 12},
  "cup_paint": {"note": "cuppaint.py: 비키니의 두 컵을 팔 내린 앞 그림과 옆 그림의 선에 맞춰 다시 칠한다. look은 바깥 가장자리가 곧아 보이는 각도다. 값은 Claude가 정했다", "z": [1.15, 1.338], "x": 0.17, "back": 0.03, "top": 1.314, "band": 1.181, "look": 58, "under": 1.154, "wide": 20, "side": 0.8, "taper": 45, "join": 50, "soft": 1.6, "rim": 5, "fold": [12, 0.9], "fill": 10},
+ "hair_shade": {"note": "hairshade.py: 머리카락이 어깨와 등에 드리우는 그늘. amount는 다 가렸을 때 어두워지는 정도(2의 거듭제곱, 빨강/초록/파랑). 값은 Claude가 정했다", "amount": [0.9, 1.15, 1.3], "reach": 0.1, "neck": [0.045, 0.08], "clip": "idle", "frame": 0, "blur": 2},
  "skin_grain": {"note": "skingrain.py: 몸의 살에 더하는 고운 결. 세기는 원본에서 잰 값에서 게임에 이미 있는 만큼을 뺐다. 값은 Claude가 정했다", "bands": [[0.3, 0.6, 0.010], [0.6, 1.2, 0.013], [1.2, 2.5, 0.015], [2.5, 5, 0.018]], "red": 0.6, "neck": [0.07, 0.12], "seed": 5},
  "navel_paint": {"note": "navelpaint.py: 배꼽을 팔을 내린 앞 그림의 모양으로 다시 칠한다. 값은 Claude가 정했다", "height": 1.036, "r": 17, "edge": 6, "amount": 1.0},
  "back_bow": {"note": "bowpaint.py: 등의 끈과 매듭을 뒤 그림의 모양 그대로 칠한다. 값은 Claude가 정했다", "x": 0.115, "z": [1.02, 1.185], "edge": 0.012, "even": 0.008, "cut": [0.35, 0.7], "shadow": 0.22, "drop": [-5, 5], "join": 0.03},
@@ -7120,6 +7121,10 @@
   "parts": {"어깨와 삼각근": [3, 24, 1.4], "상완": [4, 24, 1.2, ["u90", "u180"], 0.6], "가슴팍": [2.5, 20, 1.5, ["u0"]], "등 위쪽": [4, 24, 1.2, ["u180"]], "몸통": [5, 28, 1.5, ["u0", "u180"]], "아래팔과 손": [3, 24, 1.2, null, 1.0]}
  },
  "even_skin": {
+  "end": [
+   {"name": "겨드랑이 밑(팔에 가려서 T 자세 그림 세 장이 만나는 자리)", "at": [0.145, 1.238, 0.036], "r": [0.042, 0.07], "grain": 1.0, "wide": [80, 50]},
+   {"name": "어깨 앞에 칠해진 윤기", "at": [0.172, 1.363, 0.0], "r": [0.035, 0.07], "grain": 1.0, "wide": [60, 45]}
+  ],
   "keep": {"base": "pipeline/results/lady/work/limb-base.png", "다리": [60, 0.6, 0.6], "몸통": [50, 0.6, 0.7], "아래팔과 손": [40, 0.8, 0.7]},
   "note": "evenskin.py: 살빛의 얼룩을 펴는 거리(mm) [빛깔, 밝기, 남기는 결의 굵기]. neck은 목의 축에서 [안, 밖](m): 안쪽은 고치지 않는다. keep은 칠하기 전의 결을 지킬 부위다([펴는 거리, 밝기의 몫, 빛깔의 몫]). calm은 잔주름을 지울 자리다(겨드랑이 앞의 가는 선은 T 자세 그림에서 왔다). 값은 Claude가 정했다",
   "어깨와 삼각근": [

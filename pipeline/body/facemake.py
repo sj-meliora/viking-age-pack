@@ -22,7 +22,7 @@ STEPS = {
     "anglepaint": (SKIN, "{glb} {shot} {in} {out}"), "skinpatch": (SKIN, "{in} {out}"), "evenpaint": (SKIN, "{glb} {in} {out}"), "grainlevel": (SKIN, "{glb} {shot} {in} {out}"), "lids": (SKIN, "{lids} {in} {out}"), "cornerpaint": (SKIN, "{glb} {shot} {in} {out}"),
     "faceturn": (TURN, "{glb} {shot} {in} {out}"), "turnspots": (TURN, "{in} {out}"), "eartone": (TURN, "{glb} {shot} {in} {out}"), "neckedge": (NECK, "{glb} {shot} {in} {out}"), "neckturn": (NECK, "{glb} {shot} {out}"),
     "glb": ("swim.glb", "{made} {to}"), "plain": (None, "{made}"), "lashes": ("swim.glb", "{in} {out}"), "hairlock": ("hair.png", "{in} {out}"), "underear": (None, "{glb} {shot} {now} {to}"), "relight": (None, "{glb} {before} {shot} {now} {to}"), "lashes": ("swim.glb", "{in} {out}"), "hairlight": (None, "{shot} {to}"),
-    "bodylight": (NECK, "{made} {glb} {shot}/st,{shot}/day {in} {out}"), "bodypaint": (LIMB, "{made} {glb} {in} {shot}/st {shot}/day {out}"), "evenskin": (LIMB, "{glb} {in} {out}"), "bowpaint": (LIMB, BODY), "cuppaint": (LIMB, BODY), "bottompaint": (LIMB, BODY), "navelpaint": (LIMB, BODY), "skingrain": (LIMB, "{glb} {in} {out}"), "reliefpaint": (LIMB, BODY),
+    "bodylight": (NECK, "{made} {glb} {shot}/st,{shot}/day {in} {out}"), "bodypaint": (LIMB, "{made} {glb} {in} {shot}/st {shot}/day {out}"), "evenskin": (LIMB, "{glb} {in} {out}"), "bowpaint": (LIMB, BODY), "cuppaint": (LIMB, BODY), "bottompaint": (LIMB, BODY), "navelpaint": (LIMB, BODY), "skingrain": (LIMB, "{glb} {in} {out}"), "hairshade": (LIMB, "{glb} {in} {hair} {out}"), "reliefpaint": (LIMB, BODY),
     "bodyscore": (None, "{made} {to} 판={glb}:{shot}/st,{shot}/day")}
 
 
@@ -47,7 +47,7 @@ def main():
         if i > last: break
         own, form = STEPS[name]
         if name == "neckedge" and more: own = TURN                                          # --jaw와 --face는 얼굴의 지도를 고친다
-        f = "%s-%s" % (who, own) if own else ""; words = {"in": now + "/" + f, "out": to + "/" + f, "now": now, "to": to, "glb": "%s/%s-swim.glb" % (now, who), "shot": shots[-1] if shots else "", "before": shots[-2] if len(shots) > 1 else "", "lids": os.path.join(ROOT, M.get("lids", "")), "made": made}
+        f = "%s-%s" % (who, own) if own else ""; words = {"in": now + "/" + f, "out": to + "/" + f, "now": now, "hair": "%s/%s-hair.png" % (now, who), "to": to, "glb": "%s/%s-swim.glb" % (now, who), "shot": shots[-1] if shots else "", "before": shots[-2] if len(shots) > 1 else "", "lids": os.path.join(ROOT, M.get("lids", "")), "made": made}
         if name == "relight" and "--hair" in more or name == "relight" and "hairlight" in M["steps"][max(i - 2, 0):i]: words["before"] = next("%s/%02d-hairlight" % (work, j) for j in range(i - 1, -1, -1) if M["steps"][j] == "hairlight")      # 머리카락의 빛은 hairlight.py가 만든 목표 그림에 맞춘다
         order = ["python3", "%s/%s.py" % (HERE, name)] + (["thin"] if name == "lids" else []) + [os.path.abspath(a[0])] + [w.format(**words) for w in form.split()] + more; print("%02d %s" % (i, line), flush=True)
         if "dry" in o: print("   ", " ".join(order)); continue
