@@ -1,6 +1,6 @@
 // 메인 화면과 놀이 화면의 시안 셋씩, 그리고 화면의 흐름을 실제 게임 화면 위에 그린다 (#98).
 //
-// 쓰는 법: node game/design/ui_options.cjs <바탕 폴더> <글꼴 폴더> <나갈 폴더>
+// 쓰는 법: node game/design/ui_options.cjs <바탕 폴더> <글꼴 폴더> <나갈 폴더> [그림의 이름,...]
 //   바탕 폴더: SCREEN=1560x720 sh tools/godot.sh --fixed-fps 30 -- --test=uifilm --who=wife --out=<바탕 폴더>
 //   글꼴 폴더: Google Fonts의 GowunBatang-Regular.ttf, GowunBatang-Bold.ttf, IBMPlexSansKR-Light, -Medium, -Bold.ttf, BlackHanSans-Regular.ttf, GasoekOne-Regular.ttf (모두 SIL OFL 1.1)
 // 화면의 비율은 S24+(3120 × 1440)와 같다. 단위는 게임과 같이 높이가 720이다. 1 mm는 약 10.4 단위다.
@@ -179,7 +179,18 @@ pages['ui-names3'] = `<div style="display:grid;grid-template-columns:1fr 1fr;gap
 // 넷째 판: "~의 후예"는 그대로 두고 지명만 바꾼 것
 const NAMES4 = [['노르베그의 후예', 'HEIRS OF NORVEGR'], ['뫼레의 후예', 'HEIRS OF MØRE'], ['베스트폴의 후예', 'HEIRS OF VESTFOLD'], ['호르달란드의 후예', 'HEIRS OF HORDALAND'], ['라데의 후예', 'HEIRS OF LADE'], ['로포텐의 후예', 'HEIRS OF LOFOTEN']];
 pages['ui-names4'] = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">${NAMES4.map(([t, e], i) => `<div style="zoom:.496">${cap(`<span style="font-size:50px;color:#2b1d12;margin:0">${i + 1}. ${t}</span>`)}${named(t, e)}</div>`).join('')}</div>`;
+// 고른 이름 "노르베그의 후예"의 제목: 직접 그린 글자 셋(title_art.cjs)과 글꼴
+const art = require('./title_art.cjs');
+const lat = '<div style="font:23px S;letter-spacing:.46em;color:#ecd8a8;margin-top:12px;text-shadow:0 1px 6px #000">HEIRS OF NORVEGR</div>';
+const drawn = (st, h) => `<div style="filter:drop-shadow(0 2px 8px #0009)">${art.svg(st, h, '#fff')}</div>${lat}`;
+const TITLE = { knife: drawn('knife', 92), blade: drawn('blade', 92), stone: drawn('stone', 92), font: `<div class="name" style="font:78px L;letter-spacing:.2em;color:#fff">노르베그의 후예</div>${lat}` };
+const main1 = (bg, t, l, b, sub) => screen(bg, at('left:0;top:0;width:1100px;height:420px;background:radial-gradient(ellipse at 0% 0%,#080a12b3,#080a1200 70%)', '') + at('left:88px;top:58px', TITLE[t]) + low(l) + plain(go(b, sub)));
+const both = ['새 게임', '설정'];
+pages['ui-title'] = [['제목 1', '칼로 새긴 듯 가늘게', 'knife'], ['제목 2', '같은 모양을 도톰하게', 'blade'], ['제목 3', '획의 끝이 벌어지게', 'stone'], ['제목 4', '글꼴 (IBM Plex Sans KR Light)', 'font']].map(([a, b, t]) => cap(a, b) + main1('title', t, both, '이어하기', '여름 저녁, 선착장')).join('');
+pages['ui-final'] = [['처음 켰을 때', main1('title', 'knife', ['설정'], '시작하기')], ['겨울 한낮', main1('title-snow', 'knife', both, '이어하기', '겨울 한낮, 선착장')], ['밤', main1('title-night', 'knife', both, '이어하기', '여름 밤, 선착장')]].map(([t, h]) => cap('메인', t) + h).join('');
 (async () => {
+  const only = process.argv[5];
+  if (only) for (const k of Object.keys(pages)) if (!only.split(',').includes(k)) delete pages[k];
   fs.mkdirSync(out, { recursive: true });
   const b = await chromium.launch();
   const p = await b.newPage({ viewport: { width: 1560, height: 720 }, deviceScaleFactor: 1 });
