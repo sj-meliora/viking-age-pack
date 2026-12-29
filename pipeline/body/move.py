@@ -418,6 +418,11 @@ def stand(rig, Rw, hp, m, pitch=None):
 
 def finish(rig, Rw, hp, speed, clip, result, bn, dn, soles, torso_t, arm_pts, M, floor):
     """팔이 몸에 들어가지 않게 벌리고, 발바닥을 땅에 놓고, 결과에 담는다"""
+    if "arm_in" in M:                                                        # 팔을 내린 원본보다 벌어진 만큼 위팔을 어깨에서 안쪽으로 내리고, 아래팔은 바깥으로 열어 손의 자리를 지킨다(손은 이미 넓적다리에 닿아 있다)
+        for s, sg in (("L", 1), ("R", -1)):
+            for k, a in (("upper_arm", 0), ("upper_arm_twist", 0), ("forearm", 1), ("forearm_twist", 1), ("hand", 1)):
+                i = rig.idx[k + "." + s]; Rw[:, i] = Rotation.from_rotvec([0, sg * np.radians(M["arm_in"][a]), 0]).as_matrix() @ Rw[:, i]
+        print("  위팔을 안쪽으로 %.1f도 내리고 아래팔을 바깥으로 %.1f도 엶" % (M["arm_in"][0], -M["arm_in"][1]))
     print("  팔을 벌린 각(가장 큰 것): L %.1f도, R %.1f도" % tuple(clear_arms(rig, Rw, hp, bn, dn, torso_t, arm_pts, M["arm_margin"]).values()))
     if "ground" in M:                                                        # 게임은 모형의 원점을 땅에 놓는다: 발바닥이 그 높이에 닿게 몸 전체를 올리고 내린다
         W = rig.fk(Rw, hp); lz = np.minimum(lowest(W, soles["L"]), lowest(W, soles["R"]))

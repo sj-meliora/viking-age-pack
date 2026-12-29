@@ -1,4 +1,4 @@
-"""plain.py: 우리가 원본에 없이 더한 굴곡(빗장뼈, 어깨뼈, 세모근 등 설정의 fine.reliefs)과 일부러 키운 가슴(fine.bust.forward)을 뺀 몸의 자리를 적어 둔다
+"""plain.py: 우리가 원본에 없이 더한 굴곡(빗장뼈, 어깨뼈 등 설정의 fine.reliefs)과 일부러 키운 가슴(fine.bust.forward)을 뺀 몸의 자리를 적어 둔다
 
     python3 pipeline/body/plain.py <설정.json> <작업 폴더>          → <작업 폴더>/plain.npz (pos: 게임의 glb에 든 limb의 점과 같은 차례)
 

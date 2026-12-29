@@ -144,6 +144,15 @@ def main(cfg_path, out, dest):
     sk = hp["parts"]["skin"]; hp["fine_helper"] = np.zeros(len(sk["pos"]), bool)
     d, _ = cKDTree(dn["v"][tp.body]).query(sk["pos"]); hp["fine_helper"] = (hp["skin_body"] < 0) & (d > cfg["head_reuse"]["helper_gap"] * 2)
     limb = limb_mesh(cfg, tp, hp, dn, bn)
+    before = limb["pos"].copy()
+    if "arm_round" in cfg:
+        import armround
+        at = {n: rest[i][:3, 3] for i, n in enumerate(names)}; arm = {s: np.isin(limb["joints"], [i for i, n in enumerate(names) if n.endswith("." + s) and n.startswith(("upper_arm", "forearm", "hand", "thumb", "finger", "f_"))]) for s in "LR"}
+        limb = armround.turn(limb, cfg["arm_round"], at, {s: (limb["weights"] * arm[s]).sum(1) for s in "LR"})
+    if "deltoid" in cfg:
+        import deltoid; limb = deltoid.sculpt(limb, cfg["deltoid"])
+    if "arm_round" in cfg or "deltoid" in cfg:                                     # 옮긴 점의 법선만 다시 잰다
+        one, back = np.unique(limb["src"], return_index=True)[1], np.unique(limb["src"], return_inverse=True)[1]; Nr = normals(limb["pos"][one], back[limb["tri"]]); moved = np.linalg.norm(limb["pos"] - before, axis=1) > 1e-5; limb["nrm"] = np.where(moved[:, None], Nr[back], limb["nrm"])
     if "fine" in cfg:
         import fine; limb = fine.refine(limb, cfg["fine"])
     HD.temple(cfg, hp); skin = head_mesh(hp, names, "skin", bn, dn["v"])

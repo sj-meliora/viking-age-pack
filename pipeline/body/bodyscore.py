@@ -9,7 +9,7 @@
   2. 게임의 화소가 몸의 어느 부위인지는 찍을 때 적어 둔 뼈의 자리로 모델을 비춰서 안다. 원본에서도 같은 화소를 같은 부위로 본다.
   3. 부위마다 네 가지를 잰다. 윤곽: 두 몸의 가장자리 사이의 거리(mm). 명암: 노출을 맞춘 뒤의 밝기 차이(Lab의 L). 굴곡: 4~25 mm 굵기의 명암(쇄골, 근육의 골)이 닮은 정도(1 - 상관).
      색: 색조의 차이(Lab의 a, b). 머리카락과 수영복은 뺀다. 색은 낮의 그림에서, 나머지는 고른 빛의 그림에서 잰다(살빛은 낮의 햇빛에서 맞췄기 때문이다. facescore.py와 같다). 다리의 색은 낮에는 풀에 가려져서 고른 빛의 그림에서 잰다.
-     우리가 원본에 없이 더한 굴곡(빗장뼈, 어깨뼈, 세모근)과 일부러 키운 가슴은 감점하지 않는다(사용자, 12-29: "견갑골이나 쇄골 같이 우리가 추가한 개념들 때문에 점수가 떨어져서는 안돼").
+     우리가 원본에 없이 더한 굴곡(빗장뼈, 어깨뼈)과 일부러 키운 가슴은 감점하지 않는다(사용자, 12-29: "견갑골이나 쇄골 같이 우리가 추가한 개념들 때문에 점수가 떨어져서는 안돼").
      굴곡을 뺀 몸(plain.py)으로 윤곽을 재고, 굴곡이 바꾼 살의 방향으로 달라진 밝기를 셈해서 게임의 그림에서 뺀 뒤에 견준다.
   4. 차이를 점수로 바꾼다. 100점은 원본을 3 mm 옮기고 0.5% 키워 스스로와 견준 차이(맞추는 도구의 오차), 0점은 설정의 body_score.zero다.
 결과 폴더: score.json, board.jpg(원본과 판을 나란히), diff-<이름>.jpg(밝기의 차이. 빨강은 게임이 밝고 파랑은 어둡다)
@@ -48,30 +48,35 @@ class Game:
         self.im = np.asarray(Image.open(png).convert("RGB")); self.h, self.w = self.im.shape[:2]; self.d = json.load(open(png[:-4] + ".json")); d = self.d
         full = lambda r: np.vstack([np.array(r).reshape(3, 4), [0, 0, 0, 1]]); name = lambda n: n.replace(".", "_") if n.replace(".", "_") in d["bones"] else n
         c = np.array(d["camera"]).reshape(3, 4); f = self.h / 2 / np.tan(np.radians(d["fov"]) / 2); M = {n: full(d["bones"][name(n)]) for n in gl.jname if name(n) in d["bones"]}
-        J0 = lambda n: M[n][:3, 3]; tris = []; self.X = {}; self.c, self.f = c, f
+        J0 = lambda n: M[n][:3, 3]; tris = []; self.X = {}; self.c, self.f = c, f; self.light = getattr(gl, "light", None); k = os.path.basename(png)[6:-4]; self.yaw = float(k) if k.lstrip("-").isdigit() else 0.0
         for p in gl.prims:
             W = np.stack([M.get(gl.jname[k], np.eye(4)) for k in range(len(gl.jname))]) @ gl.ibm; X = np.einsum("nk,nkij,nj->ni", p["w"] / p["w"].sum(1, keepdims=True), W[p["j"]], np.c_[p["pos"], np.ones(len(p["pos"]))])[:, :3]
             self.X[p["name"]] = X; uv, z = self.project(X); t = p["tri"]
             k = self.part(gl, p, X, J0) if p["name"] == "limb" else np.full(len(X), {"hair": 100, "strand": 100, "lash": 101}.get(p["name"], 99))
             key = np.unique(np.round(p["pos"] * 1e4).astype(int), axis=0, return_inverse=True)[1].ravel(); fn = np.cross(X[t[:, 1]] - X[t[:, 0]], X[t[:, 2]] - X[t[:, 0]]); vn = np.zeros((key.max() + 1, 3)); [np.add.at(vn, key[t[:, i]], fn) for i in range(3)]
-            n = vn[key[t]].mean(1) @ c[:, :3]; tris.append((z[t].mean(1), uv[t], np.median(k[t], 1), n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12), *self.without(p, X, plain, key, vn, uv, W)))
-        z, uv, k, nn, uv0, gain = [np.concatenate([a[i] for a in tris]) for i in range(6)]; self.id = np.zeros((self.h, self.w), np.uint8); body = np.zeros_like(self.id); self.n = np.zeros((self.h, self.w, 3), np.float32); self.z = np.full((self.h, self.w), 1e6, np.float32); self.gain = np.ones((self.h, self.w), np.float32); self.real = np.zeros_like(self.id); id0 = np.zeros_like(self.id)
-        seen = ((uv[..., 0].max(1) > 0) & (uv[..., 0].min(1) < self.w) & (uv[..., 1].max(1) > 0) & (uv[..., 1].min(1) < self.h)); o = np.argsort(-z); o = o[seen[o]]
-        for i in o:
-            tri = np.round(uv[i] * 16).astype(np.int32); cv2.fillConvexPoly(self.real, tri, int(k[i]), cv2.LINE_8, 4); cv2.fillConvexPoly(self.gain, tri, float(gain[i]), cv2.LINE_8, 4); cv2.fillConvexPoly(self.n, tri, tuple(float(v) for v in nn[i]), cv2.LINE_8, 4); cv2.fillConvexPoly(self.z, tri, float(z[i]), cv2.LINE_8, 4)
-            tri0 = np.round(uv0[i] * 16).astype(np.int32); cv2.fillConvexPoly(id0, tri0, int(k[i]), cv2.LINE_8, 4)
-            if k[i] < 100: cv2.fillConvexPoly(body, tri0, 1, cv2.LINE_8, 4)
+            n = vn[key[t]] @ c[:, :3]; tris.append((z[t], uv[t], np.median(k[t], 1), n / np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-12), *self.without(p, X, plain, key, vn, uv, W)))
+        z, uv, k, nn, uv0, gain = [np.concatenate([a[i] for a in tris]) for i in range(6)]; shape = (self.h, self.w); top, top0, body = np.full(shape, -1, np.int32), np.full(shape, -1, np.int32), np.zeros(shape, np.uint8)
+        seen = ((uv[..., 0].max(1) > 0) & (uv[..., 0].min(1) < self.w) & (uv[..., 1].max(1) > 0) & (uv[..., 1].min(1) < self.h)); o = np.argsort(-z.mean(1)); o = o[seen[o]]; fix = lambda a: np.round(a * 16).astype(np.int32)
+        for i in o:                                                                # 먼 삼각형부터 번호를 그린다
+            cv2.fillConvexPoly(top, fix(uv[i]), int(i), cv2.LINE_8, 4); cv2.fillConvexPoly(top0, fix(uv0[i]), int(i), cv2.LINE_8, 4)
+            if k[i] < 100: cv2.fillConvexPoly(body, fix(uv0[i]), 1, cv2.LINE_8, 4)
+        r, q = np.nonzero(top >= 0); i = top[r, q]; A, B_, C_ = uv[i, 0], uv[i, 1], uv[i, 2]; x = lambda u, v: u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]; P = np.stack([q, r], 1).astype(float); area = x(B_ - A, C_ - A); area = np.where(np.abs(area) < 1e-6, 1e-6, area)
+        w1, w2 = x(P - A, C_ - A) / area, x(B_ - A, P - A) / area; w = np.clip(np.stack([1 - w1 - w2, w1, w2], 1), 0, 1); w /= w.sum(1, keepdims=True)                 # 깊이와 법선은 삼각형 안에서 이어서 읽는다. 삼각형마다 한 값이면 이웃한 삼각형 사이가 몸의 경계로 보인다
+        self.real = np.zeros(shape, np.uint8); self.real[r, q] = k[i]; self.z = np.full(shape, 1e6, np.float32); self.z[r, q] = (z[i] * w).sum(1); self.gain = np.ones(shape, np.float32); self.gain[r, q] = (gain[i] * w).sum(1)
+        self.n = np.zeros(shape + (3,), np.float32); v = (nn[i] * w[..., None]).sum(1); self.n[r, q] = v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9); id0 = np.where(top0 >= 0, k[top0], 0).astype(np.uint8)
         self.id = id0; self.body = body > 0; self.hair = nd.binary_dilation(self.real == 100, iterations=2); g = nd.gaussian_filter(np.log2(self.gain), 1.5)[..., None]
         self.flat = np.clip(np.round(srgb(lin(self.im / 255.) * 2 ** -g) * 255), 0, 255).astype(np.uint8)
 
     def without(self, p, X, plain, key, vn, uv, W):
-        """더한 굴곡이 없을 때의 화면의 자리와, 굴곡 때문에 밝아진 배율(삼각형마다). 고른 빛(shoot.py의 STUDIO)에서 살이 받는 빛을 법선으로 셈한다"""
+        """더한 굴곡이 없을 때의 화면의 자리와, 굴곡 때문에 밝아진 배율(삼각형의 꼭짓점마다). 고른 빛(shoot.py의 STUDIO)에서 살이 받는 빛을 법선으로 셈한다"""
         t = p["tri"]
-        if plain is None or p["name"] != "limb": return uv[t], np.ones(len(t))
+        if plain is None or p["name"] != "limb": return uv[t], np.ones(t.shape)
         assert len(plain["pos"]) == len(X), "plain.npz가 이 glb의 것이 아니다. plain.py를 다시 돌린다"
         X0 = np.einsum("nk,nkij,nj->ni", p["w"] / p["w"].sum(1, keepdims=True), W[p["j"]], np.c_[plain["pos"], np.ones(len(X))])[:, :3]; fn = np.cross(X0[t[:, 1]] - X0[t[:, 0]], X0[t[:, 2]] - X0[t[:, 0]]); v0 = np.zeros_like(vn); [np.add.at(v0, key[t[:, i]], fn) for i in range(3)]
         amb, sun, _, az, el = LIGHT; az, el = np.radians(az), np.radians(el); l = self.c[:, :3] @ np.array([np.sin(az) * np.cos(el), np.sin(el), np.cos(az) * np.cos(el)]); e = lambda n: amb + sun * np.maximum((n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)) @ l, 0)
-        return self.project(X0)[0][t], (e(vn) / e(v0))[key[t]].mean(1)
+        g = e(vn) / e(v0)
+        if self.light: import bodylight as LT; q = LT.at_yaw(self.light, self.yaw); g = g * 2 ** ((LT.field(vn @ self.c[:, :3], q, self.light["light"]) - LT.field(v0 @ self.c[:, :3], q, self.light["light"])) @ [.2126, .7152, .0722])            # 각도별 빛(bodylight.py)이 굴곡에 더한 명암
+        return self.project(X0)[0][t], g[key[t]]
 
     def project(self, X):
         """세계의 점 → 화소와 카메라에서의 깊이(m)"""
@@ -97,6 +102,11 @@ def original(cfg, pics, work, view, G, rise):
     z = np.interp((cy + (G.h / 2 - rr - .5) / ppm) / size - rise, lm[1], lm[0]); P = {"front": np.stack([h, 0 * h, z], -1), "back": np.stack([-h, 0 * h, z], -1), "left": np.stack([0 * h, h, z], -1)}[view].reshape(-1, 3)
     uv = C.to_pixel(axis, P, cal).reshape(G.h, G.w, 2).astype(np.float32); sc = lambda m: cv2.remap(m.astype(np.float32), uv[..., 0] * m.shape[1] / img.shape[1], uv[..., 1] * m.shape[0] / img.shape[0], cv2.INTER_LINEAR, borderValue=0) > .5
     pic = cv2.remap(img, uv[..., 0], uv[..., 1], cv2.INTER_AREA if ppm < 700 else cv2.INTER_LINEAR, borderValue=(255, 255, 255)); m, hk = sc(mask), sc(hair); hk = nd.binary_opening(hk & m, iterations=2); return pic, nd.binary_opening(m & ~hk, iterations=2), hk, ppm / 1000
+
+
+def light_of(glb, gl):
+    """glb와 같은 폴더의 목의 지도 옆에 bodylight.py의 계수가 있으면 읽는다"""
+    f = glb[:-4] + "-turn-neck.json"; gl.light = json.load(open(f)) if os.path.exists(f) else None; return gl
 
 
 def plain_of(work, gl):
@@ -167,7 +177,7 @@ def points(D, scale):
 def main(cfg_path, work, dest, specs):
     cfg = C.config(cfg_path); S = cfg["body_score"]; os.makedirs(dest, exist_ok=True); pics = {k: (v[0], holes_open(v[0], v[1], v[3][0])) + v[2:] for k, v in VW.pictures(cfg, work, "down").items()}; rows, tiles, floor = {}, {}, None
     for spec in specs:
-        name, rest = spec.split("=", 1); glb, shots = rest.split(":", 1); studio, _, noon = shots.partition(","); gl = J.Glb(glb); rise = VW.rise_of(glb); plain = plain_of(work, gl); acc = {n: {k: [] for k in ITEMS} for n in PARTS}; detail = {}
+        name, rest = spec.split("=", 1); glb, shots = rest.split(":", 1); studio, _, noon = shots.partition(","); gl = light_of(glb, J.Glb(glb)); rise = VW.rise_of(glb); plain = plain_of(work, gl); acc = {n: {k: [] for k in ITEMS} for n in PARTS}; detail = {}
         for shot in ("b0", "b90", "b180", "u0", "u90", "u180"):
             G = Game(gl, os.path.join(studio, "noon-%s.png" % shot), plain); G.ground = G.d.get("ground", np.array(G.d["camera"]).reshape(3, 4)[1, 3] - json.load(open(os.path.join(studio, "cams.json")))[shot]["feet"][2]); view = VIEW[shot[1:]]
             A, bodyA, hairA, mm = original(cfg, pics, work, view, G, rise); dx = sway(bodyA, hairA, G.body, G.hair, mm); A, bodyA, hairA = [np.roll(a, dx, 1) for a in (A, bodyA, hairA)]; day = np.asarray(Image.open(os.path.join(noon, "noon-%s.png" % shot)).convert("RGB")) if noon else None

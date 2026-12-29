@@ -44,6 +44,7 @@ uniform vec4 veil = vec4(0.0);                        // 비스듬히 보면 각
 uniform float iris_turn = 0.0;                        // 비스듬히 볼 때 눈동자를 줄이는 몫. 원본 영상은 고개를 돌리면 눈동자를 실제보다 작게 그렸다
 uniform vec4 eye_ball = vec4(0.0);                   // 눈동자를 공 위에 그린다: 그림의 가로와 세로 반지름, 공의 반지름, 정점 색의 x에 적은 깊이의 눈금(mm). 0이면 그림을 밀어서 움직인다
 uniform float glint_soft = 0.35;                      // 맺힌 빛의 가장자리가 흐려지기 시작하는 자리. 작을수록 부드럽다
+uniform float gloss = 1.0;                            // 살이 해와 하늘을 비추는 정도
 uniform float dull = 0.0;                             // 입안처럼 어두운 살이 하늘을 비추지 않게 한다. 위를 보는 입술 안쪽이 잿빛 띠로 떠 보였다
 uniform float eye_dim = 0.0;                        // 옆에서 볼 때 눈알을 어둡게 하는 정도. 눈꺼풀과 속눈썹이 흰자를 가려 그늘지는 몫이다
 uniform vec2 eye_side = vec2(0.12, 0.78);           // 눈알을 다 어둡게 하는 방향과 그대로 두는 방향 (카메라 쪽이 얼굴 앞과 이루는 각의 코사인)
@@ -197,6 +198,7 @@ void fragment() {
 		SPECULAR = mix(0.30, 0.18, hair);
 		v_f0 = mix(0.024, 0.008, hair);
 		float shine = mix(1.0, max(smoothstep(0.03, 0.12, l), hair), dull);
+		shine *= mix(gloss, 1.0, hair);
 		SPECULAR *= shine;
 		v_f0 *= max(shine, 0.01);                      // 0은 눈알이라는 표시라서 피한다
 	}

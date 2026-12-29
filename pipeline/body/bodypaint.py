@@ -9,7 +9,7 @@
   2. 텍스처의 점마다 그 점이 보이는 장에서 비를 읽어 모은다. 정면으로 보이는 장일수록 몫이 크다. 비스듬히 보이는 살(face)과 읽을 수 없는 곳의 둘레(edge)에서는 몫을 서서히 0으로 줄인다.
      처음에는 몫을 nz의 제곱으로만 줄였더니 앞 그림과 옆 그림이 만나는 곳에 세로 띠가 생겼고, 앞과 옆과 뒤만 재는 점수에는 나타나지 않았다. 그래서 고친 뒤에는 45도의 그림(u45, u-45, u135)도 본다. 왼쪽 옆 그림만 있으므로 오른쪽은 왼쪽의 거울을 쓴다. 좌우는 sym의 몫만큼 섞어 고르게 한다.
   3. 비를 텍스처에 곱한다. 게임의 톤 매핑은 곱셈이 아니어서 한 번에 다 맞지 않는다. 다시 찍어서 두세 번 되풀이한다.
-설정의 body_paint: face 살이 카메라를 보는 정도가 앞의 값이면 몫 0, 뒤의 값이면 1, edge 가장자리에서 몫이 다 차는 거리(mm), fine 밝기를 읽는 굵기(mm), broad 색조를 읽는 굵기(mm), step 한 번에 고치는 몫, limit 한 번에 고치는 한도(2의 거듭제곱), sym 좌우를 섞는 몫, apart [팔 쪽, 몸통 쪽] 팔이 몸통을 가리는 경계에서 이만큼(mm)은 읽지 않는다, spot 이보다 작은 어두운 점은 옮기지 않는다(mm), neck [아래, 위] 목에서 고치는 몫이 줄어드는 높이(목 관절에서 m).
+설정의 body_paint: face 살이 카메라를 보는 정도가 앞의 값이면 몫 0, 뒤의 값이면 1, edge 가장자리에서 몫이 다 차는 거리(mm), fine 밝기를 읽는 굵기(mm), calm [굵기, 거리] 팔과, 팔이 몸통을 가리는 경계에서 이 거리(mm) 안은 이 굵기로 읽는다(윤곽이 몇 mm 어긋나서 가는 결을 읽으면 세로줄과 밝은 점이 된다), broad 색조를 읽는 굵기(mm), step 한 번에 고치는 몫, limit 한 번에 고치는 한도(2의 거듭제곱), sym 좌우를 섞는 몫, apart [팔 쪽, 몸통 쪽] 팔이 몸통을 가리는 경계에서 이만큼(mm)은 읽지 않는다, spot 이보다 작은 어두운 점은 옮기지 않는다(mm), neck [아래, 위] 목에서 고치는 몫이 줄어드는 높이(목 관절에서 m).
 """
 import json, os, sys
 import cv2
@@ -21,6 +21,7 @@ import scipy.sparse as sp
 import scipy.sparse.linalg as spl
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bodylight as LT
 import bodyscore as B
 import common as C
 import judge as J
@@ -40,12 +41,12 @@ def texels(uv, tri, size):
 def ratio(A, bodyA, hairA, G, day, mm, o):
     """원본 / 게임의 비(2의 거듭제곱, 화소마다 rgb)와 쓸 수 있는 화소"""
     hair = nd.binary_dilation(hairA | G.hair, iterations=max(2, int(6 * mm))); cloth = nd.binary_dilation(B.suit(A) | B.suit(G.im), iterations=max(1, int(3 * mm))); ok = nd.binary_erosion(bodyA & G.body, iterations=max(2, int(3 * mm))) & ~hair & ~cloth & (G.real > 0) & (G.real < 100)
-    arm = np.isin(G.real, B.ARM); rest_ = (G.real > 0) & (G.real < 100) & ~arm; low = arm | rest_; line = nd.binary_dilation(arm, iterations=2) & nd.binary_dilation(rest_, iterations=2) & (np.abs(cv2.Sobel(np.where(low, G.z, 0), cv2.CV_32F, 1, 0, ksize=3)) > .06)
-    ok &= ~(nd.binary_dilation(line, iterations=max(2, int(o["apart"][0] * mm))) & arm) & ~(nd.binary_dilation(line, iterations=max(2, int(o["apart"][1] * mm))) & rest_)                    # 팔이 몸통을 가리는 경계의 둘레는 팔의 자리가 조금만 달라도 엉뚱한 살을 읽으므로 쓰지 않는다(어깨처럼 이어진 살은 쓴다). 몸통 쪽은 더 넓게 뺀다: 팔이 몸통에 드리운 그늘은 팔이 움직이면 따라가야 하므로 텍스처에 새기지 않는다
+    arm = np.isin(G.real, B.ARM + [1]); rest_ = (G.real > 1) & (G.real < 100) & ~arm; deep = np.where(G.z < 1e5, G.z, 0); line = nd.binary_dilation(arm, iterations=2) & nd.binary_dilation(rest_, iterations=2) & (nd.grey_dilation(deep, size=3) - nd.grey_erosion(deep, size=3) > .018)
+    near = nd.distance_transform_edt(~line) / mm if line.any() else np.full(line.shape, 1e3); ok &= ~(arm & (near < o["apart"][0])) & ~(rest_ & (near < o["apart"][1]))      # 팔이 몸통을 가리는 경계의 둘레는 팔의 자리가 조금만 달라도 엉뚱한 살을 읽으므로 쓰지 않는다(어깨처럼 이어진 살은 쓴다). 몸통 쪽은 더 넓게 뺀다: 팔이 몸통에 드리운 그늘은 팔이 움직이면 따라가야 하므로 텍스처에 새기지 않는다
     A = np.stack([nd.grey_closing(A[..., i], size=max(3, int(o["spot"] * mm) | 1)) for i in range(3)], -1)                                          # 작은 어두운 점(주근깨)을 메운다
     F = [np.log2(np.maximum(B.lin(x / 255.), 2e-3)) for x in (A, G.flat, day)]; m = ok.astype(float)
     bl = lambda a, s: np.stack([nd.gaussian_filter(a[..., i] * m, s * mm) for i in range(a.shape[-1])], -1) / np.maximum(nd.gaussian_filter(m, s * mm), 1e-3)[..., None]
-    Y = np.array([.2126, .7152, .0722]); d = bl(((F[0] - F[1]) @ Y)[..., None], o["fine"])[..., 0]; on = ok & (G.real < 98); wide = nd.gaussian_filter((G.real > 0).astype(float), 8 * mm); N = np.stack([np.ones(G.real.shape)] + [nd.gaussian_filter(G.n[..., i] * (G.real > 0), 8 * mm) / np.maximum(wide, 1e-3) for i in (0, 1)] + [(nd.gaussian_filter(G.n[..., 2] * (G.real > 0), 8 * mm) / np.maximum(wide, 1e-3)) ** 2], -1)          # 넷째 칸: 가장자리로 갈수록 어두워지는 빛의 성질
+    Y = np.array([.2126, .7152, .0722]); raw = ((F[0] - F[1]) @ Y)[..., None]; limb = np.isin(G.real, B.ARM); sharp = nd.gaussian_filter((~limb & (near > o["calm"][1])).astype(float), 6 * mm); d = (bl(raw, o["fine"]) * sharp[..., None] + bl(raw, o["calm"][0]) * (1 - sharp[..., None]))[..., 0]; on = ok & (G.real < 98); wide = nd.gaussian_filter((G.real > 0).astype(float), 8 * mm); N = LT.basis(np.stack([nd.gaussian_filter(G.n[..., i] * (G.real > 0), 8 * mm) / np.maximum(wide, 1e-3) for i in range(3)], -1))          # 법선으로 설명되는 빛은 텍스처에 새기지 않는다. 그 빛은 각도별 지도(bodylight.py)가 옮긴다
     d = d - N @ np.linalg.lstsq(N[on], d[on], rcond=None)[0]; leg = nd.binary_dilation(G.real == B.LEG, iterations=int(4 * mm)); F[2] = np.where(leg[..., None], F[1], F[2]); c = bl(F[0] - F[2], o["broad"]);          # 낮의 그림에서는 풀과 꽃이 다리를 가린다. 다리의 색조는 고른 빛의 그림에서 읽는다
     c = c - (c @ Y)[..., None]; return d[..., None] + c, ok
 
@@ -58,14 +59,14 @@ def spread(p, k, w, g, W):
 
 
 def main(cfg_path, work, glb, tex, studio, noon, out):
-    cfg = C.config(cfg_path); o = cfg["body_paint"]; gl = J.Glb(glb); rise = VW.rise_of(glb); plain = B.plain_of(work, gl); pics = {k: (v[0], B.holes_open(v[0], v[1], v[3][0])) + v[2:] for k, v in VW.pictures(cfg, work, "down").items()}
+    cfg = C.config(cfg_path); o = cfg["body_paint"]; gl = B.light_of(glb, J.Glb(glb)); rise = VW.rise_of(glb); plain = B.plain_of(work, gl); pics = {k: (v[0], B.holes_open(v[0], v[1], v[3][0])) + v[2:] for k, v in VW.pictures(cfg, work, "down").items()}
     im = np.asarray(Image.open(tex)).copy(); size = im.shape[0]; p = next(p for p in gl.prims if p["name"] == "limb"); prim = next(q for me in gl.g["meshes"] for q in me["primitives"] if gl.g["materials"][q["material"]]["name"] == "limb")
     uv = J.HD.accessor(gl.g, gl.b, prim["attributes"]["TEXCOORD_0"]).astype(float); (r, c), k, w = texels(uv, p["tri"], size); T = p["tri"][k]; at = lambda V: np.einsum("nk,nkd->nd", w, V[T]); rest = at(p["pos"]); acc, tot = np.zeros((len(k), 3)), np.zeros(len(k))
     for shot in ("u0", "u90", "u180", "b0", "b90", "b180"):
         G = B.Game(gl, os.path.join(studio, "noon-%s.png" % shot), plain); G.ground = np.array(G.d["camera"]).reshape(3, 4)[1, 3] - json.load(open(os.path.join(studio, "cams.json")))[shot]["feet"][2]; view = B.VIEW[shot[1:]]
         A, bodyA, hairA, mm = B.original(cfg, pics, work, view, G, rise); dx = B.sway(bodyA, hairA, G.body, G.hair, mm); A, bodyA, hairA = [np.roll(a, dx, 1) for a in (A, bodyA, hairA)]; d, ok = ratio(A, bodyA, hairA, G, np.asarray(Image.open(os.path.join(noon, "noon-%s.png" % shot)).convert("RGB")), mm, o)
         X = at(G.X["limb"]); q, z = G.project(X); x, y = np.round(q[:, 0]).astype(int), np.round(q[:, 1]).astype(int); s = (x >= 0) & (x < G.w) & (y >= 0) & (y < G.h); x, y = np.clip(x, 0, G.w - 1), np.clip(y, 0, G.h - 1)
-        nz = np.clip(G.n[y, x, 2], 0, 1); s &= (np.abs(z - G.z[y, x]) < .012 + .012 * np.sqrt(1 - nz ** 2) / np.maximum(nz, .2)) & ok[y, x]          # 깊이는 삼각형마다 한 값이라, 비스듬한 면에서는 더 넉넉히 본다
+        nz = np.clip(G.n[y, x, 2], 0, 1); s &= (np.abs(z - G.z[y, x]) < .006 + .0015 * np.sqrt(1 - nz ** 2) / np.maximum(nz, .1)) & ok[y, x]          # 비스듬한 면에서는 화소 하나의 깊이 차이가 커서 더 넉넉히 본다
         frame = ok.copy(); frame[[0, -1]] = False; frame[:, [0, -1]] = False; e = nd.distance_transform_edt(frame)[y, x] / mm; soft = lambda v: np.clip(v, 0, 1) ** 2 * (3 - 2 * np.clip(v, 0, 1))
         h = np.where(s, soft((nz - o["face"][0]) / (o["face"][1] - o["face"][0])) * soft(e / o["edge"]), 0) * (4 if shot[0] == "u" else 1); acc += h[:, None] * d[y, x]; tot += h
         print(shot, "읽은 점 %d" % s.sum(), "몸의 자리 차이 %.1f mm" % (dx / mm))
