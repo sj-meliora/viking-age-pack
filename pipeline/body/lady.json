@@ -1519,7 +1519,7 @@
       1.21,
       0.24,
       0.2,
-      1.415
+      1.445
      ],
      [
       0,
@@ -1589,31 +1589,7 @@
      0.22
     ]
    },
-   "above_clavicle": {
-    "line": [
-     [
-      0.048,
-      -0.022,
-      1.439
-     ],
-     [
-      0.072,
-      -0.014,
-      1.414
-     ],
-     [
-      0.098,
-      -0.006,
-      1.4064
-     ]
-    ],
-    "height": -0.0055,
-    "sigma": 0.013,
-    "ends": [
-     0.3,
-     0.3
-    ]
-   },
+   "above_clavicle": {"line": [[0.082, -0.0105, 1.411], [0.098, -0.006, 1.4064], [0.112, 0.0, 1.4035]], "height": -0.0035, "sigma": 0.011, "ends": [0.3, 0.3], "note": "빗장뼈 위의 오목한 자리. 목에서 떼어 놓는다: 목 밑(x 0.05~0.07)까지 5.5 mm로 팠더니 목과 어깨가 만나는 자리에 선반이 생겨 어깨끈에 턱이 졌다(12-29)"},
    "below_clavicle": {
     "line": [
      [
@@ -1754,6 +1730,7 @@
    "forward": 0.01
   },
   "soft": [
+   {"at": [0.062, -0.008, 1.416], "r": 0.04, "times": 16},
    {
     "at": [
      0.144,
@@ -6962,7 +6939,7 @@
   "who": "lady",
   "look": "pipeline/results/lady/lady-day.json",
   "start": {"swim.glb": "pipeline/results/lady/lady-swim.glb", "swim-limb.png": "pipeline/results/lady/work/limb-base.png", "swim-turn-neck.png": "pipeline/results/lady/work/neck-turn.png", "hair.png": "pipeline/results/lady/work/hair-base.png", "skin.png": "pipeline/results/lady/lady-skin.png", "turn-skin.png": "pipeline/results/lady/lady-turn-skin.png", "turn-hair.png": "pipeline/results/lady/lady-turn-hair.png"},
-  "steps": ["glb", "lashes", "hairlock", "shoot body", "bodylight", "shoot body", "bodypaint", "shoot body", "bodypaint", "evenskin first", "shoot body", "bodypaint", "evenskin", "bowpaint", "cuppaint", "bottompaint", "navelpaint", "shoot body", "reliefpaint", "shoot body", "reliefpaint", "skingrain", "shoot body", "bodyscore"]
+  "steps": ["glb", "plain", "lashes", "hairlock", "shoot body", "bodylight", "shoot body", "bodypaint", "shoot body", "bodypaint", "evenskin first", "shoot body", "bodypaint", "evenskin", "bowpaint", "cuppaint", "bottompaint", "navelpaint", "shoot body", "reliefpaint", "shoot body", "reliefpaint", "skingrain", "shoot body", "bodyscore"]
  },
  "face_make": {
   "note": "얼굴을 처음의 그림부터 명령 하나로 다시 만드는 차례(facemake.py). 12-28과 12-29에 손으로 돌린 차례를 옮겼다. 차례는 Claude가 정한 결정이다",
@@ -7137,7 +7114,7 @@
  "relief_paint": {
   "note": "reliefpaint.py: 원본의 은은한 굴곡이 게임에서 모자란 만큼 텍스처에 더한다. parts는 부위마다 [띠의 가는 쪽, 넓은 쪽(mm), 더하는 몫]. 값은 Claude가 정했다",
   "spot": 5, "limit": 0.35, "face": [0.45, 0.85], "edge": 14, "fade": 28, "apart": 16, "jump": [12, 8],
-  "skip": [{"name": "겨드랑이", "at": [0.158, 1.302, 0.043], "r": [0.045, 0.075]}, {"name": "배꼽(navelpaint.py가 옮긴다)", "at": [0, 1.036, 0.123], "r": [0.012, 0.026]}],
+  "skip": [{"name": "겨드랑이", "at": [0.158, 1.302, 0.043], "r": [0.045, 0.075]}, {"name": "배꼽(navelpaint.py가 옮긴다)", "at": [0, 1.036, 0.123], "r": [0.012, 0.026]}, {"name": "등의 띠 위(원본에서는 띠의 그늘이다)", "at": [0.093, 1.176, -0.047], "r": [0.022, 0.036]}],
   "agree": 0.5, "red": [0.9, 0.12], "arm_fit": true,
   "parts": {"어깨와 삼각근": [3, 24, 1.4], "상완": [4, 24, 1.2, ["u90", "u180"], 0.6], "가슴팍": [2.5, 20, 1.5, ["u0"]], "등 위쪽": [4, 24, 1.2, ["u180"]], "몸통": [5, 28, 1.5, ["u0", "u180"]], "아래팔과 손": [3, 24, 1.2, null, 1.0]}
  },
@@ -7188,7 +7165,7 @@
     ],
     "grain": 0.6
    },
-   {"name": "날개뼈 아래의 흰 선(T 자세 그림의 끈 자국)", "at": [0.107, 1.214, -0.06], "r": [0.028, 0.045], "grain": 1.0}, {"name": "날개뼈 아래의 흰 선, 아래쪽", "at": [0.08, 1.198, -0.058], "r": [0.026, 0.042], "grain": 1.0}, {"name": "띠 아래의 밝은 모서리(T 자세 그림의 끈 자국)", "at": [0.072, 1.151, -0.047], "r": [0.013, 0.023], "grain": 1.0}, {"name": "팔꿈치의 옛 자국(T 자세 그림에서 왔다)", "at": [0.206, 1.087, -0.03], "r": [0.02, 0.036], "grain": 1.0},
+   {"name": "날개뼈 아래의 흰 선(T 자세 그림의 끈 자국)", "at": [0.107, 1.214, -0.06], "r": [0.028, 0.045], "grain": 1.0, "wide": [60, 40]}, {"name": "날개뼈 아래의 흰 선, 아래쪽", "at": [0.08, 1.198, -0.058], "r": [0.026, 0.042], "grain": 1.0, "wide": [60, 40]}, {"name": "띠 아래의 밝은 모서리(T 자세 그림의 끈 자국)", "at": [0.072, 1.151, -0.047], "r": [0.013, 0.023], "grain": 1.0}, {"name": "팔꿈치의 옛 자국(T 자세 그림에서 왔다)", "at": [0.206, 1.087, -0.03], "r": [0.02, 0.036], "grain": 1.0},
    {
     "name": "팔오금과 아래팔",
     "at": [

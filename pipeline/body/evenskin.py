@@ -34,9 +34,11 @@ def calm(o, p, key, pos, A, v, w, F, skin, r, c, size, thin):
     """잔주름(T 자세 그림의 겨드랑이에서 온 가는 선)을 지운다: 정한 자리의 둘레에서 grain(mm)보다 굵은 결을 뺀다. 좌우 같은 자리를 함께 고친다"""
     g = np.zeros((len(r), 4)); P = np.einsum("nk,nkd->nd", w, pos[v]); rest = np.where(skin[:, None], F - np.einsum("nk,nkd->nd", w, A[v]), 0); on = np.zeros((size, size)); on[r, c] = skin
     m0 = np.einsum("nk,nk->n", w, thin[v]); spots = [{"name": "부위의 결", "m": np.clip(m0 / max(m0.max(), 1e-9), 0, 1), "grain": m0.max()}] if m0.max() > 0 else []
+    used = np.zeros(len(r))
     for q in o.get("calm", []) + spots:
         if "m" in q: m = q["m"]
         else: d = np.linalg.norm(P * [1, 1, 1] - np.array(q["at"]) * np.stack([np.sign(P[:, 0]), np.ones(len(P)), np.ones(len(P))], 1), axis=1); m = np.clip((q["r"][1] - d) / (q["r"][1] - q["r"][0]), 0, 1); m = m * m * (3 - 2 * m) * (1 - (np.clip(m0 / max(m0.max(), 1e-9), 0, 1) if spots else 0))
+        m = np.minimum(m, 1 - used); used = used + m                              # 자리가 겹치는 곳에서 두 번 빼면 자국의 명암이 뒤집혀 남는다(12-29)
         if not (m > 0).any(): continue
         n = m > 0; e = P[n]; px = np.median(np.linalg.norm(np.diff(e, axis=0), axis=1)[np.diff(c[n]) == 1]); sg = q["grain"] / 1000 / px; low = nd.gaussian_filter(on, sg)      # px: 화소 하나의 길이(m)
         for i in range(4):
