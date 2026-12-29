@@ -143,7 +143,7 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not (args.get("test", "") == "bench" and args.has("pace")) and not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "walkto", "debugui"]:
+	if not (args.get("test", "") == "bench" and args.has("pace")) and not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "lines", "voice", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "walkto", "debugui"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -157,6 +157,8 @@ func _ready() -> void:
 		"use": _use()
 		"interact": _interact()
 		"talk": _talk()
+		"lines": _lines()
+		"voice": await _voice()
 		"pads": _pads()
 		"talkfilm": await _talkfilm()
 		"row": _row()
@@ -1020,6 +1022,7 @@ func _talk() -> void:
 	var w: World = main.world
 	var h: Hero = main.hero
 	var tk: Talk = main.talk
+	tk.lines.talks = [] # 카메라와 몸만 본다. 대화의 흐름은 --test=lines가 본다
 	var dt := 1.0 / 30.0
 	var bad := []
 	for c in [["wife", "late", 0.0], ["wife", "late", 80.0], ["wife", "late", 180.0], ["lady", "late", 0.0], ["lady", "late", -100.0], ["wife", "walk", 0.0], ["lady", "walk", 0.0], ["wife", "night", 0.0], ["lady", "night", 0.0]]:
@@ -1157,6 +1160,336 @@ func _talk() -> void:
 			if n >= 300: bad.append(name + ": 다시 걷지 않음")
 	print("말 걸기 시험: ", "통과" if bad.is_empty() else "::error::실패 " + ", ".join(bad))
 
+# 대화의 흐름 (#84): 표가 온전한지, 줄이 차례로 넘어가는지, 짧게 누르면 넘어가고 끌거나 버튼을 누르면 넘어가지 않는지,
+# 대답을 고를 수 있는지, 끊으면 자막이 사라지고 다시 걸면 이어지는지, 같은 말이 이어지지 않는지, 자막이 버튼과 조이스틱을 가리지 않는지를 본다
+func _lines() -> void:
+	var w: World = main.world
+	var h: Hero = main.hero
+	var tk: Talk = main.talk
+	var ln: TalkLines = tk.lines
+	var dt := 1.0 / 30.0
+	var bad := []
+	# 표
+	var ids := {}
+	var longest := 0.0
+	var count := 0
+	for k in ln.talks:
+		var all: Array = k.lines.duplicate()
+		var own := [k.id]
+		for a in k.get("ask", []): all.append_array(a.lines)
+		if k.get("ask", []).size() > 2: bad.append(k.id + ": 대답이 둘보다 많음")
+		for l in all:
+			own.append(l.id)
+			count += 1
+			longest = maxf(longest, TalkLines.read_secs(l))
+			if not l.by in ["hero", k.who] or l.text == "" or l.tone == "": bad.append(l.id + ": 빠진 것이 있음")
+			if TalkLines.read_secs(l) > 4.5: bad.append(l.id + ": 너무 긺")
+		for d in own:
+			if ids.has(d): bad.append(d + ": 번호가 겹침")
+			ids[d] = true
+		for key in k.get("when", {}).get("time", []):
+			if not key in Daylight.ORDER: bad.append(k.id + ": 모르는 시각 " + key)
+		for key in k.get("when", {}).get("season", []):
+			if not key in World.SEASONS: bad.append(k.id + ": 모르는 계절 " + key)
+	for who in ["wife", "lady"]:
+		for act in ["greet", "chat"]:
+			for tm in ["morning", "noon", "late", "evening", "night"]:
+				for ss in World.SEASONS:
+					for ins in [false, true]:
+						if ln.talks.filter(func(k): return k.who == who and k.act == act and TalkLines.fits(k, {"time": tm, "season": ss, "in": ins})).size() < 2: bad.append("%s %s %s %s: 할 말이 둘이 안 됨" % [who, act, tm, ss])
+	print("대화 %d개, 줄 %d개, 가장 긴 줄 %.1f초" % [ln.talks.size(), count, longest])
+	# 말을 건다
+	w.set_time("late")
+	args["who"] = "wife"
+	var p: Dictionary = _who(w.people)
+	var n := 0
+	while n < 3600 and (n < 30 or p.state == "walk"):
+		_step(dt, IDLE)
+		n += 1
+	var meet := func() -> void:
+		var q := _beside(p, 0.0, 1.4)
+		_reset_hero()
+		h.place(q.x, q.y, atan2(p.pos.x - q.x, p.pos.y - q.y))
+		_set_cam(h.yaw + PI + 0.4, 0.14, 4.2)
+		for i in 4: _step(dt, IDLE)
+		main.interact.run(0)
+		for i in 60: _step(dt, IDLE)
+	var ui: InteractUI = main.act_ui
+	var touch := func(i: int, at: Vector2, on: bool) -> void:
+		var e := InputEventScreenTouch.new()
+		e.index = i
+		e.position = ui.get_global_transform_with_canvas() * at
+		e.pressed = on
+		for c in [main.input, tk.sub, ui]: c._input(e)
+	var drag := func(i: int, at: Vector2) -> void:
+		var e := InputEventScreenDrag.new()
+		e.index = i
+		e.position = ui.get_global_transform_with_canvas() * at
+		for c in [main.input, tk.sub, ui]: c._input(e)
+	var say := func() -> String: return ln.line().get("id", "")
+	var wait := func(f: Callable, most := 300) -> bool:
+		for i in most:
+			if f.call(): return true
+			_step(dt, IDLE)
+		return false
+	var only := func(id: String) -> void: ln.talks = ln.talks.filter(func(k): return k.id == id)
+	var table := ln.talks
+	meet.call()
+	if not tk.busy():
+		print("대화 시험: ::error::실패 말을 걸지 못함")
+		return
+	# 인사: 가만히 두면 두 줄이 차례로 지나고 어깨 너머로 돌아온다
+	main._press(0)
+	var seen := []
+	var far := {"hero": 0.0, "wife": 0.0}
+	for i in 400:
+		_step(dt, IDLE)
+		var s: String = say.call()
+		if s != "": far[ln.line().by] = main.camera.position.distance_to(tk.face) # 그 줄의 끝에서 얼굴과의 거리
+		if s != "" and (seen.is_empty() or seen[-1] != s): seen.append(s)
+		if tk.act == null: break
+	print("인사: ", seen)
+	print("인사의 카메라: 내가 말할 때 %.2f m, 상대가 말할 때 %.2f m" % [far.hero, far.wife])
+	if far.hero < far.wife + 0.5: bad.append("인사할 때 카메라가 상대의 말에 맞춰 다가가지 않음")
+	if seen.size() != 2 or tk.act != null: bad.append("인사의 흐름 %s" % [seen])
+	# 이야기: 화면을 눌러 넘기고, 대답을 고른다
+	only.call("wife-chat-barley")
+	main._press(1)
+	for i in 12: _step(dt, IDLE)
+	var mid := Vector2(ui.size.x * 0.62, ui.size.y * 0.35)
+	var left := Vector2(ui.size.x * 0.3, ui.size.y * 0.45)
+	var first: String = say.call()
+	touch.call(0, mid, true)
+	drag.call(0, mid + Vector2(60, 0))
+	touch.call(0, mid + Vector2(60, 0), false)
+	if say.call() != first: bad.append("끌었는데 넘어감")
+	touch.call(0, mid, true)
+	touch.call(1, mid + Vector2(90, 0), true)
+	touch.call(1, mid + Vector2(90, 0), false)
+	touch.call(0, mid, false)
+	if say.call() != first: bad.append("두 손가락에 넘어감")
+	touch.call(0, mid, true)
+	tk.sub.fingers[0].ms -= 1000
+	touch.call(0, mid, false)
+	if say.call() != first: bad.append("오래 눌렀는데 넘어감")
+	var top_btn: Vector2 = main.btn_debug.get_global_rect().get_center()
+	tk.sub._input(_tap_at(top_btn, true))
+	tk.sub._input(_tap_at(top_btn, false))
+	if say.call() != first: bad.append("위의 버튼을 눌렀는데 넘어감")
+	touch.call(0, mid, true)
+	touch.call(0, mid + Vector2(4, 3), false)
+	for i in 18: _step(dt, IDLE)
+	if say.call() != "wife-chat-barley-2": bad.append("눌러도 넘어가지 않음: " + say.call())
+	touch.call(0, left, true) # 조이스틱 쪽을 눌러도 넘어가고, 이야기는 끊기지 않는다
+	_step(dt, IDLE)
+	touch.call(0, left, false)
+	for i in 18: _step(dt, IDLE)
+	if not tk.busy() or say.call() != "wife-chat-barley-3": bad.append("왼쪽을 눌러도 넘어가지 않음: " + say.call())
+	touch.call(0, mid, true)
+	touch.call(0, mid, false)
+	_step(dt, IDLE)
+	if tk.labels() != ["", ""]: bad.append("대답이 바로 뜸 %s" % [tk.labels()])
+	for i in 200: _step(dt, IDLE) # 대답은 기다려 준다
+	print("대답: %s, 자막 \"%s\"" % [tk.labels(), tk.sub.shown.get("text", "")])
+	if tk.labels() != ["내일 합시다", "더 두고 봅시다"] or say.call() != "wife-chat-barley-3": bad.append("대답의 버튼 %s" % [tk.labels()])
+	touch.call(0, mid, true)
+	touch.call(0, mid, false)
+	if not ln.waiting(): bad.append("화면을 눌러 대답을 지나침")
+	var c1 := ui.pads[1].get_rect().get_center()
+	touch.call(0, c1, true)
+	touch.call(0, c1, false)
+	for i in 10: _step(dt, IDLE)
+	if say.call() != "wife-chat-barley-b1": bad.append("고른 대답: " + say.call())
+	if not wait.call(func(): return not ln.on): bad.append("이야기가 끝나지 않음")
+	for i in 10: _step(dt, IDLE)
+	if tk.labels() != ["돌아가기", "더 이야기하기"] or tk.act == null or tk.sub.alpha > 0.0: bad.append("이야기가 끝난 뒤 %s" % [tk.labels()])
+	# 끊기: 둘째 줄에서 조이스틱을 밀고, 다시 걸면 그 줄부터 잇는다. 오래 지나면 처음부터 한다
+	for late in [false, true]:
+		main._press(1)
+		wait.call(func(): return say.call() == "wife-chat-barley-2")
+		for i in 12: _step(dt, _stick(0, 1, 0.5))
+		if tk.busy() or ln.on or tk.sub.alpha > 0.0 or say.call() != "": bad.append("조이스틱으로 끊기지 않음")
+		for i in 40: _step(dt, IDLE)
+		if late: ln.clock += TalkLines.RESUME
+		meet.call()
+		main._press(1)
+		for i in 10: _step(dt, IDLE)
+		print("%s 다시 걸면 %s" % ["오래 지나" if late else "바로", say.call()])
+		if say.call() != ("wife-chat-barley-1" if late else "wife-chat-barley-2"): bad.append("다시 걸었을 때 " + say.call())
+		main._press(0)
+		for i in 10: _step(dt, IDLE)
+		if ln.on or tk.act != null or tk.sub.alpha > 0.0: bad.append("돌아가기로 끊기지 않음")
+		ln.cuts.clear()
+	# 끄덕임은 주인공의 말이 끝날 때에만, 줄마다 한 번 있다. 상대가 말하는 동안에는 없다
+	meet.call()
+	tk.act = null
+	main._press(1)
+	var nods := {"hero": 0, "wife": 0, "gap": 0}
+	var was := tk.hum_t
+	for i in 600:
+		_step(dt, IDLE)
+		if was > 0.0 and tk.hum_t <= 0.0: nods[ln.line().get("by", "gap")] += 1
+		was = tk.hum_t
+		if ln.waiting(): break
+	print("끄덕임: ", nods)
+	if nods != {"hero": 1, "wife": 0, "gap": 0}: bad.append("끄덕임의 때 %s" % [nods])
+	main._press(0)
+	# 같은 말이 이어지지 않는다
+	ln.talks = table
+	for who in ["wife", "lady"]:
+		for act in ["greet", "chat"]:
+			var prev := ""
+			for i in 40:
+				ln.begin(who, act, {"time": "night", "season": "winter", "in": true})
+				if ln.talk.id == prev: bad.append("같은 말이 이어짐 " + prev)
+				prev = ln.talk.id
+	tk.cancel()
+	# 자막의 자리: 모든 줄을 폰과 태블릿의 비율, 좌우를 바꾼 화면에 놓아 본다
+	for c in [[Vector2(1560, 720), false], [Vector2(1560, 720), true], [Vector2(1152, 720), false], [Vector2(1152, 720), true]]:
+		for q in [main.input, ui, tk.sub]:
+			q.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+			q.size = c[0]
+		main.input.set_swapped(c[1])
+		var stick := Rect2(main.input.rest - Vector2.ONE * main.input.radius, Vector2.ONE * main.input.radius * 2.0)
+		var most := 0
+		var top := 1.0
+		for k in ln.talks:
+			var sets := [[k.lines, k.get("ask", [])]]
+			for a in k.get("ask", []): sets.append([a.lines, []])
+			for st in sets:
+				for i in st[0].size():
+					var l: Dictionary = st[0][i]
+					var b := ["돌아가기", ""]
+					if i == st[0].size() - 1 and st[1].size() == 2: b = [st[1][0].text, st[1][1].text]
+					for z in 12: ui.update(dt, "", b)
+					tk.sub.update(1.0, {"name": "아내", "text": l.text, "hero": false}, true)
+					most = maxi(most, tk.sub.rows.size())
+					top = minf(top, tk.sub.box.position.y / c[0].y)
+					for pad in ui.pads:
+						if pad.visible and tk.sub.box.intersects(pad.get_rect()): bad.append("%s: 버튼과 겹침 %s" % [l.id, c])
+					if tk.sub.box.intersects(stick) or not Rect2(Vector2.ZERO, c[0]).encloses(tk.sub.box): bad.append("%s: 자리 %s" % [l.id, c])
+		print("화면 %s%s: 자막은 %d줄까지, 가장 높은 곳이 위에서 %d%%" % [c[0], " (좌우 바꿈)" if c[1] else "", most, top * 100.0])
+		if most > (2 if c[0].x > 1300 else 3) or top < 0.70: bad.append("자막이 얼굴을 가림 %s" % [c])
+	print("대화 시험: ", "통과" if bad.is_empty() else "::error::실패 " + ", ".join(bad))
+
+func _tap_at(at: Vector2, on: bool) -> InputEventScreenTouch:
+	var e := InputEventScreenTouch.new()
+	e.position = at
+	e.pressed = on
+	return e
+
+# 말의 소리 (#86). --headless -- --test=voice --out=<폴더>: 물가와 화덕 옆에서 대화를 하나씩 실제 시간으로 하고,
+# 말과 다른 소리를 따로 받아 적는다. 크기와 어긋남은 tools/check_voice.py가 잰다. 소리 파일이 없으면 그렇다고 적고 끝난다
+func _voice() -> void:
+	var out: String = args.get("out", "user://voice")
+	DirAccess.make_dir_recursive_absolute(out)
+	Engine.max_fps = 60
+	var tk: Talk = main.talk
+	var w: World = main.world
+	if tk.voice.book.is_empty():
+		print("목소리 시험: 소리가 없음 (make_voice.py를 먼저 돌린다)")
+		return
+	main.paused = true
+	while not main.sound.awake: await get_tree().process_frame
+	var rate := AudioServer.get_mix_rate()
+	var info := []
+	var bad := []
+	for c in [["shore", "wife", "late", "wife-chat-barley"], ["hearth", "wife", "night", "wife-chat-sleep"], ["hall", "lady", "night", "lady-chat-bread"]]:
+		tk.cancel()
+		args["who"] = c[1]
+		w.set_time(c[2])
+		w.gusts = [{}, {}] as Array[Dictionary]
+		w.gust_wait = INF
+		main.hero.place(0.0, 12.0, 0.0)
+		_set_cam(0.0, 0.14, 4.2)
+		var p: Dictionary = _who(w.people)
+		var n := 0
+		while n < 3600 and (n < 30 or p.state == "walk" or (c[2] == "night" and not p.inside)):
+			_step(1.0 / 30.0, IDLE)
+			n += 1
+		if c[0] == "shore": # 물가로 옮겨 세운다
+			var at: Vector2 = main.sound._nearest2(Vector2(-6, 10))
+			for k in 40:
+				if w.can_be(at) and w.can_be(at + Vector2(0, -1.4)): break
+				at.y -= 0.5
+			p.pos = at
+			w.people._place(p)
+		var q := _beside(p, 0.0, 1.3)
+		_reset_hero()
+		main.hero.place(q.x, q.y, atan2(p.pos.x - q.x, p.pos.y - q.y))
+		_set_cam(main.hero.yaw + PI + 0.4, 0.14, 4.2)
+		for i in 4: _step(1.0 / 30.0, IDLE)
+		var table := tk.lines.talks
+		tk.lines.talks = table.filter(func(k): return k.id == c[3])
+		main.interact.run(0)
+		for i in 60:
+			await get_tree().process_frame
+			_step(1.0 / 60.0, IDLE)
+		if not tk.busy():
+			bad.append(c[0] + ": 말을 걸지 못함")
+			tk.lines.talks = table
+			continue
+		tk.voice._wire()
+		var caps := {}
+		for b in ["Voice", "Outside", "Hearth"]:
+			var cap := AudioEffectCapture.new()
+			cap.buffer_length = 40.0
+			AudioServer.add_bus_effect(AudioServer.get_bus_index(b), cap)
+			caps[b] = cap
+		var notes := []
+		var last := Time.get_ticks_usec()
+		var said := ""
+		var rest := 1.5 # 앞뒤로 말이 없는 시간도 받아서 낮춘 정도를 잰다
+		var state := "before"
+		var cut := -1
+		while true:
+			await get_tree().process_frame
+			var t := Time.get_ticks_usec()
+			var dt := minf((t - last) / 1e6, 0.05)
+			last = t
+			_step(dt, IDLE)
+			var l: Dictionary = tk.lines.line()
+			if l.get("id", "") != said:
+				if said != "": notes.append([(caps.Voice as AudioEffectCapture).get_pushed_frames(), "off", said])
+				said = l.get("id", "")
+				if said != "": notes.append([(caps.Voice as AudioEffectCapture).get_pushed_frames(), "on", said, tk.voice.secs(l)])
+			if state == "before":
+				rest -= dt
+				if rest <= 0.0:
+					main._press(1)
+					state = "talk"
+			elif state == "talk":
+				if not tk.lines.answers().is_empty(): main._press(0)
+				if not tk.lines.on:
+					state = "after"
+					rest = 1.5
+			elif state == "after":
+				rest -= dt
+				if rest <= 0.0: # 다시 걸고, 말하는 도중에 끊는다
+					main._press(1)
+					state = "cut"
+					rest = 1.2
+			else:
+				rest -= dt
+				if rest <= 0.0 and cut < 0:
+					cut = (caps.Voice as AudioEffectCapture).get_pushed_frames()
+					main._press(0)
+					rest = 0.6
+				elif rest <= 0.0: break
+		for b in caps:
+			var f := FileAccess.open(out.path_join("%s-%s.f32" % [c[0], b]), FileAccess.WRITE)
+			f.store_buffer((caps[b] as AudioEffectCapture).get_buffer((caps[b] as AudioEffectCapture).get_frames_available()).to_byte_array())
+			f.close()
+			var bi := AudioServer.get_bus_index(b)
+			AudioServer.remove_bus_effect(bi, AudioServer.get_bus_effect_count(bi) - 1)
+		info.append({"name": c[0], "rate": rate, "notes": notes, "cut": cut})
+		tk.lines.talks = table
+		tk.lines.cuts.clear()
+	var f := FileAccess.open(out.path_join("voice.json"), FileAccess.WRITE)
+	f.store_string(JSON.stringify(info))
+	f.close()
+	print("목소리를 받아 적음: ", "끝" if bad.is_empty() else "::error::실패 " + ", ".join(bad))
+
 # 버튼을 누르는 시험 (#67): 화면의 크기마다 버튼의 실제 크기와 자리, 조이스틱을 민 채 다른 손가락으로 누르기, 밖으로 끌어 그만두기,
 # 누르는 사이에 할 일이 바뀌면 실행하지 않기, 버튼 위에서 시작한 손가락이 카메라를 돌리지 않기를 본다
 func _pads() -> void:
@@ -1239,6 +1572,9 @@ func _talkfilm() -> void:
 	_set_cam(main.hero.yaw + PI + float(args.get("yaw", "0.4")), 0.14, 4.2)
 	for i in 30: _step(dt, IDLE)
 	var tag := "%s-%s" % [args.get("who", "wife"), args.get("time", "late")]
+	main.hint.visible = false
+	var tk: Talk = main.talk
+	if args.has("say"): tk.lines.talks = tk.lines.talks.filter(func(k): return k.id == args.say) # --say=<대화의 id>: 그 대화만 한다
 	for sh in String(args.get("shots", "near,over,bust,face")).split(","): # face:12는 이야기를 고르고 12초 뒤
 		var s := sh.get_slice(":", 0)
 		if s != "near" and not main.talk.busy():
@@ -1251,6 +1587,13 @@ func _talkfilm() -> void:
 		elif s == "over":
 			main.talk.act = null
 			for i in 60: _step(dt, IDLE)
+		if s == "ask": # 대답을 고르는 때
+			tk.act = null
+			tk.press(1)
+			for i in 900:
+				_step(dt, IDLE)
+				if not tk.lines.answers().is_empty(): break
+			for i in 10: _step(dt, IDLE)
 		RenderingServer.render_loop_enabled = true
 		for i in 3:
 			_step(0.0001, IDLE)
