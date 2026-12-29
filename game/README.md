@@ -44,7 +44,8 @@
 |---|---|
 | 왼쪽 절반 | 손가락을 댄 자리에 조이스틱이 생긴다. 밀면 걷고, 점선 원보다 더(76%) 밀면 뛴다. 위는 카메라가 보는 쪽이다. |
 | 오른쪽 절반 | 끌어서 카메라를 돌린다. 아래로 끌면 카메라가 땅 가까이 내려가며 하늘과 산꼭대기를 올려다본다. 두 손가락을 벌리고 좁혀서 당기고 민다. |
-| 버튼 | 옷(입음, 맨몸), 모델(원본, 가벼운 판), 화질, 날씨, 조작 좌우 바꾸기. 둘째 줄에 프레임(40, 60, 30), 계절, 시각, 소리, 사진, 재기(45초)가 있다. 가구 가까이 가면 오른쪽에 앉기, 눕기, 보기 버튼이 뜬다. 처음에는 옷(튜닉, 허리띠, 바지와 각반, 신발)을 입은 원본 모델이 나온다. |
+| 미니맵 | 원해에서 왼쪽 위에 보인다. 누르면 화면 가운데에 확대 지도가 펼쳐진다. 끌어서 옮기고 두 손가락으로 키우며, 표시자나 아무 자리를 누르면 그곳까지 스스로 간다(원해는 배로, 땅에서는 걸어서). 조이스틱을 밀면 멈춘다. 붉은 도장(농장은 선착장, 원해는 동쪽 어장 끝)을 누르면 어느 맵으로 갈지 고르고, 원해의 초록 도장은 배 바꾸기와 둘러보기다. 오른쪽 위의 "설정"에서 보이는 때(자동, 늘 보기, 숨기기), 위쪽(북쪽, 보는 쪽), 자리(왼쪽, 오른쪽)를 바꾼다. 자동은 농장에서만 숨긴다 (사용자가 정함). |
+| 버튼 | "디버그"를 누르면 상태 글자와 아래의 흰 버튼들이 펴지고, 다시 누르면 접힌다(처음에는 접혀 있다). 옷(입음, 맨몸), 모델(원본, 가벼운 판), 화질, 날씨, 조작 좌우 바꾸기. 둘째 줄에 프레임(40, 60, 30), 계절, 시각, 소리, 사진, 재기(45초)가 있다. 가구 가까이 가면 오른쪽에 앉기, 눕기, 보기 버튼이 뜬다. 처음에는 옷(튜닉, 허리띠, 바지와 각반, 신발)을 입은 원본 모델이 나온다. |
 
 데스크톱에서는 WASD나 화살표로 걷고, Shift를 누르면 뛴다. 마우스 휠로 당기고 민다.
 
@@ -417,7 +418,7 @@ CPU로 그린 값이라 폰의 시간과는 다르다. 폰에서는 아직 재�
   - **조작 (`fight_ui.gd`):** 나중의 전투에서도 그대로 쓰려고 만든 둥근 버튼이다. 방향은 사용자가 정했고, 까닭은 [위키](../wiki/world/training-yard.md)에 있다.
   - **말뚝:** "베기"는 사선으로 내려 베기, 손등으로 가르기, 뒷발을 내디디며 내려찍기의 셋으로 이어진다. "막기"를 누르고 있는 동안 웅크려 방패를 든다. 든 채로 베면 다른 공격이 나간다: 방패로 들이받고 그 위로 내려찍기, 방패 밑으로 다리 베기. 손도끼는 검과 다르게 친다: 찍어 박고 뽑고, 턱으로 걸어 당긴 뒤 방패로 들이받는다. 막기를 누른 엄지를 베기로 밀어도 벤다.
   - **활:** 화살을 메긴 채 기다린다. "활"을 누르고 있으면 당기고, 그 손가락을 끌어 겨누고, 떼면 쏜다. 겨누는 점의 둘레에 3/4 고리의 게이지가 차오르며 초록, 노랑, 주황으로 바뀐다. 덜 당기면 느리게 날아가 처지며, 닿을 자리를 마름모로 보여 준다. 눈금에 못 미치거나 위의 "거두기"에서 떼면 쏘지 않는다.
-  - **한 번 누르기:** 화면 위의 "막기·활" 버튼으로 바꾼다. 막기는 한 번 눌러 켜고 끄고, 활은 한 번에 당기고 다시 누르면 쏜다.
+  - **한 번 누르기:** 설정 창의 "막기와 활"에서 바꾼다. 막기는 한 번 눌러 켜고 끄고, 활은 한 번에 당기고 다시 누르면 쏜다.
   - **그만두기:** 조이스틱을 민다.
   - **만드는 것:** 동작은 [`pipeline/humanoid/training_motion.py`](../pipeline/humanoid/training_motion.py)와 [`fight_motion.py`](../pipeline/humanoid/fight_motion.py), 목검과 도끼와 화살은 [`pipeline/structures/gear.py`](../pipeline/structures/gear.py), 소리는 [`pipeline/sound/make_training.py`](../pipeline/sound/make_training.py)다. 활은 당기는 만큼 휘어야 해서 게임이 식으로 만든다.
   - **시험:** `--headless -- --test=train`이 닿는 때 날과 말뚝의 틈(2 cm), 디딘 발이 제자리로 돌아오는지(12 mm), 이어 치기, 화살이 겨눈 곳에 꽂히는지, 터치로 누르고 밀고 떼는 조작이 되는지를 본다. `--test=trainfilm --kind=sword|axe|bow --shots=이름:동작:시각,… --cam=방위:거리:높이 --out=<폴더>`는 그 장면을 굽는다.
@@ -774,7 +775,7 @@ Claude는 소리를 들을 수 없어서, 게임의 소리를 받아 적어 크�
 | `godot/assets/sound/` | 실제 녹음을 다듬은 소리. [`pipeline/sound/`](../pipeline/sound)의 결과다 |
 | `godot/shaders/` | 자가 점검의 가림 그림(`review_mask.gdshaderinc`), 땅(마당의 흙과 길, 먼 벽의 숲과 벼랑과 눈 포함), 하늘, 물, 폭포, 풀, 바위, 나무껍질, 나뭇잎, 바자울(`wattle`), 보리와 귀리(`crop`, `crop_field`), 채소(`veg`), 개울(`stream`), 연기(`smoke`) |
 | `godot/tools/` | 모델 가져오기, 이 환경에서 Godot으로 그리기, 동작 시험의 기준 검사, 구름과 물결의 그림 만들기(`make_clouds.py`, `make_waves.py`), 물가로 뛸 때의 깜박임 재기(`flicker.py`), 새 환경의 준비(`bootstrap.sh`), 자가 점검(`review.py`, 독립 평가자의 지시 `review_critic.md`) |
-| `design/` | 피요르드 배경의 배치 초안 지도, 다섯 식구의 밭을 넣은 지도(`field-map.jpg`)와 그 스크립트 |
+| `design/` | 피요르드 배경의 배치 초안 지도, 다섯 식구의 밭을 넣은 지도(`field-map.jpg`)와 그 스크립트, 화면의 방식을 고르는 시안(상호 작용, 미니맵) |
 | `review/` | 자가 점검의 기준선(`baseline.json`)과 참고 그림에서 견줄 상자(`reference_regions.json`) |
 | `godot/export_presets.cfg` | 안드로이드 내보내기 설정(arm64, 패키지 `io.github.sjmeliora.herowalk`) |
 | `../.github/workflows/hero-walk-android.yml` | APK를 만들어 릴리즈로 올리는 빌드 |
@@ -802,6 +803,10 @@ tools/godot.sh -- --test=frames --clip=walk --out=/tmp/walk
 tools/godot.sh -- --test=touch --out=/tmp/touch   # 터치를 흉내 내서 조작을 시험
 tools/godot.sh --resolution 1280x576 -- --test=cost --out=/tmp/cost.json   # 한 장을 그리는 시간을 무리마다 빼며 잰다 (셰이더를 고치기 전과 뒤를 견준다)
 tools/godot.sh --headless -- --test=pace    # 프레임 간격이 흔들릴 때 게임의 시간이 고른지, 벅찰 때 장수가 낮아지는지 (#26)
+tools/godot.sh --headless -- --test=minimap # 미니맵의 지도 그림이 게임의 땅과 1 m 안에서 맞는지 (#90)
+tools/godot.sh --headless -- --test=mapui  # 미니맵이 맵마다 보이고 숨는지, 겹치지 않는지, 눌리는지 (#91, #92)
+tools/godot.sh --headless -- --test=walkto # 지도에서 고른 곳까지 스스로 걸어가는지 (#93)
+tools/godot.sh -- --test=mapfilm --looks=sea:summer:late:north:left --panel=1 --out=/tmp/map # 미니맵의 그림 (맵:계절:시각:위쪽:자리)
 tools/godot.sh --headless -- --test=hitch   # 달리는 동안 셈이 한 장에 몰리는지 (#26)
 tools/godot.sh -- --test=bench --seg=1 --out=/tmp/bench   # 재기와 사진을 이 환경에서 확인한다 (자리마다 1초)
 tools/godot.sh --headless -- --test=bench --pace=1 --pskip=2 --pn=3   # 재기가 원해의 60장을 따로 세고, 끝나면 집의 장수로 돌아오는지 (그리지 않는다)

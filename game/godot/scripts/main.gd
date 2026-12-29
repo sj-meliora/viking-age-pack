@@ -78,6 +78,13 @@ var btn_bench: Button
 var btn_photo: Button
 var ui_layer: CanvasLayer
 var ui_root: Control
+var debug_top: Control # 화면 위의 상태 글자와 흰 버튼들. 만드는 동안에만 쓰는 것이라 "디버그" 버튼으로 펴고 접는다
+var btn_debug: Button
+var debug_on := false
+var minimap: Minimap # 미니맵 (#91)
+var settings_ui: SettingsUI
+var sheet: MapSheet # 확대 지도 (#93)
+var walker := Walker.new() # 지도에서 고른 곳까지 스스로 걸어가기 (#93)
 var toast: Label
 var result_panel: PanelContainer
 var result_label: Label
@@ -146,7 +153,6 @@ func _ready() -> void:
 	fight_ui.released.connect(train.release)
 	var vc := ConfigFile.new()
 	vc.load(SETTINGS_PATH)
-	_set_latch(bool(vc.get_value("fight", "latch", false)), false)
 	var pick := int(vc.get_value("view", "fps", Pace.ORDER[0]))
 	pace_cap = float(vc.get_value("view", "cap", 0.0))
 	_set_smooth(pick if pick in Pace.ORDER else Pace.ORDER[0], false)
@@ -196,7 +202,9 @@ func _build_ui() -> void:
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for side in ["left", "right", "top"]:
 		top.add_theme_constant_override("margin_" + side, 18)
+	top.add_theme_constant_override("margin_right", 18 + 96 + 10) # 오른쪽 끝은 "디버그" 버튼의 자리
 	root.add_child(top)
+	debug_top = top
 	var col := VBoxContainer.new()
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_theme_constant_override("separation", 10)
@@ -219,7 +227,6 @@ func _build_ui() -> void:
 	btn_quality = _button(row, "", _on_quality)
 	btn_mood = _button(row, "", _on_mood)
 	_mood_label()
-	btn_swap = _button(row, "조작 좌우 바꾸기", func(): input.set_swapped(not input.swapped))
 	# 둘째 줄: 사진(조작 버튼을 뺀 화면을 폰의 사진 폴더에 저장)과 재기(정해 둔 길을 30초 돌며 fps를 잰다) (#26)
 	var row2 := HBoxContainer.new()
 	row2.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -228,16 +235,26 @@ func _build_ui() -> void:
 	spacer2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer2.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row2.add_child(spacer2)
+	btn_swap = _button(row2, "조작 좌우 바꾸기", func(): input.set_swapped(not input.swapped))
 	btn_smooth = _button(row2, "", _on_smooth)
 	btn_season = _button(row2, "", _on_season)
 	btn_time = _button(row2, "", _on_time)
 	_season_label()
 	_time_label()
 	btn_sound = _button(row2, "", _on_sound)
-	btn_latch = _button(row2, "", func(): _set_latch(not fight_ui.latch, true))
 	btn_photo = _button(row2, "사진", func(): take_photo(false))
 	btn_bench = _button(row2, "재기 (1분)", start_bench)
-	input.blockers = [btn_outfit, btn_model, btn_quality, btn_smooth, btn_mood, btn_swap, btn_season, btn_time, btn_sound, btn_latch, btn_photo, btn_bench]
+	input.blockers = [btn_outfit, btn_model, btn_quality, btn_smooth, btn_mood, btn_swap, btn_season, btn_time, btn_sound, btn_photo, btn_bench]
+	btn_debug = _button(root, "디버그", func(): set_debug(not debug_on, true))
+	btn_debug.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	btn_debug.offset_left = -18 - 96
+	btn_debug.offset_right = -18
+	btn_debug.offset_top = 18 + 62 + 10 # 위는 "설정" 버튼의 자리 (settings_ui.gd)
+	btn_debug.offset_bottom = 18 + 62 + 10 + 62
+	input.blockers.append(btn_debug)
+	var dc := ConfigFile.new()
+	dc.load(SETTINGS_PATH)
+	set_debug(bool(dc.get_value("view", "debug", false)))
 
 	# 사람이나 물건 가까이에서만 뜨는 버튼. 화면을 돌리는 엄지손가락 가까이에 둔다
 	act_ui = InteractUI.new()
@@ -247,6 +264,20 @@ func _build_ui() -> void:
 	fight_ui = FightUI.new()
 	root.add_child(fight_ui)
 	fight_ui.setup(input)
+	var fc := ConfigFile.new()
+	fc.load(SETTINGS_PATH)
+	fight_ui.set_latch(bool(fc.get_value("fight", "latch", false)))
+	minimap = Minimap.new()
+	root.add_child(minimap)
+	minimap.setup(self)
+	sheet = MapSheet.new()
+	root.add_child(sheet)
+	sheet.setup(self)
+	settings_ui = SettingsUI.new()
+	root.add_child(settings_ui)
+	root.move_child(sheet, settings_ui.get_index()) # 지도가 위의 버튼들을 덮는다
+	settings_ui.setup(self)
+	walker.setup(self)
 
 	toast = Label.new()
 	toast.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -284,6 +315,17 @@ func _build_ui() -> void:
 	hint.position.y -= 56
 	hint.add_theme_stylebox_override("normal", _panel_style(0.5))
 	root.add_child(hint)
+
+# 디버그 버튼들을 펴고 접는다 (사용자가 정함, 2026-12-28). 접으면 상태 글자까지 사라져 풍경과 미니맵만 남는다. 고른 것을 기억한다
+func set_debug(on: bool, save := false) -> void:
+	debug_on = on
+	debug_top.visible = on or (bench != null and bench.running) # 재는 동안에는 남은 시간이 보여야 한다
+	btn_debug.self_modulate.a = 1.0 if on else 0.55
+	if not save: return
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("view", "debug", on)
+	cfg.save(SETTINGS_PATH)
 
 func _theme() -> Theme:
 	var t := Theme.new()
@@ -452,10 +494,17 @@ func _java_why(what: String) -> String:
 	if ex != null: return ("%s: " % what if what != "" else "") + str(ex.toString())
 	return "%s가 null을 돌려줌" % what if what != "" else ""
 
+var _toast_tw: Tween
+func hush() -> void: # 떠 있는 안내 글을 지운다
+	if _toast_tw: _toast_tw.kill()
+	toast.modulate.a = 0.0
+
 func show_toast(text: String) -> void:
+	hush() # 앞의 글을 지우던 움직임이 새 글을 지우지 않게 한다
 	toast.text = text
 	toast.modulate.a = 1.0
 	var tw := create_tween()
+	_toast_tw = tw
 	tw.tween_interval(3.0)
 	tw.tween_property(toast, "modulate:a", 0.0, 0.8)
 
@@ -697,12 +746,15 @@ func step(dt: float) -> void:
 	var look := input.take_look()
 	var stick := input.vector()
 	if sea.on: sea.tick(dt)
+	stick = walker.drive(dt, stick)
 	if not ride.step(dt, stick) and not use.step(dt, stick) and not talk.step(dt, stick) and not train.step(dt, stick): hero.step(dt, stick, cam.yaw)
 	interact.step(dt, not use.busy() and not ride.busy() and not talk.busy() and not train.busy())
 	_use_ui(dt)
 	world.wind_at = Vector2(hero.position.x, hero.position.z)
 	world.tick(dt)
 	_update_camera(dt, false, look)
+	minimap.step(dt)
+	sheet.step(dt)
 	RenderingServer.global_shader_parameter_set("hero_pos", hero.position)
 	# 물속에서 걸으면 다리 둘레에 물결이 퍼진다 (water.gdshader)
 	wake = lerpf(wake, clampf(hero.speed / 1.2, 0.0, 1.0) * smoothstep(0.02, 0.13, hero.wade), 1.0 - exp(-dt * 2.5))
@@ -915,12 +967,9 @@ func _start_sound() -> void:
 	sound.setup(self)
 	btn_sound.text = "소리: " + ("켬" if sound.on else "끔")
 
-# 막기와 활: 누르고 있기, 또는 한 번 눌러 켜고 끄기 (fight_ui.gd)
-var btn_latch: Button
-func _set_latch(v: bool, save: bool) -> void:
+# 막기와 활: 누르고 있기, 또는 한 번 눌러 켜고 끄기 (fight_ui.gd). 설정 창에서 고른다
+func set_latch(v: bool) -> void:
 	fight_ui.set_latch(v)
-	btn_latch.text = "막기·활: " + ("한 번" if v else "누른 동안")
-	if not save: return
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS_PATH)
 	cfg.set_value("fight", "latch", v)
@@ -939,6 +988,7 @@ func _update_hud(dt: float) -> void:
 	hud_t += dt
 	if hud_t < 0.5: return
 	hud_t = 0.0
+	if debug_top.visible != (debug_on or (bench != null and bench.running)): set_debug(debug_on)
 	if bench and bench.running:
 		status_label.text = bench.progress()
 		return
