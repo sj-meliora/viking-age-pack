@@ -70,6 +70,7 @@ def lack(A, bodyA, hairA, G, mm, o):
     for v in o["parts"].values():
         a, b, u = key(v)
         if (a, b, u) not in bands: T, K = [low(f, a) - low(f, b) for f in F]; bands[a, b, u] = low((1 - u) * np.where(T > 0, np.clip(T - K, 0, np.maximum(T, 0)), np.clip(T - K, np.minimum(T, 0), 0)) + u * (T - K), 1.5)
+    y, x = np.indices(ok.shape); far = np.minimum(far, np.minimum(np.minimum(y, ok.shape[0] - 1 - y), np.minimum(x, ok.shape[1] - 1 - x)) / mm / o.get("frame", 45))       # 사진의 가장자리에서 서서히 사라진다. 상반신 사진의 아래 끝이 허벅지에 곧은 가로선으로 남았다(12-29)
     t = np.clip(np.minimum(nd.distance_transform_edt(ok) / mm / o["edge"], far), 0, 1); return bands, np.where(ok, t * t * (3 - 2 * t), 0)
 
 
