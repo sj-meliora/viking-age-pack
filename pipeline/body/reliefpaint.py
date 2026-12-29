@@ -8,7 +8,9 @@ evenskin.py는 T 자세 그림에서 온 얼룩을 지우려고 살의 밝기를
   2. 원본의 띠를 T, 게임의 띠를 C라고 하면, T 쪽으로 모자란 만큼만 더한다. C가 이미 더 세거나 T가 0에 가까우면 그대로 둔다. 그래서 우리가 더한 빗장뼈와 어깨뼈의 명암은 지워지지 않는다.
   3. 원본은 빛이 한쪽에서 왔으므로 좌우를 평균해서 쓴다. 수영복, 머리카락, 윤곽의 둘레, 팔이 몸통을 가리는 경계의 둘레는 빼고, 그 둘레에서는 서서히 0으로 줄인다.
 설정의 relief_paint: spot 이보다 작은 어두운 점은 메운다(mm), limit 더하는 한도(2의 거듭제곱), face 살이 카메라를 보는 정도가 앞의 값이면 몫 0, 뒤의 값이면 1, edge 뺀 곳의 둘레에서 몫이 다 차는 거리(mm), apart 팔이 몸통을 가리는 경계에서 이만큼(mm)은 읽지 않는다, jump [깊이가 한 번에 바뀌는 정도, 거리](mm) 살이 살을 가리는 다른 경계에서 이 거리 안은 읽지 않는다,
-parts 부위: [띠의 가는 쪽(mm), 넓은 쪽(mm), 더하는 몫, 읽을 장의 목록(없으면 모두)]. 적지 않은 부위는 고치지 않는다. 상완은 옆 그림만, 몸통은 앞과 뒤 그림만 읽는다: 팔과 몸통이 맞닿아 보이는 그림에서는 그 사이의 그늘이 세로 띠로 옮겨졌다.
+parts 부위: [띠의 가는 쪽(mm), 넓은 쪽(mm), 더하는 몫, 읽을 장의 목록(없거나 null이면 모두), 원본에 없는 굴곡을 지우는 정도(0~1, 없으면 0)]. 적지 않은 부위는 고치지 않는다. 상완은 옆 그림만, 몸통은 앞과 뒤 그림만 읽는다: 팔과 몸통이 맞닿아 보이는 그림에서는 그 사이의 그늘이 세로 띠로 옮겨졌다.
+red: [붉은 기에서 모자란 만큼 더하는 몫, 한도(2의 거듭제곱)]. 빗장뼈의 둘레, 무릎처럼 피가 비치는 자리의 붉은 기가 없으면 살이 인형 같아 보인다. 없으면 붉은 기는 고치지 않는다.
+arm_fit: 참이면 원본의 팔을 게임의 팔 자리로 옮겨 놓고 읽는다(armfit.py)
 agree: 좌우가 함께 가진 굴곡만 더하는 정도(0~1). 갈비뼈의 아치와 빗장뼈는 좌우에 다 있고, 살의 얼룩은 한쪽에만 있다. 1이면 좌우의 부호가 같을 때 작은 쪽만 더한다.
 skip: [{at 묶은 자세의 자리(m, 왼쪽), r [안, 밖](m)}] 고치지 않을 자리. 겨드랑이의 주름은 자리가 몇 mm만 어긋나도 옆에 밝은 점이 생긴다.
 """
@@ -20,6 +22,7 @@ from scipy.spatial import cKDTree
 import scipy.sparse as sp
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import armfit as AF
 import bodypaint as BP
 import bodyscore as B
 import common as C
@@ -27,6 +30,10 @@ import judge as J
 import views as VW
 
 Y = np.array([.2126, .7152, .0722])
+RED = np.array([.77, -.23, -.23])                                                       # 밝기를 지키면서 붉은 기(R과 G의 비)만 1단 옮길 때 빛깔마다 더하는 값
+
+
+key = lambda v: (*v[:2], v[4] if len(v) > 4 else 0)                                          # 띠의 두 굵기와, 원본에 없는 굴곡을 지우는 정도
 
 
 def lack(A, bodyA, hairA, G, mm, o):
@@ -35,10 +42,12 @@ def lack(A, bodyA, hairA, G, mm, o):
     arm = np.isin(G.real, B.ARM + [1]); rest = (G.real > 1) & (G.real < 100) & ~arm; deep = np.where(G.z < 1e5, G.z, 0); line = nd.binary_dilation(arm, iterations=2) & nd.binary_dilation(rest, iterations=2) & (nd.grey_dilation(deep, size=3) - nd.grey_erosion(deep, size=3) > .018)
     if line.any(): ok &= nd.distance_transform_edt(~line) / mm > o["apart"]
     jump = (nd.grey_dilation(deep, size=3) - nd.grey_erosion(deep, size=3) > o["jump"][0] / 1000) & (deep > 0); ok &= nd.distance_transform_edt(~jump) / mm > o["jump"][1]       # 살이 살을 가리는 다른 곳(겨드랑이, 등 뒤의 팔)의 둘레
-    A = np.stack([nd.grey_closing(A[..., i], size=max(3, int(o["spot"] * mm) | 1)) for i in range(3)], -1); m = ok.astype(float); F = [np.log2(np.maximum(B.lin(x / 255.) @ Y, 2e-3)) for x in (A, G.im)]
-    low = lambda a, s: nd.gaussian_filter(a * m, s * mm) / np.maximum(nd.gaussian_filter(m, s * mm), 1e-3); bands = {}
-    for a, b, *_ in o["parts"].values():
-        if (a, b) not in bands: T, K = [low(f, a) - low(f, b) for f in F]; bands[a, b] = low(np.where(T > 0, np.clip(T - K, 0, np.maximum(T, 0)), np.clip(T - K, np.minimum(T, 0), 0)), 1.5)
+    A = np.stack([nd.grey_closing(A[..., i], size=max(3, int(o["spot"] * mm) | 1)) for i in range(3)], -1); m = ok.astype(float); F = []
+    for x in (A, G.im): x = B.lin(x / 255.); f = np.log2(np.maximum(x, 2e-3)); F.append(np.stack([np.log2(np.maximum(x @ Y, 2e-3)), f[..., 0] - f[..., 1]], -1))                      # 밝기와 붉은 기
+    low = lambda a, s: np.stack([nd.gaussian_filter(a[..., i] * m, s * mm) for i in range(2)], -1) / np.maximum(nd.gaussian_filter(m, s * mm), 1e-3)[..., None]; bands = {}
+    for v in o["parts"].values():
+        a, b, u = key(v)
+        if (a, b, u) not in bands: T, K = [low(f, a) - low(f, b) for f in F]; bands[a, b, u] = low((1 - u) * np.where(T > 0, np.clip(T - K, 0, np.maximum(T, 0)), np.clip(T - K, np.minimum(T, 0), 0)) + u * (T - K), 1.5)
     t = np.clip(nd.distance_transform_edt(ok) / mm / o["edge"], 0, 1); return bands, np.where(ok, t * t * (3 - 2 * t), 0)
 
 
@@ -53,25 +62,27 @@ def shares(gl, p, k, w, names):
 def main(cfg_path, work, glb, tex, studio, out):
     cfg = C.config(cfg_path); o = cfg["relief_paint"]; gl = B.light_of(glb, J.Glb(glb)); rise = VW.rise_of(glb); pics = {k: (v[0], B.holes_open(v[0], v[1], v[3][0])) + v[2:] for k, v in VW.pictures(cfg, work, "down").items()}
     im = np.asarray(Image.open(tex)).copy(); size = im.shape[0]; p = next(p for p in gl.prims if p["name"] == "limb"); prim = next(q for me in gl.g["meshes"] for q in me["primitives"] if gl.g["materials"][q["material"]]["name"] == "limb")
-    uv = J.HD.accessor(gl.g, gl.b, prim["attributes"]["TEXCOORD_0"]).astype(float); (r, c), k, w = BP.texels(uv, p["tri"], size); T = p["tri"][k]; at = lambda V: np.einsum("nk,nkd->nd", w, V[T]); rest = at(p["pos"]); acc, tot = np.zeros(len(k)), np.zeros(len(k))
+    uv = J.HD.accessor(gl.g, gl.b, prim["attributes"]["TEXCOORD_0"]).astype(float); (r, c), k, w = BP.texels(uv, p["tri"], size); T = p["tri"][k]; at = lambda V: np.einsum("nk,nkd->nd", w, V[T]); rest = at(p["pos"]); acc, tot = np.zeros((len(k), 2)), np.zeros(len(k))
     legs = "다리" in o["parts"]
     P = shares(gl, p, k, w, list(o["parts"]))
     for shot in ("u0", "u90", "u180") + (("b0", "b90", "b180") if legs else ()):
         G = B.Game(gl, os.path.join(studio, "noon-%s.png" % shot)); G.ground = np.array(G.d["camera"]).reshape(3, 4)[1, 3] - json.load(open(os.path.join(studio, "cams.json")))[shot]["feet"][2]
-        A, bodyA, hairA, mm = B.original(cfg, pics, work, B.VIEW[shot[1:]], G, rise); dx = B.sway(bodyA, hairA, G.body, G.hair, mm); A, bodyA, hairA = [np.roll(a, dx, 1) for a in (A, bodyA, hairA)]; bands, ok = lack(A, bodyA, hairA, G, mm, o)
+        A, bodyA, hairA, mm = B.original(cfg, pics, work, B.VIEW[shot[1:]], G, rise); dx = B.sway(bodyA, hairA, G.body, G.hair, mm); A, bodyA, hairA = [np.roll(a, dx, 1) for a in (A, bodyA, hairA)]
+        if o.get("arm_fit"): A, bodyA, moved, info = AF.fit(A.astype(float), bodyA, G.real, G.z, mm, B.ARM, shot[1:] == "90"); A = np.clip(np.round(A), 0, 255).astype(np.uint8); print(shot, "팔을 옮긴 거리(mm, 평균과 최대)", [v[3:] for v in info])
+        bands, ok = lack(A, bodyA, hairA, G, mm, o)
         X = at(G.X["limb"]); q, z = G.project(X); x, y = np.round(q[:, 0]).astype(int), np.round(q[:, 1]).astype(int); s = (x >= 0) & (x < G.w) & (y >= 0) & (y < G.h); x, y = np.clip(x, 0, G.w - 1), np.clip(y, 0, G.h - 1)
         nz = np.clip(G.n[y, x, 2], 0, 1); s &= np.abs(z - G.z[y, x]) < .006 + .0015 * np.sqrt(1 - nz ** 2) / np.maximum(nz, .1); t = np.clip((nz - o["face"][0]) / (o["face"][1] - o["face"][0]), 0, 1)
-        read = {b: nd.map_coordinates(d, [np.clip(q[:, 1], 0, G.h - 1), np.clip(q[:, 0], 0, G.w - 1)], order=1) for b, d in bands.items()}; use = [i for i, v in enumerate(o["parts"].values()) if len(v) < 4 or shot in v[3]]; val = list(o["parts"].values())
-        h = np.where(s, t * t * (3 - 2 * t) * ok[y, x], 0) * (4 if shot[0] == "u" else 1); acc += h * sum((P[:, i] * val[i][2] * read[tuple(val[i][:2])] for i in use), np.zeros(len(k))); tot += h * sum((P[:, i] for i in use), np.zeros(len(k))); print(shot, "읽은 점 %d" % s.sum())
+        read = {b: np.stack([nd.map_coordinates(d[..., i], [np.clip(q[:, 1], 0, G.h - 1), np.clip(q[:, 0], 0, G.w - 1)], order=1) for i in range(2)], -1) for b, d in bands.items()}; use = [i for i, v in enumerate(o["parts"].values()) if len(v) < 4 or not v[3] or shot in v[3]]; val = list(o["parts"].values())
+        h = np.where(s, t * t * (3 - 2 * t) * ok[y, x], 0) * (4 if shot[0] == "u" else 1); acc += h[:, None] * sum((P[:, i, None] * val[i][2] * read[key(val[i])] for i in use), np.zeros((len(k), 2))); tot += h * sum((P[:, i] for i in use), np.zeros(len(k))); print(shot, "읽은 점 %d" % s.sum())
         del G, A, bands, read
-    have = tot > .02; tree = cKDTree(rest[have]); di, ii = tree.query(rest * [-1, 1, 1], workers=-1); near = np.clip((.016 - di) / .008, 0, 1); ga, gb = near * acc[have][ii], near * tot[have][ii]      # 몸의 좌우는 몇 mm 다르다. 4 mm 안에서만 찾았더니 평균한 곳과 한쪽만 읽은 곳이 톱니로 갈렸다
-    g = (acc + ga) / np.maximum(tot + gb, 1e-6); own, other = acc / np.maximum(tot, 1e-6), ga / np.maximum(gb, 1e-6); two = np.clip(np.minimum(tot, gb) / .2, 0, 1) * o.get("agree", 0)
-    g = g * (1 - two) + np.where(own * other > 0, np.sign(own) * np.minimum(np.abs(own), np.abs(other)), 0) * two; conf = np.clip((tot + gb) / 2, 0, 1); g = np.clip(g * conf, -o["limit"], o["limit"])           # 좌우의 평균. 읽지 못한 곳에서는 0
-    for q in o.get("skip", []): e = np.linalg.norm(np.c_[np.abs(rest[:, 0]), rest[:, 1:]] - np.array(q["at"]), axis=1); g *= np.clip((e - q["r"][0]) / (q["r"][1] - q["r"][0]), 0, 1)
-    cloth = nd.distance_transform_edt(~nd.binary_dilation(B.suit(im[..., :3]), iterations=2))[r, c]; g *= np.clip(cloth / 12, 0, 1)      # 수영복은 고치지 않는다
-    new = im[..., :3].astype(float); new[r, c] = BP.to_srgb(np.clip(B.lin(im[r, c, :3] / 255.) * 2 ** g[:, None], 0, 1)) * 255; inside = np.zeros((size, size), bool); inside[r, c] = True
+    have = tot > .02; tree = cKDTree(rest[have]); di, ii = tree.query(rest * [-1, 1, 1], workers=-1); near = np.clip((.016 - di) / .008, 0, 1); ga, gb = near[:, None] * acc[have][ii], near * tot[have][ii]      # 몸의 좌우는 몇 mm 다르다. 4 mm 안에서만 찾았더니 평균한 곳과 한쪽만 읽은 곳이 톱니로 갈렸다
+    g = (acc + ga) / np.maximum(tot + gb, 1e-6)[:, None]; own, other = acc / np.maximum(tot, 1e-6)[:, None], ga / np.maximum(gb, 1e-6)[:, None]; two = (np.clip(np.minimum(tot, gb) / .2, 0, 1) * o.get("agree", 0))[:, None]
+    g = g * (1 - two) + np.where(own * other > 0, np.sign(own) * np.minimum(np.abs(own), np.abs(other)), 0) * two; conf = np.clip((tot + gb) / 2, 0, 1); top = np.array([o["limit"], o.get("red", [0, 0])[1]]); g = np.clip(g * conf[:, None] * [1, o.get("red", [0, 0])[0]], -top, top)           # 좌우의 평균. 읽지 못한 곳에서는 0
+    for q in o.get("skip", []): e = np.linalg.norm(np.c_[np.abs(rest[:, 0]), rest[:, 1:]] - np.array(q["at"]), axis=1); g *= np.clip((e - q["r"][0]) / (q["r"][1] - q["r"][0]), 0, 1)[:, None]
+    cloth = nd.distance_transform_edt(~nd.binary_dilation(B.suit(im[..., :3]), iterations=2))[r, c]; g *= np.clip(cloth / 12, 0, 1)[:, None]      # 수영복은 고치지 않는다
+    new = im[..., :3].astype(float); new[r, c] = BP.to_srgb(np.clip(B.lin(im[r, c, :3] / 255.) * 2 ** (g[:, :1] + g[:, 1:] * RED), 0, 1)) * 255; inside = np.zeros((size, size), bool); inside[r, c] = True
     i = nd.distance_transform_edt(~inside, return_distances=True, return_indices=True); pad = (i[0] > 0) & (i[0] < 9); new[pad] = new[tuple(i[1][:, pad])]; im[..., :3] = np.clip(np.round(new), 0, 255); Image.fromarray(im).save(out)
-    print("더한 굴곡(2의 거듭제곱) p5~p95 %.3f~%.3f, 나간 파일 %s" % (*np.percentile(g[conf > .5], (5, 95)), out))
+    print("더한 굴곡(2의 거듭제곱) p5~p95 %.3f~%.3f, 나간 파일 %s" % (*np.percentile(g[conf > .5, 0], (5, 95)), out))
 
 
 if __name__ == "__main__": main(*sys.argv[1:7])

@@ -22,6 +22,7 @@ from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage as nd
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import armfit as AF
 import common as C
 import judge as J
 import views as VW
@@ -181,7 +182,12 @@ def main(cfg_path, work, dest, specs):
         for shot in ("b0", "b90", "b180", "u0", "u90", "u180"):
             G = Game(gl, os.path.join(studio, "noon-%s.png" % shot), plain); G.ground = G.d.get("ground", np.array(G.d["camera"]).reshape(3, 4)[1, 3] - json.load(open(os.path.join(studio, "cams.json")))[shot]["feet"][2]); view = VIEW[shot[1:]]
             A, bodyA, hairA, mm = original(cfg, pics, work, view, G, rise); dx = sway(bodyA, hairA, G.body, G.hair, mm); A, bodyA, hairA = [np.roll(a, dx, 1) for a in (A, bodyA, hairA)]; day = np.asarray(Image.open(os.path.join(noon, "noon-%s.png" % shot)).convert("RGB")) if noon else None
-            d, dL = compare(A, bodyA, hairA, G.flat, G.body, G.hair, G.id, G.n, mm, day); detail[shot] = dict(d, _옮김=round(dx / mm, 1)); tiles.setdefault(shot, [("원본", A)]).append((name, G.im if day is None else day)); keep = ["몸통", "다리", "아래팔과 손"] if shot[0] == "b" else ["어깨와 삼각근", "상완", "가슴팍", "등 위쪽"]
+            d, dL = compare(A, bodyA, hairA, G.flat, G.body, G.hair, G.id, G.n, mm, day)
+            if S.get("arm_fit"):                                                      # 팔의 자리가 다른 것은 윤곽에서 한 번만 센다. 명암, 굴곡, 색은 원본의 팔을 게임의 팔 자리로 옮겨 놓고 견준다
+                Af, bf = AF.fit(A.astype(float), bodyA, G.real, G.z, mm, ARM, shot[1:] == "90")[:2]; e, dL = compare(np.clip(np.round(Af), 0, 255).astype(np.uint8), bf, hairA, G.flat, G.body, G.hair, G.id, G.n, mm, day)
+                for n in set(e) & set(d): e[n]["윤곽"] = d[n]["윤곽"]
+                d = dict(d, **e)
+            detail[shot] = dict(d, _옮김=round(dx / mm, 1)); tiles.setdefault(shot, [("원본", A)]).append((name, G.im if day is None else day)); keep = ["몸통", "다리", "아래팔과 손"] if shot[0] == "b" else ["어깨와 삼각근", "상완", "가슴팍", "등 위쪽"]
             if floor is None or shot not in floor:                                    # 100점: 원본을 3 mm 옮기고 0.5% 키워 스스로와 견준 차이(맞추는 도구의 오차)
                 M = np.array([[1.005, 0, 3 * mm - .0025 * G.w], [0, 1.005, 3 * mm - .0025 * G.h]]); mv = lambda a: cv2.warpAffine(a, M, (G.w, G.h), borderMode=cv2.BORDER_REPLICATE); f, _ = compare(A, bodyA, hairA, mv(A), mv(bodyA.astype(np.uint8)) > 0, mv(hairA.astype(np.uint8)) > 0, G.id, G.n, mm)
                 floor = dict(floor or {}, **{shot: {k: [v[k] for n, v in f.items() if k in v and n in keep] for k in ITEMS}})

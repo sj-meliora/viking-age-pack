@@ -10,7 +10,7 @@
      처음에는 몫을 nz의 제곱으로만 줄였더니 앞 그림과 옆 그림이 만나는 곳에 세로 띠가 생겼고, 앞과 옆과 뒤만 재는 점수에는 나타나지 않았다. 그래서 고친 뒤에는 45도의 그림(u45, u-45, u135)도 본다. 왼쪽 옆 그림만 있으므로 오른쪽은 왼쪽의 거울을 쓴다. 좌우는 sym의 몫만큼 섞어 고르게 한다.
   3. 비를 텍스처에 곱한다. 게임의 톤 매핑은 곱셈이 아니어서 한 번에 다 맞지 않는다. 다시 찍어서 두세 번 되풀이한다.
 수영복(cloth)은 살과 따로 고친다: 원본보다 1.5배쯤 밝고 컵의 위쪽만 파랗게 떠 있었다(12-29에 잼). 낮의 그림에서 두 그림이 모두 수영복인 곳의 비를 넓게(broad, mm) 읽어 step의 몫만큼 곱하고, limit 안에서만 바꾼다.
-설정의 body_paint: face 살이 카메라를 보는 정도가 앞의 값이면 몫 0, 뒤의 값이면 1, edge 가장자리에서 몫이 다 차는 거리(mm), fine 밝기를 읽는 굵기(mm), calm [굵기, 거리] 팔과, 팔이 몸통을 가리는 경계에서 이 거리(mm) 안은 이 굵기로 읽는다(윤곽이 몇 mm 어긋나서 가는 결을 읽으면 세로줄과 밝은 점이 된다), broad 색조를 읽는 굵기(mm), step 한 번에 고치는 몫, limit 한 번에 고치는 한도(2의 거듭제곱), sym 좌우를 섞는 몫, apart [팔 쪽, 몸통 쪽] 팔이 몸통을 가리는 경계에서 이만큼(mm)은 읽지 않는다, spot 이보다 작은 어두운 점은 옮기지 않는다(mm), neck [아래, 위] 목에서 고치는 몫이 줄어드는 높이(목 관절에서 m).
+설정의 body_paint: arm_fit 참이면 원본의 팔을 게임의 팔 자리로 옮겨 놓고 읽는다(armfit.py), face 살이 카메라를 보는 정도가 앞의 값이면 몫 0, 뒤의 값이면 1, edge 가장자리에서 몫이 다 차는 거리(mm), fine 밝기를 읽는 굵기(mm), calm [굵기, 거리] 팔과, 팔이 몸통을 가리는 경계에서 이 거리(mm) 안은 이 굵기로 읽는다(윤곽이 몇 mm 어긋나서 가는 결을 읽으면 세로줄과 밝은 점이 된다), broad 색조를 읽는 굵기(mm), step 한 번에 고치는 몫, limit 한 번에 고치는 한도(2의 거듭제곱), sym 좌우를 섞는 몫, apart [팔 쪽, 몸통 쪽] 팔이 몸통을 가리는 경계에서 이만큼(mm)은 읽지 않는다, spot 이보다 작은 어두운 점은 옮기지 않는다(mm), neck [아래, 위] 목에서 고치는 몫이 줄어드는 높이(목 관절에서 m).
 """
 import json, os, sys
 import cv2
@@ -23,6 +23,7 @@ import scipy.sparse.linalg as spl
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bodylight as LT
+import armfit as AF
 import bodyscore as B
 import common as C
 import judge as J
@@ -71,7 +72,9 @@ def main(cfg_path, work, glb, tex, studio, noon, out):
     uv = J.HD.accessor(gl.g, gl.b, prim["attributes"]["TEXCOORD_0"]).astype(float); (r, c), k, w = texels(uv, p["tri"], size); T = p["tri"][k]; at = lambda V: np.einsum("nk,nkd->nd", w, V[T]); rest = at(p["pos"]); acc, tot = np.zeros((len(k), 3)), np.zeros(len(k)); accC, totC = np.zeros((len(k), 3)), np.zeros(len(k))
     for shot in ("u0", "u90", "u180", "b0", "b90", "b180"):
         G = B.Game(gl, os.path.join(studio, "noon-%s.png" % shot), plain); G.ground = np.array(G.d["camera"]).reshape(3, 4)[1, 3] - json.load(open(os.path.join(studio, "cams.json")))[shot]["feet"][2]; view = B.VIEW[shot[1:]]
-        A, bodyA, hairA, mm = B.original(cfg, pics, work, view, G, rise); dx = B.sway(bodyA, hairA, G.body, G.hair, mm); A, bodyA, hairA = [np.roll(a, dx, 1) for a in (A, bodyA, hairA)]; d, ok = ratio(A, bodyA, hairA, G, day := np.asarray(Image.open(os.path.join(noon, "noon-%s.png" % shot)).convert("RGB")), mm, o)
+        A, bodyA, hairA, mm = B.original(cfg, pics, work, view, G, rise); dx = B.sway(bodyA, hairA, G.body, G.hair, mm); A, bodyA, hairA = [np.roll(a, dx, 1) for a in (A, bodyA, hairA)]
+        if o.get("arm_fit"): A, bodyA = AF.fit(A.astype(float), bodyA, G.real, G.z, mm, B.ARM, shot[1:] == "90")[:2]; A = np.clip(np.round(A), 0, 255).astype(np.uint8)
+        d, ok = ratio(A, bodyA, hairA, G, day := np.asarray(Image.open(os.path.join(noon, "noon-%s.png" % shot)).convert("RGB")), mm, o)
         X = at(G.X["limb"]); q, z = G.project(X); x, y = np.round(q[:, 0]).astype(int), np.round(q[:, 1]).astype(int); s = (x >= 0) & (x < G.w) & (y >= 0) & (y < G.h); x, y = np.clip(x, 0, G.w - 1), np.clip(y, 0, G.h - 1)
         nz = np.clip(G.n[y, x, 2], 0, 1); s &= (np.abs(z - G.z[y, x]) < .006 + .0015 * np.sqrt(1 - nz ** 2) / np.maximum(nz, .1))
         if "cloth" in o: dc, okc = cloth_ratio(A, bodyA, hairA, G, day, mm, o); h = np.where(s & okc[y, x], nz ** 2, 0) * (4 if shot[0] == "u" else 1); accC += h[:, None] * dc[y, x]; totC += h
