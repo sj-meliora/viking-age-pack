@@ -61,6 +61,12 @@ def path(P, has, S, sg):
     line = resample(np.array(line)); tree = cKDTree(q); ends = line[[0, -1]].copy()
     for s in (10, 6):                                                           # 팽팽한 끈처럼 완만하게 휘게 하고, 그때마다 살 위로 되돌린다
         line = nd.gaussian_filter1d(line, s, axis=0, mode="nearest"); line = q[tree.query(line)[1]]
+    line = nd.gaussian_filter1d(line, 2, axis=0, mode="nearest"); rise = np.gradient(line[:, 2]) / (np.linalg.norm(np.gradient(line, axis=0), axis=1) + 1e-9); i0 = int(np.argmax((rise < 0.6) & (line[:, 2] > at[len(at) // 2, 0]))); i1 = int(np.argmax(line[:, 1] > c[1]))
+    if i1 > i0 + 3:                                                              # 승모근의 등성이를 넘는 구간은 앞에서 보면 높이가 몇 mm만 변해서, 그 사이에 옆으로 꺾이면 끈에 턱이 진 것처럼 보인다(12-29). 옆 자리가 높이에 따라 고르게 변하게 한다
+        part = line[i0:i1 + 1].copy()
+        for _ in range(8):                                                       # 살 위로 되돌릴 때에는 지금 자리에서 가장 가까운 살만 본다(위에서 내려다보고 찾으면 목의 옆면을 집는다)
+            k = np.maximum.accumulate(np.clip((part[:, 2] - part[0, 2]) / max(part[-1, 2] - part[0, 2], 1e-6), 0, 1)); part[:, 0] = part[0, 0] + (part[-1, 0] - part[0, 0]) * k; part[1:-1] = q[tree.query(part[1:-1], k=6)[1]].mean(1)
+        line[i0:i1 + 1] = part
     return nd.gaussian_filter1d(np.vstack([ends[:1], line, ends[1:]]), 2, axis=0, mode="nearest")
 
 
