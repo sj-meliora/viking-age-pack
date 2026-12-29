@@ -49,6 +49,15 @@ var probe_ms: Array[float] = []
 var probe_out: Array = []
 var cpu_ms: Array[float] = [] # 그리기를 준비하는 CPU 시간
 var step_ms: Array[float] = [] # 게임의 계산에 쓰는 CPU 시간
+# 장수 시험: 가벼운 원해에서 40장과 60장을 차례로 청해 보고, 실제로 몇 장이 나가고 화면이 몇 Hz가 되는지 적는다. 화면이 30 Hz에 묶이는 까닭을
+# 폰에서만 알 수 있어서다 (#26, Claude가 정한 결정)
+const TRY := [40, 60]
+const TRY_WAIT := 1.2 # 청한 뒤 화면이 바뀌기를 기다리는 시간(초)
+const TRY_T := 1.5    # 재는 시간(초)
+var trial := -1
+var trial_t := 0.0
+var trial_ms: Array[float] = []
+var trial_out: Array = []
 
 func start() -> void:
 	main.use.cancel()
@@ -136,6 +145,9 @@ func _calm() -> void:
 
 func _process(delta: float) -> void:
 	if not running: return
+	if trial >= 0:
+		_trial_step(delta)
+		return
 	if probing:
 		_probe_step()
 		return
@@ -307,6 +319,42 @@ func _probe_step() -> void:
 	if probe < probes.size():
 		probes[probe].off.call()
 		return
+	_to_sea()
+	trial = 0
+	trial_out = []
+	_trial_begin()
+
+func _trial_begin() -> void:
+	trial_t = 0.0
+	trial_ms.clear()
+	last_us = 0
+	Engine.max_fps = TRY[trial]
+	trial_out.append({"want": TRY[trial], "asked": false})
+
+func _trial_step(delta: float) -> void:
+	trial_t += delta
+	var o: Dictionary = trial_out[-1]
+	if not o.asked and trial_t > 0.3: # Swappy가 먼저 청하게 두고, 그 값을 적은 뒤에 120 Hz를 청한다
+		Pace.screen()
+		o["before"] = [Pace.told, Pace.mode_hz]
+		o["asked"] = true
+		o["ok"] = Pace.ask(Pace.WANT)
+	var now := Time.get_ticks_usec()
+	if trial_t > TRY_WAIT and last_us > 0: trial_ms.append((now - last_us) / 1000.0)
+	last_us = now
+	if trial_t < TRY_WAIT + TRY_T or trial_ms.is_empty(): return
+	Pace.screen()
+	o["after"] = [Pace.told, Pace.mode_hz]
+	var sum := 0.0
+	for d in trial_ms: sum += d
+	o["fps"] = 1000.0 * trial_ms.size() / sum
+	o["uneven"] = _uneven(trial_ms)
+	trial += 1
+	if trial < TRY.size():
+		_trial_begin()
+		return
+	trial = -1
+	main.ride.cancel()
 	probing = false
 	main.pace_fps = saved.pace
 	Engine.max_fps = saved.fps
@@ -342,6 +390,9 @@ func _finish() -> void:
 	r["told"] = Pace.told
 	r["pick"] = main.pace_pick
 	r["why"] = main.pace_why
+	r["ask"] = main.pace_ask.duplicate()
+	r["trial"] = trial_out.duplicate(true)
+	r["rates"] = Pace.rates()
 	var rs := raws.duplicate()
 	rs.sort()
 	r["raw_low1"] = 1000.0 / rs[int(floor(0.99 * (rs.size() - 1)))] if rs.size() > 0 else 0.0
@@ -386,6 +437,22 @@ func _mean(a: Array) -> float:
 	for x in a: s += x
 	return s / a.size()
 
+# 화면의 주사율에 관한 줄들: 120 Hz를 청한 기록과 장수 시험
+static func _rate_lines(r: Dictionary) -> Array:
+	var out := []
+	var a: Dictionary = r.get("ask", {})
+	var asked := "" if a.is_empty() else "120 Hz를 %d번 청함%s: %.0f/%.0f → %.0f Hz" % [a.n, "" if a.get("err", "") == "" else "(못 함: %s)" % a.err, a.told, a.mode, r.get("hz", 0.0)]
+	if r.get("why", "") != "": out.append("%d장에서 낮춘 까닭: %s%s" % [r.pick, r.why, " (%s)" % asked if asked != "" else ""])
+	elif asked != "": out.append("화면에 " + asked)
+	var w := []
+	for o in r.get("trial", []):
+		w.append("%d장 → %.0f장 (고르지 않은 몫 %.0f%%), %.0f/%.0f → %.0f/%.0f Hz%s" % [o.want, o.get("fps", 0.0), o.get("uneven", 0.0), o.before[0], o.before[1], o.after[0], o.after[1], "" if o.get("ok", false) else " (청하지 못함)"])
+	var h: Array = r.get("rates", [])
+	if not w.is_empty():
+		out.append("장수 시험 (화면은 알려진 값/모드%s):" % (", 낼 수 있는 값 %s Hz" % ", ".join(h.map(func(x): return str(x))) if not h.is_empty() else ""))
+		out.append("  " + ";   ".join(w))
+	return out
+
 # 결과를 화면에 띄울 글: 사용자가 그대로 읽어 주거나 사진으로 보낸다
 static func text(r: Dictionary) -> String:
 	var lines := [
@@ -401,7 +468,7 @@ static func text(r: Dictionary) -> String:
 	for s in r.segments: parts.append("%s %.1f/%.0f/%.0f%% (%.1f)" % [s.name, s.fps, s.get("low1", 0.0), s.get("uneven", 0.0), s.get("gpu", 0.0)])
 	lines.append("자리마다 평균/느린 1%% fps/고르지 않은 몫 (GPU ms): %s," % ", ".join(parts.slice(0, 3)))
 	for i in range(3, parts.size(), 4): lines.append("    " + ", ".join(parts.slice(i, i + 4)))
-	if r.get("why", "") != "": lines.append("%d장에서 낮춘 까닭: %s" % [r.pick, r.why])
+	lines.append_array(_rate_lines(r))
 	if r.get("breaks", 0) > 0: lines.append("재는 도중에 멈춘 횟수 %d (멈춘 동안은 세지 않음)" % r.breaks)
 	var all: Array = r.get("probe", [])
 	var cut := all.size()
@@ -431,10 +498,9 @@ static func text(r: Dictionary) -> String:
 	if storm.size() > 2 and float(storm[0][1]) > 0.0:
 		var w := []
 		for x in savings(storm, "눈보라 전체"): w.append("%s %.1f" % [x[1], x[0]])
-		lines.append("눈보라 (전체 %.1f~%.1f ms): %s" % [storm[0][1], storm[-1][1], ", ".join(w)])
+		lines[-1] += "   눈보라 (전체 %.1f~%.1f ms): %s" % [storm[0][1], storm[-1][1], ", ".join(w)]
 	lines.append("CPU: 계산 %.1f ms (느린 1%% %.1f ms), 그리기 준비 %.1f ms" % [r.get("step_ms", 0.0), r.get("step_p99", 0.0), r.get("cpu_ms", 0.0)])
 	lines.append("%s   화질 %s   화면 %s   %d프레임, %.0f초" % [r.get("when", ""), r.quality, r.screen, r.frames, r.seconds])
-	lines.append("기기 %s   %s" % [r.device, r.os])
-	lines.append("GPU %s" % r.gpu)
+	lines.append("기기 %s   %s   GPU %s" % [r.device, r.os, r.gpu])
 	lines.append("판 %s   %s" % [r.version, r.time])
 	return "\n".join(lines)

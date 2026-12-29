@@ -2,7 +2,9 @@ extends Node3D
 # 주인공을 띄워서 걷고 뛰게 하는 가로 화면 게임. (만드는 방법과 수치는 Claude가 정한 결정이다. game/README.md)
 
 const LABEL := {"idle": "서 있기", "walk": "걷기", "run": "뛰기"}
-const AUTO_LOW := 0.54 # 자동 화질: GPU 시간이 한 장의 시간의 이만큼보다 짧으면 해상도를 올린다 (30장에서 18 ms, 40장에서 13.5 ms)
+# 자동 화질: GPU 시간이 한 장의 시간의 이만큼보다 짧으면 해상도를 올린다 (30장에서 21 ms, 40장에서 16 ms). 한 단계(5%)를 올리면 GPU 시간이 많아야
+# 21% 늘므로, 올린 뒤에도 내리는 기준(0.84)에 닿지 않는다. 0.54였을 때에는 S24+가 30장에서 GPU 19 ms를 쓰며 55%에 머물렀다 (0.1.194)
+const AUTO_LOW := 0.64
 const AUTO_HIGH := 0.84 # 이보다 길면 내린다 (30장에서 28 ms, 40장에서 21 ms)
 # 자동 화질은 해상도를 바꿀 때마다 물결과 먼 숲의 잔무늬가 한 번에 바뀌어 화면이 떨린다(#27). 그래서 드물게만 바꾼다.
 # (Claude가 정한 결정)
@@ -10,12 +12,14 @@ const AUTO_START := 0.5 # 처음 켤 때의 배율. 예전에는 1.0에서 시�
 const AUTO_DOWN_S := 2 # 이만큼 잇달아 무거우면 낮춘다(초)
 const AUTO_UP_S := 6 # 이만큼 잇달아 가벼우면 올린다(초). 올리는 것은 주인공이 움직일 때만 한다.
 const AUTO_HOLD_S := 15.0 # 한 번 바꾼 뒤에는 이만큼 바꾸지 않는다(초)
+const RESULT_FONT := 26 # 결과 창의 글자 크기. 글이 길면 show_result가 줄인다
 const SETTINGS_PATH := "user://settings.cfg"
 # 한 초에 그리는 장수의 제한(pace.gd). Godot 4.8은 안드로이드에서 화면 버퍼를 다시 만들 때(켤 때, 다른 앱에서 돌아올 때) 이 제한을
 # 프레임 간격 조정기(Swappy)에 다시 알리지 않는다. 그러면 120 Hz 화면에서 프레임이 25, 33, 42 ms 간격으로 들쑥날쑥
 # 나가서, 게임 안의 시계로는 고른 30 fps인데도 화면이 떨린다. 그래서 1초마다 다시 알린다(#27, Claude가 정한 결정).
 var pace_fps := 40 # 지금의 장수. 시험(testrun.gd)은 0으로 두고 프레임을 하나씩 넘긴다
 var pace_pick := 40 # 사용자가 고른 장수. 화면이 고르게 낼 수 없으면 pace_fps만 30으로 낮춘다
+var pace_ask := {} # 화면에 주사율을 청한 기록: 횟수, 청하기 전의 두 값, 청하지 못한 까닭. 재기가 적는다
 var pace_note := "" # 버튼에 덧붙이는 글
 var pace_why := "" # 낮춘 까닭. "재기"의 결과에 적는다
 var pace_bad := 0 # 고르게 내지 못한 시간(초)
@@ -242,7 +246,7 @@ func _build_ui() -> void:
 	rv.add_theme_constant_override("separation", 14)
 	result_panel.add_child(rv)
 	result_label = Label.new()
-	result_label.add_theme_font_size_override("font_size", 26)
+	result_label.add_theme_font_size_override("font_size", RESULT_FONT)
 	rv.add_child(result_label)
 	result_buttons = HBoxContainer.new()
 	result_buttons.alignment = BoxContainer.ALIGNMENT_END
@@ -305,12 +309,21 @@ func start_bench() -> void:
 	bench.start()
 
 func _on_bench_done(r: Dictionary) -> void:
-	result_label.text = Bench.text(r)
-	result_panel.visible = true
+	show_result(Bench.text(r))
 	_update_hud(1.0)
 	print("bench ", JSON.stringify(r))
 	var f := FileAccess.open("user://bench-last.json", FileAccess.WRITE)
 	if f: f.store_string(JSON.stringify(r, " "))
+
+# 결과 창을 띄운다. 글이 길어서 창이 화면을 넘으면 들어올 때까지 글자를 줄인다: 넘치면 창의 왼쪽과 위가 잘려 읽을 수 없다
+func show_result(text: String) -> void:
+	result_label.text = text
+	result_panel.visible = true
+	var room: Vector2 = result_panel.get_viewport_rect().size * 0.98
+	for px in range(RESULT_FONT, 11, -1):
+		result_label.add_theme_font_size_override("font_size", px)
+		var need := result_panel.get_combined_minimum_size()
+		if need.x <= room.x and need.y <= room.y: break
 
 # 사진: 지금 화면을 PNG로 저장한다. with_ui가 거짓이면 화면 위의 글과 버튼을 모두 빼고,
 # 참이면 결과 창만 남기고 그 창의 버튼은 뺀다. 어디에 저장했는지는 save_picture가 정하고, 그 결과를 띄운다.
@@ -482,6 +495,7 @@ func _set_smooth(fps: int, save: bool) -> void:
 	pace_pick = fps
 	pace_note = ""
 	pace_why = ""
+	pace_ask = {}
 	pace_bad = 0
 	if pace_fps > 0: pace_fps = fps
 	pace_ints.clear()
@@ -502,12 +516,18 @@ func _smooth_label() -> void:
 func _check_pace() -> void:
 	screen_hz = Pace.screen()
 	if pace_fps <= 30: return
-	var fit := Pace.fits(pace_fps, screen_hz)
+	var fit := Pace.fits(pace_fps, screen_hz) or (pace_ints.size() >= 30 and pace_uneven() < 20.0) # 알려 준 주사율보다 잰 간격을 믿는다
 	pace_bad = pace_bad + 1 if not fit or pace_uneven() > 50.0 else 0
+	if not fit and pace_bad in [1, 4]: # 폰이 낮은 주사율을 답하면 곧바로 믿지 않고, 120 Hz를 청한 뒤 다시 본다
+		if pace_ask.is_empty(): pace_ask = {"n": 0, "told": Pace.told, "mode": Pace.mode_hz}
+		pace_ask.n += 1
+		Pace.ask(Pace.WANT)
+		pace_ask["err"] = Pace.ask_err
+		pace_ints.clear()
 	var floor_scale := Settings.level != "auto" or render_scale <= 0.501
 	if pace_bad < (6 if not fit or floor_scale else 30): return
 	var was := pace_fps
-	pace_why = ("화면 %.0f Hz에 맞지 않음" % screen_hz) if not fit else "고르지 않은 장 %d%%, 해상도 %d%%, GPU %.0f ms" % [
+	pace_why = ("화면이 %.0f Hz에서 올라가지 않음" % screen_hz) if not fit else "고르지 않은 장 %d%%, 해상도 %d%%, GPU %.0f ms" % [
 		int(pace_uneven()), int(round(render_scale * 100)), gpu_ms]
 	pace_fps = 40 if pace_fps == 60 and Pace.fits(40.0, screen_hz) else 30
 	pace_note = " → %d" % pace_fps
