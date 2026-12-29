@@ -33,6 +33,7 @@ const IDLE_MS := 1.5 # 한 장에 미리 준비하는 데 쓰는 시간(ms)
 const BUSY_MS := 10.0
 const RING := 0.9 # 준비가 이미 끝났어도 테두리가 차는 데 걸리는 시간(초)
 const WAIT := 5.0 # 준비가 이보다 오래 걸리면 기다리지 않고 들어간다. 남은 것은 놀이 중에 조금씩 한다(초)
+const STROLL := 3.0 # 시작한 뒤 이만큼 걸을 때까지 할 일의 버튼을 띄우지 않는다(m). 먼저 움직여 보게 한다 (사용자가 정함, 거리는 Claude)
 const PULSE := 0.45 # 다 찬 테두리가 퍼지며 사라지는 시간(초)
 const BOLD := preload("res://assets/font/IBMPlexSansKR-Bold.ttf")
 const LOGO := preload("res://assets/title/logo.png")
@@ -45,6 +46,8 @@ var held := -1.0 # 시작을 누른 뒤 지난 시간. 음수면 아직 누르�
 var ring := 0.0 # 테두리가 찬 만큼 (0~1)
 var warmed := 0.0 # 미리 준비한 만큼 (0~1)
 var pick := 0
+var walked := STROLL # 시작한 뒤 걸은 거리(m)
+var _was := Vector3.ZERO
 var dark := ColorRect.new()
 var ui := Control.new()
 var shades: Array[TextureRect] = []
@@ -105,6 +108,8 @@ func _open(i: int) -> void:
 	main._season_label()
 	main._time_label()
 	main.hero.place(AT.x, AT.z, AT.y)
+	walked = 0.0
+	_was = main.hero.position
 	main.cam.yaw = YAW
 	main.cam.pitch = PITCH + _up
 	main.cam.dist = DIST
@@ -134,8 +139,15 @@ func _go() -> void:
 	glide = 0.0
 	on = false
 
+# 시작한 자리가 배 곁이라, 막지 않으면 "원해로 나가기"가 조작을 넘겨받자마자 뜬다
+func hush() -> bool:
+	return walked < STROLL
+
 func step(dt: float) -> void:
 	_frames += 1
+	if hush():
+		walked += main.hero.position.distance_to(_was)
+		_was = main.hero.position
 	if _frames > WARM and dark.visible:
 		dark.modulate.a = move_toward(dark.modulate.a, 0.0, dt / OPEN)
 		dark.visible = dark.modulate.a > 0.0

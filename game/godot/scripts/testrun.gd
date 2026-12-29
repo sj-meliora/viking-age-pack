@@ -5207,9 +5207,17 @@ func _title() -> void:
 	if main.sea.on or main.sea.visible: bad.append("미리 만든 바다가 보임")
 	if absf(main.cam.dist - TitleUI.PLAY_DIST) > 0.01 or absf(main.cam.pitch - TitleUI.PLAY_PITCH) > 0.01: bad.append("시작한 뒤의 카메라: 거리 %.2f, 각 %.2f" % [main.cam.dist, main.cam.pitch])
 	if main.settings_ui.panel.visible or not main.settings_ui.button.visible or not main.input.visible: bad.append("놀이의 화면이 돌아오지 않음")
+	# 배 곁에서 시작하지만, 조금 걷기 전에는 할 일의 버튼이 뜨지 않는다. 걷고 나서 배 곁에 서면 뜬다
+	if main.interact.pick != null: bad.append("걷기도 전에 버튼이 뜸: %s" % main.interact.title())
 	at = main.hero.position
 	for k in 60: _step(dt, _stick(1, 0, 0.5))
 	if main.hero.position.distance_to(at) < 0.5: bad.append("시작한 뒤 걷지 못함")
+	for k in 200:
+		if not t.hush(): break
+		_step(dt, _stick(sin(k * 0.1), cos(k * 0.1), 0.5))
+	main.hero.place(main.ride.stand.x, main.ride.stand.y, 0.0)
+	for k in 10: main.step(dt)
+	if t.hush() or main.interact.labels()[0] != "원해로 나가기": bad.append("걸은 뒤에도 배의 버튼이 뜨지 않음: %.1f m" % t.walked)
 	t.plain()
 	if main.world.season != "summer" or main.time_pick != "late": bad.append("재기 앞에 여름으로 돌아가지 않음")
 	main.open_title(0)
