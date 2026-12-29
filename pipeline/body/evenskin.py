@@ -8,7 +8,7 @@ T 자세 그림에서 칠한 팔에는 주황, 분홍, 노랑이 세로로 갈�
 keep: {base 칠하기 전의 텍스처(저장소의 뿌리에서), 부위: [펴는 거리(mm), 밝기를 옮기는 몫, 빛깔을 옮기는 몫]} 이 부위는 칠하기 전의 결을 그대로 쓰고, 칠한 것에서는 넓은 명암과 색조만 옮긴다. bodypaint.py가 원본의 무릎 얼룩과 배의 굴곡을, 이미 같은 얼룩이 있던 텍스처 위에 겹쳐 칠해서 게임에서는 멍처럼 보였다(12-29, 걷는 장면에서 찾음).
 hem: 수영복의 가장자리에서 이만큼(텍스처의 화소)의 살을 바로 바깥의 살로 메운다. 이 띠는 위의 두 단계가 건드리지 않아 밝은 테와 푸른 조각으로 남아 있었다.
 trim: [넓은 천, 가는 끈]의 가장자리를 다듬는 반지름(텍스처의 화소).
-calm: [{name, at 묶은 자세의 자리(m, 왼쪽), r [안, 밖](m), grain 남기는 결의 굵기(mm)}] 잔주름을 지울 자리.
+calm: [{name, at 묶은 자세의 자리(m, 왼쪽), r [안, 밖](m), grain 남기는 결의 굵기(mm), wide 이 자리에서만 더 넓게 펴는 거리 [빛깔, 밝기](mm, 없어도 된다)}] 잔주름을 지울 자리.
 """
 import os, sys
 import numpy as np
@@ -71,6 +71,8 @@ def main(cfg_path, glb, tex, out):
     nrm = np.zeros((n, 3)); fn = np.cross(*[p["pos"][p["tri"][:, i]] - p["pos"][p["tri"][:, 0]] for i in (1, 2)]); [np.add.at(nrm, key[p["tri"][:, i]], fn) for i in range(3)]; nrm /= np.maximum(np.linalg.norm(nrm, axis=1, keepdims=True), 1e-12)
     R = np.array([fold[i] if i in fold else [0, 0, 0] for i in part], float)
     for _ in range(12): R = .5 * R + .5 * (near @ R) / deg[:, None]                                             # 부위의 경계에서 펴는 거리가 갑자기 바뀌지 않게 한다
+    for q in o.get("calm", []):
+        if "wide" in q: d_ = np.linalg.norm(np.c_[np.abs(pos[:, 0]), pos[:, 1:]] - np.array(q["at"]), axis=1); m_ = np.clip((q["r"][1] - d_) / (q["r"][1] - q["r"][0]), 0, 1)[:, None]; R[:, :2] = R[:, :2] * (1 - m_) + np.array(q["wide"], float) * m_
     new = A.copy(); vi = np.nonzero(have)[0]; tree = cKDTree(pos[vi])
     for col, chans in ((0, [1, 2, 3]), (1, [0])):
         most = R[:, col].max() / 1000

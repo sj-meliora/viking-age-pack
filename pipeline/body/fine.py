@@ -76,8 +76,12 @@ def bust(P, act, step, B, log):
 
 def fold(P, act, B, log):
     """가슴 밑의 홈을 메운다. 가슴을 둥글게 키운 뒤로 밑 주름이 갈비뼈의 면보다 9 mm 안으로 파여서, 비키니의 밑단 아래로 가슴의 밑면이 초승달처럼 비쳤다(사용자, 12-27: "브래지어 아래로 삐져나온 것처럼 보인다고").
-    x마다 홈 아래에서 가장 앞으로 나온 갈비뼈의 자리(ridge: 찾는 높이)를 찾아, 그 위로는 그 면이 lean의 기울기로 이어져 가슴과 만나게 한다. 좌우의 평균을 쓴다"""
+    x마다 홈 아래에서 가장 앞으로 나온 갈비뼈의 자리(ridge: 찾는 높이)를 찾아, 그 위로는 그 면이 lean의 기울기로 이어져 가슴과 만나게 한다. 좌우의 평균을 쓴다.
+    even = [아래 0, 아래 1, 위 1, 위 0](m): 메우기 전에 이 높이의 갈비뼈를 좌우의 평균으로 옮긴다. 왼쪽 갈비뼈가 1~2 mm 앞에 있어서, 메운 면과 만나는 자리가 위를 보며 낮의 빛에 흰 줄로 떴다(12-29)"""
     from scipy.interpolate import LinearNDInterpolator
+    if "even" in B:
+        e = B["even"]; q = (P[:, 1] < B["back"]) & (np.abs(P[:, 0]) < B["x"][1] + 0.03) & (P[:, 2] > e[0] - 0.03) & (P[:, 2] < e[3] + 0.03); other = LinearNDInterpolator(P[q][:, [0, 2]], P[q, 1])(P[:, 0] * -1, P[:, 2]); d = np.where(q & ~np.isnan(other), 0.5 * (other - P[:, 1]), 0); d = np.clip(d, -B["even_max"], B["even_max"])
+        d *= smoothstep((P[:, 2] - e[0]) / (e[1] - e[0])) * smoothstep((e[3] - P[:, 2]) / (e[3] - e[2])) * smoothstep((B["x"][1] - np.abs(P[:, 0])) / (B["x"][1] - B["x"][0])); P = P.copy(); P[:, 1] += d; log("  가슴 밑의 갈비뼈를 좌우 평균으로 옮김: 최대 %.1f mm" % (np.abs(d).max() * 1000))
     a = np.abs(P[:, 0]); m = (P[:, 1] < B["back"]) & (a < B["x"][1] + 0.03) & (P[:, 2] > B["ridge"][0] - 0.03) & (P[:, 2] < B["top"] + 0.03); X = np.arange(0.0, B["x"][1] + 0.0101, 0.004); Z = np.arange(*B["ridge"], 0.0015); G = np.zeros((len(X), len(Z)))
     for g in (1, -1): h = m & (P[:, 0] * g > -0.02); G += 0.5 * LinearNDInterpolator(np.c_[P[h, 0] * g, P[h, 2]], P[h, 1])(np.stack(np.meshgrid(X, Z, indexing="ij"), -1))
     ok = ~np.isnan(G).any(1); X, G = X[ok], G[ok]; i = G.argmin(1); yr, zr = G[np.arange(len(X)), i], Z[i]; k = np.exp(-0.5 * ((X[:, None] - X[None]) / 0.008) ** 2); k /= k.sum(1, keepdims=True); yr, zr = k @ yr, k @ zr
