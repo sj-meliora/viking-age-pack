@@ -4735,7 +4735,7 @@ func _sheet_tap(q: Vector2) -> void:
 	_sheet_touch(0, q, false)
 
 # 화면의 시안을 얹을 바탕을 굽는다 (#98, game/design/ui_options.cjs). 화면 위의 것은 미니맵만 남긴다.
-# title: 메인 화면의 뒤에 둘 저녁의 선착장, yard: 마당에 가만히 서 있을 때, near: 아내 곁, sea: 원해, snow: 겨울 한낮의 마당(글자가 읽히는지)
+# title, title-snow, title-night: 메인 화면의 뒤에 둘 선착장의 저녁, 겨울 한낮, 밤, yard: 마당에 가만히 서 있을 때, near: 아내 곁, sea: 원해, snow: 겨울 한낮의 마당(글자가 읽히는지)
 func _uifilm() -> void:
 	var out: String = args.get("out", "user://ui")
 	DirAccess.make_dir_recursive_absolute(out)
@@ -4745,10 +4745,10 @@ func _uifilm() -> void:
 	var S := Vector3(st.pos[0], 0, st.pos[1])
 	for name in String(args.get("only", "title,yard,near,snow,sea")).split(",", false):
 		main.camera.h_offset = 0.0
-		main.world.set_season("winter" if name == "snow" else "summer")
-		_set_time("evening" if name == "title" else ("noon" if name == "snow" else "late"))
+		main.world.set_season("winter" if name.ends_with("snow") else "summer")
+		_set_time({"title": "evening", "title-night": "night", "title-snow": "noon", "snow": "noon"}.get(name, "late"))
 		match name:
-			"title":
+			"title", "title-snow", "title-night":
 				main.camera.h_offset = float(args.get("hoff", "1.6"))
 				await _pose_view(["", Vector3(6.9, 0, 37.6), -1.3, [1.84, 0.02, 7.0], IDLE, 1.0])
 			"yard", "snow": await _pose_view(["", S, st.hero_yaw, [st.cam_yaw, 0.14, 4.2], IDLE, 1.0])

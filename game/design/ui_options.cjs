@@ -20,6 +20,7 @@ const ICON = {
   fish: '<path d="M2.5 12c3-4.6 9-5.6 14-1.6L21.5 7v10l-5-3.4c-5 4-11 3-14-1.6z"/>',
   sail: '<path d="M11 2.5h1.8v2H18v8.5h-5.2v2.5H21c-1.2 3.6-3.2 5-9 5s-7.8-1.4-9-5h8V13H6V4.5h5z"/>',
 };
+ICON.back = '<path d="M10.5 5v4.2h4.2a5.3 5.3 0 010 10.6H7v-2.9h7.7a2.4 2.4 0 000-4.8h-4.2v4.2L3.5 10.6z"/>';
 const icon = (n, s, c) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="${c}" style="flex:none;display:block">${ICON[n]}</svg>`;
 const at = (css, html) => `<div style="position:absolute;${css}">${html}</div>`;
 const screen = (name, over) => `<div class="screen"><img src="${shot(name)}">${over}</div>`;
@@ -105,6 +106,8 @@ const css = `
 .who{color:#fff0c9;font-size:30px;text-shadow:0 1px 5px #000,0 0 3px #000c}.who.plate{background:#17171480;border-radius:12px;padding:4px 16px;text-shadow:none}.who.paper{font:700 28px B;background:#e7d5a9;color:#3b2618;border:3px solid #3b2618;border-radius:8px;padding:4px 18px;text-shadow:none}
 .menu p{margin:0;width:300px;height:76px;font-size:33px;line-height:76px;color:#ffffffb8;text-shadow:0 1px 5px #000a}.menu .on{color:#fff;border-bottom:2px solid #e2c078}
 .do{display:flex;align-items:center;gap:20px;color:#fff;font-size:33px;text-shadow:0 1px 6px #000,0 0 3px #000c}.do span{width:98px;height:98px;border-radius:50%;background:#12141a8c;border:2px solid #ffffff73;display:grid;place-items:center}
+.go{display:flex;align-items:center;gap:26px;text-align:right;color:#fff;text-shadow:0 1px 8px #000c}.go b{display:block;font:700 50px B}.go i{display:block;font:24px S;color:#ecd8a8;margin-top:4px}.go span{width:148px;height:148px;border-radius:50%;background:#12141a99;border:3px solid #ffffffb0;display:grid;place-items:center}
+.low{display:flex;gap:28px}.low p{margin:0;height:100px;line-height:100px;padding:0 32px;font-size:32px;color:#fffffff0;text-shadow:0 1px 6px #000,0 0 3px #000c}.ask{color:#fff;font-size:28px;line-height:1.9;text-shadow:0 1px 6px #000}.ask b{font:700 42px B}
 .flow{position:relative;height:980px}.box{height:142px;border-radius:14px;border:4px solid;padding:18px 10px;text-align:center;background:#fffdf7}.box b{display:block;font-size:31px}.box span{font-size:20px;color:#6a5845}
 .has{border-color:#6f8f63}.fix{border-color:#d39a2c}.new{border-color:#b02a1c}.note{font-size:25px;line-height:1.65}.key{font-size:25px}.key i{display:inline-block;width:34px;height:24px;border:5px solid;border-radius:6px;margin:0 8px 0 22px;vertical-align:-3px}.key .has{border-color:#6f8f63}.key .fix{border-color:#d39a2c}.key .new{border-color:#b02a1c}`;
 
@@ -130,6 +133,21 @@ const modern = [
 pages['ui-snow'] = ['가', '나', '다'].map(k => screen('snow', (stick[k] || '') + menu[k] + act[k]('아내', [['talk', '말 걸기']]))).join('');
 pages['ui-modern'] = modern.map(([t, h]) => cap('라.', t) + h).join('');
 pages['ui-modern-snow'] = screen('snow', small + touch('아내', [['talk', '말 걸기']]));
+// ---- 라의 메인 화면을 폰에 맞게 고친 것: 커서가 없고, 자주 누르는 이어하기를 오른손 엄지 자리에 크게, 새 게임은 떨어뜨려 작게 둔다
+const go = (t, sub) => shade(900, 460, .72) + at('right:60px;bottom:56px', `<div class="go"><div><b>${t}</b>${sub ? `<i>${sub}</i>` : ''}</div><span>${icon('sail', 74, '#fff')}</span></div>`);
+const low = l => at('left:0;bottom:0;width:760px;height:300px;background:radial-gradient(ellipse at 0% 100%,#080a12b3,#080a1200 70%)', '') + at('left:60px;bottom:56px', `<div class="low">${l.map(t => `<p>${t}</p>`).join('')}</div>`);
+const top = at('left:0;top:0;width:900px;height:340px;background:radial-gradient(ellipse at 0% 0%,#080a1299,#080a1200 70%)', '') + at('left:92px;top:60px', `<div class="name" style="font-size:60px">${NAME}</div>`);
+const home = [
+  ['이어하던 것이 있을 때', screen('title', top + low(['새 게임', '설정']) + go('이어하기', '여름 저녁, 선착장'))],
+  ['처음 켰을 때', screen('title', top + low(['설정']) + go('시작하기'))],
+  ['새 게임을 눌렀을 때', screen('title', at('inset:0;background:#080a12a6', '') +
+    at('left:0;right:0;top:228px;text-align:center', '<div class="ask"><b>처음부터 다시 시작할까요?</b><br>지금까지 하던 것은 지워져요.</div>') +
+    at('right:470px;bottom:56px', '<div class="low"><p style="color:#ffb9a6">새로 시작</p></div>') +
+    at('right:60px;bottom:56px', `<div class="go"><div><b>돌아가기</b></div><span>${icon('back', 66, '#fff')}</span></div>`))],
+  ['겨울 한낮에 이어하기', screen('title-snow', top + low(['새 게임', '설정']) + go('이어하기', '겨울 한낮, 선착장'))],
+  ['밤에 이어하기', screen('title-night', top + low(['새 게임', '설정']) + go('이어하기', '여름 밤, 선착장'))],
+];
+pages['ui-home'] = home.map(([t, h]) => cap('메인', t) + h).join('');
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const b = await chromium.launch();
