@@ -6966,7 +6966,7 @@
   "who": "lady",
   "look": "pipeline/results/lady/lady-day.json",
   "start": {"swim.glb": "pipeline/results/lady/lady-swim.glb", "swim-limb.png": "pipeline/results/lady/work/limb-base.png", "swim-turn-neck.png": "pipeline/results/lady/work/neck-turn.png", "hair.png": "pipeline/results/lady/work/hair-base.png", "skin.png": "pipeline/results/lady/lady-skin.png", "turn-skin.png": "pipeline/results/lady/lady-turn-skin.png", "turn-hair.png": "pipeline/results/lady/lady-turn-hair.png"},
-  "steps": ["glb", "lashes", "hairlock", "shoot body", "bodylight", "shoot body", "bodypaint", "shoot body", "bodypaint", "evenskin first", "shoot body", "bodypaint", "evenskin", "bowpaint", "cuppaint", "bottompaint", "shoot body", "reliefpaint", "shoot body", "reliefpaint", "shoot body", "bodyscore"]
+  "steps": ["glb", "lashes", "hairlock", "shoot body", "bodylight", "shoot body", "bodypaint", "shoot body", "bodypaint", "evenskin first", "shoot body", "bodypaint", "evenskin", "bowpaint", "cuppaint", "bottompaint", "navelpaint", "shoot body", "reliefpaint", "shoot body", "reliefpaint", "skingrain", "shoot body", "bodyscore"]
  },
  "face_make": {
   "note": "얼굴을 처음의 그림부터 명령 하나로 다시 만드는 차례(facemake.py). 12-28과 12-29에 손으로 돌린 차례를 옮겼다. 차례는 Claude가 정한 결정이다",
@@ -7093,6 +7093,8 @@
  },
  "bottom_paint": {"note": "bottompaint.py: 비키니의 아랫도리를 팔 내린 앞, 뒤 그림의 선에 맞춰 다시 칠한다. 옆의 끈은 팔에 가려 보이지 않아 앞과 뒤의 끝을 잇는다. 값은 Claude가 정했다", "z": [0.79, 1.04], "low": 0.818, "center": 0.01, "side": [46, 91], "string_mm": 9, "color": [19, 19, 33], "soft": 1.6, "smooth": 1.2, "trim": 4, "core": [0.012, 0.8, 0.87], "wide": 22, "fold": [12, 0.7], "clear": [14, 26], "calm": [40, 70], "fill": 12},
  "cup_paint": {"note": "cuppaint.py: 비키니의 두 컵을 팔 내린 앞 그림과 옆 그림의 선에 맞춰 다시 칠한다. look은 바깥 가장자리가 곧아 보이는 각도다. 값은 Claude가 정했다", "z": [1.15, 1.338], "x": 0.17, "back": 0.03, "top": 1.314, "band": 1.181, "look": 58, "under": 1.154, "wide": 20, "side": 0.8, "taper": 45, "join": 50, "soft": 1.6, "rim": 5, "fold": [12, 0.9], "fill": 10},
+ "skin_grain": {"note": "skingrain.py: 몸의 살에 더하는 고운 결. 세기는 원본에서 잰 값에서 게임에 이미 있는 만큼을 뺐다. 값은 Claude가 정했다", "bands": [[0.3, 0.6, 0.010], [0.6, 1.2, 0.013], [1.2, 2.5, 0.015], [2.5, 5, 0.018]], "red": 0.6, "neck": [0.07, 0.12], "seed": 5},
+ "navel_paint": {"note": "navelpaint.py: 배꼽을 팔을 내린 앞 그림의 모양으로 다시 칠한다. 값은 Claude가 정했다", "height": 1.036, "r": 17, "edge": 6, "amount": 1.0},
  "back_bow": {"note": "bowpaint.py: 등의 끈과 매듭을 뒤 그림의 모양 그대로 칠한다. 값은 Claude가 정했다", "x": 0.115, "z": [1.02, 1.185], "edge": 0.012, "even": 0.008, "cut": [0.35, 0.7], "shadow": 0.22, "drop": [-5, 5], "join": 0.03},
  "body_score": {
   "note": "bodyscore.py: 게임에서 찍은 몸을 팔을 내린 그림 세 장과 부위마다 견줘 100점으로 채점한다(사용자가 12-29에 도입하라고 함). zero는 0점이 되는 차이: 윤곽 15 mm, 명암은 Lab의 L 12, 굴곡은 닮은 데가 전혀 없음(상관 0), 색은 Lab의 a와 b에서 12. 100점은 앞 그림을 좌우로 뒤집어 스스로와 견준 차이다. 값은 Claude가 정했다",
@@ -7189,6 +7191,7 @@
     ],
     "grain": 0.6
    },
+   {"name": "팔꿈치의 옛 자국(T 자세 그림에서 왔다)", "at": [0.206, 1.087, -0.03], "r": [0.02, 0.036], "grain": 1.0},
    {
     "name": "팔오금과 아래팔",
     "at": [

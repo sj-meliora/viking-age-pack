@@ -22,7 +22,7 @@ STEPS = {
     "anglepaint": (SKIN, "{glb} {shot} {in} {out}"), "skinpatch": (SKIN, "{in} {out}"), "evenpaint": (SKIN, "{glb} {in} {out}"), "grainlevel": (SKIN, "{glb} {shot} {in} {out}"), "lids": (SKIN, "{lids} {in} {out}"), "cornerpaint": (SKIN, "{glb} {shot} {in} {out}"),
     "faceturn": (TURN, "{glb} {shot} {in} {out}"), "turnspots": (TURN, "{in} {out}"), "eartone": (TURN, "{glb} {shot} {in} {out}"), "neckedge": (NECK, "{glb} {shot} {in} {out}"), "neckturn": (NECK, "{glb} {shot} {out}"),
     "glb": ("swim.glb", "{made} {to}"), "lashes": ("swim.glb", "{in} {out}"), "hairlock": ("hair.png", "{in} {out}"), "underear": (None, "{glb} {shot} {now} {to}"), "relight": (None, "{glb} {before} {shot} {now} {to}"), "lashes": ("swim.glb", "{in} {out}"), "hairlight": (None, "{shot} {to}"),
-    "bodylight": (NECK, "{made} {glb} {shot}/st,{shot}/day {in} {out}"), "bodypaint": (LIMB, "{made} {glb} {in} {shot}/st {shot}/day {out}"), "evenskin": (LIMB, "{glb} {in} {out}"), "bowpaint": (LIMB, BODY), "cuppaint": (LIMB, BODY), "bottompaint": (LIMB, BODY), "reliefpaint": (LIMB, BODY),
+    "bodylight": (NECK, "{made} {glb} {shot}/st,{shot}/day {in} {out}"), "bodypaint": (LIMB, "{made} {glb} {in} {shot}/st {shot}/day {out}"), "evenskin": (LIMB, "{glb} {in} {out}"), "bowpaint": (LIMB, BODY), "cuppaint": (LIMB, BODY), "bottompaint": (LIMB, BODY), "navelpaint": (LIMB, BODY), "skingrain": (LIMB, "{glb} {in} {out}"), "reliefpaint": (LIMB, BODY),
     "bodyscore": (None, "{made} {to} 판={glb}:{shot}/st,{shot}/day")}
 
 
