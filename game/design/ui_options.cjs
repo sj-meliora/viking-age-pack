@@ -193,6 +193,12 @@ const ko = '<div style="font:27px S;letter-spacing:.42em;color:#ecd8a8;margin-to
 TITLE.en1 = `<div class="name" style="font:74px L;letter-spacing:.2em;color:#fff;white-space:nowrap">HEIRS OF NORVEGR</div>${ko}`;
 TITLE.en2 = `<div class="name" style="font:30px S;letter-spacing:.5em;color:#fff">HEIRS OF</div><div class="name" style="font:100px L;letter-spacing:.2em;color:#fff;line-height:1.15;margin-left:-6px">NORVEGR</div>${ko}`;
 pages['ui-title-en'] = [['영문 1', '한 줄로', 'en1'], ['영문 2', '두 줄로, 지명을 크게', 'en2'], ['한글', '직접 그린 1번', 'knife']].map(([a, b, t]) => cap(a, b) + main1('title', t, both, '이어하기', '여름 저녁, 선착장')).join('');
+// 그림 로고를 얹어 본다: 글꼴 폴더 옆에 둔 LOGO 변수의 PNG (배경을 지운 것)
+if (process.env.LOGO) {
+  const L = (w, css) => at(css, `<img src="${uri(process.env.LOGO, 'image/png')}" style="width:${w}px;height:auto;filter:drop-shadow(0 6px 16px #000a)">`);
+  const page = (bg, over, sub) => screen(bg, at('left:0;top:0;width:1000px;height:460px;background:radial-gradient(ellipse at 0% 0%,#080a1299,#080a1200 70%)', '') + over + low(both) + plain(go('이어하기', sub)));
+  pages['ui-logo'] = [['왼쪽 위', page('title', L(560, 'left:60px;top:34px'), '여름 저녁, 선착장')], ['가운데 위', page('title', L(760, 'left:400px;top:16px'), '여름 저녁, 선착장')], ['겨울 한낮', page('title-snow', L(560, 'left:60px;top:34px'), '겨울 한낮, 선착장')]].map(([t, h]) => cap('로고', t) + h).join('');
+}
 (async () => {
   const only = process.argv[5];
   if (only) for (const k of Object.keys(pages)) if (!only.split(',').includes(k)) delete pages[k];
