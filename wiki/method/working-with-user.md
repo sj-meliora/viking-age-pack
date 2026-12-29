@@ -31,16 +31,18 @@ sources:
 
 ## 세션을 나눠서 일하기 (2026-12-28)
 
-사용자가 새 마일스톤 가운데 나란히 할 수 있는 둘을 골라, 하나는 하던 세션이 맡고 하나는 새 세션을 열라고 했다. 세션은 셋이 됐다. 나눈 기준은 Claude가 정했다: **같은 파일을 고치지 않고, 서로의 결과를 기다리지 않는 것**.
+사용자가 새 마일스톤 가운데 나란히 할 수 있는 둘을 골라, 하나는 하던 세션이 맡고 하나는 새 세션을 열라고 했다. 세션은 셋이 됐고, 같은 날 말 걸기의 대사와 음성을 맡는 넷째가 더해졌다. 나눈 기준은 Claude가 정했다: **같은 파일을 고치지 않고, 서로의 결과를 기다리지 않는 것**.
 
 | 세션 | 브랜치 | 맡은 것 | 고치는 파일 |
 |---|---|---|---|
 | 원해 항해 | `claude/festive-ritchie-b0srf9` | 마일스톤 9 (#75~#80, #64), 폰의 속도 | `world.gd`, `boat_ride.gd`, `rowing.gd`, `fishing.gd`, `wake.gd`, `sea.gd`, `sailing.gd`, `sea_weather.gd`, `autopilot.gd`, `spray.gd`, `flock.gd`, `boat_sounds.gd`, `raidship.gd`, `pace.gd`, `bench.gd`, 물과 돛의 셰이더, `pipeline/terrain/offshore.py`, `pipeline/terrain/sea_climate.py`, `pipeline/sound/make_rain.py`, `pipeline/structures/raidship.py` |
 | 상호 작용 | `claude/interact` | 마일스톤 7 (#65, #67~#69) | `interact.gd`, `furniture_use.gd`, `main.gd`의 버튼(`_use_ui` 둘레), 새로 만드는 동작과 화면의 파일 |
 | 영주의 아내 | `claude/admiring-thompson-02p4va` | 영주의 아내의 모델 | `pipeline/people/`, `pipeline/body/`, `pipeline/characters/lady.json`, `pipeline/results/lady/`, `inputs/lady.md`, `skin.gdshader`, `hair.gdshaderinc`, `turn.gdshaderinc` |
-| 말 걸기의 대사와 음성 | `claude/talk-voice` | 마일스톤 10 | `talk.gd`, 대사와 목소리의 파일 |
+| 말 걸기의 대사와 음성 | `claude/talk-voice` | 마일스톤 10 (#83~#86), 필요한 만큼의 마일스톤 8 | `talk.gd`, `talk_lines.gd`, `subtitle.gd`, `voice.gd`, `interact_ui.gd`, `data/talk.json`, `tools/make_talk.py`, `pipeline/sound/make_voice.py` |
 | 미니맵 | `claude/minimap` | 마일스톤 11 (#89~#93) | 새로 만드는 `minimap.gd`와 지도를 굽는 스크립트, `sea_menu.gd`(원해 항해에서 넘겨받음) |
 
+- **대화의 몸짓과 입(#74, #85의 몸짓):** 사용자가 전담 세션에 맡기기로 했다(2026-12-28). 말 걸기 세션은 대사와 음성만 한다. 말하는 때는 `talk.gd`의 `lines.line()`(지금 줄과 말하는 사람)과 `voice.gd`의 소리에서 읽을 수 있다.
+- **`talk.gd`와 `interact_ui.gd`:** 넷째 세션이 생긴 뒤로는 상호 작용 세션이 고치지 않는다.
 - **미니맵 세션 (2026-12-28):** 사용자가 미니맵의 마일스톤과 세션을 새로 만들라고 했다. 원해 항해 세션은 12월 29일 아침의 폰용 판과 보고까지 하고 쉰다.
 - **함께 고치게 되는 파일:** `testrun.gd`, `game/README.md`, `wiki/log.md`, `wiki/index.md`. 자기 시험의 함수와 자기 절에만 더하고, 부딪치면 두 쪽을 모두 남긴다. `wiki/index.md`는 `lint.py --index`로 다시 만든다.
 - **`people.gd`:** 영주의 아내도 이 파일로 움직인다. 고쳐야 하면 가장 작게 고치고, 사용자에게 먼저 알린다.

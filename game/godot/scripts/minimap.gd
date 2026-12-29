@@ -29,6 +29,7 @@ var _farm := {}
 var _icons: Texture2D
 var _rim := PackedVector2Array()
 var here := Vector2.ZERO # 내가 있는 자리
+var hold := false        # 재기가 미니맵의 몫을 재느라 숨긴 동안 (bench.gd)
 var _press := -2         # 누른 손가락 (마우스는 -1)
 
 func setup(m) -> void:
@@ -65,12 +66,13 @@ func wanted() -> bool:
 	return pick.show == "on" or (pick.show == "auto" and bool(SHOW.get(place(), true)))
 
 func _away() -> bool:
-	return main.talk.busy() or main.train.has_view() or (main.bench != null and main.bench.running) or maxf(main.use.dark, main.ride.dark) > 0.3 \
+	return main.talk.busy() or main.train.has_view() or maxf(main.use.dark, main.ride.dark) > 0.3 \
 		or main.sheet.visible or (place() == "sea" and main.ride.phase != "go")
 
 func step(dt: float) -> void:
 	var on := wanted() and not _away()
 	alpha = move_toward(alpha, 1.0 if on else 0.0, dt / FADE)
+	if hold: alpha = 0.0
 	if place() != _place: alpha = 0.0 # 맵이 바뀐 장에는 앞 맵의 지도를 비추지 않는다
 	visible = alpha > 0.0
 	if not on: _press = -2

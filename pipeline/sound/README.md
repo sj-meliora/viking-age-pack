@@ -50,6 +50,31 @@ python3 pipeline/sound/make_rain.py                         # 원해의 비 (몇
 python3 pipeline/sound/listen.py <yamnet.tflite> <파일> ...  # 분류기가 무엇으로 듣는지
 ```
 
+## 말 걸기의 목소리 (#72)
+
+[`make_voice.py`](make_voice.py)가 대본(`game/godot/data/talk.json`)을 읽어 줄마다의 소리를 만들고 다듬는다. 방법은 Claude가 정한 결정이다. 결과는 [`game/godot/assets/voice/`](../../game/godot/assets/voice)에 들어간다. **음성은 영어다** (사용자가 정함). 지금의 소리(100줄, 약 233초, 1.9 MB)는 Gemini로 만들었다. 목소리는 사용자가 골랐다: 주인공 Orus, 아내 Achernar, 영주의 아내 Leda.
+
+```sh
+pip install supertonic faster-whisper "google-genai>=2.24.0"   # google-genai는 gemini를 쓸 때만
+python3 pipeline/sound/make_voice.py --audition --out <폴더>   # 목소리를 고르기 위한 견본 (사람마다 후보 둘)
+python3 pipeline/sound/make_voice.py                           # 대본이나 목소리가 바뀐 줄만 만든다 (한 줄에 8초쯤)
+python3 pipeline/sound/make_voice.py --check                   # 소리를 글로 되돌려 대본과 견준다
+```
+
+| 엔진 | 얻는 것 | 잃는 것 |
+|---|---|---|
+| `supertonic` | 이 컴퓨터에서 돈다. 열쇠와 비용이 없다 | 말투의 지시를 듣지 않는다. 목소리는 남녀 다섯씩이다 |
+| `gemini` (기본) | 대본에 적은 말투(style)를 듣는다. 목소리가 서른이다 | API 열쇠가 있어야 한다. 무료 몫은 1분에 3번, 하루에 10번이다(2026-12-28에 받은 답) |
+
+- **지금의 소리의 출처와 사용 조건:** 구글의 `gemini-3.8-flash-tts`로 2026-12-28과 29일에 만들었다(무료 몫). [Gemini API 추가 약관](https://ai.google.dev/gemini-api/terms)을 따른다. 원문을 열지 못해 검색 결과로만 확인했다. 구글이 만들어진 것의 소유를 주장하지 않는다는 것과, 18세 미만을 겨냥한 앱에 쓰지 말라는 조항이 있다는 것까지만 안다. **게임을 공개하기 전에 사용자가 원문을 읽어야 한다.**
+- **Supertonic의 사용 조건:** 지금은 쓰지 않는다. 이 모델로 만든 소리를 넣을 때 따른다. Supertone의 [Supertonic 3](https://huggingface.co/Supertone/supertonic-3)이다. 코드는 MIT, 모델은 [OpenRAIL-M](https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE)이다. 6조에서 만든 소리에 권리를 주장하지 않는다. 부속서 A의 (e)에 따라 **기계가 만든 소리라고 밝혀야 한다.** 그래서 이 문서와 릴리즈의 설명에 적는다. 게임을 다른 곳에 올릴 때에도 함께 적는다.
+- **실제 사람의 목소리를 흉내 내지 않는다.** 두 엔진 모두 목소리를 복제하는 기능은 쓰지 않고, 미리 만들어진 목소리만 쓴다.
+- **gemini의 열쇠:** 저장소에 적지 않는다. 클라우드 환경의 네트워크 비밀(호스트 `generativelanguage.googleapis.com`, 헤더 `x-goog-api-key`)이나 환경 변수 `GEMINI_API_KEY`로 받는다. 호출하는 형식은 구글의 [공식 예제](https://github.com/google-gemini/cookbook/blob/main/quickstarts/Get_started_TTS.ipynb)를 따랐다. 여러 줄을 한 번에 말하게 하고 줄마다 자르는 함수(`together`, `split`)는 만드는 흐름에 이었다. 자르기는 Supertonic의 소리 20줄을 이어 붙여 시험했고, 잘린 말이 없었다. Gemini로는 57줄을 다섯 번에 나눠 만들었고, 모두 제 줄에서 잘렸다. 너무 빠르거나 다르게 들린 세 줄은 한 번 더 만든 것으로 바꿨다.
+- **받는 곳:** 모델은 `huggingface.co`와 `us.aws.cdn.hf.co`에서 온다. 클라우드 환경에서는 두 주소를 허용하고 `HF_HUB_DISABLE_XET=1`로 돌린다.
+- **다듬기:** 앞뒤의 빈 때를 자르고, 0.5초가 넘는 말 사이의 틈을 줄이고, 70 Hz 아래를 빼고, 줄마다의 크기를 -20 LUFS로 맞춘다.
+- **확인:** Whisper(`large-v3-turbo`)로 소리를 글로 되돌려 대본과 견준다. 다르게 들리면 네 번까지 다시 만들어 가장 나은 것을 쓰고, 그래도 다르면 알려 준다. "~오"처럼 잘 쓰지 않는 말끝은 맞게 읽어도 다르게 적힐 때가 있다.
+- **기록:** 줄마다 말한 글, 목소리, 모델, 만든 날을 `game/godot/data/voice.json`에 적는다.
+
 ## 소리
 
 | 파일 | 길이 | 내용 |

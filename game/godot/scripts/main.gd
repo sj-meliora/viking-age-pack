@@ -955,7 +955,7 @@ var sound: Soundscape
 func _start_sound() -> void:
 	var quiet := false
 	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--test=") and a != "--test=sound": quiet = true
+		if a.begins_with("--test=") and not a in ["--test=sound", "--test=voice"]: quiet = true
 	if quiet:
 		btn_sound.text = "소리: 끔"
 		return
