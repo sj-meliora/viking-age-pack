@@ -6,7 +6,7 @@
   1. 뒤 그림(u180)을 게임에서 찍은 칸에 다시 그려서, 끈이 얼마나 덮는지(0~1)를 붉은색의 어두운 정도로 잰다.
   2. 등의 텍스처에서 옛 끈을 지우고, 넓게 고른 살빛으로 메운다. 등의 텍스처는 등뼈에서 둘로 나뉘어 있어서, 살을 따라 놓은 1 mm 칸에 모아 고른다.
   3. 텍스처의 칸이 화면에서 놓이는 자리의 값을 읽어 끈을 칠한다. 살에는 끈의 옅은 그림자를 더한다.
-설정: back_bow = {x: 고치는 폭(가운데에서 m), z: [아래, 위](m), edge: 둘레에서 서서히 돌아가는 폭(m), even: 살빛을 고르는 반지름(m), cut: [끈으로 보기 시작하는 정도, 다 끈인 정도], shadow: 그림자의 세기, drop: 그림자가 놓이는 쪽(화소), join: 옛 끈과 만나는 바깥 폭(m)}
+설정: back_bow = {x: 고치는 폭(가운데에서 m), z: [아래, 위](m), edge: 둘레에서 서서히 돌아가는 폭(m), even: 살빛을 고르는 반지름(m), hue: 빛깔을 고르는 반지름(m), cut: [끈으로 보기 시작하는 정도, 다 끈인 정도], shadow: 그림자의 세기, drop: 그림자가 놓이는 쪽(화소), join: 옛 끈과 만나는 바깥 폭(m)}
 """
 import json, os, sys
 import numpy as np
@@ -31,6 +31,8 @@ def main(cfg_path, work, glb, tex, studio, out):
     for _ in range(3):
         f = grid(good, o["even"] * 2000); e = np.zeros(len(P)); e[use] = np.abs(np.log2(np.maximum(L[use], 1e-3) / np.maximum(f[Z[use], X[use]], 1e-3))).max(1); good = use & ~old & (e < o.get("odd", .22))
     f = grid(good, o["even"] * 1000); F = L.copy(); F[use] = np.stack([nd.map_coordinates(f[..., i], [(P[use, 1] - o["z"][0] + .05) * 1000 - .5, (P[use, 0] + .2) * 1000 - .5], order=1) for i in range(3)], -1)
+    if o.get("hue"):                                                                           # 빛깔은 더 넓게 고른다. 옛 끈의 둘레에 남은 노란 기가 좁게 고른 살에는 그대로 남았다
+        g_ = grid(good, o["hue"] * 1000); H = np.stack([nd.map_coordinates(g_[..., i], [(P[use, 1] - o["z"][0] + .05) * 1000 - .5, (P[use, 0] + .2) * 1000 - .5], order=1) for i in range(3)], -1); lu = np.array([.2126, .7152, .0722]); F[use] = H * ((F[use] @ lu) / np.maximum(H @ lu, 1e-4))[:, None]
     read = lambda v: nd.map_coordinates(v, [q[:, 1], q[:, 0]], order=1, mode="nearest"); navy = m_[r, c] & (P[:, 2] < 0) & (np.abs(P[:, 1] - o["z"][1]) < .06); ink = np.median(L[navy], 0) if navy.any() else np.array([.012, .016, .04])
     # 바깥의 옛 끈과 높이가 어긋나지 않게, 만나는 자리에서 잰 높이의 차이만큼 옮겨 읽는다
     for sg in (1, -1):
