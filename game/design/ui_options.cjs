@@ -2,7 +2,7 @@
 //
 // 쓰는 법: node game/design/ui_options.cjs <바탕 폴더> <글꼴 폴더> <나갈 폴더>
 //   바탕 폴더: SCREEN=1560x720 sh tools/godot.sh --fixed-fps 30 -- --test=uifilm --who=wife --out=<바탕 폴더>
-//   글꼴 폴더: Google Fonts의 GowunBatang-Regular.ttf, GowunBatang-Bold.ttf, IBMPlexSansKR-Medium.ttf (모두 SIL OFL 1.1)
+//   글꼴 폴더: Google Fonts의 GowunBatang-Regular.ttf, GowunBatang-Bold.ttf, IBMPlexSansKR-Light, -Medium, -Bold.ttf, BlackHanSans-Regular.ttf, GasoekOne-Regular.ttf (모두 SIL OFL 1.1)
 // 화면의 비율은 S24+(3120 × 1440)와 같다. 단위는 게임과 같이 높이가 720이다. 1 mm는 약 10.4 단위다.
 const fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');
@@ -88,6 +88,7 @@ const css = `
 @font-face{font-family:B;src:url(${uri(path.join(fonts, 'GowunBatang-Regular.ttf'), 'font/ttf')})}
 @font-face{font-family:B;font-weight:700;src:url(${uri(path.join(fonts, 'GowunBatang-Bold.ttf'), 'font/ttf')})}
 @font-face{font-family:S;src:url(${uri(path.join(fonts, 'IBMPlexSansKR-Medium.ttf'), 'font/ttf')})}
+${[['L','IBMPlexSansKR-Light'],['M','IBMPlexSansKR-Bold'],['K','BlackHanSans-Regular'],['G','GasoekOne-Regular']].map(([n, f]) => `@font-face{font-family:${n};src:url(${uri(path.join(fonts, f + '.ttf'), 'font/ttf')})}`).join('')}
 *{box-sizing:border-box}body{margin:0;width:1560px;font-family:S;background:#f3efe6;color:#2b1d12;word-break:keep-all}
 .cap{font-size:32px;padding:16px 26px}.cap b{font-family:S}.cap span{color:#75624e;margin-left:16px}
 .screen{position:relative;width:1560px;height:720px;overflow:hidden}.screen img{width:1560px;height:720px;display:block}
@@ -108,6 +109,7 @@ const css = `
 .do{display:flex;align-items:center;gap:20px;color:#fff;font-size:33px;text-shadow:0 1px 6px #000,0 0 3px #000c}.do span{width:98px;height:98px;border-radius:50%;background:#12141a8c;border:2px solid #ffffff73;display:grid;place-items:center}
 .go{display:flex;align-items:center;gap:26px;text-align:right;color:#fff;text-shadow:0 1px 8px #000c}.go b{display:block;font:700 50px B}.go i{display:block;font:24px S;color:#ecd8a8;margin-top:4px}.go span{width:148px;height:148px;border-radius:50%;background:#12141a99;border:3px solid #ffffffb0;display:grid;place-items:center}
 .low{display:flex;gap:28px}.low p{margin:0;height:100px;line-height:100px;padding:0 32px;font-size:32px;color:#fffffff0;text-shadow:0 1px 6px #000,0 0 3px #000c}.ask{color:#fff;font-size:28px;line-height:1.9;text-shadow:0 1px 6px #000}.ask b{font:700 42px B}
+.go.new b{font:46px M}.ask.new b{font:44px M}
 .flow{position:relative;height:980px}.box{height:142px;border-radius:14px;border:4px solid;padding:18px 10px;text-align:center;background:#fffdf7}.box b{display:block;font-size:31px}.box span{font-size:20px;color:#6a5845}
 .has{border-color:#6f8f63}.fix{border-color:#d39a2c}.new{border-color:#b02a1c}.note{font-size:25px;line-height:1.65}.key{font-size:25px}.key i{display:inline-block;width:34px;height:24px;border:5px solid;border-radius:6px;margin:0 8px 0 22px;vertical-align:-3px}.key .has{border-color:#6f8f63}.key .fix{border-color:#d39a2c}.key .new{border-color:#b02a1c}`;
 
@@ -148,6 +150,17 @@ const home = [
   ['밤에 이어하기', screen('title-night', top + low(['새 게임', '설정']) + go('이어하기', '여름 밤, 선착장'))],
 ];
 pages['ui-home'] = home.map(([t, h]) => cap('메인', t) + h).join('');
+// ---- 글씨체와 말투: 붓글씨 느낌의 바탕체를 버리고, 말은 짧은 한다체로 쓴다
+const face = (f, t, note) => [t, note, f];
+const FACES = [face("font-family:L;letter-spacing:.3em;font-size:58px", '1', '가늘고 넓게 (IBM Plex Sans KR Light)'), face("font-family:M;font-size:66px;letter-spacing:-.01em", '2', '굵고 단단하게 (IBM Plex Sans KR Bold)'),
+  face("font-family:K;font-size:76px", '3', '간판처럼 두껍게 (검은고딕)'), face("font-family:G;font-size:64px", '4', '돌처럼 각지게 (가석 원)')];
+const head = f => at('left:0;top:0;width:900px;height:340px;background:radial-gradient(ellipse at 0% 0%,#080a1299,#080a1200 70%)', '') + at('left:92px;top:60px', `<div class="name" style="font-weight:400;${f};color:#fff">${NAME}</div>`);
+const plain = h => h.replaceAll('class="go"', 'class="go new"').replaceAll('class="ask"', 'class="ask new"');
+const voice = FACES.map(([n, note, f]) => ['글씨체 ' + n, note, screen('title', head(f) + low(['새 게임', '설정']) + plain(go('이어하기', '여름 저녁. 선착장')))]);
+voice.push(['말투', '새 게임을 눌렀을 때', screen('title', at('inset:0;background:#080a12a6', '') + at('left:0;right:0;top:228px;text-align:center', '<div class="ask new"><b>새로 시작한다</b><br>지금까지의 기록은 사라진다.</div>') +
+  at('right:400px;bottom:56px', '<div class="low"><p style="color:#ffb9a6">시작</p></div>') + at('right:60px;bottom:56px', `<div class="go new"><div><b>취소</b></div><span>${icon('back', 66, '#fff')}</span></div>`))]);
+voice.push(['말투', '원해의 알림', screen('sea', small + touch('', [['fish', '낚시'], ['sail', '돛 올리기']]) + at('left:0;right:0;bottom:70px;text-align:center', '<span style="font-size:30px;color:#fff;text-shadow:0 1px 6px #000,0 0 3px #000c">새 떼 아래다. 줄을 내려라.</span>'))]);
+pages['ui-voice'] = voice.map(([a, b, h]) => cap(a, b) + h).join('');
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const b = await chromium.launch();
