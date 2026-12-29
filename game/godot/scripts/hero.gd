@@ -692,26 +692,7 @@ func _apply_layers() -> void:
 	var mask := 1 | (2 if inside else 0) # 2: world.INTERIOR_LAYER
 	for k in rigs:
 		for m in rigs[k].root.find_children("*", "MeshInstance3D", true, false):
-			if not m.has_meta("mirror"): (m as MeshInstance3D).layers = mask
-
-# 물에 비치는 몸 (#60): 가벼운 판의 메시를 반사 카메라만 보는 층에 하나 더 둔다. 배에 탄 동안에만 그린다
-func mirror(on: bool) -> void:
-	var sk: Skeleton3D = rig.sk
-	var made := false
-	for m in sk.get_children():
-		if m.has_meta("mirror"):
-			(m as MeshInstance3D).visible = on
-			made = true
-	if made or not on: return
-	var from := sk.get_children().filter(func(m): return m is MeshInstance3D)
-	var light := from.filter(func(m): return m.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
-	for m in (from if light.is_empty() else light):
-		var c: MeshInstance3D = m.duplicate()
-		c.set_meta("mirror", true)
-		sk.add_child(c)
-		c.skeleton = NodePath("..")
-		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		c.layers = 1 << 19 if world == null else world.REFLECT_LAYER
+			(m as MeshInstance3D).layers = mask
 
 func feet() -> Dictionary:
 	var out := {}

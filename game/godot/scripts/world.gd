@@ -63,6 +63,7 @@ var animals: Animals # 우리의 돼지와 방목지의 양 (#23)
 var people: People # 농장의 식구: 아내 (#46)
 var perf_groups := {} # 시험(--test=perf)에서 하나씩 숨겨 보는 묶음: 이름 → 노드 목록
 
+var bare := "--bare=1" in OS.get_cmdline_user_args() # 시험용: 바다(#75)만 볼 때 풀, 숲, 짐승, 식구를 만들지 않아 빨리 켠다
 func build() -> void:
 	rng.seed = 20261217
 	hnoise.seed = 11
@@ -98,6 +99,12 @@ func build() -> void:
 	dusk = DuskLights.new()
 	add_child(dusk)
 	dusk.build(self)
+	dusk.apply(day_k) # 하늘은 이보다 먼저 정해졌다. 부르지 않으면 시각을 바꿀 때까지 낮에도 횃불의 빛이 켜져 있다
+	if bare:
+		people = People.new() # 사람 없이 켜도 말 걸기(talk.gd)가 빈 목록을 읽게 한다
+		add_child(people)
+		_apply_far_light()
+		return
 	_rocks()
 	_trees()
 	obstacles.append_array(_late)
@@ -397,6 +404,8 @@ func _bird_mesh() -> ArrayMesh:
 
 # 갈매기 일곱 마리와 까마귀 두 마리: 갈매기는 선착장과 덕장 위, 피요르드의 가운데를, 까마귀는 숲 비탈 위를 돈다 (#32)
 var birds: MultiMeshInstance3D
+var fog_k := 1.0 # 엔진의 안개에 곱하는 값. 원해에서는 산이 4~9 km 밖이라 줄인다 (sea.gd)
+var birds_awake := 1.0 # 1 낮, 0 밤 (원해의 새 떼도 읽는다: flock.gd)
 func _birds() -> void:
 	var r := RandomNumberGenerator.new()
 	r.seed = 3232
@@ -580,11 +589,10 @@ func _icicles() -> void:
 
 # 이 날씨의 값: 여름의 값에 계절의 값을 덮어쓰고, 늦은 오후가 아니면 그 시각의 빛으로 바꾼다 (scripts/daylight.gd)
 func mood_values(name: String) -> Dictionary:
-	var m: Dictionary = MOODS[name].duplicate()
-	m.merge(SEASON_MOODS.get(season, {}).get(name, {}), true)
+	var m := mood_base(name)
 	if time_name == "late": return m
 	var s := Daylight.sun_at(clock, season, m.sun_rot)
-	m = Daylight.apply(m, MOODS["sun"], s, 1.0 if name == "sun" else 0.4)
+	m = Daylight.apply(m, MOODS["sun"], s, lerpf(0.4, 1.0, clear_k() if name == mood else (1.0 if name == "sun" else 0.0)))
 	m["sun_alt"] = s.alt
 	m["sun_az"] = s.az
 	return m
@@ -704,6 +712,7 @@ var exposure_out := 1.0
 var saturation_out := 1.0
 var contrast_out := 1.0
 
+var hull_light := Vector3.ZERO # 배의 널이 만들어지기 전에 빛이 먼저 정해지므로 적어 두고 yard.gd가 읽는다
 func apply_mood(name: String) -> void:
 	mood = name
 	if time_name != "flow": clock = Daylight.clock_of(time_name, season, _late_rot())
@@ -726,9 +735,10 @@ func apply_mood(name: String) -> void:
 	RenderingServer.global_shader_parameter_set("day_tint", tint)
 	day_k = day
 	# 새는 해가 지면 쉬러 간다. 어스름에 멀어지듯 작아지고 밤에는 그리지 않는다 (#41, Claude가 정한 결정)
+	birds_awake = smoothstep(0.30, 0.45, day)
 	if birds:
 		birds.multimesh.visible_instance_count = -1 if day > 0.30 else 0
-		(birds.material_override as ShaderMaterial).set_shader_parameter("awake", smoothstep(0.30, 0.45, day))
+		(birds.material_override as ShaderMaterial).set_shader_parameter("awake", birds_awake)
 	var sm := sky_mat
 	for k in SKY_COLORS: RenderingServer.global_shader_parameter_set(SKY_COLORS[k], _lin(m[k]))
 	RenderingServer.global_shader_parameter_set("sky_sun", sky_dir)
@@ -740,15 +750,15 @@ func apply_mood(name: String) -> void:
 	_far_sun(m, sky_dir)
 	_sky_misc(m)
 	_night_sky(m)
-	for k in ["horizon_power", "cloud_cover", "cloud_soft", "cloud_opacity"]:
-		if sm.get_shader_parameter(k) != m[k]: sm.set_shader_parameter(k, m[k])
-	# 땅을 비추는 큐브맵: 시각이 흐르는 동안에는 가끔만 다시 굽는다
-	if time_name != "flow" or _bake_left <= 0.0:
-		_bake_left = 0.15 if _flow_to != "" else BAKE_EVERY
+	# 땅을 비추는 큐브맵: 시각이 흐르거나 날씨가 바뀌는 동안에는 가끔만 다시 굽는다. 하늘의 재질을 고치면 엔진이 다시 굽는다
+	if (time_name != "flow" and _turn >= 1.0) or _bake_left <= 0.0:
+		for k in ["horizon_power", "cloud_cover", "cloud_soft", "cloud_opacity"]:
+			if sm.get_shader_parameter(k) != m[k]: sm.set_shader_parameter(k, m[k])
+		_bake_left = 0.15 if _flow_to != "" or _turn < 1.0 else BAKE_EVERY
 		_bake_n = fposmod(_bake_n + 1.0, 1000.0)
 		sm.set_shader_parameter("bake", _bake_n)
 	env.fog_light_color = m.fog_color
-	env.fog_density = m.fog_density * (1.0 + 1.6 * float(m.get("mist", 0.0)) * MIST_SEASON[season])
+	env.fog_density = m.fog_density * fog_k * (1.0 + 1.6 * float(m.get("mist", 0.0)) * MIST_SEASON[season])
 	env.fog_sun_scatter = m.sun_scatter
 	if water_mat != null:
 		var sh: Color = ((m.zenith as Color).srgb_to_linear() * 0.45 + (m.horizon as Color).srgb_to_linear() * 0.55) * float(m.air)
@@ -761,9 +771,11 @@ func apply_mood(name: String) -> void:
 			gl *= Vector3(lc.r / l0.r, lc.g / l0.g, lc.b / l0.b) * key
 		water_mat.set_shader_parameter("sun_col", gl)
 	var sky_mean: Color = ((m.zenith as Color).srgb_to_linear() * 0.45 + (m.horizon as Color).srgb_to_linear() * 0.55) * float(m.air)
+	rain_light = Vector3(sky_mean.r, sky_mean.g, sky_mean.b)
+	var hl := sky_mean * 0.65 # 물이 되비추는 하늘의 몫
+	hull_light = Vector3(hl.r, hl.g, hl.b)
 	if yard != null and yard.mats.has("hull"):
-		var hl := sky_mean * 0.65 # 물이 되비추는 하늘의 몫
-		for k in ["hull", "oar"]: yard.mats[k].set_shader_parameter("sea_light", Vector3(hl.r, hl.g, hl.b))
+		for k in ["hull", "oar", "oars"]: if yard.mats.has(k): yard.mats[k].set_shader_parameter("sea_light", hull_light)
 	for sm_ in smoke_mats:
 		# 연기는 하늘빛을 받아 옅은 푸른 잿빛이다. 해가 나면 볕을 조금 더 받는다
 		var sl := sky_mean.get_luminance()
@@ -777,7 +789,7 @@ func apply_mood(name: String) -> void:
 			cm.set_shader_parameter("cloud_shadow_k", m.cloud_shadow * minf(key, 1.0))
 			cm.set_shader_parameter("night_tone", m.get("crop_tone", Vector3.ONE))
 	if snowfall != null:
-		snowfall.visible = season == "winter" and name == "cloud" and not _grass_inside
+		snowfall.visible = season == "winter" and name == "cloud" and not _grass_inside and wx == null # 원해의 눈보라는 sea_weather.gd가 그린다
 		snowfall.material_override.set_shader_parameter("flake_col", Vector3(sky_mean.r, sky_mean.g, sky_mean.b) * 1.25)
 	if stream_mat != null:
 		stream_mat.set_shader_parameter("sky_col", Vector3(sky_mean.r, sky_mean.g, sky_mean.b))
@@ -789,6 +801,7 @@ func apply_mood(name: String) -> void:
 			bank *= clampf(sky_mean.get_luminance() / maxf(mean0.get_luminance(), 1e-4), 0.0, 1.2)
 		stream_mat.set_shader_parameter("bank_col", bank)
 	_apply_grade(m)
+	redone += 1
 	if dusk != null: dusk.apply(day)
 	RenderingServer.global_shader_parameter_set("sun_dir", sd)
 	# 땅과 물에 지는 구름의 그늘은 하늘과 같은 구름을 읽는다
@@ -802,7 +815,41 @@ func apply_mood(name: String) -> void:
 func mood_base(name: String) -> Dictionary:
 	var m: Dictionary = MOODS[name].duplicate()
 	m.merge(SEASON_MOODS.get(season, {}).get(name, {}), true)
+	if wx != null and name == "cloud": m.merge(wx.sky(season), true)
+	if _turn < 1.0 and name == mood: # 하늘이 덮이거나 개는 동안: 앞의 날씨와 섞는다
+		var k := smoothstep(0.0, 1.0, _turn)
+		for q in m: m[q] = lerp(_turn_from.get(q, m[q]), m[q], k)
 	return m
+
+# ---------------------------------------------------------------- 날씨가 바뀌는 동안 (sea_weather.gd)
+
+var wx: SeaWeather # 원해에 나가 있는 동안만 있다. 흐린 날이 그 계절의 궂은 날이 된다
+var rain_light := Vector3.ONE * 0.5 # 빗줄기와 눈발이 받는 하늘빛
+var haze_now := Vector4.ZERO
+var redone := 0 # 날씨, 시각, 계절을 새로 정한 횟수. 그때 집의 것이 다시 켜지므로, 원해에서는 sea.gd가 이 수를 보고 다시 숨긴다
+var glint := 1.0 # 해와 달이 물과 물건에 반짝이는 세기. 궂은 날에는 sea_weather.gd가 끈다
+var _turn := 1.0
+var _turn_time := 1.0
+var _turn_from := {}
+var _turn_clear := 1.0
+
+# 맑은 정도: 해가 나면 1, 흐리면 0
+func clear_k() -> float:
+	return lerpf(_turn_clear, 1.0 if mood == "sun" else 0.0, smoothstep(0.0, 1.0, _turn))
+
+func turn_weather(name: String, time: float) -> void:
+	_turn_clear = clear_k()
+	_turn_from = mood_base(mood)
+	_turn = 0.0
+	_turn_time = time
+	_bake_left = 0.0
+	apply_mood(name)
+
+func _tick_turn(dt: float) -> void:
+	if _turn >= 1.0: return
+	_turn = minf(_turn + dt / _turn_time, 1.0)
+	if time_name != "flow": _bake_left -= dt
+	apply_mood(mood)
 
 var dusk: DuskLights # 저녁의 불빛 (#39)
 var day_k := 1.0 # 늦은 오후에 견준 하늘빛의 밝기. 집 안에 드는 빛에 쓴다
@@ -811,7 +858,8 @@ var day_k := 1.0 # 늦은 오후에 견준 하늘빛의 밝기. 집 안에 드�
 # 달의 길은 Daylight.moon_at이 정하고, 하늘의 달과 별은 shaders/night_sky.gdshaderinc가 그린다 (#41)
 func _key_light(m: Dictionary) -> void:
 	var night := smoothstep(-3.4, -5.2, float(m.sun_alt)) # 봄의 한밤에도 해는 -5도까지만 내려간다. 그때에도 달빛이 다 차야 한다
-	sun.light_specular = lerpf(1.0, 0.25, night) # 달을 마주 보면 풀 밑의 땅이 잿빛으로 번들거렸다
+	glint = lerpf(1.0, 0.25, night)
+	sun.light_specular = glint # 달을 마주 보면 풀 밑의 땅이 잿빛으로 번들거렸다
 	if night > 0.0:
 		sun.light_color = Daylight.MOON_COLOR
 		m.sun_energy = Daylight.MOON_ENERGY * NIGHT_MOON[season] * night * float(mood_base(mood).sun_energy) / float(MOODS["sun"].sun_energy)
@@ -869,14 +917,14 @@ func _night_sky(m: Dictionary) -> void:
 	_night_k = 0.0
 	if m.has("sun_alt"):
 		var alt: float = m.sun_alt
-		var clear := 1.0 if mood == "sun" else 0.0
+		var clear := clear_k()
 		_night_k = smoothstep(-3.0, -6.0, alt) * clear * night_test.z
 		stars = smoothstep(-2.0, -5.5, alt) * STARS[season] * clear * night_test.x
 		var mo := Daylight.moon_at({"az": m.sun_az})
 		var d := Daylight.dir(mo.alt, mo.az)
-		moon = Vector4(d.x, d.y, d.z, smoothstep(3.0, -3.5, alt) * (1.0 if mood == "sun" else 0.25) * night_test.y)
+		moon = Vector4(d.x, d.y, d.z, smoothstep(3.0, -3.5, alt) * lerpf(0.25 if wx == null else 0.05, 1.0, clear) * night_test.y)
 	RenderingServer.global_shader_parameter_set("sky_moon", moon)
-	_night = Vector4(stars, Daylight.sidereal(clock, season, mood_base(mood).sun_rot), 0.0, 0.10 * smoothstep(-1.0, -5.0, float(m.get("sun_alt", 90.0))) if mood == "sun" else 0.0)
+	_night = Vector4(stars, Daylight.sidereal(clock, season, mood_base(mood).sun_rot), 0.0, 0.10 * smoothstep(-1.0, -5.0, float(m.get("sun_alt", 90.0))) * clear_k())
 	_aurora_flow()
 
 var _night := Vector4.ZERO
@@ -916,7 +964,7 @@ func _far_sun(m: Dictionary, dir: Vector3) -> void:
 	RenderingServer.global_shader_parameter_set("haze_sun", hs)
 	RenderingServer.global_shader_parameter_set("haze_back", hb)
 	var az := Vector2(dir.x, dir.z).normalized()
-	RenderingServer.global_shader_parameter_set("haze_az", Vector4(az.x, az.y, k * (1.0 if mood == "sun" else 0.4), 0.0))
+	RenderingServer.global_shader_parameter_set("haze_az", Vector4(az.x, az.y, k * lerpf(0.4, 1.0, clear_k()), 0.0))
 
 func _shade(dir: Vector3) -> void:
 	if _far_h.is_empty(): return
@@ -1016,7 +1064,8 @@ func _apply_grade(m: Dictionary) -> void:
 	env.fog_light_energy = air * (1.0 - m.aerial) / (1.0 - aerial)
 	# 낮은 곳에 짙은 공기 (shaders/haze.gdshaderinc)
 	var hc: Color = (m.haze_color as Color).srgb_to_linear() * air
-	RenderingServer.global_shader_parameter_set("haze", Vector4(hc.r, hc.g, hc.b, m.haze))
+	haze_now = Vector4(hc.r, hc.g, hc.b, m.haze)
+	RenderingServer.global_shader_parameter_set("haze", haze_now)
 	_apply_mist(g, hc)
 	_apply_wisps(m)
 
@@ -2288,18 +2337,9 @@ func _tick_wind(dt: float) -> void:
 
 var cloud_t := 0.0
 
-# 바람이 일으키는 물결 (#63). 집 앞의 물은 잔잔하게 두고(세기 0), 원해에서 키워 쓴다 (사용자가 2026-12-28에 집 앞의 낚시를 넣지 않기로 함).
-# 배의 흔들림(yard.gd)과 배의 소리(boat_sounds.gd)가 이 값을 읽는다
-var swell := Swell.new()
-var chop_fix := 0.0
-
-func _tick_swell(dt: float) -> void:
-	swell.chop = chop_fix
-	swell.tick(dt)
-
 func tick(dt: float) -> void:
-	_tick_swell(dt)
 	_tick_time(dt)
+	_tick_turn(dt)
 	_tick_shade()
 	cloud_t += dt
 	RenderingServer.global_shader_parameter_set("cloud_time", cloud_t)

@@ -184,7 +184,7 @@ def boat():
     for sx in (-1, 1):
         M = lambda p: Vector((sx * p.x, p.y, p.z))
 
-        def strip(part, A, C, va, vc, ca, cc, out):
+        def strip(part, A, C, va, vc, ca, cc, out, under=None):
             """길이를 따라 이어진 두 줄 A, C 사이의 띠."""
             ia, ic = [part.v(M(p)) for p in A], [part.v(M(p)) for p in C]
             L = [0.0]
@@ -194,11 +194,11 @@ def boat():
                 ids = [ia[i], ia[i + 1], ic[i + 1], ic[i]]
                 uv = [(va, L[i] / 4), (va, L[i + 1] / 4), (vc, L[i + 1] / 4), (vc, L[i] / 4)]
                 cs = [ca(A[i]), ca(A[i + 1]), cc(C[i + 1]), cc(C[i])]
-                n = (A[i + 1] - A[i]).cross(C[i] - A[i])
-                if (n.x * sx * (1 if sx > 0 else -1) > 0) != (out > 0):
-                    flip = True
-                else:
-                    flip = False
+                n = (A[i + 1] - A[i]).cross(C[i + 1] - A[i]) + (C[i + 1] - A[i]).cross(C[i] - A[i])
+                m = (A[i] + A[i + 1] + C[i] + C[i + 1]) / 4
+                # 바깥은 배 안의 한 점에서 멀어지는 쪽이다. x만 보고 정하면 앞뒤 끝과 겹친 널의 아래 모서리에서 면이 뒤집혀 틈으로 안이 비친다
+                to = under or Vector((m.x, m.y * 0.35, m.z - 0.45)) * out
+                flip = n.dot(to) < 0
                 if sx < 0:
                     flip = not flip
                 if flip:
@@ -217,8 +217,10 @@ def boat():
             strip(tar, mid, hi, vo + 0.07, vo + 0.10, lambda p, q=q: g(q * 0.85 * lit(p.z)), lambda p, q=q: g(q * top * lit(p.z)), 1)
             if k:  # 겹친 널의 아래 모서리
                 inn = [hull(us[k], t) - Vector((0, 0, 0.016)) for t in ts]
-                strip(tar, inn, lo, vo, vo + 0.012, lambda p: g(0.16), lambda p, q=q: g(q * 0.42 * lit(p.z)), 1)
+                strip(tar, inn, lo, vo, vo + 0.012, lambda p: g(0.16), lambda p, q=q: g(q * 0.42 * lit(p.z)), 1, Vector((0.3, 0, -1)))
             i0, i1 = [hull(us[k], t, -0.022) for t in ts], [hull(us[k + 1], t, -0.022) for t in ts]
+            # 겉널과 속널 사이의 어두운 막: 겹친 틈과 이물, 고물의 옆으로 배 안이 비치지 않게 한다
+            strip(tar, [p - Vector((0, 0, 0.03)) for p in [hull(us[k], t, -0.010) for t in ts]], [hull(us[k + 1], t, -0.010) for t in ts], vo, vo + 0.1, lambda p: g(0.10), lambda p: g(0.10), 1)
             if us[k + 1] > 0.4:
                 strip(tar, i0, i1, vo + 0.3, vo + 0.40, lambda p, q=q: g(q * 0.55), lambda p, q=q: g(q * 0.78), -1)
         # 뱃전의 테
@@ -297,9 +299,9 @@ def oar():
         for k in range(n):
             q = (k + 1) % n
             u0, u1 = 0.31 + 0.022 * k, 0.31 + 0.022 * (k + 1)
-            fresh.face([a[k], a[q], b[q], b[k]], [(u0, x0 / 4), (u1, x0 / 4), (u1, x1 / 4), (u0, x1 / 4)], [tone(x0), tone(x0), tone(x1), tone(x1)])
-    fresh.face(rings[0][::-1], [(0.5, 0.5)] * n, [g(0.60)] * n)
-    fresh.face(rings[-1], [(0.5, 0.5)] * n, [g(0.60)] * n)
+            fresh.face([a[q], a[k], b[k], b[q]], [(u1, x0 / 4), (u0, x0 / 4), (u0, x1 / 4), (u1, x1 / 4)], [tone(x0), tone(x0), tone(x1), tone(x1)])
+    fresh.face(rings[0], [(0.5, 0.5)] * n, [g(0.60)] * n)
+    fresh.face(rings[-1][::-1], [(0.5, 0.5)] * n, [g(0.60)] * n)
     return [fresh], dict(walls=[], **OAR)
 
 

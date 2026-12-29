@@ -23,6 +23,13 @@ game/godot/data/lady.json
 game/godot/data/farm.json
 game/godot/data/yard.json
 game/godot/data/beach.json
+game/godot/data/offshore.json
+game/godot/data/offshore.bin
+game/godot/data/offshore-calm.bin
+game/godot/assets/raid/
+game/godot/data/raidship.json
+game/godot/data/crew.json
+game/godot/data/crew.bin
 game/godot/data/training.json
 game/godot/data/impostor.json
 game/godot/data/trees.json

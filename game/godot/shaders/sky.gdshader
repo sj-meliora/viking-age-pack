@@ -27,6 +27,7 @@ global uniform vec3 sky_cloud_lit;
 global uniform vec3 sky_cloud_shade;
 global uniform vec3 sky_dusk;     // 노을: 해가 있는 쪽의 지평선에만 더하는 빛
 global uniform vec3 sky_under;    // 낮은 해가 밑에서 비춘 구름의 밑면 (#39)
+global uniform vec4 sky_veil;     // 비구름과 눈보라가 덮은 낮은 하늘 (sea_weather.gd). rgb: 공기의 빛, a: 물높이에서 1 m마다 가리는 정도 (0이면 없음)
 global uniform vec4 sky_belt;     // rgb: 해를 등진 하늘의 분홍 띠, a: 그 밑에 차오르는 푸른 그늘 (#39)
 global uniform vec4 sky_misc;     // x: 해 둘레의 빛, y: 눈에 보이는 하늘의 밝기(큐브맵은 1), z: 해의 원반의 밝기, w: 땅을 비추는 하늘빛의 비율
 #include "res://shaders/night_sky.gdshaderinc"
@@ -68,6 +69,11 @@ uniform float cloud_run = 450.0;      // 층이 옆으로 벌어지는 거리의
 uniform float cloud_comb = 0.7;       // 층마다 읽는 그림을 층 사이 간격의 이만큼으로 흐린다. 0이면 옛 방식
 uniform int cloud_steps = 8;          // 층의 수 (낮은 화질에서는 5)
 
+// 구름에 비치는 노을: 해가 4도 넘게 지면 식고, 15도에서 꺼진다. 전에는 한밤에도 해 쪽의 구름이 붉었고, 물에 비친 하늘은 더 붉었다
+float afterglow() {
+	return smoothstep(-0.26, -0.07, sky_sun.y);
+}
+
 vec4 cloud_volume(vec3 d, vec3 pos, vec3 sky_col, float sd) {
 	float th = 1.0 - cloud_cover + sky_night.w;
 	vec2 sun2 = normalize(sky_sun.xz + vec2(1e-4)) * (420.0 / cloud_scale);
@@ -102,7 +108,7 @@ vec4 cloud_volume(vec3 d, vec3 pos, vec3 sky_col, float sd) {
 		float core = clamp((c.r - th) * 3.2, 0.0, 1.0);
 		float l = clamp(mix(0.50 - 0.50 * core, 1.0, smoothstep(0.05, 0.85, h)) + side * 0.7, 0.0, 1.0);
 		vec3 cc = mix(sky_cloud_shade, sky_cloud_lit, l);
-		cc += sky_sun_col * (pow(sd, 5.0) * 0.45) * (1.0 - core);
+		cc += sky_sun_col * (pow(sd, 5.0) * 0.45 * afterglow()) * (1.0 - core);
 		cc += sky_under * (1.0 - 0.7 * h) * (0.30 + 0.70 * saz * saz) * (1.0 - 0.55 * core);
 		acc += cc * a * left;
 		left *= 1.0 - a;
@@ -177,7 +183,7 @@ void sky() {
 				cc = mix(sky_cloud_lit, sky_cloud_shade, shade);
 				// 해 쪽의 얇은 가장자리: 은빛 둘레
 				float rimlit = (1.0 - thick) * (1.0 - smoothstep(-0.2, 0.4, side));
-				cc += sky_sun_col * (pow(sd, 4.0) * 0.5 + 0.06) * rimlit;
+				cc += sky_sun_col * (pow(sd, 4.0) * 0.5 + 0.06) * rimlit * afterglow();
 				// 얇은 곳은 뒤의 하늘빛이 비친다
 				cc = mix(cc, col, (1.0 - thick) * 0.15);
 			} else {
@@ -185,7 +191,7 @@ void sky() {
 				float thick = clamp((n - (1.0 - cloud_cover)) * 3.0, 0.0, 1.0);
 				float shade = clamp((n2 - n) * 4.0 + thick * 0.55, 0.0, 1.0);
 				cc = mix(sky_cloud_lit, sky_cloud_shade, shade);
-				cc += sky_sun_col * pow(sd, 5.0) * (1.0 - thick) * 0.45;
+				cc += sky_sun_col * pow(sd, 5.0) * (1.0 - thick) * 0.45 * afterglow();
 			}
 			// 먼 구름은 지평선의 옅은 공기에 묻힌다
 			float far = smoothstep(0.32, 0.0, d.y);
@@ -202,8 +208,15 @@ void sky() {
 		float c = clamp(-d.y, 0.0, 1.0);
 		col = mix(sky_ground_h, sky_ground_b, clamp(1.0 - pow(1.0 - c, 50.0), 0.0, 1.0));
 	}
+	if (!AT_CUBEMAP_PASS) col *= sky_misc.y;
+	if (sky_veil.a > 0.0) { // 낮은 하늘일수록 비와 눈이 섞인 공기를 길게 지난다. 수평선에서는 땅에 끼는 공기(haze.gdshaderinc)처럼 다 가려서
+		// 물과 하늘이 이어지고, 위쪽은 옅게 덮어서 비구름의 밑면이 보인다
+		float thick = 1.0 - exp(-sky_veil.a * 130.0 / max(d.y, 0.004) * smoothstep(0.62, 0.02, d.y));
+		float hs = max(0.5 + 0.5 * dot(normalize(d.xz + vec2(1e-4)), haze_az.xy), 0.0); // 산에 낀 공기와 같은 색 (haze_rgb)
+		vec3 hc = sky_veil.rgb * mix(haze_back, vec3(1.0), smoothstep(0.0, 0.85, hs)) + haze_sun * pow(hs, 6.0);
+		col = mix(col, hc / (AT_CUBEMAP_PASS ? max(sky_misc.y, 0.05) : 1.0), thick);
+	}
 	if (!AT_CUBEMAP_PASS) {
-		col *= sky_misc.y;
 		if (d.y > 0.0 && sky_moon.w + sky_night.x > 0.0) { // 밤하늘 (#41)
 			float px = max(length(dFdx(EYEDIR)), length(dFdy(EYEDIR))); // 화소 하나의 각
 			vec4 mn = sky_moon.w > 0.0 ? night_moon(d, px) : vec4(0.0);

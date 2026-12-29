@@ -2,7 +2,9 @@ extends Node3D
 # 주인공을 띄워서 걷고 뛰게 하는 가로 화면 게임. (만드는 방법과 수치는 Claude가 정한 결정이다. game/README.md)
 
 const LABEL := {"idle": "서 있기", "walk": "걷기", "run": "뛰기"}
-const AUTO_LOW := 0.54 # 자동 화질: GPU 시간이 한 장의 시간의 이만큼보다 짧으면 해상도를 올린다 (30장에서 18 ms, 40장에서 13.5 ms)
+# 자동 화질: GPU 시간이 한 장의 시간의 이만큼보다 짧으면 해상도를 올린다 (30장에서 21 ms, 40장에서 16 ms). 한 단계(5%)를 올리면 GPU 시간이 많아야
+# 21% 늘므로, 올린 뒤에도 내리는 기준(0.84)에 닿지 않는다. 0.54였을 때에는 S24+가 30장에서 GPU 19 ms를 쓰며 55%에 머물렀다 (0.1.194)
+const AUTO_LOW := 0.64
 const AUTO_HIGH := 0.84 # 이보다 길면 내린다 (30장에서 28 ms, 40장에서 21 ms)
 # 자동 화질은 해상도를 바꿀 때마다 물결과 먼 숲의 잔무늬가 한 번에 바뀌어 화면이 떨린다(#27). 그래서 드물게만 바꾼다.
 # (Claude가 정한 결정)
@@ -10,13 +12,23 @@ const AUTO_START := 0.5 # 처음 켤 때의 배율. 예전에는 1.0에서 시�
 const AUTO_DOWN_S := 2 # 이만큼 잇달아 무거우면 낮춘다(초)
 const AUTO_UP_S := 6 # 이만큼 잇달아 가벼우면 올린다(초). 올리는 것은 주인공이 움직일 때만 한다.
 const AUTO_HOLD_S := 15.0 # 한 번 바꾼 뒤에는 이만큼 바꾸지 않는다(초)
+const RESULT_FONT := 26 # 결과 창의 글자 크기. 글이 길면 show_result가 줄인다
 const SETTINGS_PATH := "user://settings.cfg"
 # 한 초에 그리는 장수의 제한(pace.gd). Godot 4.8은 안드로이드에서 화면 버퍼를 다시 만들 때(켤 때, 다른 앱에서 돌아올 때) 이 제한을
 # 프레임 간격 조정기(Swappy)에 다시 알리지 않는다. 그러면 120 Hz 화면에서 프레임이 25, 33, 42 ms 간격으로 들쑥날쑥
 # 나가서, 게임 안의 시계로는 고른 30 fps인데도 화면이 떨린다. 그래서 1초마다 다시 알린다(#27, Claude가 정한 결정).
 var pace_fps := 40 # 지금의 장수. 시험(testrun.gd)은 0으로 두고 프레임을 하나씩 넘긴다
 var pace_pick := 40 # 사용자가 고른 장수. 화면이 고르게 낼 수 없으면 pace_fps만 30으로 낮춘다
-var pace_note := "" # 낮춘 까닭
+# 자리마다의 장수 (#26, Claude가 정한 결정): 원해는 집의 것을 모두 숨겨 GPU 시간이 집의 3분의 2라서 60장까지 올린다. S24+의 0.1.196은 원해에서
+# 60장을 청하자 60장이 고르게 나갔고(고르지 않은 몫 0%), 집에서는 19~23 ms가 들어 60장(16.7 ms)이 될 수 없었다. 버튼에서 30을 고르면 어디서나 30장이다
+const PACE_SEA := 60
+const SEA_SCALE := 0.55 # 원해의 60장에서 처음 쓸 해상도: S24+가 57%에서 13 ms였다. 60장의 내리는 기준은 14 ms다
+var pace_ok := {"home": 0, "sea": 0} # 버티지 못해 낮춘 뒤 자리 잡은 장수. 0이면 낮춘 적이 없다
+var pace_cap := 0.0 # 40장을 고르게 낼 수 없었던 화면의 주사율. 설정에 남겨서 다음에 켤 때 처음부터 30장으로 시작한다. 0이면 모른다
+var pace_try := -1 # 화면이 이제 더 올라가는지 조용히 다시 묻는 차례(초). 0보다 작으면 묻지 않는다
+var pace_ask := {} # 화면에 주사율을 청한 기록: 횟수, 청하기 전의 두 값, 청하지 못한 까닭. 재기가 적는다
+var pace_note := "" # 버튼에 덧붙이는 글
+var pace_why := "" # 낮춘 까닭. "재기"의 결과에 적는다
 var pace_bad := 0 # 고르게 내지 못한 시간(초)
 var screen_hz := 0.0
 var clock := Pace.new()
@@ -27,6 +39,7 @@ var world: World
 var hero: Hero
 var camera: Camera3D
 var input: PlayerInput
+var cam_far := 9.0 # 카메라가 물러나는 가장 먼 거리 (m)
 var cam := {"yaw": 0.55, "pitch": 0.14, "dist": 4.2, "target": Vector3(0, 1.1, 0)}
 var paused := false # 시험에서 한 프레임씩 넘길 때 멈춘다
 var cam_clear := 1.0 # 카메라가 집에 막혀 당겨진 비율 (1이면 막히지 않음)
@@ -73,6 +86,7 @@ var bench: Bench
 var interact: Interact # 가까이 있는 사람이나 물건 고르기 (#66)
 var cam_look := 0.0 # 이번 프레임에 손가락으로 화면을 돌린 크기
 var ride: BoatRide # 배에 앉아 물 위를 미끄러지는 시험 (#59)
+var sea: Sea # 원해 (sea.gd, #75)
 var use: FurnitureUse # 가구 쓰기: 앉기, 눕기, 전리품 보기 (#47)
 var talk: Talk # 사람에게 집중하기: 마주 서기와 어깨 너머의 카메라 (#67, #69)
 var act_ui: InteractUI # 할 일의 이름과 버튼 (#67)
@@ -110,6 +124,10 @@ func _ready() -> void:
 	use.setup(self)
 	ride = BoatRide.new()
 	ride.setup(self)
+	sea = Sea.new()
+	sea.visible = false
+	add_child(sea)
+	sea.setup(self)
 	talk = Talk.new()
 	talk.setup(self)
 	camera = Camera3D.new()
@@ -122,7 +140,9 @@ func _ready() -> void:
 	var vc := ConfigFile.new()
 	vc.load(SETTINGS_PATH)
 	var pick := int(vc.get_value("view", "fps", Pace.ORDER[0]))
+	pace_cap = float(vc.get_value("view", "cap", 0.0))
 	_set_smooth(pick if pick in Pace.ORDER else Pace.ORDER[0], false)
+	if pace_fps == 30 and pace_pick == 40: pace_try = 0
 	screen_hz = Pace.screen()
 	_reapply_pace()
 	_apply_quality()
@@ -207,7 +227,7 @@ func _build_ui() -> void:
 	_time_label()
 	btn_sound = _button(row2, "", _on_sound)
 	btn_photo = _button(row2, "사진", func(): take_photo(false))
-	btn_bench = _button(row2, "재기 (45초)", start_bench)
+	btn_bench = _button(row2, "재기 (1분)", start_bench)
 	input.blockers = [btn_outfit, btn_model, btn_quality, btn_smooth, btn_mood, btn_swap, btn_season, btn_time, btn_sound, btn_photo, btn_bench]
 
 	# 사람이나 물건 가까이에서만 뜨는 버튼. 화면을 돌리는 엄지손가락 가까이에 둔다
@@ -235,7 +255,7 @@ func _build_ui() -> void:
 	rv.add_theme_constant_override("separation", 14)
 	result_panel.add_child(rv)
 	result_label = Label.new()
-	result_label.add_theme_font_size_override("font_size", 26)
+	result_label.add_theme_font_size_override("font_size", RESULT_FONT)
 	rv.add_child(result_label)
 	result_buttons = HBoxContainer.new()
 	result_buttons.alignment = BoxContainer.ALIGNMENT_END
@@ -298,12 +318,21 @@ func start_bench() -> void:
 	bench.start()
 
 func _on_bench_done(r: Dictionary) -> void:
-	result_label.text = Bench.text(r)
-	result_panel.visible = true
+	show_result(Bench.text(r))
 	_update_hud(1.0)
 	print("bench ", JSON.stringify(r))
 	var f := FileAccess.open("user://bench-last.json", FileAccess.WRITE)
 	if f: f.store_string(JSON.stringify(r, " "))
+
+# 결과 창을 띄운다. 글이 길어서 창이 화면을 넘으면 들어올 때까지 글자를 줄인다: 넘치면 창의 왼쪽과 위가 잘려 읽을 수 없다
+func show_result(text: String) -> void:
+	result_label.text = text
+	result_panel.visible = true
+	var room: Vector2 = result_panel.get_viewport_rect().size * 0.98
+	for px in range(RESULT_FONT, 11, -1):
+		result_label.add_theme_font_size_override("font_size", px)
+		var need := result_panel.get_combined_minimum_size()
+		if need.x <= room.x and need.y <= room.y: break
 
 # 사진: 지금 화면을 PNG로 저장한다. with_ui가 거짓이면 화면 위의 글과 버튼을 모두 빼고,
 # 참이면 결과 창만 남기고 그 창의 버튼은 뺀다. 어디에 저장했는지는 save_picture가 정하고, 그 결과를 띄운다.
@@ -433,11 +462,15 @@ func _on_model() -> void:
 
 # 날씨: 구름 사이로 해가 나는 날과 흐린 날을 바꿔 본다 (world.gd의 MOODS)
 func _on_mood() -> void:
-	world.apply_mood("cloud" if world.mood == "sun" else "sun")
+	var to := "cloud" if world.mood == "sun" else "sun"
+	if sea != null and sea.on: # 원해에서는 하늘이 천천히 덮이고, 바람과 너울이 뒤따라 커진다 (sea_weather.gd)
+		world.turn_weather(to, SeaWeather.SKY_TIME)
+		show_toast(sea.wx.news())
+	else: world.apply_mood(to)
 	_mood_label()
 
 func _mood_label() -> void:
-	btn_mood.text = "날씨: " + ("해" if world.mood == "sun" else "흐림")
+	btn_mood.text = "날씨: " + ("해" if world.mood == "sun" else (sea.wx.title() if sea != null and sea.on else "흐림"))
 
 # 계절 (#33): 늦여름, 가을, 겨울, 봄을 차례로 바꿔 본다. 눈, 잎, 밭, 빛, 창고의 천장에 걸린 것이 함께 바뀐다 (world.gd의 set_season)
 func _on_season() -> void:
@@ -447,6 +480,7 @@ func _on_season() -> void:
 
 func _season_label() -> void:
 	btn_season.text = "계절: " + str(World.SEASON_NAMES[world.season])
+	_mood_label() # 원해의 궂은 날은 계절마다 이름이 다르다
 
 # 시각 (#37): 늦은 오후, 저녁, 밤, 아침, 낮으로 넘어가고, "흐름"이면 하루가 24분에 흐른다 (scripts/daylight.gd)
 var time_pick := "late"
@@ -469,17 +503,75 @@ func _on_smooth() -> void:
 func _set_smooth(fps: int, save: bool) -> void:
 	pace_pick = fps
 	pace_note = ""
+	pace_why = ""
+	pace_ask = {}
 	pace_bad = 0
-	if pace_fps > 0: pace_fps = fps
+	pace_ok = {"home": 0, "sea": 0}
+	pace_try = -1
+	if save: pace_cap = 0.0 # 버튼을 누르면 처음부터 다시 해 본다
+	if pace_fps > 0:
+		pace_fps = _pace_want()
+		_pace_note()
 	pace_ints.clear()
 	if save:
 		var cfg := ConfigFile.new()
 		cfg.load(SETTINGS_PATH)
 		cfg.set_value("view", "fps", fps)
+		cfg.set_value("view", "cap", 0.0)
 		cfg.save(SETTINGS_PATH)
 		_reapply_pace()
 		if Settings.level == "auto": _auto_start()
 	_smooth_label()
+
+# 지금 있는 곳에서 그릴 장수
+func _pace_want() -> int:
+	var at_sea: bool = sea != null and sea.on
+	var ok: int = pace_ok["sea" if at_sea else "home"]
+	if ok > 0: return ok
+	if pace_pick <= 30: return 30
+	if at_sea: return PACE_SEA
+	return 30 if pace_pick == 40 and pace_cap > 0.0 and not Pace.fits(40.0, pace_cap) else pace_pick
+
+func _pace_note() -> void:
+	pace_note = "" if pace_fps == pace_pick else " → %d" % pace_fps
+	if btn_smooth != null: _smooth_label()
+
+# 원해로 나가거나 집에 돌아올 때 부른다(sea.gd). 화면이 어두운 동안이라 해상도가 바뀌는 것이 보이지 않는다
+func place_pace() -> void:
+	if pace_fps <= 0: return # 시험과 재기는 장수를 따로 정한다
+	var was := pace_fps
+	pace_fps = _pace_want()
+	if pace_fps == was: return
+	pace_bad = 0
+	pace_try = -1
+	pace_ints.clear()
+	_pace_note()
+	_reapply_pace()
+	if Settings.level == "auto": _auto_start(SEA_SCALE if pace_fps == PACE_SEA and sea.on else render_scale * sqrt(float(was) / pace_fps))
+
+# 지난번에 화면이 40장에 맞는 주사율로 올라가지 않아서 30장으로 시작했을 때: 켜고 3초 뒤에 120 Hz를 한 번 청하고, 2초 뒤에 올라갔으면 40장으로 바꾼다.
+# 폰의 설정(삼성의 게임 부스터에 있는 게임 모션 부드러움 등)을 바꾼 뒤에 게임이 스스로 알아채게 한다. 올라가지 않으면 30을 다시 청한다
+func _retry_cap() -> void:
+	pace_try += 1
+	if pace_try == 3:
+		pace_ask = {"n": 1, "told": Pace.told, "mode": Pace.mode_hz}
+		Pace.ask(Pace.WANT)
+		pace_ask["err"] = Pace.ask_err
+	if pace_try < 5: return
+	pace_ask["got"] = screen_hz # 재기는 나중에 하므로, 청한 뒤의 값을 여기서 남긴다
+	pace_try = -1
+	if not Pace.fits(40.0, screen_hz):
+		Pace.ask(30.0)
+		return
+	_keep_cap(0.0)
+	place_pace()
+
+func _keep_cap(hz: float) -> void:
+	pace_cap = hz
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("view", "cap", hz)
+	cfg.save(SETTINGS_PATH)
 
 func _smooth_label() -> void:
 	btn_smooth.text = "프레임: %d%s" % [pace_pick, pace_note]
@@ -488,27 +580,43 @@ func _smooth_label() -> void:
 # 늦은 장이 섞여서, 둘 다 낮은 장수보다 더 버벅인다. 자동 화질이 해상도를 낮출 틈은 먼저 준다
 func _check_pace() -> void:
 	screen_hz = Pace.screen()
+	if pace_try >= 0 and not (bench and bench.running): _retry_cap()
 	if pace_fps <= 30: return
-	var fit := Pace.fits(pace_fps, screen_hz)
+	var fit := Pace.fits(pace_fps, screen_hz) or (pace_ints.size() >= 30 and pace_uneven() < 20.0) # 알려 준 주사율보다 잰 간격을 믿는다
 	pace_bad = pace_bad + 1 if not fit or pace_uneven() > 50.0 else 0
+	if not fit and pace_bad in [1, 4]: # 폰이 낮은 주사율을 답하면 곧바로 믿지 않고, 120 Hz를 청한 뒤 다시 본다
+		if pace_ask.is_empty(): pace_ask = {"n": 0, "told": Pace.told, "mode": Pace.mode_hz}
+		pace_ask.n += 1
+		Pace.ask(Pace.WANT)
+		pace_ask["err"] = Pace.ask_err
+		pace_ints.clear()
 	var floor_scale := Settings.level != "auto" or render_scale <= 0.501
 	if pace_bad < (6 if not fit or floor_scale else 30): return
+	var was := pace_fps
+	pace_why = ("화면이 %.0f Hz에서 올라가지 않음" % screen_hz) if not fit else "고르지 않은 장 %d%%, 해상도 %d%%, GPU %.0f ms" % [
+		int(pace_uneven()), int(round(render_scale * 100)), gpu_ms]
+	if pace_fps == 40 and not fit and not sea.on: _keep_cap(screen_hz)
 	pace_fps = 40 if pace_fps == 60 and Pace.fits(40.0, screen_hz) else 30
-	pace_note = " → %d" % pace_fps
+	pace_ok["sea" if sea.on else "home"] = pace_fps
 	pace_bad = 0
 	pace_ints.clear()
-	_smooth_label()
+	_pace_note()
+	# 한 장에 쓸 시간이 늘었으므로 해상도도 이 장수의 자리에서 다시 시작한다. 하지 않으면 40장에서 낮춘 배율과, 다시 올리지 않게 막는
+	# 표시(auto_ceiling)가 남아서 30장에서도 50%에 머문다 (S24+의 0.1.144 결과)
+	if Settings.level == "auto": _auto_start(render_scale * sqrt(float(was) / pace_fps))
 
 func _scale_key() -> String:
-	return "scale" if pace_fps <= 30 else "scale%d" % pace_fps
+	return "scale" if pace_fps <= 30 else ("scale%d" % pace_fps) + ("sea" if sea != null and sea.on else "")
 
 # 자동 화질: 지난번에 자리 잡은 배율에서 시작한다. 처음 켤 때는 가장 낮은 배율에서 시작해 천천히 올린다. 새로 고른 장수에는
 # 30장에서 자리 잡은 배율을 한 장의 시간에 맞춰 낮춰 쓴다
-func _auto_start() -> void:
+# guess: 장수가 낮아질 때 지금의 배율에서 어림한 값. 이 장수에서 자리 잡은 적이 없을 때 쓴다
+func _auto_start(guess := 0.0) -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS_PATH)
 	var base := float(cfg.get_value("auto", "scale", AUTO_START))
 	if pace_fps > 30: base = floorf(base * sqrt(30.0 / pace_fps) * 20.0 + 0.5) / 20.0
+	if guess > 0.0: base = floorf(guess * 20.0 + 0.001) / 20.0
 	render_scale = clampf(float(cfg.get_value("auto", _scale_key(), base)), 0.5, 1.0)
 	auto_heavy = 0
 	auto_light = 0
@@ -576,6 +684,7 @@ func step(dt: float) -> void:
 	hero.set_bounce(lerpf(world.bounce, 0.012, hero_in_k))
 	var look := input.take_look()
 	var stick := input.vector()
+	if sea.on: sea.tick(dt)
 	if not ride.step(dt, stick) and not use.step(dt, stick) and not talk.step(dt, stick): hero.step(dt, stick, cam.yaw)
 	interact.step(dt, not use.busy() and not ride.busy() and not talk.busy())
 	_use_ui(dt)
@@ -641,6 +750,7 @@ func _follow(dt: float, snap: bool) -> Vector2:
 
 # 카메라가 내려갈 수 있는 가장 낮은 높이: 땅과 물의 위. 물 위에서 해변을 볼 때 카메라가 물속으로 들어가지 않는다
 func _cam_floor(p: Vector3) -> float:
+	if sea.on: return sea.height(Vector2(p.x, p.z)) + 0.55
 	return maxf(world.height(p.x, p.z), 0.0) + CAM_GROUND
 
 func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom": 1.0}) -> void:
@@ -649,7 +759,7 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 	if not talk.busy():
 		cam.yaw -= look.x * 0.0065 * px
 		cam.pitch = clampf(cam.pitch + look.y * 0.004 * px, PITCH_MIN, 1.1)
-		cam.dist = clampf(cam.dist * look.zoom, 2.0, 9.0)
+		cam.dist = clampf(cam.dist * look.zoom, 2.0, cam_far)
 	var at := _follow(dt, snap)
 	var want := Vector3(at.x, hero.position.y + 1.1, at.y)
 	if use.cam_k > 0.001 and use.spot != null: use_focus = use.spot
@@ -669,10 +779,12 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 			var tk := 1.0 - exp(-dt * 4.0)
 			cam.yaw += wrapf(use_focus.cam_yaw - cam.yaw, -PI, PI) * tk
 			cam.pitch = lerpf(cam.pitch, float(use_focus.pitch) - INDOOR_PITCH, tk)
+	if sea != null and sea.on: dist += ride.back
 	var orbit := maxf(pitch, PITCH_ORBIT_MIN)
 	var tilt := orbit - pitch # 자리를 더 내리지 않고 고개만 드는 각
 	var c := cos(orbit)
 	var p: Vector3 = cam.target + Vector3(sin(cam.yaw) * c, sin(orbit), cos(cam.yaw) * c) * dist
+	if sea != null and sea.on: p.y += ride.rise # 뒤에서 솟는 큰 파도보다 높이 선다
 	# 카메라가 집 속으로 들어가지 않게 당긴다. 당길 때는 바로, 물러날 때는 천천히 움직인다.
 	var clear := world.camera_clear(cam.target, p)
 	cam_clear = clear if (snap or clear < cam_clear) else lerpf(cam_clear, clear, 1.0 - exp(-dt * 3.0))
@@ -694,6 +806,15 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 		else:
 			talk.aim(dt, look)
 			p = camera.position
+	if sea != null and sea.on:
+		if ride.nod != 0.0: camera.rotate_object_local(Vector3.RIGHT, ride.nod) # 큰 파도를 넘을 때 배를 따라 고개를 조금 들고 숙인다
+		sea.follow(camera)
+		indoor_k = 0.0
+		world.env.tonemap_exposure = world.exposure_out * float(Sea.EXPOSURE.get(world.season, 1.0))
+		world.env.adjustment_saturation = world.saturation_out
+		world.env.adjustment_contrast = world.contrast_out
+		return
+	if world.bare: return
 	world.update_reflection(camera)
 	world.update_grass(p)
 	world.farm.update(p)
