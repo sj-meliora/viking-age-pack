@@ -13,6 +13,7 @@ red: [붉은 기에서 모자란 만큼 더하는 몫, 한도(2의 거듭제곱)
 arm_fit: 참이면 원본의 팔을 게임의 팔 자리로 옮겨 놓고 읽는다(armfit.py)
 agree: 좌우가 함께 가진 굴곡만 더하는 정도(0~1). 갈비뼈의 아치와 빗장뼈는 좌우에 다 있고, 살의 얼룩은 한쪽에만 있다. 1이면 좌우의 부호가 같을 때 작은 쪽만 더한다.
 fade: 팔과 몸통의 경계나 살이 살을 가리는 경계에서 몫이 다 차는 거리(mm, 없으면 edge와 같다). 무게를 줄이기만 하면 뒤에서 무게로 나눌 때 되살아나서 선으로 끊겨 보였다. 가장 잘 보인 장의 몫을 마지막에 한 번 더 곱한다.
+one_side: {부위: [밝기, 붉은 기]} 좌우를 평균하지 않고 읽은 쪽의 값을 그대로 쓰는 몫(0~1). 원본의 빛은 한쪽에서 와서, 빗장뼈의 머리처럼 볼록한 곳은 한쪽이 밝고 다른 쪽이 어둡다. 평균하면 서로 지워져 가슴팍의 굴곡이 8분의 1만 옮겨졌다(12-29).
 skip: [{at 묶은 자세의 자리(m, 왼쪽), r [안, 밖](m)}] 고치지 않을 자리. 겨드랑이의 주름은 자리가 몇 mm만 어긋나도 옆에 밝은 점이 생긴다.
 """
 import json, os, sys
@@ -97,7 +98,8 @@ def main(cfg_path, work, glb, tex, studio, out):
         del G, A, bands, read
     have = tot > .02; tree = cKDTree(rest[have]); di, ii = tree.query(rest * [-1, 1, 1], workers=-1); near = np.clip((.016 - di) / .008, 0, 1); ga, gb = near[:, None] * acc[have][ii], near * tot[have][ii]      # 몸의 좌우는 몇 mm 다르다. 4 mm 안에서만 찾았더니 평균한 곳과 한쪽만 읽은 곳이 톱니로 갈렸다
     g = (acc + ga) / np.maximum(tot + gb, 1e-6)[:, None]; own, other = acc / np.maximum(tot, 1e-6)[:, None], ga / np.maximum(gb, 1e-6)[:, None]; two = (np.clip(np.minimum(tot, gb) / .2, 0, 1) * o.get("agree", 0))[:, None]
-    g = g * (1 - two) + np.where(own * other > 0, np.sign(own) * np.minimum(np.abs(own), np.abs(other)), 0) * two; conf = np.clip(np.maximum(best, near * best[have][ii]) / .7, 0, 1); conf = conf * conf * (3 - 2 * conf); top = np.array([o["limit"], o.get("red", [0, 0])[1]]); g = np.clip(g * conf[:, None] * [1, o.get("red", [0, 0])[0]], -top, top)           # 좌우의 평균. 읽지 못한 곳에서는 0
+    g = g * (1 - two) + np.where(own * other > 0, np.sign(own) * np.minimum(np.abs(own), np.abs(other)), 0) * two
+    side = np.stack([sum(P[:, i] * v[c] for i, n in enumerate(o["parts"]) for q, v in o.get("one_side", {}).items() if q == n) if o.get("one_side") else np.zeros(len(k)) for c in (0, 1)], 1) * np.clip(tot / .2, 0, 1)[:, None]; g = g * (1 - side) + own * side; conf = np.clip(np.maximum(best, near * best[have][ii]) / .7, 0, 1); conf = conf * conf * (3 - 2 * conf); top = np.array([o["limit"], o.get("red", [0, 0])[1]]); g = np.clip(g * conf[:, None] * [1, o.get("red", [0, 0])[0]], -top, top)           # 좌우의 평균. 읽지 못한 곳에서는 0
     for q in o.get("skip", []): e = np.linalg.norm(np.c_[np.abs(rest[:, 0]), rest[:, 1:]] - np.array(q["at"]), axis=1); g *= np.clip((e - q["r"][0]) / (q["r"][1] - q["r"][0]), 0, 1)[:, None]
     cloth = nd.distance_transform_edt(~nd.binary_dilation(B.suit(im[..., :3]), iterations=2))[r, c]; g *= np.clip(cloth / 12, 0, 1)[:, None]      # 수영복은 고치지 않는다
     new = im[..., :3].astype(float); new[r, c] = BP.to_srgb(np.clip(B.lin(im[r, c, :3] / 255.) * 2 ** (g[:, :1] + g[:, 1:] * RED), 0, 1)) * 255; inside = np.zeros((size, size), bool); inside[r, c] = True
