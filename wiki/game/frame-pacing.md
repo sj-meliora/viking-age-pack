@@ -85,7 +85,11 @@ sources:
 - **잰 것:** 0.1.194의 "재기"에 "40장에서 낮춘 까닭: 화면 30 Hz에 맞지 않음"이 적혔다. 앱에 알려진 값과 화면의 모드에 적힌 값 가운데 큰 쪽을 썼는데도 30 Hz였다. 그런데 가장 긴 간격은 42 ms로, 120 Hz의 다섯 칸과 같다.
 - **소스에서 확인한 것:** Swappy는 한 장의 시간(40장이면 25 ms)을 주사율로 바꿔 `ANativeWindow_setFrameRate`로 청한다. 청할 값이 바뀔 때에만 다시 청한다. 그리고 한 장을 내보낼 간격을 "알려진 주사율의 칸 몇 개인가"로 정한다. 그래서 화면이 30 Hz라고 알려지면 25 ms를 청해도 33.3 ms에 한 장이 나간다.
 - **0.1.196에서 알게 된 것:** 화면에 120 Hz를 청하니 30 Hz에서 60 Hz로 올랐고, 더는 오르지 않았다. 화면이 낼 수 있는 값은 10, 24, 30, 48, 60, 80, 120 Hz라고 답했다. 60 Hz가 한도라면 40장은 30 Hz에서도 60 Hz에서도 33.3 ms에 한 장이 되므로, 폰이 전력을 덜 쓰는 30 Hz를 고른 것으로 설명된다. (Claude의 해석)
-- **60 Hz로 묶는 것으로 보이는 설정:** 삼성의 One UI 7에는 게임 부스터에 "게임 모션 부드러움"이 있고, 게임의 주사율을 60 Hz와 120 Hz에서 고른다([Android Authority](https://androidauthority.com/galaxy-gaming-motion-smoothness-3509341), [TechPP](https://techpp.com/2025/01/17/how-to-change-one-ui-7-game-refresh-rate/)). 안드로이드 15도 게임을 기본 60 Hz로 두지만, 장수를 스스로 청하는 게임에는 쓰이지 않는다([Android 개발자 문서](https://developer.android.com/games/optimize/display-refresh-rate-change)). 사용자의 폰에서는 확인하기 전이다.
+- **60 Hz로 묶을 수 있는 설정 (사용자의 폰에서는 확인하기 전이다):**
+  - 화면 전체: 설정 → 디스플레이 → 부드러운 모션 및 화면 전환. "최적화"는 120 Hz까지, "일반"은 60 Hz까지다([삼성전자서비스](https://www.samsungsvc.co.kr/solution/39293)).
+  - 게임: One UI 7의 게임 부스터는 설정 앱이 아니라 Gaming Hub 앱의 옵션 더 보기(점 세 개)에서 들어간다. "개별 게임 맞춤 설정"에서 게임마다 초당 프레임 수를 고른다([삼성전자서비스](https://www.samsungsvc.co.kr/solution/3187947)). 게임의 주사율을 60 Hz와 120 Hz에서 고르는 "게임 모션 부드러움"도 게임 부스터에 있다고 하는데([Android Authority](https://androidauthority.com/galaxy-gaming-motion-smoothness-3509341)), 삼성의 안내에는 나오지 않는다. 사용자는 설정 앱에서 이 메뉴를 찾지 못했다(2026-12-29).
+  - 안드로이드 15: 게임을 기본 60 Hz로 둔다. 더 높은 값은 게임이 청해야 하고, 청해도 절전 모드나 발열 때문에 60 Hz로 묶일 수 있다([Android 개발자 문서](https://developer.android.com/games/optimize/display-refresh-rate-change)).
+- **설정으로 풀리지 않을 때 해 볼 것 (제안):** 이 게임은 안드로이드에 "게임"으로 등록되어 있다(`export_presets.cfg`의 `package/app_category=2`). 등록을 빼면 게임에만 걸리는 한도에서 벗어날 수 있다. 대신 Gaming Hub의 목록과 게임 부스터의 기능에서 빠진다. 효과가 있는지는 폰에서만 알 수 있다.
 - **고친 것 (Claude가 정한 결정, 폰에서 확인하기 전):**
   - 알려 준 주사율이 맞지 않으면 곧바로 내려가지 않고, 그리는 창에 120 Hz를 직접 청한다(`pace.gd`의 `ask`). 1초째와 4초째에 청하고, 6초가 지나도 맞지 않으면 30장으로 내려간다. 같은 창에는 나중에 청한 값이 남고, 30장으로 내려가면 Swappy가 30을 다시 청하므로 배터리를 더 쓰지 않는다.
   - 알려 준 값보다 잰 간격을 믿는다. 실제 간격이 고르면(고르지 않은 장이 20%보다 적으면) 화면이 몇 Hz라고 답하든 40장에 남는다.
