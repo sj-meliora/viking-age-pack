@@ -32,6 +32,7 @@ func setup(m) -> void:
 	pick("미니맵", [["auto", "자동 (농장에서만 숨김)"], ["on", "늘 보기"], ["off", "숨기기"]], mm.pick.show, func(v): mm.set_pick("show", v))
 	pick("지도의 위쪽", [["north", "북쪽"], ["view", "보는 쪽"]], mm.pick.up, func(v): mm.set_pick("up", v))
 	pick("지도의 자리", [["left", "왼쪽 위"], ["right", "오른쪽 위"]], mm.pick.side, func(v): mm.set_pick("side", v))
+	pick("막기와 활", [["hold", "누르고 있기"], ["tap", "한 번 누르기"]], "tap" if main.fight_ui.latch else "hold", func(v): main.set_latch(v == "tap"))
 	var close: Button = main._button(rows, "닫기", func(): panel.visible = false)
 	close.custom_minimum_size.y = 62
 	main.input.blockers.append_array([button, panel])

@@ -14,6 +14,7 @@ rm -f "$here/assets/hero"/hero-tunic*   # 옛 이름(튜닉과 허리띠만 입�
 cp "$src/outfit/hero-outfit.glb" "$src/outfit/hero-outfit-lod.glb" "$here/assets/hero/"
 cp "$src/use/hero-use.glb" "$here/assets/hero/"   # 앉기, 눕기의 동작과 맨발 (#47)
 cp "$src/use/furniture-motion.json" "$here/data/"
+cp "$src/training/training-motion.json" "$src/training/training-motion.bin" "$here/data/"   # 무술 훈련의 동작 (#68)
 python3 - "$src/scores.json" "$here/data/hero.json" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1]))["motion"]
@@ -49,6 +50,7 @@ cp "$farm/beach.json" "$here/data/beach.json"
 cp "$farm/catch.glb" "$farm/catch.png" "$here/assets/farm/" # 낚은 물고기와 추 (catch.py, #62)
 cp "$farm/training.glb" "$farm/rope.png" "$farm/rope_nrm.png" "$here/assets/farm/" # 감긴 밧줄의 그림은 해변도 쓴다 (rope.py)
 cp "$farm/training.json" "$here/data/training.json"
+cp "$farm/gear.glb" "$here/assets/farm/" # 손에 쥐는 목검, 도끼, 화살, 화살통 (gear.py, #68)
 # 레이드 배와 노 젓는 사람 (#64): 배의 모델(raidship.py), 사람의 색(rower.py), 구워 둔 동작(testrun.gd의 --test=bakecrew)
 raid="$here/../../pipeline/results/raid"
 mkdir -p "$here/assets/raid"

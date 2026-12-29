@@ -296,7 +296,7 @@ func drive(dt: float, stick: Dictionary) -> Dictionary:
 		_turn = move_toward(_turn, 0.0, dt * 1.2) if main.cam_look <= 0.5 else 0.0 # 다 온 뒤에 카메라가 뚝 멈추지 않게 한다
 		if _turn != 0.0: main.cam.yaw += _turn * dt
 		return stick
-	if main.ride.busy() or main.use.busy() or main.talk.busy():
+	if main.ride.busy() or main.use.busy() or main.talk.busy() or main.train.busy():
 		_turn = 0.0
 		return _halt()
 	_push = _push + dt if float(stick.get("m", 0.0)) > 0.3 else 0.0

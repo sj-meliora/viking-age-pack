@@ -96,7 +96,9 @@ var ride: BoatRide # 배에 앉아 물 위를 미끄러지는 시험 (#59)
 var sea: Sea # 원해 (sea.gd, #75)
 var use: FurnitureUse # 가구 쓰기: 앉기, 눕기, 전리품 보기 (#47)
 var talk: Talk # 사람에게 집중하기: 마주 서기와 어깨 너머의 카메라 (#67, #69)
+var train: Training # 무술 훈련: 말뚝과 활쏘기 (#68)
 var act_ui: InteractUI # 할 일의 이름과 버튼 (#67)
+var fight_ui: FightUI # 막기, 베기, 활 (#68)
 var dark_rect: ColorRect
 
 # 자동 화질
@@ -144,6 +146,11 @@ func _ready() -> void:
 	camera.cull_mask = 0xFFFFF & ~world.REFLECT_LAYER # 물에 비친 그림만 그리는 판은 반사 카메라만 본다
 	add_child(camera)
 	_build_ui()
+	train = Training.new()
+	add_child(train)
+	train.setup(self)
+	fight_ui.pressed.connect(train.press)
+	fight_ui.released.connect(train.release)
 	var vc := ConfigFile.new()
 	vc.load(SETTINGS_PATH)
 	var pick := int(vc.get_value("view", "fps", Pace.ORDER[0]))
@@ -254,6 +261,12 @@ func _build_ui() -> void:
 	root.add_child(act_ui)
 	act_ui.setup(input)
 	act_ui.chosen.connect(_press)
+	fight_ui = FightUI.new()
+	root.add_child(fight_ui)
+	fight_ui.setup(input)
+	var fc := ConfigFile.new()
+	fc.load(SETTINGS_PATH)
+	fight_ui.set_latch(bool(fc.get_value("fight", "latch", false)))
 	minimap = Minimap.new()
 	root.add_child(minimap)
 	minimap.setup(self)
@@ -734,8 +747,8 @@ func step(dt: float) -> void:
 	var stick := input.vector()
 	if sea.on: sea.tick(dt)
 	stick = walker.drive(dt, stick)
-	if not ride.step(dt, stick) and not use.step(dt, stick) and not talk.step(dt, stick): hero.step(dt, stick, cam.yaw)
-	interact.step(dt, not use.busy() and not ride.busy() and not talk.busy())
+	if not ride.step(dt, stick) and not use.step(dt, stick) and not talk.step(dt, stick) and not train.step(dt, stick): hero.step(dt, stick, cam.yaw)
+	interact.step(dt, not use.busy() and not ride.busy() and not talk.busy() and not train.busy())
 	_use_ui(dt)
 	world.wind_at = Vector2(hero.position.x, hero.position.z)
 	world.tick(dt)
@@ -753,6 +766,7 @@ func step(dt: float) -> void:
 func _press(i: int) -> void:
 	if ride.busy(): ride.press(i)
 	elif talk.busy(): talk.press(i)
+	elif train.busy(): pass # 싸움의 버튼은 fight_ui.gd가 따로 받는다
 	elif not use.busy(): interact.run(i)
 	elif i == 0: use.press()
 	else: use.press_sleep()
@@ -766,10 +780,12 @@ func _use_ui(dt: float) -> void:
 	elif talk.busy():
 		l = talk.labels()
 		title = talk.title()
+	elif train.busy(): pass
 	else:
 		l = interact.labels()
 		title = interact.title()
 	act_ui.update(dt, title, l)
+	fight_ui.update(dt, train.mode(), act_ui._mm())
 	var dk := maxf(use.dark, ride.dark)
 	dark_rect.visible = dk > 0.0
 	dark_rect.color.a = dk
@@ -807,7 +823,8 @@ func _cam_floor(p: Vector3) -> float:
 func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom": 1.0}) -> void:
 	var px := 720.0 / maxf(get_viewport().get_visible_rect().size.y, 1.0) # 화면의 크기와 상관없이 같은 빠르기로 돈다
 	cam_look = absf(look.x) + absf(look.y)
-	if not talk.busy():
+	if train.has_view(): train.look(look)
+	elif not talk.busy():
 		cam.yaw -= look.x * 0.0065 * px
 		cam.pitch = clampf(cam.pitch + look.y * 0.004 * px, PITCH_MIN, 1.1)
 		cam.dist = clampf(cam.dist * look.zoom, 2.0, cam_far)
@@ -857,6 +874,12 @@ func _update_camera(dt: float, snap := false, look := {"x": 0.0, "y": 0.0, "zoom
 		else:
 			talk.aim(dt, look)
 			p = camera.position
+	if train.has_view(): # 활을 들면 어깨 뒤에서 과녁을 본다
+		if snap: train.cancel()
+		else:
+			train.view(dt)
+			p = camera.position
+	if not snap: train.shake(dt)
 	if sea != null and sea.on:
 		if ride.nod != 0.0: camera.rotate_object_local(Vector3.RIGHT, ride.nod) # 큰 파도를 넘을 때 배를 따라 고개를 조금 들고 숙인다
 		sea.follow(camera)
@@ -943,6 +966,14 @@ func _start_sound() -> void:
 	add_child(sound)
 	sound.setup(self)
 	btn_sound.text = "소리: " + ("켬" if sound.on else "끔")
+
+# 막기와 활: 누르고 있기, 또는 한 번 눌러 켜고 끄기 (fight_ui.gd). 설정 창에서 고른다
+func set_latch(v: bool) -> void:
+	fight_ui.set_latch(v)
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("fight", "latch", v)
+	cfg.save(SETTINGS_PATH)
 
 func _on_sound() -> void:
 	if sound == null: return

@@ -29,7 +29,7 @@
 | [`cmu/143_18.bvh`](cmu/143_18.bvh) | Sit Down And Get Up | 주인공이 의자에 앉고 일어서기 (#47, 작업 중) | 앉는 구간과 일어서는 구간의 몸통과 팔을 옮겨 쓴다 ([`../humanoid/furniture_motion.py`](../humanoid/furniture_motion.py)). |
 | [`cmu/14_31.bvh`](cmu/14_31.bvh) | sit on stepstool, stand up | 앉아 있는 자세 (#47, 작업 중) | 앉아서 쉬는 구간의 몸통만 쓴다. |
 
-어느 구간을 쓰는지는 `motion.py`가 고른다. 걷기와 뛰기는 끝과 처음의 자세가 가장 비슷한 한 주기를 고른다. 서 있기는 발을 옮기지 않는 구간 가운데에서 몸과 고개가 가장 차분하고 끝과 처음이 비슷한 3.5초를 고른다(주인공은 3.24~6.74초). 고른 프레임은 결과의 `analysis.json`의 `motion`에 적는다.
+어느 구간을 쓰는지는 `motion.py`가 고른다. 검술과 활쏘기는 [`../humanoid/training_motion.py`](../humanoid/training_motion.py)에 적혀 있다. 걷기와 뛰기는 끝과 처음의 자세가 가장 비슷한 한 주기를 고른다. 서 있기는 발을 옮기지 않는 구간 가운데에서 몸과 고개가 가장 차분하고 끝과 처음이 비슷한 3.5초를 고른다(주인공은 3.24~6.74초). 고른 프레임은 결과의 `analysis.json`의 `motion`에 적는다.
 
 서 있기를 고르고 다듬는 방법 (Claude가 정한 결정):
 

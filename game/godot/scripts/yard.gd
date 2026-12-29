@@ -8,6 +8,7 @@ extends Node3D
 const CAM_MARGIN := 0.22 # 카메라를 벽에서 떼어 놓는 거리 (m)
 
 var w: World
+var spots := {} # 놓은 물체의 자리: 이름 → 변환 (training.gd가 말뚝과 과녁을 찾는다)
 var footprints := [] # 풀이 나지 않는 밑자리: [가운데 (x, z), 돌린 각도, 반폭]
 var oar_mesh: Mesh
 var boat_info := {}
@@ -171,6 +172,7 @@ func _place(kind: String, items: Array) -> void:
 				y = minf(y, w.height(g.x, g.z))
 		tf.origin.y = y
 		if nm == "rack3": rack_at = tf
+		spots[nm] = tf
 		for key in [nm, nm + "_grass", nm + "_refl"]:
 			if not meshes.has(key): continue
 			# 뗏장 지붕의 풀 카드 대신 마당의 풀 다발을 심는다 (world.gd의 _roof_grass, #32)

@@ -12,6 +12,7 @@ on:
       - "pipeline/results/hero/hero-8k.glb"
       - "pipeline/results/hero/outfit/*.glb"
       - "pipeline/results/hero/use/**"
+      - "pipeline/results/hero/training/**"
       - "pipeline/results/hero/scores.json"
       - "pipeline/results/longhouse/longhouse.glb"
       - "pipeline/results/longhouse/longhouse.json"
@@ -205,6 +206,7 @@ jobs:
           talk:말 걸기 시험
           lines:대화 시험
           pads:버튼 시험
+          train:무술 훈련 시험
           seaboat:원해 시험
           seatrip:원해 다녀오기 시험
           crew:노 젓는 사람 시험

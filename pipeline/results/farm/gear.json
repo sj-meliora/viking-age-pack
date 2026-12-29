@@ -1,0 +1,39 @@
+{
+ "sword": {
+  "walls": [],
+  "length": 0.8,
+  "tris": {
+   "fresh": 388,
+   "all": 388
+  }
+ },
+ "axe": {
+  "walls": [],
+  "length": 0.38,
+  "tris": {
+   "wood": 16,
+   "steel": 32,
+   "all": 48
+  }
+ },
+ "arrow": {
+  "walls": [],
+  "length": 0.755,
+  "tris": {
+   "fresh": 16,
+   "hay": 12,
+   "steel": 8,
+   "all": 36
+  }
+ },
+ "quiver": {
+  "walls": [],
+  "tris": {
+   "wood": 136,
+   "fresh": 80,
+   "hay": 60,
+   "all": 276
+  }
+ },
+ "glb_kb": 56.1
+}

@@ -172,7 +172,7 @@ func _fit() -> void:
 	paper.position = (size - sheet) * 0.5
 
 func _busy() -> bool:
-	return main.use.busy() or main.talk.busy() or not main.ride.phase in ["", "go"] or (main.bench != null and main.bench.running)
+	return main.use.busy() or main.talk.busy() or main.train.busy() or not main.ride.phase in ["", "go"] or (main.bench != null and main.bench.running)
 
 # 걸어가지 않고 바로 나간다 (사용자가 정함)
 func _set_sail() -> void:

@@ -27,6 +27,7 @@
 | `gull_*` | eleonora_diana, [freesound 345024](https://freesound.org/people/eleonora_diana/sounds/345024/) ("seagul at Arnastapi.wav") | CC0 1.0 | 울음 여섯 마디를 자르고 바람 소리를 줄임 |
 | `rain_drops`, `rain_pour` | vibe_crc, [freesound 50056](https://freesound.org/people/vibe_crc/sounds/50056/)과 [50058](https://freesound.org/people/vibe_crc/sounds/50058/) | CC0 1.0 | 낮은 울림과 7 kHz 위를 덜고 이음매를 이음 |
 | `oar_drip_*` | Yuval, freesound 197023 (위의 개울) | CC0 1.0 | 높은 소리만 남겨 1초씩 자름 |
+| `hit_wood_*`, `hit_axe_*`, `hit_shield_*`, `swing_*`, `bow_loose_*`, `arrow_hit_*` | Wildfire Games, 0 A.D. (`sling_wood`, `lumber_tree`, `shield_wood`, `pike_attack`, `bow_attack`, `arrow_dirt`). https://www.wildfiregames.com/ | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | 필요한 자리만 자르고 빠르기와 높은 소리를 고름 (`make_training.py`) |
 | `sheep_*` | Unknown Horizons Team | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | 울음 여섯을 잘라 냄 |
 | `pig_*` | MegaGlest (Titus Tscharntke) | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | 앞뒤를 자르고 크기를 맞춤 |
 
@@ -42,6 +43,7 @@
 ```sh
 python3 pipeline/sound/make_sounds.py                       # 모두 다시 만든다 (약 20초. 처음에는 0 A.D.의 꾸러미 1.4 GB를 받아 풀 자리 5 GB가 든다. numpy, scipy, ffmpeg, dpkg-deb)
 python3 pipeline/sound/make_life.py                         # 발소리와 짐승의 소리 (약 1분, 꾸러미 500 MB를 임시 폴더에 받는다)
+python3 pipeline/sound/make_training.py                     # 무술 훈련의 소리 (#68, 처음에는 1.4 GB를 받는다)
 python3 pipeline/sound/make_boat.py                         # 배의 소리 (#63, 약 10초)
 python3 pipeline/sound/make_gulls.py                        # 원해의 새 떼 (#80, 몇 초)
 python3 pipeline/sound/make_rain.py                         # 원해의 비 (몇 초)
@@ -93,6 +95,8 @@ python3 pipeline/sound/make_voice.py --check                   # 소리를 글�
 | `oar_creak_0~2.ogg`, `oar_back_0.ogg` | 0.4~1초, 한 번 | 당길 때와 되돌릴 때 노걸이의 삐걱임 |
 | `hull_lap_0~5.ogg` | 1.4초, 한 번 | 뱃전에 닿는 잔물결 하나 |
 | `splash_0~2.ogg` | 0.8초, 한 번 | 물고기가 물을 치는 소리 |
+| `hit_wood_0~4.ogg`, `hit_axe_0~3.ogg`, `hit_shield_0~2.ogg` | 0.3~0.5초, 한 번 | 말뚝을 치는 목검과 도끼, 방패로 막기 |
+| `swing_0~3.ogg`, `bow_loose_0~3.ogg`, `arrow_hit_0~3.ogg` | 0.3~0.9초, 한 번 | 휘두르는 바람, 튕기는 시위, 꽂히는 화살 |
 | `sail_flap_0~3.ogg` | 1.2~1.6초, 한 번 | 돛이 두세 번에서 다섯 번 펄럭이는 소리. 줄을 늦추거나 바람을 마주할 때, 올리고 내릴 때 난다 |
 | `gull_0~5.ogg` | 1.6~2.3초, 한 번 | 절벽의 갈매기 여러 마리가 겹쳐 우는 한 마디 |
 | `rain_drops.ogg`, `rain_pour.ogg` | 9초와 12초쯤, 되풀이 | 방울이 하나하나 들리는 비와 세차게 쏟아지는 비 |

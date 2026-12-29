@@ -29,6 +29,7 @@ python3 pipeline/structures/larder.py pipeline/results/farm        # 식료품 �
 python3 pipeline/structures/yard.py pipeline/results/farm          # 우물, 장작더미, 창고, 돼지우리의 움막과 여물통
 python3 pipeline/structures/beach.py pipeline/results/farm         # 해변의 선착장, 배, 덕장, 통, 함지, 훈제막
 python3 pipeline/structures/catch.py pipeline/results/farm         # 낚시의 대구, 검정대구, 활석 추
+python3 pipeline/structures/gear.py pipeline/results/farm          # 손에 쥐는 목검, 손도끼, 화살, 화살통 (#68)
 python3 pipeline/structures/training.py pipeline/results/farm      # 수련장의 과녁, 도끼 과녁, 검술 말뚝, 걸상, 장작 받침
 python3 pipeline/structures/rope.py pipeline/results/farm          # 감긴 밧줄의 그림 두 장 (rope.png, rope_nrm.png)
 python3 pipeline/structures/farm_layout.py pipeline/results/farm   # 울타리, 문, 길, 밭의 자리. pipeline/terrain/bake.py를 먼저 돌린다

@@ -1,0 +1,294 @@
+{
+ "fps": 60,
+ "post": {
+  "sword": 1.42,
+  "axe": 1.16
+ },
+ "clips": {
+  "train_in": 1.15,
+  "train_guard": 3.2,
+  "train_out": 1.15,
+  "sword_cut1": 1.2667,
+  "sword_cut2": 1.2667,
+  "sword_cut3": 1.5667,
+  "sword_cut1s": 1.45,
+  "sword_cut2s": 1.3167,
+  "sword_cut2c": 1.2667,
+  "sword_cut3c": 1.6667,
+  "sword_cut2sc": 1.3167,
+  "axe_cut1": 1.2667,
+  "axe_cut2": 1.3167,
+  "axe_cut3": 1.5667,
+  "axe_cut1s": 1.6,
+  "axe_cut2s": 1.3167,
+  "axe_cut2c": 1.3167,
+  "axe_cut3c": 1.6667,
+  "axe_cut2sc": 1.3167,
+  "train_raise": 0.2,
+  "train_shield": 2.8,
+  "train_lower": 0.2,
+  "bow_in": 1.15,
+  "bow_out": 1.15,
+  "bow_nock": 1.35,
+  "bow_ready": 3.4,
+  "bow_pull": 1.1,
+  "bow_lower": 1.1,
+  "bow_hold": 2.6,
+  "bow_loose": 1.2
+ },
+ "hit": {
+  "sword_cut1": [
+   [
+    0.4833,
+    1.3,
+    "blade",
+    -1
+   ]
+  ],
+  "sword_cut2": [
+   [
+    0.4667,
+    1.2,
+    "blade",
+    1
+   ]
+  ],
+  "sword_cut3": [
+   [
+    0.6667,
+    1.42,
+    "blade",
+    -1
+   ]
+  ],
+  "sword_cut1s": [
+   [
+    0.28,
+    1.05,
+    "shield",
+    0
+   ],
+   [
+    0.6167,
+    1.5,
+    "blade",
+    -1
+   ]
+  ],
+  "sword_cut2s": [
+   [
+    0.4833,
+    0.6,
+    "blade",
+    -1
+   ]
+  ],
+  "sword_cut2c": [
+   [
+    0.4667,
+    1.2,
+    "blade",
+    1
+   ]
+  ],
+  "sword_cut3c": [
+   [
+    0.6667,
+    1.42,
+    "blade",
+    -1
+   ]
+  ],
+  "sword_cut2sc": [
+   [
+    0.4833,
+    0.6,
+    "blade",
+    -1
+   ]
+  ],
+  "axe_cut1": [
+   [
+    0.4667,
+    1.36,
+    "blade",
+    -1
+   ]
+  ],
+  "axe_cut2": [
+   [
+    0.4667,
+    1.16,
+    "blade",
+    1
+   ]
+  ],
+  "axe_cut3": [
+   [
+    0.6667,
+    1.44,
+    "blade",
+    -1
+   ]
+  ],
+  "axe_cut1s": [
+   [
+    0.4167,
+    1.46,
+    "blade",
+    -1
+   ],
+   [
+    0.86,
+    1.05,
+    "shield",
+    0
+   ]
+  ],
+  "axe_cut2s": [
+   [
+    0.4833,
+    0.52,
+    "blade",
+    -1
+   ]
+  ],
+  "axe_cut2c": [
+   [
+    0.4667,
+    1.16,
+    "blade",
+    1
+   ]
+  ],
+  "axe_cut3c": [
+   [
+    0.6667,
+    1.44,
+    "blade",
+    -1
+   ]
+  ],
+  "axe_cut2sc": [
+   [
+    0.4833,
+    0.52,
+    "blade",
+    -1
+   ]
+  ]
+ },
+ "grip": {
+  "R": [
+   [
+    -5e-05,
+    0.085,
+    0.028
+   ],
+   [
+    0.78801,
+    0.61566,
+    0.00135
+   ],
+   [
+    -0.61566,
+    0.78801,
+    -0.00105
+   ]
+  ],
+  "L": [
+   [
+    2e-05,
+    0.085,
+    0.028
+   ],
+   [
+    0.0,
+    1.0,
+    -0.0
+   ],
+   [
+    -1.0,
+    0.0,
+    0.00076
+   ]
+  ],
+  "nock": [
+   0.00995,
+   0.105,
+   0.03002
+  ]
+ },
+ "draw": 0.665,
+ "brace": 0.17,
+ "bones": [
+  "root",
+  "hips",
+  "belt_strap.01",
+  "belt_strap.02",
+  "belt_strap.03",
+  "belt_strap.04",
+  "belt_strap.05",
+  "belt_strap.06",
+  "belt_strap.07",
+  "belt_strap.08",
+  "spine",
+  "chest",
+  "upper_chest",
+  "neck",
+  "head",
+  "ponytail.01",
+  "ponytail.02",
+  "ponytail.03",
+  "shoulder.L",
+  "upper_arm.L",
+  "forearm.L",
+  "forearm_twist.L",
+  "hand.L",
+  "index.01.L",
+  "index.02.L",
+  "index.03.L",
+  "middle.01.L",
+  "middle.02.L",
+  "middle.03.L",
+  "pinky.01.L",
+  "pinky.02.L",
+  "pinky.03.L",
+  "ring.01.L",
+  "ring.02.L",
+  "ring.03.L",
+  "thumb.01.L",
+  "thumb.02.L",
+  "thumb.03.L",
+  "upper_arm_twist.L",
+  "shoulder.R",
+  "upper_arm.R",
+  "forearm.R",
+  "forearm_twist.R",
+  "hand.R",
+  "index.01.R",
+  "index.02.R",
+  "index.03.R",
+  "middle.01.R",
+  "middle.02.R",
+  "middle.03.R",
+  "pinky.01.R",
+  "pinky.02.R",
+  "pinky.03.R",
+  "ring.01.R",
+  "ring.02.R",
+  "ring.03.R",
+  "thumb.01.R",
+  "thumb.02.R",
+  "thumb.03.R",
+  "upper_arm_twist.R",
+  "thigh.L",
+  "shin.L",
+  "foot.L",
+  "toe.L",
+  "thigh.R",
+  "shin.R",
+  "foot.R",
+  "toe.R"
+ ]
+}

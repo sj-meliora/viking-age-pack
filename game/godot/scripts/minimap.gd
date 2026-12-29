@@ -66,7 +66,7 @@ func wanted() -> bool:
 	return pick.show == "on" or (pick.show == "auto" and bool(SHOW.get(place(), true)))
 
 func _away() -> bool:
-	return main.talk.busy() or maxf(main.use.dark, main.ride.dark) > 0.3 \
+	return main.talk.busy() or main.train.has_view() or maxf(main.use.dark, main.ride.dark) > 0.3 \
 		or main.sheet.visible or (place() == "sea" and main.ride.phase != "go")
 
 func step(dt: float) -> void:

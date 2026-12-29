@@ -377,10 +377,10 @@ func _apply_pose(dt: float) -> void:
 			var node: AnimationNodeAnimation = rig.bt.get_node(["ua", "ub"][i])
 			if node.animation != StringName(c.name): node.animation = c.name
 			var len: float = rig.use[c.name]
-			tree.set("parameters/%s_seek/seek_request" % ["ua", "ub"][i], fmod(c.t, len) if c.name in USE_LOOPS else minf(c.t, len))
+			tree.set("parameters/%s_seek/seek_request" % ["ua", "ub"][i], fmod(c.t, len) if c.name in use_loops else minf(c.t, len))
 		tree.set("parameters/uab/blend_amount", use_mix)
 	tree.advance(0.0)
-	if use_on: _lap()
+	if use_on and use_lap: _lap()
 
 # 한 프레임을 넘긴다. stick: {x, y, m, run} (화면 기준: x는 오른쪽, y는 아래), cam_yaw: 카메라의 방향
 func step(dt: float, stick: Dictionary, cam_yaw: float) -> void:
@@ -472,7 +472,9 @@ func step(dt: float, stick: Dictionary, cam_yaw: float) -> void:
 # 동작과 맨발은 따로 된 GLB(hero-use.glb)에 있다. 주인공과 뼈대가 같아서, 동작을 주인공의 AnimationPlayer에 넣어 쓴다.
 # 맨몸 모델에는 허리띠의 뼈가 없으므로 그 뼈의 트랙은 뺀다.
 
-const USE_LOOPS := ["sit", "lie"]
+var use_loops := ["sit", "lie"] # 되풀이하는 동작. 다른 스크립트가 더 넣는다
+var use_more: Array[Callable] = [] # 모델에 동작을 더 붙이는 것 (training.gd). 모델을 처음 쓸 때 한 번씩 부른다
+var use_lap := true # 넓적다리를 들면 튜닉을 앉은 모양으로 바꾸는가
 const LAP := [35.0, 85.0] # 넓적다리를 이만큼(도) 들면 튜닉의 뒷자락이 의자 위에 깔린다 (pipeline/humanoid/lap.py)
 var drive = null # Vector2: 이 방향으로 스스로 걷는다
 var use_src: Node3D
@@ -512,7 +514,7 @@ func _use_ready(r: Dictionary) -> void:
 			var bone := str(an.track_get_path(i)).get_slice(":", 1)
 			if sk.find_bone(bone) < 0: an.remove_track(i)
 			else: an.track_set_path(i, NodePath(base + ":" + bone))
-		an.loop_mode = Animation.LOOP_LINEAR if a in USE_LOOPS else Animation.LOOP_NONE
+		an.loop_mode = Animation.LOOP_LINEAR if a in use_loops else Animation.LOOP_NONE
 		if lib.has_animation(a): lib.remove_animation(a)
 		lib.add_animation(a, an)
 		r.use[a] = an.length
@@ -532,6 +534,7 @@ func _use_ready(r: Dictionary) -> void:
 		_tune_materials(f)
 		r.feet = f
 	r.flex = {"hips": sk.find_bone("hips"), "L": sk.find_bone("thigh.L"), "R": sk.find_bone("thigh.R")}
+	for f in use_more: f.call(r)
 
 func play_use(clip: String, fade: float) -> void:
 	_use_ready(rig)
