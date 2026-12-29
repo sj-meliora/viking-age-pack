@@ -141,6 +141,35 @@ def no_fins(p, thin):
     return {**{k: (v[used] if isinstance(v, np.ndarray) and len(v) == len(p["pos"]) else v) for k, v in p.items()}, "tri": new[tri]}
 
 
+def shoulder_line(P, x, neck):
+    """몸을 앞에서 볼 때 어깨선의 높이(m)를 옆 자리 x마다 읽는다. 목에 가까운 곳(neck 안쪽)은 목이 아니라 어깨가 시작하는 높이로 둔다. 좌우의 평균을 써서 양쪽을 같게 자른다"""
+    at = np.arange(neck, .2, .01); top = [np.mean([P[(np.abs(P[:, 0] * s - a) < .008) & (P[:, 2] > np.median(P[:, 2])), 2].max() for s in (1, -1)]) for a in at]; top = np.convolve(np.pad(top, 1, "edge"), (.25, .5, .25), "valid")
+    return np.interp(np.abs(x), at, top)
+
+
+def cut_off(p, own, f):
+    """own인 삼각형에서 f가 0보다 작은 쪽을 잘라 낸다. 걸친 삼각형은 f = 0인 선에서 나누므로 자른 자리가 톱니가 되지 않는다"""
+    keep = p["tri"][~own | (f[p["tri"]] >= 0).all(1)].tolist(); cut = p["tri"][own & (f[p["tri"]] < 0).any(1) & (f[p["tri"]] >= 0).any(1)]; n = len(p["pos"]); made, ends = {}, []
+    def on(a, b):
+        k = (min(a, b), max(a, b))
+        if k not in made: made[k] = n + len(ends); ends.append((k[0], k[1], f[k[0]] / (f[k[0]] - f[k[1]])))
+        return made[k]
+    for t in cut:
+        while not (f[t[0]] >= 0 and f[t[2]] < 0): t = np.roll(t, 1)                             # 남는 점이 맨 앞에, 잘리는 점이 맨 뒤에 오게 돌린다
+        a, b, c = map(int, t)
+        if f[b] >= 0: m, o = on(b, c), on(a, c); keep += [[a, b, m], [a, m, o]]
+        else: keep.append([a, on(a, b), on(a, c)])
+    out = {k: v for k, v in p.items()}
+    if ends:
+        a, b, r = np.array([e[0] for e in ends]), np.array([e[1] for e in ends]), np.array([e[2] for e in ends])[:, None]; mix = lambda v: np.concatenate([v, (v[a] * (1 - r) + v[b] * r).astype(v.dtype)])
+        for k in ("pos", "nrm", "uv", "color"):
+            if k in p: out[k] = mix(p[k])
+        out["nrm"][n:] /= np.linalg.norm(out["nrm"][n:], axis=1, keepdims=True); B = p["joints"].max() + 1; W = np.zeros((n, B)); np.add.at(W, (np.arange(n)[:, None], p["joints"]), p["weights"]); W = W[a] * (1 - r) + W[b] * r; o = np.argsort(-W, 1)[:, :4]; j, w = norm_w(o, np.take_along_axis(W, o, 1))
+        out["joints"] = np.concatenate([p["joints"], j]); out["weights"] = np.concatenate([p["weights"], w])
+    tri = np.array(keep); used = np.unique(tri); new = np.zeros(len(out["pos"]), int); new[used] = np.arange(len(used))
+    return {**{k: (v[used] if isinstance(v, np.ndarray) and len(v) == len(out["pos"]) else v) for k, v in out.items()}, "tri": new[tri]}
+
+
 def to_g(p):
     q = dict(p); q["pos"] = p["pos"] @ CB.T; q["nrm"] = p["nrm"] @ CB.T; return q
 
@@ -172,12 +201,10 @@ def main(cfg_path, out, dest):
         print("흘러내린 머리의 아래: 뒤로 가장 많이 %.0f mm 밀고, 폭을 가장 많이 %.0f%%로 좁힘" % (at("push").max() * 1000, at("narrow").min() * 100))
     LC = cfg.get("hair", {}).get("lining_cut")
     if LC:
-        # 흘러내린 머리의 안쪽 면(그림의 오른쪽 위 칸, 짙은 갈색): 드레스가 가리던 아래쪽 모서리가, 등이 드러난 몸에서는 성긴 옆 가닥 사이로 어두운 네모 조각으로
-        # 보였다(12-28). 어깨보다 낮은 곳은 등에 얹혀 있어서 안쪽이 보이지 않으므로 뺀다
-        c = hair["uv"][hair["tri"]].mean(1); lin = (c[:, 0] > 0.754) & (c[:, 1] < 0.103); z = hair["pos"][hair["tri"]][:, :, 2].min(1); low = lin & (z < LC["below"])
-        # 바로 옆 칸(목 옆에서 앞을 보는 면)은 앞에서 보이므로, 어깨 뒤로 숨는 아래 끝(front_below)만 뺀다. 높이 1.45 m까지 뺐더니 앞에서 목 옆의 머리카락이 네모나게 잘렸다(12-29)
-        low |= (c[:, 0] > 0.754) & (c[:, 1] >= 0.103) & (c[:, 1] < 0.17) & (z < LC.get("front_below", 0))
-        hair["tri"] = hair["tri"][~low]; print("흘러내린 머리의 안쪽 면: 높이 %.2f m 아래의 삼각형 %d개를 뺌 (안쪽 면 %d개 중)" % (LC["below"], low.sum(), lin.sum()))
+        # 흘러내린 머리의 안쪽 면(그림의 오른쪽 위 칸, 짙은 갈색)과 바로 옆 칸(목 옆에서 앞을 보는 면): 어깨 뒤로 숨는 아래쪽이, 등이 드러난 몸에서는 성긴 옆 가닥 사이로
+        # 어두운 네모 조각으로 보였다(12-28). 삼각형을 통째로 뺐더니 앞에서 어깨선 위로 톱니가 드러났다(사용자가 12-29에 짚음). 어깨선 바로 아래의 선에서 삼각형을 나눠 자른다
+        c = hair["uv"][hair["tri"]].mean(1); own = (c[:, 0] > 0.754) & (c[:, 1] < 0.17); before = len(hair["tri"]); q = hair["pos"]
+        hair = cut_off(hair, own, q[:, 2] - shoulder_line(limb["pos"], q[:, 0], LC["neck"]) + LC["under"]); print("흘러내린 머리의 안쪽 면: 어깨선의 %.0f mm 아래에서 자름 (삼각형 %d → %d개)" % (LC["under"] * 1000, before, len(hair["tri"])))
     w = Writer()
     # 뼈: 노드의 자리는 부모에 대한 상대값 (뿌리만 C를 곱한다)
     Wg = np.einsum("ij,njk->nik", np.block([[CB, np.zeros((3, 1))], [np.zeros((1, 3)), np.ones((1, 1))]]), rest)
