@@ -1,0 +1,125 @@
+// 메인 화면과 놀이 화면의 시안 셋씩, 그리고 화면의 흐름을 실제 게임 화면 위에 그린다 (#98).
+//
+// 쓰는 법: node game/design/ui_options.cjs <바탕 폴더> <글꼴 폴더> <나갈 폴더>
+//   바탕 폴더: SCREEN=1560x720 sh tools/godot.sh --fixed-fps 30 -- --test=uifilm --who=wife --out=<바탕 폴더>
+//   글꼴 폴더: Google Fonts의 GowunBatang-Regular.ttf, GowunBatang-Bold.ttf, IBMPlexSansKR-Medium.ttf (모두 SIL OFL 1.1)
+// 화면의 비율은 S24+(3120 × 1440)와 같다. 단위는 게임과 같이 높이가 720이다. 1 mm는 약 10.4 단위다.
+const fs = require('fs'), path = require('path');
+const { chromium } = require('playwright');
+const [bg, fonts, out] = process.argv.slice(2);
+const UI = path.join(__dirname, '..', '..', 'pipeline', 'results', 'ui');
+const uri = (p, t) => `data:${t};base64,${fs.readFileSync(p).toString('base64')}`;
+const shot = n => uri(path.join(bg, n + '.png'), 'image/png');
+const NAME = '피요르드의 집'; // 자리를 보이려는 임시 이름. 사용자가 고른다
+
+// 한 가지 색으로 그린 아이콘 (24 × 24)
+const ICON = {
+  pause: '<path d="M7 5h3.4v14H7zM13.6 5H17v14h-3.4z"/>',
+  gear: '<path fill-rule="evenodd" d="M10.3 2h3.4l.5 2.7 1.7.7 2.3-1.6 2.4 2.4-1.6 2.3.7 1.7 2.7.5v3.4l-2.7.5-.7 1.7 1.6 2.3-2.4 2.4-2.3-1.6-1.7.7-.5 2.7h-3.4l-.5-2.7-1.7-.7-2.3 1.6-2.4-2.4 1.6-2.3-.7-1.7-2.7-.5v-3.4l2.7-.5.7-1.7-1.6-2.3 2.4-2.4 2.3 1.6 1.7-.7zM12 8.4a3.6 3.6 0 100 7.2 3.6 3.6 0 000-7.2z"/>',
+  talk: '<path d="M4 4h16v11.5h-8.6L6.6 20v-4.5H4z"/>',
+  fish: '<path d="M2.5 12c3-4.6 9-5.6 14-1.6L21.5 7v10l-5-3.4c-5 4-11 3-14-1.6z"/>',
+  sail: '<path d="M11 2.5h1.8v2H18v8.5h-5.2v2.5H21c-1.2 3.6-3.2 5-9 5s-7.8-1.4-9-5h8V13H6V4.5h5z"/>',
+};
+const icon = (n, s, c) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="${c}" style="flex:none;display:block">${ICON[n]}</svg>`;
+const at = (css, html) => `<div style="position:absolute;${css}">${html}</div>`;
+const screen = (name, over) => `<div class="screen"><img src="${shot(name)}">${over}</div>`;
+
+// ---- 메인 화면
+const titles = {
+  '가. 풍경만': screen('title',
+    at('left:0;top:0;width:100%;height:46%;background:linear-gradient(#0a0c1899,#0a0c1800)', '') +
+    at('left:86px;top:64px', `<div class="name" style="font-size:78px">${NAME}</div>`) +
+    at('left:0;right:0;bottom:44px;text-align:center', '<span class="soft" style="font-size:27px">화면을 누르면 이어서 시작해요</span>') +
+    at('right:48px;top:40px;opacity:.85;filter:drop-shadow(0 1px 4px #000a)', icon('gear', 44, '#fff'))),
+  '나. 글자 차림표': screen('title',
+    at('right:0;top:0;width:52%;height:100%;background:linear-gradient(270deg,#080a12d9,#080a1299 45%,#080a1200)', '') +
+    at('right:96px;top:92px;text-align:right', `<div class="name" style="font-size:72px">${NAME}</div>
+      <div class="list"><b>이어하기</b><i>여름 저녁, 선착장</i><p>새로 시작</p><p>설정</p><p>끝내기</p></div>`)),
+  '다. 나무 간판': screen('title',
+    at('right:84px;top:44px;width:476px;height:632px', `<div class="wood"><div class="name dark" style="font-size:50px;margin:8px 0 22px">${NAME}</div>
+      <div class="plank red">이어하기</div><div class="plank">새로 시작</div><div class="plank">설정</div><div class="plank">끝내기</div></div>`)),
+};
+
+// ---- 놀이 화면: 가만히 있을 때, 할 일이 있을 때, 원해
+const stick = {
+  '나': at('left:140px;bottom:122px', '<div class="ring"><div class="knob"></div></div>'),
+  '다': at('left:140px;bottom:122px', '<div class="ring bone"><div class="knob bone"></div></div>'),
+};
+const act = {
+  '가': (n, l) => l.map((t, i) => at(`right:60px;bottom:${81 + i * 112}px`, `<div class="bare">${t[1]}${icon(t[0], 40, '#fff')}</div>`)).join('') +
+    (n ? at(`right:60px;bottom:${81 + l.length * 112}px`, `<div class="who">${n}</div>`) : ''),
+  '나': (n, l) => l.map((t, i) => at(`right:60px;bottom:${81 + i * 112}px`, `<div class="pill ${i ? 'two' : ''}">${t[1]}</div>`)).join('') +
+    (n ? at(`right:60px;width:226px;text-align:center;bottom:${81 + l.length * 112}px`, `<span class="who plate">${n}</span>`) : ''),
+  '다': (n, l) => l.map((t, i) => at(`right:60px;bottom:${81 + i * 112}px`, `<div class="tag"><span class="disc">${icon(t[0], 52, '#3b2618')}</span>${t[1]}</div>`)).join('') +
+    (n ? at(`right:60px;width:270px;text-align:center;bottom:${84 + l.length * 112}px`, `<span class="who paper">${n}</span>`) : ''),
+};
+const menu = {
+  '가': at('right:48px;top:36px;opacity:.6;filter:drop-shadow(0 1px 3px #000c)', icon('pause', 44, '#fff')),
+  '나': at('right:40px;top:32px', `<div class="round">${icon('pause', 38, '#fff')}</div>`),
+  '다': at('right:40px;top:30px', `<div class="disc" style="width:82px;height:82px">${icon('pause', 42, '#3b2618')}</div>`),
+};
+const plays = {};
+for (const [k, full] of [['가', '가. 비우기'], ['나', '나. 옅게 남기기'], ['다', '다. 나무와 뼈']]) {
+  const base = (stick[k] || '');
+  plays[full] = [
+    ['가만히 볼 때', screen('yard', base + menu[k])],
+    ['사람 곁에 갔을 때', screen('near', base + menu[k] + act[k]('아내', [['talk', '말 걸기']]))],
+    ['원해', screen('sea', base + menu[k] + act[k]('', [['fish', '낚시하기'], ['sail', '돛 올리기']]))],
+  ];
+}
+
+// ---- 화면의 흐름
+const box = (x, y, w, t, sub, c) => at(`left:${x}px;top:${y}px;width:${w}px`, `<div class="box ${c}"><b>${t}</b><span>${sub}</span></div>`);
+const flow = `<div class="flow"><svg width="1560" height="980" style="position:absolute;left:0;top:0"><defs><marker id="a" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto-start-reverse"><path d="M0 0L9 4.5L0 9z" fill="#5a4a3a"/></marker></defs>
+  <g stroke="#5a4a3a" stroke-width="3" fill="none" marker-end="url(#a)">
+  <path d="M340 180H438"/><path d="M740 180H838"/>
+  <path d="M590 250V408" marker-start="url(#a)"/><path d="M990 250V408" marker-start="url(#a)"/><path d="M840 480H742" marker-start="url(#a)"/>
+  <path d="M900 408L720 252"/><path d="M1140 180H1218" marker-start="url(#a)"/><path d="M1370 250V408" marker-start="url(#a)"/>
+  <path d="M990 552V668" stroke-dasharray="8 8" marker-start="url(#a)"/></g></svg>
+  ${box(40, 108, 300, '켤 때의 화면', '지금은 회색 화면', 'fix')}${box(440, 108, 300, '메인 화면', '이어하기, 새로 시작, 설정, 끝내기', 'new')}${box(840, 108, 300, '놀이', '농장, 집 안, 원해', 'has')}${box(1220, 108, 300, '확대 지도', '미니맵을 눌러 엶', 'has')}
+  ${box(440, 410, 300, '설정', '미니맵 (화질, 소리, 조작을 더함)', 'fix')}${box(840, 410, 300, '일시정지', '계속하기, 설정, 메인 화면으로', 'new')}${box(1220, 410, 300, '어디로 갈까요?', '원해, 대도시, 집', 'has')}
+  ${box(840, 670, 300, '저절로 멈춤', '다른 앱으로 넘어가면 멈추고 저장', 'new')}
+  ${at('left:40px;top:640px;width:700px', '<div class="note"><b>놀이 위에 잠깐 뜨는 것</b><br>있음: 할 일의 버튼, 이야기, 짧은 알림, 조작 안내<br>병합 전: 훈련의 버튼(#88), 자막(#87)<br>만드는 동안만: 디버그, 재기의 결과</div>')}
+  ${at('left:40px;top:890px', '<div class="key"><i class="has"></i>있음 <i class="fix"></i>있지만 고칠 것 <i class="new"></i>새로 만들 것</div>')}
+  ${at('left:40px;top:28px;font-size:34px;font-weight:700', '화면의 목록과 흐름')}</div>`;
+
+const css = `
+@font-face{font-family:B;src:url(${uri(path.join(fonts, 'GowunBatang-Regular.ttf'), 'font/ttf')})}
+@font-face{font-family:B;font-weight:700;src:url(${uri(path.join(fonts, 'GowunBatang-Bold.ttf'), 'font/ttf')})}
+@font-face{font-family:S;src:url(${uri(path.join(fonts, 'IBMPlexSansKR-Medium.ttf'), 'font/ttf')})}
+*{box-sizing:border-box}body{margin:0;width:1560px;font-family:S;background:#f3efe6;color:#2b1d12;word-break:keep-all}
+.cap{font-size:32px;padding:16px 26px}.cap b{font-family:S}.cap span{color:#75624e;margin-left:16px}
+.screen{position:relative;width:1560px;height:720px;overflow:hidden}.screen img{width:1560px;height:720px;display:block}
+.name{font-family:B;font-weight:700;color:#fdf6e6;letter-spacing:.02em;text-shadow:0 2px 14px #000a,0 1px 3px #0009}.name.dark{color:#3b2618;text-shadow:none;text-align:center}
+.soft{color:#fff;text-shadow:0 1px 8px #000,0 0 3px #000b}
+.list{margin-top:62px;font-family:B;color:#fdf6e6;font-size:36px;text-shadow:0 1px 6px #000a}.list b{display:block;font-size:46px}.list i{display:block;font:22px S;color:#e6cf9c;margin:2px 0 26px}.list p{margin:0 0 26px}
+.wood{width:100%;height:100%;border:solid;border-width:50px 62px;border-image:url(${uri(path.join(UI, 'frame-farm.png'), 'image/png')}) 112 140 / 50px 62px stretch;background:#ecdcb6 padding-box;padding:20px 24px;filter:drop-shadow(0 8px 18px #0009)}
+.plank{height:84px;margin:0 0 14px;border-radius:8px;border:3px solid #3b2618;background:#d8bd86;font:700 31px/76px B;text-align:center}.plank.red{background:#b02a1c;color:#fdf0d8}
+.ring{width:186px;height:186px;border-radius:50%;border:2px solid #ffffff55;background:#ffffff14;display:grid;place-items:center}.knob{width:70px;height:70px;border-radius:50%;background:#ffffff66}
+.ring.bone{border:7px solid #3b2618cc;background:#ecdfc033;box-shadow:inset 0 0 0 3px #ecdfc0aa}.knob.bone{width:78px;height:78px;background:#ecdfc0;border:5px solid #3b2618}
+.round{width:80px;height:80px;border-radius:50%;background:#17171499;display:grid;place-items:center}
+.disc{width:84px;height:84px;border-radius:50%;background:radial-gradient(#f3e8cd 55%,#dccda6);border:6px solid #3b2618;display:grid;place-items:center;box-shadow:0 3px 8px #0007}
+.bare{height:98px;display:flex;align-items:center;gap:16px;color:#fff;font-size:36px;text-shadow:0 1px 6px #000,0 0 3px #000d}.bare svg{filter:drop-shadow(0 1px 3px #000c)}
+.pill{height:98px;min-width:226px;padding:0 44px;border-radius:49px;background:#171714a8;border:3px solid #ffffffe0;color:#fff;font-size:35px;display:grid;place-items:center}.pill.two{border:2px solid #ffffff8c;background:#1717148a}
+.tag{height:98px;min-width:270px;display:flex;align-items:center;gap:16px;padding-right:34px;border-radius:49px;background:#e7d5a9;border:4px solid #3b2618;font:700 33px B;box-shadow:0 4px 10px #0007}.tag .disc{margin-left:3px;box-shadow:none}
+.who{color:#fff0c9;font-size:30px;text-shadow:0 1px 5px #000,0 0 3px #000c}.who.plate{background:#17171480;border-radius:12px;padding:4px 16px;text-shadow:none}.who.paper{font:700 28px B;background:#e7d5a9;color:#3b2618;border:3px solid #3b2618;border-radius:8px;padding:4px 18px;text-shadow:none}
+.flow{position:relative;height:980px}.box{height:142px;border-radius:14px;border:4px solid;padding:18px 10px;text-align:center;background:#fffdf7}.box b{display:block;font-size:31px}.box span{font-size:20px;color:#6a5845}
+.has{border-color:#6f8f63}.fix{border-color:#d39a2c}.new{border-color:#b02a1c}.note{font-size:25px;line-height:1.65}.key{font-size:25px}.key i{display:inline-block;width:34px;height:24px;border:5px solid;border-radius:6px;margin:0 8px 0 22px;vertical-align:-3px}.key .has{border-color:#6f8f63}.key .fix{border-color:#d39a2c}.key .new{border-color:#b02a1c}`;
+
+const NOTE = { '가. 풍경만': '아무 데나 누르면 시작', '나. 글자 차림표': '왼쪽은 풍경, 오른쪽은 글자', '다. 나무 간판': '확대 지도와 같은 나무틀' };
+const cap = (a, b) => `<div class="cap"><b>${a}</b><span>${b || ''}</span></div>`;
+const pages = { 'ui-title-options': Object.entries(titles).map(([k, h]) => cap('메인 ' + k, NOTE[k]) + h).join(''), 'ui-flow': flow };
+Object.entries(plays).forEach(([k, l], i) => { pages['ui-play-' + 'abc'[i]] = l.map(([t, h]) => cap('놀이 ' + k, t) + h).join(''); });
+// 확인용: 눈밭 위에서도 읽히는지
+pages['ui-snow'] = ['가', '나', '다'].map(k => screen('snow', (stick[k] || '') + menu[k] + act[k]('아내', [['talk', '말 걸기']]))).join('');
+(async () => {
+  fs.mkdirSync(out, { recursive: true });
+  const b = await chromium.launch();
+  const p = await b.newPage({ viewport: { width: 1560, height: 720 }, deviceScaleFactor: 1 });
+  for (const [n, h] of Object.entries(pages)) {
+    await p.setContent(`<style>${css}</style>${h}`);
+    await p.evaluate(() => document.fonts.ready);
+    await p.screenshot({ path: path.join(out, n + '.jpg'), type: 'jpeg', quality: 88, fullPage: true });
+  }
+  await b.close();
+})();

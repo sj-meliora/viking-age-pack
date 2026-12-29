@@ -788,6 +788,7 @@ tools/godot.sh --headless -- --test=minimap # 미니맵의 지도 그림이 게�
 tools/godot.sh --headless -- --test=mapui  # 미니맵이 맵마다 보이고 숨는지, 겹치지 않는지, 눌리는지 (#91, #92)
 tools/godot.sh --headless -- --test=walkto # 지도에서 고른 곳까지 스스로 걸어가는지 (#93)
 tools/godot.sh -- --test=mapfilm --looks=sea:summer:late:north:left --panel=1 --out=/tmp/map # 미니맵의 그림 (맵:계절:시각:위쪽:자리)
+tools/godot.sh --fixed-fps 30 -- --test=uifilm --who=wife --out=/tmp/ui   # 화면의 시안을 얹을 바탕 다섯 장 (#98, design/ui_options.cjs)
 tools/godot.sh --headless -- --test=hitch   # 달리는 동안 셈이 한 장에 몰리는지 (#26)
 tools/godot.sh -- --test=bench --seg=1 --out=/tmp/bench   # 재기와 사진을 이 환경에서 확인한다 (자리마다 1초)
 tools/godot.sh --headless -- --test=bench --pace=1 --pskip=2 --pn=3   # 재기가 원해의 60장을 따로 세고, 끝나면 집의 장수로 돌아오는지 (그리지 않는다)

@@ -54,6 +54,9 @@ func _ready() -> void:
 	if args.get("fxaa", "") == "0": get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	if args.get("fxaa", "") == "smaa": get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA
 	if args.has("near"): main.camera.near = float(args.near)
+	# --hoff=m, --voff=m: 카메라를 옆과 위로 비켜서, 주인공을 화면의 한쪽에 두고 글이 놓일 자리를 비운다 (화면의 시안, #98)
+	if args.has("hoff"): main.camera.h_offset = float(args.hoff)
+	if args.has("voff"): main.camera.v_offset = float(args.voff)
 	if args.has("follow"): main.follow_rate = float(args.follow) # 카메라가 몸을 메우는 빠르기, -1이면 몸을 그대로 따라간다 (#27)
 	# --scale=0.6: 3D를 그리는 해상도의 비율을 정한다 (폰의 자동 화질이 낮춘 해상도를 흉내 낸다)
 	if args.has("scale"):
@@ -192,6 +195,7 @@ func _ready() -> void:
 		"walkto": await _walkto()
 		"mapfilm": await _mapfilm()
 		"debugui": await _debugui()
+		"uifilm": await _uifilm()
 	get_tree().quit()
 
 func _stick(x: float, y: float, m: float) -> Dictionary:
@@ -4729,3 +4733,38 @@ func _sheet_touch(i: int, q: Vector2, on: bool, slide := false) -> void:
 func _sheet_tap(q: Vector2) -> void:
 	_sheet_touch(0, q, true)
 	_sheet_touch(0, q, false)
+
+# 화면의 시안을 얹을 바탕을 굽는다 (#98, game/design/ui_options.cjs). 화면 위의 것은 미니맵만 남긴다.
+# title: 메인 화면의 뒤에 둘 저녁의 선착장, yard: 마당에 가만히 서 있을 때, near: 아내 곁, sea: 원해, snow: 겨울 한낮의 마당(글자가 읽히는지)
+func _uifilm() -> void:
+	var out: String = args.get("out", "user://ui")
+	DirAccess.make_dir_recursive_absolute(out)
+	for c in main.ui_root.get_children():
+		if c != main.minimap and c is CanvasItem: c.modulate.a = 0.0
+	var st: Dictionary = main.world.terrain.start
+	var S := Vector3(st.pos[0], 0, st.pos[1])
+	for name in String(args.get("only", "title,yard,near,snow,sea")).split(",", false):
+		main.camera.h_offset = 0.0
+		main.world.set_season("winter" if name == "snow" else "summer")
+		_set_time("evening" if name == "title" else ("noon" if name == "snow" else "late"))
+		match name:
+			"title":
+				main.camera.h_offset = float(args.get("hoff", "1.6"))
+				await _pose_view(["", Vector3(6.9, 0, 37.6), -1.3, [1.84, 0.02, 7.0], IDLE, 1.0])
+			"yard", "snow": await _pose_view(["", S, st.hero_yaw, [st.cam_yaw, 0.14, 4.2], IDLE, 1.0])
+			"near":
+				var p: Dictionary = _who(main.world.people)
+				var n := 0
+				while n < 60 or (n < 3600 and p.state == "walk"):
+					_step(1.0 / 30.0, IDLE)
+					n += 1
+				var q := _beside(p, 0.0, 1.4)
+				var d: Vector2 = p.pos - q
+				var yaw := atan2(d.x, d.y)
+				await _pose_view(["", Vector3(q.x, 0, q.y), yaw, [yaw + PI + 0.4, 0.14, 4.2], IDLE, 1.0])
+			"sea":
+				_to_sea()
+				for i in 90: _step(1.0 / 30.0, IDLE)
+		main.hush() # 원해로 나갈 때 뜨는 안내 글을 지운다
+		for i in 6: await RenderingServer.frame_post_draw # 하늘빛을 다시 굽는다
+		_save(out.path_join(name + ".png"))
