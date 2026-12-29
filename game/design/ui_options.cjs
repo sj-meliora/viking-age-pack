@@ -168,6 +168,11 @@ const named = (t, e) => screen('title', at('left:0;top:0;width:1000px;height:400
 pages['ui-names'] = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">${NAMES.map(([t, e], i) => `<div style="zoom:.496">${cap(`<span style="font-size:50px;color:#2b1d12;margin:0">${i + 1}. ${t}</span>`)}${named(t, e)}</div>`).join('')}</div>` +
   cap('말투', '새 게임을 눌렀을 때') + screen('title', at('inset:0;background:#080a12a6', '') + at('left:0;right:0;top:228px;text-align:center', '<div class="ask new"><b>새로 시작할까요?</b><br>지금까지의 기록은 지워집니다.</div>') +
   at('right:400px;bottom:56px', '<div class="low"><p style="color:#ffb9a6">새로 시작</p></div>') + at('right:60px;bottom:56px', `<div class="go new"><div><b>취소</b></div><span>${icon('back', 66, '#fff')}</span></div>`));
+// 둘째 판: "라스트 오브 어스"처럼 영어식 이름. 영문을 크게, 한글을 작게 쓴다
+const NAMES2 = [['SAGA OF LOFOTEN', '사가 오브 로포텐'], ['NORTHBORN', '노스본'], ['HEIRS OF THE NORTH', '에어스 오브 더 노스'], ['WAKE OF THE NORTH', '웨이크 오브 더 노스'], ['CHILDREN OF ASH', '칠드런 오브 애쉬'], ['JARL', '야를']];
+pages['ui-names2'] = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">${NAMES2.map(([e, t], i) => `<div style="zoom:.496">${cap(`<span style="font-size:50px;color:#2b1d12;margin:0">${i + 1}. ${t}</span>`)}${screen('title',
+  at('left:0;top:0;width:1100px;height:400px;background:radial-gradient(ellipse at 0% 0%,#080a12b3,#080a1200 70%)', '') +
+  at('left:92px;top:64px', `<div class="name" style="font:70px L;letter-spacing:.2em;color:#fff;white-space:nowrap">${e}</div><div class="name" style="font:28px S;letter-spacing:.3em;color:#ecd8a8;margin-top:10px">${t}</div>`) + low(['새 게임', '설정']) + plain(go('이어하기', '여름 저녁, 선착장')))}</div>`).join('')}</div>`;
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const b = await chromium.launch();
