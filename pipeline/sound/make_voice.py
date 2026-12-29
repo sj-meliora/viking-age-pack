@@ -182,6 +182,34 @@ def lufs(x, sr):
     return -99.0 if not len(p) else float(loud(np.mean(p[loud(p) > loud(np.mean(p)) - 10])))
 
 
+def tighten(x, longest=0.5):
+    """말 사이의 쉬는 때가 longest(초)보다 길면 그만큼으로 줄인다. 조용한 한가운데를 덜어 내고 이은 자리를 겹쳐 잇는다."""
+    n, f = int(0.02 * SR), int(0.02 * SR)
+    e = np.sqrt(np.convolve(x ** 2, np.ones(n) / n, "same"))
+    d = np.diff(np.r_[0, (e < e.max() * 0.012).astype(int), 0])
+    out, at = [], 0
+    ramp = np.linspace(0, 1, f)
+    for a, b in zip(np.flatnonzero(d == 1), np.flatnonzero(d == -1)):
+        cut = (b - a) - int(longest * SR)
+        if cut <= 2 * f or a == 0 or b >= len(x): continue
+        m = (a + b) // 2
+        p, q = m - cut // 2, m + cut - cut // 2
+        out.append(x[at:p])
+        out.append(x[p:p + f] * (1 - ramp) + x[q:q + f] * ramp)
+        at = q + f
+    return np.concatenate(out + [x[at:]])
+
+
+def edges(x, lead=0.12, rest=0.45):
+    """말 앞뒤에 남은 옅은 숨소리를 자른다. 말이 자막보다 늦게 시작하거나, 말이 끝난 뒤에 자막이 남지 않게 한다."""
+    n = int(0.02 * SR)
+    e = np.sqrt(np.convolve(x ** 2, np.ones(n) / n, "same"))
+    on = np.flatnonzero(e > e.max() * 10 ** (-30 / 20))
+    a = on[0] - int(0.05 * SR) if on[0] > lead * SR else 0
+    b = on[-1] + int(0.25 * SR) if len(x) - on[-1] > rest * SR else len(x)
+    return x[max(0, a):b].copy()
+
+
 def polish(x, sr):
     """말의 앞뒤를 자르고, 낮은 웅웅거림을 빼고, 크기를 맞춘다."""
     if sr != SR: x = ss.resample_poly(x, SR, sr)
@@ -189,7 +217,8 @@ def polish(x, sr):
     n = int(0.01 * SR)
     e = np.sqrt(np.convolve(x ** 2, np.ones(n) / n, "same"))
     on = np.flatnonzero(e > e.max() * 10 ** (-42 / 20))
-    x = x[max(0, on[0] - int(HEAD * SR)):on[-1] + int(TAIL * SR)].copy()
+    x = tighten(x[max(0, on[0] - int(HEAD * SR)):on[-1] + int(TAIL * SR)])
+    x = edges(x)
     a, b = int(0.012 * SR), int(0.06 * SR)
     x[:a] *= np.linspace(0, 1, a); x[-b:] *= np.linspace(1, 0, b) ** 2
     x *= 10 ** ((LOUD - lufs(x, SR)) / 20)

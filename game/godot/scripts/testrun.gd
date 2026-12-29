@@ -140,7 +140,7 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "lines", "voice", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "walkto", "debugui"]:
+	if not (args.get("test", "") == "bench" and args.has("pace")) and not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "lines", "voice", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "walkto", "debugui"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -4128,15 +4128,15 @@ func _bench() -> void:
 	var out: String = args.get("out", "user://bench")
 	DirAccess.make_dir_recursive_absolute(out)
 	if args.has("window"): # 결과 창의 모양만 본다: 폰에서 받은 0.1.194의 값에 새로 적는 줄을 더해 가장 긴 글을 만든다
-		var g := func(n, f, l, u, m): return {"name": n, "fps": f, "low1": l, "uneven": u, "gpu": m}
+		var g := func(n, f, l, u, m): return {"name": n, "fps": f, "low1": l, "uneven": u, "gpu": m, "scale": 0.55}
 		main.show_result(Bench.text({"fps": 30.0, "low1": 28.8, "goal": 30, "goal_sea": 60, "pick": 40, "why": "" if args.window == "cap" else "화면이 60 Hz에서 올라가지 않음", "cap": 60.0, "hz": 30.0, "told": 30.0,
 			"uneven": 5.4, "raw_low1": 25.4, "raw_max": 42.0, "swappy": 0, "scale": 0.55, "scale_min": 0.55, "gpu_ms": 15.8, "breaks": 1,
 			"segments": [g.call("처음 화면", 30.0, 30.0, 1.0, 18.9), g.call("물가", 30.0, 29.0, 5.0, 15.0), g.call("달리기", 30.0, 29.0, 4.0, 19.1), g.call("숲 비탈", 29.9, 29.0, 5.0, 19.1),
 				g.call("원해", 30.0, 30.0, 4.0, 12.7), g.call("섬 근처", 29.9, 29.0, 14.0, 12.0), g.call("눈보라", 30.0, 29.0, 7.0, 13.1), g.call("집 안", 30.0, 29.0, 2.0, 16.2)],
 			"ask": {"n": 1, "told": 30.0, "mode": 30.0, "err": "", "got": 60.0}, "rates": [10, 24, 30, 48, 60, 80, 96, 120],
 			"trial": [{"want": 40, "fps": 33.0, "uneven": 100.0, "before": [30.0, 30.0], "after": [120.0, 120.0], "ok": true}, {"want": 60, "fps": 59.0, "uneven": 12.0, "before": [60.0, 60.0], "after": [120.0, 120.0], "ok": true}],
-			"probe": [["전체", 20.0], ["비친 그림", 15.5], ["물", 17.4], ["풀", 16.6], ["땅", 16.7], ["숲과 나무", 18.7], ["농장", 18.9], ["해 그림자", 19.2], ["빛 번짐", 19.8], ["비껴 본 필터 2배로", 20.1], ["하늘빛 굽기", 20.2],
-				["SMAA로 바꾸면", 20.5], ["사람", 20.6], ["횃불", 20.8], ["해상도 절반", 12.7], ["전체", 20.0], ["원해 전체", 10.6], ["원해의 물", 9.6], ["원해의 뭍", 10.1], ["배와 사람", 10.2], ["원해 전체", 10.6], ["눈보라 전체", 10.6], ["눈발", 10.7], ["눈보라의 물", 10.3], ["노 젓는 사람들", 10.3], ["눈보라 전체", 10.6]],
+			"probe": [["전체", 20.0], ["미니맵", 19.8], ["전체", 20.2], ["미니맵", 20.0], ["전체", 20.0], ["비친 그림", 15.5], ["물", 17.4], ["풀", 16.6], ["땅", 16.7], ["숲과 나무", 18.7], ["농장", 18.9], ["해 그림자", 19.2], ["빛 번짐", 19.8], ["비껴 본 필터 2배로", 20.1], ["하늘빛 굽기", 20.2],
+				["SMAA로 바꾸면", 20.5], ["사람", 20.6], ["횃불", 20.8], ["해상도 절반", 12.7], ["전체", 20.0], ["원해 전체", 10.6], ["원해의 물", 9.6], ["원해의 뭍", 10.1], ["배와 사람", 10.2], ["미니맵", 10.7], ["원해 전체", 10.6], ["눈보라 전체", 10.6], ["눈발", 10.7], ["눈보라의 물", 10.3], ["노 젓는 사람들", 10.3], ["눈보라 전체", 10.6]],
 			"step_ms": 6.2, "step_p99": 11.2, "cpu_ms": 2.2, "when": "늦여름, 늦은 오후, 해", "quality": "자동", "screen": "3120×1440", "frames": 1323, "seconds": 48.0,
 			"device": "SM-S926N", "os": "Android 35.S926NKSS9BYG8", "gpu": "Samsung Xclipse 940 (1.3.279)", "version": "0.1.194 (4424be3)", "time": "2026-12-29 10:03:06"}))
 		for i in 3: await RenderingServer.frame_post_draw
@@ -4153,7 +4153,23 @@ func _bench() -> void:
 	main.bench.PROBE_N = int(args.get("pn", "26"))
 	var r: Array = [null]
 	main.bench.finished.connect(func(x): r[0] = x)
-	while r[0] == null: await get_tree().process_frame
+	var map := {} # 자리마다 미니맵이 보였는가: 노는 화면과 같아야 드는 시간이 재기에 들어간다 (#91)
+	var snap := false
+	while r[0] == null:
+		await get_tree().process_frame
+		var b: Bench = main.bench
+		if not b.running or b.trial >= 0: continue
+		if b.probing and b.probe >= b.probes.size(): continue
+		var k: String = b.probes[b.probe].name if b.probing else b.segs[b.seg].name
+		map[k] = main.minimap.visible # 그 자리의 마지막 장이 남는다
+		if not snap and k == "원해" and main.minimap.alpha >= 1.0 and not args.has("pace"):
+			snap = true
+			await RenderingServer.frame_post_draw
+			_save(out.path_join("sea.png"))
+	var want: bool = main.minimap.pick.show != "off"
+	var seen: bool = map["원해"] == want and map["섬 근처"] == want and map["눈보라"] == want and map["원해의 물"] == want and not map["미니맵"] and not main.minimap.hold
+	if main.minimap.pick.show == "auto": seen = seen and not map["처음 화면"] and not map["집 안"] and not map["전체"]
+	print("재는 동안의 미니맵 ", map, ": ", "통과" if seen else "실패")
 	if args.has("pace"):
 		var goals: Array = r[0].segments.map(func(x): return x.goal)
 		var ok: bool = goals[0] in [30, 40] and goals[4] == main.PACE_SEA and goals[7] in [30, 40] and main.pace_fps in [30, 40] and not main.sea.on

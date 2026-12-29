@@ -1,5 +1,14 @@
 {
  "lines": {
+  "wife-greet-home-1": {
+   "text": "나 왔소.",
+   "said": "I'm home.",
+   "secs": 0.9,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "69ffc388f9484089"
+  },
   "wife-greet-home-2": {
    "text": "왔어요? 손이 다 텄네요. 이리 줘 봐요.",
    "said": "You're back? Oh, your hands are all cracked. Here, let me see.",
@@ -8,6 +17,15 @@
    "model": "gemini-3.8-flash-tts",
    "made": "2026-12-28",
    "mark": "b6cae0d0180e9384"
+  },
+  "wife-greet-sheep-1": {
+   "text": "별일 없었소?",
+   "said": "Anything happen while I was out?",
+   "secs": 1.722,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "865f452efa24a99e"
   },
   "wife-greet-sheep-2": {
    "text": "양 한 마리가 울타리를 넘은 것 말고는요.",
@@ -18,6 +36,15 @@
    "made": "2026-12-28",
    "mark": "fd98d21d54892e30"
   },
+  "wife-greet-hungry-1": {
+   "text": "바쁘오?",
+   "said": "Busy?",
+   "secs": 0.638,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "a8355b5945ba5e15"
+  },
   "wife-greet-hungry-2": {
    "text": "당신 얼굴 볼 틈은 있어요.",
    "said": "Never too busy to look at you.",
@@ -27,8 +54,17 @@
    "made": "2026-12-28",
    "mark": "b9921d7364083dd9"
   },
+  "wife-greet-morning-1": {
+   "text": "일찍 일어났구려.",
+   "said": "You're up early.",
+   "secs": 0.946,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "94901cffd7735c59"
+  },
   "wife-greet-morning-2": {
-   "text": "해가 먼저 깨우던걸요. 죽 먹고 나가요.",
+   "text": "햇살이 먼저 깨우던걸요. 죽 먹고 나가요.",
    "said": "The sun woke me first. Have some porridge before you go.",
    "secs": 3.496,
    "voice": "Achernar",
@@ -36,14 +72,32 @@
    "made": "2026-12-28",
    "mark": "0a8d3df3d0936b31"
   },
+  "wife-greet-evening-1": {
+   "text": "오늘 일은 끝났소.",
+   "said": "That's the work done for today.",
+   "secs": 1.534,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "975f46a3782b0e05"
+  },
   "wife-greet-evening-2": {
-   "text": "고생했어요. 불 옆에 와서 앉아요.",
+   "text": "고생했어요. 이제 불 옆에 앉아 쉬어요.",
    "said": "You've worked hard. Come, sit by the fire.",
    "secs": 2.477,
    "voice": "Achernar",
    "model": "gemini-3.8-flash-tts",
    "made": "2026-12-28",
    "mark": "64e48f664c18614b"
+  },
+  "wife-greet-night-1": {
+   "text": "아직 안 잤소?",
+   "said": "Still awake?",
+   "secs": 0.883,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "67bd3dab5ba20dde"
   },
   "wife-greet-night-2": {
    "text": "불씨만 덮어 두고 자려고요.",
@@ -53,6 +107,15 @@
    "model": "gemini-3.8-flash-tts",
    "made": "2026-12-28",
    "mark": "e60d4c23577a37f3"
+  },
+  "wife-greet-snow-1": {
+   "text": "눈이 무릎까지 오겠소.",
+   "said": "It'll be knee-deep by morning.",
+   "secs": 1.589,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "e0190b6df1e1e6bc"
   },
   "wife-greet-snow-2": {
    "text": "문부터 닫아요. 바람 들어와요.",
@@ -72,6 +135,15 @@
    "made": "2026-12-28",
    "mark": "1a4febd14bdd49e8"
   },
+  "wife-chat-barley-2": {
+   "text": "올해는 겨울이 덜 무섭겠군.",
+   "said": "Winter won't bite so hard this year.",
+   "secs": 1.929,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "4133823ed122817e"
+  },
   "wife-chat-barley-3": {
    "text": "비가 오기 전에 베어야 할 텐데. 언제 시작할까요?",
    "said": "We should cut it before the rain comes. When shall we start?",
@@ -81,6 +153,15 @@
    "made": "2026-12-28",
    "mark": "e1150982b428d576"
   },
+  "wife-chat-barley-a1": {
+   "text": "내일 해 뜨면 바로 합시다.",
+   "said": "Tomorrow. First light.",
+   "secs": 1.77,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "79df21f01b2ba10e"
+  },
   "wife-chat-barley-a2": {
    "text": "그럼 오늘 밤에 낫을 갈아 둘게요.",
    "said": "Then I'll sharpen the sickles tonight.",
@@ -89,6 +170,15 @@
    "model": "gemini-3.8-flash-tts",
    "made": "2026-12-28",
    "mark": "0ac63723a4c8f962"
+  },
+  "wife-chat-barley-b1": {
+   "text": "며칠만 더 두고 봅시다. 비는 아직 멀었소.",
+   "said": "Give it a few more days. No rain coming yet.",
+   "secs": 2.703,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "d7bef46e368592c9"
   },
   "wife-chat-barley-b2": {
    "text": "당신 하늘 보는 눈은 믿으니까요.",
@@ -100,13 +190,22 @@
    "mark": "5f88d0474423cd0e"
   },
   "wife-chat-wind-1": {
-   "text": "오늘은 바람 소리가 낮네요. 물도 잔잔하겠어요.",
+   "text": "오늘은 바람이 순하네요. 물도 잔잔하겠어요.",
    "said": "The wind is low today. The water must be calm.",
    "secs": 3.34,
    "voice": "Achernar",
    "model": "gemini-3.8-flash-tts",
    "made": "2026-12-28",
    "mark": "2a52459869b150dd"
+  },
+  "wife-chat-wind-2": {
+   "text": "배를 띄우기 좋은 날이오.",
+   "said": "Good day to take the boat out.",
+   "secs": 1.34,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "733e9c33a56d6451"
   },
   "wife-chat-wind-3": {
    "text": "나갈 거예요?",
@@ -117,6 +216,15 @@
    "made": "2026-12-28",
    "mark": "189cf36aa198572c"
   },
+  "wife-chat-wind-a1": {
+   "text": "해 지기 전에 돌아오겠소.",
+   "said": "I'll be back before sundown.",
+   "secs": 1.36,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "5499a74964112ac9"
+  },
   "wife-chat-wind-a2": {
    "text": "멀리는 가지 말아요. 국 식어요.",
    "said": "Don't go too far. The soup will get cold.",
@@ -125,6 +233,15 @@
    "model": "gemini-3.8-flash-tts",
    "made": "2026-12-28",
    "mark": "72c60074ef4785d9"
+  },
+  "wife-chat-wind-b1": {
+   "text": "오늘은 당신 곁에 있겠소.",
+   "said": "Today, I'm staying with you.",
+   "secs": 2.074,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "c94b6aebb4207100"
   },
   "wife-chat-wind-b2": {
    "text": "그럼 장작이나 패 줘요.",
@@ -138,11 +255,20 @@
   "wife-chat-wool-1": {
    "text": "양털을 다 자았어요. 당신 윗도리 하나는 나오겠어요.",
    "said": "I've spun all the wool. There's enough for a new tunic for you.",
-   "secs": 4.213,
+   "secs": 3.903,
    "voice": "Achernar",
    "model": "gemini-3.8-flash-tts",
    "made": "2026-12-28",
    "mark": "10fc9ce3d978b553"
+  },
+  "wife-chat-wool-2": {
+   "text": "지금 것도 아직 입을 만하오.",
+   "said": "This one's still got some wear in it.",
+   "secs": 1.702,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "3c840b9aa34fd30e"
   },
   "wife-chat-wool-3": {
    "text": "팔꿈치가 다 해졌잖아요. 무슨 색이 좋아요?",
@@ -153,14 +279,32 @@
    "made": "2026-12-28",
    "mark": "ae91beffd77ff792"
   },
+  "wife-chat-wool-a1": {
+   "text": "푸른색이 좋겠소. 지금처럼.",
+   "said": "Blue. Same as this one.",
+   "secs": 1.824,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "67e40badf0a0300f"
+  },
   "wife-chat-wool-a2": {
-   "text": "대청이 남았나 봐야겠네요.",
+   "text": "대청풀이 남았나 봐야겠네요.",
    "said": "I'll have to see if there's any woad left.",
    "secs": 1.898,
    "voice": "Achernar",
    "model": "gemini-3.8-flash-tts",
    "made": "2026-12-28",
    "mark": "b694068f8a83d472"
+  },
+  "wife-chat-wool-b1": {
+   "text": "붉은색으로 합시다. 당신 옷처럼.",
+   "said": "Red. Like yours.",
+   "secs": 1.697,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "240526b478f13636"
   },
   "wife-chat-wool-b2": {
    "text": "둘이 나란히 서면 볼 만하겠어요.",
@@ -180,6 +324,15 @@
    "made": "2026-12-28",
    "mark": "7c05d2b7efd65fab"
   },
+  "wife-chat-guest-2": {
+   "text": "편해 보이셨소.",
+   "said": "She seems comfortable enough.",
+   "secs": 1.395,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "a86a41a791cbc38d"
+  },
   "wife-chat-guest-3": {
    "text": "그럼 내일은 아껴 둔 버터를 꺼낼래요.",
    "said": "Then tomorrow I'll bring out the good butter.",
@@ -198,6 +351,15 @@
    "made": "2026-12-28",
    "mark": "57fbca7aafff9aa1"
   },
+  "wife-chat-sleep-2": {
+   "text": "그래서 좋은 거요.",
+   "said": "That's the good of it.",
+   "secs": 0.901,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "8210b3eea402dab8"
+  },
   "wife-chat-sleep-3": {
    "text": "조금만 더 보다가 잘까요?",
    "said": "Shall we watch it a little longer?",
@@ -207,14 +369,32 @@
    "made": "2026-12-28",
    "mark": "afd7f7dbf7e28640"
   },
+  "wife-chat-sleep-a1": {
+   "text": "그럽시다. 장작 하나만 더 넣고.",
+   "said": "Let's. One more log first.",
+   "secs": 2.024,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "097c1a88318c155f"
+  },
   "wife-chat-sleep-a2": {
-   "text": "당신 어깨 좀 빌려요.",
+   "text": "그럼 어깨 좀 빌려줘요.",
    "said": "Lend me your shoulder, then.",
    "secs": 1.498,
    "voice": "Achernar",
    "model": "gemini-3.8-flash-tts",
    "made": "2026-12-28",
    "mark": "eb148f99627249ae"
+  },
+  "wife-chat-sleep-b1": {
+   "text": "먼저 주무시오. 불은 내가 보겠소.",
+   "said": "You go on to bed. I'll mind the fire.",
+   "secs": 2.22,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "1926d60d6256a7bb"
   },
   "wife-chat-sleep-b2": {
    "text": "너무 늦게까지 있지 말아요.",
@@ -234,6 +414,15 @@
    "made": "2026-12-28",
    "mark": "b494a54a1dd768ee"
   },
+  "wife-chat-winter-2": {
+   "text": "봄까지 버티겠소?",
+   "said": "Will it last till spring?",
+   "secs": 1.285,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "877101c91da80d45"
+  },
   "wife-chat-winter-3": {
    "text": "아껴 먹으면요. 당신이 몰래 집어 먹지만 않으면.",
    "said": "If we're careful. And if you stop sneaking bites.",
@@ -252,6 +441,15 @@
    "made": "2026-12-28",
    "mark": "842d0fa9cde460b7"
   },
+  "wife-chat-spring-2": {
+   "text": "양들이 먼저 알더군.",
+   "said": "The sheep knew before we did.",
+   "secs": 1.493,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "76fde20410ee88a9"
+  },
   "wife-chat-spring-3": {
    "text": "올해는 파를 더 심을까요, 순무를 더 심을까요?",
    "said": "Shall we plant more leeks this year, or more turnips?",
@@ -261,6 +459,15 @@
    "made": "2026-12-28",
    "mark": "8ca0fb0f2f959474"
   },
+  "wife-chat-spring-a1": {
+   "text": "파가 좋소. 국에는 파만 한 게 없소.",
+   "said": "Leeks. Nothing better in a soup.",
+   "secs": 2.186,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "a79a9ef2509031f7"
+  },
   "wife-chat-spring-a2": {
    "text": "그 말 할 줄 알았어요.",
    "said": "I knew you'd say that.",
@@ -269,6 +476,15 @@
    "model": "gemini-3.8-flash-tts",
    "made": "2026-12-28",
    "mark": "4845ec9ad2d8044c"
+  },
+  "wife-chat-spring-b1": {
+   "text": "순무로 합시다. 겨울에 든든하오.",
+   "said": "Turnips. They'll see us through winter.",
+   "secs": 2.212,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "c1eb712344263f6a"
   },
   "wife-chat-spring-b2": {
    "text": "당신도 이제 살림꾼이 다 됐네요.",
@@ -280,7 +496,7 @@
    "mark": "4fdee6fbb85fb7db"
   },
   "wife-chat-autumn-1": {
-   "text": "볏단이 서 있는 걸 보면 배가 불러요.",
+   "text": "보릿단이 서 있는 걸 보면 배가 불러요.",
    "said": "Just seeing those sheaves standing there makes me feel full.",
    "secs": 3.009,
    "voice": "Achernar",
@@ -288,14 +504,32 @@
    "made": "2026-12-28",
    "mark": "5748ccfc77f16f0f"
   },
+  "wife-chat-autumn-2": {
+   "text": "당신이 반은 베었소.",
+   "said": "You cut half of them yourself.",
+   "secs": 1.757,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "e048fd9a4d5cdbb1"
+  },
   "wife-chat-autumn-3": {
-   "text": "반은 무슨. 셋 중에 둘이에요.",
+   "text": "반은 무슨. 셋에 둘은 내가 했어요.",
    "said": "Half? More like two out of three.",
    "secs": 2.567,
    "voice": "Achernar",
    "model": "gemini-3.8-flash-tts",
    "made": "2026-12-28",
    "mark": "8f8dfb7c89e41e15"
+  },
+  "lady-greet-quiet-1": {
+   "text": "편히 지내고 계십니까, 부인.",
+   "said": "I hope you're comfortable here, my lady.",
+   "secs": 2.417,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "4711d8140e09dd7f"
   },
   "lady-greet-quiet-2": {
    "text": "그대의 집은 조용해서 좋군요.",
@@ -306,6 +540,15 @@
    "made": "2026-12-28",
    "mark": "b9f015f4bd2dd9f7"
   },
+  "lady-greet-wants-1": {
+   "text": "필요한 것이 있으면 말씀하십시오.",
+   "said": "If you need anything, just say so.",
+   "secs": 2.326,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "c77792a966f86aba"
+  },
   "lady-greet-wants-2": {
    "text": "그럼 잠시 말동무가 되어 주세요.",
    "said": "Then keep me company for a while.",
@@ -315,8 +558,17 @@
    "made": "2026-12-28",
    "mark": "2a89ade067e7d2ed"
   },
+  "lady-greet-rest-1": {
+   "text": "불편한 것은 없으십니까.",
+   "said": "Any troubles, my lady?",
+   "secs": 1.493,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "43a4f4e0465431d5"
+  },
   "lady-greet-rest-2": {
-   "text": "없어요. 오히려 떠나기 아쉬워 걱정이지요.",
+   "text": "없어요. 떠나기 싫어질까 봐 걱정인걸요.",
    "said": "None at all. My only worry is that I won't want to leave.",
    "secs": 3.387,
    "voice": "Leda",
@@ -324,8 +576,17 @@
    "made": "2026-12-28",
    "mark": "9ce3e01ea13920d2"
   },
+  "lady-greet-morning-1": {
+   "text": "잘 주무셨습니까, 부인.",
+   "said": "Did you sleep well, my lady?",
+   "secs": 1.84,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "1d3b99db003ac595"
+  },
   "lady-greet-morning-2": {
-   "text": "물소리에 깼어요. 나쁘지 않더군요.",
+   "text": "물소리에 깼어요. 참 좋던걸요.",
    "said": "The sound of the water woke me. It was rather lovely.",
    "secs": 3.055,
    "voice": "Leda",
@@ -333,8 +594,17 @@
    "made": "2026-12-28",
    "mark": "07a52cac38aacbfb"
   },
+  "lady-greet-night-1": {
+   "text": "밤이 깊었습니다, 부인.",
+   "said": "It's late, my lady.",
+   "secs": 1.553,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "d9882e04c0470b5c"
+  },
   "lady-greet-night-2": {
-   "text": "알아요. 불이 꺼지는 것까지만 보려고요.",
+   "text": "알아요. 불 꺼지는 것만 보고 잘게요.",
    "said": "I know. I only want to watch the fire go out.",
    "secs": 2.902,
    "voice": "Leda",
@@ -342,8 +612,17 @@
    "made": "2026-12-28",
    "mark": "fd1177443b3be62c"
   },
+  "lady-greet-snow-1": {
+   "text": "날이 찹니다. 겉옷을 내어 드릴까요.",
+   "said": "It's cold out. Shall I fetch you a cloak?",
+   "secs": 2.436,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "d1c7a4656b53f406"
+  },
   "lady-greet-snow-2": {
-   "text": "괜찮아요. 찬 공기도 반갑군요.",
+   "text": "괜찮아요. 찬 공기도 반가운걸요.",
    "said": "No, thank you. Even the cold air is welcome.",
    "secs": 2.597,
    "voice": "Leda",
@@ -360,14 +639,32 @@
    "made": "2026-12-28",
    "mark": "e2e26ebaab4264ac"
   },
+  "lady-chat-fjord-2": {
+   "text": "매일 보니 좋은 줄도 모르고 살았습니다.",
+   "said": "I see it every day. I suppose I'd stopped noticing.",
+   "secs": 3.282,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "69e0182e16337b39"
+  },
   "lady-chat-fjord-3": {
-   "text": "그대는 저 물 너머로 나가 본 적이 있나요?",
+   "text": "그대는 저 물 너머로 가 본 적이 있나요?",
    "said": "Have you ever sailed beyond that water?",
    "secs": 1.996,
    "voice": "Leda",
    "model": "gemini-3.8-flash-tts",
    "made": "2026-12-28",
    "mark": "b16e1b1113bbe4d4"
+  },
+  "lady-chat-fjord-a1": {
+   "text": "한 번 있습니다. 돌아오는 길이 더 길었습니다.",
+   "said": "Once. The way home was longer.",
+   "secs": 2.913,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "fe2fd80a13c11213"
   },
   "lady-chat-fjord-a2": {
    "text": "돌아올 곳이 있었으니 그랬겠지요.",
@@ -378,8 +675,17 @@
    "made": "2026-12-28",
    "mark": "c086fe7a9c413385"
   },
+  "lady-chat-fjord-b1": {
+   "text": "아직입니다. 언젠가는 가겠지요.",
+   "said": "Not yet. Someday, maybe.",
+   "secs": 2.143,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "0cfbd9734b2e1ca2"
+  },
   "lady-chat-fjord-b2": {
-   "text": "서두르지 말아요. 바다는 기다려 줍니다.",
+   "text": "서두르지 말아요. 바다는 기다려 줄 거예요.",
    "said": "Don't rush. The sea will wait for you.",
    "secs": 2.049,
    "voice": "Leda",
@@ -396,6 +702,15 @@
    "made": "2026-12-28",
    "mark": "a058a535329abfb1"
   },
+  "lady-chat-bread-2": {
+   "text": "들으면 기뻐할 겁니다.",
+   "said": "She'll be glad to hear it.",
+   "secs": 1.171,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "4b21e62211cbee35"
+  },
   "lady-chat-bread-3": {
    "text": "비밀이라고 하면 어쩌지요?",
    "said": "And if she says it's a secret?",
@@ -405,8 +720,17 @@
    "made": "2026-12-28",
    "mark": "1140d7e4bc6ae095"
   },
+  "lady-chat-bread-a1": {
+   "text": "그때는 제가 돕겠습니다.",
+   "said": "Then I'll put in a word for you.",
+   "secs": 1.331,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "48f39d4944b720d3"
+  },
   "lady-chat-bread-a2": {
-   "text": "든든한 편이 생겼군요.",
+   "text": "든든한 제 편이 생겼네요.",
    "said": "Then I have a strong ally.",
    "secs": 1.62,
    "voice": "Leda",
@@ -414,8 +738,17 @@
    "made": "2026-12-28",
    "mark": "4d82b965dceeecef"
   },
+  "lady-chat-bread-b1": {
+   "text": "저한테도 안 알려 줍니다.",
+   "said": "She's never told me, either.",
+   "secs": 1.875,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "9441ebd145b5e520"
+  },
   "lady-chat-bread-b2": {
-   "text": "그럼 정말 귀한 비밀이겠어요.",
+   "text": "그럼 정말 귀한 비밀인가 봐요.",
    "said": "Then it must be a precious secret indeed.",
    "secs": 3.048,
    "voice": "Leda",
@@ -424,13 +757,22 @@
    "mark": "d2451aee8fc26370"
   },
   "lady-chat-hall-1": {
-   "text": "큰 집에서는 말이 많아요. 벽에도 귀가 있지요.",
+   "text": "큰 집에는 말이 많아요. 벽에도 귀가 있지요.",
    "said": "In a great hall, people talk. Even the walls have ears.",
    "secs": 3.683,
    "voice": "Leda",
    "model": "gemini-3.8-flash-tts",
    "made": "2026-12-28",
    "mark": "2ccca195da4193fb"
+  },
+  "lady-chat-hall-2": {
+   "text": "여기 벽에는 바람만 듭니다.",
+   "said": "The only thing in these walls is the wind.",
+   "secs": 2.926,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "85ca121ec767536a"
   },
   "lady-chat-hall-3": {
    "text": "그래서 숨이 쉬어지나 봐요.",
@@ -450,6 +792,15 @@
    "made": "2026-12-28",
    "mark": "fc592645b7fd302c"
   },
+  "lady-chat-field-2": {
+   "text": "아버지가 일구신 밭입니다. 저는 이어받았을 뿐입니다.",
+   "said": "My father cleared it. I just keep it going.",
+   "secs": 2.996,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "2409fc4c8506e76a"
+  },
   "lady-chat-field-3": {
    "text": "이어 가는 일이 더 어려운 법이에요.",
    "said": "Carrying it on is often the harder part.",
@@ -468,6 +819,15 @@
    "made": "2026-12-28",
    "mark": "17e8a6375b1ddbe3"
   },
+  "lady-chat-winter-2": {
+   "text": "길이 열리려면 한참 남았습니다.",
+   "said": "It'll be a good while before the roads open.",
+   "secs": 2.351,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "67d227be122f74ca"
+  },
   "lady-chat-winter-3": {
    "text": "그럼 조금 더 신세를 져도 될까요?",
    "said": "Then may I trouble you a little longer?",
@@ -476,6 +836,15 @@
    "model": "gemini-3.8-flash-tts",
    "made": "2026-12-28",
    "mark": "643fc7b3810db75d"
+  },
+  "lady-chat-winter-a1": {
+   "text": "얼마든지 머무십시오.",
+   "said": "Stay as long as you like.",
+   "secs": 1.274,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "acc7989e1a331048"
   },
   "lady-chat-winter-a2": {
    "text": "그 말을 기다렸어요.",
@@ -486,8 +855,17 @@
    "made": "2026-12-28",
    "mark": "ffb7e9106b6616fc"
   },
+  "lady-chat-winter-b1": {
+   "text": "아내가 더 좋아할 겁니다.",
+   "said": "My wife would be happier than anyone.",
+   "secs": 2.137,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "74cb0a6cff7888ac"
+  },
   "lady-chat-winter-b2": {
-   "text": "그럼 빵값은 이야기로 치르지요.",
+   "text": "그럼 밥값은 이야기로 치를게요.",
    "said": "Then I'll pay for my bread with stories.",
    "secs": 1.955,
    "voice": "Leda",
@@ -503,6 +881,15 @@
    "model": "gemini-3.8-flash-tts",
    "made": "2026-12-28",
    "mark": "690254e6415dc690"
+  },
+  "lady-chat-fire-2": {
+   "text": "저는 이야기 재주가 없습니다.",
+   "said": "I'm no storyteller.",
+   "secs": 1.413,
+   "voice": "Orus",
+   "model": "gemini-3.8-flash-tts",
+   "made": "2026-12-29",
+   "mark": "693746563e351113"
   },
   "lady-chat-fire-3": {
    "text": "듣는 재주도 재주예요.",

@@ -33,6 +33,7 @@ var dts: Array[float] = []
 var seg_dts: Array = []
 var seg_gpu: Array = []
 var seg_raw: Array = [] # 자리마다의 실제 간격(ms)
+var seg_scale: Array = [] # 자리마다의 해상도 배율: 저장된 배율에서 시작해 도는 동안 바뀌므로, 이것이 다르면 fps를 바로 견줄 수 없다 (#91)
 var seg_goal: Array = [] # 자리마다의 목표 장수: 원해는 집보다 높다 (main.gd의 PACE_SEA)
 var scales: Array[float] = []
 var gpus: Array[float] = []
@@ -95,9 +96,11 @@ func start() -> void:
 	seg_gpu = []
 	seg_raw = []
 	seg_goal = []
+	seg_scale = []
 	for s in segs:
 		seg_raw.append([])
 		seg_goal.append(30)
+		seg_scale.append([])
 		seg_dts.append([])
 		seg_gpu.append([])
 	seg = -1
@@ -179,6 +182,7 @@ func _process(delta: float) -> void:
 		dts.append(delta)
 		seg_dts[seg].append(delta)
 		scales.append(main.render_scale)
+		seg_scale[seg].append(main.render_scale)
 		if main.gpu_ms > 0.0:
 			gpus.append(main.gpu_ms)
 			if t > 2.0: seg_gpu[seg].append(main.gpu_ms) # 1초마다 고치는 값이라, 앞자리의 값이 남은 첫 2초는 뺀다
@@ -252,6 +256,7 @@ func _probe_start() -> void:
 		_hide("원해의 물", [main.sea.parts]),
 		_hide("원해의 뭍", [main.sea.lands]),
 		_hide("배와 사람", [[main.hero, main.world.yard.boats[0][0]]]),
+		{"name": "미니맵", "off": func(): main.minimap.hold = true, "on": func(): main.minimap.hold = false}, # 설정에서 끈 채로 재면 0에 가깝게 나온다 (#91)
 		{"name": "원해 전체", "off": nop, "on": func(): main.ride.cancel()},
 		{"name": "눈보라 전체", "off": _to_sea.bind(STORM), "on": nop},
 		{"name": "눈발", "off": func(): main.sea.wx.visible = false, "on": func(): main.sea.wx.visible = true},
@@ -262,6 +267,12 @@ func _probe_start() -> void:
 			main.ride.cancel()},
 	]
 	probes = _with_base(probes, "전체")
+	# 농장의 미니맵: 몫이 흔들림보다 작아서, 보이는 장과 숨긴 장을 네 번 번갈아 재고 평균을 낸다. 농장에서 끄고 재면 0에 가깝게 나온다 (#91)
+	var pairs := []
+	for i in 4:
+		pairs.append({"name": "미니맵", "off": func(): main.minimap.hold = true, "on": func(): main.minimap.hold = false})
+		pairs.append({"name": "전체", "off": nop, "on": nop})
+	for i in pairs.size(): probes.insert(1 + i, pairs[i])
 	probe_out = []
 	probe = 0
 	probe_f = 0
@@ -301,7 +312,9 @@ static func savings(a: Array, base: String) -> Array:
 			if at[k] > i: hi = at[k]
 		var w := float(i - lo) / (hi - lo) if hi != lo else 0.0
 		out.append([lerpf(float(a[lo][1]), float(a[hi][1]), w) - float(a[i][1]), a[i][0]])
-	return out
+	var one := {} # 여러 번 잰 것은 평균을 낸다
+	for x in out: one.get_or_add(x[1], []).append(x[0])
+	return one.keys().map(func(k): return [one[k].reduce(func(p, q): return p + q) / one[k].size(), k])
 
 static func _base_range(a: Array, base: String) -> Array:
 	var v := []
@@ -377,7 +390,7 @@ func _finish() -> void:
 	r["low1"] = 1.0 / sorted[int(floor(0.99 * (sorted.size() - 1)))] if sorted.size() > 0 else 0.0
 	r["segments"] = []
 	for i in segs.size():
-		r["segments"].append({"name": segs[i].name, "fps": _fps(seg_dts[i]), "gpu": _mean(seg_gpu[i]), "low1": _low(seg_dts[i]), "uneven": _uneven(seg_raw[i], seg_goal[i]), "goal": seg_goal[i]})
+		r["segments"].append({"name": segs[i].name, "fps": _fps(seg_dts[i]), "gpu": _mean(seg_gpu[i]), "low1": _low(seg_dts[i]), "uneven": _uneven(seg_raw[i], seg_goal[i]), "goal": seg_goal[i], "scale": _mean(seg_scale[i])})
 	r["scale"] = _mean(scales)
 	r["scale_min"] = scales.min() if scales.size() > 0 else 0.0
 	r["gpu_ms"] = _mean(gpus)
@@ -477,6 +490,8 @@ static func text(r: Dictionary) -> String:
 	for s in r.segments: parts.append("%s %.1f/%.0f/%.0f%% (%.1f)" % [s.name, s.fps, s.get("low1", 0.0), s.get("uneven", 0.0), s.get("gpu", 0.0)])
 	lines.append("자리마다 평균/느린 1%% fps/고르지 않은 몫 (GPU ms): %s," % ", ".join(parts.slice(0, 3)))
 	for i in range(3, parts.size(), 4): lines.append("    " + ", ".join(parts.slice(i, i + 4)))
+	if r.segments.all(func(s): return s.has("scale")):
+		lines.append("자리마다 해상도: " + ", ".join(r.segments.map(func(s): return "%s %.0f%%" % [s.name, s.scale * 100.0])))
 	lines.append_array(_rate_lines(r))
 	if r.get("breaks", 0) > 0: lines.append("재는 도중에 멈춘 횟수 %d (멈춘 동안은 세지 않음)" % r.breaks)
 	var all: Array = r.get("probe", [])

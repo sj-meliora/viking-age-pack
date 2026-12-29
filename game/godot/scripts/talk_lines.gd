@@ -83,7 +83,7 @@ func cut() -> void:
 # 소리가 있는 줄은 소리의 길이만큼, 없는 줄은 글의 길이만큼 떠 있다
 func secs(line: Dictionary) -> float:
 	var v := voice.secs(line) if voice != null else 0.0
-	return v + Voice.TAIL if v > 0.0 else read_secs(line)
+	return maxf(v + Voice.TAIL, 1.3) if v > 0.0 else read_secs(line) # "Busy?"처럼 짧은 말도 자막을 읽을 시간은 남긴다
 
 static func read_secs(line: Dictionary) -> float:
 	return maxf(HEAD_S + PER * String(line.text).replace(" ", "").length(), LEAST)
