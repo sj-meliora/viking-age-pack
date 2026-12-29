@@ -2,6 +2,8 @@
 
 집의 땅(`terrain.*`, `far.png`, `splat.png`, `water.png`)은 [`../../terrain/bake.py`](../../terrain/bake.py)가 함수로 지어낸 것을 굽는다. 다른 사람의 자료는 들어 있지 않다.
 
+집의 맵의 지도 그림(`home-map.png`, `home-map-winter.png`, `home-map.json`)은 [`../../terrain/minimap.py`](../../terrain/minimap.py)가 위의 땅과 농장의 자료(`../farm`, `../longhouse`)로 그린다. 게임의 미니맵이 쓴다.
+
 원해의 땅(`offshore.*`, `offshore-map.png`, `offshore-chart.png`)은 [`../../terrain/bake_offshore.py`](../../terrain/bake_offshore.py)가 **실제 높이 자료**를 고쳐서 굽는다.
 
 | 자료 | 쓴 곳 | 출처와 조건 |

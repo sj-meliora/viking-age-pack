@@ -18,6 +18,7 @@
 - [`pipeline/crew/`](pipeline/crew): 레이드 배에서 노 젓는 사람의 가벼운 모델과, 그림에 구워 둔 동작을 만드는 스크립트. 쓰는 법은 [`pipeline/crew/README.md`](pipeline/crew/README.md)에 있고, 배와 함께 게임용 결과는 [`pipeline/results/raid/`](pipeline/results/raid)에 있다.
 - [`pipeline/animals/`](pipeline/animals): 우리의 돼지와 방목지의 양의 모델, 뼈대, 텍스처, 동작을 만드는 스크립트. 쓰는 법과 방법은 [`pipeline/animals/README.md`](pipeline/animals/README.md)에 있다.
 - [`pipeline/people/`](pipeline/people): 식구(아내)의 몸, 머리카락, 옷, 뼈대, 동작을 입력 그림에서 만드는 스크립트. 쓰는 법과 방법은 [`pipeline/people/README.md`](pipeline/people/README.md)에 있고, 게임용 결과는 [`pipeline/results/wife/`](pipeline/results/wife)에 있다. 영주의 아내의 게임용 결과와 비교 그림은 [`pipeline/results/lady/`](pipeline/results/lady)에 있다. 얼굴을 도는 영상에 장마다 맞추고 채점하는 스크립트는 [`pipeline/people/turn/`](pipeline/people/turn)에 있다.
+- [`pipeline/ui/`](pipeline/ui): 게임의 확대 지도의 테두리와 원해의 항해 지도, 표시자의 아이콘을 그리는 스크립트. 결과는 [`pipeline/results/ui/`](pipeline/results/ui)에 있다.
 - [`pipeline/sound/`](pipeline/sound): 게임의 바람, 물, 불의 소리를 실제 녹음을 다듬어 만드는 스크립트와, 만든 소리가 무엇으로 들리는지 확인하는 스크립트. 쓰는 법은 [`pipeline/sound/README.md`](pipeline/sound/README.md)에 있다.
 - [`game/`](game): 주인공이 롱하우스가 있는 마당을 걷고 뛰는 안드로이드 시험용 게임(Godot 4.8). 에셋 묶음의 시험장이기도 하다. 조작, 화질, 배경과 빛, 빌드와 릴리즈는 [`game/README.md`](game/README.md)에 있다. APK는 [`.github/workflows/hero-walk-android.yml`](.github/workflows/hero-walk-android.yml)이 만든다. 게임을 이 환경에서 굽고 재서 스스로 판정하는 자가 점검의 기준선은 [`game/review/`](game/review)에 있고, 쓰는 법은 [`game/README.md`](game/README.md)의 "자가 점검 구조"에 있다. 폰과 같은 조건(0.5배+FSR1)으로 굽고 물의 흔들림을 재는 도구는 [`game/review/phone/`](game/review/phone)에 있다.
 

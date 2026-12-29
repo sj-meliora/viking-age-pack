@@ -1,0 +1,72 @@
+{
+ "note": "pipeline/ui/map_art.py가 만든다",
+ "frames": {
+  "farm": {
+   "size": [
+    1424,
+    1360
+   ],
+   "window": [
+    140,
+    108,
+    1144,
+    1144
+   ]
+  },
+  "town": {
+   "size": [
+    1424,
+    1360
+   ],
+   "window": [
+    140,
+    108,
+    1144,
+    1144
+   ]
+  },
+  "sea": {
+   "size": [
+    1424,
+    1360
+   ],
+   "window": [
+    140,
+    108,
+    1144,
+    1144
+   ]
+  }
+ },
+ "sea": {
+  "x0": -800.0,
+  "z0": -1400.0,
+  "w": 1900.0,
+  "h": 1900.0
+ },
+ "icons": [
+  "home",
+  "house",
+  "jetty",
+  "ship",
+  "boat",
+  "tour",
+  "fish",
+  "person",
+  "well",
+  "store",
+  "bridge",
+  "grain",
+  "leaf",
+  "pig",
+  "sheep",
+  "smoke",
+  "sword",
+  "hay",
+  "rack",
+  "sail",
+  "pin",
+  "wife",
+  "lady"
+ ]
+}
