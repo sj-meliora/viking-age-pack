@@ -252,6 +252,8 @@ def main(cfg_path, out, dest):
         err = max(np.abs(gl.joint(Wf, b)[:n] - Wm[:n, i, :3, 3] @ CB.T).max() for i, b in enumerate(names))
         print("  다시 읽은 %s: 뼈의 자리가 move.npz와 가장 크게 다른 곳 %.3f mm" % (clip, err * 1000))
         if err > 1e-3: raise SystemExit("내보낸 동작이 move.npz와 다르다")
+    fit = (cfg.get("shoulder_fit") or {}).get("on") or []
+    if fit: import shoulderfit; shoulderfit.fit(path, path, cfg["shoulder_fit"], fit)      # 어깨를 원본의 옆모습에 맞춰 깎고 관절을 옮긴다. 확인을 마친 뒤에 한다
     tri = sum(len(p["tri"]) for p in (skin, limb, hair, strand, lash)); vert = sum(len(p["pos"]) for p in (skin, limb, hair, strand, lash))
     print("%s: %.1f MB, 점 %d, 삼각형 %d (살 %d, 몸 %d, 머리카락 %d, 가닥 %d, 속눈썹 %d), 뼈 %d, 동작 %s"
           % (path, os.path.getsize(path) / 1e6, vert, tri, len(skin["tri"]), len(limb["tri"]), len(hair["tri"]), len(strand["tri"]), len(lash["tri"]), len(names), E["clips"]))
