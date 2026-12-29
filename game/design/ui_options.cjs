@@ -161,6 +161,13 @@ voice.push(['말투', '새 게임을 눌렀을 때', screen('title', at('inset:0
   at('right:400px;bottom:56px', '<div class="low"><p style="color:#ffb9a6">시작</p></div>') + at('right:60px;bottom:56px', `<div class="go new"><div><b>취소</b></div><span>${icon('back', 66, '#fff')}</span></div>`))]);
 voice.push(['말투', '원해의 알림', screen('sea', small + touch('', [['fish', '낚시'], ['sail', '돛 올리기']]) + at('left:0;right:0;bottom:70px;text-align:center', '<span style="font-size:30px;color:#fff;text-shadow:0 1px 6px #000,0 0 3px #000c">새 떼 아래다. 줄을 내려라.</span>'))]);
 pages['ui-voice'] = voice.map(([a, b, h]) => cap(a, b) + h).join('');
+// ---- 게임의 이름 후보 (글씨체 1)
+const NAMES = [['이름은 남는다', 'A NAME REMAINS'], ['하밍야', 'HAMINGJA'], ['오달', 'ÓÐAL'], ['긴 불', 'LANGELDR'], ['밭과 바다', 'FIELD AND SEA'], ['845', 'ANNO DOMINI']];
+const named = (t, e) => screen('title', at('left:0;top:0;width:1000px;height:400px;background:radial-gradient(ellipse at 0% 0%,#080a12b3,#080a1200 70%)', '') +
+  at('left:92px;top:64px', `<div class="name" style="font:78px L;letter-spacing:.2em;color:#fff">${t}</div><div class="name" style="font:24px S;letter-spacing:.42em;color:#ecd8a8;margin-top:10px">${e}</div>`) + low(['새 게임', '설정']) + plain(go('이어하기', '여름 저녁, 선착장')));
+pages['ui-names'] = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">${NAMES.map(([t, e], i) => `<div style="zoom:.496">${cap(`<span style="font-size:50px;color:#2b1d12;margin:0">${i + 1}. ${t}</span>`)}${named(t, e)}</div>`).join('')}</div>` +
+  cap('말투', '새 게임을 눌렀을 때') + screen('title', at('inset:0;background:#080a12a6', '') + at('left:0;right:0;top:228px;text-align:center', '<div class="ask new"><b>새로 시작할까요?</b><br>지금까지의 기록은 지워집니다.</div>') +
+  at('right:400px;bottom:56px', '<div class="low"><p style="color:#ffb9a6">새로 시작</p></div>') + at('right:60px;bottom:56px', `<div class="go new"><div><b>취소</b></div><span>${icon('back', 66, '#fff')}</span></div>`));
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const b = await chromium.launch();
