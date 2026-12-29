@@ -87,7 +87,7 @@ def main(cfg_path, work, glb, tex, studio, noon, out):
         if "cloth" in o: dc, okc = cloth_ratio(A, bodyA, hairA, G, day, mm, o); h = np.where(s & okc[y, x], nz ** 2, 0) * (4 if shot[0] == "u" else 1); accC += h[:, None] * dc[y, x]; totC += h
         s &= ok[y, x]          # 비스듬한 면에서는 화소 하나의 깊이 차이가 커서 더 넉넉히 본다
         frame = ok.copy(); frame[[0, -1]] = False; frame[:, [0, -1]] = False; e = nd.distance_transform_edt(frame)[y, x] / mm; soft = lambda v: np.clip(v, 0, 1) ** 2 * (3 - 2 * np.clip(v, 0, 1))
-        h = np.where(s, soft((nz - o["face"][0]) / (o["face"][1] - o["face"][0])) * soft(e / o["edge"]) * seenrim, 0) * (4 if shot[0] == "u" else 1); acc += h[:, None] * d[y, x]; tot += h
+        h = np.where(s, soft((nz - o["face"][0]) / (o["face"][1] - o["face"][0])) * soft(e / o["edge"]) * seenrim, 0) * (4 if shot[0] == "u" else 1); acc += h[:, None] * np.stack([nd.map_coordinates(d[..., i], [np.clip(q[:, 1], 0, G.h - 1), np.clip(q[:, 0], 0, G.w - 1)], order=1) for i in range(3)], -1); tot += h      # 화소 사이를 이어 읽는다(가장 가까운 화소만 읽으면 비스듬한 살에 지문 같은 물결이 남는다)
         print(shot, "읽은 점 %d" % s.sum(), "몸의 자리 차이 %.1f mm" % (dx / mm))
     have = tot > .05; g = acc / np.maximum(tot, 1e-6)[:, None]; tree = cKDTree(rest[have]); mirror = rest * [-1, 1, 1]; di, ii = tree.query(mirror, workers=-1); gm = np.where((di < .012)[:, None], g[have][ii], 0); wm = np.where(di < .012, tot[have][ii], 0)
     a = np.where(have, tot, 0); b = wm * o["sym"]; W = a + b; g = (g * a[:, None] + gm * b[:, None]) / np.maximum(W, 1e-6)[:, None]; seen = W > .05
