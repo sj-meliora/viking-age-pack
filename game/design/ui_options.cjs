@@ -188,6 +188,11 @@ const main1 = (bg, t, l, b, sub) => screen(bg, at('left:0;top:0;width:1100px;hei
 const both = ['새 게임', '설정'];
 pages['ui-title'] = [['제목 1', '칼로 새긴 듯 가늘게', 'knife'], ['제목 2', '같은 모양을 도톰하게', 'blade'], ['제목 3', '획의 끝이 벌어지게', 'stone'], ['제목 4', '글꼴 (IBM Plex Sans KR Light)', 'font']].map(([a, b, t]) => cap(a, b) + main1('title', t, both, '이어하기', '여름 저녁, 선착장')).join('');
 pages['ui-final'] = [['처음 켰을 때', main1('title', 'knife', ['설정'], '시작하기')], ['겨울 한낮', main1('title-snow', 'knife', both, '이어하기', '겨울 한낮, 선착장')], ['밤', main1('title-night', 'knife', both, '이어하기', '여름 밤, 선착장')]].map(([t, h]) => cap('메인', t) + h).join('');
+// 영문을 크게 쓴 제목: 한 줄, 두 줄
+const ko = '<div style="font:27px S;letter-spacing:.42em;color:#ecd8a8;margin-top:16px;text-shadow:0 1px 6px #000">노르베그의 후예</div>';
+TITLE.en1 = `<div class="name" style="font:74px L;letter-spacing:.2em;color:#fff;white-space:nowrap">HEIRS OF NORVEGR</div>${ko}`;
+TITLE.en2 = `<div class="name" style="font:30px S;letter-spacing:.5em;color:#fff">HEIRS OF</div><div class="name" style="font:100px L;letter-spacing:.2em;color:#fff;line-height:1.15;margin-left:-6px">NORVEGR</div>${ko}`;
+pages['ui-title-en'] = [['영문 1', '한 줄로', 'en1'], ['영문 2', '두 줄로, 지명을 크게', 'en2'], ['한글', '직접 그린 1번', 'knife']].map(([a, b, t]) => cap(a, b) + main1('title', t, both, '이어하기', '여름 저녁, 선착장')).join('');
 (async () => {
   const only = process.argv[5];
   if (only) for (const k of Object.keys(pages)) if (!only.split(',').includes(k)) delete pages[k];
