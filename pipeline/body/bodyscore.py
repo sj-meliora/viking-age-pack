@@ -163,7 +163,7 @@ def compare(A, bodyA, hairA, B, bodyB, hairB, ids, normal, mm, day=None):
         if own.sum() < 400 * mm * mm: continue
         d = {"윤곽": gap(oa, ob, nd.binary_dilation(own, iterations=2), hair, 40 * mm) / mm}; s = own & inside
         if s.sum() > 900 * mm * mm:
-            r = dL[s]; d["명암"] = float(np.abs(r).mean()); d["_기울기"] = float(r.mean()); d["색"] = float(np.linalg.norm(L[2][s][:, 1:] - L[0][s][:, 1:], axis=1).mean()); d["굴곡"] = float(1 - np.corrcoef(band[0][s], band[1][s])[0, 1]); d["_칸"] = int(s.sum() / mm / mm)
+            r = dL[s]; d["명암"] = float(np.abs(r).mean()); d["_기울기"] = float(r.mean()); d["색"] = float(np.linalg.norm(L[2][s][:, 1:] - L[0][s][:, 1:], axis=1).mean()); d["굴곡"] = float(1 - np.corrcoef(band[0][s], band[1][s])[0, 1]); d["_세기"] = float(band[1][s].std() / max(band[0][s].std(), 1e-6)); d["_칸"] = int(s.sum() / mm / mm)
         out[n] = d
     return out, dL
 
@@ -191,7 +191,7 @@ def main(cfg_path, work, dest, specs):
             c = np.clip(dL / 25, -1, 1); g = np.repeat(G.im.mean(-1, keepdims=True) * .35 + 150, 3, -1); g = g + np.stack([np.where(c > 0, 0, c), -np.abs(c), np.where(c < 0, 0, -c)], -1) * 170; e = lambda m: m & ~nd.binary_erosion(m); g[nd.binary_dilation(e(bodyA))] = (230, 30, 30); g[e(G.body)] = (0, 190, 240); tiles.setdefault("diff " + name, []).append((shot, np.clip(g, 0, 255).astype(np.uint8)))
         scale = {k: [float(np.nanmedian(sum((v[k] for v in floor.values()), []))), S["zero"][k]] for k in ITEMS}; D = {n: {k: float(np.mean(v)) if v else np.nan for k, v in a.items()} for n, a in acc.items()}; P = {n: points(d, scale) for n, d in D.items()}
         ok = [n for n in PARTS if np.isfinite(P[n]["합"])]; total = sum(PARTS[n] * P[n]["합"] for n in ok) / sum(PARTS[n] for n in ok); rows[name] = {"합": total, "점수": P, "차이": D, "장마다": detail}
-        print("%s: %.1f점" % (name, total)); [print("  %-8s %5.1f점 | " % (n, P[n]["합"]) + "  ".join("%s %s(%.0f)" % (k, "%.2f" % D[n][k] if np.isfinite(D[n][k]) else "-", P[n].get(k, np.nan)) for k in ITEMS)) for n in PARTS]
+        print("%s: %.1f점" % (name, total)); [print("  %-8s %5.1f점 | " % (n, P[n]["합"]) + "  ".join("%s %s(%.0f)" % (k, "%.2f" % D[n][k] if np.isfinite(D[n][k]) else "-", P[n].get(k, np.nan)) for k in ITEMS) + "  | 굴곡의 세기 원본의 %.0f%%" % (100 * np.nanmean([detail[s][n]["_세기"] for s in detail if "_세기" in detail[s].get(n, {}) and (s[0] == "b") == (n in ("몸통", "다리", "아래팔과 손"))] or [np.nan]))) for n in PARTS]      # 굴곡의 점수는 자리가 맞는 정도(상관)라서 세기가 약해도 높다. 세기는 점수에 넣지 않고 적기만 한다
     print("100점의 차이", {k: round(v[0], 2) for k, v in scale.items()}, "0점의 차이", S["zero"]); json.dump({"판": rows, "눈금": scale}, open(os.path.join(dest, "score.json"), "w"), ensure_ascii=False, indent=1)
     font = ImageFont.truetype(FONT, 22); W, H = 460, 500
     def sheet(cols, path, labels):

@@ -8,6 +8,7 @@ T 자세 그림에서 칠한 팔에는 주황, 분홍, 노랑이 세로로 갈�
 keep: {base 칠하기 전의 텍스처(저장소의 뿌리에서), 부위: [펴는 거리(mm), 밝기를 옮기는 몫, 빛깔을 옮기는 몫]} 이 부위는 칠하기 전의 결을 그대로 쓰고, 칠한 것에서는 넓은 명암과 색조만 옮긴다. bodypaint.py가 원본의 무릎 얼룩과 배의 굴곡을, 이미 같은 얼룩이 있던 텍스처 위에 겹쳐 칠해서 게임에서는 멍처럼 보였다(12-29, 걷는 장면에서 찾음).
 hem: 수영복의 가장자리에서 이만큼(텍스처의 화소)의 살을 바로 바깥의 살로 메운다. 이 띠는 위의 두 단계가 건드리지 않아 밝은 테와 푸른 조각으로 남아 있었다.
 trim: [넓은 천, 가는 끈]의 가장자리를 다듬는 반지름(텍스처의 화소).
+first_only: 첫 차례(마지막 인자가 first)에만 쓰는 keep의 부위와 calm의 이름. 몸통은 첫 차례에 T 자세 그림의 굴곡을 지워 두고, 그다음 차례에 팔 내린 원본의 굴곡을 한 번만 옮긴다
 calm: [{name, at 묶은 자세의 자리(m, 왼쪽), r [안, 밖](m), grain 남기는 결의 굵기(mm), wide 이 자리에서만 더 넓게 펴는 거리 [빛깔, 밝기](mm, 없어도 된다)}] 잔주름을 지울 자리.
 """
 import os, sys
@@ -58,8 +59,11 @@ def keep(o, base, lin, r, c, part, near, deg, pos, v, w, skin, n):
     print("칠하기 전의 결을 지킨 살: 점 %d개, 넓게 옮긴 밝기 %.2f~%.2f" % (has.sum(), *np.percentile(new[has, 0], (5, 95)))); return 2 ** ((d[:, :1] + d[:, 1:]) * (1 - t) + (g[:, :1] + g[:, 1:]) * t) * b
 
 
-def main(cfg_path, glb, tex, out):
-    o = C.config(cfg_path)["even_skin"]; gl = J.Glb(glb); im = np.asarray(Image.open(tex)).copy(); size = im.shape[0]; p = next(p for p in gl.prims if p["name"] == "limb"); prim = next(q for me in gl.g["meshes"] for q in me["primitives"] if gl.g["materials"][q["material"]]["name"] == "limb")
+def main(cfg_path, glb, tex, out, turn="last"):
+    o = C.config(cfg_path)["even_skin"]
+    if turn != "first":                                                             # 첫 차례에만 쓰는 설정을 뺀다(first_only)
+        no = o.get("first_only", []); o["keep"] = {k: v for k, v in o.get("keep", {}).items() if k not in no}; o["calm"] = [q for q in o.get("calm", []) if q["name"] not in no]
+    gl = J.Glb(glb); im = np.asarray(Image.open(tex)).copy(); size = im.shape[0]; p = next(p for p in gl.prims if p["name"] == "limb"); prim = next(q for me in gl.g["meshes"] for q in me["primitives"] if gl.g["materials"][q["material"]]["name"] == "limb")
     uv = J.HD.accessor(gl.g, gl.b, prim["attributes"]["TEXCOORD_0"]).astype(float); (r, c), k, w = BP.texels(uv, p["tri"], size); idx = {n: i for i, n in enumerate(gl.jname)}; at = lambda n: np.linalg.inv(gl.ibm[idx[n]])[:3, 3]
     key = np.unique(np.round(p["pos"] * 1e4).astype(int), axis=0, return_inverse=True)[1].ravel(); n = key.max() + 1; pos = np.zeros((n, 3)); pos[key] = p["pos"]; part = np.zeros(n, int); part[key] = B.Game.part(gl, p, p["pos"], at); v = key[p["tri"]][k]
     lin = np.maximum(B.lin(im[r, c, :3] / 255.), 1e-3); skin = ~nd.binary_dilation(cloth(im[..., :3]), iterations=6)[r, c]
@@ -96,4 +100,4 @@ def main(cfg_path, glb, tex, out):
     print("고르게 편 정도(2의 거듭제곱) 밝기 p95 %.2f 빛깔 p95 %.2f, 나간 파일 %s" % (np.percentile(np.abs(D[have, 0]), 95), np.percentile(np.abs(D[have, 1:]).max(1), 95), out))
 
 
-if __name__ == "__main__": main(*sys.argv[1:5])
+if __name__ == "__main__": main(*sys.argv[1:6])

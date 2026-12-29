@@ -428,9 +428,9 @@ def finish(rig, Rw, hp, speed, clip, result, bn, dn, soles, torso_t, arm_pts, M,
     if clip in M.get("arm_bend", {}):                                        # 원본은 아래팔이 이만큼 더 앞으로 나오고, 손은 팔목에서 곧게 늘어진다. 전에는 손이 엄지 쪽으로 7도 꺾여서 넓적다리 앞으로 나왔고, 앞에서 볼 때 손끝이 7~10 mm 바깥으로 벌어졌다(몸의 앞은 -y)
         b = M["arm_bend"][clip]
         for s, sg in (("L", 1), ("R", -1)):
-            for k, a, o in (("forearm", b[0], 0), ("forearm_twist", b[0], 0), ("hand", b[1], b[2])): i = rig.idx[k + "." + s]; Rw[:, i] = Rotation.from_rotvec([-np.radians(a), sg * np.radians(o), 0]).as_matrix() @ Rw[:, i]
-        print("  아래팔을 앞으로 %.1f도, 손을 앞으로 %.1f도, 안쪽으로 %.1f도 돌림" % tuple(b))
-    print("  팔을 벌린 각(가장 큰 것): L %.1f도, R %.1f도" % tuple(clear_arms(rig, Rw, hp, bn, dn, torso_t, arm_pts, M["arm_margin"], even=clip == "idle").values()))
+            for k, a, o in (("forearm", b[0], b[3]), ("forearm_twist", b[0], b[3]), ("hand", b[1], b[2])): i = rig.idx[k + "." + s]; Rw[:, i] = Rotation.from_rotvec([-np.radians(a), sg * np.radians(o), 0]).as_matrix() @ Rw[:, i]
+        print("  아래팔을 앞으로 %.1f도, 안쪽으로 %.1f도, 손을 앞으로 %.1f도, 안쪽으로 %.1f도 돌림" % (b[0], b[3], b[1], b[2]))
+    print("  팔을 벌린 각(가장 큰 것): L %.1f도, R %.1f도" % tuple(clear_arms(rig, Rw, hp, bn, dn, torso_t, arm_pts, M["arm_margin"][clip], even=clip == "idle").values()))
     if "ground" in M:                                                        # 게임은 모형의 원점을 땅에 놓는다: 발바닥이 그 높이에 닿게 몸 전체를 올리고 내린다
         W = rig.fk(Rw, hp); lz = np.minimum(lowest(W, soles["L"]), lowest(W, soles["R"]))
         dz = M["ground"] - (np.mean(lz) if clip == "idle" else floor); hp[:, 2] += dz
