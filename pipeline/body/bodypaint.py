@@ -9,6 +9,7 @@
   2. 텍스처의 점마다 그 점이 보이는 장에서 비를 읽어 모은다. 정면으로 보이는 장일수록 몫이 크다. 비스듬히 보이는 살(face)과 읽을 수 없는 곳의 둘레(edge)에서는 몫을 서서히 0으로 줄인다.
      처음에는 몫을 nz의 제곱으로만 줄였더니 앞 그림과 옆 그림이 만나는 곳에 세로 띠가 생겼고, 앞과 옆과 뒤만 재는 점수에는 나타나지 않았다. 그래서 고친 뒤에는 45도의 그림(u45, u-45, u135)도 본다. 왼쪽 옆 그림만 있으므로 오른쪽은 왼쪽의 거울을 쓴다. 좌우는 sym의 몫만큼 섞어 고르게 한다.
   3. 비를 텍스처에 곱한다. 게임의 톤 매핑은 곱셈이 아니어서 한 번에 다 맞지 않는다. 다시 찍어서 두세 번 되풀이한다.
+수영복(cloth)은 살과 따로 고친다: 원본보다 1.5배쯤 밝고 컵의 위쪽만 파랗게 떠 있었다(12-29에 잼). 낮의 그림에서 두 그림이 모두 수영복인 곳의 비를 넓게(broad, mm) 읽어 step의 몫만큼 곱하고, limit 안에서만 바꾼다.
 설정의 body_paint: face 살이 카메라를 보는 정도가 앞의 값이면 몫 0, 뒤의 값이면 1, edge 가장자리에서 몫이 다 차는 거리(mm), fine 밝기를 읽는 굵기(mm), calm [굵기, 거리] 팔과, 팔이 몸통을 가리는 경계에서 이 거리(mm) 안은 이 굵기로 읽는다(윤곽이 몇 mm 어긋나서 가는 결을 읽으면 세로줄과 밝은 점이 된다), broad 색조를 읽는 굵기(mm), step 한 번에 고치는 몫, limit 한 번에 고치는 한도(2의 거듭제곱), sym 좌우를 섞는 몫, apart [팔 쪽, 몸통 쪽] 팔이 몸통을 가리는 경계에서 이만큼(mm)은 읽지 않는다, spot 이보다 작은 어두운 점은 옮기지 않는다(mm), neck [아래, 위] 목에서 고치는 몫이 줄어드는 높이(목 관절에서 m).
 """
 import json, os, sys
@@ -51,6 +52,12 @@ def ratio(A, bodyA, hairA, G, day, mm, o):
     c = c - (c @ Y)[..., None]; return d[..., None] + c, ok
 
 
+def cloth_ratio(A, bodyA, hairA, G, day, mm, o):
+    """수영복의 색: 원본 / 게임(낮)의 비. 두 그림에서 모두 수영복인 화소만 넓게 읽는다(주름은 텍스처의 것을 그대로 둔다)"""
+    hair = nd.binary_dilation(hairA | G.hair, iterations=max(2, int(4 * mm))); ok = nd.binary_erosion(B.suit(A) & bodyA, iterations=max(1, int(3 * mm))) & nd.binary_erosion(B.suit(day) & (G.real > 0) & (G.real < 98), iterations=max(1, int(3 * mm))) & ~hair; m = ok.astype(float); s = o["cloth"]["broad"] * mm
+    F = [np.stack([nd.gaussian_filter(B.lin(x[..., i] / 255.) * m, s) for i in range(3)], -1) / np.maximum(nd.gaussian_filter(m, s), 1e-3)[..., None] for x in (A, day)]; return np.log2(np.maximum(F[0], 1e-3)) - np.log2(np.maximum(F[1], 1e-3)), ok
+
+
 def spread(p, k, w, g, W):
     """보이지 않는 곳(팔의 안쪽, 겨드랑이)의 비를 둘레에서 이어 온다: 읽은 값을 메시의 점에 모으고, 점 사이의 차이가 가장 작아지는 값을 푼다. 읽은 곳에서 멀면 0으로 돌아간다"""
     key = np.unique(np.round(p["pos"] * 1e4).astype(int), axis=0, return_inverse=True)[1].ravel(); n = key.max() + 1; t = key[p["tri"]]; v = t[k]; h = w * np.minimum(W, 2)[:, None]; cw = np.bincount(v.ravel(), h.ravel(), n); s = np.stack([np.bincount(v.ravel(), (h * g[:, i:i + 1]).ravel(), n) for i in range(3)], 1) / np.maximum(cw, 1e-9)[:, None]
@@ -61,12 +68,14 @@ def spread(p, k, w, g, W):
 def main(cfg_path, work, glb, tex, studio, noon, out):
     cfg = C.config(cfg_path); o = cfg["body_paint"]; gl = B.light_of(glb, J.Glb(glb)); rise = VW.rise_of(glb); plain = B.plain_of(work, gl); pics = {k: (v[0], B.holes_open(v[0], v[1], v[3][0])) + v[2:] for k, v in VW.pictures(cfg, work, "down").items()}
     im = np.asarray(Image.open(tex)).copy(); size = im.shape[0]; p = next(p for p in gl.prims if p["name"] == "limb"); prim = next(q for me in gl.g["meshes"] for q in me["primitives"] if gl.g["materials"][q["material"]]["name"] == "limb")
-    uv = J.HD.accessor(gl.g, gl.b, prim["attributes"]["TEXCOORD_0"]).astype(float); (r, c), k, w = texels(uv, p["tri"], size); T = p["tri"][k]; at = lambda V: np.einsum("nk,nkd->nd", w, V[T]); rest = at(p["pos"]); acc, tot = np.zeros((len(k), 3)), np.zeros(len(k))
+    uv = J.HD.accessor(gl.g, gl.b, prim["attributes"]["TEXCOORD_0"]).astype(float); (r, c), k, w = texels(uv, p["tri"], size); T = p["tri"][k]; at = lambda V: np.einsum("nk,nkd->nd", w, V[T]); rest = at(p["pos"]); acc, tot = np.zeros((len(k), 3)), np.zeros(len(k)); accC, totC = np.zeros((len(k), 3)), np.zeros(len(k))
     for shot in ("u0", "u90", "u180", "b0", "b90", "b180"):
         G = B.Game(gl, os.path.join(studio, "noon-%s.png" % shot), plain); G.ground = np.array(G.d["camera"]).reshape(3, 4)[1, 3] - json.load(open(os.path.join(studio, "cams.json")))[shot]["feet"][2]; view = B.VIEW[shot[1:]]
-        A, bodyA, hairA, mm = B.original(cfg, pics, work, view, G, rise); dx = B.sway(bodyA, hairA, G.body, G.hair, mm); A, bodyA, hairA = [np.roll(a, dx, 1) for a in (A, bodyA, hairA)]; d, ok = ratio(A, bodyA, hairA, G, np.asarray(Image.open(os.path.join(noon, "noon-%s.png" % shot)).convert("RGB")), mm, o)
+        A, bodyA, hairA, mm = B.original(cfg, pics, work, view, G, rise); dx = B.sway(bodyA, hairA, G.body, G.hair, mm); A, bodyA, hairA = [np.roll(a, dx, 1) for a in (A, bodyA, hairA)]; d, ok = ratio(A, bodyA, hairA, G, day := np.asarray(Image.open(os.path.join(noon, "noon-%s.png" % shot)).convert("RGB")), mm, o)
         X = at(G.X["limb"]); q, z = G.project(X); x, y = np.round(q[:, 0]).astype(int), np.round(q[:, 1]).astype(int); s = (x >= 0) & (x < G.w) & (y >= 0) & (y < G.h); x, y = np.clip(x, 0, G.w - 1), np.clip(y, 0, G.h - 1)
-        nz = np.clip(G.n[y, x, 2], 0, 1); s &= (np.abs(z - G.z[y, x]) < .006 + .0015 * np.sqrt(1 - nz ** 2) / np.maximum(nz, .1)) & ok[y, x]          # 비스듬한 면에서는 화소 하나의 깊이 차이가 커서 더 넉넉히 본다
+        nz = np.clip(G.n[y, x, 2], 0, 1); s &= (np.abs(z - G.z[y, x]) < .006 + .0015 * np.sqrt(1 - nz ** 2) / np.maximum(nz, .1))
+        if "cloth" in o: dc, okc = cloth_ratio(A, bodyA, hairA, G, day, mm, o); h = np.where(s & okc[y, x], nz ** 2, 0) * (4 if shot[0] == "u" else 1); accC += h[:, None] * dc[y, x]; totC += h
+        s &= ok[y, x]          # 비스듬한 면에서는 화소 하나의 깊이 차이가 커서 더 넉넉히 본다
         frame = ok.copy(); frame[[0, -1]] = False; frame[:, [0, -1]] = False; e = nd.distance_transform_edt(frame)[y, x] / mm; soft = lambda v: np.clip(v, 0, 1) ** 2 * (3 - 2 * np.clip(v, 0, 1))
         h = np.where(s, soft((nz - o["face"][0]) / (o["face"][1] - o["face"][0])) * soft(e / o["edge"]), 0) * (4 if shot[0] == "u" else 1); acc += h[:, None] * d[y, x]; tot += h
         print(shot, "읽은 점 %d" % s.sum(), "몸의 자리 차이 %.1f mm" % (dx / mm))
@@ -75,6 +84,9 @@ def main(cfg_path, work, glb, tex, studio, noon, out):
     wide = spread(p, k, w, g, np.where(seen, W, 0)); conf = np.clip((W - .05) / 1.5, 0, 1)[:, None]; conf = conf * conf * (3 - 2 * conf); g = g * conf + at(wide) * (1 - conf); grid = np.zeros((size, size, 3)); grid[r, c] = g
     idx = {n: i for i, n in enumerate(gl.jname)}; neck = np.linalg.inv(gl.ibm[idx["neck"]])[:3, 3]; lo, hi = o["neck"]; fade = 1 - np.clip((rest[:, 1] - neck[1] - lo) / (hi - lo), 0, 1); f = np.zeros((size, size)); f[r, c] = fade; cloth = nd.binary_dilation(B.suit(im[..., :3]), iterations=2)
     grid = np.clip(grid * o["step"], -o["limit"], o["limit"]) * (f * ~cloth)[..., None]; new = to_srgb(np.clip(B.lin(im[..., :3] / 255.) * 2 ** grid, 0, 1)) * 255; inside = np.zeros((size, size), bool); inside[r, c] = True
+    if "cloth" in o:                                                                # 수영복은 살과 따로 고친다. 보이지 않는 곳은 둘레의 값을 잇는다
+        q = o["cloth"]; suit = B.suit(im[..., :3]); on = suit[r, c]; gc = accC / np.maximum(totC, 1e-6)[:, None]; gc = at(spread(p, k, w, gc, np.where(on, totC, 0))); soft = nd.gaussian_filter(suit.astype(float), .8)[r, c]; gc = np.clip(gc * q["step"], *q["limit"]) * np.where(on, 1, 0)[:, None] * soft[:, None]
+        new[r, c] = np.where(on[:, None], to_srgb(np.clip(B.lin(im[r, c, :3] / 255.) * 2 ** gc, 0, 1)) * 255, new[r, c]); v = gc[on & (totC > .5)] @ [.2126, .7152, .0722]; print("수영복을 고친 정도 p5~p95 %.2f~%.2f" % tuple(np.percentile(v, (5, 95))))
     new = np.where(inside[..., None], new, im[..., :3]); i = nd.distance_transform_edt(~inside, return_distances=True, return_indices=True); pad = (i[0] > 0) & (i[0] < 9); new[pad] = new[tuple(i[1][:, pad])]; im[..., :3] = np.clip(np.round(new), 0, 255); Image.fromarray(im).save(out)
     v = grid[r, c]; print("고친 정도(2의 거듭제곱) 밝기 p5~p95 %.2f~%.2f" % tuple(np.percentile(v @ [.2126, .7152, .0722], (5, 95))), "빨강-파랑 p5~p95 %.2f~%.2f" % tuple(np.percentile(v[:, 0] - v[:, 2], (5, 95))), "나간 파일", out)
 

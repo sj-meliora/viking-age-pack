@@ -6,6 +6,8 @@ T 자세 그림에서 칠한 팔에는 주황, 분홍, 노랑이 세로로 갈�
 텍스처의 이웃은 조각의 경계에서 끊기므로, 메시의 점에 살의 색(밝기의 로그와 빛깔의 로그)을 모아 점 사이의 거리(mm)로 펴고, 펴기 전과의 차이만 텍스처에 더한다. 그래서 점 사이보다 가는 살결은 그대로 남는다.
 수영복은 세지 않고 고치지도 않는다. 설정의 even_skin: 부위마다 [빛깔을 펴는 거리, 밝기를 펴는 거리, 남기는 결의 굵기](mm, 0이거나 없으면 그대로 둔다). 이름은 bodyscore.py의 부위다. neck은 목의 축에서 이 거리(m) 안은 고치지 않는다.
 keep: {base 칠하기 전의 텍스처(저장소의 뿌리에서), 부위: [펴는 거리(mm), 밝기를 옮기는 몫, 빛깔을 옮기는 몫]} 이 부위는 칠하기 전의 결을 그대로 쓰고, 칠한 것에서는 넓은 명암과 색조만 옮긴다. bodypaint.py가 원본의 무릎 얼룩과 배의 굴곡을, 이미 같은 얼룩이 있던 텍스처 위에 겹쳐 칠해서 게임에서는 멍처럼 보였다(12-29, 걷는 장면에서 찾음).
+hem: 수영복의 가장자리에서 이만큼(텍스처의 화소)의 살을 바로 바깥의 살로 메운다. 이 띠는 위의 두 단계가 건드리지 않아 밝은 테와 푸른 조각으로 남아 있었다.
+trim: [넓은 천, 가는 끈]의 가장자리를 다듬는 반지름(텍스처의 화소).
 calm: [{name, at 묶은 자세의 자리(m, 왼쪽), r [안, 밖](m), grain 남기는 결의 굵기(mm)}] 잔주름을 지울 자리.
 """
 import os, sys
@@ -70,7 +72,19 @@ def main(cfg_path, glb, tex, out):
         for i in np.nonzero(have & (R[:, col] > .5))[0]:
             s = R[i, col] / 1000; j = vi[tree.query_ball_point(pos[i], 2.5 * s)]; q = np.exp(-((pos[j] - pos[i]) ** 2).sum(1) / (2 * s * s)) * np.clip(nrm[j] @ nrm[i] + (.6 if col == 0 else 0), 0, 1) * np.minimum(cw[j], 200); new[i, chans] = q @ A[j][:, chans] / max(q.sum(), 1e-9)       # 밝기는 마주 보는 살(팔 안쪽과 옆구리)과 섞지 않는다. 빛깔은 팔의 앞과 옆이 같아지게 더 넓게 섞는다
     D = np.where(have[:, None], new - A, 0) * free[:, None]; D = np.clip(D, -.8, .8); g = np.einsum("nk,nkd->nd", w, D[v]); g = np.where(skin[:, None], g[:, :1] + g[:, 1:], 0); g = g + calm(o, p, key, pos, A, v, w, F, skin, r, c, size, np.clip(R[:, 2] * free, 0, None)); px = im[..., :3].astype(float); px[r, c] = BP.to_srgb(np.clip(lin * 2 ** g, 0, 1)) * 255
-    inside = np.zeros((size, size), bool); inside[r, c] = True; i = nd.distance_transform_edt(~inside, return_distances=True, return_indices=True); pad = (i[0] > 0) & (i[0] < 9); px[pad] = px[tuple(i[1][:, pad])]; im[..., :3] = np.clip(np.round(px), 0, 255); Image.fromarray(im).save(out)
+    inside = np.zeros((size, size), bool); inside[r, c] = True; suit = B.suit(im[..., :3]) & inside; hem = o.get("hem", 0)
+    l_, k_ = nd.label(suit, np.ones((3, 3))); q = np.array([nd.mean(im[..., i], l_, np.arange(1, k_ + 1)) for i in (0, 2)]) if k_ else np.zeros((2, 0)); suit = np.r_[False, (q[1] > .75 * q[0]) & (np.bincount(l_.ravel(), minlength=k_ + 1)[1:] >= 20)][l_]       # 배꼽, 발톱 사이, 두피처럼 어두운 살은 수영복이 아니다
+    if hem:                                                                        # 수영복 둘레의 살은 위에서 고치지 않아 밝은 테로 남는다. 바로 바깥의 살로 메운다
+        near_ = lambda m, sg: np.stack([nd.gaussian_filter(L_[..., i] * m, sg) for i in range(3)], -1) / np.maximum(nd.gaussian_filter(m, sg), 1e-4)[..., None]; L_ = B.lin(px / 255.)
+        whole = nd.binary_closing(np.pad(suit, 4), iterations=3)[4:-4, 4:-4] & inside; L_ = np.where((whole & ~suit)[..., None], near_(suit.astype(float), 2), L_); suit = whole      # 끈이 컵에 붙는 곳처럼 몇 화소 끊긴 곳을 잇는다
+        band = nd.binary_dilation(suit, iterations=hem) & ~suit & inside; good = inside & ~suit & ~band; m = good.astype(float); fill = near_(m, hem * .7)
+        ok = band & (nd.gaussian_filter(m, hem * .7) > .02); fine = nd.gaussian_filter(ok.astype(float), .8)[..., None] * ~suit[..., None]; px = BP.to_srgb(np.clip(L_ * (1 - fine) + fill * fine, 0, 1)) * 255; print("수영복 둘레를 메운 화소 %d개" % ok.sum())
+    if hem and o.get("trim"):                                                      # 톱니처럼 거친 수영복의 가장자리를 매끈하게 다듬는다. 가는 끈은 가늘어지지 않게 덜 다듬는다
+        L_ = B.lin(px / 255.); W_ = inside.astype(float); thick = nd.binary_opening(suit, np.ones((3, 3)), iterations=5); near = nd.gaussian_filter(nd.binary_dilation(thick, iterations=6).astype(float), 3)
+        soft = lambda sg: nd.gaussian_filter(suit * W_, sg) / np.maximum(nd.gaussian_filter(W_, sg), 1e-4); g = soft(o["trim"][0]) * near + soft(o["trim"][1]) * (1 - near); q = nd.gaussian_gradient_magnitude(g, .7)
+        cover = np.clip((g - .5) / np.maximum(q, .08) / 1.4 + .5, 0, 1)[..., None]; core = nd.binary_erosion(suit | ~inside, iterations=1) & suit; navy = np.where(core[..., None], L_, near_(core.astype(float), 2.5)); bare = inside & ~nd.binary_dilation(suit, iterations=1); flesh = np.where(bare[..., None], L_, near_(bare.astype(float), 2.5))
+        edge = nd.binary_dilation(suit, iterations=6) & ~nd.binary_erosion(suit | ~inside, iterations=6) & inside; px = np.where(edge[..., None], BP.to_srgb(np.clip(flesh * (1 - cover) + navy * cover, 0, 1)) * 255, px); print("가장자리를 다듬은 화소 %d개" % (edge & (np.abs(cover[..., 0] - suit) > .5)).sum())
+    i = nd.distance_transform_edt(~inside, return_distances=True, return_indices=True); pad = (i[0] > 0) & (i[0] < 9); px[pad] = px[tuple(i[1][:, pad])]; im[..., :3] = np.clip(np.round(px), 0, 255); Image.fromarray(im).save(out)
     print("고르게 편 정도(2의 거듭제곱) 밝기 p95 %.2f 빛깔 p95 %.2f, 나간 파일 %s" % (np.percentile(np.abs(D[have, 0]), 95), np.percentile(np.abs(D[have, 1:]).max(1), 95), out))
 
 
