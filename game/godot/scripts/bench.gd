@@ -33,6 +33,7 @@ var dts: Array[float] = []
 var seg_dts: Array = []
 var seg_gpu: Array = []
 var seg_raw: Array = [] # 자리마다의 실제 간격(ms)
+var seg_goal: Array = [] # 자리마다의 목표 장수: 원해는 집보다 높다 (main.gd의 PACE_SEA)
 var scales: Array[float] = []
 var gpus: Array[float] = []
 var raws: Array[float] = [] # 실제 시계로 잰 프레임 사이의 간격(ms)
@@ -93,8 +94,10 @@ func start() -> void:
 	seg_dts = []
 	seg_gpu = []
 	seg_raw = []
+	seg_goal = []
 	for s in segs:
 		seg_raw.append([])
+		seg_goal.append(30)
 		seg_dts.append([])
 		seg_gpu.append([])
 	seg = -1
@@ -171,6 +174,7 @@ func _process(delta: float) -> void:
 	if t > SKIP and gap > 0.0:
 		raws.append(gap)
 		seg_raw[seg].append(gap)
+		seg_goal[seg] = Engine.max_fps
 	if t > SKIP:
 		dts.append(delta)
 		seg_dts[seg].append(delta)
@@ -373,7 +377,7 @@ func _finish() -> void:
 	r["low1"] = 1.0 / sorted[int(floor(0.99 * (sorted.size() - 1)))] if sorted.size() > 0 else 0.0
 	r["segments"] = []
 	for i in segs.size():
-		r["segments"].append({"name": segs[i].name, "fps": _fps(seg_dts[i]), "gpu": _mean(seg_gpu[i]), "low1": _low(seg_dts[i]), "uneven": _uneven(seg_raw[i])})
+		r["segments"].append({"name": segs[i].name, "fps": _fps(seg_dts[i]), "gpu": _mean(seg_gpu[i]), "low1": _low(seg_dts[i]), "uneven": _uneven(seg_raw[i], seg_goal[i]), "goal": seg_goal[i]})
 	r["scale"] = _mean(scales)
 	r["scale_min"] = scales.min() if scales.size() > 0 else 0.0
 	r["gpu_ms"] = _mean(gpus)
@@ -384,8 +388,12 @@ func _finish() -> void:
 	r["step_p99"] = ss[int(floor(0.99 * (ss.size() - 1)))] if ss.size() > 0 else 0.0
 	r["probe"] = probe_out.duplicate(true)
 	r["frames"] = dts.size()
-	r["uneven"] = _uneven(raws)
+	var odd := 0.0 # 자리마다 목표가 달라서, 자리마다 센 것을 합친다
+	for i in segs.size(): odd += _uneven(seg_raw[i], seg_goal[i]) * seg_raw[i].size()
+	r["uneven"] = odd / raws.size() if raws.size() > 0 else 0.0
 	r["goal"] = Engine.max_fps
+	r["goal_sea"] = seg_goal.max() if not seg_goal.is_empty() else 0 # 원해는 집보다 목표가 높다
+	r["cap"] = main.pace_cap
 	r["hz"] = main.screen_hz
 	r["told"] = Pace.told
 	r["pick"] = main.pace_pick
@@ -413,8 +421,8 @@ func _finish() -> void:
 	finished.emit(r)
 
 # 고르지 않은 프레임의 몫(%): 목표에서 120 Hz 화면의 반 칸(4.2 ms) 넘게 벗어난 것
-func _uneven(a: Array) -> float:
-	var target := 1000.0 / Engine.max_fps if Engine.max_fps > 0 else 1000.0 / 30.0
+func _uneven(a: Array, goal := Engine.max_fps) -> float:
+	var target := 1000.0 / goal if goal > 0 else 1000.0 / 30.0
 	var off := 0
 	for d in a:
 		if absf(d - target) > 4.2: off += 1
@@ -441,8 +449,9 @@ func _mean(a: Array) -> float:
 static func _rate_lines(r: Dictionary) -> Array:
 	var out := []
 	var a: Dictionary = r.get("ask", {})
-	var asked := "" if a.is_empty() else "120 Hz를 %d번 청함%s: %.0f/%.0f → %.0f Hz" % [a.n, "" if a.get("err", "") == "" else "(못 함: %s)" % a.err, a.told, a.mode, r.get("hz", 0.0)]
+	var asked := "" if a.is_empty() else "120 Hz를 %d번 청함%s: %.0f/%.0f → %.0f Hz" % [a.n, "" if a.get("err", "") == "" else "(못 함: %s)" % a.err, a.told, a.mode, a.get("got", r.get("hz", 0.0))]
 	if r.get("why", "") != "": out.append("%d장에서 낮춘 까닭: %s%s" % [r.pick, r.why, " (%s)" % asked if asked != "" else ""])
+	elif r.get("cap", 0.0) > 0.0: out.append("지난번에 화면이 %.0f Hz까지만 올라가서 %d장으로 시작함%s" % [r.cap, r.goal, " (%s)" % asked if asked != "" else ""])
 	elif asked != "": out.append("화면에 " + asked)
 	var w := []
 	for o in r.get("trial", []):
@@ -456,8 +465,8 @@ static func _rate_lines(r: Dictionary) -> Array:
 # 결과를 화면에 띄울 글: 사용자가 그대로 읽어 주거나 사진으로 보낸다
 static func text(r: Dictionary) -> String:
 	var lines := [
-		"평균 %.1f fps   느린 1%% %.1f fps   (목표 %d장%s, 화면 %.0f Hz%s)" % [r.fps, r.low1, r.get("goal", 0),
-			(", 고른 것은 %d장" % r.pick) if r.get("why", "") != "" else "", r.get("hz", 0.0),
+		"평균 %.1f fps   느린 1%% %.1f fps   (목표 %s, 고른 것은 %d장, 화면 %.0f Hz%s)" % [r.fps, r.low1,
+			"집 %d장, 원해 %d장" % [r.goal, r.goal_sea] if r.get("goal_sea", 0) > r.get("goal", 0) else "%d장" % r.get("goal", 0), r.get("pick", 0), r.get("hz", 0.0),
 			(", 앱에 알려진 값 %.0f" % r.told) if absf(r.get("told", 0.0) - r.get("hz", 0.0)) > 1.0 else ""],
 		"고르지 않은 프레임 %.1f%%   실제 간격의 느린 1%% %.1f fps (가장 긴 간격 %.0f ms)   Swappy %d" % [
 			r.get("uneven", 0.0), r.get("raw_low1", 0.0), r.get("raw_max", 0.0), r.get("swappy", -1)],

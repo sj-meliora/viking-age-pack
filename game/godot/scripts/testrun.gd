@@ -140,7 +140,7 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace"]:
+	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace"] and not args.has("pace"):
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -194,9 +194,11 @@ func _stick(x: float, y: float, m: float) -> Dictionary:
 
 const IDLE := {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
 
+# --sub=2이면 한 걸음을 둘로 쪼개서, 같은 시간을 두 배의 장수(60장)로 돈다: 원해는 60장으로 그린다 (main.gd의 PACE_SEA)
 func _step(dt: float, stick: Dictionary) -> void:
 	main.input.override = stick
-	main.step(dt)
+	var sub := int(args.get("sub", "1"))
+	for i in sub: main.step(dt / sub)
 	main.input.override = null
 
 func _draw_frame(dt: float, stick: Dictionary) -> void:
@@ -3767,11 +3769,11 @@ func _bench() -> void:
 	DirAccess.make_dir_recursive_absolute(out)
 	if args.has("window"): # 결과 창의 모양만 본다: 폰에서 받은 0.1.194의 값에 새로 적는 줄을 더해 가장 긴 글을 만든다
 		var g := func(n, f, l, u, m): return {"name": n, "fps": f, "low1": l, "uneven": u, "gpu": m}
-		main.show_result(Bench.text({"fps": 30.0, "low1": 28.8, "goal": 30, "pick": 40, "why": "화면이 30 Hz에서 올라가지 않음", "hz": 30.0, "told": 30.0,
+		main.show_result(Bench.text({"fps": 30.0, "low1": 28.8, "goal": 30, "goal_sea": 60, "pick": 40, "why": "" if args.window == "cap" else "화면이 60 Hz에서 올라가지 않음", "cap": 60.0, "hz": 30.0, "told": 30.0,
 			"uneven": 5.4, "raw_low1": 25.4, "raw_max": 42.0, "swappy": 0, "scale": 0.55, "scale_min": 0.55, "gpu_ms": 15.8, "breaks": 1,
 			"segments": [g.call("처음 화면", 30.0, 30.0, 1.0, 18.9), g.call("물가", 30.0, 29.0, 5.0, 15.0), g.call("달리기", 30.0, 29.0, 4.0, 19.1), g.call("숲 비탈", 29.9, 29.0, 5.0, 19.1),
 				g.call("원해", 30.0, 30.0, 4.0, 12.7), g.call("섬 근처", 29.9, 29.0, 14.0, 12.0), g.call("눈보라", 30.0, 29.0, 7.0, 13.1), g.call("집 안", 30.0, 29.0, 2.0, 16.2)],
-			"ask": {"n": 2, "told": 30.0, "mode": 30.0, "err": ""}, "rates": [10, 24, 30, 48, 60, 80, 96, 120],
+			"ask": {"n": 1, "told": 30.0, "mode": 30.0, "err": "", "got": 60.0}, "rates": [10, 24, 30, 48, 60, 80, 96, 120],
 			"trial": [{"want": 40, "fps": 33.0, "uneven": 100.0, "before": [30.0, 30.0], "after": [120.0, 120.0], "ok": true}, {"want": 60, "fps": 59.0, "uneven": 12.0, "before": [60.0, 60.0], "after": [120.0, 120.0], "ok": true}],
 			"probe": [["전체", 20.0], ["비친 그림", 15.5], ["물", 17.4], ["풀", 16.6], ["땅", 16.7], ["숲과 나무", 18.7], ["농장", 18.9], ["해 그림자", 19.2], ["빛 번짐", 19.8], ["비껴 본 필터 2배로", 20.1], ["하늘빛 굽기", 20.2],
 				["SMAA로 바꾸면", 20.5], ["사람", 20.6], ["횃불", 20.8], ["해상도 절반", 12.7], ["전체", 20.0], ["원해 전체", 10.6], ["원해의 물", 9.6], ["원해의 뭍", 10.1], ["배와 사람", 10.2], ["원해 전체", 10.6], ["눈보라 전체", 10.6], ["눈발", 10.7], ["눈보라의 물", 10.3], ["노 젓는 사람들", 10.3], ["눈보라 전체", 10.6]],
@@ -3782,6 +3784,9 @@ func _bench() -> void:
 		print("결과 창의 글자 크기 ", main.result_label.get_theme_font_size("font_size"), ", 창 ", main.result_panel.get_global_rect(), ", 화면 ", main.get_viewport().get_visible_rect().size)
 		return
 	main.paused = false
+	if args.has("pace"): # 폰에서처럼 장수를 정한 채로 돈다: 원해의 목표가 60장으로 바뀌고, 끝나면 집의 장수로 돌아와야 한다
+		main.pace_fps = 40
+		main._set_smooth(40, false)
 	main.start_bench()
 	main.bench.seg_time = float(args.get("seg", "1.0"))
 	main.bench.PROBE_SKIP = int(args.get("pskip", "14"))
@@ -3789,6 +3794,12 @@ func _bench() -> void:
 	var r: Array = [null]
 	main.bench.finished.connect(func(x): r[0] = x)
 	while r[0] == null: await get_tree().process_frame
+	if args.has("pace"):
+		var goals: Array = r[0].segments.map(func(x): return x.goal)
+		var ok: bool = goals[0] in [30, 40] and goals[4] == main.PACE_SEA and goals[7] in [30, 40] and main.pace_fps in [30, 40] and not main.sea.on
+		print("자리마다의 목표 ", goals, ", 끝난 뒤 ", main.pace_fps, "장, 버튼 '", main.btn_smooth.text, "'\n", Bench.text(r[0]).left(400))
+		print("재기의 장수 시험: ", "통과" if ok else "실패")
+		return
 	for i in 3: await RenderingServer.frame_post_draw
 	_save(out.path_join("result.png"))
 	var p1: String = await main.take_photo(true)
@@ -4066,7 +4077,52 @@ func _pace() -> void:
 		if main.pace_fps != q[1] or n != q[2] or (q[1] == 30 and secs != 6):
 			ok = false
 			print("::error::알려 준 주사율만 믿고 장수를 정함")
+	# 원해에 나가면 60장, 돌아오면 집의 장수로 되돌아온다. 원해에서 버티지 못하면 그동안은 다시 해 보지 않는다. 지난번에 60 Hz까지만 올라간
+	# 화면은 처음부터 30장으로 시작하고, 이제 120 Hz로 올라가면 다섯 번째 초에 40장이 된다
+	var go := func(pick: int, cap: float, hz: float) -> Array:
+		Pace.fake = hz
+		main.pace_cap = cap
+		main.pace_fps = 30
+		main._set_smooth(pick, false)
+		var got := [main.pace_fps]
+		main.sea.on = true
+		main.place_pace()
+		got.append(main.pace_fps)
+		main.sea.on = false
+		main.place_pace()
+		got.append(main.pace_fps)
+		return got
+	for q in [[40, 0.0, 120.0, [40, 60, 40]], [40, 60.0, 60.0, [30, 60, 30]], [30, 0.0, 120.0, [30, 30, 30]], [60, 0.0, 60.0, [60, 60, 60]]]:
+		var got: Array = go.call(q[0], q[1], q[2])
+		print("고른 장수 %d, 지난번 화면 %.0f Hz, 지금 %.0f Hz: 집 %d장, 원해 %d장, 다시 집 %d장" % ([q[0], q[1], q[2]] + got))
+		if got != q[3]:
+			ok = false
+			print("::error::자리마다의 장수가 틀림")
+	go.call(40, 60.0, 60.0)
+	main.sea.on = true
+	main.place_pace()
+	main.render_scale = 0.5
+	for i in 6:
+		main.pace_ints.clear()
+		for j in 60: main.pace_ints.append(33.3)
+		main._check_pace()
+	var low: int = main.pace_fps
+	main.sea.on = false
+	main.place_pace()
+	main.sea.on = true
+	main.place_pace()
+	print("원해에서 버티지 못한 뒤: %d장, 집에 다녀온 뒤 %d장, 버튼 '%s'" % [low, main.pace_fps, main.btn_smooth.text])
+	if low != 30 or main.pace_fps != 30: ok = false
+	main.sea.on = false
+	for hz in [60.0, 120.0]:
+		go.call(40, 60.0, hz)
+		main.pace_try = 0
+		for i in 8: main._check_pace()
+		print("30장으로 시작한 뒤 화면이 %.0f Hz로 답하면: %d장, 남긴 주사율 %.0f" % [hz, main.pace_fps, main.pace_cap])
+		if main.pace_fps != (40 if hz > 100.0 else 30) or (main.pace_cap == 0.0) != (hz > 100.0): ok = false
 	Pace.fake = 0.0
+	main._keep_cap(0.0)
+	main._set_smooth(40, false)
 	# 40장에서 해상도를 낮추고 다시 올리지 않기로 한 뒤에 30장으로 내려가면, 30장의 자리에서 다시 시작하고 올리는 것도 다시 허락한다
 	Settings.level = "auto"
 	main._set_smooth(40, false)

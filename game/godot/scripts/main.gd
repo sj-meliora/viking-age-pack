@@ -19,6 +19,13 @@ const SETTINGS_PATH := "user://settings.cfg"
 # 나가서, 게임 안의 시계로는 고른 30 fps인데도 화면이 떨린다. 그래서 1초마다 다시 알린다(#27, Claude가 정한 결정).
 var pace_fps := 40 # 지금의 장수. 시험(testrun.gd)은 0으로 두고 프레임을 하나씩 넘긴다
 var pace_pick := 40 # 사용자가 고른 장수. 화면이 고르게 낼 수 없으면 pace_fps만 30으로 낮춘다
+# 자리마다의 장수 (#26, Claude가 정한 결정): 원해는 집의 것을 모두 숨겨 GPU 시간이 집의 3분의 2라서 60장까지 올린다. S24+의 0.1.196은 원해에서
+# 60장을 청하자 60장이 고르게 나갔고(고르지 않은 몫 0%), 집에서는 19~23 ms가 들어 60장(16.7 ms)이 될 수 없었다. 버튼에서 30을 고르면 어디서나 30장이다
+const PACE_SEA := 60
+const SEA_SCALE := 0.55 # 원해의 60장에서 처음 쓸 해상도: S24+가 57%에서 13 ms였다. 60장의 내리는 기준은 14 ms다
+var pace_ok := {"home": 0, "sea": 0} # 버티지 못해 낮춘 뒤 자리 잡은 장수. 0이면 낮춘 적이 없다
+var pace_cap := 0.0 # 40장을 고르게 낼 수 없었던 화면의 주사율. 설정에 남겨서 다음에 켤 때 처음부터 30장으로 시작한다. 0이면 모른다
+var pace_try := -1 # 화면이 이제 더 올라가는지 조용히 다시 묻는 차례(초). 0보다 작으면 묻지 않는다
 var pace_ask := {} # 화면에 주사율을 청한 기록: 횟수, 청하기 전의 두 값, 청하지 못한 까닭. 재기가 적는다
 var pace_note := "" # 버튼에 덧붙이는 글
 var pace_why := "" # 낮춘 까닭. "재기"의 결과에 적는다
@@ -133,7 +140,9 @@ func _ready() -> void:
 	var vc := ConfigFile.new()
 	vc.load(SETTINGS_PATH)
 	var pick := int(vc.get_value("view", "fps", Pace.ORDER[0]))
+	pace_cap = float(vc.get_value("view", "cap", 0.0))
 	_set_smooth(pick if pick in Pace.ORDER else Pace.ORDER[0], false)
+	if pace_fps == 30 and pace_pick == 40: pace_try = 0
 	screen_hz = Pace.screen()
 	_reapply_pace()
 	_apply_quality()
@@ -497,16 +506,72 @@ func _set_smooth(fps: int, save: bool) -> void:
 	pace_why = ""
 	pace_ask = {}
 	pace_bad = 0
-	if pace_fps > 0: pace_fps = fps
+	pace_ok = {"home": 0, "sea": 0}
+	pace_try = -1
+	if save: pace_cap = 0.0 # 버튼을 누르면 처음부터 다시 해 본다
+	if pace_fps > 0:
+		pace_fps = _pace_want()
+		_pace_note()
 	pace_ints.clear()
 	if save:
 		var cfg := ConfigFile.new()
 		cfg.load(SETTINGS_PATH)
 		cfg.set_value("view", "fps", fps)
+		cfg.set_value("view", "cap", 0.0)
 		cfg.save(SETTINGS_PATH)
 		_reapply_pace()
 		if Settings.level == "auto": _auto_start()
 	_smooth_label()
+
+# 지금 있는 곳에서 그릴 장수
+func _pace_want() -> int:
+	var at_sea: bool = sea != null and sea.on
+	var ok: int = pace_ok["sea" if at_sea else "home"]
+	if ok > 0: return ok
+	if pace_pick <= 30: return 30
+	if at_sea: return PACE_SEA
+	return 30 if pace_pick == 40 and pace_cap > 0.0 and not Pace.fits(40.0, pace_cap) else pace_pick
+
+func _pace_note() -> void:
+	pace_note = "" if pace_fps == pace_pick else " → %d" % pace_fps
+	if btn_smooth != null: _smooth_label()
+
+# 원해로 나가거나 집에 돌아올 때 부른다(sea.gd). 화면이 어두운 동안이라 해상도가 바뀌는 것이 보이지 않는다
+func place_pace() -> void:
+	if pace_fps <= 0: return # 시험과 재기는 장수를 따로 정한다
+	var was := pace_fps
+	pace_fps = _pace_want()
+	if pace_fps == was: return
+	pace_bad = 0
+	pace_try = -1
+	pace_ints.clear()
+	_pace_note()
+	_reapply_pace()
+	if Settings.level == "auto": _auto_start(SEA_SCALE if pace_fps == PACE_SEA and sea.on else render_scale * sqrt(float(was) / pace_fps))
+
+# 지난번에 화면이 40장에 맞는 주사율로 올라가지 않아서 30장으로 시작했을 때: 켜고 3초 뒤에 120 Hz를 한 번 청하고, 2초 뒤에 올라갔으면 40장으로 바꾼다.
+# 폰의 설정(삼성의 게임 부스터에 있는 게임 모션 부드러움 등)을 바꾼 뒤에 게임이 스스로 알아채게 한다. 올라가지 않으면 30을 다시 청한다
+func _retry_cap() -> void:
+	pace_try += 1
+	if pace_try == 3:
+		pace_ask = {"n": 1, "told": Pace.told, "mode": Pace.mode_hz}
+		Pace.ask(Pace.WANT)
+		pace_ask["err"] = Pace.ask_err
+	if pace_try < 5: return
+	pace_ask["got"] = screen_hz # 재기는 나중에 하므로, 청한 뒤의 값을 여기서 남긴다
+	pace_try = -1
+	if not Pace.fits(40.0, screen_hz):
+		Pace.ask(30.0)
+		return
+	_keep_cap(0.0)
+	place_pace()
+
+func _keep_cap(hz: float) -> void:
+	pace_cap = hz
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("view", "cap", hz)
+	cfg.save(SETTINGS_PATH)
 
 func _smooth_label() -> void:
 	btn_smooth.text = "프레임: %d%s" % [pace_pick, pace_note]
@@ -515,6 +580,7 @@ func _smooth_label() -> void:
 # 늦은 장이 섞여서, 둘 다 낮은 장수보다 더 버벅인다. 자동 화질이 해상도를 낮출 틈은 먼저 준다
 func _check_pace() -> void:
 	screen_hz = Pace.screen()
+	if pace_try >= 0 and not (bench and bench.running): _retry_cap()
 	if pace_fps <= 30: return
 	var fit := Pace.fits(pace_fps, screen_hz) or (pace_ints.size() >= 30 and pace_uneven() < 20.0) # 알려 준 주사율보다 잰 간격을 믿는다
 	pace_bad = pace_bad + 1 if not fit or pace_uneven() > 50.0 else 0
@@ -529,17 +595,18 @@ func _check_pace() -> void:
 	var was := pace_fps
 	pace_why = ("화면이 %.0f Hz에서 올라가지 않음" % screen_hz) if not fit else "고르지 않은 장 %d%%, 해상도 %d%%, GPU %.0f ms" % [
 		int(pace_uneven()), int(round(render_scale * 100)), gpu_ms]
+	if pace_fps == 40 and not fit and not sea.on: _keep_cap(screen_hz)
 	pace_fps = 40 if pace_fps == 60 and Pace.fits(40.0, screen_hz) else 30
-	pace_note = " → %d" % pace_fps
+	pace_ok["sea" if sea.on else "home"] = pace_fps
 	pace_bad = 0
 	pace_ints.clear()
-	_smooth_label()
+	_pace_note()
 	# 한 장에 쓸 시간이 늘었으므로 해상도도 이 장수의 자리에서 다시 시작한다. 하지 않으면 40장에서 낮춘 배율과, 다시 올리지 않게 막는
 	# 표시(auto_ceiling)가 남아서 30장에서도 50%에 머문다 (S24+의 0.1.144 결과)
 	if Settings.level == "auto": _auto_start(render_scale * sqrt(float(was) / pace_fps))
 
 func _scale_key() -> String:
-	return "scale" if pace_fps <= 30 else "scale%d" % pace_fps
+	return "scale" if pace_fps <= 30 else ("scale%d" % pace_fps) + ("sea" if sea != null and sea.on else "")
 
 # 자동 화질: 지난번에 자리 잡은 배율에서 시작한다. 처음 켤 때는 가장 낮은 배율에서 시작해 천천히 올린다. 새로 고른 장수에는
 # 30장에서 자리 잡은 배율을 한 장의 시간에 맞춰 낮춰 쓴다

@@ -241,6 +241,7 @@ func enter() -> void:
 		menu = SeaMenu.new()
 		menu.setup(main, self)
 	menu.open()
+	main.place_pace()
 	main.ride.auto.prepare(self)
 	main._hide_hint()
 	if not _shown: main.show_toast("조이스틱을 밀면 노를 저어요. " + ("새가 모여 도는 곳에 고기가 있어요." if world.birds_awake > 0.5 else "밤에는 새가 날지 않아요. 줄은 어디서나 내릴 수 있어요."))
@@ -269,6 +270,7 @@ func leave() -> void:
 	world.yard._water(Vector3.ZERO, Vector2.ZERO, 1.0)
 	main.camera.far = _far
 	_fog(1.0)
+	main.place_pace()
 
 # 배와 해만 남기고 집의 것을 모두 숨긴다. 시각이 흐르는 동안에는 장마다 부르므로, 목록은 새 마디가 생길 수 있는 계절의 바뀜에만 다시 만든다
 func _put_all_away(anew: bool) -> void:
