@@ -252,6 +252,7 @@ func _probe_start() -> void:
 		_hide("원해의 물", [main.sea.parts]),
 		_hide("원해의 뭍", [main.sea.lands]),
 		_hide("배와 사람", [[main.hero, main.world.yard.boats[0][0]]]),
+		{"name": "미니맵", "off": func(): main.minimap.hold = true, "on": func(): main.minimap.hold = false}, # 설정에서 끈 채로 재면 0에 가깝게 나온다 (#91)
 		{"name": "원해 전체", "off": nop, "on": func(): main.ride.cancel()},
 		{"name": "눈보라 전체", "off": _to_sea.bind(STORM), "on": nop},
 		{"name": "눈발", "off": func(): main.sea.wx.visible = false, "on": func(): main.sea.wx.visible = true},

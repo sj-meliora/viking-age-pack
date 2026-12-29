@@ -140,7 +140,7 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "walkto", "debugui"]:
+	if not (args.get("test", "") == "bench" and args.has("pace")) and not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "walkto", "debugui"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -3810,7 +3810,23 @@ func _bench() -> void:
 	main.bench.PROBE_N = int(args.get("pn", "26"))
 	var r: Array = [null]
 	main.bench.finished.connect(func(x): r[0] = x)
-	while r[0] == null: await get_tree().process_frame
+	var map := {} # 자리마다 미니맵이 보였는가: 노는 화면과 같아야 드는 시간이 재기에 들어간다 (#91)
+	var snap := false
+	while r[0] == null:
+		await get_tree().process_frame
+		var b: Bench = main.bench
+		if not b.running or b.trial >= 0: continue
+		if b.probing and b.probe >= b.probes.size(): continue
+		var k: String = b.probes[b.probe].name if b.probing else b.segs[b.seg].name
+		map[k] = main.minimap.visible # 그 자리의 마지막 장이 남는다
+		if not snap and k == "원해" and main.minimap.alpha >= 1.0 and not args.has("pace"):
+			snap = true
+			await RenderingServer.frame_post_draw
+			_save(out.path_join("sea.png"))
+	var want: bool = main.minimap.pick.show != "off"
+	var seen: bool = map["원해"] == want and map["섬 근처"] == want and map["눈보라"] == want and map["원해의 물"] == want and not map["미니맵"] and not main.minimap.hold
+	if main.minimap.pick.show == "auto": seen = seen and not map["처음 화면"] and not map["집 안"] and not map["전체"]
+	print("재는 동안의 미니맵 ", map, ": ", "통과" if seen else "실패")
 	if args.has("pace"):
 		var goals: Array = r[0].segments.map(func(x): return x.goal)
 		var ok: bool = goals[0] in [30, 40] and goals[4] == main.PACE_SEA and goals[7] in [30, 40] and main.pace_fps in [30, 40] and not main.sea.on
