@@ -14,8 +14,8 @@ make.py가 몸을 만드는 것처럼, 얼굴도 설정 하나로 다시 만들 
 import json, os, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.join(HERE, "..", "..")
-HEAVY = {"anglepaint", "faceturn", "neckedge", "bodylight", "bodypaint", "bodyscore"}
-# 스크립트마다: 고치는 파일, 인자. {in} 지금의 파일, {out} 나갈 파일, {now} 지금의 폴더, {to} 나갈 폴더, {glb} 모델, {shot} 가장 가까운 앞의 한낮 폴더, {before} 그 앞의 한낮 폴더, {made} make.py의 작업 폴더(몸)
+HEAVY = {"anglepaint", "faceturn", "neckedge", "bodylight", "bodypaint", "bodyscore", "bodyshade", "reliefpaint"}
+# 스크립트마다: 고치는 파일, 인자. {in} 지금의 파일, {out} 나갈 파일, {now} 지금의 폴더, {to} 나갈 폴더, {glb} 모델, {shot} 가장 가까운 앞의 한낮 폴더, {before} 그 앞의 한낮 폴더, {made} make.py의 작업 폴더(몸), {who} 인물의 이름
 SKIN, TURN, NECK, HAIR, LIMB = "skin.png", "turn-skin.png", "swim-turn-neck.png", "turn-hair.png", "swim-limb.png"; BODY = "{made} {glb} {in} {shot}/st {out}"
 STEPS = {
     "hairpaint": (SKIN, "{glb} {shot} {in} {out}"), "eyeball": (SKIN, "{in} {out}"), "eyepaint": (SKIN, "{in} {out}"), "photopaint": (SKIN, "{glb} {shot} {in} {out}"), "facedetail": (SKIN, "{glb} {shot} {in} {out}"),
@@ -23,6 +23,7 @@ STEPS = {
     "faceturn": (TURN, "{glb} {shot} {in} {out}"), "turnspots": (TURN, "{in} {out}"), "eartone": (TURN, "{glb} {shot} {in} {out}"), "neckedge": (NECK, "{glb} {shot} {in} {out}"), "neckturn": (NECK, "{glb} {shot} {out}"),
     "glb": ("swim.glb", "{made} {to}"), "plain": (None, "{made}"), "lashes": ("swim.glb", "{in} {out}"), "hairlock": ("hair.png", "{in} {out}"), "underear": (None, "{glb} {shot} {now} {to}"), "relight": (None, "{glb} {before} {shot} {now} {to}"), "lashes": ("swim.glb", "{in} {out}"), "hairlight": (None, "{shot} {to}"),
     "bodylight": (NECK, "{made} {glb} {shot}/st,{shot}/day {in} {out}"), "bodypaint": (LIMB, "{made} {glb} {in} {shot}/st {shot}/day {out}"), "evenskin": (LIMB, "{glb} {in} {out}"), "bowpaint": (LIMB, BODY), "cuppaint": (LIMB, BODY), "bottompaint": (LIMB, BODY), "navelpaint": (LIMB, BODY), "skingrain": (LIMB, "{glb} {in} {out}"), "hairshade": (LIMB, "{glb} {in} {hair} {out}"), "reliefpaint": (LIMB, BODY),
+    "strappaint": (None, "{made} {now}/{who}-swim-limb.png {to}/{who}-swim-limb.png {now}/{who}-swim-turn-neck.png {to}/{who}-swim-turn-neck.png --glb={glb}"), "bodyshade": (NECK, "{made} {glb} {shot}/st,{shot}/day {in} {out}"),
     "bodyscore": (None, "{made} {to} 판={glb}:{shot}/st,{shot}/day")}
 
 
@@ -47,7 +48,7 @@ def main():
         if i > last: break
         own, form = STEPS[name]
         if name == "neckedge" and more: own = TURN                                          # --jaw와 --face는 얼굴의 지도를 고친다
-        f = "%s-%s" % (who, own) if own else ""; words = {"in": now + "/" + f, "out": to + "/" + f, "now": now, "hair": "%s/%s-hair.png" % (now, who), "to": to, "glb": "%s/%s-swim.glb" % (now, who), "shot": shots[-1] if shots else "", "before": shots[-2] if len(shots) > 1 else "", "lids": os.path.join(ROOT, M.get("lids", "")), "made": made}
+        f = "%s-%s" % (who, own) if own else ""; words = {"in": now + "/" + f, "out": to + "/" + f, "now": now, "hair": "%s/%s-hair.png" % (now, who), "to": to, "glb": "%s/%s-swim.glb" % (now, who), "shot": shots[-1] if shots else "", "before": shots[-2] if len(shots) > 1 else "", "lids": os.path.join(ROOT, M.get("lids", "")), "made": made, "who": who}
         if name == "relight" and "--hair" in more or name == "relight" and "hairlight" in M["steps"][max(i - 2, 0):i]: words["before"] = next("%s/%02d-hairlight" % (work, j) for j in range(i - 1, -1, -1) if M["steps"][j] == "hairlight")      # 머리카락의 빛은 hairlight.py가 만든 목표 그림에 맞춘다
         order = ["python3", "%s/%s.py" % (HERE, name)] + (["thin"] if name == "lids" else []) + [os.path.abspath(a[0])] + [w.format(**words) for w in form.split()] + more; print("%02d %s" % (i, line), flush=True)
         if "dry" in o: print("   ", " ".join(order)); continue

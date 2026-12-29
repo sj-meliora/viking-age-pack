@@ -205,6 +205,10 @@ def main(cfg_path, out, dest):
         # 어두운 네모 조각으로 보였다(12-28). 삼각형을 통째로 뺐더니 앞에서 어깨선 위로 톱니가 드러났다(사용자가 12-29에 짚음). 어깨선 바로 아래의 선에서 삼각형을 나눠 자른다
         c = hair["uv"][hair["tri"]].mean(1); own = (c[:, 0] > 0.754) & (c[:, 1] < 0.17); before = len(hair["tri"]); q = hair["pos"]
         hair = cut_off(hair, own, q[:, 2] - shoulder_line(limb["pos"], q[:, 0], LC["neck"]) + LC["under"]); print("흘러내린 머리의 안쪽 면: 어깨선의 %.0f mm 아래에서 자름 (삼각형 %d → %d개)" % (LC["under"] * 1000, before, len(hair["tri"])))
+    if "neck_slim" in cfg:
+        import neckslim; far = []
+        for nm in ("skin", "limb", "hair", "strand"): q, d = neckslim.slim(locals()[nm], cfg["neck_slim"]); far.append("%s %.1f" % (nm, d.max() * 1000)); skin, limb, hair, strand = (q if nm == k else v for k, v in (("skin", skin), ("limb", limb), ("hair", hair), ("strand", strand)))
+        print("목을 좁힘: 가장 많이 들인 거리(mm) " + ", ".join(far))
     w = Writer()
     # 뼈: 노드의 자리는 부모에 대한 상대값 (뿌리만 C를 곱한다)
     Wg = np.einsum("ij,njk->nik", np.block([[CB, np.zeros((3, 1))], [np.zeros((1, 3)), np.ones((1, 1))]]), rest)

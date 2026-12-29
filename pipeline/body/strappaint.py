@@ -89,6 +89,7 @@ def main(cfg_path, out, src, dest, light=None, light_dest=None, glb=None):
         line = path(P, has, S, sg); seg = np.linspace(0, len(line) - 1, len(line) * 8); fine = np.stack([np.interp(seg, np.arange(len(line)), line[:, k]) for k in range(3)], 1)
         m = has & (P[..., 2] > S["at"][0][0] - 0.02) & (P[..., 0] * sg > -0.012); d, i = cKDTree(fine).query(P[m]); way = np.gradient(fine, axis=0); way /= np.linalg.norm(way, axis=1)[:, None] + 1e-12; run = np.r_[0, np.cumsum(np.linalg.norm(np.diff(fine, axis=0), axis=1))]; mine = d < dist[m]; k = np.nonzero(m); k = (k[0][mine], k[1][mine]); across = np.cross(way[i], [0, 1.0, 0]); along[k] = run[i][mine]; side[k] = (((P[m] - fine[i]) * across).sum(1) / hw)[mine]; dist[m] = np.minimum(dist[m], d); print("끈 %s: 앞 %s, 넘는 곳 %s, 뒷덜미 %s" % ("LR"[sg < 0], line[0].round(3), line[len(line) // 2].round(3), line[-1].round(3)))
     new = np.clip((hw + soft / 2 - dist) / soft, 0, 1); old = nd.binary_dilation(navy & up, iterations=O["px"]) & up
+    low = has & (P[..., 2] > S["at"][0][0] + .0075) & ~up & (dist < .018); old |= nd.binary_dilation(navy & low, iterations=O["px"]) & low                                             # 옛 끈과 새 끈이 몇 mm만 어긋나면 지우는 높이(old.z) 바로 밑에 옛 가장자리가 작은 턱으로 남았다(12-29). 매듭 위까지는 새 끈의 둘레만 더 지운다
     # 옛 끈을 살로: 바깥의 살빛을 거리로 가중해 메운다. 그늘진 넓은 명암은 둘레의 것이 그대로 이어진다
     ok = has & ~old & ~navy; fill = a.copy(); w = np.zeros((N, N)); acc = np.zeros((N, N, 3))
     for s in (3, 6, 12, 24):

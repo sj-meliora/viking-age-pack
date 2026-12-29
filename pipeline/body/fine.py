@@ -90,6 +90,22 @@ def fold(P, act, B, log):
     out = P.copy(); out[:, 1] -= push; log("  가슴 밑의 홈을 메움: 점 %d개, 최대 %.1f mm, 갈비뼈의 면 높이 %.3f~%.3f m, 나누지 않은 점 %d개" % ((push > 1e-4).sum(), push.max() * 1000, zr.min(), zr.max(), ((push > 1e-3) & ~act).sum())); return out
 
 
+def slope(P, act, step, B, log):
+    """목 옆에서 어깨로 내려오는 승모의 윗선을 원본의 높이(line: [x, z], m)로 내리고 좌우를 같게 한다. 윗선이 원본보다 8 mm쯤 높고 왼쪽이 오른쪽보다 7 mm 더 높아서, 가까이서 보면 승모근이 두툼해
+    상체가 우람해 보였다(사용자, 12-29). 윗선에서 아래로 갈수록 덜 내려서 빗장뼈와 등은 제자리에 둔다. depth: 이 깊이(m)부터는 움직이지 않는다([앞, 등]), y: 앞과 등이 나뉘는 자리(m), x: 고치기 시작하는 자리와 끝(m), fair: 다시 고르게 펴는 횟수"""
+    from scipy.interpolate import LinearNDInterpolator
+    out = P.copy(); L = np.array(B["line"]); X = np.arange(B["x"][0], B["x"][3] + 1e-6, 0.004); ys = np.arange(-0.03, 0.07, 0.003); up = normals_up(P, B["tri"]); w_all = np.zeros(len(P))
+    for g in (1, -1):
+        a = P[:, 0] * g; m = up & (a > B["x"][0] - 0.03) & (a < B["x"][3] + 0.03) & (np.abs(P[:, 1] - 0.02) < 0.08) & (P[:, 2] > 1.3); f = LinearNDInterpolator(np.c_[a[m], P[m, 1]], P[m, 2]); top = np.array([np.nanmax(f(np.full_like(ys, x), ys)) for x in X]); k = np.exp(-0.5 * ((X[:, None] - X[None]) / 0.006) ** 2); top = (k / k.sum(1, keepdims=True)) @ top
+        dz = (top - np.interp(X, L[:, 0], L[:, 1])) * smoothstep((X - B["x"][0]) / (B["x"][1] - B["x"][0])) * smoothstep((B["x"][3] - X) / (B["x"][3] - B["x"][2])); t = smoothstep((P[:, 1] - B["y"][0]) / (B["y"][1] - B["y"][0])); D = B["depth"][0] * (1 - t) + B["depth"][1] * t
+        q = act & (a > B["x"][0]) & (a < B["x"][3]); w = np.where(q, smoothstep(1 - (np.interp(a, X, top) - P[:, 2]) / D), 0); out[:, 2] -= w * np.interp(a, X, dz); w_all = np.maximum(w_all, w); log("  승모의 윗선(%s): 가장 많이 내린 곳 %.1f mm, 평균 %.1f mm" % ("왼쪽" if g > 0 else "오른쪽", dz.max() * 1000, dz.mean() * 1000))
+    for it in range(2 * B["fair"]): out += (0.5 if it % 2 == 0 else -0.52) * (w_all > 0.05)[:, None] * step(out)
+    return out
+
+
+def normals_up(P, T): f = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]); n = np.zeros(len(P)); [np.add.at(n, T[:, i], f[:, 2]) for i in range(3)]; return n > 0
+
+
 def refine(p, F, log=print):
     n0, t0 = len(p["pos"]), len(p["tri"]); fine_src = []
     for lv in F["levels"]:
@@ -116,6 +132,7 @@ def refine(p, F, log=print):
         log("  좁은 곳(%.3f, %.3f, %.3f)을 더 폄: 점 %d개, 최대 %.1f mm" % (*c, (k > 0.05).sum(), np.linalg.norm(P - P0, axis=1).max() * 1000)); N0 = normals(P, T)
     if "bust" in F: P = bust(P, act.astype(float), step, F["bust"], log); N0 = normals(P, T)
     if "fold" in F: P0 = P; P = fold(P, act, F["fold"], log); D0 = np.linalg.norm(P - P0, axis=1); N0 = normals(P, T)
+    if "slope" in F: P0 = P; P = slope(P, act, step, dict(F["slope"], tri=T), log); D0 = np.maximum(D0 if "fold" in F else 0, np.linalg.norm(P - P0, axis=1)); N0 = normals(P, T)
     q = P.copy(); q[:, 0] = np.abs(q[:, 0]); far = np.min(np.linalg.norm(P[:, None] - rim[None], axis=2), 1) if len(rim) else np.full(len(P), 1.0)
     D = np.zeros(len(P))
     for nm, r in F["reliefs"].items():
@@ -125,7 +142,7 @@ def refine(p, F, log=print):
         if "facing" in r: g = g * smoothstep(((N0 * (np.array(r["facing"]) * np.where(P[:, :1] < 0, [-1.0, 1, 1], [1.0, 1, 1]))).sum(1) + 0.1) / 0.4)        # 팔 안쪽처럼 가까이 있는 다른 면은 건드리지 않는다
         D += g; log("  굴곡 %s: 높이 %.1f mm, 폭 %.0f mm, 1 mm 넘게 옮긴 점 %d개" % (nm, r["height"] * 1000, r["sigma"] * 1000, (np.abs(g) > 0.001).sum()))
     D *= smoothstep(far / F.get("rim", 0.02)); P += N0 * D[:, None]
-    Nn = normals(P, T); touched = np.zeros(len(P), bool); touched[T[new[T].any(1) | ((np.abs(D) > 1e-5) | ("fold" in F and D0 > 1e-5))[T].any(1)].reshape(-1)] = True
+    Nn = normals(P, T); touched = np.zeros(len(P), bool); touched[T[new[T].any(1) | ((np.abs(D) > 1e-5) | (("fold" in F or "slope" in F) and D0 > 1e-5))[T].any(1)].reshape(-1)] = True
     N[touched & ~hold] = Nn[touched & ~hold]
     p = dict(p); p["pos"], p["nrm"] = P[inv], N[inv]
     log("몸의 일부를 잘게 나눔: 점 %d → %d, 삼각형 %d → %d, 굴곡으로 옮긴 거리 %.1f~%.1f mm" % (n0, len(p["pos"]), t0, len(p["tri"]), D.min() * 1000, D.max() * 1000))
