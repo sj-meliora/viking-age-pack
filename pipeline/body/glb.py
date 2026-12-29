@@ -266,7 +266,9 @@ def main(cfg_path, out, dest):
         if err > 1e-3: raise SystemExit("내보낸 동작이 move.npz와 다르다")
     fit = (cfg.get("shoulder_fit") or {}).get("on") or []
     if fit: import shoulderfit; shoulderfit.fit(path, path, cfg["shoulder_fit"], fit)      # 어깨를 원본의 옆모습에 맞춰 깎고 관절을 옮긴다. 확인을 마친 뒤에 한다
+    if (cfg.get("upper_back") or {}).get("fair"): import upperback; upperback.fair(path, path, cfg["upper_back"]["fair"])      # 목덜미부터 어깨뼈 밑까지를 한 곡선으로 잇는다. 서 있는 자세에서 재므로 GLB를 쓴 다음에 한다
     if "lay" in HR: import hairlay; hairlay.lay(path, path, HR["lay"])                      # 어깨 아래의 머리카락을 등에 얹고 옆에서 본 두께를 맞춘다
+    if "lens" in HR: import hairlens; hairlens.lens(path, path, HR["lens"])                  # 흘러내린 머리카락의 단면을 빈 상자에서 가운데가 도톰한 모양으로 바꾼다
     tri = sum(len(p["tri"]) for p in (skin, limb, hair, strand, lash)); vert = sum(len(p["pos"]) for p in (skin, limb, hair, strand, lash))
     print("%s: %.1f MB, 점 %d, 삼각형 %d (살 %d, 몸 %d, 머리카락 %d, 가닥 %d, 속눈썹 %d), 뼈 %d, 동작 %s"
           % (path, os.path.getsize(path) / 1e6, vert, tri, len(skin["tri"]), len(limb["tri"]), len(hair["tri"]), len(strand["tri"]), len(lash["tri"]), len(names), E["clips"]))
