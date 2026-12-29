@@ -718,6 +718,10 @@ func _set_scale(s: float) -> void:
 	# FSR은 텍스처를 더 선명한 밉맵에서 읽게 한다(-log2(1/비율)). 먼 숲과 물처럼 잔무늬가 깜박이는 셰이더는 이를 되돌린다.
 	RenderingServer.global_shader_parameter_set("fsr_bias", -log(s) / log(2.0) if s < 0.99 else 0.0)
 
+# 다른 일꾼이 걸어가는 길의 격자를 셈하는 동안 끄면, 셈이 읽던 땅이 먼저 사라져 비정상 종료된다. 끝나기를 기다린다
+func _exit_tree() -> void:
+	walker._finish()
+
 func _process(dt: float) -> void:
 	_track_pace()
 	if pace_fps > 0: dt = clock.take(Time.get_ticks_usec(), pace_fps, screen_hz)
