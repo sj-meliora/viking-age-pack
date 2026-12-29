@@ -74,6 +74,18 @@ def bust(P, act, step, B, log):
     log("가슴을 앞으로 키움: 가장 앞이 %.1f → %.1f cm, 1 mm 넘게 옮긴 점 %d개" % (y0 * 100, out[i, 1].min() * 100, (np.linalg.norm(out - P, axis=1) > 0.001).sum())); return out
 
 
+def fold(P, act, B, log):
+    """가슴 밑의 홈을 메운다. 가슴을 둥글게 키운 뒤로 밑 주름이 갈비뼈의 면보다 9 mm 안으로 파여서, 비키니의 밑단 아래로 가슴의 밑면이 초승달처럼 비쳤다(사용자, 12-27: "브래지어 아래로 삐져나온 것처럼 보인다고").
+    x마다 홈 아래에서 가장 앞으로 나온 갈비뼈의 자리(ridge: 찾는 높이)를 찾아, 그 위로는 그 면이 lean의 기울기로 이어져 가슴과 만나게 한다. 좌우의 평균을 쓴다"""
+    from scipy.interpolate import LinearNDInterpolator
+    a = np.abs(P[:, 0]); m = (P[:, 1] < B["back"]) & (a < B["x"][1] + 0.03) & (P[:, 2] > B["ridge"][0] - 0.03) & (P[:, 2] < B["top"] + 0.03); X = np.arange(0.0, B["x"][1] + 0.0101, 0.004); Z = np.arange(*B["ridge"], 0.0015); G = np.zeros((len(X), len(Z)))
+    for g in (1, -1): h = m & (P[:, 0] * g > -0.02); G += 0.5 * LinearNDInterpolator(np.c_[P[h, 0] * g, P[h, 2]], P[h, 1])(np.stack(np.meshgrid(X, Z, indexing="ij"), -1))
+    ok = ~np.isnan(G).any(1); X, G = X[ok], G[ok]; i = G.argmin(1); yr, zr = G[np.arange(len(X)), i], Z[i]; k = np.exp(-0.5 * ((X[:, None] - X[None]) / 0.008) ** 2); k /= k.sum(1, keepdims=True); yr, zr = k @ yr, k @ zr
+    want = np.interp(a, X, yr) + B["lean"] * (P[:, 2] - np.interp(a, X, zr)); push = np.where(m & (P[:, 2] > np.interp(a, X, zr)) & (P[:, 2] < B["top"]), np.maximum(P[:, 1] - want, 0), 0) * smoothstep((B["x"][1] - a) / (B["x"][1] - B["x"][0]))
+    push = push * smoothstep((B["deep"][1] - push) / (B["deep"][1] - B["deep"][0]))                 # 이보다 깊이 들어간 점은 홈이 아니라 옆구리의 면이다
+    out = P.copy(); out[:, 1] -= push; log("  가슴 밑의 홈을 메움: 점 %d개, 최대 %.1f mm, 갈비뼈의 면 높이 %.3f~%.3f m, 나누지 않은 점 %d개" % ((push > 1e-4).sum(), push.max() * 1000, zr.min(), zr.max(), ((push > 1e-3) & ~act).sum())); return out
+
+
 def refine(p, F, log=print):
     n0, t0 = len(p["pos"]), len(p["tri"]); fine_src = []
     for lv in F["levels"]:
@@ -99,6 +111,7 @@ def refine(p, F, log=print):
         for _ in range(B["times"]): P = P + 0.5 * k * step(P)
         log("  좁은 곳(%.3f, %.3f, %.3f)을 더 폄: 점 %d개, 최대 %.1f mm" % (*c, (k > 0.05).sum(), np.linalg.norm(P - P0, axis=1).max() * 1000)); N0 = normals(P, T)
     if "bust" in F: P = bust(P, act.astype(float), step, F["bust"], log); N0 = normals(P, T)
+    if "fold" in F: P0 = P; P = fold(P, act, F["fold"], log); D0 = np.linalg.norm(P - P0, axis=1); N0 = normals(P, T)
     q = P.copy(); q[:, 0] = np.abs(q[:, 0]); far = np.min(np.linalg.norm(P[:, None] - rim[None], axis=2), 1) if len(rim) else np.full(len(P), 1.0)
     D = np.zeros(len(P))
     for nm, r in F["reliefs"].items():
@@ -108,7 +121,7 @@ def refine(p, F, log=print):
         if "facing" in r: g = g * smoothstep(((N0 * (np.array(r["facing"]) * np.where(P[:, :1] < 0, [-1.0, 1, 1], [1.0, 1, 1]))).sum(1) + 0.1) / 0.4)        # 팔 안쪽처럼 가까이 있는 다른 면은 건드리지 않는다
         D += g; log("  굴곡 %s: 높이 %.1f mm, 폭 %.0f mm, 1 mm 넘게 옮긴 점 %d개" % (nm, r["height"] * 1000, r["sigma"] * 1000, (np.abs(g) > 0.001).sum()))
     D *= smoothstep(far / F.get("rim", 0.02)); P += N0 * D[:, None]
-    Nn = normals(P, T); touched = np.zeros(len(P), bool); touched[T[new[T].any(1) | (np.abs(D) > 1e-5)[T].any(1)].reshape(-1)] = True
+    Nn = normals(P, T); touched = np.zeros(len(P), bool); touched[T[new[T].any(1) | ((np.abs(D) > 1e-5) | ("fold" in F and D0 > 1e-5))[T].any(1)].reshape(-1)] = True
     N[touched & ~hold] = Nn[touched & ~hold]
     p = dict(p); p["pos"], p["nrm"] = P[inv], N[inv]
     log("몸의 일부를 잘게 나눔: 점 %d → %d, 삼각형 %d → %d, 굴곡으로 옮긴 거리 %.1f~%.1f mm" % (n0, len(p["pos"]), t0, len(p["tri"]), D.min() * 1000, D.max() * 1000))

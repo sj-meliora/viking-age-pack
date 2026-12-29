@@ -148,7 +148,7 @@ def main(cfg_path, out, dest):
     if "arm_round" in cfg:
         import armround
         at = {n: rest[i][:3, 3] for i, n in enumerate(names)}; arm = {s: np.isin(limb["joints"], [i for i, n in enumerate(names) if n.endswith("." + s) and n.startswith(("upper_arm", "forearm", "hand", "thumb", "finger", "f_"))]) for s in "LR"}
-        limb = armround.turn(limb, cfg["arm_round"], at, {s: (limb["weights"] * arm[s]).sum(1) for s in "LR"})
+        for r in [cfg["arm_round"]] + [cfg["arm_round"][k] for k in ("fore",) if k in cfg["arm_round"]]: limb = armround.turn(limb, r, at, {s: (limb["weights"] * arm[s]).sum(1) for s in "LR"})
     if "deltoid" in cfg:
         import deltoid; limb = deltoid.sculpt(limb, cfg["deltoid"])
     if "arm_round" in cfg or "deltoid" in cfg:                                     # 옮긴 점의 법선만 다시 잰다

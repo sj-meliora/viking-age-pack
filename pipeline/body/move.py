@@ -423,6 +423,11 @@ def finish(rig, Rw, hp, speed, clip, result, bn, dn, soles, torso_t, arm_pts, M,
             for k, a in (("upper_arm", 0), ("upper_arm_twist", 0), ("forearm", 1), ("forearm_twist", 1), ("hand", 1)):
                 i = rig.idx[k + "." + s]; Rw[:, i] = Rotation.from_rotvec([0, sg * np.radians(M["arm_in"][a]), 0]).as_matrix() @ Rw[:, i]
         print("  위팔을 안쪽으로 %.1f도 내리고 아래팔을 바깥으로 %.1f도 엶" % (M["arm_in"][0], -M["arm_in"][1]))
+    if clip in M.get("arm_bend", {}):                                        # 원본은 아래팔이 이만큼 더 앞으로 나온다: 팔꿈치 아래를 앞으로 돌린다(몸의 앞은 -y)
+        b = M["arm_bend"][clip]; Rb = Rotation.from_rotvec([-np.radians(b), 0, 0]).as_matrix()
+        for s in "LR":
+            for k in ("forearm", "forearm_twist", "hand"): i = rig.idx[k + "." + s]; Rw[:, i] = Rb @ Rw[:, i]
+        print("  아래팔과 손을 앞으로 %.1f도 돌림" % b)
     print("  팔을 벌린 각(가장 큰 것): L %.1f도, R %.1f도" % tuple(clear_arms(rig, Rw, hp, bn, dn, torso_t, arm_pts, M["arm_margin"]).values()))
     if "ground" in M:                                                        # 게임은 모형의 원점을 땅에 놓는다: 발바닥이 그 높이에 닿게 몸 전체를 올리고 내린다
         W = rig.fk(Rw, hp); lz = np.minimum(lowest(W, soles["L"]), lowest(W, soles["R"]))

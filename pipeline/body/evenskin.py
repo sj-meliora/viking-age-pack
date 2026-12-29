@@ -24,6 +24,11 @@ import common as C
 import judge as J
 
 
+def cloth(a, least=400):
+    """텍스처에서 수영복인 화소. least 화소보다 작은 덩이(배꼽의 어두운 골)는 천이 아니다: 천으로 보고 둘레를 비워 두었더니 배꼽에 주황색 마름모가 남았다"""
+    m = B.suit(a); lab, n = nd.label(m, np.ones((3, 3))); return m & (np.bincount(lab.ravel(), minlength=n + 1) >= least)[lab]
+
+
 def calm(o, p, key, pos, A, v, w, F, skin, r, c, size, thin):
     """잔주름(T 자세 그림의 겨드랑이에서 온 가는 선)을 지운다: 정한 자리의 둘레에서 grain(mm)보다 굵은 결을 뺀다. 좌우 같은 자리를 함께 고친다"""
     g = np.zeros((len(r), 4)); P = np.einsum("nk,nkd->nd", w, pos[v]); rest = np.where(skin[:, None], F - np.einsum("nk,nkd->nd", w, A[v]), 0); on = np.zeros((size, size)); on[r, c] = skin
@@ -39,9 +44,10 @@ def calm(o, p, key, pos, A, v, w, F, skin, r, c, size, thin):
     return np.where(skin[:, None], g[:, :1] + g[:, 1:], 0)
 
 
-def keep(o, base, lin, r, c, part, near, deg, pos, v, w, skin, cw, n):
+def keep(o, base, lin, r, c, part, near, deg, pos, v, w, skin, n):
     """정한 부위에서는 칠하기 전의 텍스처로 돌아가고, 칠한 것과의 차이는 메시 위에서 넓게 펴서 정한 몫만 옮긴다. 반환: 새 lin"""
-    b = np.maximum(B.lin(np.asarray(Image.open(os.path.join(C.ROOT, base)))[r, c, :3] / 255.), 1e-3); d = np.log2(lin) - np.log2(b); dY = d @ [.2126, .7152, .0722]; d = np.c_[dY, d - dY[:, None]]; h = w * skin[:, None]
+    raw = np.asarray(Image.open(os.path.join(C.ROOT, base)))[..., :3]; skin = skin & ~nd.binary_dilation(cloth(raw), iterations=14)[r, c]; cw = np.bincount(v.ravel(), (w * skin[:, None]).ravel(), n)      # 칠하기 전의 텍스처에서 수영복이던 자리는 지금 살이어도 지금 것을 쓴다(cuppaint.py가 컵과 끈을 옮겼다)
+    b = np.maximum(B.lin(raw[r, c] / 255.), 1e-3); d = np.log2(lin) - np.log2(b); dY = d @ [.2126, .7152, .0722]; d = np.c_[dY, d - dY[:, None]]; h = w * skin[:, None]
     A = np.stack([np.bincount(v.ravel(), (h * d[:, i:i + 1]).ravel(), n) for i in range(4)], 1) / np.maximum(cw, 1e-9)[:, None]; K = np.zeros((n, 4)); new = A.copy()
     for m, q in o.items(): K[part == list(B.PARTS).index(m) + 1] = [1, *q]
     has = K[:, 0] > 0; first = K.copy()
@@ -56,9 +62,9 @@ def main(cfg_path, glb, tex, out):
     o = C.config(cfg_path)["even_skin"]; gl = J.Glb(glb); im = np.asarray(Image.open(tex)).copy(); size = im.shape[0]; p = next(p for p in gl.prims if p["name"] == "limb"); prim = next(q for me in gl.g["meshes"] for q in me["primitives"] if gl.g["materials"][q["material"]]["name"] == "limb")
     uv = J.HD.accessor(gl.g, gl.b, prim["attributes"]["TEXCOORD_0"]).astype(float); (r, c), k, w = BP.texels(uv, p["tri"], size); idx = {n: i for i, n in enumerate(gl.jname)}; at = lambda n: np.linalg.inv(gl.ibm[idx[n]])[:3, 3]
     key = np.unique(np.round(p["pos"] * 1e4).astype(int), axis=0, return_inverse=True)[1].ravel(); n = key.max() + 1; pos = np.zeros((n, 3)); pos[key] = p["pos"]; part = np.zeros(n, int); part[key] = B.Game.part(gl, p, p["pos"], at); v = key[p["tri"]][k]
-    lin = np.maximum(B.lin(im[r, c, :3] / 255.), 1e-3); skin = ~nd.binary_dilation(B.suit(im[..., :3]), iterations=6)[r, c]
+    lin = np.maximum(B.lin(im[r, c, :3] / 255.), 1e-3); skin = ~nd.binary_dilation(cloth(im[..., :3]), iterations=6)[r, c]
     e = np.unique(np.sort(np.concatenate([key[p["tri"]][:, [0, 1]], key[p["tri"]][:, [1, 2]], key[p["tri"]][:, [2, 0]]]), 1), axis=0); e = e[e[:, 0] != e[:, 1]]; near = sp.coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), (n, n)); near = near + near.T; deg = np.maximum(np.asarray(near.sum(1)).ravel(), 1)
-    if "keep" in o: K = dict(o["keep"]); lin = np.maximum(keep(K, K.pop("base"), lin, r, c, part, near, deg, pos, v, w, skin, np.bincount(v.ravel(), (w * skin[:, None]).ravel(), n), n), 1e-3)
+    if "keep" in o: K = dict(o["keep"]); lin = np.maximum(keep(K, K.pop("base"), lin, r, c, part, near, deg, pos, v, w, skin, n), 1e-3)
     Y = np.log2(lin @ [.2126, .7152, .0722]); H = np.log2(lin) - Y[:, None]; F = np.c_[Y, H]
     h = w * skin[:, None]; cw = np.bincount(v.ravel(), h.ravel(), n); have = cw > 2; A = np.stack([np.bincount(v.ravel(), (h * F[:, i:i + 1]).ravel(), n) for i in range(4)], 1) / np.maximum(cw, 1e-9)[:, None]
     fold = {i + 1: (o.get(m, []) + [0, 0, 0])[:3] for i, m in enumerate(B.PARTS)}; ax, hd = at("neck"), at("head"); u = np.clip((pos - ax) @ (hd - ax) / ((hd - ax) @ (hd - ax)), 0, 1); d = np.linalg.norm(pos - ax - u[:, None] * (hd - ax), axis=1); free = np.clip((d - o["neck"][0]) / (o["neck"][1] - o["neck"][0]), 0, 1)
@@ -72,7 +78,7 @@ def main(cfg_path, glb, tex, out):
         for i in np.nonzero(have & (R[:, col] > .5))[0]:
             s = R[i, col] / 1000; j = vi[tree.query_ball_point(pos[i], 2.5 * s)]; q = np.exp(-((pos[j] - pos[i]) ** 2).sum(1) / (2 * s * s)) * np.clip(nrm[j] @ nrm[i] + (.6 if col == 0 else 0), 0, 1) * np.minimum(cw[j], 200); new[i, chans] = q @ A[j][:, chans] / max(q.sum(), 1e-9)       # 밝기는 마주 보는 살(팔 안쪽과 옆구리)과 섞지 않는다. 빛깔은 팔의 앞과 옆이 같아지게 더 넓게 섞는다
     D = np.where(have[:, None], new - A, 0) * free[:, None]; D = np.clip(D, -.8, .8); g = np.einsum("nk,nkd->nd", w, D[v]); g = np.where(skin[:, None], g[:, :1] + g[:, 1:], 0); g = g + calm(o, p, key, pos, A, v, w, F, skin, r, c, size, np.clip(R[:, 2] * free, 0, None)); px = im[..., :3].astype(float); px[r, c] = BP.to_srgb(np.clip(lin * 2 ** g, 0, 1)) * 255
-    inside = np.zeros((size, size), bool); inside[r, c] = True; suit = B.suit(im[..., :3]) & inside; hem = o.get("hem", 0)
+    inside = np.zeros((size, size), bool); inside[r, c] = True; suit = cloth(im[..., :3]) & inside; hem = o.get("hem", 0)
     l_, k_ = nd.label(suit, np.ones((3, 3))); q = np.array([nd.mean(im[..., i], l_, np.arange(1, k_ + 1)) for i in (0, 2)]) if k_ else np.zeros((2, 0)); suit = np.r_[False, (q[1] > .75 * q[0]) & (np.bincount(l_.ravel(), minlength=k_ + 1)[1:] >= 20)][l_]       # 배꼽, 발톱 사이, 두피처럼 어두운 살은 수영복이 아니다
     if hem:                                                                        # 수영복 둘레의 살은 위에서 고치지 않아 밝은 테로 남는다. 바로 바깥의 살로 메운다
         near_ = lambda m, sg: np.stack([nd.gaussian_filter(L_[..., i] * m, sg) for i in range(3)], -1) / np.maximum(nd.gaussian_filter(m, sg), 1e-4)[..., None]; L_ = B.lin(px / 255.)

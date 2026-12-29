@@ -1,6 +1,6 @@
 """bodylight.py: 원본에서 몸에 드는 빛을 법선의 함수로 재서, 몸의 텍스처 자리에 각도별 빛의 지도로 적는다
 
-    MODELS=<폴더> python3 pipeline/body/bodylight.py <설정.json> <작업 폴더> <glb> <고른 빛 폴더>[,<낮의 폴더>] <목의 지도.png> <나갈 지도.png> [입혀 찍은 지도의 .json]
+    MODELS=<폴더> python3 pipeline/body/bodylight.py <설정.json> <작업 폴더> <glb> <고른 빛 폴더>[,<낮의 폴더>] <목의 지도.png> <나갈 지도.png> [입혀 찍은 지도의 .json] [same]
 
 원본은 어느 각도에서나 화면의 오른쪽 위에서 빛이 든다. 화면의 왼쪽을 향한 살(60도)은 정면을 향한 살보다 1.0~1.3단(2의 거듭제곱) 어둡고, 그래서 팔과 어깨가 둥글어 보인다. 게임의 살은 그 차이가 0.1~0.3단뿐이라
 납작해 보였다(12-29에 잼). 이 빛은 카메라에 붙어 있어서 텍스처에 새기면 다른 각도에서 띠가 된다. 얼굴과 목은 이미 보는 각도마다 배율을 곱하는 지도(turn.gdshaderinc)를 쓰므로, 같은 지도를 몸 전체로 넓힌다. 게임의 코드는 바꾸지 않는다.
@@ -11,6 +11,7 @@
   2-2. 낮의 폴더도 주면 고른 빛과 낮의 가운데에 맞춘다. 고른 빛에만 맞추면 낮에는 왼팔의 안쪽이 0.4단 어둡고 오른팔의 안쪽이 0.4단 밝게 남았다.
   3. 목은 원래의 지도(neckturn.py)를 그대로 두고, 목의 축에서 멀어지면 서서히 몸의 빛으로 넘어간다.
 찍은 모델에 이 스크립트가 만든 지도를 이미 입혔으면 그 지도의 .json을 마지막에 준다. 찍은 그림에는 이미 옮긴 빛이 들어 있어서, 남은 차이만 재면 지도가 약해진다. 화소마다 옮긴 빛을 더해 전체의 빛으로 되돌린 뒤에 맞춘다(12-29).
+마지막에 same을 적으면 다시 재지 않고 .json의 식을 새 메시의 법선에 다시 적기만 한다. 지도는 살의 법선으로 만들므로, 메시의 모양을 고친 뒤에는 반드시 다시 적어야 한다. 가슴 밑의 홈을 메운 뒤에 다시 적지 않아서, 평평해진 살에 옛 그늘이 초승달로 남았다(12-29).
 나가는 파일: 지도와, 식의 계수를 적은 같은 이름의 .json(bodyscore.py가 더한 굴곡의 명암을 셈할 때 쓴다).
 설정의 body_light: strength 옮기는 몫, limit [어둡게, 밝게] 한도(2의 거듭제곱), tint 빛깔(rgb와 밝기의 차이)의 한도, back 켜면 뒤에서 본 층을 여섯째로 더한다(게임의 turn.gdshaderinc가 여섯 층을 읽을 때에만 켠다), size 한 층의 크기, side 카메라를 이보다 비스듬히 보는 살은 이 값으로 본다(법선의 앞쪽 성분), neck [안, 밖] 목의 축에서 이 거리(m) 안은 목의 지도만, 밖은 몸의 빛만 쓴다.
 """
@@ -70,10 +71,11 @@ def fit(A, ok, G, mm, worn, yaw, day=None):
     e = np.abs((rest - sum((a == k)[:, None] * (bend(np.clip(n[:, 0], *reach[:, 0])) @ q) for k, q in zip((1, -1), arms))).mean(1)); return c, reach, arms if yaw != 90 else arms[0], np.abs(rest.mean(1)), e
 
 
-def main(cfg_path, work, glb, studio, neck_map, out, worn=None):
+def main(cfg_path, work, glb, studio, neck_map, out, worn=None, same=None):
     import bodypaint as BP
     cfg = C.config(cfg_path); L = cfg["body_light"]; studio, _, noon = studio.partition(","); gl = J.Glb(glb); rise = VW.rise_of(glb); plain = B.plain_of(work, gl); pics = {k: (v[0], B.holes_open(v[0], v[1], v[3][0])) + v[2:] for k, v in VW.pictures(cfg, work, "down").items()}; coef = {"reach": {}, "arms": {}}; worn = json.load(open(worn)) if worn else None
-    for shot, view in (("b0", "front"), ("b90", "left")) + ((("b180", "back"),) if L.get("back") else ()):
+    if same: L = worn["light"]; coef = {k: {a: np.array(b) for a, b in v.items()} if isinstance(v, dict) else np.array(v) for k, v in worn.items() if k in ("front", "left", "back", "reach", "arms")}; base = B.Game(gl, os.path.join(studio, "noon-b0.png"), plain)
+    for shot, view in (("b0", "front"), ("b90", "left")) + ((("b180", "back"),) if L.get("back") else ()) if not same else ():
         G = B.Game(gl, os.path.join(studio, "noon-%s.png" % shot), plain); G.ground = np.array(G.d["camera"]).reshape(3, 4)[1, 3] - json.load(open(os.path.join(studio, "cams.json")))[shot]["feet"][2]
         A, bodyA, hairA, mm = B.original(cfg, pics, work, view, G, rise); dx = B.sway(bodyA, hairA, G.body, G.hair, mm); A, bodyA, hairA = [np.roll(a, dx, 1) for a in (A, bodyA, hairA)]
         ok = nd.binary_erosion(bodyA & G.body, iterations=max(2, int(4 * mm))) & ~nd.binary_dilation(hairA | G.hair | B.suit(A) | B.suit(G.im), iterations=max(2, int(6 * mm))) & (G.real > 0) & (G.real < 98)
@@ -95,4 +97,4 @@ def main(cfg_path, work, glb, studio, neck_map, out, worn=None):
     json.dump({"note": "bodylight.py가 잰 식의 계수. basis: 1, x, y, x*x, y*y, x*y (카메라에서 본 법선, 줄은 rgb)", "light": L, **json.loads(json.dumps({k: coef[k] for k in ("front", "left", "back", "reach", "arms") if k in coef}, default=lambda a: a.tolist()))}, open(os.path.splitext(out)[0] + ".json", "w"), ensure_ascii=False, indent=1); print("나간 파일", out, im.shape)
 
 
-if __name__ == "__main__": main(*sys.argv[1:8])
+if __name__ == "__main__": main(*sys.argv[1:9])
