@@ -40,6 +40,12 @@ def texels(uv, tri, size):
     area = x(b - a, d - a); area = np.where(np.abs(area) < 1e-9, 1e-9, area); w1, w2 = x(q - a, d - a) / area, x(b - a, q - a) / area; w = np.clip(np.stack([1 - w1 - w2, w1, w2], 1), 0, 1); return (r, c), k, w / w.sum(1, keepdims=True)
 
 
+def rim(s, r, c, k, p, uv, size, width):
+    """보이는 살의 가장자리에서 몫을 0으로 줄인다(0~1): 텍스처 위에서, 보이지 않는 살까지의 거리를 mm로 잰다. 팔과 가슴 사이의 틈으로 조금만 보인 살이 네모난 조각과 가는 선으로 남았다(12-30)"""
+    a = np.linalg.norm(np.cross(*[p["pos"][p["tri"][:, i]] - p["pos"][p["tri"][:, 0]] for i in (1, 2)]), axis=1); u, v = [(uv[p["tri"][:, i]] - uv[p["tri"][:, 0]]) * size for i in (1, 2)]; px = 1000 * np.sqrt(a / np.maximum(np.abs(u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]), 1e-6))
+    m = np.ones((size, size), bool); m[r, c] = s; m = nd.binary_closing(m, iterations=2, border_value=1); t = np.clip(nd.distance_transform_edt(m)[r, c] * px[k] / width, 0, 1); return t * t * (3 - 2 * t)
+
+
 def ratio(A, bodyA, hairA, G, day, mm, o):
     """원본 / 게임의 비(2의 거듭제곱, 화소마다 rgb)와 쓸 수 있는 화소"""
     hair = nd.binary_dilation(hairA | G.hair, iterations=max(2, int(6 * mm))); cloth = nd.binary_dilation(B.suit(A) | B.suit(G.im), iterations=max(1, int(3 * mm))); ok = nd.binary_erosion(bodyA & G.body, iterations=max(2, int(3 * mm))) & ~hair & ~cloth & (G.real > 0) & (G.real < 100)
@@ -77,10 +83,11 @@ def main(cfg_path, work, glb, tex, studio, noon, out):
         d, ok = ratio(A, bodyA, hairA, G, day := np.asarray(Image.open(os.path.join(noon, "noon-%s.png" % shot)).convert("RGB")), mm, o)
         X = at(G.X["limb"]); q, z = G.project(X); x, y = np.round(q[:, 0]).astype(int), np.round(q[:, 1]).astype(int); s = (x >= 0) & (x < G.w) & (y >= 0) & (y < G.h); x, y = np.clip(x, 0, G.w - 1), np.clip(y, 0, G.h - 1)
         nz = np.clip(G.n[y, x, 2], 0, 1); s &= (np.abs(z - G.z[y, x]) < .006 + .0015 * np.sqrt(1 - nz ** 2) / np.maximum(nz, .1))
+        seenrim = rim(s, r, c, k, p, uv, size, o["rim"]) if o.get("rim") else 1
         if "cloth" in o: dc, okc = cloth_ratio(A, bodyA, hairA, G, day, mm, o); h = np.where(s & okc[y, x], nz ** 2, 0) * (4 if shot[0] == "u" else 1); accC += h[:, None] * dc[y, x]; totC += h
         s &= ok[y, x]          # 비스듬한 면에서는 화소 하나의 깊이 차이가 커서 더 넉넉히 본다
         frame = ok.copy(); frame[[0, -1]] = False; frame[:, [0, -1]] = False; e = nd.distance_transform_edt(frame)[y, x] / mm; soft = lambda v: np.clip(v, 0, 1) ** 2 * (3 - 2 * np.clip(v, 0, 1))
-        h = np.where(s, soft((nz - o["face"][0]) / (o["face"][1] - o["face"][0])) * soft(e / o["edge"]), 0) * (4 if shot[0] == "u" else 1); acc += h[:, None] * d[y, x]; tot += h
+        h = np.where(s, soft((nz - o["face"][0]) / (o["face"][1] - o["face"][0])) * soft(e / o["edge"]) * seenrim, 0) * (4 if shot[0] == "u" else 1); acc += h[:, None] * d[y, x]; tot += h
         print(shot, "읽은 점 %d" % s.sum(), "몸의 자리 차이 %.1f mm" % (dx / mm))
     have = tot > .05; g = acc / np.maximum(tot, 1e-6)[:, None]; tree = cKDTree(rest[have]); mirror = rest * [-1, 1, 1]; di, ii = tree.query(mirror, workers=-1); gm = np.where((di < .012)[:, None], g[have][ii], 0); wm = np.where(di < .012, tot[have][ii], 0)
     a = np.where(have, tot, 0); b = wm * o["sym"]; W = a + b; g = (g * a[:, None] + gm * b[:, None]) / np.maximum(W, 1e-6)[:, None]; seen = W > .05
