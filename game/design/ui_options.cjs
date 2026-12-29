@@ -176,6 +176,9 @@ pages['ui-names2'] = `<div style="display:grid;grid-template-columns:1fr 1fr;gap
 // 셋째 판: 둘째 판의 구조를 한글로 푼 것. 한글을 크게, 영문을 작게 쓴다
 const NAMES3 = [['로포텐의 후예', 'HEIRS OF LOFOTEN'], ['로포텐의 사가', 'SAGA OF LOFOTEN'], ['북방의 후예', 'HEIRS OF THE NORTH'], ['북해의 아들들', 'SONS OF THE NORTH SEA'], ['재의 아이들', 'CHILDREN OF ASH'], ['북방인', 'NORTHBORN']];
 pages['ui-names3'] = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">${NAMES3.map(([t, e], i) => `<div style="zoom:.496">${cap(`<span style="font-size:50px;color:#2b1d12;margin:0">${i + 1}. ${t}</span>`)}${named(t, e)}</div>`).join('')}</div>`;
+// 넷째 판: "~의 후예"는 그대로 두고 지명만 바꾼 것
+const NAMES4 = [['노르베그의 후예', 'HEIRS OF NORVEGR'], ['뫼레의 후예', 'HEIRS OF MØRE'], ['베스트폴의 후예', 'HEIRS OF VESTFOLD'], ['호르달란드의 후예', 'HEIRS OF HORDALAND'], ['라데의 후예', 'HEIRS OF LADE'], ['로포텐의 후예', 'HEIRS OF LOFOTEN']];
+pages['ui-names4'] = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">${NAMES4.map(([t, e], i) => `<div style="zoom:.496">${cap(`<span style="font-size:50px;color:#2b1d12;margin:0">${i + 1}. ${t}</span>`)}${named(t, e)}</div>`).join('')}</div>`;
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const b = await chromium.launch();
