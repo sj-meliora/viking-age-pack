@@ -24,7 +24,7 @@
   얼굴, 목, 등의 선을 견줄 수 없다(사용자: "머리카락 말고 얼굴, 목, 등, 허리의 실루엣하고도 비교를 해. 머리카락 실루엣 안쪽으로는 라인이 안맞잖아", 12-27).
   원본에서 머리카락이 몸의 앞(카메라 쪽)에 걸친 곳은 빨간 선이 몸이 아니라 머리카락의 가장자리를 따른다.
 """
-import os, sys, json, shutil, subprocess, glob
+import hashlib, os, sys, json, shutil, subprocess, glob
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage as nd
@@ -52,15 +52,22 @@ def shoot(cfg, glb, out):
     """glb 하나를 게임에 넣고 세 방향을 찍는다. 반환: 방향 이름 → 그림 경로. REUSE면 이미 찍은 그림이 다 있을 때 다시 찍지 않는다"""
     V = cfg["views"]; people = os.path.join(GAME, "assets", "people"); base = os.path.splitext(os.path.basename(glb))[0]
     done = {k: os.path.join(out, "%s-v0-c%d-000.png" % (V["time"], i)) for i, k in enumerate(V["angles"])}
-    if REUSE and all(os.path.exists(f) for f in done.values()): return done
-    for src in [glb] + beside(glb):
+    # glb 곁에 없는 그림은 저장소의 게임 파일로 채운다. 안 그러면 바로 앞에 찍은 판의 그림이 남아 섞인다(12-29에 0.1.208의 칸에 새 후보의 머리카락이 들어갔다)
+    who = os.path.basename(glb).split("-")[0]; put = {os.path.basename(f): f for f in beside(os.path.join(ROOT, "pipeline", "results", who, who + "-"))}; put.update({os.path.basename(f): f for f in [glb] + beside(glb)})
+    mark = os.path.join(out, "shot.json"); now = {k: hashlib.sha1(open(f, "rb").read()).hexdigest() for k, f in sorted(put.items())}
+    # 다시 쓰는 것은 같은 파일로 찍은 그림뿐이다. 이름만 같고 내용이 다른 판의 옛 그림을 쓰지 않는다
+    if REUSE and os.path.exists(mark) and json.load(open(mark)) == now and all(os.path.exists(f) for f in done.values()): return done
+    for f in [mark] + list(done.values()):
+        if os.path.exists(f): os.remove(f)
+    for src in put.values():
         to = os.path.join(people, os.path.basename(src)); KEPT.setdefault(to, open(to, "rb").read() if os.path.exists(to) else None); shutil.copy(src, to)
     with open(os.path.join(out, "import.log"), "w") as f: subprocess.run([GODOT, "--headless", "--path", GAME, "--import"], stdout=f, stderr=subprocess.STDOUT, timeout=1500)
     cams = ",".join("%g:%g:%g:%g" % (a, V["distance"], V["height"], V["height"]) for a in V["angles"].values())
     args = ["sh", "tools/godot.sh", "--fixed-fps", "30", "--", "--test=film", "--who=" + V["who"], "--scale=0.5", "--out=" + out, "--times=" + V["time"],
             "--from=" + V["place"], "--fov=%g" % V["fov"], "--cam=" + cams, "--warm=%g" % V["warm"]]
     with open(os.path.join(out, "film.log"), "w") as f: subprocess.run(args, cwd=GAME, stdout=f, stderr=subprocess.STDOUT, timeout=1500)
-    return {k: os.path.join(out, "%s-v0-c%d-000.png" % (V["time"], i)) for i, k in enumerate(V["angles"])}
+    if all(os.path.exists(f) for f in done.values()): json.dump(now, open(mark, "w"), indent=1)
+    return done
 
 
 def tpose_glb(cfg, work, dest, glb):
@@ -87,7 +94,8 @@ def tpose_glb(cfg, work, dest, glb):
 def restore(cfg):
     people = os.path.join(GAME, "assets", "people")
     for to, old in KEPT.items(): os.remove(to) if old is None else open(to, "wb").write(old)
-    for src in cfg["views"]["restore"]: shutil.copy(C.at(src), people)
+    if os.path.abspath(GAME) == os.path.join(ROOT, "game", "godot"):             # 푼 사본에서는 처음 내용만 되돌린다. 저장소의 파일을 더 넣으면 판이 섞인다
+        for src in cfg["views"]["restore"]: shutil.copy(C.at(src), people)
     # 파일만 되돌리면 게임은 마지막에 찍은 판의 캐시(.godot/imported)를 계속 쓴다
     subprocess.run([GODOT, "--headless", "--path", GAME, "--import"], stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, timeout=1500)
     for f in subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "shaders/"], cwd=GAME, capture_output=True, text=True).stdout.split():
