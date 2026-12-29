@@ -197,7 +197,7 @@ pages['ui-title-en'] = [['영문 1', '한 줄로', 'en1'], ['영문 2', '두 줄
 if (process.env.LOGO) {
   const L = (w, css) => at(css, `<img src="${uri(process.env.LOGO, 'image/png')}" style="width:${w}px;height:auto;filter:drop-shadow(0 6px 16px #000a)">`);
   const page = (bg, over, sub) => screen(bg, at('left:0;top:0;width:1000px;height:460px;background:radial-gradient(ellipse at 0% 0%,#080a1299,#080a1200 70%)', '') + over + low(both) + plain(go('이어하기', sub)));
-  pages['ui-logo'] = [['왼쪽 위', page('title', L(530, 'left:52px;top:26px'), '여름 저녁, 선착장')], ['가운데 위', page('title', L(760, 'left:400px;top:16px'), '여름 저녁, 선착장')], ['겨울 한낮', page('title-snow', L(530, 'left:52px;top:26px'), '겨울 한낮, 선착장')]].map(([t, h]) => cap('로고', t) + h).join('');
+  pages['ui-logo'] = [['왼쪽 위', page('title', L(530, 'left:52px;top:26px'), '여름 저녁, 선착장')], ['가운데 위', page('title', L(760, 'left:400px;top:16px'), '여름 저녁, 선착장')], ['겨울 한낮', page('title-snow', L(530, 'left:52px;top:26px'), '겨울 한낮, 선착장')], ['밤', page('title-night', L(530, 'left:52px;top:26px'), '여름 밤, 선착장')]].filter(x => x[0] !== '가운데 위').map(([t, h]) => cap('로고', t) + h).join('');
 }
 (async () => {
   const only = process.argv[5];
