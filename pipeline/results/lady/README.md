@@ -21,7 +21,7 @@
 | `compare-phone.jpg` | 폰과 같은 해상도(50%)로 찍은 지금 모습을 정면 사진, 영상의 44도와 견준 그림 |
 | `versions.jpg` | 사용자가 0.1.102를 고를 때 본 그림. 왼쪽부터 원본, 12-25 저녁 보고의 판, 0.1.100, 0.1.102, 0.1.103, 0.1.104. 위부터 정면, 왼쪽 44도, 왼쪽 80도, 오른쪽 44도다. 지금 게임의 모델은 0.1.102다 |
 | `work/` | 이어서 작업할 때 쓰는 중간 결과: 머리의 정점(`head.npz`), 머리카락, 색, 영상 240장의 카메라(`cam3.npz`), 시선, 떼어 낸 빛, 게임 화면에서 되먹인 색의 배율(`gain.npz`) |
-| `work/body-next/` | 12-29 저녁에 게임에 넣은 몸(76.1점)을 원본, 0.1.208과 견준 그림(`compare-*.jpg`). `lady-swim.glb`, `lady-swim-limb.png`, `lady-swim-turn-neck.png`는 그다음 후보다(78.6점, 게임에 넣을지는 사용자의 판정을 기다린다): 승모와 목을 원본에 맞춰 줄이고, 어깨뼈의 끝, 가슴팍의 굴곡, 어깨의 둥근 그늘과 윤기를 더하고, 겨드랑이 밑의 얼룩을 폈다. 견준 그림은 `compare-chest-shoulder.jpg`(원본, 0.1.213, 후보), `compare-talk-distance.jpg`(말 걸기 거리), `compare-six-down.jpg`와 `compare-six-t.jpg`(여섯 칸 비교)다. 다시 만드는 명령은 [`pipeline/body/README.md`](../../body/README.md)의 `body_make`다 |
+| `work/body-next/` | 게임에 아직 넣지 않은 몸의 후보(73.8점, 게임에 넣을지는 사용자의 판정을 기다린다). `lady-swim.glb`, `lady-swim-limb.png`, `lady-swim-turn-neck.png`, `lady-swim-turn-neck.json`, `lady-hair.png`가 한 벌이고, 게임에 넣을 때에는 다섯 파일을 함께 `pipeline/results/lady/`로 옮긴다. 0.1.213과 다른 점은 다섯 가지다: 어깨와 위팔의 앞뒤 두께를 깎고, 어깨관절을 1.5 cm 앞으로 옮기고, 허벅지의 가로선을 없애고, 어깨 앞과 겨드랑이의 그늘을 원본에 맞추고, 머리카락 옆 가닥의 점선을 메웠다. 견준 그림은 `compare-rebuilt-talk.jpg`(말 걸기 거리), `compare-rebuilt-six-down.jpg`와 `compare-rebuilt-six-t.jpg`(여섯 칸 비교)다. 나머지 `compare-*.jpg`는 그 전의 후보들이다. 다시 만드는 명령은 [`pipeline/body/README.md`](../../body/README.md)의 `body_make`다 |
 
 | 잰 것 | 값 |
 |---|---|
