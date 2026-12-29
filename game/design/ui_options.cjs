@@ -103,6 +103,8 @@ const css = `
 .pill{height:98px;min-width:226px;padding:0 44px;border-radius:49px;background:#171714a8;border:3px solid #ffffffe0;color:#fff;font-size:35px;display:grid;place-items:center}.pill.two{border:2px solid #ffffff8c;background:#1717148a}
 .tag{height:98px;min-width:270px;display:flex;align-items:center;gap:16px;padding-right:34px;border-radius:49px;background:#e7d5a9;border:4px solid #3b2618;font:700 33px B;box-shadow:0 4px 10px #0007}.tag .disc{margin-left:3px;box-shadow:none}
 .who{color:#fff0c9;font-size:30px;text-shadow:0 1px 5px #000,0 0 3px #000c}.who.plate{background:#17171480;border-radius:12px;padding:4px 16px;text-shadow:none}.who.paper{font:700 28px B;background:#e7d5a9;color:#3b2618;border:3px solid #3b2618;border-radius:8px;padding:4px 18px;text-shadow:none}
+.menu p{margin:0;width:300px;height:76px;font-size:33px;line-height:76px;color:#ffffffb8;text-shadow:0 1px 5px #000a}.menu .on{color:#fff;border-bottom:2px solid #e2c078}
+.do{display:flex;align-items:center;gap:20px;color:#fff;font-size:33px;text-shadow:0 1px 6px #000,0 0 3px #000c}.do span{width:98px;height:98px;border-radius:50%;background:#12141a8c;border:2px solid #ffffff73;display:grid;place-items:center}
 .flow{position:relative;height:980px}.box{height:142px;border-radius:14px;border:4px solid;padding:18px 10px;text-align:center;background:#fffdf7}.box b{display:block;font-size:31px}.box span{font-size:20px;color:#6a5845}
 .has{border-color:#6f8f63}.fix{border-color:#d39a2c}.new{border-color:#b02a1c}.note{font-size:25px;line-height:1.65}.key{font-size:25px}.key i{display:inline-block;width:34px;height:24px;border:5px solid;border-radius:6px;margin:0 8px 0 22px;vertical-align:-3px}.key .has{border-color:#6f8f63}.key .fix{border-color:#d39a2c}.key .new{border-color:#b02a1c}`;
 
@@ -110,8 +112,24 @@ const NOTE = { '가. 풍경만': '아무 데나 누르면 시작', '나. 글자 
 const cap = (a, b) => `<div class="cap"><b>${a}</b><span>${b || ''}</span></div>`;
 const pages = { 'ui-title-options': Object.entries(titles).map(([k, h]) => cap('메인 ' + k, NOTE[k]) + h).join(''), 'ui-flow': flow };
 Object.entries(plays).forEach(([k, l], i) => { pages['ui-play-' + 'abc'[i]] = l.map(([t, h]) => cap('놀이 ' + k, t) + h).join(''); });
+// ---- 라: 최신 대작 27개의 화면을 보고 다시 그린 것. 상자와 틀 없이 작은 글자만 두고, 메인과 일시정지가 같은 자리의 같은 목록을 쓴다
+const list = l => at('left:92px;top:142px', `<div class="menu">${l.map((t, i) => `<p class="${i ? '' : 'on'}">${t}</p>`).join('')}</div>`);
+const shade = (w, h, a) => at(`right:0;bottom:0;width:${w}px;height:${h}px;background:radial-gradient(ellipse at 100% 78%,rgba(8,10,16,${a}),rgba(8,10,16,0) 70%)`, '');
+const touch = (n, l) => shade(760, 420, .62) + l.map((t, i) => at(`right:60px;bottom:${81 + i * 112}px`, `<div class="do">${t[1]}<span>${icon(t[0], 46, '#fff')}</span></div>`)).join('') +
+  (n ? at('right:182px;bottom:158px', `<div class="who" style="font-size:25px">${n}</div>`) : '');
+const small = at('right:52px;top:40px;opacity:.75;filter:drop-shadow(0 1px 3px #000c)', icon('pause', 38, '#fff'));
+const modern = [
+  ['메인 화면', screen('title', at('left:0;top:0;width:640px;height:560px;background:radial-gradient(ellipse at 0% 40%,#080a1299,#080a1200 70%)', '') +
+    at('left:92px;top:58px', `<div class="name" style="font-size:50px">${NAME}</div>`) + list(['이어하기', '새로 시작', '설정', '끝내기']))],
+  ['가만히 볼 때', screen('yard', '')],
+  ['사람 곁에 갔을 때', screen('near', small + touch('아내', [['talk', '말 걸기']]))],
+  ['원해', screen('sea', small + touch('', [['fish', '낚시하기'], ['sail', '돛 올리기']]))],
+  ['일시정지', screen('yard', at('inset:0;background:linear-gradient(90deg,#080a12cc,#080a1266 45%,#080a124d)', '') + list(['계속하기', '사진', '설정', '메인 화면으로']))],
+];
 // 확인용: 눈밭 위에서도 읽히는지
 pages['ui-snow'] = ['가', '나', '다'].map(k => screen('snow', (stick[k] || '') + menu[k] + act[k]('아내', [['talk', '말 걸기']]))).join('');
+pages['ui-modern'] = modern.map(([t, h]) => cap('라.', t) + h).join('');
+pages['ui-modern-snow'] = screen('snow', small + touch('아내', [['talk', '말 걸기']]));
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const b = await chromium.launch();
