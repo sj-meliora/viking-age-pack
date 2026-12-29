@@ -6939,7 +6939,7 @@
   "who": "lady",
   "look": "pipeline/results/lady/lady-day.json",
   "start": {"swim.glb": "pipeline/results/lady/lady-swim.glb", "swim-limb.png": "pipeline/results/lady/work/limb-base.png", "swim-turn-neck.png": "pipeline/results/lady/work/neck-turn.png", "hair.png": "pipeline/results/lady/work/hair-base.png", "skin.png": "pipeline/results/lady/lady-skin.png", "turn-skin.png": "pipeline/results/lady/lady-turn-skin.png", "turn-hair.png": "pipeline/results/lady/lady-turn-hair.png"},
-  "steps": ["glb", "plain", "lashes", "hairlock", "shoot body", "bodylight", "strappaint", "shoot body", "bodypaint", "shoot body", "bodypaint", "evenskin first", "shoot body", "bodypaint", "evenskin", "bowpaint", "cuppaint", "bottompaint", "navelpaint", "shoot body", "reliefpaint", "shoot body", "reliefpaint", "evenskin end", "skingrain", "hairshade", "shoot body", "bodyshade", "shoot body", "bodyscore"]
+  "steps": ["glb", "plain", "lashes", "hairlock", "shoot body", "bodylight", "strappaint", "shoot body", "bodypaint", "shoot body", "bodypaint", "evenskin first", "shoot body", "bodypaint", "evenskin", "bowpaint", "cuppaint", "bottompaint", "navelpaint", "shoot body", "reliefpaint", "shoot body", "reliefpaint", "evenskin end", "skingrain", "hairshade", "shoot body", "bodyshade", "shoot body", "reliefpaint --set=어깨뼈", "bodyshade", "shoot body", "bodyscore"]
  },
  "face_make": {
   "note": "얼굴을 처음의 그림부터 명령 하나로 다시 만드는 차례(facemake.py). 12-28과 12-29에 손으로 돌린 차례를 옮겼다. 차례는 Claude가 정한 결정이다",
@@ -7085,11 +7085,13 @@
   "note": "bodyshade.py: 살의 방향으로 설명되지 않는 그늘과 윤기를 각도별 빛의 지도에 더한다. 값은 Claude가 정했다",
   "step": 0.9,
   "limit": [-1.6, 0.6],
-  "fine": 4.5,
+  "day": 0.75,
+  "fine": 5,
   "soft": 1.4,
   "skip": [{"name": "겨드랑이", "at": [0.145, 1.28, 0.055], "r": [0.05, 0.085]}],
-  "tint": 0.07,
-  "face": [0.2, 0.5],
+  "warm": [0.76, 1.05, 1.19],
+  "tint": 0.04,
+  "face": [0.12, 0.4],
   "apart": [9, 28],
   "calm": [10, 25],
   "neck": [1.41, 1.45],
@@ -7133,7 +7135,8 @@
   "skip": [{"name": "겨드랑이", "at": [0.158, 1.302, 0.043], "r": [0.045, 0.075]}, {"name": "배꼽(navelpaint.py가 옮긴다)", "at": [0, 1.036, 0.123], "r": [0.012, 0.026]}, {"name": "등의 띠 위(원본에서는 띠의 그늘이다)", "at": [0.093, 1.176, -0.047], "r": [0.022, 0.036]}, {"name": "등의 띠 밑(원본에서는 띠에 눌린 자리의 빛이다)", "at": [0.09, 1.145, -0.035], "r": [0.024, 0.042]}, {"name": "겨드랑이 뒤(원본에서는 팔에 가린다)", "at": [0.123, 1.228, -0.059], "r": [0.022, 0.038]}, {"name": "목(얼굴 쪽의 빛 지도가 맞춘다)", "at": [0.015, 1.45, 0.02], "r": [0.055, 0.085]}],
   "one_side": {"가슴팍": [0.8, 0.5], "몸통": [0.4, 0.2], "등 위쪽": [0.4, 0.2], "어깨와 삼각근": [0.45, 0.3]},
   "agree": 0.5, "red": [0.9, 0.12], "arm_fit": true,
-  "parts": {"어깨와 삼각근": [3, 24, 1.9], "상완": [4, 24, 1.2, ["u90", "u180"], 0.6], "가슴팍": [2.5, 22, 2.2, ["u0"]], "등 위쪽": [4, 24, 1.2, ["u180"]], "몸통": [5, 28, 1.5, ["u0", "u180"]], "아래팔과 손": [3, 24, 1.2, null, 1.0]}
+  "parts": {"어깨와 삼각근": [3, 24, 1.9], "상완": [4, 24, 1.2, ["u90", "u180"], 0.6], "가슴팍": [2.5, 22, 2.2, ["u0"]], "등 위쪽": [4, 24, 1.2, ["u180"]], "몸통": [5, 28, 1.5, ["u0", "u180"]], "아래팔과 손": [3, 24, 1.2, null, 1.0]},
+  "sets": {"어깨뼈": {"edge": 6, "fade": 14, "face": [0.2, 0.55], "limit": 0.45, "agree": 0, "one_side": {}, "parts": {"어깨와 삼각근": [2.5, 16, 1.8, ["u90"]]}}}
  },
  "even_skin": {
   "end": [

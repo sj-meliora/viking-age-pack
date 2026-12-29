@@ -1,6 +1,6 @@
 """reliefpaint.py: 원본의 은은한 굴곡(빗장뼈, 삼각근의 골, 갈비뼈의 아치 같은 몇 mm~2 cm의 명암)이 게임에서 약한 만큼만 몸의 텍스처에 더한다
 
-    MODELS=<폴더> python3 pipeline/body/reliefpaint.py <설정.json> <작업 폴더> <glb> <지금 몸 텍스처.png> <고른 빛의 폴더> <나갈 텍스처.png>
+    MODELS=<폴더> python3 pipeline/body/reliefpaint.py <설정.json> <작업 폴더> <glb> <지금 몸 텍스처.png> <고른 빛의 폴더> <나갈 텍스처.png> [--set=<이름>]
 
 evenskin.py는 T 자세 그림에서 온 얼룩을 지우려고 살의 밝기를 9~24 mm로 편다. 그래서 얼룩과 함께 굴곡의 명암도 없어져, 게임의 살은 모양이 맞아도 매끈하기만 했다(12-29에 재니 굴곡의 세기가 원본의 1/3~1/2였다).
 이 스크립트는 맨 마지막에 돌린다. 앞의 차례(bodypaint, evenskin, bowpaint, cuppaint, bottompaint)를 다시 돌리면 더한 굴곡이 지워지므로 이것도 다시 돌린다.
@@ -14,6 +14,7 @@ arm_fit: 참이면 원본의 팔을 게임의 팔 자리로 옮겨 놓고 읽는
 agree: 좌우가 함께 가진 굴곡만 더하는 정도(0~1). 갈비뼈의 아치와 빗장뼈는 좌우에 다 있고, 살의 얼룩은 한쪽에만 있다. 1이면 좌우의 부호가 같을 때 작은 쪽만 더한다.
 fade: 팔과 몸통의 경계나 살이 살을 가리는 경계에서 몫이 다 차는 거리(mm, 없으면 edge와 같다). 무게를 줄이기만 하면 뒤에서 무게로 나눌 때 되살아나서 선으로 끊겨 보였다. 가장 잘 보인 장의 몫을 마지막에 한 번 더 곱한다.
 one_side: {부위: [밝기, 붉은 기]} 좌우를 평균하지 않고 읽은 쪽의 값을 그대로 쓰는 몫(0~1). 원본의 빛은 한쪽에서 와서, 빗장뼈의 머리처럼 볼록한 곳은 한쪽이 밝고 다른 쪽이 어둡다. 평균하면 서로 지워져 가슴팍의 굴곡이 8분의 1만 옮겨졌다(12-29).
+sets: {이름: 위의 값 가운데 바꿀 것}. --set=이름으로 한 자리만 다른 값으로 한 번 더 옮긴다. 어깨뼈의 끝(견봉)은 끈과 머리카락, 윤곽에서 2~3 cm 안에 있어서, 가장자리에서 줄이는 거리(edge)를 짧게 해야 턱 밑의 그늘이 옮겨진다.
 skip: [{at 묶은 자세의 자리(m, 왼쪽), r [안, 밖](m)}] 고치지 않을 자리. 겨드랑이의 주름은 자리가 몇 mm만 어긋나도 옆에 밝은 점이 생긴다.
 """
 import json, os, sys
@@ -80,8 +81,8 @@ def shares(gl, p, k, w, names):
     return np.einsum("nk,nkd->nd", w, I[t[k]])
 
 
-def main(cfg_path, work, glb, tex, studio, out):
-    cfg = C.config(cfg_path); o = cfg["relief_paint"]; gl = B.light_of(glb, J.Glb(glb)); rise = VW.rise_of(glb); pics = {k: (v[0], B.holes_open(v[0], v[1], v[3][0])) + v[2:] for k, v in VW.pictures(cfg, work, "down").items()}
+def main(cfg_path, work, glb, tex, studio, out, only=None):
+    cfg = C.config(cfg_path); o = cfg["relief_paint"]; o = {**o, **o["sets"][only]} if only else o; gl = B.light_of(glb, J.Glb(glb)); rise = VW.rise_of(glb); pics = {k: (v[0], B.holes_open(v[0], v[1], v[3][0])) + v[2:] for k, v in VW.pictures(cfg, work, "down").items()}
     im = np.asarray(Image.open(tex)).copy(); size = im.shape[0]; p = next(p for p in gl.prims if p["name"] == "limb"); prim = next(q for me in gl.g["meshes"] for q in me["primitives"] if gl.g["materials"][q["material"]]["name"] == "limb")
     uv = J.HD.accessor(gl.g, gl.b, prim["attributes"]["TEXCOORD_0"]).astype(float); (r, c), k, w = BP.texels(uv, p["tri"], size); T = p["tri"][k]; at = lambda V: np.einsum("nk,nkd->nd", w, V[T]); rest = at(p["pos"]); acc, tot, best = np.zeros((len(k), 2)), np.zeros(len(k)), np.zeros(len(k))
     legs = "다리" in o["parts"]
@@ -107,4 +108,4 @@ def main(cfg_path, work, glb, tex, studio, out):
     print("더한 굴곡(2의 거듭제곱) p5~p95 %.3f~%.3f, 나간 파일 %s" % (*np.percentile(g[conf > .5, 0], (5, 95)), out))
 
 
-if __name__ == "__main__": main(*sys.argv[1:7])
+if __name__ == "__main__": main(*sys.argv[1:7], only=next((v[6:] for v in sys.argv if v.startswith("--set=")), None))

@@ -9,8 +9,8 @@ bodylight.py는 빛을 살의 방향(법선)만으로 적는다. 그래서 같�
   2. 화소의 값을 지도의 점마다 읽고, 보이지 않는 곳은 둘레에서 이어 온다(먼 곳은 0).
   3. 정면의 층은 앞의 값, 옆의 층은 옆의 값(오른쪽은 왼쪽을 뒤집은 값), 뒤의 층은 뒤의 값, 사이의 층은 앞과 옆을 잘 보인 만큼 섞은 값을 더한다.
 이미 지도를 입힌 모델을 찍은 그림에서 남은 차이를 읽으므로, 찍고 돌리기를 되풀이하면 원본에 가까워진다. bodylight.py를 다시 돌리면 더한 것이 지워지므로 이것도 다시 돌린다.
-설정의 body_shade: step 한 번에 더하는 몫, limit [어둡게, 밝게] 한도(2의 거듭제곱), fine 읽는 굵기(mm), tint 빛깔(rgb와 밝기의 차이)의 한도, face 살이 카메라를 보는 정도가 앞의 값이면 몫 0, 뒤의 값이면 1, apart 팔과 몸통의 경계에서 이만큼(mm, [팔 쪽, 몸통 쪽])은 읽지 않는다,
-calm [굵기, 거리](mm) 그 경계에서 이 거리 안은 더 굵게 읽는다, neck [아래, 위] 이 높이(m, 묶은 자세)부터 위의 목은 고치지 않는다(목은 neckturn.py의 지도가 맡는다), low [아래, 위] 이 높이(m) 아래는 고치지 않는다(다리), soft 지도에서 부드럽게 하는 정도(칸, 한 칸은 4.6 mm쯤), skip [{at 묶은 자세의 자리(m, 왼쪽), r [안, 밖](m)}] 읽지 않고 둘레의 값으로 메울 자리(겨드랑이의 주름).
+설정의 body_shade: step 한 번에 더하는 몫, limit [어둡게, 밝게] 한도(2의 거듭제곱), fine 읽는 굵기(mm), warm 밝기가 1단 변할 때 살의 rgb가 변하는 몫(원본의 어깨에서 잰 값. 그늘에 똑같은 몫을 주면 살이 잿빛 얼룩으로 보인다), tint 그 빛깔에서 더 벗어나는 한도, face 살이 카메라를 보는 정도가 앞의 값이면 몫 0, 뒤의 값이면 1, apart 팔과 몸통의 경계에서 이만큼(mm, [팔 쪽, 몸통 쪽])은 읽지 않는다,
+calm [굵기, 거리](mm) 그 경계에서 이 거리 안은 더 굵게 읽는다, neck [아래, 위] 이 높이(m, 묶은 자세)부터 위의 목은 고치지 않는다(목은 neckturn.py의 지도가 맡는다), low [아래, 위] 이 높이(m) 아래는 고치지 않는다(다리), day 한낮의 차이를 믿는 몫(나머지는 고른 빛), soft 지도에서 부드럽게 하는 정도(칸, 한 칸은 4.6 mm쯤), skip [{at 묶은 자세의 자리(m, 왼쪽), r [안, 밖](m)}] 읽지 않고 둘레의 값으로 메울 자리(겨드랑이의 주름).
 """
 import json, os, shutil, sys
 import numpy as np
@@ -36,7 +36,7 @@ def left(A, bodyA, hairA, G, day, mm, o):
     arm = np.isin(G.real, B.ARM + [1]); rest = (G.real > 1) & (G.real < 100) & ~arm; deep = np.where(G.z < 1e5, G.z, 0); line = nd.binary_dilation(arm, iterations=2) & nd.binary_dilation(rest, iterations=2) & (nd.grey_dilation(deep, size=3) - nd.grey_erosion(deep, size=3) > .018)
     near = nd.distance_transform_edt(~line) / mm if line.any() else np.full(ok.shape, 1e3); ok &= ~(arm & (near < o["apart"][0])) & ~(rest & (near < o["apart"][1]))      # 팔과 몸통이 맞닿은 곳은 팔의 자리가 몇 mm만 달라도 엉뚱한 살을 읽어서 얼룩이 된다
     A = np.stack([nd.grey_closing(A[..., i], size=max(3, int(5 * mm) | 1)) for i in range(3)], -1); low = Low(ok, mm); F = [np.log2(np.maximum(B.lin(x / 255.), 2e-3)) for x in (A, G.flat, day)]; calm = ease((near - o["apart"][0]) / o["calm"][1])[..., None]; F = [low(f, o["fine"]) * calm + low(f, o["calm"][0]) * (1 - calm) for f in F]
-    d = [F[0] - f for f in F[1:]]; d = sum(e - np.median(e[ok] @ Y) for e in d) / 2; y = (d @ Y)[..., None]; d = y + o["tint"] * np.tanh((d - y) / o["tint"]); return np.where(ok[..., None], d, 0), ease(nd.distance_transform_edt(ok) / mm / 5)
+    d = [F[0] - f for f in F[1:]]; d = sum(k * (e - np.median(e[ok] @ Y)) for k, e in zip((1 - o["day"], o["day"]), d)); y = (d @ Y)[..., None]; warm = y * np.array(o["warm"]) / (np.array(o["warm"]) @ Y); d = warm + o["tint"] * np.tanh((d - warm) / o["tint"]); return np.where(ok[..., None], d, 0), ease(nd.distance_transform_edt(ok) / mm / 5)
 
 
 def main(cfg_path, work, glb, shots, old, out):
