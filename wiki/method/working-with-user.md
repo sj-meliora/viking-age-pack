@@ -2,7 +2,7 @@
 title: 사용자와 Claude의 분업
 kind: 결정
 status: 지금
-updated: 2026-12-22
+updated: 2026-12-29
 sources:
   - CLAUDE.md "작업 방식 (사용자 선호)"
   - CLAUDE.md "커밋 / PR 규칙"
@@ -40,8 +40,12 @@ sources:
 | 영주의 아내 | `claude/admiring-thompson-02p4va` | 영주의 아내의 모델 | `pipeline/people/`, `pipeline/body/`, `pipeline/characters/lady.json`, `pipeline/results/lady/`, `inputs/lady.md`, `skin.gdshader`, `hair.gdshaderinc`, `turn.gdshaderinc` |
 | 말 걸기의 대사와 음성 | `claude/talk-voice` | 마일스톤 10 | `talk.gd`, 대사와 목소리의 파일 |
 | 미니맵 | `claude/minimap` | 마일스톤 11 (#89~#93) | 새로 만드는 `minimap.gd`와 지도를 굽는 스크립트, `sea_menu.gd`(원해 항해에서 넘겨받음) |
+| 인터페이스 | `claude/interface` | 마일스톤 12 (#98~#103) | `main.gd`에서 화면을 만드는 부분(`_build_ui`, `_theme`, `_panel_style`, `_button`, `set_debug`, 알림과 조작 안내), `input.gd`, `settings_ui.gd`, 새로 만드는 화면과 저장의 파일. 미니맵이 끝나서 `minimap.gd`, `map_sheet.gd`, `sea_menu.gd`의 모습도 넘겨받음 |
 
 - **미니맵 세션 (2026-12-28):** 사용자가 미니맵의 마일스톤과 세션을 새로 만들라고 했다. 원해 항해 세션은 12월 29일 아침의 폰용 판과 보고까지 하고 쉰다.
+- **인터페이스 세션 (2026-12-29):** 사용자가 "게임의 메인 화면을 포함한 인터페이스 전반을 구축할 마일스톤을 만들고 전담 세션을 만들어줘"라고 했다. 원해 항해(마일스톤 9)와 미니맵(마일스톤 11)은 같은 날 끝나서 닫았다.
+- **인터페이스와 다른 세션의 경계 (Claude가 정한 결정):** 말 걸기(#87)와 상호 작용(#88)의 PR이 병합될 때까지 인터페이스는 `interact_ui.gd`, `talk.gd`, `subtitle.gd`, `fight_ui.gd`를 고치지 않는다. 그동안 다른 세션은 설정 창에 줄을 더하는 것만 한다.
+- **농장의 장수를 낮추는 기준은 원해 세션의 일이 아니다 (사용자가 정함, 2026-12-29).** 원해 세션이 고치자고 했다가 "그건 네가 할일이 아니야"라는 답을 들었다. 맡은 세션이 정해지지 않았으므로, 사용자가 시키기 전에는 고치지 않는다.
 - **함께 고치게 되는 파일:** `testrun.gd`, `game/README.md`, `wiki/log.md`, `wiki/index.md`. 자기 시험의 함수와 자기 절에만 더하고, 부딪치면 두 쪽을 모두 남긴다. `wiki/index.md`는 `lint.py --index`로 다시 만든다.
 - **`people.gd`:** 영주의 아내도 이 파일로 움직인다. 고쳐야 하면 가장 작게 고치고, 사용자에게 먼저 알린다.
 - **배의 버튼:** 원해 항해가 `main.interact.add()`로 한 줄을 넣고, 보이는 모습은 상호 작용이 정한다.
