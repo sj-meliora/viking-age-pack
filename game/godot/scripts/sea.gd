@@ -215,7 +215,7 @@ func _fog(k: float) -> void:
 var _far := 2500.0
 func enter() -> void:
 	if on: return
-	if parts.is_empty(): _build()
+	if not _built: _build()
 	on = true
 	flock.pick(Vector2(info.enter[0], info.enter[1]), PI - deg_to_rad(info.enter[2]))
 	_put_all_away(true)
@@ -299,10 +299,103 @@ func follow(cam: Camera3D) -> void:
 
 # ---------------------------------------------------------------- 물의 판
 
+# 처음 나갈 때 한꺼번에 만들면 화면이 2~3초 멈춘다. 그래서 셋으로 나눈다 (#100, Claude가 정한 결정).
+# 셈과 파일 읽기는 다른 일꾼이 하고(_gather), 물의 판과 뭍은 하나씩 붙인다(_todo). 메인 화면이 떠 있는 동안 title_ui.gd가 prepare와
+# prep_step으로 미리 해 두고, 다 하지 못한 채로 나가면 _build가 남은 것을 마저 한다
+const LOADS := ["res://shaders/sea.gdshader", "res://shaders/coast.gdshader", "res://assets/water/waves.png", "res://assets/terrain/offshore-map.png", "res://assets/ground/cliff.png"]
+var _built := false
+var _task := -1
+var _made := {}
+var _todo: Array[Callable] = []
+var _all := 0 # 붙일 것의 처음 수
+
+func prepare() -> void:
+	if _built or _task >= 0 or not _todo.is_empty(): return
+	_made = {}
+	for f in LOADS: ResourceLoader.load_threaded_request(f)
+	_task = WorkerThreadPool.add_task(_gather.bind(_made))
+
+# 셈이 끝났으면 하나를 붙인다. 얼마나 했는지(0~1)를 돌려준다
+func prep_step() -> float:
+	if _built: return 1.0
+	if _task >= 0:
+		if not WorkerThreadPool.is_task_completed(_task): return 0.0
+		for f in LOADS: if ResourceLoader.load_threaded_get_status(f) == ResourceLoader.THREAD_LOAD_IN_PROGRESS: return 0.0
+		_unpack()
+		return 0.1
+	if _todo.is_empty(): return 0.0
+	_todo.pop_front().call()
+	if _todo.is_empty(): _built = true
+	return 1.0 if _built else 0.1 + 0.9 * (1.0 - float(_todo.size()) / _all)
+
 func _build() -> void:
+	prepare()
+	if _task >= 0: _unpack()
+	while not _built: prep_step()
+
+func _exit_tree() -> void:
+	if _task >= 0: WorkerThreadPool.wait_for_task_completion(_task)
+
+func _unpack() -> void:
+	WorkerThreadPool.wait_for_task_completion(_task)
+	_task = -1
+	info = _made.info
+	_calm = _made.calm
+	_deep = _made.deep
+	_todo.append(_materials)
+	for a in _made.sea: _todo.append(_plate.bind(a))
+	for a in _made.land: _todo.append(_land.bind(a))
+	_todo.append(func():
+		wx = SeaWeather.new()
+		add_child(wx)
+		wx.setup(self))
+	_todo.append(func():
+		flock = Flock.new()
+		add_child(flock)
+		flock.setup(self))
+	_all = _todo.size()
+
+func _materials() -> void:
 	mat = world._shader_mat("res://shaders/sea.gdshader")
 	mat.set_shader_parameter("waves", load("res://assets/water/waves.png"))
 	mat.set_shader_parameter("wave", packed)
+	coast_mat = world._shader_mat("res://shaders/coast.gdshader")
+	var map: Texture2D = load("res://assets/terrain/offshore-map.png")
+	var rect := Vector4(info.map.x0, info.map.z0, 1.0 / float(info.map.w), 1.0 / float(info.map.h))
+	coast_mat.set_shader_parameter("cliff_map", load("res://assets/ground/cliff.png"))
+	for m in [coast_mat, mat]:
+		m.set_shader_parameter("land_map", map)
+		m.set_shader_parameter("land_rect", rect)
+	var c: Dictionary = info.calm
+	mat.set_shader_parameter("calm_map", ImageTexture.create_from_image(Image.create_from_data(int(c.nx), int(c.nz), false, Image.FORMAT_R8, _calm)))
+	mat.set_shader_parameter("calm_rect", Vector4(c.x0 - c.step * 0.5, c.z0 - c.step * 0.5, 1.0 / (c.nx * c.step), 1.0 / (c.nz * c.step)))
+	var g: Dictionary = info.depth
+	mat.set_shader_parameter("floor_map", ImageTexture.create_from_image(_made.floor))
+	mat.set_shader_parameter("floor_rect", Vector4(float(g.x0) - 0.5 * float(g.step), float(g.z0) - 0.5 * float(g.step), 1.0 / (float(g.nx) * float(g.step)), 1.0 / (float(g.nz) * float(g.step))))
+	_made = {}
+	for f in LOADS: ResourceLoader.load_threaded_get(f) # 맡겨 둔 것을 돌려받는다. 받지 않으면 엔진이 계속 쥐고 있다
+
+func _plate(arr: Array) -> void:
+	var mi := _mesh(arr, mat)
+	mi.extra_cull_margin = 4.0
+	parts.append(mi)
+
+func _land(arr: Array) -> void:
+	lands.append(_mesh(arr, coast_mat))
+
+func _mesh(arr: Array, m: Material) -> MeshInstance3D:
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var mi := MeshInstance3D.new()
+	mi.mesh = am
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	return mi
+
+# 다른 일꾼에서 돈다: 마디와 재질을 만지지 않고 파일과 숫자만 다룬다
+static func _gather(out: Dictionary) -> void:
+	var plates := []
 	var radii := PackedFloat32Array([0.0])
 	var r := NEAR
 	while r < DENSE:
@@ -329,43 +422,22 @@ func _build() -> void:
 		arr.resize(Mesh.ARRAY_MAX)
 		arr[Mesh.ARRAY_VERTEX] = vs
 		arr[Mesh.ARRAY_INDEX] = ix
-		var am := ArrayMesh.new()
-		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-		var mi := MeshInstance3D.new()
-		mi.mesh = am
-		mi.material_override = mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.extra_cull_margin = 4.0
-		add_child(mi)
-		parts.append(mi)
-	_coast()
-	wx = SeaWeather.new()
-	add_child(wx)
-	wx.setup(self)
-	flock = Flock.new()
-	add_child(flock)
-	flock.setup(self)
+		plates.append(arr)
+	out["sea"] = plates
+	_gather_coast(out)
 
 # ---------------------------------------------------------------- 뭍과 섬 (pipeline/terrain/bake_offshore.py)
 
 var info := {}        # data/offshore.json
 var _deep := PackedFloat32Array() # 다닐 범위의 땅의 높이. 물 밑은 음수다
 
-func _coast() -> void:
-	info = JSON.parse_string(FileAccess.get_file_as_string("res://data/offshore.json"))
+static func _gather_coast(out: Dictionary) -> void:
+	var inf: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/offshore.json"))
 	var raw := FileAccess.get_file_as_bytes("res://data/offshore.bin")
-	coast_mat = world._shader_mat("res://shaders/coast.gdshader")
-	var map: Texture2D = load("res://assets/terrain/offshore-map.png")
-	var rect := Vector4(info.map.x0, info.map.z0, 1.0 / float(info.map.w), 1.0 / float(info.map.h))
-	coast_mat.set_shader_parameter("cliff_map", load("res://assets/ground/cliff.png"))
-	for m in [coast_mat, mat]:
-		m.set_shader_parameter("land_map", map)
-		m.set_shader_parameter("land_rect", rect)
-	_calm = FileAccess.get_file_as_bytes("res://data/offshore-calm.bin")
-	var c: Dictionary = info.calm
-	mat.set_shader_parameter("calm_map", ImageTexture.create_from_image(Image.create_from_data(int(c.nx), int(c.nz), false, Image.FORMAT_R8, _calm)))
-	mat.set_shader_parameter("calm_rect", Vector4(c.x0 - c.step * 0.5, c.z0 - c.step * 0.5, 1.0 / (c.nx * c.step), 1.0 / (c.nz * c.step)))
-	for p in info.parts:
+	out["info"] = inf
+	out["calm"] = FileAccess.get_file_as_bytes("res://data/offshore-calm.bin")
+	var coast := []
+	for p in inf.parts:
 		var nv := int(p.verts)
 		var at := int(p.off)
 		var arr := []
@@ -382,21 +454,15 @@ func _coast() -> void:
 		arr[Mesh.ARRAY_VERTEX] = vs
 		arr[Mesh.ARRAY_NORMAL] = ns
 		arr[Mesh.ARRAY_INDEX] = raw.slice(at + nv * 20, at + nv * 20 + int(p.tris) * 12).to_int32_array()
-		var am := ArrayMesh.new()
-		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-		var mi := MeshInstance3D.new()
-		mi.mesh = am
-		mi.material_override = coast_mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mi)
-		lands.append(mi)
-	var g: Dictionary = info.depth
-	_deep = raw.slice(int(g.off), int(g.off) + int(g.nx) * int(g.nz) * 4).to_float32_array()
+		coast.append(arr)
+	out["land"] = coast
+	var g: Dictionary = inf.depth
+	var deep := raw.slice(int(g.off), int(g.off) + int(g.nx) * int(g.nz) * 4)
+	out["deep"] = deep.to_float32_array()
 	# 얕은 물의 바닥: 같은 높이 자료를 그림으로도 넘긴다. 폰이 32비트 그림을 부드럽게 읽지 못할 수 있어 16비트로 바꾼다
-	var im := Image.create_from_data(int(g.nx), int(g.nz), false, Image.FORMAT_RF, raw.slice(int(g.off), int(g.off) + int(g.nx) * int(g.nz) * 4))
+	var im := Image.create_from_data(int(g.nx), int(g.nz), false, Image.FORMAT_RF, deep)
 	im.convert(Image.FORMAT_RH)
-	mat.set_shader_parameter("floor_map", ImageTexture.create_from_image(im))
-	mat.set_shader_parameter("floor_rect", Vector4(float(g.x0) - 0.5 * float(g.step), float(g.z0) - 0.5 * float(g.step), 1.0 / (float(g.nx) * float(g.step)), 1.0 / (float(g.nz) * float(g.step))))
+	out["floor"] = im
 
 # 어장의 밖으로 나간 거리(m쯤). 안이면 음수다. 모서리가 둥근 네모다 (offshore.py의 outside와 같은 식)
 func outside(p: Vector2) -> float:

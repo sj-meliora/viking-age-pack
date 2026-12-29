@@ -199,6 +199,7 @@ func _ready() -> void:
 		"debugui": await _debugui()
 		"uifilm": await _uifilm()
 		"title": await _title()
+		"firsttime": await _firsttime()
 		"titlefilm": await _titlefilm()
 	get_tree().quit()
 
@@ -5170,16 +5171,40 @@ func _title() -> void:
 	if not main.settings_ui.panel.is_visible_in_tree(): bad.append("설정이 열리지 않음")
 	main.step(dt)
 	if t.ui.visible: bad.append("설정 창과 로고가 겹쳐 보임")
-	# 시작: 카메라가 한 장에 튀는 거리와, 다 간 뒤의 자리
+	# 시작: 테두리가 되돌아가지 않고 차는지, 기다리는 시간, 카메라가 한 장에 튀는 거리와 다 간 뒤의 자리
 	t.btn_start.pressed.emit()
 	var was: Vector3 = main.camera.global_position
 	var jump := 0.0
-	for k in 120:
+	var ring := 0.0
+	var secs := 0.0
+	var gone := -1.0
+	while secs < TitleUI.WAIT + TitleUI.GLIDE + 1.0 and (t.on or t.glide >= 0.0):
 		main.step(dt)
+		OS.delay_msec(4) # 다른 일꾼이 셈할 틈을 준다
+		secs += dt
+		if t.ring < ring: bad.append("테두리가 되돌아감")
+		ring = t.ring
+		if gone < 0.0 and not t.on: gone = secs
+		if t.on and main.input.vector().m != 0.0: bad.append("차는 동안 조작이 먹음")
 		jump = maxf(jump, main.camera.global_position.distance_to(was))
 		was = main.camera.global_position
+	if gone < TitleUI.RING * 0.9 or gone > TitleUI.WAIT + 1.0: bad.append("테두리가 %.1f초 만에 참" % gone)
 	if jump > 0.12: bad.append("시작할 때 카메라가 한 장에 %.2f m 튐" % jump)
-	if t.visible or main.at_title() or main.camera.h_offset != 0.0: bad.append("시작한 뒤에도 메인 화면이 남음")
+	if t.ui.visible or main.at_title() or main.camera.h_offset != 0.0: bad.append("시작한 뒤에도 메인 화면이 남음")
+	for c in [main.input, main.act_ui, main.btn_debug, main.settings_ui.button]:
+		if c.modulate.a != 1.0: bad.append("놀이의 버튼이 옅게 남음")
+	for k in 900: # 미리 준비하기가 끝까지 가는지
+		if t.warmed >= 1.0: break
+		main.step(dt)
+		OS.delay_msec(10)
+	var t0 := Time.get_ticks_usec()
+	main.sea._build()
+	var left_ms := (Time.get_ticks_usec() - t0) / 1000.0
+	var g0 := Time.get_ticks_msec()
+	Sea._gather({})
+	print("바다의 셈: %d ms" % (Time.get_ticks_msec() - g0))
+	if t.warmed < 1.0 or left_ms > 5.0: bad.append("바다가 미리 준비되지 않음: %.2f, 남은 시간 %.0f ms" % [t.warmed, left_ms])
+	if main.sea.on or main.sea.visible: bad.append("미리 만든 바다가 보임")
 	if absf(main.cam.dist - TitleUI.PLAY_DIST) > 0.01 or absf(main.cam.pitch - TitleUI.PLAY_PITCH) > 0.01: bad.append("시작한 뒤의 카메라: 거리 %.2f, 각 %.2f" % [main.cam.dist, main.cam.pitch])
 	if main.settings_ui.panel.visible or not main.settings_ui.button.visible or not main.input.visible: bad.append("놀이의 화면이 돌아오지 않음")
 	at = main.hero.position
@@ -5191,7 +5216,7 @@ func _title() -> void:
 	main.world.set_season("autumn")
 	t.plain()
 	if main.world.season != "autumn": bad.append("사용자가 고른 계절을 재기가 바꿈")
-	print("메인 화면 시험: ", "통과" if bad.is_empty() else str(bad), "  카메라 %.3f m/장" % jump)
+	print("메인 화면 시험: ", "통과" if bad.is_empty() else str(bad), "  카메라 %.3f m/장, 테두리 %.1f초" % [jump, gone])
 
 # 메인 화면을 굽는다. --only=0,1: 장면의 번호, --go=0.6,1.4: 시작을 누르고 그만큼 지난 뒤도, --set=1: 설정 창을 연 것도
 func _titlefilm() -> void:
@@ -5213,6 +5238,7 @@ func _titlefilm() -> void:
 			for i in 2: await RenderingServer.frame_post_draw
 			_save(out.path_join("t%s-set.png" % n))
 		if not args.has("go"): continue
+		main.title.warmed = 1.0 # 준비를 기다리지 않고 테두리가 차는 모습을 굽는다
 		main.title.start()
 		var now := 0.0
 		for g in str(args.go).split_floats(","):
@@ -5221,3 +5247,71 @@ func _titlefilm() -> void:
 				now += dt
 			for i in 2: await RenderingServer.frame_post_draw
 			_save(out.path_join("t%s-go%.1f.png" % [n, g]))
+
+# 처음 갈 때에만 드는 시간 (#100): 메인 화면에서 시작해 자리마다 두 번씩 가서, 셰이더를 준비한 횟수와 한 장의 가장 긴 시간을 견준다.
+# 횟수는 기기와 상관없다. 시간은 이 환경의 CPU로 그린 것이라 처음과 둘째의 차이만 본다. --warm=1이면 미리 준비(preload_ui)를 끝낸 뒤에 잰다
+func _compiled() -> Array:
+	var l := []
+	for k in [RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_MESH, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_CANVAS]: l.append(RenderingServer.get_rendering_info(k))
+	return l
+
+func _firsttime() -> void:
+	print("켜기: 여기까지 %.1f초" % (Time.get_ticks_msec() / 1000.0), "  준비한 셰이더 [겉면, 그릴 때, 다듬기, 메시, 화면] ", _compiled())
+	var dt := 1.0 / 30.0
+	var visit := func(name: String, go: Callable, n := 8) -> Dictionary:
+		var c := _compiled()
+		var ms := []
+		var t0 := Time.get_ticks_usec()
+		go.call()
+		var call_ms := (Time.get_ticks_usec() - t0) / 1000.0
+		for i in n:
+			t0 = Time.get_ticks_usec()
+			_step(dt, IDLE)
+			await RenderingServer.frame_post_draw
+			ms.append((Time.get_ticks_usec() - t0) / 1000.0)
+		var d := _compiled()
+		for i in d.size(): d[i] -= c[i]
+		return {"name": name, "call": call_ms, "max": ms.max(), "new": d}
+	if args.has("steps"): # 바다를 나눠 만드는 단계마다의 시간
+		var t1 := Time.get_ticks_usec()
+		main.sea.prepare()
+		print("맡기기 %.1f ms" % ((Time.get_ticks_usec() - t1) / 1000.0))
+		var wait := Time.get_ticks_msec()
+		var k := 0.0
+		var i := 0
+		while k < 1.0:
+			t1 = Time.get_ticks_usec()
+			var was := k
+			k = main.sea.prep_step()
+			if k > was: print("  단계 %d: %.1f ms (%.0f%%)  시작부터 %d ms" % [i, (Time.get_ticks_usec() - t1) / 1000.0, k * 100.0, Time.get_ticks_msec() - wait])
+			if k > was: i += 1
+			await get_tree().process_frame
+		return
+	main.open_title(int(args.get("scene", "1")))
+	for i in 12:
+		main.step(dt)
+		await RenderingServer.frame_post_draw
+	print("메인 화면까지 ", _compiled())
+	if args.has("warm"):
+		var w0 := Time.get_ticks_msec()
+		while main.title.warmed < 1.0 and Time.get_ticks_msec() - w0 < 120000:
+			main.step(dt)
+			await RenderingServer.frame_post_draw
+		print("미리 준비 %.2f, %d ms" % [main.title.warmed, Time.get_ticks_msec() - w0])
+	var views := {}
+	for v in _view_list(): views[v[0]] = v
+	var pose := func(v: Array) -> void:
+		main.hero.place(v[1].x, v[1].z, v[2])
+		_set_cam(v[3][0], v[3][1], v[3][2])
+	var jobs := [["시작", func(): main.title.start()], ["걸어가기 격자", func(): main.walker.prepare()]]
+	for n in ["play", "toward-house", "in-hall", "garden", "field-in", "pasture", "forest", "larder-in", "shore"]: jobs.append([n, pose.bind(views[n])])
+	jobs.append(["확대 지도", func(): main.sheet.toggle(true)])
+	jobs.append(["지도 닫기", func(): main.sheet.toggle(false)])
+	jobs.append(["원해", func(): main.sea.enter()])
+	jobs.append(["돌아오기", func(): main.sea.leave()])
+	for round in 2:
+		for j in jobs:
+			if args.has("only") and not j[0] in str(args.only).split(","): continue
+			if round == 1 and j[0] in ["시작", "걸어가기 격자"]: continue
+			var r: Dictionary = await visit.call(j[0], j[1])
+			print("%d번째 %-14s 부르기 %7.1f ms  가장 긴 장 %7.1f ms  새 셰이더 %s" % [round + 1, r.name, r.call, r.max, r.new])
