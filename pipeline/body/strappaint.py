@@ -1,9 +1,9 @@
 """strappaint.py: 어깨끈(목 뒤로 묶는 비키니 끈)을 팔을 내린 그림의 자리에 매끈한 띠로 다시 칠한다.
 
-    python3 pipeline/body/strappaint.py <설정.json> <작업 폴더> <지금 몸 텍스처.png> <나갈 텍스처.png> [<지금 목의 빛 지도.png> <나갈 지도.png>]
+    python3 pipeline/body/strappaint.py <설정.json> <작업 폴더> <지금 몸 텍스처.png> <나갈 텍스처.png> [<지금 목의 빛 지도.png> <나갈 지도.png>] [--glb=<게임에 넣을 glb>]
 
 몸의 그림은 T 자세의 그림에서 칠한다. 팔을 내리면 어깨의 살이 바깥으로 밀려서, 원본에서는 목 쪽으로 모이는 끈이 게임에서는 곧게 섰다(높이 1.40 m에서 원본 6.6 cm, 게임 9.7 cm).
-끈의 폭이 텍스처의 대여섯 칸이라, 화소를 그대로 옮긴 가장자리는 톱니처럼 보였다(12-29). 게임의 인물은 늘 팔을 내리고 있으므로 팔을 내린 자세에서 자리를 정한다.
+끈의 폭이 텍스처의 대여섯 칸이라, 화소를 그대로 옮긴 가장자리는 톱니처럼 보였다(12-29). 게임의 인물은 늘 팔을 내리고 있으므로 팔을 내린 자세에서 자리를 정한다. --glb를 주면 게임에서 서 있는 자세를 그 glb에서 읽는다(standing).
 - 가운데 선은 팔을 내린 앞 그림에서 잰 자리(설정의 at)를 몸의 겉면에 얹고, 승모근을 넘은 뒤에는 목을 돌아 뒷덜미로 잇는다(머리카락이 덮는 곳이다).
 - 선에서의 거리로 칠하므로 가장자리가 매끈하다. 텍스처의 칸이 성긴 목 둘레에서는 칸의 크기만큼 더 부드럽게 한다. 옛 끈과 그 테두리는 둘레의 살빛으로 메운다.
 - 각도별 빛 지도(neckturn.py)는 옛 끈의 짙은 색을 살로 여기고 밝혀 두어서, 끈을 옮기면 그 자리가 노랗게 빛난다. 넷째 인자 뒤에 지도와 나갈 지도를 주면 두 끈의 자리를 둘레의 값으로 메운다.
@@ -27,6 +27,16 @@ def geometry(cfg, out, N):
     tp.uv, tp.ft = z["uv"], z["ft"]; tp.f, tp.ft = tp.f[hp["limb_quads"]], tp.ft[hp["limb_quads"]]
     T, Tt = tri_uv(tp); uv = tp.uv * [N, N]; uv[:, 1] = N - uv[:, 1]; tid, bary, _ = raster(uv, Tt, N, N)
     return (bary[..., :, None] * dn["v"][T[np.maximum(tid, 0)]]).sum(2), tid >= 0
+
+
+def standing(glb, N):
+    """몸 텍스처의 칸마다 게임에서 서 있는 자세(idle의 평균)의 자리(m, 그림의 높이에 맞춘 것). 팔을 내린 몸(down.npz)과는 승모근에서 최대 5 mm 다르다. 굴곡과 뼈의 자리를 나중에 고쳤기 때문이다.
+    끈은 폭이 8 mm라서 그 차이만으로도 꺾이고 톱니가 진다(12-29)"""
+    import bodypaint as BP, judge as J
+    gl = J.Glb(glb); W = gl.sample("idle")[1]; W = W[::max(1, len(W) // 12)]; p = next(p for p in gl.prims if p["name"] == "limb"); X = gl.skin(W, p).mean(0); X[:, 1] -= gl.head_rise(W); X = np.stack([X[:, 0], -X[:, 2], X[:, 1]], 1)
+    prim = next(q for me in gl.g["meshes"] for q in me["primitives"] if gl.g["materials"][q["material"]]["name"] == "limb"); uv = J.HD.accessor(gl.g, gl.b, prim["attributes"]["TEXCOORD_0"]).astype(float)
+    (r, c), k, w = BP.texels(uv, p["tri"], N); P = np.zeros((N, N, 3)); has = np.zeros((N, N), bool); P[r, c] = (X[p["tri"][k]] * w[..., None]).sum(1); has[r, c] = True
+    return P, has
 
 
 def resample(line, step=0.002):
@@ -65,8 +75,8 @@ def even_map(src, dest, marks, has, reach):
     Image.fromarray(m.round().clip(0, 255).astype(np.uint8)).save(dest); print("빛 지도 %s: 층마다 %d칸을 메움" % (dest, bad.sum()))
 
 
-def main(cfg_path, out, src, dest, light=None, light_dest=None):
-    cfg = C.config(cfg_path); S = cfg["shoulder_strap"]; im = np.asarray(Image.open(src)).astype(float); a = im[..., :3].copy(); N = len(a); P, has = geometry(cfg, out, N)
+def main(cfg_path, out, src, dest, light=None, light_dest=None, glb=None):
+    cfg = C.config(cfg_path); S = cfg["shoulder_strap"]; im = np.asarray(Image.open(src)).astype(float); a = im[..., :3].copy(); N = len(a); P, has = standing(glb, N) if glb else geometry(cfg, out, N)
     navy = has & (a[..., 2] > a[..., 0] * 1.02) & (a.mean(-1) < 135); O = S["old"]; up = has & (P[..., 2] > O["z"]) & (np.abs(P[..., 0]) < O["x"])
     ink = np.median(a[navy & up & (nd.distance_transform_edt(navy) > 1.5)], 0); hw = S["width_mm"] / 2000; cell = np.maximum(*[np.linalg.norm(np.gradient(P, axis=k), axis=-1) for k in (0, 1)]); cell = np.where(has & (cell < 0.006), cell, 0); soft = np.maximum(S["soft_mm"] / 1000, 1.6 * nd.maximum_filter(cell, 5)); dist = np.full((N, N), 9.0); along = np.zeros((N, N)); side = np.zeros((N, N)); ink = np.array(S.get("color", ink), float)
     for sg in (1, -1):
@@ -86,4 +96,4 @@ def main(cfg_path, out, src, dest, light=None, light_dest=None):
     print("저장 %s: 새 끈 %d칸, 메운 옛 끈 %d칸, 끈의 색 %s, 투명도 층 %s" % (dest, (new > 0.5).sum(), old.sum(), ink.round(), im.shape[2] == 4))
 
 
-if __name__ == "__main__": main(*sys.argv[1:7])
+if __name__ == "__main__": a = [v for v in sys.argv[1:] if not v.startswith("--glb=")]; main(*a[:6], glb=next((v[6:] for v in sys.argv if v.startswith("--glb=")), None))

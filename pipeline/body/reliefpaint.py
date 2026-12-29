@@ -9,6 +9,7 @@ evenskin.py는 T 자세 그림에서 온 얼룩을 지우려고 살의 밝기를
   3. 원본은 빛이 한쪽에서 왔으므로 좌우를 평균해서 쓴다. 수영복, 머리카락, 윤곽의 둘레, 팔이 몸통을 가리는 경계의 둘레는 빼고, 그 둘레에서는 서서히 0으로 줄인다.
 설정의 relief_paint: spot 이보다 작은 어두운 점은 메운다(mm), limit 더하는 한도(2의 거듭제곱), face 살이 카메라를 보는 정도가 앞의 값이면 몫 0, 뒤의 값이면 1, edge 뺀 곳의 둘레에서 몫이 다 차는 거리(mm), apart 팔이 몸통을 가리는 경계에서 이만큼(mm)은 읽지 않는다, jump [깊이가 한 번에 바뀌는 정도, 거리](mm) 살이 살을 가리는 다른 경계에서 이 거리 안은 읽지 않는다,
 parts 부위: [띠의 가는 쪽(mm), 넓은 쪽(mm), 더하는 몫, 읽을 장의 목록(없으면 모두)]. 적지 않은 부위는 고치지 않는다. 상완은 옆 그림만, 몸통은 앞과 뒤 그림만 읽는다: 팔과 몸통이 맞닿아 보이는 그림에서는 그 사이의 그늘이 세로 띠로 옮겨졌다.
+agree: 좌우가 함께 가진 굴곡만 더하는 정도(0~1). 갈비뼈의 아치와 빗장뼈는 좌우에 다 있고, 살의 얼룩은 한쪽에만 있다. 1이면 좌우의 부호가 같을 때 작은 쪽만 더한다.
 skip: [{at 묶은 자세의 자리(m, 왼쪽), r [안, 밖](m)}] 고치지 않을 자리. 겨드랑이의 주름은 자리가 몇 mm만 어긋나도 옆에 밝은 점이 생긴다.
 """
 import json, os, sys
@@ -64,7 +65,8 @@ def main(cfg_path, work, glb, tex, studio, out):
         h = np.where(s, t * t * (3 - 2 * t) * ok[y, x], 0) * (4 if shot[0] == "u" else 1); acc += h * sum((P[:, i] * val[i][2] * read[tuple(val[i][:2])] for i in use), np.zeros(len(k))); tot += h * sum((P[:, i] for i in use), np.zeros(len(k))); print(shot, "읽은 점 %d" % s.sum())
         del G, A, bands, read
     have = tot > .02; tree = cKDTree(rest[have]); di, ii = tree.query(rest * [-1, 1, 1], workers=-1); near = np.clip((.016 - di) / .008, 0, 1); ga, gb = near * acc[have][ii], near * tot[have][ii]      # 몸의 좌우는 몇 mm 다르다. 4 mm 안에서만 찾았더니 평균한 곳과 한쪽만 읽은 곳이 톱니로 갈렸다
-    g = (acc + ga) / np.maximum(tot + gb, 1e-6); conf = np.clip((tot + gb) / 2, 0, 1); g = np.clip(g * conf, -o["limit"], o["limit"])           # 좌우의 평균. 읽지 못한 곳에서는 0
+    g = (acc + ga) / np.maximum(tot + gb, 1e-6); own, other = acc / np.maximum(tot, 1e-6), ga / np.maximum(gb, 1e-6); two = np.clip(np.minimum(tot, gb) / .2, 0, 1) * o.get("agree", 0)
+    g = g * (1 - two) + np.where(own * other > 0, np.sign(own) * np.minimum(np.abs(own), np.abs(other)), 0) * two; conf = np.clip((tot + gb) / 2, 0, 1); g = np.clip(g * conf, -o["limit"], o["limit"])           # 좌우의 평균. 읽지 못한 곳에서는 0
     for q in o.get("skip", []): e = np.linalg.norm(np.c_[np.abs(rest[:, 0]), rest[:, 1:]] - np.array(q["at"]), axis=1); g *= np.clip((e - q["r"][0]) / (q["r"][1] - q["r"][0]), 0, 1)
     cloth = nd.distance_transform_edt(~nd.binary_dilation(B.suit(im[..., :3]), iterations=2))[r, c]; g *= np.clip(cloth / 12, 0, 1)      # 수영복은 고치지 않는다
     new = im[..., :3].astype(float); new[r, c] = BP.to_srgb(np.clip(B.lin(im[r, c, :3] / 255.) * 2 ** g[:, None], 0, 1)) * 255; inside = np.zeros((size, size), bool); inside[r, c] = True

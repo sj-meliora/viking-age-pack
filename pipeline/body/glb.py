@@ -131,6 +131,16 @@ def head_mesh(hp, names, part, bn=None, dnv=None):
     return out
 
 
+def no_fins(p, thin):
+    """등에서 뒤로 세워 둔 잔머리 판(좌우 폭이 thin m보다 얇은 조각)을 뺀다. 드레스를 입은 등의 옆 윤곽을 맡던 판인데, 게임은 옆에서 이 판을 감추고 뒤 45도에서만 옅게 그려서 맨살 위에 반투명한 띠로 보였다(12-29)"""
+    if not thin: return p
+    import scipy.sparse as sp
+    from scipy.sparse.csgraph import connected_components
+    key = np.unique(np.round(p["pos"] * 1e5).astype(int), axis=0, return_inverse=True)[1].ravel(); t = key[p["tri"]]; e = np.concatenate([t[:, :2], t[:, 1:]]); n, lab = connected_components(sp.coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), (key.max() + 1,) * 2)); lab = lab[key]
+    wide = np.array([np.ptp(p["pos"][lab == i, 0]) for i in range(n)]); tri = p["tri"][wide[lab[p["tri"][:, 0]]] > thin]; used = np.unique(tri); new = np.zeros(len(p["pos"]), int); new[used] = np.arange(len(used)); print("뒤로 세워 둔 잔머리 판 %d개를 뺌 (모두 %d개)" % ((wide <= thin).sum(), n))
+    return {**{k: (v[used] if isinstance(v, np.ndarray) and len(v) == len(p["pos"]) else v) for k, v in p.items()}, "tri": new[tri]}
+
+
 def to_g(p):
     q = dict(p); q["pos"] = p["pos"] @ CB.T; q["nrm"] = p["nrm"] @ CB.T; return q
 
@@ -156,12 +166,17 @@ def main(cfg_path, out, dest):
     if "fine" in cfg:
         import fine; limb = fine.refine(limb, cfg["fine"])
     HD.temple(cfg, hp); skin = head_mesh(hp, names, "skin", bn, dn["v"])
-    hair, strand, lash = (head_mesh(hp, names, k) for k in ("hair", "strand", "lash"))
+    hair, strand, lash = (head_mesh(hp, names, k) for k in ("hair", "strand", "lash")); strand = no_fins(strand, cfg.get("hair", {}).get("fins"))
+    if cfg.get("hair", {}).get("back"):                                                     # 어깨 아래의 머리: 옆에서 보면 원본보다 12~20 mm 얇고, 뒤에서 보면 아래로 갈수록 좁아지지 않았다(12-29). 높이마다 뒤로 밀고 가운데로 모은다
+        HB = cfg["hair"]["back"]; q = hair["pos"]; z = q[:, 2].copy(); at = lambda k: np.interp(z, *np.array(sorted(HB[k]), float).T); back = q[:, 1] > HB["behind"]; q[:, 1] += at("push") * back; q[:, 0] *= np.where(back, at("narrow"), 1)
+        print("흘러내린 머리의 아래: 뒤로 가장 많이 %.0f mm 밀고, 폭을 가장 많이 %.0f%%로 좁힘" % (at("push").max() * 1000, at("narrow").min() * 100))
     LC = cfg.get("hair", {}).get("lining_cut")
     if LC:
         # 흘러내린 머리의 안쪽 면(그림의 오른쪽 위 칸, 짙은 갈색): 드레스가 가리던 아래쪽 모서리가, 등이 드러난 몸에서는 성긴 옆 가닥 사이로 어두운 네모 조각으로
         # 보였다(12-28). 어깨보다 낮은 곳은 등에 얹혀 있어서 안쪽이 보이지 않으므로 뺀다
-        c = hair["uv"][hair["tri"]].mean(1); lin = (c[:, 0] > 0.754) & (c[:, 1] < 0.103); low = lin & (hair["pos"][hair["tri"]][:, :, 2].min(1) < LC["below"])
+        c = hair["uv"][hair["tri"]].mean(1); lin = (c[:, 0] > 0.754) & (c[:, 1] < 0.103); z = hair["pos"][hair["tri"]][:, :, 2].min(1); low = lin & (z < LC["below"])
+        # 바로 옆 칸(목 옆에서 앞을 보는 면)은 앞에서 보이므로, 어깨 뒤로 숨는 아래 끝(front_below)만 뺀다. 높이 1.45 m까지 뺐더니 앞에서 목 옆의 머리카락이 네모나게 잘렸다(12-29)
+        low |= (c[:, 0] > 0.754) & (c[:, 1] >= 0.103) & (c[:, 1] < 0.17) & (z < LC.get("front_below", 0))
         hair["tri"] = hair["tri"][~low]; print("흘러내린 머리의 안쪽 면: 높이 %.2f m 아래의 삼각형 %d개를 뺌 (안쪽 면 %d개 중)" % (LC["below"], low.sum(), lin.sum()))
     w = Writer()
     # 뼈: 노드의 자리는 부모에 대한 상대값 (뿌리만 C를 곱한다)

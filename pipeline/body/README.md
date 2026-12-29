@@ -80,7 +80,7 @@
 | [`faceturn.py`](faceturn.py) | 고개의 각도마다 얼굴에 지는 빛의 지도(`lady-turn-skin.png`)를 원본 영상에서 벗어난 만큼 고친다(설정 `face_turn`). 지도를 512로 키우면(`size`) 코끝에 작게 맺히는 윤기도 각도마다 담는다(`fine`) | 됨 (12-28), `fine`은 시험 중 |
 | [`lobepaint.py`](lobepaint.py) | 귓불 밑의 구멍을 둘레의 살로 메운다. 각도별 빛의 지도에서도 같은 자리를 메운다 | 됨 (12-28) |
 | [`fine.py`](fine.py) | 어깨와 가슴의 면만 잘게 나누고 펴서 빗장뼈, 어깨뼈의 굴곡을 새기고, 겨드랑이의 오목한 곳을 펴고, 가슴을 둥글게 앞으로 키운다(설정의 `fine`). `glb.py`가 내보내기 직전에 부른다. 몸의 형태와 가중치, 텍스처 자리는 바탕 메시의 것을 이어받는다 | 됨 (12-28) |
-| [`glb.py`](glb.py) | 게임에 넣는 파일(`lady-swim.glb`, `lady-swim-limb.png`)을 쓴다. glTF를 쓰는 코드도 새로 썼다. `hair.lining_cut`은 드레스가 가리던 머리카락 안쪽 면의 아래쪽을 뺀다 | 됨 (12-27) |
+| [`glb.py`](glb.py) | 게임에 넣는 파일(`lady-swim.glb`, `lady-swim-limb.png`)을 쓴다. glTF를 쓰는 코드도 새로 썼다. `hair.lining_cut`은 드레스가 가리던 머리카락 안쪽 면의 아래쪽을 뺀다. `hair.fins`는 어깨 뒤에 세워 둔 잔머리 판을 빼고, `hair.back`은 어깨 아래의 머리를 뒤로 밀며 V자로 좁힌다 | 됨 (12-27) |
 | [`finish.py`](finish.py) | 게임 파일을 쓴 뒤의 마무리: 목의 살결(`neckgrain.py`), 몸에 남은 자국(`skinpatch.py`의 limb), 어깨끈(`strappaint.py`), 속눈썹(`lashes.py`)을 설정에 있는 것만 차례대로 돌린다. 목의 살결에는 얼굴의 기준점을 찾는 모델이 필요하다(환경 변수 `MODELS`) | 됨 (12-29) |
 | [`strappaint.py`](strappaint.py) | 목 뒤로 묶는 비키니의 어깨끈을 팔을 내린 그림의 자리에 매끈한 띠로 다시 칠하고, 옛 끈의 자리는 살로 메운다(설정 `shoulder_strap`). 옛 끈에 맞춰져 있던 목의 빛 지도도 함께 고른다 | 됨 (12-29) |
 | [`bodyscore.py`](bodyscore.py) | 게임이 그린 몸이 팔을 내린 원본 세 장과 얼마나 같은지 부위마다 100점으로 채점한다(사용자: "신체 부분도 얼굴에서 했던 것처럼 스코어링을 도입해봐"). 기준은 아래의 "몸의 채점 기준"에 있다 | 됨 (12-29) |
@@ -93,7 +93,8 @@
 | [`bowpaint.py`](bowpaint.py) | 등의 끈과 매듭을 팔을 내린 뒤 그림의 모양 그대로 다시 칠하고, 그 둘레에 남은 옛 끈의 그림자와 흰 자국을 지운다(설정 `back_bow`) | 됨 (12-29) |
 | [`cuppaint.py`](cuppaint.py) | 비키니의 두 컵과 옆구리의 띠를 팔을 내린 앞 그림과 옆 그림의 선에 맞춰 다시 칠하고, 옛 천이 있던 자리는 살로 메운다. 바깥 가장자리는 45도에서 곧아 보이는 선으로 정한다. 끝나면 어깨끈도 다시 칠한다(설정 `cup_paint`) | 됨 (12-29) |
 | [`bottompaint.py`](bottompaint.py) | 비키니의 아랫도리를 팔을 내린 앞 그림과 뒤 그림의 선에 맞춰 다시 칠한다. 옆의 끈은 팔에 가려 보이지 않아서 앞과 뒤의 끝을 부드럽게 잇는다. 옛 가장자리의 줄 자국은 바깥의 살빛으로 메운다(설정 `bottom_paint`) | 됨 (12-29) |
-| [`reliefpaint.py`](reliefpaint.py) | 원본의 은은한 굴곡(빗장뼈, 삼각근의 골, 갈비뼈의 아치)이 게임에서 약한 만큼만 몸의 텍스처에 더한다. `evenskin.py`가 얼룩을 펴면서 함께 지운 굴곡을 되살리는 단계라서 맨 마지막에 돌린다(설정 `relief_paint`) | 됨 (12-29) |
+| [`reliefpaint.py`](reliefpaint.py) | 원본의 은은한 굴곡(빗장뼈, 삼각근의 골, 갈비뼈의 아치)이 게임에서 약한 만큼만 몸의 텍스처에 더한다. `evenskin.py`가 얼룩을 펴면서 함께 지운 굴곡을 되살리는 단계라서 맨 마지막에 돌린다(설정 `relief_paint`). `agree`는 왼쪽과 오른쪽에 함께 있는 굴곡만 더하는 정도다. 한쪽에만 있는 것은 굴곡보다 얼룩일 때가 많다 | 됨 (12-29) |
+| [`hairlock.py`](hairlock.py) | 등으로 흘러내린 머리카락의 아래를 원본의 뒷모습에 맞춰 다시 그린다(설정 `hair_lock`): 길이를 줄이고, 뭉툭한 끝과 옆 가닥을 물결치며 가늘어지는 다발로 바꾸고, 어두워진 밝기를 되돌린다. 입력은 고치지 않은 `pipeline/results/lady/work/hair-base.png`여야 한다. 이미 고친 그림에 다시 돌리면 또 짧아진다. 옷을 입은 모델도 같은 그림을 쓰므로 함께 찍어 확인한다 | 됨 (12-29) |
 | `hair.py` | 흘러내린 머리카락(뼈 3×3)을 중력과 몸에 대한 충돌로 프레임마다 풀어 `move.npz`에 넣는다 | 됨 (12-27) |
 
 ```
@@ -118,7 +119,7 @@ python3 pipeline/body/plain.py pipeline/body/lady.json <작업 폴더>          
 MODELS=<모델 폴더> python3 pipeline/body/bodyscore.py pipeline/body/lady.json <작업 폴더> <결과 폴더> "이름=<glb>:<작업>/흰빛,<작업>/낮"
 ```
 
-몸의 텍스처와 빛 지도를 다시 만드는 차례는 아래와 같다. 바탕은 `pipeline/results/lady/work/limb-base.png`(몸의 텍스처)와 `work/neck-turn.png`(목의 빛 지도)다. 사이마다 게임에서 찍은 그림이 필요하다. 이 차례는 설정의 `body_make`에 적혀 있고, 아래의 명령 하나로 돌린다. 단계마다 결과를 남기므로 `--from=<번호>`로 중간부터 다시 돌릴 수 있고, `--dry`를 붙이면 돌릴 명령만 보여 준다.
+몸의 텍스처와 빛 지도를 다시 만드는 차례는 아래와 같다. 바탕은 `pipeline/results/lady/work/limb-base.png`(몸의 텍스처)와 `work/neck-turn.png`(목의 빛 지도)다. 사이마다 게임에서 찍은 그림이 필요하다. 맨 앞에서 `glb.py`와 `lashes.py`로 메시를, `hairlock.py`로 머리카락의 그림을 새로 만든다. 이 차례는 설정의 `body_make`에 적혀 있고, 아래의 명령 하나로 돌린다. 단계마다 결과를 남기므로 `--from=<번호>`로 중간부터 다시 돌릴 수 있고, `--dry`를 붙이면 돌릴 명령만 보여 준다.
 
 ```
 MODELS=<모델 폴더> python3 pipeline/body/facemake.py pipeline/body/lady.json <촬영장> <결과 폴더> --what=body_make --made=<make.py의 작업 폴더>

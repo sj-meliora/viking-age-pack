@@ -1375,8 +1375,12 @@
   "smooth_rounds": 3,
   "lining_cut": {
    "below": 1.45,
-   "note": "흘러내린 머리의 안쪽 면에서 이 높이(m, 쉬는 자세) 아래를 뺀다. 드레스가 가리던 모서리가 성긴 옆 가닥 사이로 어두운 네모 조각으로 보였다(12-28). 값은 Claude가 정했다"
-  }
+   "front_below": 1.395,
+   "note": "흘러내린 머리의 안쪽 면에서 이 높이(m, 쉬는 자세) 아래를 뺀다. 드레스가 가리던 모서리가 성긴 옆 가닥 사이로 어두운 네모 조각으로 보였다(12-28). front_below는 목 옆에서 앞을 보는 면의 아래 끝(어깨 뒤)을 빼는 높이다(12-29). 값은 Claude가 정했다"
+  },
+  "fins": 0.005,
+  "back": {"push": [[1.1, 0.022], [1.23, 0.02], [1.27, 0.012], [1.3, 0.012], [1.335, 0]], "narrow": [[1.12, 0.52], [1.18, 0.56], [1.22, 0.64], [1.26, 0.77], [1.3, 0.89], [1.34, 0.97], [1.37, 1]], "behind": 0.0,
+   "note": "높이(m, 쉬는 자세)마다 어깨 아래의 머리를 뒤로 미는 거리(m)와 폭에 곱하는 값. 옆모습과 뒷모습 그림의 머리카락 가장자리에 맞춘 값(Claude가 정한 값, 12-29). 어깨 위의 폭은 얼굴 원본(도는 영상)과 맞아서 그대로 둔다"}
  },
  "export": {
   "name": "lady-swim",
@@ -6961,8 +6965,8 @@
   "note": "몸의 텍스처와 빛 지도를 바탕 그림부터 명령 하나로 다시 만드는 차례(facemake.py --what=body_make). 12-29에 손으로 돌린 차례를 옮겼다. 차례는 Claude가 정한 결정이다",
   "who": "lady",
   "look": "pipeline/results/lady/lady-day.json",
-  "start": {"swim.glb": "pipeline/results/lady/lady-swim.glb", "swim-limb.png": "pipeline/results/lady/work/limb-base.png", "swim-turn-neck.png": "pipeline/results/lady/work/neck-turn.png", "skin.png": "pipeline/results/lady/lady-skin.png", "turn-skin.png": "pipeline/results/lady/lady-turn-skin.png", "turn-hair.png": "pipeline/results/lady/lady-turn-hair.png"},
-  "steps": ["shoot body", "bodylight", "shoot body", "bodypaint", "shoot body", "bodypaint", "evenskin first", "shoot body", "bodypaint", "evenskin", "bowpaint", "cuppaint", "bottompaint", "shoot body", "reliefpaint", "shoot body", "bodyscore"]
+  "start": {"swim.glb": "pipeline/results/lady/lady-swim.glb", "swim-limb.png": "pipeline/results/lady/work/limb-base.png", "swim-turn-neck.png": "pipeline/results/lady/work/neck-turn.png", "hair.png": "pipeline/results/lady/work/hair-base.png", "skin.png": "pipeline/results/lady/lady-skin.png", "turn-skin.png": "pipeline/results/lady/lady-turn-skin.png", "turn-hair.png": "pipeline/results/lady/lady-turn-hair.png"},
+  "steps": ["glb", "lashes", "hairlock", "shoot body", "bodylight", "shoot body", "bodypaint", "shoot body", "bodypaint", "evenskin first", "shoot body", "bodypaint", "evenskin", "bowpaint", "cuppaint", "bottompaint", "shoot body", "reliefpaint", "shoot body", "reliefpaint", "shoot body", "bodyscore"]
  },
  "face_make": {
   "note": "얼굴을 처음의 그림부터 명령 하나로 다시 만드는 차례(facemake.py). 12-28과 12-29에 손으로 돌린 차례를 옮겼다. 차례는 Claude가 정한 결정이다",
@@ -7101,10 +7105,10 @@
  },
  "body_light": {
   "note": "원본의 빛을 몸에 옮기는 각도별 지도(bodylight.py). at은 게임의 look.turn_at과 같은 각도(도)다. tint는 빛깔을 바꾸는 한도(2의 거듭제곱)다. back을 true로 두면 뒤에서 본 층을 더 적는다(게임의 turn.gdshaderinc가 여섯 번째 층을 읽어야 한다). 값은 Claude가 정했다",
-  "back": true, "strength": 0.8,
+  "back": true, "strength": 0.9,
   "limit": [
-   -1.3,
-   0.6
+   -2.2,
+   0.7
   ],
   "tint": 0.15,
   "size": 512,
@@ -7118,11 +7122,25 @@
    78.0
   ]
  },
+ "hair_lock": {
+  "note": "hairlock.py: 등으로 흘러내린 머리카락의 아래(길이, 끝의 모양, 밝기)를 원본의 뒷모습에 맞춰 다시 그린다. 줄과 x는 2048 그림의 화소, 나머지는 mm다. 값은 Claude가 정했다(12-29)",
+  "width": 1536, "top": 1240, "bottom": 1930, "side": 104,
+  "arc": [[0, -165], [80, -158], [160, -149], [240, -139], [320, -128], [400, -112], [480, -95], [560, -75], [640, -52], [720, -23], [767.5, 0]],
+  "squeeze": [1000, 1885, 1700], "cards": [1932, 2016, 12, 1024, 660, 0.8], "clean": 5,
+  "lift": [[900, 0, 0, 0], [1150, 0.2, 0.01, 0.06], [1300, 0.65, 0.04, 0.2], [1450, 0.85, 0.05, 0.27], [1700, 0.9, 0.05, 0.27]],
+  "from": [690, 430, 150, 320], "tone": 0.0, "wave": 0.42, "edge": 0.8, "vary": 0.16, "blend": 130,
+  "start": [[0, 1380], [90, 1310], [112, 1130], [165, 1110]],
+  "cut": [[0, 1580], [60, 1540], [100, 1460], [165, 1400]],
+  "end": [[0, 1760], [40, 1735], [80, 1700], [110, 1680], [140, 1670], [165, 1620]],
+  "jitter": 55, "every": 15, "half": 10, "amp": 6.5, "period": 78, "strands": 4, "thin": [1.0, 2.4], "gather": 0.06, "seed": 4,
+  "over": [[-61, 1175, 1570], [-44, 1165, 1620], [-31, 1185, 1640], [-52, 1300, 1600], [11, 1190, 1600], [54, 1180, 1560], [58, 1250, 1580]]
+ },
  "relief_paint": {
   "note": "reliefpaint.py: 원본의 은은한 굴곡이 게임에서 모자란 만큼 텍스처에 더한다. parts는 부위마다 [띠의 가는 쪽, 넓은 쪽(mm), 더하는 몫]. 값은 Claude가 정했다",
   "spot": 5, "limit": 0.35, "face": [0.45, 0.85], "edge": 10, "apart": 16, "jump": [12, 8],
   "skip": [{"name": "겨드랑이", "at": [0.158, 1.302, 0.043], "r": [0.045, 0.075]}],
-  "parts": {"어깨와 삼각근": [3, 24, 0.8], "상완": [5, 24, 0.6, ["u90"]], "가슴팍": [2.5, 20, 0.8, ["u0"]], "등 위쪽": [4, 24, 0.7, ["u180"]], "몸통": [4, 24, 0.8, ["u0", "u180"]]}
+  "agree": 0.6,
+  "parts": {"어깨와 삼각근": [3, 24, 1.2], "상완": [5, 24, 1.0, ["u90"]], "가슴팍": [2.5, 20, 1.2, ["u0"]], "등 위쪽": [4, 24, 1.0, ["u180"]], "몸통": [5, 28, 1.4, ["u0", "u180"]]}
  },
  "even_skin": {
   "keep": {"base": "pipeline/results/lady/work/limb-base.png", "다리": [60, 0.6, 0.6], "몸통": [50, 0.6, 0.7], "아래팔과 손": [40, 0.8, 0.7]},

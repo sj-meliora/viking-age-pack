@@ -73,7 +73,7 @@ def main(cfg_path, work, glb, tex, studio, out):
     f0, f9 = folds(A, a > .5, mm, o), folds(A9, a9 > .5, mm, o); rd = lambda f, q: nd.map_coordinates(f, [q[j, 1], q[j, 0]], order=1, mode="nearest"); wa, wb = np.clip(face[0][j] - .25, 0, 1) ** 2, np.clip(face[1][j] - .45, 0, 1) ** 2 * (q9[j, 0] < np.interp(q9[j, 1], y9, rear)); tone = (wa * rd(f0, q0) + wb * rd(f9, q9) + 1e-3) / (wa + wb + 1e-3)
     got = F.copy(); got[j] = F[j] * (1 - new[j])[:, None] + cloth * tone[:, None] * new[j][:, None]; got = np.where(band[:, None], L, got); touch = gone | (new > 0); res = im.copy(); res[r[touch], c[touch], :3] = BP.to_srgb(np.clip(got[touch], 0, 1)) * 255
     has = np.zeros((N, N), bool); has[r, c] = True; e = nd.distance_transform_edt(~has, return_indices=True); pad = (e[0] > 0) & (e[0] < 9); res[pad] = res[tuple(e[1][:, pad])]; Image.fromarray(np.clip(np.round(res), 0, 255).astype(np.uint8)).save(out)
-    print("컵: 앞 그림의 줄 %d~%d(모서리 %d), 옆 그림의 줄 %d~%d, 살로 돌린 천 %d칸, 새로 덮은 살 %d칸, 나간 파일 %s" % (ys[0], ys[-1], corner, y9[0], y9[-1], (box & was & (new < .5)).sum(), (box & ~was & (new > .5)).sum(), out)); SP.main(cfg_path, work, out, out)
+    print("컵: 앞 그림의 줄 %d~%d(모서리 %d), 옆 그림의 줄 %d~%d, 살로 돌린 천 %d칸, 새로 덮은 살 %d칸, 나간 파일 %s" % (ys[0], ys[-1], corner, y9[0], y9[-1], (box & was & (new < .5)).sum(), (box & ~was & (new > .5)).sum(), out)); SP.main(cfg_path, work, out, out, glb=glb)
 
 
 if __name__ == "__main__": main(*sys.argv[1:7])
