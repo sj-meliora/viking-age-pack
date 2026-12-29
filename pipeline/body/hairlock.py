@@ -13,6 +13,8 @@
  squeeze [시작하는 줄, 지금의 끝, 새 끝], cards [위 줄, 아래 줄, 시작하는 x, 지금의 끝 x, 새 끝 x, 끝을 밝히는 정도] 세워 둔 잔머리 판의 칸, clean 가장자리에서 색을 바꿀 거리, lift [[줄, 밝히는 정도, 초록에 더 밝히는 정도, 파랑에 더 밝히는 정도(2의 거듭제곱)], ...], from [x, y, 너비, 높이] 옮겨 올 결의 자리, tone 옮겨 온 결의 밝기, wave 물결의 마루와 골의 명암, edge 다발 가장자리의 그늘, vary 다발마다 밝기가 다른 정도(2의 거듭제곱), blend 다발의 색이 나타나는 줄 수,
  start, cut, end [[가운데에서 잰 거리 mm, 줄], ...] 다발이 시작하는 줄, 원래의 머리를 자르는 줄, 다발이 끝나는 줄, jitter 끝의 길이를 흩는 정도(줄),
  every 다발의 간격(mm), half 반너비(mm), amp 물결의 폭(mm), period 물결의 길이(mm), strands 가는 가닥의 수, thin [가늘게, 굵게] 가는 가닥의 반너비(mm), gather 가운데로 모이는 정도, over [[거리 mm, 시작 줄, 끝 줄], ...] 메운 자국을 덮는 다발, seed
+ rim [거리, 거리, 물결을 줄이는 몫, 안쪽으로 당기는 거리 mm, 당기는 줄 수] 가운데에서 앞의 거리부터 뒤의 거리까지 가면서 옆 가장자리의 다발로 바뀐다. 옆 가장자리는 뒤에서 모로 보여서, 가는 가닥이 점선처럼 끊긴다. 그래서 가는 가닥을 그리지 않고, 물결을 줄이고, 끝을 안쪽으로 당긴다. 많이 당기면(18 mm) 옆에서 본 머리가 꼬리처럼 가늘어진다.
+ under [[거리, 시작 줄, 끝 줄, 반너비], ...] 옆 가장자리의 다발 밑에 먼저 까는, 물결 없는 넓은 다발(두 옆에 똑같이).
 """
 import os, sys
 import cv2
@@ -71,15 +73,17 @@ def main(cfg_path, src, dest):
     o = C.config(cfg_path)["hair_lock"]; im = np.asarray(Image.open(src)).astype(float).copy(); W, top, low = o["width"], o["top"], o["bottom"]; straight = im.copy(); squeeze(im, o); cards(im, o); heal(im, o)
     clean(im, o); table = np.array(o["lift"], float); all_, green, blue = (np.interp(np.arange(low), table[:, 0], table[:, i]) for i in (1, 2, 3)); gain = np.stack([all_, all_ + green, all_ + blue], -1)[:, None]; im[:low, :W, :3] = B.srgb(np.clip(B.lin(im[:low, :W, :3] / 255) * 2 ** gain, 0, 1)) * 255
     brush = Brush(im, straight, o); y = np.arange(low)[:, None]; at = lambda k, s: np.interp(np.abs(s), *np.array(o[k], float).T); part = im[:low, :W]; part[..., 3] *= np.clip((at("cut", brush.s)[None] - y) / 6 + .5, 0, 1) * ~((np.abs(brush.s)[None] > o["side"]) & (y >= top))
-    rng = np.random.default_rng(o["seed"]); far = abs(brush.s[0]); s = np.arange(-far + 3, far, o["every"]); s = s + rng.uniform(-.2, .2, len(s)) * o["every"]; phase = np.cumsum(rng.normal(0, .9, len(s))); locks = [(c, at("start", c) + rng.uniform(-1, 1) * o["blend"] * .8, at("end", c) + rng.uniform(-1, 1) * o["jitter"], f) for c, f in zip(s, phase)]
+    rng = np.random.default_rng(o["seed"]); far = abs(brush.s[0]); m = int(np.ceil((far - 3) / o["every"])); s = np.arange(-m, m + 1) * (far - 3) / m; s = s + rng.uniform(-.2, .2, len(s)) * o["every"]; phase = np.cumsum(rng.normal(0, .9, len(s))); locks = [(c, min(at("start", c) + rng.uniform(-1, 1) * o["blend"] * .8, top - o["blend"] if abs(c) > o["side"] - 8 else 1e9), at("end", c) + rng.uniform(-1, 1) * o["jitter"], f) for c, f in zip(s, phase)]
+    for n, (c, a, b, half) in enumerate(o.get("under", [])):                                    # 옆 가장자리의 밑바탕: 다발 사이의 틈으로 가장 바깥 다발만 따로 떠서 점선처럼 보였다. 물결 없는 넓은 다발로 틈을 먼저 메운다
+        for k in (-1, 1): brush.stroke(a, b, lambda y, t: k * c * (1 - o["gather"] * t), half, lambda y, t: 0 * y + k * n, -.12, 100 + n * 7 + k, taper=.6)
     order = [(c, a, b, rng.uniform(0, 6)) for c, a, b in o.get("over", [])] + [locks[i] for i in rng.permutation(len(locks))]
     for n, (c, a, b, f) in enumerate(order):
-        amp, lam, half, tone, pull = o["amp"] * rng.uniform(.75, 1.2), o["period"] * rng.uniform(.88, 1.12), o["half"] * rng.uniform(.8, 1.2), rng.normal(0, o["vary"]), o["gather"]
-        def path(d, k, g): return lambda y, t: c * (1 - pull * t) + d * half * (1 - .35 * t) + amp * k * (.55 + .6 * t) * np.sin(2 * np.pi * (y - a) * ROW / lam + f + g)
+        amp, lam, half, tone, pull = o["amp"] * rng.uniform(.75, 1.2), o["period"] * rng.uniform(.88, 1.12), o["half"] * rng.uniform(.8, 1.2), rng.normal(0, o["vary"]), o["gather"]; rim = np.clip((abs(c) - o["rim"][0]) / (o["rim"][1] - o["rim"][0]), 0, 1); amp *= 1 - o["rim"][2] * rim; half *= 1 + .4 * rim
+        def path(d, k, g): return lambda y, t: c * (1 - pull * t) - np.sign(c) * o["rim"][3] * rim * np.clip((y - a) / o["rim"][4], 0, 1) ** 1.5 + d * half * (1 - .35 * t) + amp * k * (.55 + .6 * t) * np.sin(2 * np.pi * (y - a) * ROW / lam + f + g)
         def crest(g): return lambda y, t: 2 * np.pi * (y - a) * ROW / lam + f + g
         brush.stroke(a, b, path(0, 1, 0), half, crest(0), tone, n * 5)
         fat = 1 + 1.2 * np.clip((abs(c) - 120) / 20, 0, 1)                                    # 옆 가장자리는 뒤에서 모로 보여서, 가는 가닥이 점점이 끊겨 보였다. 굵게, 적게 그린다
-        for k, d in enumerate(np.linspace(-.85, .85, o["strands"] if fat < 1.6 else 2)):
+        for k, d in enumerate(np.linspace(-.85, .85, o["strands"]) if rim < .3 else [-.5 * np.sign(c)]):
             g = rng.normal(0, .3); brush.stroke(a + rng.uniform(0, 80), b + rng.uniform(-.9, .6) * o["jitter"] * 1.6, path(d + rng.uniform(-.15, .15), rng.uniform(.85, 1.35), g), fat * rng.uniform(*o["thin"]), crest(g), tone + rng.normal(.05, .16), n * 5 + k + 1, taper=.8)
     Image.fromarray(np.clip(np.round(im), 0, 255).astype(np.uint8)).save(dest); print("흘러내린 머리의 아래를 다시 그림: 다발 %d개, 나간 파일 %s" % (len(order), dest))
 
