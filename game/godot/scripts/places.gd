@@ -24,10 +24,10 @@ static func farm(main) -> Array:
 	for q in f.get("gates", []): if q.name == "pasture": l.append({"name": "방목지", "icon": "sheep", "at": Vector2(q.center[0], q.center[1] - 6.0)})
 	return l
 
-# 원해: 찾은 고기 떼
+# 원해: 어장. 새 떼의 자리이고, 찾기 전에도 보인다 (사용자가 정함, 2026-12-29)
 static func sea(main) -> Array:
 	var l := []
 	var f: Flock = main.sea.flock
 	for i in f.sites.size():
-		if f.found[i]: l.append({"name": "고기 떼", "icon": "fish", "at": Vector2(f.sites[i][0], f.sites[i][1])})
+		l.append({"name": "어장", "icon": "fish", "at": Vector2(f.sites[i][0], f.sites[i][1])})
 	return l

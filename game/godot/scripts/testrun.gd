@@ -199,9 +199,11 @@ func _stick(x: float, y: float, m: float) -> Dictionary:
 
 const IDLE := {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
 
+# --sub=2이면 한 걸음을 둘로 쪼개서, 같은 시간을 두 배의 장수(60장)로 돈다: 원해는 60장으로 그린다 (main.gd의 PACE_SEA)
 func _step(dt: float, stick: Dictionary) -> void:
 	main.input.override = stick
-	main.step(dt)
+	var sub := int(args.get("sub", "1"))
+	for i in sub: main.step(dt / sub)
 	main.input.override = null
 
 func _draw_frame(dt: float, stick: Dictionary) -> void:
@@ -1971,9 +1973,11 @@ func _auto() -> void:
 	main.sheet.toggle(true)
 	if main.sheet._tw: main.sheet._tw.custom_step(1.0)
 	for i in 3: _step(dt, IDLE)
-	var tap := Vector2(700.0, -160.0)
+	var tap := Vector2(700.0, -160.0) # 어장의 아이콘 가까이를 누르면 그 어장으로 가므로, 떨어진 자리를 고른다
+	for p in [Vector2(700.0, -700.0), Vector2(100.0, -150.0)]:
+		if main.sheet.spots.any(func(q): return tap.distance_to(q.at) < 160.0): tap = p
 	_sheet_tap(main.sheet.view.position + main.sheet.at(tap))
-	print("지도를 누름: 자동 항해 %s, 고른 곳 %s (바란 곳 %s)" % [a.on, a.goal.round(), tap])
+	print("지도를 누름: 자동 항해 %s, 고른 곳 %s (바란 곳 %s), 어장 %s" % [a.on, a.goal.round(), tap, main.sea.flock.sites])
 	if not a.on or a.goal.distance_to(tap) > 25.0: bad.append("지도를 눌러도 가지 않음")
 	if main.input.stick != null: bad.append("지도를 누른 손가락이 조이스틱이 됨")
 	for i in 60: _step(dt, IDLE)
@@ -2242,6 +2246,12 @@ func _seafilm() -> void:
 			_step(dt, row)
 			await RenderingServer.frame_post_draw
 			_save(out.path_join(e[0]).path_join("s%03d.png" % k))
+	if args.has("slam"): # --slam=N : 이물이 N번째로 물을 들이받을 때까지 간 뒤에 --seq를 굽는다
+		var w := 0
+		while main.ride.spray.slams < int(args.slam) and w < 4000:
+			_step(dt, stick)
+			w += 1
+		print("들이받음: %.1f초 뒤, 잠겨 드는 빠르기 %.1f m/s, 배 %.1f m/s, 조각 %d" % [w * dt, main.ride.spray.dive, main.ride.v, main.ride.spray.bits.size()])
 	for k in (0 if args.has("films") else int(args.get("seq", "0"))):
 		_step(dt, stick)
 		if args.has("chase"): # --chase=방위:거리:올려본각 : 배를 따라가는 카메라
@@ -3774,7 +3784,26 @@ func _waterview() -> void:
 func _bench() -> void:
 	var out: String = args.get("out", "user://bench")
 	DirAccess.make_dir_recursive_absolute(out)
+	if args.has("window"): # 결과 창의 모양만 본다: 폰에서 받은 0.1.194의 값에 새로 적는 줄을 더해 가장 긴 글을 만든다
+		var g := func(n, f, l, u, m): return {"name": n, "fps": f, "low1": l, "uneven": u, "gpu": m}
+		main.show_result(Bench.text({"fps": 30.0, "low1": 28.8, "goal": 30, "goal_sea": 60, "pick": 40, "why": "" if args.window == "cap" else "화면이 60 Hz에서 올라가지 않음", "cap": 60.0, "hz": 30.0, "told": 30.0,
+			"uneven": 5.4, "raw_low1": 25.4, "raw_max": 42.0, "swappy": 0, "scale": 0.55, "scale_min": 0.55, "gpu_ms": 15.8, "breaks": 1,
+			"segments": [g.call("처음 화면", 30.0, 30.0, 1.0, 18.9), g.call("물가", 30.0, 29.0, 5.0, 15.0), g.call("달리기", 30.0, 29.0, 4.0, 19.1), g.call("숲 비탈", 29.9, 29.0, 5.0, 19.1),
+				g.call("원해", 30.0, 30.0, 4.0, 12.7), g.call("섬 근처", 29.9, 29.0, 14.0, 12.0), g.call("눈보라", 30.0, 29.0, 7.0, 13.1), g.call("집 안", 30.0, 29.0, 2.0, 16.2)],
+			"ask": {"n": 1, "told": 30.0, "mode": 30.0, "err": "", "got": 60.0}, "rates": [10, 24, 30, 48, 60, 80, 96, 120],
+			"trial": [{"want": 40, "fps": 33.0, "uneven": 100.0, "before": [30.0, 30.0], "after": [120.0, 120.0], "ok": true}, {"want": 60, "fps": 59.0, "uneven": 12.0, "before": [60.0, 60.0], "after": [120.0, 120.0], "ok": true}],
+			"probe": [["전체", 20.0], ["비친 그림", 15.5], ["물", 17.4], ["풀", 16.6], ["땅", 16.7], ["숲과 나무", 18.7], ["농장", 18.9], ["해 그림자", 19.2], ["빛 번짐", 19.8], ["비껴 본 필터 2배로", 20.1], ["하늘빛 굽기", 20.2],
+				["SMAA로 바꾸면", 20.5], ["사람", 20.6], ["횃불", 20.8], ["해상도 절반", 12.7], ["전체", 20.0], ["원해 전체", 10.6], ["원해의 물", 9.6], ["원해의 뭍", 10.1], ["배와 사람", 10.2], ["원해 전체", 10.6], ["눈보라 전체", 10.6], ["눈발", 10.7], ["눈보라의 물", 10.3], ["노 젓는 사람들", 10.3], ["눈보라 전체", 10.6]],
+			"step_ms": 6.2, "step_p99": 11.2, "cpu_ms": 2.2, "when": "늦여름, 늦은 오후, 해", "quality": "자동", "screen": "3120×1440", "frames": 1323, "seconds": 48.0,
+			"device": "SM-S926N", "os": "Android 35.S926NKSS9BYG8", "gpu": "Samsung Xclipse 940 (1.3.279)", "version": "0.1.194 (4424be3)", "time": "2026-12-29 10:03:06"}))
+		for i in 3: await RenderingServer.frame_post_draw
+		_save(out.path_join("window.png"))
+		print("결과 창의 글자 크기 ", main.result_label.get_theme_font_size("font_size"), ", 창 ", main.result_panel.get_global_rect(), ", 화면 ", main.get_viewport().get_visible_rect().size)
+		return
 	main.paused = false
+	if args.has("pace"): # 폰에서처럼 장수를 정한 채로 돈다: 원해의 목표가 60장으로 바뀌고, 끝나면 집의 장수로 돌아와야 한다
+		main.pace_fps = 40
+		main._set_smooth(40, false)
 	main.start_bench()
 	main.bench.seg_time = float(args.get("seg", "1.0"))
 	main.bench.PROBE_SKIP = int(args.get("pskip", "14"))
@@ -3782,6 +3811,12 @@ func _bench() -> void:
 	var r: Array = [null]
 	main.bench.finished.connect(func(x): r[0] = x)
 	while r[0] == null: await get_tree().process_frame
+	if args.has("pace"):
+		var goals: Array = r[0].segments.map(func(x): return x.goal)
+		var ok: bool = goals[0] in [30, 40] and goals[4] == main.PACE_SEA and goals[7] in [30, 40] and main.pace_fps in [30, 40] and not main.sea.on
+		print("자리마다의 목표 ", goals, ", 끝난 뒤 ", main.pace_fps, "장, 버튼 '", main.btn_smooth.text, "'\n", Bench.text(r[0]).left(400))
+		print("재기의 장수 시험: ", "통과" if ok else "실패")
+		return
 	for i in 3: await RenderingServer.frame_post_draw
 	_save(out.path_join("result.png"))
 	var p1: String = await main.take_photo(true)
@@ -4021,7 +4056,7 @@ func _pace() -> void:
 			shown += (5.0 if r.randf() < 0.045 else 4.0) / 120.0
 			if c.take(int(shown * 1e6) + 1000, 30.0, hz) > 0.06: jumps += 1
 		print("화면을 %.0f Hz로 알 때 1분 동안 두 장만큼 나아간 횟수: %d" % [hz, jumps])
-		if hz > 100.0 and jumps > 0: ok = false
+		if jumps > 0: ok = false
 	for q in [[40, 120.0, true], [40, 60.0, false], [40, 59.94, false], [60, 60.0, true], [30, 60.0, true], [60, 119.88, true], [40, 96.0, false], [40, 0.0, true]]:
 		if Pace.fits(q[0], q[1]) != q[2]:
 			ok = false
@@ -4041,6 +4076,70 @@ func _pace() -> void:
 		if main.pace_fps != q[4]:
 			ok = false
 			print("::error::장수가 %d이 아니라 %d" % [q[4], main.pace_fps])
+	# 화면이 30 Hz라고 답해도(S24+의 0.1.194) 곧바로 내려가지 않는다: 120 Hz를 청하고, 실제 간격이 고르면 40장에 남고, 고르지 않으면 여섯 번째 초에 30장이 된다
+	Pace.fake = 30.0
+	for q in [[25.0, 40, 0], [33.3, 30, 2]]:
+		main._set_smooth(40, false)
+		main.pace_fps = 40
+		Engine.max_fps = 40
+		var secs := 0
+		for i in 12:
+			main.pace_ints.clear()
+			for j in 40: main.pace_ints.append(q[0])
+			main._check_pace()
+			secs += 1
+			if main.pace_fps != 40: break
+		var n: int = main.pace_ask.get("n", 0)
+		print("화면이 30 Hz라고 답하고 실제 간격이 %.1f ms일 때: %d초 뒤 %d장, 120 Hz를 청한 횟수 %d, 까닭 '%s'" % [q[0], secs, main.pace_fps, n, main.pace_why])
+		if main.pace_fps != q[1] or n != q[2] or (q[1] == 30 and secs != 6):
+			ok = false
+			print("::error::알려 준 주사율만 믿고 장수를 정함")
+	# 원해에 나가면 60장, 돌아오면 집의 장수로 되돌아온다. 원해에서 버티지 못하면 그동안은 다시 해 보지 않는다. 지난번에 60 Hz까지만 올라간
+	# 화면은 처음부터 30장으로 시작하고, 이제 120 Hz로 올라가면 다섯 번째 초에 40장이 된다
+	var go := func(pick: int, cap: float, hz: float) -> Array:
+		Pace.fake = hz
+		main.pace_cap = cap
+		main.pace_fps = 30
+		main._set_smooth(pick, false)
+		var got := [main.pace_fps]
+		main.sea.on = true
+		main.place_pace()
+		got.append(main.pace_fps)
+		main.sea.on = false
+		main.place_pace()
+		got.append(main.pace_fps)
+		return got
+	for q in [[40, 0.0, 120.0, [40, 60, 40]], [40, 60.0, 60.0, [30, 60, 30]], [30, 0.0, 120.0, [30, 30, 30]], [60, 0.0, 60.0, [60, 60, 60]]]:
+		var got: Array = go.call(q[0], q[1], q[2])
+		print("고른 장수 %d, 지난번 화면 %.0f Hz, 지금 %.0f Hz: 집 %d장, 원해 %d장, 다시 집 %d장" % ([q[0], q[1], q[2]] + got))
+		if got != q[3]:
+			ok = false
+			print("::error::자리마다의 장수가 틀림")
+	go.call(40, 60.0, 60.0)
+	main.sea.on = true
+	main.place_pace()
+	main.render_scale = 0.5
+	for i in 6:
+		main.pace_ints.clear()
+		for j in 60: main.pace_ints.append(33.3)
+		main._check_pace()
+	var low: int = main.pace_fps
+	main.sea.on = false
+	main.place_pace()
+	main.sea.on = true
+	main.place_pace()
+	print("원해에서 버티지 못한 뒤: %d장, 집에 다녀온 뒤 %d장, 버튼 '%s'" % [low, main.pace_fps, main.btn_smooth.text])
+	if low != 30 or main.pace_fps != 30: ok = false
+	main.sea.on = false
+	for hz in [60.0, 120.0]:
+		go.call(40, 60.0, hz)
+		main.pace_try = 0
+		for i in 8: main._check_pace()
+		print("30장으로 시작한 뒤 화면이 %.0f Hz로 답하면: %d장, 남긴 주사율 %.0f" % [hz, main.pace_fps, main.pace_cap])
+		if main.pace_fps != (40 if hz > 100.0 else 30) or (main.pace_cap == 0.0) != (hz > 100.0): ok = false
+	Pace.fake = 0.0
+	main._keep_cap(0.0)
+	main._set_smooth(40, false)
 	# 40장에서 해상도를 낮추고 다시 올리지 않기로 한 뒤에 30장으로 내려가면, 30장의 자리에서 다시 시작하고 올리는 것도 다시 허락한다
 	Settings.level = "auto"
 	main._set_smooth(40, false)
@@ -4349,7 +4448,6 @@ func _mapui() -> void:
 	mm.pick.show = "auto"
 	for i in 20: _step(dt, IDLE)
 	_to_sea()
-	main.sea.flock.found[0] = true
 	main.ride.auto.go(Vector2(-190.0, -500.0))
 	for i in 60:
 		_step(dt, IDLE)
@@ -4377,6 +4475,7 @@ func _mapui() -> void:
 	main.ride.auto.stop()
 	for i in 3: _step(dt, IDLE)
 	var fl := Vector2(main.sea.flock.sites[0][0], main.sea.flock.sites[0][1])
+	if main.sea.flock.found.has(true) or sh.spots.size() != main.sea.flock.sites.size() or sh.spots[0].name != "어장": bad.append("찾기 전의 어장이 지도에 없음 %s" % [sh.spots])
 	_sheet_tap(sh.view.position + sh.at(fl) + Vector2(4, 4))
 	if not main.ride.auto.on or main.ride.auto.goal.distance_to(fl) > 60.0: bad.append("고기 떼를 눌러도 가지 않음 %s" % main.ride.auto.goal)
 	for i in 60: _step(dt, IDLE)
@@ -4434,8 +4533,7 @@ func _mapfilm() -> void:
 		n += 1
 	if args.has("big"): # 확대 지도, 길을 그은 것, 묻는 창. --style=town이면 대도시의 테두리로 본다
 		var sh: MapSheet = main.sheet
-		if main.sea.on: main.sea.flock.found.fill(true)
-		else:
+		if not main.sea.on:
 			main.walker.prepare()
 			while not main.walker.ready_now():
 				_step(dt, IDLE)

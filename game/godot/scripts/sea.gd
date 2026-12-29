@@ -98,6 +98,7 @@ func tick(dt: float) -> void:
 	coast_mat.set_shader_parameter("moonlit", dim)
 	mat.set_shader_parameter("froth", dim)
 	(main.ride.spray.inst.material_override as ShaderMaterial).set_shader_parameter("froth", dim)
+	(main.ride.spray.sheet.material_override as ShaderMaterial).set_shader_parameter("froth", dim)
 	mat.set_shader_parameter("net_k", NET * clampf(world.sun.light_energy / 1.2, 0.0, 1.0) * smoothstep(0.02, 0.35, world.sun.global_basis.z.y) * smoothstep(0.3, 0.9, world.day_k) * (1.0 - wx.foul))
 	mat.set_shader_parameter("gleam", minf(1.0, pow(GLEAM.x / maxf(world.exposure_out, 0.1), GLEAM.y)))
 	_told += dt
@@ -240,6 +241,7 @@ func enter() -> void:
 		menu = SeaMenu.new()
 		menu.setup(main, self)
 	menu.open()
+	main.place_pace()
 	main.ride.auto.prepare(self)
 	main._hide_hint()
 	if not _shown: main.show_toast("조이스틱을 밀면 노를 저어요. " + ("새가 모여 도는 곳에 고기가 있어요." if world.birds_awake > 0.5 else "밤에는 새가 날지 않아요. 줄은 어디서나 내릴 수 있어요."))
@@ -268,6 +270,7 @@ func leave() -> void:
 	world.yard._water(Vector3.ZERO, Vector2.ZERO, 1.0)
 	main.camera.far = _far
 	_fog(1.0)
+	main.place_pace()
 
 # 배와 해만 남기고 집의 것을 모두 숨긴다. 시각이 흐르는 동안에는 장마다 부르므로, 목록은 새 마디가 생길 수 있는 계절의 바뀜에만 다시 만든다
 func _put_all_away(anew: bool) -> void:

@@ -354,7 +354,7 @@ func _draw_view() -> void:
 		for i in range(0, l.size() - 1, 2): view.draw_line(l[i], l[i + 1], Color(1.0, 0.84, 0.36, 0.95), 2.5, true) # 어장의 끝
 		for i in main.sea.flock.sites.size():
 			var b: Array = main.sea.flock.sites[i]
-			if main.sea.flock.found[i]: view.draw_arc(at(Vector2(b[0], b[1])), float(b[2]) * k, 0.0, TAU, 48, Color(1, 1, 1, 0.9), 2.0, true)
+			view.draw_arc(at(Vector2(b[0], b[1])), float(b[2]) * k, 0.0, TAU, 48, Color(1, 1, 1, 0.9), 2.0, true)
 	if way.size() > 1:
 		var l := PackedVector2Array()
 		for q in way: l.append(at(q))

@@ -154,7 +154,6 @@ func _draw_marks() -> void:
 			for q in _rim: edge.append(at(q))
 			_line(edge, Color(GOLD, 0.9), 2.0)
 		for i in main.sea.flock.sites.size():
-			if not main.sea.flock.found[i]: continue
 			var b: Array = main.sea.flock.sites[i]
 			var q := at(Vector2(b[0], b[1]))
 			if _inside(q, float(b[2]) * px + 6.0): marks.draw_arc(q, float(b[2]) * px, 0.0, TAU, 40, Color(1, 1, 1, 0.9), 2.0, true)
