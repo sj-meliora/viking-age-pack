@@ -3,13 +3,14 @@
 shader_type spatial;
 render_mode skip_vertex_transform, cull_disabled, shadows_disabled, depth_draw_never, specular_disabled;
 #include "res://shaders/review_mask.gdshaderinc"
+#include "res://shaders/under.gdshaderinc"
 uniform vec3 pts[32];
 uniform float radius = 0.0014;  // 줄의 반지름 (m)
 uniform float fade = 1.0;
 uniform vec3 color : source_color = vec3(0.50, 0.44, 0.34); // 볕에 바랜 삼실의 빛. 어두운 뱃전과 물 앞에서 보인다
 uniform float murk = 0.30;     // 물속의 줄은 가늘어서 물고기보다 빨리 물빛에 묻힌다 (m)
 varying float cover;
-varying float deep_y;
+varying vec3 wpos;
 varying vec3 to_eye;
 
 void vertex() {
@@ -25,17 +26,18 @@ void vertex() {
 	cover = min(radius / (0.62 * px), 1.0);
 	VERTEX = c + s * UV.y * half_w;
 	NORMAL = normalize(-c);
-	deep_y = p.y;
+	wpos = p;
 	to_eye = CAMERA_POSITION_WORLD - p;
 }
 
 void fragment() {
-	float d = max(-deep_y, 0.0);
+	float d = max(under_water(wpos), 0.0);
 	float under = smoothstep(0.0, 0.01, d);
 	float fres = 0.02 + 0.98 * pow(1.0 - clamp(normalize(to_eye).y, 0.0, 1.0), 5.0);
 	ALBEDO = color;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
 	ALPHA = fade * max(cover, 0.30) * (1.0 - smoothstep(0.45, 1.0, abs(UV.y))) * mix(1.0, exp(-d / murk) * (1.0 - fres), under);
+	DEPTH = d > 0.0 ? depth_of(on_water(wpos, CAMERA_POSITION_WORLD), VIEW_MATRIX, PROJECTION_MATRIX) : FRAGCOORD.z;
 	if (review_mask > 0.5) ALPHA = 0.0;
 }

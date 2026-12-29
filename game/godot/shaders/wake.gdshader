@@ -5,7 +5,7 @@ render_mode blend_add, unshaded;
 
 uniform sampler2D noise_b : repeat_enable, filter_linear_mipmap;
 
-varying vec4 val; // 값 둘, 종류(0 물결, 1 휘저은 길, 2 소용돌이), 저마다 다른 수
+varying vec4 val; // 값 둘, 종류(0 물결, 1 휘저은 길, 2 소용돌이), 저마다 다른 수(휘저은 길에서는 반폭, m)
 
 void vertex() {
 	val = CUSTOM0;
@@ -16,12 +16,20 @@ void fragment() {
 	if (val.z < 0.5) {
 		// 이물에서 양옆으로 벌어지는 물결: 비스듬한 짧은 등성이가 깃털처럼 늘어선다. UV.x 가로(-1~1), UV.y 물결의 위상(바퀴)
 		float e = exp(-UV.x * UV.x * 3.2) * (1.0 - smoothstep(0.8, 1.0, abs(UV.x)));
-		float c = 0.5 + 0.5 * cos(UV.y * TAU);
-		o.r = val.x * e * c * (0.4 + 0.6 * c); // 등성이는 좁고 골은 넓다
+		// 물에 머무는 무늬로 등성이를 휘고 끊는다. 고르게 두면 등성이마다 밝은 띠를 붙인 것처럼 매끈해 보인다
+		vec2 m = vec2(UV.x * 1.7, val.w);
+		float n = texture(noise_b, m * 0.031).r;
+		float n1 = texture(noise_b, mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80)) * m * 0.083 + 0.3).r;
+		float c = 0.5 + 0.5 * cos((UV.y + (n - 0.5) * 0.30 + (n1 - 0.5) * 0.12) * TAU);
+		o.r = val.x * e * c * (0.4 + 0.6 * c) * mix(0.45, 1.25, smoothstep(0.30, 0.70, n1 * 0.6 + n * 0.4)); // 등성이는 좁고 골은 넓다
+		// 뱃머리에서 갈라져 나온 물결의 마루가 부서진 흰 물. 뒤로 갈수록 엷어진다
+		float torn = texture(noise_b, m * 0.21 + 0.7).r;
+		o.g = val.y * smoothstep(1.0, 0.35, abs(UV.x)) * smoothstep(0.30, 0.95, c) * smoothstep(0.40, 0.66, torn + 0.22 * val.y);
 	} else if (val.z < 1.5) {
 		// 배가 휘저은 가운데 길: UV.y는 물 위에 놓인 거리(m)라서 무늬가 물에 머문다
 		float x = abs(UV.x);
-		float n = texture(noise_b, vec2(UV.x * 0.05, UV.y * 0.07)).r * 0.6 + texture(noise_b, vec2(UV.x * 0.12 + 0.4, UV.y * 0.21)).r * 0.4;
+		vec2 m = vec2(UV.x * val.w, UV.y); // 물 위의 거리(m). 가로를 반폭으로 나눈 채로 읽으면 넓은 배의 자취에서 무늬가 옆으로 늘어난다
+		float n = texture(noise_b, m * 0.07).r * 0.6 + texture(noise_b, mat2(vec2(0.72, 0.69), vec2(-0.69, 0.72)) * m * 0.19 + 0.4).r * 0.4;
 		float side = smoothstep(1.0, 0.55, x + (n - 0.5) * 0.7);
 		o.g = val.x * side * smoothstep(0.34, 0.86, n + 0.06 * x);
 		o.b = val.y * side;

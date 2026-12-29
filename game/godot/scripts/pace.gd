@@ -19,6 +19,9 @@ func take(now_us: int, fps: float, hz: float) -> float:
 	if raw <= 0.0 or raw > 0.25: # 처음이거나, 앱이 뒤로 갔다 왔다
 		left = 0.0
 		return 1.0 / fps
+	# 50 Hz보다 낮다고 알려 주는 화면은 120 Hz의 칸으로 센다: S24+는 30 Hz라고 답하면서 늦은 장이 42 ms(120 Hz의 다섯 칸)였다 (0.1.194).
+	# 정말 30 Hz로 도는 화면이어도 33.3 ms는 네 칸이라서 셈이 어긋나지 않는다
+	if hz > 0.0 and hz < 50.0: hz = 120.0
 	var unit := 1.0 / hz if hz > fps * 1.01 else 1.0 / fps
 	var want := maxf(roundf(1.0 / (fps * unit)), 1.0)
 	left += raw
@@ -27,11 +30,72 @@ func take(now_us: int, fps: float, hz: float) -> float:
 	return n * unit
 
 # 화면의 주사율. 알려 주지 않는 화면(-1이나 무한대)에서는 0
+# 안드로이드는 앱이 30장을 청하면 앱에는 30 Hz라고 알려 주는 것으로 보인다: S24+의 0.1.144 결과에 화면이 30 Hz로 적혔는데, 늦은 장은
+# 41 ms(120 Hz의 다섯 칸)였다. 이 값을 그대로 쓰면 칸을 33.3 ms로 세어서, 8.3 ms씩 늦은 몫이 쌓였다가 두 장만큼 한꺼번에 나아갈 수 있다.
+# 그래서 화면의 모드에 적힌 주사율도 물어서 큰 쪽을 쓴다. 폰에서 맞는지는 "재기"가 두 값을 함께 적어 확인한다 (#26, Claude가 정한 결정)
+static var told := 0.0 # 앱에 알려진 값
+static var mode_hz := 0.0 # 화면의 모드에 적힌 값
+static var fake := 0.0 # 시험에서만 쓴다: 0보다 크면 화면이 이 값이라고 본다
+static var _display = null
+static var _asked := false
+
 static func screen() -> float:
+	if fake > 0.0:
+		told = fake
+		mode_hz = fake
+		return fake
 	var hz := DisplayServer.screen_get_refresh_rate()
-	return hz if is_finite(hz) and hz > 1.0 else 0.0
+	told = hz if is_finite(hz) and hz > 1.0 else 0.0
+	mode_hz = _panel()
+	return maxf(told, mode_hz)
+
+static func _panel() -> float:
+	if not _asked:
+		_asked = true
+		if Engine.has_singleton("AndroidRuntime"):
+			var act = Engine.get_singleton("AndroidRuntime").getActivity()
+			var wm = act.getWindowManager() if act != null else null
+			if wm != null: _display = wm.getDefaultDisplay()
+	if _display == null: return 0.0
+	var mode = _display.getMode()
+	if mode == null: return 0.0
+	var v = mode.getRefreshRate()
+	return v if v is float and is_finite(v) and v > 1.0 else 0.0
+
+# 화면에 이 주사율을 청한다. S24+는 40장을 그리겠다고 알리면(Swappy의 ANativeWindow_setFrameRate) 화면을 30 Hz로 돌린다고 답했다(0.1.194).
+# 30 Hz의 화면에서는 40장을 낼 수 없어서 게임이 30장으로 내려갔다. 그래서 그리는 창에 120 Hz를 직접 청한다. 같은 창에는 나중에 청한 값이 남고,
+# Swappy는 자기가 청할 값이 바뀔 때에만 다시 청한다. 화면이 120 Hz가 되면 Swappy가 세 칸에 한 장씩 내보낸다. (#26, Claude가 정한 결정)
+const WANT := 120.0
+static var ask_err := "" # 청하지 못한 까닭
+static func ask(hz: float) -> bool:
+	ask_err = "안드로이드가 아님"
+	if not Engine.has_singleton("AndroidRuntime"): return false
+	var act = Engine.get_singleton("AndroidRuntime").getActivity()
+	var godot = act.getGodot() if act != null else null
+	var rv = godot.getRenderView() if godot != null else null
+	var view = rv.getView() if rv != null else null
+	var holder = view.getHolder() if view != null else null
+	var surf = holder.getSurface() if holder != null else null
+	ask_err = "그리는 창을 얻지 못함"
+	if surf == null or not surf.isValid(): return false
+	surf.setFrameRate(hz, 0) # 0: FRAME_RATE_COMPATIBILITY_DEFAULT
+	ask_err = ""
+	return true
+
+# 화면이 낼 수 있는 주사율의 목록. "재기"의 결과에 적는다
+static func rates() -> Array:
+	if _display == null: return []
+	var a = _display.getSupportedRefreshRates()
+	var out := []
+	if a is PackedFloat32Array or a is PackedFloat64Array or a is Array:
+		for x in a:
+			var v := int(roundf(float(x)))
+			if not v in out: out.append(v)
+	out.sort()
+	return out
 
 # 이 주사율에서 이 장수를 고른 간격으로 낼 수 있는가
+# 알려 준 주사율이 틀릴 수도 있으므로, 실제로 고르게 나가고 있으면 이 판정보다 잰 것을 믿는다 (main.gd의 _check_pace)
 static func fits(fps: float, hz: float) -> bool:
 	if hz <= 0.0: return true
 	var k := hz / fps

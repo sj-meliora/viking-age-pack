@@ -10,7 +10,8 @@ const MID := 8.0        # 노가 배와 직각에서 이물 쪽으로 돌아간 
 const SWEEP := 34.0     # 가운데에서 앞뒤로 도는 각 (도)
 const BLADE := 1.92     # 뱃전에서 날의 가운데까지 (m)
 const DEEP := -0.13     # 당길 때 날의 가운데의 높이 (물에서 m)
-const CLEAR := 0.17     # 되돌릴 때 날의 가운데의 높이
+const CLEAR := 0.17     # 되돌릴 때 날의 가운데의 높이: 배의 물선에서 잰다. 물결이 솟으면 그 위로 비켜 든다
+const SKIM := 0.08      # 되돌리는 날과 물결 사이의 가장 좁은 틈 (m)
 const FEATHER := 72.0   # 되돌릴 때 날을 눕히는 각 (도)
 const GRIP := 0.605     # 뱃전에서 손까지 (m)
 const LEAN := Vector2(4.0, 25.0) # 윗몸이 고물 쪽으로 숙는 각: 가운데와 폭 (도)
@@ -27,6 +28,8 @@ var floor_y := 0.06
 var phase := 0.0
 var amp := Vector2.ZERO # 노마다의 세기: (+x 쪽, -x 쪽)
 var blade := [Vector3.ZERO, Vector3.ZERO] # 날의 가운데 (월드)
+var tide := [0.0, 0.0] # 날이 있는 자리의 물의 높이 (월드, m). 솟는 물에서는 배의 물선과 다르다 (#77)
+var sea_y := Callable() # 자리(x, z) → 물의 높이. boat_ride.gd가 넣는다
 var wet := [0.0, 0.0] # 날이 물에 잠긴 몫 (0~1)
 var gap := [0.0, 0.0] # 손과 손잡이 사이 (m). 시험이 읽는다
 var grip := [Vector3.ZERO, Vector3.ZERO] # 두 손이 실제로 쥔 자리 (월드): +x 쪽, -x 쪽. 낚싯줄이 여기에 붙는다 (#62)
@@ -110,7 +113,7 @@ func water(dt: float) -> void:
 		drip.emitting = _dry[i] > 0.0 and _dry[i] < 0.75 and absf(amp[i]) > 0.1
 		if _dry[i] == 0.0 and was > 0.15 and absf(amp[i]) > 0.3:
 			var splash: CPUParticles3D = drips[i][1]
-			splash.global_transform = Transform3D(b, Vector3(blade[i].x, 0.02, blade[i].z))
+			splash.global_transform = Transform3D(b, Vector3(blade[i].x, tide[i] + 0.02, blade[i].z))
 			splash.restart()
 
 func stow() -> void:
@@ -149,7 +152,11 @@ func pose(tf: Transform3D, other := {}) -> void:
 		var k := dip(phase) * smoothstep(0.05, 0.35, absf(a))
 		var at := tf * Vector3(lock.x * sd, lock.y, lock.z)
 		var flat := right * sd * cos(th) + bow * sin(th)
-		var h := lerpf(CLEAR, DEEP, k)
+		var tip := at + flat * (BLADE * 0.97)
+		tide[i] = sea_y.call(Vector2(tip.x, tip.z))
+		var over := (tf * Vector3(lock.x * sd + BLADE * sd * cos(th), 0.0, lock.z + BLADE * sin(th))).y + CLEAR
+		var top: float = tide[i] + SKIM
+		var h := lerpf(0.5 * (over + top + sqrt((over - top) * (over - top) + 0.0016)), tide[i] + DEEP, k)
 		var e := asin(clampf((h - at.y) / BLADE, -0.9, 0.9))
 		var x := (flat * cos(e) + up * sin(e)).normalized()
 		var z := x.cross(up).normalized() * sd # 날의 넓은 면이 보는 쪽 (이물이나 고물)
@@ -157,7 +164,7 @@ func pose(tf: Transform3D, other := {}) -> void:
 		var b := Basis(x, y, z) * Basis(Vector3.RIGHT, deg_to_rad(FEATHER * (1.0 - k) * smoothstep(0.05, 0.35, absf(a)) - 4.0) * sd)
 		oars[i].global_transform = Transform3D(b, at)
 		blade[i] = at + x * BLADE
-		wet[i] = clampf((0.05 - blade[i].y) / 0.15, 0.0, 1.0)
+		wet[i] = clampf((0.05 + tide[i] - blade[i].y) / 0.15, 0.0, 1.0)
 		hold.append([at - x * GRIP, x])
 	var mean := (amp.x + amp.y) * 0.5
 	var body_to := {"lean": deg_to_rad(LEAN.x + LEAN.y * mean * body(phase)), "twist": deg_to_rad(13.0) * (amp.y - amp.x) * 0.5 * swing(phase), "tilt": 0.0, "feet": 0.0} # 두 노가 다르게 움직이면 어깨가 돈다
@@ -174,6 +181,16 @@ func pose(tf: Transform3D, other := {}) -> void:
 		for k in ["lean", "twist", "tilt", "feet", "look"]: body_to[k] = lerp(body_to[k], other[k], w)
 	_sit(tf, hold, body_to)
 
+# 고물에 앉아 키를 잡는다 (#79). 노는 앞으로 밀어 얹어 둔다. st는 앉은 자리의 좌표다 (sailing.gd의 seat)
+const STOWED := Vector3(0.0, 0.0, 0.75)
+func helm(tf: Transform3D, st: Transform3D, to: Dictionary) -> void:
+	for i in 2:
+		var l: Transform3D = lay[i]
+		oars[i].transform = Transform3D(l.basis, l.origin + STOWED)
+		blade[i] = tf * (l.origin + STOWED + l.basis.x * BLADE)
+		wet[i] = 0.0
+	_sit(st, to.hold, to)
+
 func _sit(tf: Transform3D, hold: Array, to: Dictionary) -> void:
 	var sk: Skeleton3D = hero.rig.sk
 	if _hands.is_empty(): _learn(sk)
@@ -187,7 +204,7 @@ func _sit(tf: Transform3D, hold: Array, to: Dictionary) -> void:
 	for q in [["spine", 0.32], ["chest", 0.34], ["upper_chest", 0.34]]:
 		_turn(sk, q[0], Basis(fwd, tilt * q[1]) * Basis(up, twist * q[1]) * Basis(side, lean * q[1]))
 	# 팔이 모자라면 윗몸을 더 숙이고, 한쪽만 모자라면 그쪽 어깨를 내민다
-	for r in 3:
+	for r in 5:
 		var short := [0.0, 0.0] # 왼손, 오른손
 		for i in 2:
 			var n: String = ["L", "R"][i]
@@ -205,8 +222,10 @@ func _sit(tf: Transform3D, hold: Array, to: Dictionary) -> void:
 		twist += turn
 	for q in [["neck", 0.4375], ["head", 0.5625]]:
 		_turn(sk, q[0], Basis(fwd, -tilt * 0.7 * q[1]) * Basis(side, (to.look.y - lean) * q[1]) * Basis(up, (to.look.x - twist * 0.8) * q[1]))
-	var foot_at: Vector3 = inv * (tf * Vector3(seat.x + to.feet, floor_y, seat.z))
+	var foot_at: Vector3 = inv * (tf * Vector3(seat.x + to.feet, floor_y + float(to.get("floor", 0.0)), seat.z))
 	var ground: Vector3 = inv * hero.position
+	var deck := (inv.basis * tf.basis.y).normalized() # 발은 기운 배의 바닥을 따라간다. 윗몸처럼 곧추세우면 바닥에서 미끄러진다
+	var abeam := deck.cross(fwd).normalized()
 	for q in [["L", 1.0, 1], ["R", -1.0, 0]]:
 		var n: String = q[0]
 		var s := float(q[1])
@@ -214,7 +233,7 @@ func _sit(tf: Transform3D, hold: Array, to: Dictionary) -> void:
 		var ids := [sk.find_bone("thigh." + n), sk.find_bone("shin." + n), sk.find_bone("foot." + n)]
 		var foot := sk.get_bone_global_pose(ids[2])
 		var ankle := (foot.origin - ground).dot(up)
-		two(sk, ids, foot_at + fwd * FEET.x + side * (FEET.y * s) + up * (ankle + 0.035), up + side * (0.16 * s), Basis(side, -deg_to_rad(FEET.z)) * foot.basis)
+		two(sk, ids, foot_at + fwd * FEET.x + abeam * (FEET.y * s) + deck * (ankle + 0.035), up + side * (0.16 * s), Basis(abeam, -deg_to_rad(FEET.z)) * foot.basis)
 		# 팔: 손목을 손잡이에 맞춘다. 손의 방향은 아래팔을 따르므로 두 번 되풀이한다
 		var arm := [sk.find_bone("upper_arm." + n), sk.find_bone("forearm." + n), sk.find_bone("hand." + n)]
 		var at: Vector3 = inv * (hold[q[2]][0] as Vector3)

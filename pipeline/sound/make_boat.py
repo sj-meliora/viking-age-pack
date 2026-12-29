@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""배의 소리를 만든다 (#63): 노가 물을 젓는 소리, 노걸이의 삐걱임, 노에서 떨어지는 물, 뱃전에 닿는 잔물결, 물고기가 튀는 소리.
+"""배의 소리를 만든다 (#63, #79): 노가 물을 젓는 소리, 노걸이의 삐걱임, 노에서 떨어지는 물, 뱃전에 닿는 잔물결, 물고기가 튀는 소리, 돛이 펄럭이는 소리.
 
 모두 실제 녹음을 한 번씩 잘라 짧은 파일로 둔다. 배의 녹음에는 바탕의 잡음이 고르게 깔려 있어서, 통째로 되풀이하지 않는다.
 바탕의 잡음은 사용자가 "지지직거리는 노이즈가 엄청 크고 거슬려"라고 판정한 것이다. (Claude가 정한 결정)
@@ -16,9 +16,10 @@ import make_life as L
 
 SR = M.SR
 PACKS = [
-    (M.PACKS[0][0], M.PACKS[0][1], {"sounds/boat.ogg": "boat", "sounds/waves.ogg": "waves"}),
+    (M.PACKS[0][0], M.PACKS[0][1], {"sounds/boat.ogg": "boat", "sounds/waves.ogg": "waves", "sounds/wind.ogg": "wind"}),
     (M.PACKS[1][0], M.PACKS[1][1], {"sounds/default_water_footstep.%d.ogg" % i: "slosh%d" % i for i in (1, 2, 3)}
      | {"sounds/env_sounds_water.%d.ogg" % i: "water%d" % i for i in (1, 2)}),
+    ("f/flare-game/flare-game_1.14-1_all.deb", "31c6336528fccc60c7eefc7cf07392ef15449c60fec94faca793bbb5e10a26a5", {"soundfx/inventory/inventory_cloth.ogg": "cloth"}),
 ]
 # 배의 녹음에서 나무가 삐걱이는 자리(초)와 빠르기. 녹음에는 열네 군데가 있지만, 대부분은 짧게 자르면 분류기가 돼지나 트림으로 듣는다.
 # 자리마다 빠르기와 걸러 내는 높이를 바꿔 가며, 나무 소리로 듣는 것만 골랐다
@@ -54,6 +55,27 @@ def stroke(y, k, hi):
     return L.level(ease(y[max(on - int(0.03 * SR), 0):][:int(1.45 * SR)], 0.045, 0.75), -20)
 
 
+# 돛의 펄럭임(#79): 천이 접혔다 펴지는 때(초)와 그 크기. 천의 녹음 하나를 느리게 돌리기만 하면 분류기가 문 두드리는 소리로 듣는다.
+# 바람의 녹음을 이 모양으로 잘라 밑에 깔면 바람과 천으로 듣는다 (바람 0.34, 나뭇잎 0.17, 배 0.07)
+FLAPS = [[(0.12, 0.6), (0.33, 1.0), (0.52, 0.7), (0.74, 0.45)], [(0.10, 1.0), (0.30, 0.55), (0.47, 0.75)],
+         [(0.11, 0.5), (0.26, 0.8), (0.45, 1.0), (0.61, 0.6), (0.83, 0.4)], [(0.14, 0.9), (0.41, 0.7), (0.60, 0.35)]]
+
+
+def flap(cloth, wind, beats, seed):
+    r = np.random.default_rng(seed)
+    n = int((beats[-1][0] + 0.75) * SR)
+    y, t = np.zeros(n), np.arange(n) / SR
+    i = int(r.integers(SR, len(wind) - n - SR))
+    x = M.lp(M.hp(wind[i:i + n], 90), 900) * sum(g * np.where(t < a, np.exp((t - a) / 0.028), np.exp((a - t) / 0.075)) for a, g in beats)
+    for a, g in beats:
+        h = ease(rate(cloth, 0.8 * r.uniform(0.92, 1.08)), 0.01, 0.12)
+        j = int(max(a - 0.06, 0) * SR)
+        m = min(len(h), n - j)
+        y[j:j + m] += g * h[:m]
+    y = M.hp(y, 200)
+    return L.level(ease(0.45 * x / np.abs(x).max() + 0.55 * y / np.abs(y).max(), 0.02, 0.35), -20)
+
+
 def build(r):
     r = {k: v.mean(1) for k, v in r.items()}
     out = {}
@@ -73,6 +95,7 @@ def build(r):
         y = M.hp(rate(r["slosh%d" % (i + 1)], (1.15, 1.25, 1.10)[i]), 160)
         c = int(np.argmax(hump(y, 0.03)))
         out["splash_%d" % i] = L.level(ease(y[max(c - int(0.02 * SR), 0):][:int(0.80 * SR)], 0.006, 0.62), -20)
+    for i, b in enumerate(FLAPS): out["sail_flap_%d" % i] = flap(r["cloth"], r["wind"], b, 5 + i)
     return out
 
 
@@ -80,7 +103,7 @@ def main():
     out = sys.argv[1] if len(sys.argv) > 1 else M.OUT
     os.makedirs(out, exist_ok=True)
     made = build(M.fetch(PACKS))
-    for g in ("oar_*", "hull_*", "splash_*"):
+    for g in ("oar_*", "hull_*", "splash_*", "sail_*"):
         for f in glob.glob(os.path.join(out, g + ".ogg")): os.remove(f)
     size = 0
     for n, y in made.items():

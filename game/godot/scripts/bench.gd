@@ -1,13 +1,13 @@
 class_name Bench
 extends Node
-# 폰에서 한 번 눌러 그리는 빠르기를 재는 길 (#26). 정해 둔 네 자리(처음 화면, 물가, 숲 비탈, 집 안)를
-# 7.5초씩 돌며 프레임마다 걸린 시간을 모은다. 자리를 옮긴 직후 0.5초는 풀과 그림자를 새로 만드느라 튀므로 세지 않는다.
+# 폰에서 한 번 눌러 그리는 빠르기를 재는 길 (#26). 정해 둔 여덟 자리(처음 화면, 물가, 달리기, 숲 비탈, 원해, 섬 근처, 눈보라, 집 안)를
+# 6초씩 돌며 프레임마다 걸린 시간을 모은다. 자리를 옮긴 직후 0.5초는 풀과 그림자를 새로 만드느라 튀므로 세지 않는다.
 # 끝나면 평균 fps, 느린 1%의 fps, 자동 화질이 머문 해상도의 비율, GPU 시간을 돌려준다. (길과 셈은 Claude가 정한 결정)
 # Godot이 넘겨주는 delta는 고르게 다듬어진 값이라, 화면에 나가는 간격이 33/25/42 ms로 흔들려도 30 fps로 고르게 보인다.
 # 그래서 실제 시계(Time.get_ticks_usec)로 잰 간격도 모아, 목표(33.3 ms)에서 4.2 ms(120 Hz 화면의 반 칸) 넘게
 # 벗어난 프레임의 몫을 "고르지 않은 프레임"으로 센다. 움직이는 물결이 덜컥거리며 떨려 보이는지 가늠하는 값이다.
 
-# 네 자리를 돈 뒤에는 처음 화면에 멈춰서, 무리를 하나씩 숨기며 GPU 시간이 얼마나 줄어드는지 잰다. 무엇이 무거운지는
+# 자리를 다 돈 뒤에는 처음 화면에 멈춰서, 무리를 하나씩 숨기며 GPU 시간이 얼마나 줄어드는지 잰다. 무엇이 무거운지는
 # 폰에서만 알 수 있어서다. 이 환경에서는 CPU로 그리므로 GPU 시간이 뜻이 없다. 부하가 줄면 GPU가 빠르기를 스스로
 # 낮춰 시간이 줄지 않은 것처럼 보이므로, 재는 동안에는 30 fps 제한을 풀어 GPU를 끝까지 쓰게 한다. (Claude가 정한 결정)
 
@@ -19,6 +19,8 @@ var PROBE_N := 26 # 재는 프레임
 const IDLE := {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
 const RUN := {"x": 0.0, "y": -1.0, "m": 1.0, "run": true}
 const WALK := {"x": 0.0, "y": -1.0, "m": 0.5, "run": false}
+# 뱃머리를 눈이 날아오는 쪽으로 두고 파도를 맞받는다
+const STORM := {"ship": true, "season": "winter", "at": Vector2(560, -260), "head": -106.0}
 const SKIP := 0.5 # 자리를 옮긴 뒤 세지 않는 시간(초)
 
 var main
@@ -31,6 +33,7 @@ var dts: Array[float] = []
 var seg_dts: Array = []
 var seg_gpu: Array = []
 var seg_raw: Array = [] # 자리마다의 실제 간격(ms)
+var seg_goal: Array = [] # 자리마다의 목표 장수: 원해는 집보다 높다 (main.gd의 PACE_SEA)
 var scales: Array[float] = []
 var gpus: Array[float] = []
 var raws: Array[float] = [] # 실제 시계로 잰 프레임 사이의 간격(ms)
@@ -47,6 +50,15 @@ var probe_ms: Array[float] = []
 var probe_out: Array = []
 var cpu_ms: Array[float] = [] # 그리기를 준비하는 CPU 시간
 var step_ms: Array[float] = [] # 게임의 계산에 쓰는 CPU 시간
+# 장수 시험: 가벼운 원해에서 40장과 60장을 차례로 청해 보고, 실제로 몇 장이 나가고 화면이 몇 Hz가 되는지 적는다. 화면이 30 Hz에 묶이는 까닭을
+# 폰에서만 알 수 있어서다 (#26, Claude가 정한 결정)
+const TRY := [40, 60]
+const TRY_WAIT := 1.2 # 청한 뒤 화면이 바뀌기를 기다리는 시간(초)
+const TRY_T := 1.5    # 재는 시간(초)
+var trial := -1
+var trial_t := 0.0
+var trial_ms: Array[float] = []
+var trial_out: Array = []
 
 func start() -> void:
 	main.use.cancel()
@@ -61,8 +73,11 @@ func start() -> void:
 		# 물가를 따라 6초 동안 줄곧 달린다: 물가 자리는 곧 물에 막혀 멈춰서, 달리는 동안의 끊김을 잴 수 없었다 (사용자, 2026-12-27)
 		{"name": "달리기", "pos": Vector2(-20, 17), "yaw": PI / 2.0, "cam": [PI * 1.5, 0.14, 4.2], "stick": RUN, "spin": 0.0},
 		{"name": "숲 비탈", "pos": Vector2(6, -26), "yaw": PI, "cam": [0.0, 0.2, 5.0], "stick": WALK, "spin": 0.0},
-		# 물 위: 화면의 절반이 물이고 비친 그림을 늘 그린다 (#59). ride는 배가 떠난 뒤의 거리(m)
-		{"name": "배", "ride": 60.0, "pos": Vector2(st.pos[0], st.pos[1]), "yaw": st.hero_yaw, "cam": [0.0, 0.14, 4.6], "stick": IDLE, "spin": 0.05},
+		# 원해: 솟는 물이 화면의 절반이고, 집의 것은 모두 숨는다. 노를 저으며 산 쪽으로 간다 (#75)
+		{"name": "원해", "sea": {}, "pos": Vector2(st.pos[0], st.pos[1]), "yaw": st.hero_yaw, "cam": [0.0, 0.20, 5.4], "stick": WALK, "spin": 0.05},
+		# 바닥이 비치는 얕은 물 (#78)과, 가장 무거울 겨울의 눈보라 속 레이드 배 (#64). 끝나면 계절과 날씨를 되돌린다 (Claude가 정한 결정)
+		{"name": "섬 근처", "sea": {"at": Vector2(-640, -500), "head": -90.0, "look": -50.0}, "pos": Vector2(st.pos[0], st.pos[1]), "yaw": st.hero_yaw, "cam": [0.0, 0.20, 5.4], "stick": IDLE, "spin": 0.05},
+		{"name": "눈보라", "sea": STORM, "pos": Vector2(st.pos[0], st.pos[1]), "yaw": st.hero_yaw, "cam": [0.0, 0.20, 17.0], "stick": WALK, "spin": 0.0},
 		{"name": "집 안", "pos": hall, "yaw": PI / 2.0 + hy, "cam": [-PI / 2.0 + 0.25 + hy, 0.18, 4.2], "stick": IDLE, "spin": 0.08},
 	]
 	saved = {"pos": main.hero.position, "yaw": main.hero.yaw, "cam": main.cam.duplicate()}
@@ -79,8 +94,10 @@ func start() -> void:
 	seg_dts = []
 	seg_gpu = []
 	seg_raw = []
+	seg_goal = []
 	for s in segs:
 		seg_raw.append([])
+		seg_goal.append(30)
 		seg_dts.append([])
 		seg_gpu.append([])
 	seg = -1
@@ -94,19 +111,46 @@ func _next() -> void:
 		_probe_start()
 		return
 	var s: Dictionary = segs[seg]
+	_calm()
 	main.ride.cancel()
 	main.hero.place(s.pos.x, s.pos.y, s.yaw)
 	main.cam.yaw = s.cam[0]
-	if s.has("ride") and main.ride.yard != null:
-		main.ride.begin(s.ride, BoatRide.TOP)
-		main.cam.yaw = main.ride.yaw + PI
+	if s.has("sea"): _to_sea(s.sea)
 	main.cam.pitch = s.cam[1]
 	main.cam.dist = s.cam[2]
+	last_us = 0 # 자리를 옮기느라 든 시간은 그리는 간격이 아니다
 	main._update_camera(0.0, true)
 	main.input.override = s.stick
 
+# 배, 계절, 자리(x, z), 뱃머리의 각(도, 180이 북쪽), 배에서 본 카메라의 각(도)
+var _was := [] # 눈보라를 만들기 전의 계절과 날씨
+func _to_sea(o := {}) -> void:
+	if o.has("ship"): RaidShip.fit(main)
+	main.sea.enter()
+	if o.has("season"):
+		_was = [main.world.season, main.world.mood]
+		main.world.set_season(o.season)
+		main.world.apply_mood("cloud")
+		main.sea.wx.settle()
+	if o.has("at"): main.ride.sail(o.at, deg_to_rad(o.head))
+	main.cam.yaw = main.ride.yaw + PI + deg_to_rad(o.get("look", 0.0))
+	main.cam.pitch = 0.20
+	main.cam.dist = 17.0 if o.has("ship") else 5.4
+	main._update_camera(0.0, true)
+	main.input.override = IDLE
+
+func _calm() -> void:
+	if _was.is_empty(): return
+	main.world.set_season(_was[0])
+	main.world.apply_mood(_was[1])
+	main.sea.wx.settle()
+	_was = []
+
 func _process(delta: float) -> void:
 	if not running: return
+	if trial >= 0:
+		_trial_step(delta)
+		return
 	if probing:
 		_probe_step()
 		return
@@ -130,6 +174,7 @@ func _process(delta: float) -> void:
 	if t > SKIP and gap > 0.0:
 		raws.append(gap)
 		seg_raw[seg].append(gap)
+		seg_goal[seg] = Engine.max_fps
 	if t > SKIP:
 		dts.append(delta)
 		seg_dts[seg].append(delta)
@@ -202,13 +247,67 @@ func _probe_start() -> void:
 		{"name": "SMAA로 바꾸면", "off": func(): get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA, "on": func(): get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA},
 		{"name": "해상도 절반", "off": func(): main._set_scale(main.render_scale * 0.5), "on": func(): main._set_scale(main.render_scale)},
 		{"name": "전체", "off": nop, "on": nop},
+		# 원해에서 한 번 더 (#75): 집의 것이 없을 때 물과 뭍이 얼마나 드는지 잰다
+		{"name": "원해 전체", "off": _to_sea, "on": nop},
+		_hide("원해의 물", [main.sea.parts]),
+		_hide("원해의 뭍", [main.sea.lands]),
+		_hide("배와 사람", [[main.hero, main.world.yard.boats[0][0]]]),
+		{"name": "원해 전체", "off": nop, "on": func(): main.ride.cancel()},
+		{"name": "눈보라 전체", "off": _to_sea.bind(STORM), "on": nop},
+		{"name": "눈발", "off": func(): main.sea.wx.visible = false, "on": func(): main.sea.wx.visible = true},
+		_hide("눈보라의 물", [main.sea.parts]),
+		{"name": "노 젓는 사람들", "off": func(): main.ride.crew.visible = false, "on": func(): main.ride.crew.visible = true},
+		{"name": "눈보라 전체", "off": nop, "on": func():
+			_calm()
+			main.ride.cancel()},
 	]
+	probes = _with_base(probes, "전체")
 	probe_out = []
 	probe = 0
 	probe_f = 0
 	probe_ms.clear()
 	probing = true
 	probes[0].off.call()
+
+# 아무것도 숨기지 않은 "전체"를 셋마다 한 번씩 끼운다. S24+의 0.1.144 결과에서 재는 동안 전체가 18.0 ms에서 24.0 ms로 늘었다(부하가 줄면
+# GPU가 스스로 느려지는 탓으로 본다). 처음과 끝의 평균에서 빼면 앞에서 잰 것은 부풀고 뒤에서 잰 것은 줄어서, 바로 앞뒤의 전체에서 뺀다 (#26)
+static func _with_base(a: Array, base: String) -> Array:
+	var nop := func(): pass
+	var out := []
+	var n := 0
+	for p in a:
+		if p.name == base: n = 0
+		elif String(p.name).begins_with("원해") or n < 0: n = -1
+		elif n == 3:
+			out.append({"name": base, "off": nop, "on": nop})
+			n = 0
+		out.append(p)
+		if p.name != base and n >= 0: n += 1
+	return out
+
+# 숨겨서 줄어든 시간: 바로 앞과 뒤에서 잰 전체를 그 사이의 차례에 맞춰 이은 값에서 뺀다. [[줄어든 ms, 이름], …]
+static func savings(a: Array, base: String) -> Array:
+	var at := []
+	for i in a.size():
+		if a[i][0] == base: at.append(i)
+	var out := []
+	for i in a.size():
+		if a[i][0] == base or at.is_empty(): continue
+		var lo: int = at[0]
+		var hi: int = at[-1]
+		for k in at:
+			if k < i: lo = k
+		for k in range(at.size() - 1, -1, -1):
+			if at[k] > i: hi = at[k]
+		var w := float(i - lo) / (hi - lo) if hi != lo else 0.0
+		out.append([lerpf(float(a[lo][1]), float(a[hi][1]), w) - float(a[i][1]), a[i][0]])
+	return out
+
+static func _base_range(a: Array, base: String) -> Array:
+	var v := []
+	for x in a:
+		if x[0] == base: v.append(float(x[1]))
+	return [v.min(), v.max()]
 
 func _probe_step() -> void:
 	probe_f += 1
@@ -224,6 +323,42 @@ func _probe_step() -> void:
 	if probe < probes.size():
 		probes[probe].off.call()
 		return
+	_to_sea()
+	trial = 0
+	trial_out = []
+	_trial_begin()
+
+func _trial_begin() -> void:
+	trial_t = 0.0
+	trial_ms.clear()
+	last_us = 0
+	Engine.max_fps = TRY[trial]
+	trial_out.append({"want": TRY[trial], "asked": false})
+
+func _trial_step(delta: float) -> void:
+	trial_t += delta
+	var o: Dictionary = trial_out[-1]
+	if not o.asked and trial_t > 0.3: # Swappy가 먼저 청하게 두고, 그 값을 적은 뒤에 120 Hz를 청한다
+		Pace.screen()
+		o["before"] = [Pace.told, Pace.mode_hz]
+		o["asked"] = true
+		o["ok"] = Pace.ask(Pace.WANT)
+	var now := Time.get_ticks_usec()
+	if trial_t > TRY_WAIT and last_us > 0: trial_ms.append((now - last_us) / 1000.0)
+	last_us = now
+	if trial_t < TRY_WAIT + TRY_T or trial_ms.is_empty(): return
+	Pace.screen()
+	o["after"] = [Pace.told, Pace.mode_hz]
+	var sum := 0.0
+	for d in trial_ms: sum += d
+	o["fps"] = 1000.0 * trial_ms.size() / sum
+	o["uneven"] = _uneven(trial_ms)
+	trial += 1
+	if trial < TRY.size():
+		_trial_begin()
+		return
+	trial = -1
+	main.ride.cancel()
 	probing = false
 	main.pace_fps = saved.pace
 	Engine.max_fps = saved.fps
@@ -242,7 +377,7 @@ func _finish() -> void:
 	r["low1"] = 1.0 / sorted[int(floor(0.99 * (sorted.size() - 1)))] if sorted.size() > 0 else 0.0
 	r["segments"] = []
 	for i in segs.size():
-		r["segments"].append({"name": segs[i].name, "fps": _fps(seg_dts[i]), "gpu": _mean(seg_gpu[i]), "low1": _low(seg_dts[i]), "uneven": _uneven(seg_raw[i])})
+		r["segments"].append({"name": segs[i].name, "fps": _fps(seg_dts[i]), "gpu": _mean(seg_gpu[i]), "low1": _low(seg_dts[i]), "uneven": _uneven(seg_raw[i], seg_goal[i]), "goal": seg_goal[i]})
 	r["scale"] = _mean(scales)
 	r["scale_min"] = scales.min() if scales.size() > 0 else 0.0
 	r["gpu_ms"] = _mean(gpus)
@@ -253,9 +388,19 @@ func _finish() -> void:
 	r["step_p99"] = ss[int(floor(0.99 * (ss.size() - 1)))] if ss.size() > 0 else 0.0
 	r["probe"] = probe_out.duplicate(true)
 	r["frames"] = dts.size()
-	r["uneven"] = _uneven(raws)
+	var odd := 0.0 # 자리마다 목표가 달라서, 자리마다 센 것을 합친다
+	for i in segs.size(): odd += _uneven(seg_raw[i], seg_goal[i]) * seg_raw[i].size()
+	r["uneven"] = odd / raws.size() if raws.size() > 0 else 0.0
 	r["goal"] = Engine.max_fps
+	r["goal_sea"] = seg_goal.max() if not seg_goal.is_empty() else 0 # 원해는 집보다 목표가 높다
+	r["cap"] = main.pace_cap
 	r["hz"] = main.screen_hz
+	r["told"] = Pace.told
+	r["pick"] = main.pace_pick
+	r["why"] = main.pace_why
+	r["ask"] = main.pace_ask.duplicate()
+	r["trial"] = trial_out.duplicate(true)
+	r["rates"] = Pace.rates()
 	var rs := raws.duplicate()
 	rs.sort()
 	r["raw_low1"] = 1000.0 / rs[int(floor(0.99 * (rs.size() - 1)))] if rs.size() > 0 else 0.0
@@ -276,8 +421,8 @@ func _finish() -> void:
 	finished.emit(r)
 
 # 고르지 않은 프레임의 몫(%): 목표에서 120 Hz 화면의 반 칸(4.2 ms) 넘게 벗어난 것
-func _uneven(a: Array) -> float:
-	var target := 1000.0 / Engine.max_fps if Engine.max_fps > 0 else 1000.0 / 30.0
+func _uneven(a: Array, goal := Engine.max_fps) -> float:
+	var target := 1000.0 / goal if goal > 0 else 1000.0 / 30.0
 	var off := 0
 	for d in a:
 		if absf(d - target) > 4.2: off += 1
@@ -300,10 +445,29 @@ func _mean(a: Array) -> float:
 	for x in a: s += x
 	return s / a.size()
 
+# 화면의 주사율에 관한 줄들: 120 Hz를 청한 기록과 장수 시험
+static func _rate_lines(r: Dictionary) -> Array:
+	var out := []
+	var a: Dictionary = r.get("ask", {})
+	var asked := "" if a.is_empty() else "120 Hz를 %d번 청함%s: %.0f/%.0f → %.0f Hz" % [a.n, "" if a.get("err", "") == "" else "(못 함: %s)" % a.err, a.told, a.mode, a.get("got", r.get("hz", 0.0))]
+	if r.get("why", "") != "": out.append("%d장에서 낮춘 까닭: %s%s" % [r.pick, r.why, " (%s)" % asked if asked != "" else ""])
+	elif r.get("cap", 0.0) > 0.0: out.append("지난번에 화면이 %.0f Hz까지만 올라가서 %d장으로 시작함%s" % [r.cap, r.goal, " (%s)" % asked if asked != "" else ""])
+	elif asked != "": out.append("화면에 " + asked)
+	var w := []
+	for o in r.get("trial", []):
+		w.append("%d장 → %.0f장 (고르지 않은 몫 %.0f%%), %.0f/%.0f → %.0f/%.0f Hz%s" % [o.want, o.get("fps", 0.0), o.get("uneven", 0.0), o.before[0], o.before[1], o.after[0], o.after[1], "" if o.get("ok", false) else " (청하지 못함)"])
+	var h: Array = r.get("rates", [])
+	if not w.is_empty():
+		out.append("장수 시험 (화면은 알려진 값/모드%s):" % (", 낼 수 있는 값 %s Hz" % ", ".join(h.map(func(x): return str(x))) if not h.is_empty() else ""))
+		out.append("  " + ";   ".join(w))
+	return out
+
 # 결과를 화면에 띄울 글: 사용자가 그대로 읽어 주거나 사진으로 보낸다
 static func text(r: Dictionary) -> String:
 	var lines := [
-		"평균 %.1f fps   느린 1%% %.1f fps   (목표 %d장, 화면 %.0f Hz)" % [r.fps, r.low1, r.get("goal", 0), r.get("hz", 0.0)],
+		"평균 %.1f fps   느린 1%% %.1f fps   (목표 %s, 고른 것은 %d장, 화면 %.0f Hz%s)" % [r.fps, r.low1,
+			"집 %d장, 원해 %d장" % [r.goal, r.goal_sea] if r.get("goal_sea", 0) > r.get("goal", 0) else "%d장" % r.get("goal", 0), r.get("pick", 0), r.get("hz", 0.0),
+			(", 앱에 알려진 값 %.0f" % r.told) if absf(r.get("told", 0.0) - r.get("hz", 0.0)) > 1.0 else ""],
 		"고르지 않은 프레임 %.1f%%   실제 간격의 느린 1%% %.1f fps (가장 긴 간격 %.0f ms)   Swappy %d" % [
 			r.get("uneven", 0.0), r.get("raw_low1", 0.0), r.get("raw_max", 0.0), r.get("swappy", -1)],
 		"해상도 평균 %d%% (가장 낮을 때 %d%%)   GPU %s" % [int(round(r.scale * 100)), int(round(r.scale_min * 100)),
@@ -312,22 +476,40 @@ static func text(r: Dictionary) -> String:
 	var parts := []
 	for s in r.segments: parts.append("%s %.1f/%.0f/%.0f%% (%.1f)" % [s.name, s.fps, s.get("low1", 0.0), s.get("uneven", 0.0), s.get("gpu", 0.0)])
 	lines.append("자리마다 평균/느린 1%% fps/고르지 않은 몫 (GPU ms): %s," % ", ".join(parts.slice(0, 3)))
-	lines.append("    " + ", ".join(parts.slice(3)))
+	for i in range(3, parts.size(), 4): lines.append("    " + ", ".join(parts.slice(i, i + 4)))
+	lines.append_array(_rate_lines(r))
 	if r.get("breaks", 0) > 0: lines.append("재는 도중에 멈춘 횟수 %d (멈춘 동안은 세지 않음)" % r.breaks)
-	var pr: Array = r.get("probe", [])
+	var all: Array = r.get("probe", [])
+	var cut := all.size()
+	for i in all.size():
+		if all[i][0] == "원해 전체":
+			cut = i
+			break
+	var pr := all.slice(0, cut)
+	var end := all.size()
+	for i in range(all.size() - 1, -1, -1):
+		if all[i][0] == "눈보라 전체": end = i
+	var out := all.slice(cut, end)
+	var storm := all.slice(end)
 	if pr.size() > 2 and float(pr[0][1]) > 0.0:
-		var base: float = (float(pr[0][1]) + float(pr[-1][1])) * 0.5
-		var q := []
-		for x in pr.slice(1, -1): q.append([base - float(x[1]), x[0]])
+		var q := savings(pr, "전체")
+		var b := _base_range(pr, "전체")
 		q.sort_custom(func(a, b): return a[0] > b[0])
 		var words := []
 		for x in q: words.append("%s %.1f" % [x[1], x[0]])
-		lines.append("무거운 차례 (전체 %.1f~%.1f ms에서 빼면 줄어드는 ms):" % [pr[0][1], pr[-1][1]])
+		lines.append("무거운 차례 (전체 %.1f~%.1f ms에서 빼면 줄어드는 ms):" % b)
 		lines.append("  " + ", ".join(words.slice(0, 6)))
 		lines.append("  " + ", ".join(words.slice(6)))
+	if out.size() > 2 and float(out[0][1]) > 0.0:
+		var w := []
+		for x in savings(out, "원해 전체"): w.append("%s %.1f" % [x[1], x[0]])
+		lines.append("원해 (전체 %.1f~%.1f ms): %s" % [out[0][1], out[-1][1], ", ".join(w)])
+	if storm.size() > 2 and float(storm[0][1]) > 0.0:
+		var w := []
+		for x in savings(storm, "눈보라 전체"): w.append("%s %.1f" % [x[1], x[0]])
+		lines[-1] += "   눈보라 (전체 %.1f~%.1f ms): %s" % [storm[0][1], storm[-1][1], ", ".join(w)]
 	lines.append("CPU: 계산 %.1f ms (느린 1%% %.1f ms), 그리기 준비 %.1f ms" % [r.get("step_ms", 0.0), r.get("step_p99", 0.0), r.get("cpu_ms", 0.0)])
 	lines.append("%s   화질 %s   화면 %s   %d프레임, %.0f초" % [r.get("when", ""), r.quality, r.screen, r.frames, r.seconds])
-	lines.append("기기 %s   %s" % [r.device, r.os])
-	lines.append("GPU %s" % r.gpu)
+	lines.append("기기 %s   %s   GPU %s" % [r.device, r.os, r.gpu])
 	lines.append("판 %s   %s" % [r.version, r.time])
 	return "\n".join(lines)
