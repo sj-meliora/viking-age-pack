@@ -35,7 +35,8 @@ const RING := 0.9 # 준비가 이미 끝났어도 테두리가 차는 데 걸리
 const WAIT := 5.0 # 준비가 이보다 오래 걸리면 기다리지 않고 들어간다. 남은 것은 놀이 중에 조금씩 한다(초)
 const STROLL := 3.0 # 시작한 뒤 이만큼 걸을 때까지 할 일의 버튼을 띄우지 않는다(m). 먼저 움직여 보게 한다 (사용자가 정함, 거리는 Claude)
 const PULSE := 0.45 # 다 찬 테두리가 퍼지며 사라지는 시간(초)
-const BOLD := preload("res://assets/font/IBMPlexSansKR-Bold.ttf")
+const FACE := preload("res://assets/font/IBMPlexSansKR-Regular.ttf")
+const SHIP := preload("res://assets/title/icon-ship.png")
 const LOGO := preload("res://assets/title/logo.png")
 const GOLD := Color(0.93, 0.85, 0.66)
 
@@ -46,6 +47,7 @@ var held := -1.0 # 시작을 누른 뒤 지난 시간. 음수면 아직 누르�
 var ring := 0.0 # 테두리가 찬 만큼 (0~1)
 var warmed := 0.0 # 미리 준비한 만큼 (0~1)
 var pick := 0
+var boot: BootUI = null # 켤 때의 로딩 화면. 어둠을 걷기 시작할 때 함께 사라진다
 var walked := STROLL # 시작한 뒤 걸은 거리(m)
 var _was := Vector3.ZERO
 var dark := ColorRect.new()
@@ -54,6 +56,7 @@ var shades: Array[TextureRect] = []
 var logo := TextureRect.new()
 var btn_start: Button
 var btn_set: Button
+var _face := FontVariation.new() # 자간을 벌린 글꼴
 var _frames := 0
 var _up := 0.0
 
@@ -69,6 +72,8 @@ func setup(m, which := -1) -> void:
 	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	logo.mouse_filter = MOUSE_FILTER_IGNORE
 	ui.add_child(logo)
+	_face.base_font = FACE
+	_face.spacing_glyph = 4
 	btn_set = _bare("설정", func(): main.settings_ui.panel.visible = true)
 	btn_start = _bare("", start)
 	btn_start.draw.connect(_draw_start)
@@ -148,7 +153,9 @@ func step(dt: float) -> void:
 	if hush():
 		walked += main.hero.position.distance_to(_was)
 		_was = main.hero.position
-	if _frames > WARM and dark.visible:
+	# 로딩 화면의 큰 로고가 다 사라진 뒤에 어둠을 걷는다. 함께 하면 큰 로고와 작은 로고가 겹쳐 보인다
+	if _frames > WARM and is_instance_valid(boot): boot.leave()
+	elif _frames > WARM and dark.visible:
 		dark.modulate.a = move_toward(dark.modulate.a, 0.0, dt / OPEN)
 		dark.visible = dark.modulate.a > 0.0
 	if not dark.visible: _prepare()
@@ -281,7 +288,8 @@ func _layout() -> void:
 	logo.size = Vector2(w, w * LOGO.get_height() / LOGO.get_width())
 	logo.position = Vector2(left, 34.0)
 	_put(shades[0], Vector2(left, 40.0), Vector2(900, 380))
-	btn_set.add_theme_font_size_override("font_size", int(32 * _k))
+	btn_set.add_theme_font_override("font", _face)
+	btn_set.add_theme_font_size_override("font_size", int(30 * _k))
 	btn_set.size = Vector2(150.0 * _k, maxf(100.0 * _k, 9.7 * main.act_ui._mm())) # 엄지로 누를 크기 (interact_ui.gd의 MM)
 	btn_set.position = Vector2(left - 10.0, size.y - 56.0 - btn_set.size.y)
 	_put(shades[1], Vector2(left, size.y), Vector2(620, 260))
@@ -294,34 +302,30 @@ func _put(r: Control, c: Vector2, half: Vector2) -> void:
 	r.size = half * 2.0
 	r.position = c - half
 
+# 가는 고리 안에 선으로 그린 배, 그 옆에 자간을 벌린 가는 글자 (사용자가 "시작하기랑 아이콘이 너무 투박해"라고 해서 고쳤다.
+# 견준 그림은 game/design/ui-start.jpg의 "가"). 누르는 자리(btn_start.size)는 보이는 것보다 넓다
 func _draw_start() -> void:
 	var b := btn_start
 	var hot := (b.is_pressed() or b.button_pressed) and held < 0.0
-	var r := b.size.y * 0.5
-	var c := Vector2(b.size.x - r, r)
-	b.draw_circle(c, r, Color(0.92, 0.90, 0.84, 0.88) if hot else Color(0.07, 0.08, 0.10, 0.60), true, -1.0, true)
-	if held < 0.0: b.draw_arc(c, r - 1.5, 0, TAU, 96, Color(1, 1, 1, 0.7), 3.0, true)
-	else:
-		b.draw_arc(c, r - 1.5, 0, TAU, 96, Color(1, 1, 1, 0.22), 3.0, true)
+	var r := 56.0 * _k
+	var c := Vector2(b.size.x - r, b.size.y * 0.5)
+	b.draw_circle(c, r, Color(0.03, 0.04, 0.055, 0.5 if hot else 0.3), true, -1.0, true)
+	b.draw_arc(c, r - 1.0, 0, TAU, 96, GOLD if hot else Color(1, 1, 1, 0.55 if held < 0.0 else 0.2), 1.6, true)
+	if held >= 0.0:
 		var to := -PI / 2.0 + TAU * ring
-		if ring > 0.0: b.draw_arc(c, r - 2.5, -PI / 2.0, to, 96, GOLD, 5.0, true)
+		if ring > 0.0: b.draw_arc(c, r - 1.0, -PI / 2.0, to, 96, GOLD, 2.6, true)
 		if ring > 0.0 and ring < 1.0:
-			b.draw_circle(c + Vector2.from_angle(to) * (r - 2.5), 11.0 * _k, Color(GOLD, 0.25), true, -1.0, true)
-			b.draw_circle(c + Vector2.from_angle(to) * (r - 2.5), 5.5 * _k, Color.WHITE, true, -1.0, true)
+			b.draw_circle(c + Vector2.from_angle(to) * (r - 1.0), 8.0 * _k, Color(GOLD, 0.22), true, -1.0, true)
+			b.draw_circle(c + Vector2.from_angle(to) * (r - 1.0), 3.4 * _k, Color.WHITE, true, -1.0, true)
 		if glide >= 0.0 and glide < PULSE:
 			var q := glide / PULSE
-			b.draw_arc(c, r * (1.0 + 0.55 * smoothstep(0.0, 1.0, q)), 0, TAU, 96, Color(GOLD, 0.8 * (1.0 - q)), 4.0, true)
-	var ink := Color(0.1, 0.1, 0.09) if hot else Color.WHITE
-	var u := r * 2.0 * 0.5 / 24.0 # 24 × 24로 그린 돛배
-	for p in [[6, 4.5, 18, 4.5, 18, 13, 6, 13], [11, 2.5, 12.8, 2.5, 12.8, 16, 11, 16], [3, 15.5, 21, 15.5, 19.6, 18.4, 16.6, 20.3, 12, 20.8, 7.4, 20.3, 4.4, 18.4]]:
-		var q := PackedVector2Array()
-		for i in range(0, p.size(), 2): q.append(c + (Vector2(p[i], p[i + 1]) - Vector2(12, 11.7)) * u)
-		b.draw_colored_polygon(q, ink)
-		q.append(q[0])
-		b.draw_polyline(q, ink, 1.5, true) # 비스듬한 가장자리의 계단을 지운다
-	var f := int(50 * _k)
+			b.draw_arc(c, r * (1.0 + 0.55 * smoothstep(0.0, 1.0, q)), 0, TAU, 96, Color(GOLD, 0.7 * (1.0 - q)), 2.0, true)
+	var ink := GOLD if hot else Color(1, 1, 1, 0.96)
+	var e := Vector2.ONE * 66.0 * _k
+	b.draw_texture_rect(SHIP, Rect2(c - e * 0.5, e), false, ink)
+	var f := int(36 * _k)
 	var t := "시작하기"
-	var w := BOLD.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, f).x
-	var at := Vector2(c.x - r - 26.0 * _k - w, r + (BOLD.get_ascent(f) - BOLD.get_descent(f)) * 0.5)
-	b.draw_string_outline(BOLD, at + Vector2(0, 2), t, HORIZONTAL_ALIGNMENT_LEFT, -1, f, 8, Color(0, 0, 0, 0.35))
-	b.draw_string(BOLD, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, f, GOLD if hot else Color.WHITE)
+	var w := _face.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, f).x - _face.spacing_glyph
+	var at := Vector2(c.x - r - 26.0 * _k - w, c.y + (_face.get_ascent(f) - _face.get_descent(f)) * 0.5)
+	b.draw_string_outline(_face, at + Vector2(0, 1), t, HORIZONTAL_ALIGNMENT_LEFT, -1, f, 6, Color(0, 0, 0, 0.3))
+	b.draw_string(_face, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, f, ink)

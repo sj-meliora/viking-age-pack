@@ -64,78 +64,125 @@ var people: People # 농장의 식구: 아내 (#46)
 var perf_groups := {} # 시험(--test=perf)에서 하나씩 숨겨 보는 묶음: 이름 → 노드 목록
 
 var bare := "--bare=1" in OS.get_cmdline_user_args() # 시험용: 바다(#75)만 볼 때 풀, 숲, 짐승, 식구를 만들지 않아 빨리 켠다
+# 켤 때에는 사이사이 화면을 그려서 로딩 아이콘(boot_ui.gd)이 멈추지 않게 한다. slice가 0이면(시험) 쉬지 않고 한 번에 만든다.
+# 만드는 차례는 같으므로 결과도 같다 (#100, Claude가 정한 결정)
+var slice := 0 # 한 장에 만드는 데 쓰는 시간(ms)
+var _drawn := 0
+func breathe() -> void:
+	if slice <= 0 or Time.get_ticks_msec() - _drawn < slice: return
+	await get_tree().process_frame
+	_drawn = Time.get_ticks_msec()
+
 func build() -> void:
+	_read_planted()
+	await _fetch()
 	rng.seed = 20261217
 	hnoise.seed = 11
 	hnoise.frequency = 0.018
 	hnoise.fractal_octaves = 4
 	_textures()
+	await breathe()
 	_load_terrain()
+	await breathe()
 	farm = Farm.new()
 	add_child(farm)
 	farm.load_data(self)
+	await breathe()
 	_environment()
+	await breathe()
 	_house_layout()
-	_terrain()
+	await breathe()
+	await _terrain()
+	await breathe()
 	_water()
+	await breathe()
 	_waterfall()
+	await breathe()
 	_wisps()
+	await breathe()
 	_water_reflection()
-	_house()
+	await breathe()
+	await _house()
+	await breathe()
 	farm.build()
+	await breathe()
 	_stream()
+	await breathe()
 	_bridge()
+	await breathe()
 	_jetty()
+	await breathe()
 	crops = Crops.new()
 	add_child(crops)
-	crops.build(self)
+	await crops.build(self)
+	await breathe()
 	garden = Garden.new()
 	add_child(garden)
 	garden.build(self)
+	await breathe()
 	crops.stooks()
+	await breathe()
 	yard = Yard.new()
 	add_child(yard)
 	yard.build(self)
+	await breathe()
 	dusk = DuskLights.new()
 	add_child(dusk)
 	dusk.build(self)
+	await breathe()
 	dusk.apply(day_k) # 하늘은 이보다 먼저 정해졌다. 부르지 않으면 시각을 바꿀 때까지 낮에도 횃불의 빛이 켜져 있다
+	await breathe()
 	if bare:
 		people = People.new() # 사람 없이 켜도 말 걸기(talk.gd)가 빈 목록을 읽게 한다
 		add_child(people)
 		_apply_far_light()
 		return
-	_rocks()
-	_trees()
+	await _rocks()
+	await breathe()
+	await _trees()
+	await breathe()
 	obstacles.append_array(_late)
-	_feet()
+	await _feet()
+	await breathe()
 	animals = Animals.new()
 	add_child(animals)
 	animals.build(self)
+	await breathe()
 	people = People.new()
 	add_child(people)
 	people.build(self)
+	await breathe()
 	if not "--footshade=0" in OS.get_cmdline_user_args(): # 시험용
 		foot_shade = FootShade.new()
 		_add("footshade", foot_shade)
 		foot_shade.build(self)
 	_apply_far_light()
+	await breathe()
 	_apply_hall_light(mood_values(mood).get("sky_light", 1.0))
-	_grass()
+	await breathe()
+	await _grass()
+	await breathe()
 	_flowers()
+	await breathe()
 	_roof_grass()
+	await breathe()
 	_undergrowth()
+	await breathe()
 	_birds()
-	_tall_tufts()
+	await breathe()
+	await _tall_tufts()
+	await breathe()
 	meadow = Meadow.new()
 	add_child(meadow)
-	meadow.build(self)
+	await meadow.build(self)
+	await breathe()
 	if not "--wrack=0" in OS.get_cmdline_user_args(): # 시험용
 		var wr := Wrack.build(self)
 		if wr != null:
 			_add("beach", wr)
 			summer_only.append(wr)
 			if terrain_mat != null: terrain_mat.set_shader_parameter("wrack_k", 0.30) # 해초 밑의 돌에 남은 부스러기와 물기
+	made = _sum()
 
 # ---------------------------------------------------------------- 노이즈 그림
 
@@ -1337,6 +1384,7 @@ func _terrain() -> void:
 	ds.code = (tm.shader as Shader).code.replace("shader_type spatial;", "shader_type spatial;\n#define DEEP_PASS\n#define FAR_SUN")
 	terrain_deep_mat.shader = ds
 	for c in terrain.chunks:
+		await breathe()
 		var arr := []
 		arr.resize(Mesh.ARRAY_MAX)
 		arr[Mesh.ARRAY_VERTEX] = _bytes(int(c.pos[0]), int(c.pos[1])).to_vector3_array()
@@ -1472,12 +1520,15 @@ func _feet() -> void:
 		for nd in perf_groups[g]:
 			var list: Array = nd.find_children("*", "MeshInstance3D", true, false)
 			if nd is MeshInstance3D: list.append(nd)
-			for mi in list: _contact_lines(mi, rock)
+			for mi in list:
+				_contact_lines(mi, rock)
+				await breathe()
 	var w := int(FEET_RECT.size.x / FEET_STEP)
 	var h := int(FEET_RECT.size.y / FEET_STEP)
 	var px := PackedByteArray()
 	px.resize(w * h)
 	for f in feet:
+		await breathe()
 		var a: Vector2 = f[0]
 		var b: Vector2 = f[1]
 		var reach: float = f[2] + f[3]
@@ -2035,8 +2086,11 @@ func _house() -> void:
 			# 숯불의 빛: 노출을 올린 실내에서 하얗게 번지지 않게 낮춘다
 			if nm == "interior_ember":
 				m.emission_energy_multiplier = 1.4
+	await breathe()
 	_interior()
+	await breathe()
 	_furniture()
+	await breathe()
 	_smoke()
 
 # 연기 구멍에서 오르는 연기 (#32). 덩이의 자리와 짙기는 셰이더가 정한다. 여기서는 덩이마다 나이의 차이와 난수만 준다.
@@ -2420,16 +2474,19 @@ func _rock_mesh(seed: int, cuts: int = 3, cut_d: Vector2 = Vector2(0.78, 0.92), 
 
 func _rocks() -> void:
 	var meshes := []
-	for i in 5: meshes.append(_rock_mesh(100 + i))
+	for i in 5:
+		meshes.append(_rock_mesh(100 + i))
+		await breathe()
 	var mat := _shader_mat("res://shaders/rock.gdshader")
 	mat.set_shader_parameter("joint_map", load("res://assets/ground/cliff.png"))
 	# 바위의 자리는 pipeline/terrain/bake.py가 정한다: 해변의 돌, 곶의 발치, 개울 골짜기, 풀밭에 박힌 바위.
 	# 걸을 수 있는 범위에 걸친 바위는 주인공이 비켜 간다. 자리는 #17에서 다시 놓는다.
 	for it in terrain.rocks:
 		if in_house(it[0], it[1], it[2] + 1.5): continue
+		await breathe()
 		_place_rock(meshes, mat, it[0], it[1], it[2], it[4])
 		if not it[4] and can_be(Vector2(it[0], it[1])): _late.append({"x": it[0], "z": it[1], "r": it[2] * 0.95}) # 개울가의 바위도 막는다
-	_outcrops(mat)
+	await _outcrops(mat)
 
 # 곶과 서쪽 등성이의 바위 덩어리: 높이 지형만으로는 바위가 매끈한 언덕(반죽 덩어리)이 되어서, 가파른 곳에 크게 깎인 바위를
 # 반쯤 묻어 바위의 면과 턱을 만든다. 걸을 수 있는 범위에는 들어오지 않게 놓는다. 메시마다 MultiMesh 한 덩어리로 그린다.
@@ -2445,6 +2502,7 @@ func _talus(r: RandomNumberGenerator, xf: Array) -> void:
 	var kind := func(sz: float) -> int: return 4 + r.randi() % 3 if sz < 0.6 else r.randi() % 4
 	var x := OUTCROP_RECT.position.x
 	while x < OUTCROP_RECT.end.x:
+		await breathe()
 		var z := OUTCROP_RECT.position.y
 		while z < OUTCROP_RECT.end.y:
 			var px := x + r.randf_range(-0.8, 0.8)
@@ -2522,11 +2580,14 @@ func _outcrops(base_mat: ShaderMaterial) -> void:
 	var r := RandomNumberGenerator.new()
 	r.seed = 3030
 	var meshes := []
-	for i in 4: meshes.append(_rock_mesh(300 + i, 7, Vector2(0.5, 0.78), r, 2))
+	for i in 4:
+		meshes.append(_rock_mesh(300 + i, 7, Vector2(0.5, 0.78), r, 2))
+		await breathe()
 	var xf := []
 	for i in meshes.size(): xf.append([])
 	var x := OUTCROP_RECT.position.x
 	while x < OUTCROP_RECT.end.x:
+		await breathe()
 		var z := OUTCROP_RECT.position.y
 		while z < OUTCROP_RECT.end.y:
 			var px := x + r.randf_range(-1.4, 1.4)
@@ -2588,7 +2649,8 @@ func _outcrops(base_mat: ShaderMaterial) -> void:
 	for i in 3:
 		meshes.append(_rock_mesh(320 + i, 7, Vector2(0.5, 0.78), lr, 1))
 		xf.append([])
-	_talus(r, xf)
+	await _talus(r, xf)
+	await breathe()
 	# 구역(OUTCROP_CELL 사방)마다 바위를 한 메시로 합쳐 그린다. MultiMesh 하나로 그리면 곶 전체가 한 덩어리라서,
 	# 곶이 화면이나 그림자의 끝에 조금만 걸려도 모든 바위를 그렸다 (집 안에서도 삼각형이 15만 개 늘었다).
 	var arrays := []
@@ -2668,6 +2730,7 @@ var tree_meshes := {} # "pine-a" -> Mesh
 func _tree_library() -> void:
 	var seen := {}
 	for sp in TREE_SPECIES:
+		await breathe()
 		var path := "res://assets/vegetation/%s.glb" % sp
 		if not ResourceLoader.exists(path): continue
 		var scn: Node = (load(path) as PackedScene).instantiate()
@@ -2715,10 +2778,11 @@ func _leaf_material(m: BaseMaterial3D) -> ShaderMaterial:
 	return l
 
 func _trees() -> void:
-	_tree_library()
+	await _tree_library()
 	if tree_meshes.is_empty(): return
 	# 가까운 나무: 자리의 숲의 바닥이 짙으면 가문비나무와 소나무, 풀밭과 마당에서는 자작나무를 많이 둔다
 	for it in terrain.trees:
+		await breathe()
 		var x: float = it[0]
 		var z: float = it[1]
 		var forest := _splat_at(x, z).a
@@ -2743,8 +2807,10 @@ func _trees() -> void:
 			var tr := (0.16 if sp == "birch" else 0.24) * s
 			(obstacles if it[2] else _late).append({"seg": true, "a": Vector2(x, z), "b": Vector2(x, z), "r": tr + 0.08})
 		stems.append([Vector2(x, z), sp, s])
-	_shrubs()
-	_forest()
+	await breathe()
+	await _shrubs()
+	await breathe()
+	await _forest()
 
 # 나무를 묻는 깊이: 비탈에서는 줄기의 아래쪽 절반이 드러나 허공에서 끊긴 것처럼 보였다(독립 평가자 둘). 줄기의 굵기에 기울기를 곱한 만큼 더 묻는다 (#28)
 func _sink(x: float, z: float, s: float) -> float:
@@ -2843,6 +2909,7 @@ func _shrubs() -> void:
 		if in_bounds(p.x, p.y) or clump.get_noise_2d(p.x, p.y) < -0.12: continue
 		spots.append([p, 1.0])
 	for it in spots:
+		await breathe()
 		if it[1] < 1.0: continue
 		var p: Vector2 = it[0]
 		if not _shrub_free(p, 0.75): continue
@@ -3187,25 +3254,37 @@ func _forest() -> void:
 	var f: Dictionary = terrain.forest
 	var n := int(f.n)
 	var data := _bytes(int(f.off), n * 5 * 4).to_float32_array()
-	var stand := _forest_stands(data, n)
-	# 심지 않는 나무의 몫까지 난수를 뽑아 둔다. 난수의 차례를 뒤의 풀과 돌이 함께 쓰므로, 뽑는 수가 바뀌면 풀밭의 자리가 모두
-	# 바뀐다. 그러면 나무만 고친 판에서 풀 덩어리 하나가 화면의 끝에 걸려 삼각형이 5만 개 늘어난 것으로 재진다.
+	var stand: PackedVector2Array
 	var shade := PackedFloat32Array()
-	for t in n: shade.append(rng.randf())
-	# 집 쪽 벽의 맨바위에 붙어 자라는 키 작은 자작나무 (#30)
-	var extra := _wall_shrubs(data, n)
-	data.append_array(extra)
-	for t in extra.size() / 5:
-		stand.append(Vector2(extra[t * 5 + 3], 0.5))
-		shade.append(2.0 + fmod(t * 0.6180339, 1.0)) # 1.5보다 크면 셰이더가 덤불로 그린다
-	n += extra.size() / 5
-	var woods := _slope_woods(data, n) if woods_on else PackedFloat32Array()
-	data.append_array(woods)
-	for t in woods.size() / 5:
-		stand.append(Vector2(woods[t * 5 + 3], 0.5))
-		shade.append(fmod(t * 0.7548777, 1.0))
-	n += woods.size() / 5
-	if woods_on: _unlike(data, stand, geos, n)
+	if planted.has("rng"): # 미리 셈한 숲 (PLANTED)
+		data = planted.forest[0]
+		stand = planted.forest[1]
+		shade = planted.forest[2]
+		n = planted.forest[3]
+		rng.state = planted.forest[4]
+	else:
+		stand = _forest_stands(data, n)
+		await breathe()
+		# 심지 않는 나무의 몫까지 난수를 뽑아 둔다. 난수의 차례를 뒤의 풀과 돌이 함께 쓰므로, 뽑는 수가 바뀌면 풀밭의 자리가 모두
+		# 바뀐다. 그러면 나무만 고친 판에서 풀 덩어리 하나가 화면의 끝에 걸려 삼각형이 5만 개 늘어난 것으로 재진다.
+		for t in n: shade.append(rng.randf())
+		# 집 쪽 벽의 맨바위에 붙어 자라는 키 작은 자작나무 (#30)
+		var extra := _wall_shrubs(data, n)
+		await breathe()
+		data.append_array(extra)
+		for t in extra.size() / 5:
+			stand.append(Vector2(extra[t * 5 + 3], 0.5))
+			shade.append(2.0 + fmod(t * 0.6180339, 1.0)) # 1.5보다 크면 셰이더가 덤불로 그린다
+		n += extra.size() / 5
+		var woods := _slope_woods(data, n) if woods_on else PackedFloat32Array()
+		data.append_array(woods)
+		for t in woods.size() / 5:
+			stand.append(Vector2(woods[t * 5 + 3], 0.5))
+			shade.append(fmod(t * 0.7548777, 1.0))
+		n += woods.size() / 5
+		await breathe()
+		if woods_on: _unlike(data, stand, geos, n)
+		if planting: planted["forest"] = [data, stand, shade, n, rng.state]
 	var tiles := {}
 	for t in n:
 		if stand[t].y <= 0.0: continue
@@ -3215,6 +3294,7 @@ func _forest() -> void:
 		if not tiles.has(key): tiles[key] = []
 		tiles[key].append(t)
 	for key in tiles:
+		await breathe()
 		var ids: Array = tiles[key]
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -3325,6 +3405,12 @@ func _grass() -> void:
 	grass_mat = mat
 	mat.set_shader_parameter("patch_noise", noise_a)
 	var mesh := _clump_mesh()
+	if planted.has("rng"):
+		for q in planted.grass:
+			_grass_chunk(mesh, q)
+			await breathe()
+		rng.state = planted.rng
+		return
 	# 풀은 땅의 풀 밀도(bake.py가 굽는다: 자갈, 바위, 흙, 물 밑에는 나지 않고 숲의 바닥에서는 성기다)를 따라
 	# 8 m 덩어리로 심는다. 집 둘레에서는 처마 밑과 문 앞의 길이 성기다.
 	var chunk := 8.0
@@ -3392,27 +3478,91 @@ func _grass() -> void:
 				var us := under_rng.randf_range(0.9, 1.3)
 				var ub := Basis(Vector3.UP, under_rng.randf() * TAU).scaled(Vector3(us, us * under_rng.randf_range(0.4, 0.75), us))
 				keep.append([Transform3D(ub, Vector3(ux, height(ux, uz), uz)), under_rng.randf()])
-			grass_base.append(nbase)
 			# 평평한 덩어리에서는 기울기를 재지 않는다. 풀을 심는 시간이 늘어나지 않게 한다
 			var steep := false
 			for a in 9: steep = steep or _slope(x0 + chunk * 0.5 * (a % 3), z0 + chunk * 0.5 * (a / 3)) > 0.12
-			var mm := MultiMesh.new()
-			mm.transform_format = MultiMesh.TRANSFORM_3D
-			mm.use_custom_data = true
-			mm.mesh = mesh
-			mm.instance_count = keep.size()
-			for i in keep.size():
-				mm.set_instance_transform(i, lay(keep[i][0]) if steep else keep[i][0])
-				mm.set_instance_custom_data(i, Color(keep[i][1], 0, 0, 0))
-			var mi := MultiMeshInstance3D.new()
-			mi.multimesh = mm
-			mi.material_override = mat
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(mi)
-			grass_chunks.append(mi)
-			grass_counts.append(keep.size())
-			grass_centers.append(Vector2(x0 + chunk / 2.0, z0 + chunk / 2.0))
+			var buf := PackedFloat32Array()
+			buf.resize(keep.size() * 16)
+			for i in keep.size(): _stick_in(buf, i, lay(keep[i][0]) if steep else keep[i][0], keep[i][1])
+			_grass_chunk(mesh, [nbase, Vector2(x0 + chunk / 2.0, z0 + chunk / 2.0), buf])
+			await breathe()
 	if nx > 18: rng.state = old_state
+	if planting: planted["rng"] = rng.state
+
+# 풀 덩어리 하나를 붙인다. q는 [밑풀을 뺀 수, 가운데, MultiMesh의 숫자들]
+func _grass_chunk(mesh: Mesh, q: Array) -> void:
+	var mi := _tufts(mesh, q[2], grass_mat)
+	add_child(mi)
+	grass_base.append(q[0])
+	grass_chunks.append(mi)
+	grass_counts.append(mi.multimesh.instance_count)
+	grass_centers.append(q[1])
+	if planting: planted.grass.append(q)
+
+# 풀을 심는 셈은 켜는 시간의 3분의 2를 차지했다. 폰용 판을 만들 때 미리 셈해서 data/planted.bin에 넣고(--test=plant), 켤 때는 읽기만
+# 한다. 판 번호가 맞지 않으면(이 저장소에서 바로 켤 때) 전처럼 그 자리에서 셈한다. 자리와 난수의 차례는 둘이 같다 (#100, Claude가 정한 결정)
+# 만든 농장을 견줄 숫자들. 난수의 상태가 같으면 그 앞의 자리도 모두 같다 (--test=boot)
+var made := {}
+func _sum() -> Dictionary:
+	var h := 0
+	for i in grass_chunks.size(): h = hash([h, grass_base[i], grass_counts[i], grass_centers[i]])
+	for t in tall_tiles: h = hash([h, t[1], t[2], t[3]])
+	return {"rng": rng.state, "obstacles": obstacles.size(), "feet": feet.size(), "stems": stems.size(), "grass": grass_chunks.size(), "tall": tall_tiles.size(), "sum": h, "children": get_child_count()}
+
+# 켤 때 쓰는 그림과 모델을 여러 일꾼이 한꺼번에 미리 읽는다. 하나씩 읽으면 그때마다 로딩 아이콘이 멈춘다. 목록은 --test=plant가 적는다
+var _held := [] # 다 만들 때까지 쥐고 있는다
+func _fetch() -> void:
+	if slice <= 0: return
+	var l: Array = planted.get("loads", []).filter(func(f): return ResourceLoader.exists(f))
+	for f in l: ResourceLoader.load_threaded_request(f)
+	for f in l:
+		while ResourceLoader.load_threaded_get_status(f) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			await get_tree().process_frame
+			_drawn = Time.get_ticks_msec()
+		_held.append(ResourceLoader.load_threaded_get(f))
+		await breathe()
+
+const PLANTED := "res://data/planted.bin"
+var planted := {}
+var planting := false # 셈한 것을 planted에 모은다 (--test=plant)
+var planted_from := PLANTED # 시험이 다른 파일을 읽힌다
+
+func _read_planted() -> void:
+	if planting:
+		planted = {"key": ProjectSettings.get_setting("application/config/version"), "grass": [], "tall": []}
+		return
+	planted = {}
+	if not FileAccess.file_exists(planted_from): return
+	var f := FileAccess.open_compressed(planted_from, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+	var d = f.get_var() if f != null else null
+	if d is Dictionary and d.get("key", "") == ProjectSettings.get_setting("application/config/version"): planted = d
+
+func save_planted(path: String) -> bool:
+	var f := FileAccess.open_compressed(path, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+	return f != null and f.store_var(planted)
+
+# MultiMesh의 숫자: 하나에 16개(자리와 방향 12, 색으로 쓰는 난수 4)
+func _stick_in(buf: PackedFloat32Array, i: int, t: Transform3D, c: float) -> void:
+	var o := i * 16
+	for r in 3:
+		buf[o + r * 4] = t.basis.x[r]
+		buf[o + r * 4 + 1] = t.basis.y[r]
+		buf[o + r * 4 + 2] = t.basis.z[r]
+		buf[o + r * 4 + 3] = t.origin[r]
+	buf[o + 12] = c
+
+func _tufts(mesh: Mesh, buf: PackedFloat32Array, m: Material) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = mesh
+	mm.instance_count = buf.size() / 16
+	mm.buffer = buf
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
 
 # 다발을 땅의 기울기에 맞춰 눕힌다: 수평으로 심으면 비탈 아래쪽 잎의 밑동이 허공에 떠서, 어두운 밑동이 매달린 뭉치로 보였다.
 # 줄기는 그대로 곧게 서고 밑면만 기운다. 평평한 땅의 다발은 바뀌지 않는다 (#31, Claude가 정한 결정)
@@ -3547,6 +3697,11 @@ func _tall_tufts() -> void:
 	mm_.set_shader_parameter("fade_end", 62.0)
 	mm_.set_shader_parameter("near_start", 15.0)
 	mm_.set_shader_parameter("near_end", 25.0)
+	if planted.has("rng") and not planting:
+		for q in planted.tall:
+			_tall_tile(mesh, ms if q[0] else mm_, q)
+			await breathe()
+		return
 	var tiles := {}
 	var hp := Vector2(house_pos.x, house_pos.z)
 	for slope in [true, false]:
@@ -3555,6 +3710,7 @@ func _tall_tufts() -> void:
 		var z0 := -104.0 if slope else -60.0
 		var z1 := -26.0 if slope else 34.0
 		for k in int((x1 - x0) * (z1 - z0) * (TALL_SLOPE if slope else TALL_MEADOW)):
+			if k % 500 == 0: await breathe()
 			var x := r.randf_range(x0, x1)
 			var z := r.randf_range(z0, z1)
 			var u := r.randf()
@@ -3584,23 +3740,22 @@ func _tall_tufts() -> void:
 		tiles[key].append([q[0], q[1] * TAU, lerpf(1.1, 2.3, q[2]), lerpf(0.6, 1.0, q[3]), q[4]])
 	for key in tiles:
 		var at := Vector3((key[1] + 0.5) * UNDER_TILE, 0.0, (key[2] + 0.5) * UNDER_TILE)
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_custom_data = true
-		mm.mesh = mesh
-		mm.instance_count = tiles[key].size()
+		var buf := PackedFloat32Array()
+		buf.resize(tiles[key].size() * 16)
 		for i in tiles[key].size():
 			var q: Array = tiles[key][i]
 			var bt := lay(Transform3D(Basis(Vector3.UP, q[1]).scaled(Vector3(q[2], q[2] * q[3], q[2])), q[0]))
-			mm.set_instance_transform(i, Transform3D(bt.basis, bt.origin - at))
-			mm.set_instance_custom_data(i, Color(q[4], 0, 0, 0))
-		var mi := MultiMeshInstance3D.new()
-		mi.multimesh = mm
-		mi.material_override = ms if key[0] else mm_
-		mi.position = at
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_add("talltufts", mi)
-		tall_tiles.append([mi, Vector2(at.x, at.z), tiles[key].size(), key[0]])
+			_stick_in(buf, i, Transform3D(bt.basis, bt.origin - at), q[4])
+		_tall_tile(mesh, ms if key[0] else mm_, [key[0], at, buf])
+		await breathe()
+
+# q는 [비탈인지, 가운데, MultiMesh의 숫자들]
+func _tall_tile(mesh: Mesh, m: Material, q: Array) -> void:
+	var mi := _tufts(mesh, q[2], m)
+	mi.position = q[1]
+	_add("talltufts", mi)
+	tall_tiles.append([mi, Vector2(q[1].x, q[1].z), mi.multimesh.instance_count, q[0]])
+	if planting: planted.tall.append(q)
 
 # 갈라진 바위의 턱 (#30, Claude가 정한 결정): 벼랑의 그늘에서 턱의 윗면만 해를 받으면 얇은 종잇조각처럼 튀어나와 보였다(독립 평가자
 # 둘의 지적). 실제 벼랑의 턱에는 흙이 모여 풀과 고사리가 난다. 1 m 안에서 1 m 넘게 떨어지는 자리의 완만한 윗면을 찾아

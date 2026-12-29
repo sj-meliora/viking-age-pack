@@ -20,8 +20,8 @@ func build(world: World) -> void:
 	if not ResourceLoader.exists("res://assets/ground/meadow_plants.png"): return
 	var args := OS.get_cmdline_user_args()
 	if args.has("--meadow=0"): return # 시험용: 전의 풀밭
-	_plants()
-	_bands()
+	await _plants()
+	await _bands()
 
 func ready_for(season: String) -> bool:
 	return season == "summer" and not mats.is_empty()
@@ -98,6 +98,7 @@ func _plants() -> void:
 	var tall := _noise(64, 8.0)
 	var tiles := {}
 	for k in int(242.0 * 94.0 * TRIES):
+		if k % 500 == 0: await w.breathe()
 		var x := r.randf_range(-92.0, 150.0)
 		var z := r.randf_range(-60.0, 34.0)
 		var u := r.randf()
@@ -136,6 +137,7 @@ func _bands() -> void:
 	var step := sqrt(BAND_M2)
 	var tiles := {}
 	for i in int(242.0 / step):
+		await w.breathe()
 		for j in int(94.0 / step):
 			var x := -92.0 + (i + r.randf()) * step
 			var z := -60.0 + (j + r.randf()) * step

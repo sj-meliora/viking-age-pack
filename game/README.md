@@ -43,6 +43,11 @@
 ![메인 화면의 여섯 장면](screenshots/title.jpg)
 
 - **켜면** 로고가 뜬 어두운 화면을 지나 메인 화면이 밝아진다. 뒤의 풍경은 게임의 선착장 그대로다. 계절과 시각은 켤 때마다 여섯 가지(겨울 밤의 오로라, 겨울 한낮, 여름 저녁, 여름 밤, 가을 저녁, 봄 아침) 가운데 무작위로 고르고, 바로 앞에 본 것은 빼고 고른다(사용자가 정함). 목록은 `scripts/title_ui.gd`의 `SCENES`다.
+- **로딩 화면:** 엔진이 띄운 로고에 이어 같은 그림을 그리고, 오른쪽 아래에서 작은 방패를 돌린다(`scripts/boot_ui.gd`, 사용자가 정함). 농장은 한 장에 14 ms씩 나눠 만들어서(`world.gd`의 `breathe`) 그동안 방패가 돈다. `await breathe()`를 쓰는 함수는 부르는 쪽도 `await`로 기다려야 한다. 빠뜨리면 뒤의 것이 먼저 만들어져 물체가 빠진다. `--test=boot`가 이것을 잡는다.
+- **미리 심은 풀:** 풀과 숲의 자리를 폰용 판을 만들 때 셈해서 `data/planted.bin`에 넣는다(`--test=plant`). 켤 때는 읽기만 한다. 판 번호가 맞지 않으면 전처럼 그 자리에서 셈하므로, 이 저장소에서 바로 켤 때에는 따로 할 일이 없다. 다만 풀, 숲, 땅을 고친 뒤에도 판 번호는 `dev`로 같으니, 이 환경에서 만든 `planted.bin`은 지우거나 다시 만든다.
+
+![로딩 화면과 메인 화면](screenshots/title-boot.jpg)
+
 - **시작하기**를 누르면 동그란 버튼의 테두리가 금빛으로 차고, 다 차면 고리가 한 번 퍼지면서 카메라가 주인공에게 다가간다. 조이스틱과 버튼은 1.5초 뒤부터 서서히 나타난다. 보던 계절과 시각이 이어진다. (연출은 사용자가 시켰고, 모양과 시간은 Claude가 정한 결정)
 - **할 일의 버튼**은 시작한 뒤 3 m를 걸을 때까지 뜨지 않는다. 배 곁에서 시작하지만 먼저 움직여 보게 한다. (사용자가 정함)
 - **미리 준비하기:** 메인 화면이 떠 있는 동안 원해를 조금씩 만들어 둔다. 평소에는 한 장에 1.5 ms, 테두리가 차는 동안과 설정 창이 열린 동안에는 10 ms까지 쓴다. 준비가 끝났으면 테두리는 0.9초 만에 차고, 덜 끝났어도 5초쯤이면 들어간다. 남은 것은 놀이 중에 이어서 한다. 화면이 밝아지기 전의 어두운 몇 장에서는 카메라를 집과 밭으로 돌려 그쪽의 셰이더를 준비한다.
@@ -820,6 +825,8 @@ tools/godot.sh --headless -- --test=walkto # 지도에서 고른 곳까지 스�
 tools/godot.sh -- --test=mapfilm --looks=sea:summer:late:north:left --panel=1 --out=/tmp/map # 미니맵의 그림 (맵:계절:시각:위쪽:자리)
 tools/godot.sh --headless -- --test=title  # 메인 화면: 장면, 버튼의 크기와 자리, 시작할 때의 카메라 (#100)
 tools/godot.sh --fixed-fps 30 -- --test=titlefilm --only=0,1 --set=1 --go=0.5,1.4 --out=/tmp/title   # 메인 화면과, 시작을 누른 뒤를 굽는다
+tools/godot.sh --headless -- --test=plant   # 풀과 숲을 미리 심어 data/planted.bin에 적는다
+tools/godot.sh --headless -- --test=boot    # 켤 때처럼 나눠 만든 농장이 한 번에 만든 농장과 같은지, 로딩하는 동안 화면이 멈추지 않는지 (plant 다음에)
 tools/godot.sh -- --test=firsttime --warm=1 --only=toward-house,원해   # 처음 가는 곳마다 멈추는 시간과 새로 준비하는 셰이더의 수. --warm=1은 메인 화면의 준비를 마친 뒤에 잰다. 화면이 있어야 돈다(--headless는 멈춘다)
 tools/godot.sh --fixed-fps 30 -- --test=uifilm --who=wife --out=/tmp/ui   # 화면의 시안을 얹을 바탕 다섯 장 (#98, design/ui_options.cjs)
 tools/godot.sh --headless -- --test=hitch   # 달리는 동안 셈이 한 장에 몰리는지 (#26)

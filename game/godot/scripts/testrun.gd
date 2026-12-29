@@ -143,7 +143,7 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not (args.get("test", "") == "bench" and args.has("pace")) and not args.get("test", "") in ["title", "motion", "camera", "animals", "people", "use", "interact", "talk", "lines", "voice", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "walkto", "debugui"]:
+	if not (args.get("test", "") == "bench" and args.has("pace")) and not args.get("test", "") in ["title", "boot", "plant", "motion", "camera", "animals", "people", "use", "interact", "talk", "lines", "voice", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "walkto", "debugui"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -201,6 +201,8 @@ func _ready() -> void:
 		"title": await _title()
 		"firsttime": await _firsttime()
 		"titlefilm": await _titlefilm()
+		"boot": _boot()
+		"plant": _plant()
 	get_tree().quit()
 
 func _stick(x: float, y: float, m: float) -> Dictionary:
@@ -5323,3 +5325,38 @@ func _firsttime() -> void:
 			if round == 1 and j[0] in ["시작", "걸어가기 격자"]: continue
 			var r: Dictionary = await visit.call(j[0], j[1])
 			print("%d번째 %-14s 부르기 %7.1f ms  가장 긴 장 %7.1f ms  새 셰이더 %s" % [round + 1, r.name, r.call, r.max, r.new])
+
+const GLBS := ["longhouse.glb", "wattle.glb", "garden.glb", "sheaves.glb", "bridge.glb", "catch.glb", "birch.glb", "pine.glb", "spruce.glb"]
+
+# 풀을 미리 심어 파일로 적는다. 농장을 견줄 숫자도 함께 적어서 --test=boot가 읽는다 (.github/workflows/hero-walk-android.yml)
+func _plant() -> void:
+	var out: String = args.get("out", World.PLANTED)
+	main.world.planted["sum"] = main.world.made
+	# 켤 때 미리 읽을 것: 지금 쓰고 있는 그림과 셰이더, 그리고 꺼내 쓰고 놓아주는 모델
+	var loads := []
+	var walk := func(me: Callable, d: String) -> void:
+		for f in ResourceLoader.list_directory(d):
+			var q := d.path_join(f)
+			if f.ends_with("/"): me.call(me, q.trim_suffix("/"))
+			elif ResourceLoader.has_cached(q) or f in GLBS: loads.append(q)
+	for d in ["res://assets", "res://shaders"]: walk.call(walk, d)
+	main.world.planted["loads"] = loads
+	var ok: bool = main.world.save_planted(out)
+	print("풀을 미리 심기: ", "통과" if ok else "적지 못함", "  %.1f MB, 미리 읽을 것 %d개, 켜는 시간 %d ms" % [FileAccess.get_file_as_bytes(out).size() / 1e6, loads.size(), Time.get_ticks_msec()])
+
+# 켤 때처럼 쉬어 가며, 미리 심은 풀을 읽어 만든 농장이 한 번에 만든 농장(--test=plant)과 같은지, 로딩하는 동안 화면이 얼마나 자주
+# 그려지는지 본다 (#100)
+func _boot() -> void:
+	var bad := []
+	var b: BootUI = main.title.boot
+	print("로딩: %d장, 가장 긴 장 %.0f ms, 메인 화면까지 %d ms" % [b.frames, b.worst, Time.get_ticks_msec()])
+	if b.frames < 30: bad.append("로딩하는 동안 화면이 %d장만 그려짐" % b.frames)
+	if not main.world.planted.has("sum"): bad.append("미리 심은 풀을 읽지 못함 (--test=plant를 먼저 돌린다)")
+	else:
+		var one: Dictionary = main.world.planted.sum
+		var two: Dictionary = main.world.made
+		if one != two: bad.append("나눠 만든 농장이 다름: %s, %s" % [one, two])
+	if not main.at_title(): bad.append("메인 화면이 뜨지 않음")
+	for k in TitleUI.WARM + 2: main.step(1.0 / 30.0)
+	if b.gone < 0.0: bad.append("로딩 화면이 걷히지 않음")
+	print("로딩 화면 시험: ", "통과" if bad.is_empty() else str(bad))

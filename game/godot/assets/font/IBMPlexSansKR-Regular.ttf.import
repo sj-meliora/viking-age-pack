@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://dv5iii8exg826"
-path="res://.godot/imported/IBMPlexSansKR-Bold.ttf-a4dbeaa59658f9b6d2c235fcda9a8753.fontdata"
+uid="uid://c5ma701ujq2t3"
+path="res://.godot/imported/IBMPlexSansKR-Regular.ttf-e3fa5e439101d450acb4ca2b9d637594.fontdata"
 
 [deps]
 
-source_file="res://assets/font/IBMPlexSansKR-Bold.ttf"
-dest_files=["res://.godot/imported/IBMPlexSansKR-Bold.ttf-a4dbeaa59658f9b6d2c235fcda9a8753.fontdata"]
+source_file="res://assets/font/IBMPlexSansKR-Regular.ttf"
+dest_files=["res://.godot/imported/IBMPlexSansKR-Regular.ttf-e3fa5e439101d450acb4ca2b9d637594.fontdata"]
 
 [params]
 

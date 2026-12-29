@@ -230,6 +230,15 @@ jobs:
           # 게임의 "재기" 결과에 판 번호와 커밋을 띄운다 (scripts/bench.gd)
           sed -i "s/^config\/version=.*/config\/version=\"${version} (${GITHUB_SHA::7})\"/" project.godot
           mkdir -p ../build
+          # 풀을 미리 심어 앱에 넣는다. 켜는 시간이 크게 준다. 판 번호를 바꾼 뒤에 해야 게임이 읽는다 (scripts/world.gd의 PLANTED)
+          for t in "plant:풀을 미리 심기" "boot:로딩 화면 시험"; do
+            timeout 300 ~/godot/godot --headless --path . -- "--test=${t%%:*}" > "../${t%%:*}.log" 2>&1 < /dev/null || true
+            if ! grep "${t#*:}: 통과" "../${t%%:*}.log" || grep "SCRIPT ERROR" "../${t%%:*}.log"; then
+              echo "::error::${t#*:}(--test=${t%%:*})이 통과하지 못함"
+              tail -20 "../${t%%:*}.log"
+              exit 1
+            fi
+          done
           ~/godot/godot --headless --path . --export-release Android ../build/hero-walk.apk > ../export.log 2>&1 || true
           if [ ! -s ../build/hero-walk.apk ]; then
             grep -E "ERROR|error" ../export.log | head -20 | sed 's/^/::error::/'

@@ -114,14 +114,28 @@ var hud_t := 0.0
 
 func _ready() -> void:
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
+	# 시험은 한 번에 만든다. 켤 때는 로딩 화면을 띄우고, 사이사이 화면을 그리며 만든다 (#100)
+	var boot: BootUI = null
+	if not testing() or "--test=boot" in OS.get_cmdline_user_args():
+		Engine.max_fps = 60
+		boot = BootUI.new()
+		add_child(boot)
+		await get_tree().process_frame
 	world = World.new()
 	add_child(world)
-	world.build()
+	if boot != null:
+		world.visible = false # 만드는 동안 물에 비친 그림이 덜 된 농장을 그리지 않는다
+		world.process_mode = Node.PROCESS_MODE_DISABLED
+		world.slice = BUILD_MS
+	world.planting = "--test=plant" in OS.get_cmdline_user_args()
+	await world.build()
 	world.gust_rng.randomize() # 바람이 부는 때는 켤 때마다 다르다. 시험에서는 testrun.gd가 씨앗을 고정한다
 	hero = Hero.new()
 	hero.world = world
 	add_child(hero)
+	await world.breathe()
 	hero.use_rig("outfit", "full")
+	await world.breathe()
 	# 처음 자리: 마당에 서서 선착장과 건너편 벽의 폭포 쪽을 본다 (pipeline/terrain/bake.py가 정한다)
 	var st: Dictionary = world.terrain.start
 	hero.place(st.pos[0], st.pos[1], st.hero_yaw)
@@ -144,7 +158,9 @@ func _ready() -> void:
 	camera.far = 2500
 	camera.cull_mask = 0xFFFFF & ~world.REFLECT_LAYER # 물에 비친 그림만 그리는 판은 반사 카메라만 본다
 	add_child(camera)
+	await world.breathe()
 	_build_ui()
+	await world.breathe()
 	var vc := ConfigFile.new()
 	vc.load(SETTINGS_PATH)
 	var pick := int(vc.get_value("view", "fps", Pace.ORDER[0]))
@@ -156,8 +172,14 @@ func _ready() -> void:
 	_apply_quality()
 	_update_camera(0.0, true)
 	_start_sound()
-	if testing(): hint_later()
+	world.slice = 0
+	world._held.clear()
+	world.visible = true
+	world.process_mode = Node.PROCESS_MODE_INHERIT
+	booted = true
+	if testing() and boot == null: hint_later()
 	else: open_title()
+	if boot != null: title.boot = boot
 	# 시험 (game/tests/): 명령줄에 --test=... 가 있을 때만 붙는다
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--device-test="):
@@ -170,6 +192,9 @@ func _ready() -> void:
 			tr.main = self
 			add_child(tr)
 			break
+
+const BUILD_MS := 14 # 켤 때 한 장에 농장을 만드는 시간(ms). 로딩 아이콘이 고르게 돌 만큼 짧고, 켜는 시간을 많이 늘리지 않을 만큼 길다
+var booted := false # 다 만들었다
 
 # 시험으로 켰는가. 시험은 메인 화면을 거치지 않고 바로 마당에서 시작한다
 func testing() -> bool:
@@ -723,6 +748,7 @@ func _exit_tree() -> void:
 	walker._finish()
 
 func _process(dt: float) -> void:
+	if not booted: return
 	_track_pace()
 	if pace_fps > 0: dt = clock.take(Time.get_ticks_usec(), pace_fps, screen_hz)
 	if paused: return
