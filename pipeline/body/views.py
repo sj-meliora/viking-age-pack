@@ -3,8 +3,8 @@
     python3 pipeline/body/views.py <설정.json> <작업 폴더> <결과.jpg> 이름=<glb>[@<그 glb의 작업 폴더>] [...] [--reuse]
 
 - 작업 폴더에는 make.py가 만든 see.npz와 down.npz가 있어야 한다 (그림의 축척과 자리).
-- glb마다 같은 폴더의 <이름>-limb.png와 함께 게임의 assets/people/에 넣고, 가져오기를 한 뒤, 시험(--test=film)으로 세 방향을 찍는다.
-  다 찍으면 assets/people/의 두 파일을 저장소의 결과(설정의 views.restore)로 되돌린다.
+- glb마다 같은 폴더의 <인물>-*.png(텍스처와 각도별 빛 지도)와 함께 게임의 assets/people/에 넣고, 가져오기를 한 뒤, 시험(--test=film)으로 세 방향을 찍는다.
+  다 찍으면 assets/people/을 처음의 내용으로 되돌리고, 설정의 views.restore는 저장소의 결과로 되돌린다.
 - 카메라는 9 m 떨어져 배꼽 높이에서 수평으로, 세로 화각 12도로 찍는다: 원근이 거의 없는 입력 그림과 같게 하려는 것이다.
 - 그림은 게임의 카메라와 같은 축척으로 다시 그려서, 원본 그림의 칸과 게임의 칸에 겹쳐 그린 원본의 윤곽(빨강)이 같은 자리에 온다.
   세 방향 모두 팔을 내린 그림과 견준다(pictures.down, down_left, down_back). 설정에 down_left나 down_back이 없으면 그 방향은 T 자세 그림과 견준다.
@@ -13,7 +13,7 @@
   발바닥으로 높이를, 두 그림에서 같은 모습인 다리(무릎 아래에서 발목 위)의 가운데로 가로의 자리를 맞춘다.
   (사용자: "결과가 나올때마다 인게임 내에서, 팔 내린 앞 옆 뒤랑 비교한 스크린샷을 첨부해", 12-27)
 - glb 뒤에 @작업 폴더를 붙이면 T 자세로도 찍어서 T 자세 그림 세 장과 견준다(<결과>-t.jpg). T 자세는 보기 전용 glb로 만든다: 그 작업 폴더의
-  move.npz에서 서 있기(idle)를 T 자세(bones.npz의 쉬는 자세, 발바닥을 땅에 놓음)로 바꿔 glb.py로 쓴다. 게임의 코드는 바꾸지 않는다.
+  move.npz에서 서 있기(idle)를 T 자세(bones.npz의 쉬는 자세, 발바닥을 땅에 놓음)로 바꿔 glb.py로 쓰고, 텍스처와 빛 지도는 glb 곁의 것을 넣는다. 게임의 코드는 바꾸지 않는다.
   (사용자: "T자 포즈하고도 비교해. 그럼 비교는 총 6번을 하는거야", 12-27)
 - 원본의 윤곽은 모형과 같은 자리에 놓는다: 그림의 축척은 0.1.102의 머리에 맞춰 정했으므로, glb마다 동작 속 머리가 묶은 자세보다 오른 만큼
   (judge.Glb.head_rise: 발바닥을 땅에 놓으려고 몸 전체를 올린 몫) 윤곽도 올린다. 그림의 다리(엉덩관절과 발목 사이)는 모형과 같은
@@ -40,12 +40,21 @@ FONT = "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"
 REUSE = False                                                                                  # --reuse: 이미 찍은 그림이 있으면 판만 다시 만든다
 
 
+KEPT = {}                                                                                      # 게임 폴더에서 덮어쓴 파일의 처음 내용
+
+
+def beside(glb):
+    """glb와 함께 게임에 넣을 그림: 같은 폴더의 <인물>-*.png(몸과 얼굴의 텍스처, 각도별 빛 지도)"""
+    d = os.path.dirname(os.path.abspath(glb)); who = os.path.basename(glb).split("-")[0]; return sorted(os.path.join(d, f) for f in os.listdir(d) if f.startswith(who + "-") and f.endswith(".png"))
+
+
 def shoot(cfg, glb, out):
     """glb 하나를 게임에 넣고 세 방향을 찍는다. 반환: 방향 이름 → 그림 경로. REUSE면 이미 찍은 그림이 다 있을 때 다시 찍지 않는다"""
     V = cfg["views"]; people = os.path.join(GAME, "assets", "people"); base = os.path.splitext(os.path.basename(glb))[0]
     done = {k: os.path.join(out, "%s-v0-c%d-000.png" % (V["time"], i)) for i, k in enumerate(V["angles"])}
     if REUSE and all(os.path.exists(f) for f in done.values()): return done
-    for src in (glb, os.path.join(os.path.dirname(glb), base + "-limb.png")): shutil.copy(src, people)
+    for src in [glb] + beside(glb):
+        to = os.path.join(people, os.path.basename(src)); KEPT.setdefault(to, open(to, "rb").read() if os.path.exists(to) else None); shutil.copy(src, to)
     with open(os.path.join(out, "import.log"), "w") as f: subprocess.run([GODOT, "--headless", "--path", GAME, "--import"], stdout=f, stderr=subprocess.STDOUT, timeout=1500)
     cams = ",".join("%g:%g:%g:%g" % (a, V["distance"], V["height"], V["height"]) for a in V["angles"].values())
     args = ["sh", "tools/godot.sh", "--fixed-fps", "30", "--", "--test=film", "--who=" + V["who"], "--scale=0.5", "--out=" + out, "--times=" + V["time"],
@@ -54,8 +63,8 @@ def shoot(cfg, glb, out):
     return {k: os.path.join(out, "%s-v0-c%d-000.png" % (V["time"], i)) for i, k in enumerate(V["angles"])}
 
 
-def tpose_glb(cfg, work, dest):
-    """작업 폴더의 몸을 T 자세로 세운 보기 전용 glb를 dest에 쓴다(서 있기 동작이 T 자세다). 반환: glb 경로"""
+def tpose_glb(cfg, work, dest, glb):
+    """작업 폴더의 몸을 T 자세로 세운 보기 전용 glb를 dest에 쓴다(서 있기 동작이 T 자세다). 텍스처와 빛 지도는 glb 곁의 것을 쓴다: glb.py는 바탕 그림을 적으므로, 그대로 찍으면 칠을 고친 것이 T 자세의 칸에 보이지 않는다(12-29에 그렇게 찍힌 것을 찾았다). 반환: glb 경로"""
     import move as MV
     tw = os.path.join(dest, "tpose-work"); shutil.rmtree(tw, ignore_errors=True); os.makedirs(tw)
     for f in os.listdir(work):
@@ -71,11 +80,13 @@ def tpose_glb(cfg, work, dest):
     with open(os.path.join(dest, "tpose-glb.log"), "w") as f:
         r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "glb.py"), cfg["_path"], tw, out], stdout=f, stderr=subprocess.STDOUT)
     if r.returncode: raise SystemExit("T 자세 glb를 쓰지 못했다: " + os.path.join(dest, "tpose-glb.log"))
+    for src in beside(glb): shutil.copy(src, out)
     return os.path.join(out, cfg["export"]["name"] + ".glb")
 
 
 def restore(cfg):
     people = os.path.join(GAME, "assets", "people")
+    for to, old in KEPT.items(): os.remove(to) if old is None else open(to, "wb").write(old)
     for src in cfg["views"]["restore"]: shutil.copy(C.at(src), people)
     # 파일만 되돌리면 게임은 마지막에 찍은 판의 캐시(.godot/imported)를 계속 쓴다
     subprocess.run([GODOT, "--headless", "--path", GAME, "--import"], stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, timeout=1500)
@@ -223,7 +234,7 @@ def main(cfg_path, work, out_path, specs):
             d = os.path.join(work, "views", name.replace(" ", "_").replace("/", "_")); os.makedirs(d, exist_ok=True)
             shots.append((name, shoot(cfg, os.path.abspath(glb), d), rise_of(glb), glb))
             if gwork:
-                dt = os.path.join(d, "t"); os.makedirs(dt, exist_ok=True); tg = tpose_glb(cfg, gwork, dt)
+                dt = os.path.join(d, "t"); os.makedirs(dt, exist_ok=True); tg = tpose_glb(cfg, gwork, dt, glb)
                 tshots.append((name, shoot(cfg, tg, dt), rise_of(tg), tg))
     finally:
         restore(cfg)

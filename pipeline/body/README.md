@@ -118,7 +118,11 @@ python3 pipeline/body/plain.py pipeline/body/lady.json <작업 폴더>          
 MODELS=<모델 폴더> python3 pipeline/body/bodyscore.py pipeline/body/lady.json <작업 폴더> <결과 폴더> "이름=<glb>:<작업>/흰빛,<작업>/낮"
 ```
 
-몸의 텍스처와 빛 지도를 다시 만드는 차례는 아래와 같다. 바탕은 `pipeline/results/lady/work/limb-base.png`(몸의 텍스처)와 `work/neck-turn.png`(목의 빛 지도)다. 사이마다 게임에서 찍은 그림이 필요하다.
+몸의 텍스처와 빛 지도를 다시 만드는 차례는 아래와 같다. 바탕은 `pipeline/results/lady/work/limb-base.png`(몸의 텍스처)와 `work/neck-turn.png`(목의 빛 지도)다. 사이마다 게임에서 찍은 그림이 필요하다. 이 차례는 설정의 `body_make`에 적혀 있고, 아래의 명령 하나로 돌린다. 단계마다 결과를 남기므로 `--from=<번호>`로 중간부터 다시 돌릴 수 있고, `--dry`를 붙이면 돌릴 명령만 보여 준다.
+
+```
+MODELS=<모델 폴더> python3 pipeline/body/facemake.py pipeline/body/lady.json <촬영장> <결과 폴더> --what=body_make --made=<make.py의 작업 폴더>
+```
 
 1. 바탕을 모델에 입혀 찍고, `bodylight.py`로 몸 전체의 빛 지도를 만든다. 몸의 빛 지도를 이미 입힌 모델을 찍었으면 그 지도의 `.json`을 마지막 인자로 준다. 주지 않으면 남은 차이만 재서 빛이 3분의 1로 약해진다. 고른 빛의 폴더 뒤에 쉼표를 붙여 낮의 폴더도 주면(`흰빛,낮`) 두 빛의 가운데에 맞춘다.
 2. 다시 찍고 `bodypaint.py`로 칠한다. 두 번 되풀이한다.

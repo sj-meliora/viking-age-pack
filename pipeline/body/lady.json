@@ -6957,6 +6957,13 @@
   "limit": 1.0,
   "tint": 0.4
  },
+ "body_make": {
+  "note": "몸의 텍스처와 빛 지도를 바탕 그림부터 명령 하나로 다시 만드는 차례(facemake.py --what=body_make). 12-29에 손으로 돌린 차례를 옮겼다. 차례는 Claude가 정한 결정이다",
+  "who": "lady",
+  "look": "pipeline/results/lady/lady-day.json",
+  "start": {"swim.glb": "pipeline/results/lady/lady-swim.glb", "swim-limb.png": "pipeline/results/lady/work/limb-base.png", "swim-turn-neck.png": "pipeline/results/lady/work/neck-turn.png", "skin.png": "pipeline/results/lady/lady-skin.png", "turn-skin.png": "pipeline/results/lady/lady-turn-skin.png", "turn-hair.png": "pipeline/results/lady/lady-turn-hair.png"},
+  "steps": ["shoot body", "bodylight", "shoot body", "bodypaint", "shoot body", "bodypaint", "evenskin first", "shoot body", "bodypaint", "evenskin", "bowpaint", "cuppaint", "bottompaint", "shoot body", "reliefpaint", "shoot body", "bodyscore"]
+ },
  "face_make": {
   "note": "얼굴을 처음의 그림부터 명령 하나로 다시 만드는 차례(facemake.py). 12-28과 12-29에 손으로 돌린 차례를 옮겼다. 차례는 Claude가 정한 결정이다",
   "who": "lady",
