@@ -6,6 +6,7 @@
 머리카락은 뼈로 움직이므로 쉬는 자세가 아니라 서 있기의 평균 자세에서 잰다: 가로와 높이마다 등의 뒤 끝과 머리카락의 앞면, 뒷면을 재서 앞면은 등에 gap만 남기고 붙이고, 뒷면은 옆에서 본 가장 뒤가 rear에 오게 민다.
 앞면과 뒷면은 법선으로 나누고(깊이로 나누면 물결진 뒷면이 구겨진다), 옮긴 거리를 점마다 뼈의 회전으로 되돌려 쉬는 자세에 적는다.
 설정 hair.lay: gap(m), on [이 높이부터 아래로, 다 붙이는 높이](m), end [앞면을 두는 높이, 이 위로는 다 붙이는 높이](m), near 앞으로 미는 한도(m), rear [[높이, 뒤 끝의 자리(뒤가 +)], ...](m), most 뒤로 미는 한도(m), small 이보다 삼각형이 적은 조각은 통째로 앞이나 뒤로 옮긴다
+설정 hair.lay.roll: 귀 뒤에서 말려 내려오는 뭉치의 끝을 모은다. from [모으기 시작하는 높이, 다 모으는 높이](m), size [뭉치로 볼 삼각형의 수, 부터, 까지], with 이 거리 안의 잔머리는 함께 옮긴다(m)
 """
 import json, os, struct, sys
 import numpy as np
@@ -37,7 +38,7 @@ def smooth(A, s=1.2):
     k = np.isfinite(A); return np.where(k, gaussian_filter(np.where(k, A, 0), s) / np.maximum(gaussian_filter(k.astype(float), s), 1e-6), np.nan)
 
 
-def weld(p): return np.unique(np.round(p["pos"] * 1e4).astype(int), axis=0, return_inverse=True)[1].ravel()
+def weld(p, unit=1e4): return np.unique(np.round(p["pos"] * unit).astype(int), axis=0, return_inverse=True)[1].ravel()
 
 
 def normal(X, p):
@@ -54,6 +55,20 @@ def neighbours(p):
         for _ in range(n): x = .5 * x + .5 * (A @ x)
         return x[k]
     return run
+
+
+def roll(gl, b, prim, R):
+    """귀 뒤에서 말려 내려오는 머리 뭉치(양쪽에 하나씩)의 아래 끝을 큰 머리카락의 가장자리로 모은다. 그대로 두면 끝이 칼로 자른 듯 평평해서 걸을 때 어깨 뒤에 짙고 반듯한 조각으로 보인다(12-30)"""
+    ref = {q_n: q for me in gl.g["meshes"] for q in me["primitives"] for q_n in [gl.g["materials"][q["material"]]["name"]]}; V = {n: view(gl, b, ref[n]["attributes"]["POSITION"]) for n in ("hair", "strand")}
+    k = weld(prim["hair"], 1e5); T = k[prim["hair"]["tri"]]; c = connected_components(coo_matrix((np.ones(2 * len(T)), (np.r_[T[:, 0], T[:, 1]], np.r_[T[:, 1], T[:, 2]])), (k.max() + 1,) * 2), False)[1]; size = np.bincount(c[T[:, 0]], minlength=c.max() + 1); lab = c[k]; P = np.array(V["hair"]); big = lab == size.argmax()
+    side = [l for l in np.nonzero((size >= R["size"][0]) & (size < R["size"][1]))[0] if P[lab == l, 1].min() < R["from"][1] + .03]; m = np.isin(lab, side); w = step((R["from"][0] - P[:, 1]) / (R["from"][0] - R["from"][1])); d, i = cKDTree(P[big]).query(P, k=12); g = 1 / (d + .004); to = (P[big][i] * (g / g.sum(1, keepdims=True))[..., None]).sum(1)
+    D = np.where(m[:, None], (to - P) * w[:, None], 0); near = neighbours(prim["hair"]); D = np.stack([near(D[:, q], 6) for q in range(3)], 1) * m[:, None]; t = cKDTree(P[m]); small = ~m & (size[lab] < R["size"][0])
+    for n, X, on in (("hair", P, small), ("strand", np.array(V["strand"]), np.ones(len(V["strand"]), bool))):   # 뭉치에 붙은 잔머리와 얇은 조각도 함께 옮긴다
+        d, i = t.query(X[on], k=6); g = 1 / (d + .002); V[n][on] += ((D[m][i] * (g / g.sum(1, keepdims=True))[..., None]).sum(1) * step((R["with"] - d[:, 0]) / R["with"] * 1.5)[:, None]).astype(np.float32)
+    V["hair"][m] += D[m].astype(np.float32); print("말린 머리 뭉치 %d개의 아래 끝을 큰 머리카락으로 모음: 가장 많이 %.0f mm" % (len(side), np.linalg.norm(D, axis=1).max() * 1000))
+    for n in V:
+        a = gl.g["accessors"][ref[n]["attributes"]["POSITION"]]
+        if "min" in a: a["min"], a["max"] = V[n].min(0).tolist(), V[n].max(0).tolist()
 
 
 def lay(src, dst, D):
@@ -74,6 +89,7 @@ def lay(src, dst, D):
             i = q["attributes"]["POSITION"]; V = view(gl, b, i); assert len(V) == len(P); V += np.einsum("nij,nj->ni", np.linalg.inv(A[n][:, :3, :3]), np.c_[np.zeros((len(m), 2)), -m]).astype(np.float32); a = gl.g["accessors"][i]
             if "min" in a: a["min"], a["max"] = V.min(0).tolist(), V.max(0).tolist()
             print("%s 등에 얹음: 앞으로 %.0f mm, 뒤로 %.0f mm까지" % ({"hair": "머리카락을", "strand": "잔머리를"}[n], -m.min() * 1000, m.max() * 1000))
+    if "roll" in D: roll(gl, b, prim, D["roll"])
     j = json.dumps(gl.g, ensure_ascii=False, separators=(",", ":")).encode(); j += b" " * (-len(j) % 4); b += b"\0" * (-len(b) % 4)
     open(dst, "wb").write(struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(j) + 8 + len(b)) + struct.pack("<II", len(j), 0x4E4F534A) + j + struct.pack("<II", len(b), 0x004E4942) + bytes(b))
 
