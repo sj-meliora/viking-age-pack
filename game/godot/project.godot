@@ -5,15 +5,17 @@ config_version=5
 
 [application]
 
-config/name="Hero Walk"
-config/description="주인공이 걷고 뛰는 시험용 게임"
+config/name="Heirs of Norvegr"
+config/description="노르베그의 후예"
 config/version="dev"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 run/max_fps=40
 config/icon="res://icon.svg"
-boot_splash/bg_color=Color(0.56, 0.62, 0.66, 1)
-boot_splash/show_image=false
+boot_splash/bg_color=Color(0.035, 0.043, 0.059, 1)
+boot_splash/show_image=true
+boot_splash/image="res://assets/title/splash.png"
+boot_splash/stretch_mode=0
 
 [autoload]
 

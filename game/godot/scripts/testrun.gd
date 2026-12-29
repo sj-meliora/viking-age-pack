@@ -143,7 +143,7 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not (args.get("test", "") == "bench" and args.has("pace")) and not args.get("test", "") in ["motion", "camera", "animals", "people", "use", "interact", "talk", "lines", "voice", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "walkto", "debugui"]:
+	if not (args.get("test", "") == "bench" and args.has("pace")) and not args.get("test", "") in ["title", "motion", "camera", "animals", "people", "use", "interact", "talk", "lines", "voice", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "walkto", "debugui"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -198,6 +198,8 @@ func _ready() -> void:
 		"mapfilm": await _mapfilm()
 		"debugui": await _debugui()
 		"uifilm": await _uifilm()
+		"title": await _title()
+		"titlefilm": await _titlefilm()
 	get_tree().quit()
 
 func _stick(x: float, y: float, m: float) -> Dictionary:
@@ -5111,3 +5113,111 @@ func _uifilm() -> void:
 		main.hush() # 원해로 나갈 때 뜨는 안내 글을 지운다
 		for i in 6: await RenderingServer.frame_post_draw # 하늘빛을 다시 굽는다
 		_save(out.path_join(name + ".png"))
+
+# 메인 화면의 시험 (#100): 장면마다 계절과 시각이 맞는지, 놀이의 화면이 숨고 조작이 막히는지, 버튼이 충분히 크고 겹치지 않는지,
+# 무작위로 고를 때 같은 것이 잇달아 나오지 않는지, 시작을 누르면 카메라가 튀지 않고 놀이의 자리로 가는지, 재기가 늘 여름에서 도는지
+func _title() -> void:
+	var bad := []
+	var dt := 1.0 / 30.0
+	main.ui_root.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	main.ui_root.size = Vector2(1560, 720)
+	for i in TitleUI.SCENES.size():
+		main.open_title(i)
+		var s: Array = TitleUI.SCENES[i]
+		for k in 12: main.step(dt)
+		if main.world.season != s[0] or main.time_pick != s[1]: bad.append("장면 %d의 계절과 시각이 %s %s" % [i, main.world.season, main.time_pick])
+	if not TitleUI.SCENES.any(func(s): return s[0] == "winter" and s[1] == "night" and s[2] == "sun"): bad.append("겨울 밤의 오로라가 없음")
+	var seen := {}
+	var last := -1
+	for i in 80:
+		var r: int = main.title._roll()
+		if r == last: bad.append("같은 장면이 잇달아 나옴")
+		last = r
+		seen[r] = true
+	if seen.size() != TitleUI.SCENES.size(): bad.append("나오지 않는 장면이 있음: %s" % [seen.keys()])
+	var t: TitleUI = main.title
+	for shape in [Vector2(1560, 720), Vector2(1600, 1000)]: # 폰과 태블릿
+		main.ui_root.size = shape
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var area := Rect2(Vector2.ZERO, shape)
+		var l := [t.logo.get_global_rect(), t.btn_set.get_global_rect(), t.btn_start.get_global_rect()]
+		var mm: float = main.act_ui._mm()
+		for k in 3:
+			if not area.encloses(l[k]): bad.append("%s에서 %d번이 화면 밖: %s" % [shape, k, l[k]])
+			for j in k: if l[j].intersects(l[k]): bad.append("%s에서 %d번과 %d번이 겹침" % [shape, j, k])
+		if l[1].size.y / mm < 9.6 or l[2].size.y / mm < 9.6: bad.append("%s에서 버튼이 작음: %.1f mm, %.1f mm" % [shape, l[1].size.y / mm, l[2].size.y / mm])
+	main.ui_root.size = Vector2(1560, 720)
+	await get_tree().process_frame
+	# 떠 있는 동안: 손가락을 대도 움직이지 않고, 놀이의 화면이 보이지 않는다
+	main.open_title(1)
+	var at: Vector3 = main.hero.position
+	var push := func(e: InputEvent) -> void: get_viewport().push_input(e, true)
+	var e := InputEventScreenTouch.new()
+	e.position = Vector2(300, 400)
+	e.pressed = true
+	push.call(e)
+	var g := InputEventScreenDrag.new()
+	g.position = Vector2(300, 300)
+	push.call(g)
+	for k in 60: main.step(dt)
+	if main.hero.position.distance_to(at) > 0.02: bad.append("메인 화면에서 주인공이 움직임")
+	if main.input.stick != null: bad.append("메인 화면에서 조이스틱이 잡힘")
+	for c in [main.input, main.act_ui, main.btn_debug, main.debug_top, main.settings_ui.button, main.hint, main.minimap]:
+		if c.is_visible_in_tree(): bad.append("메인 화면에서 보임: %s" % c)
+	if t.dark.visible: bad.append("어둠이 걷히지 않음")
+	t.btn_set.pressed.emit()
+	if not main.settings_ui.panel.is_visible_in_tree(): bad.append("설정이 열리지 않음")
+	main.step(dt)
+	if t.ui.visible: bad.append("설정 창과 로고가 겹쳐 보임")
+	# 시작: 카메라가 한 장에 튀는 거리와, 다 간 뒤의 자리
+	t.btn_start.pressed.emit()
+	var was: Vector3 = main.camera.global_position
+	var jump := 0.0
+	for k in 120:
+		main.step(dt)
+		jump = maxf(jump, main.camera.global_position.distance_to(was))
+		was = main.camera.global_position
+	if jump > 0.12: bad.append("시작할 때 카메라가 한 장에 %.2f m 튐" % jump)
+	if t.visible or main.at_title() or main.camera.h_offset != 0.0: bad.append("시작한 뒤에도 메인 화면이 남음")
+	if absf(main.cam.dist - TitleUI.PLAY_DIST) > 0.01 or absf(main.cam.pitch - TitleUI.PLAY_PITCH) > 0.01: bad.append("시작한 뒤의 카메라: 거리 %.2f, 각 %.2f" % [main.cam.dist, main.cam.pitch])
+	if main.settings_ui.panel.visible or not main.settings_ui.button.visible or not main.input.visible: bad.append("놀이의 화면이 돌아오지 않음")
+	at = main.hero.position
+	for k in 60: _step(dt, _stick(1, 0, 0.5))
+	if main.hero.position.distance_to(at) < 0.5: bad.append("시작한 뒤 걷지 못함")
+	t.plain()
+	if main.world.season != "summer" or main.time_pick != "late": bad.append("재기 앞에 여름으로 돌아가지 않음")
+	main.open_title(0)
+	main.world.set_season("autumn")
+	t.plain()
+	if main.world.season != "autumn": bad.append("사용자가 고른 계절을 재기가 바꿈")
+	print("메인 화면 시험: ", "통과" if bad.is_empty() else str(bad), "  카메라 %.3f m/장" % jump)
+
+# 메인 화면을 굽는다. --only=0,1: 장면의 번호, --go=0.6,1.4: 시작을 누르고 그만큼 지난 뒤도, --set=1: 설정 창을 연 것도
+func _titlefilm() -> void:
+	var out: String = args.get("out", "user://title")
+	DirAccess.make_dir_recursive_absolute(out)
+	main.set_debug(false)
+	var dt := 1.0 / 30.0
+	for n in str(args.get("only", ",".join(range(TitleUI.SCENES.size()).map(func(i): return str(i))))).split(",", false):
+		main.open_title(int(n))
+		if args.has("up"): main.cam.pitch = TitleUI.PITCH + float(args.up)
+		if args.has("yaw"): main.cam.yaw = float(args.yaw)
+		main._update_camera(0.0, true)
+		for i in 75: main.step(dt)
+		for i in 6: await RenderingServer.frame_post_draw
+		_save(out.path_join("t%s.png" % n))
+		if args.has("set"):
+			main.title.btn_set.pressed.emit()
+			main.step(dt)
+			for i in 2: await RenderingServer.frame_post_draw
+			_save(out.path_join("t%s-set.png" % n))
+		if not args.has("go"): continue
+		main.title.start()
+		var now := 0.0
+		for g in str(args.go).split_floats(","):
+			while now < g:
+				main.step(dt)
+				now += dt
+			for i in 2: await RenderingServer.frame_post_draw
+			_save(out.path_join("t%s-go%.1f.png" % [n, g]))

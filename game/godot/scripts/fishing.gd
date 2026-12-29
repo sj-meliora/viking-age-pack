@@ -220,7 +220,7 @@ func step(dt: float, stick: Dictionary) -> void:
 	if _stick > 0.4 and phase in ["hold", "sink", "jig"] and t > 0.3: _away()
 	if ride.main.sea.wx.wild > CHOP and phase in ["hold", "sink", "jig"]:
 		_away()
-		ride.main.show_toast("파도가 높아져서 줄을 걷어요.")
+		ride.main.show_toast("파도가 높아져 줄을 걷습니다.")
 	var before := depth
 	match phase:
 		"set":

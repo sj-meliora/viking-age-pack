@@ -20,7 +20,12 @@ func setup(m) -> void:
 	button.offset_right = -18
 	button.offset_top = 18
 	button.offset_bottom = 18 + 62
-	panel.add_theme_stylebox_override("panel", main._panel_style(0.9))
+	var look := StyleBoxFlat.new() # 메인 화면과 같은 어두운 바탕에 흰 글자 (#100)
+	look.bg_color = Color(0.055, 0.063, 0.082, 0.92)
+	look.set_corner_radius_all(18)
+	look.set_content_margin_all(30)
+	panel.add_theme_stylebox_override("panel", look)
+	panel.theme = _dark()
 	panel.visible = false
 	add_child(panel)
 	panel.set_anchors_and_offsets_preset(PRESET_CENTER)
@@ -35,6 +40,22 @@ func setup(m) -> void:
 	var close: Button = main._button(rows, "닫기", func(): panel.visible = false)
 	close.custom_minimum_size.y = 62
 	main.input.blockers.append_array([button, panel])
+
+func _dark() -> Theme:
+	var t := Theme.new()
+	t.set_color("font_color", "Label", Color(1, 1, 1, 0.9))
+	for s in ["normal", "hover", "pressed"]:
+		var b := StyleBoxFlat.new()
+		b.bg_color = Color(1, 1, 1, 0.85 if s == "pressed" else 0.08)
+		b.border_color = Color(1, 1, 1, 0.28)
+		b.set_border_width_all(2)
+		b.set_corner_radius_all(31)
+		b.content_margin_left = 24
+		b.content_margin_right = 24
+		t.set_stylebox(s, "Button", b)
+	for c in ["font_color", "font_hover_color", "font_focus_color"]: t.set_color(c, "Button", Color.WHITE)
+	t.set_color("font_pressed_color", "Button", Color(0.1, 0.1, 0.1))
+	return t
 
 func pick(title: String, all: Array, now: String, done: Callable) -> void:
 	var row := HBoxContainer.new()

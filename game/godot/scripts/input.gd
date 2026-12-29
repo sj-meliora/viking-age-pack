@@ -13,6 +13,13 @@ var look := {} # 손가락 번호 -> 지난 자리
 var look_delta := Vector2.ZERO
 var zoom := 1.0
 var used := false
+var asleep := false: # 메인 화면이 떠 있는 동안에는 조이스틱과 화면 돌리기를 받지 않는다
+	set(v):
+		asleep = v
+		stick = null
+		look.clear()
+		look_delta = Vector2.ZERO
+		zoom = 1.0
 var override = null # 시험에서 조이스틱의 값을 직접 넣는다
 var blockers: Array[Control] = [] # 이 위에서 시작한 터치는 조작으로 쓰지 않는다 (버튼)
 var radius := 75.0
@@ -45,6 +52,7 @@ func _blocked(p: Vector2) -> bool:
 	return false
 
 func _input(e: InputEvent) -> void:
+	if asleep: return
 	if e is InputEventScreenTouch:
 		var p := _to_local(e.position)
 		if e.pressed:
@@ -91,6 +99,7 @@ func _to_local(p: Vector2) -> Vector2:
 # 움직이는 방향(화면 기준: x는 오른쪽, y는 아래)과 미는 정도(0~1), 뛰는지
 func vector() -> Dictionary:
 	if override != null: return override
+	if asleep: return {"x": 0.0, "y": 0.0, "m": 0.0, "run": false}
 	if stick != null:
 		var v: Vector2 = stick.d / radius
 		var m := minf(1.0, v.length())

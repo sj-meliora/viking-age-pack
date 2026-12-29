@@ -38,6 +38,17 @@
 - **Forward+를 고른 이유:** Godot의 Mobile 렌더러에는 SSAO와 SSS가 없다. 두 기기는 Vulkan 1.3을 지원하는 플래그십이라 Forward+를 쓴다. Vulkan을 열지 못하는 기기에서는 OpenGL ES 3(Compatibility)로 물러난다(`rendering_device/fallback_to_opengl3`).
 - three.js 시제품(`game/web`)은 Godot 판이 같은 일을 하게 된 뒤 지웠다. 커밋한 적은 없다.
 
+## 메인 화면 (#100)
+
+![메인 화면의 여섯 장면](screenshots/title.jpg)
+
+- **켜면** 로고가 뜬 어두운 화면을 지나 메인 화면이 밝아진다. 뒤의 풍경은 게임의 선착장 그대로다. 계절과 시각은 켤 때마다 여섯 가지(겨울 밤의 오로라, 겨울 한낮, 여름 저녁, 여름 밤, 가을 저녁, 봄 아침) 가운데 무작위로 고르고, 바로 앞에 본 것은 빼고 고른다(사용자가 정함). 목록은 `scripts/title_ui.gd`의 `SCENES`다.
+- **시작하기**를 누르면 화면을 끊지 않고 카메라가 주인공에게 다가가며 놀이가 시작된다. 보던 계절과 시각이 이어진다. (Claude가 정한 결정)
+- **재기**는 메인 화면이 고른 계절 그대로면 늦은 오후의 여름으로 되돌린 뒤에 돈다. 그래야 앞의 결과와 견줄 수 있다. (Claude가 정한 결정)
+- **저장이 없다.** 게임의 저장은 다른 마일스톤에서 한다(사용자가 정함). 그때 "이어하기"와 "새 게임"을 넣는다.
+- **시험(`--test=`, `--device-test=`)으로 켜면** 메인 화면을 거치지 않고 마당에서 시작한다.
+- **글과 말투:** 화면의 글은 모두 IBM Plex Sans KR([`assets/font/`](godot/assets/font))이고, 알림은 "~니다"로 쓴다(사용자가 정함).
+
 ## 조작
 
 | 손 | 하는 일 |
@@ -802,6 +813,8 @@ tools/godot.sh --headless -- --test=minimap # 미니맵의 지도 그림이 게�
 tools/godot.sh --headless -- --test=mapui  # 미니맵이 맵마다 보이고 숨는지, 겹치지 않는지, 눌리는지 (#91, #92)
 tools/godot.sh --headless -- --test=walkto # 지도에서 고른 곳까지 스스로 걸어가는지 (#93)
 tools/godot.sh -- --test=mapfilm --looks=sea:summer:late:north:left --panel=1 --out=/tmp/map # 미니맵의 그림 (맵:계절:시각:위쪽:자리)
+tools/godot.sh --headless -- --test=title  # 메인 화면: 장면, 버튼의 크기와 자리, 시작할 때의 카메라 (#100)
+tools/godot.sh --fixed-fps 30 -- --test=titlefilm --only=0,1 --set=1 --go=0.5,1.4 --out=/tmp/title   # 메인 화면과, 시작을 누른 뒤를 굽는다
 tools/godot.sh --fixed-fps 30 -- --test=uifilm --who=wife --out=/tmp/ui   # 화면의 시안을 얹을 바탕 다섯 장 (#98, design/ui_options.cjs)
 tools/godot.sh --headless -- --test=hitch   # 달리는 동안 셈이 한 장에 몰리는지 (#26)
 tools/godot.sh -- --test=bench --seg=1 --out=/tmp/bench   # 재기와 사진을 이 환경에서 확인한다 (자리마다 1초)

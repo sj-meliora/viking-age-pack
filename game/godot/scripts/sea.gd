@@ -244,7 +244,7 @@ func enter() -> void:
 	main.place_pace()
 	main.ride.auto.prepare(self)
 	main._hide_hint()
-	if not _shown: main.show_toast("조이스틱을 밀면 노를 저어요. " + ("새가 모여 도는 곳에 고기가 있어요." if world.birds_awake > 0.5 else "밤에는 새가 날지 않아요. 줄은 어디서나 내릴 수 있어요."))
+	if not _shown: main.show_toast("조이스틱을 밀면 노를 젓습니다. " + ("새가 모여 도는 곳에 고기가 있습니다." if world.birds_awake > 0.5 else "밤에는 새가 날지 않습니다. 줄은 어디서나 내릴 수 있습니다."))
 	_shown = true
 	follow(main.camera)
 

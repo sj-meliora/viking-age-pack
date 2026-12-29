@@ -83,6 +83,7 @@ var btn_debug: Button
 var debug_on := false
 var minimap: Minimap # 미니맵 (#91)
 var settings_ui: SettingsUI
+var title: TitleUI # 메인 화면 (#100). 시험에서는 띄우지 않는다
 var sheet: MapSheet # 확대 지도 (#93)
 var walker := Walker.new() # 지도에서 고른 곳까지 스스로 걸어가기 (#93)
 var toast: Label
@@ -155,8 +156,8 @@ func _ready() -> void:
 	_apply_quality()
 	_update_camera(0.0, true)
 	_start_sound()
-	var t := get_tree().create_timer(9.0)
-	t.timeout.connect(func(): _hide_hint())
+	if testing(): hint_later()
+	else: open_title()
 	# 시험 (game/tests/): 명령줄에 --test=... 가 있을 때만 붙는다
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--device-test="):
@@ -169,6 +170,26 @@ func _ready() -> void:
 			tr.main = self
 			add_child(tr)
 			break
+
+# 시험으로 켰는가. 시험은 메인 화면을 거치지 않고 바로 마당에서 시작한다
+func testing() -> bool:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--test=") or a.begins_with("--device-test="): return true
+	return false
+
+func open_title(which := -1) -> void:
+	if title == null:
+		title = TitleUI.new()
+		ui_root.add_child(title)
+		ui_root.move_child(title, settings_ui.get_index()) # 설정 창은 메인 화면 위에 뜬다
+		title.setup(self, which)
+	else: title._open(which)
+
+func at_title() -> bool:
+	return title != null and title.on
+
+func hint_later() -> void: # 조작 안내를 잠깐 보였다가 지운다
+	get_tree().create_timer(9.0).timeout.connect(func(): _hide_hint())
 
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
@@ -296,7 +317,7 @@ func _build_ui() -> void:
 	input.blockers.append_array([b1, b2])
 
 	hint = Label.new()
-	hint.text = "왼쪽: 움직이기 (끝까지 밀면 뛰기) · 오른쪽: 화면 돌리기 · 두 손가락: 당기고 밀기"
+	hint.text = "왼쪽: 이동, 끝까지 밀면 달리기   오른쪽: 화면 회전   두 손가락: 확대와 축소"
 	hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	hint.position.y -= 56
@@ -306,7 +327,7 @@ func _build_ui() -> void:
 # 디버그 버튼들을 펴고 접는다 (사용자가 정함, 2026-12-28). 접으면 상태 글자까지 사라져 풍경과 미니맵만 남는다. 고른 것을 기억한다
 func set_debug(on: bool, save := false) -> void:
 	debug_on = on
-	debug_top.visible = on or (bench != null and bench.running) # 재는 동안에는 남은 시간이 보여야 한다
+	debug_top.visible = _debug_wanted() # 재는 동안에는 남은 시간이 보여야 한다
 	btn_debug.self_modulate.a = 1.0 if on else 0.55
 	if not save: return
 	var cfg := ConfigFile.new()
@@ -314,8 +335,12 @@ func set_debug(on: bool, save := false) -> void:
 	cfg.set_value("view", "debug", on)
 	cfg.save(SETTINGS_PATH)
 
+func _debug_wanted() -> bool:
+	return (debug_on or (bench != null and bench.running)) and not at_title()
+
 func _theme() -> Theme:
 	var t := Theme.new()
+	t.default_font = preload("res://assets/font/IBMPlexSansKR-Medium.ttf")
 	t.default_font_size = 22
 	t.set_stylebox("panel", "PanelContainer", _panel_style(0.55))
 	t.set_stylebox("normal", "Button", _panel_style(0.68))
@@ -356,6 +381,7 @@ func start_bench() -> void:
 		bench.finished.connect(_on_bench_done)
 	result_panel.visible = false
 	_hide_hint()
+	if title != null: title.plain()
 	bench.start()
 
 func _on_bench_done(r: Dictionary) -> void:
@@ -732,6 +758,7 @@ func step(dt: float) -> void:
 	hero.set_bounce(lerpf(world.bounce, 0.012, hero_in_k))
 	var look := input.take_look()
 	var stick := input.vector()
+	if title != null: title.step(dt)
 	if sea.on: sea.tick(dt)
 	stick = walker.drive(dt, stick)
 	if not ride.step(dt, stick) and not use.step(dt, stick) and not talk.step(dt, stick): hero.step(dt, stick, cam.yaw)
@@ -760,7 +787,7 @@ func _press(i: int) -> void:
 func _use_ui(dt: float) -> void:
 	var l: Array = ["", ""]
 	var title := ""
-	if bench and bench.running: pass
+	if (bench and bench.running) or at_title(): pass
 	elif ride.busy(): l = ride.labels()
 	elif use.busy(): l = use.labels()
 	elif talk.busy():
@@ -957,7 +984,7 @@ func _update_hud(dt: float) -> void:
 	hud_t += dt
 	if hud_t < 0.5: return
 	hud_t = 0.0
-	if debug_top.visible != (debug_on or (bench != null and bench.running)): set_debug(debug_on)
+	if debug_top.visible != _debug_wanted(): set_debug(debug_on)
 	if bench and bench.running:
 		status_label.text = bench.progress()
 		return
