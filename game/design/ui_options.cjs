@@ -173,6 +173,9 @@ const NAMES2 = [['SAGA OF LOFOTEN', '사가 오브 로포텐'], ['NORTHBORN', '�
 pages['ui-names2'] = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">${NAMES2.map(([e, t], i) => `<div style="zoom:.496">${cap(`<span style="font-size:50px;color:#2b1d12;margin:0">${i + 1}. ${t}</span>`)}${screen('title',
   at('left:0;top:0;width:1100px;height:400px;background:radial-gradient(ellipse at 0% 0%,#080a12b3,#080a1200 70%)', '') +
   at('left:92px;top:64px', `<div class="name" style="font:70px L;letter-spacing:.2em;color:#fff;white-space:nowrap">${e}</div><div class="name" style="font:28px S;letter-spacing:.3em;color:#ecd8a8;margin-top:10px">${t}</div>`) + low(['새 게임', '설정']) + plain(go('이어하기', '여름 저녁, 선착장')))}</div>`).join('')}</div>`;
+// 셋째 판: 둘째 판의 구조를 한글로 푼 것. 한글을 크게, 영문을 작게 쓴다
+const NAMES3 = [['로포텐의 후예', 'HEIRS OF LOFOTEN'], ['로포텐의 사가', 'SAGA OF LOFOTEN'], ['북방의 후예', 'HEIRS OF THE NORTH'], ['북해의 아들들', 'SONS OF THE NORTH SEA'], ['재의 아이들', 'CHILDREN OF ASH'], ['북방인', 'NORTHBORN']];
+pages['ui-names3'] = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">${NAMES3.map(([t, e], i) => `<div style="zoom:.496">${cap(`<span style="font-size:50px;color:#2b1d12;margin:0">${i + 1}. ${t}</span>`)}${named(t, e)}</div>`).join('')}</div>`;
 (async () => {
   fs.mkdirSync(out, { recursive: true });
   const b = await chromium.launch();
