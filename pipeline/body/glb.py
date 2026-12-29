@@ -194,6 +194,8 @@ def main(cfg_path, out, dest):
         one, back = np.unique(limb["src"], return_index=True)[1], np.unique(limb["src"], return_inverse=True)[1]; Nr = normals(limb["pos"][one], back[limb["tri"]]); moved = np.linalg.norm(limb["pos"] - before, axis=1) > 1e-5; limb["nrm"] = np.where(moved[:, None], Nr[back], limb["nrm"])
     if "fine" in cfg:
         import fine; limb = fine.refine(limb, cfg["fine"])
+    if "upper_back" in cfg:                                                        # 어깨뼈 높이의 윗등이 모나게 튀어나온 것을 들인다(12-30)
+        import upperback; limb = upperback.soften(limb, cfg["upper_back"])
     HD.temple(cfg, hp); skin = head_mesh(hp, names, "skin", bn, dn["v"])
     hair, strand, lash = (head_mesh(hp, names, k) for k in ("hair", "strand", "lash")); strand = no_fins(strand, cfg.get("hair", {}).get("fins"))
     if cfg.get("hair", {}).get("back"):                                                     # 어깨 아래의 머리: 옆에서 보면 원본보다 12~20 mm 얇고, 뒤에서 보면 아래로 갈수록 좁아지지 않았다(12-29). 높이마다 뒤로 밀고 가운데로 모은다
@@ -211,9 +213,14 @@ def main(cfg_path, out, dest):
         import neckslim; far = []
         for nm in ("skin", "limb", "hair", "strand"): q, d = neckslim.slim(locals()[nm], cfg["neck_slim"]); far.append("%s %.1f" % (nm, d.max() * 1000)); skin, limb, hair, strand = (q if nm == k else v for k, v in (("skin", skin), ("limb", limb), ("hair", hair), ("strand", strand)))
         print("목을 좁힘: 가장 많이 들인 거리(mm) " + ", ".join(far))
-    if cfg.get("hair", {}).get("open"):                                                     # 옆머리의 앞끝을 승모의 등성이 뒤로 물린다(12-30)
-        import hairopen; HO = cfg["hair"]["open"]; body = np.r_[limb["pos"], skin["pos"]]; bn = np.r_[limb["nrm"], skin["nrm"]]; line = hairopen.edges(hair["pos"], HO)
-        for nm, q in (("머리카락", hair), ("잔머리", strand)): d = hairopen.pull(q["pos"], line, HO, body, bn); print("%s의 앞끝을 뒤로 물림: 가장 많이 %.0f mm, 1 cm 넘게 옮긴 점 %d개" % (nm, np.linalg.norm(d - q["pos"], axis=1).max() * 1000, (np.linalg.norm(d - q["pos"], axis=1) > .01).sum())); q["pos"] = d
+    HR = cfg.get("hair", {})                                                                # 옆머리를 손본다(hairopen.py, 12-30): 좁은 쪽을 넓히고, 앞끝을 승모의 등성이 뒤로 물리고, 잔머리 띠를 붙인다
+    if any(k in HR for k in ("even", "open", "tuck")): import hairopen
+    if "even" in HR: hair["pos"] = hairopen.even(hair["pos"], HR["even"])
+    if "open" in HR:
+        HO = HR["open"]; body = np.r_[limb["pos"], skin["pos"]]; bn = np.r_[limb["nrm"], skin["nrm"]]; line = hairopen.edges(hair["pos"], HO)
+        for nm, q in (("머리카락", hair), ("잔머리", strand)): d = hairopen.pull(q["pos"], line, HO, body, bn); far = np.linalg.norm(d - q["pos"], axis=1); print("%s의 앞끝을 뒤로 물림: 가장 많이 %.0f mm, 1 cm 넘게 옮긴 점 %d개" % (nm, far.max() * 1000, (far > .01).sum())); q["pos"] = d
+    if "tuck" in HR:
+        from PIL import Image; strand["pos"] = hairopen.tuck(strand, hair["pos"], np.asarray(Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", HR["tuck"]["texture"])).convert("RGBA"))[..., 3] / 255., HR["tuck"])
     w = Writer()
     # 뼈: 노드의 자리는 부모에 대한 상대값 (뿌리만 C를 곱한다)
     Wg = np.einsum("ij,njk->nik", np.block([[CB, np.zeros((3, 1))], [np.zeros((1, 3)), np.ones((1, 1))]]), rest)
@@ -259,6 +266,7 @@ def main(cfg_path, out, dest):
         if err > 1e-3: raise SystemExit("내보낸 동작이 move.npz와 다르다")
     fit = (cfg.get("shoulder_fit") or {}).get("on") or []
     if fit: import shoulderfit; shoulderfit.fit(path, path, cfg["shoulder_fit"], fit)      # 어깨를 원본의 옆모습에 맞춰 깎고 관절을 옮긴다. 확인을 마친 뒤에 한다
+    if "lay" in HR: import hairlay; hairlay.lay(path, path, HR["lay"])                      # 어깨 아래의 머리카락을 등에 얹고 옆에서 본 두께를 맞춘다
     tri = sum(len(p["tri"]) for p in (skin, limb, hair, strand, lash)); vert = sum(len(p["pos"]) for p in (skin, limb, hair, strand, lash))
     print("%s: %.1f MB, 점 %d, 삼각형 %d (살 %d, 몸 %d, 머리카락 %d, 가닥 %d, 속눈썹 %d), 뼈 %d, 동작 %s"
           % (path, os.path.getsize(path) / 1e6, vert, tri, len(skin["tri"]), len(limb["tri"]), len(hair["tri"]), len(strand["tri"]), len(lash["tri"]), len(names), E["clips"]))

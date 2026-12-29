@@ -23,3 +23,33 @@ def pull(P, line, o, body, bn):
     for _ in range(4):
         d, i = tree.query(Q, k=6); g = ((Q[:, None] - body[i]) * bn[i]).sum(-1).mean(1); bad = (g < o["gap"]) & free & (d[:, 0] < .04) & (z > o["front"][0][0]); n = bn[i].mean(1); n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-6); Q[bad] += n[bad] * (o["gap"] - g[bad])[:, None]
     return Q
+
+
+def outer(P, s, h, w=.012):
+    """높이마다 머리카락의 바깥 끝(가운데에서의 거리)"""
+    v = np.array([(s * P[m, 0]).max() if (m := np.abs(P[:, 2] - z) < w).any() else np.nan for z in h]); return gaussian_filter1d(np.interp(h, h[~np.isnan(v)], v[~np.isnan(v)]), 1.5)
+
+
+def even(P, E):
+    """큰 머리카락의 바깥 끝이 왼쪽과 오른쪽에서 다르면 좁은 쪽을 넓힌다. E: z [시작, 끝](m), most 가장 많이 넓히는 배율, side [가운데에서 이만큼 안은 두고, 이만큼 밖은 다 옮김]"""
+    h = np.arange(E["z"][0], E["z"][1] + .001, .01); W = {s: outer(P, s, h) for s in (-1, 1)}; Q = P.copy(); most = 0
+    for s in (-1, 1):
+        k = np.clip(np.maximum(W[s], W[-s]) / W[s], 1, E["most"]) - 1; f = np.minimum(np.clip((h - h[0]) / .03, 0, 1), np.clip((h[-1] - h) / .03, 0, 1)); m = s * P[:, 0] > 0
+        x = np.clip((np.abs(P[m, 0]) - E["side"][0]) / (E["side"][1] - E["side"][0]), 0, 1); Q[m, 0] *= 1 + np.interp(P[m, 2], h, k * f, 0, 0) * x * x * (3 - 2 * x); most = max(most, (k * f * W[s]).max())
+    print("큰 머리카락의 좁은 쪽을 넓힘: 가장 많이 %.0f mm" % (most * 1000)); return Q
+
+
+def tuck(strand, hair, alpha, T):
+    """옆머리의 바깥에 뜬 잔머리 띠(반투명한 판)를 큰 머리카락 쪽으로 옮겨 틈을 없앤다. 줄마다 텍스처에서 이어진 가장 넓은 머리카락의 안쪽 끝을 찾아, 큰 머리카락의 바깥 끝보다 over(m)만큼 안에 오게 한다. z [다 옮기는 높이, 0이 되는 높이](m)"""
+    P, uv = strand["pos"], strand["uv"]; Q = P.copy(); H, W = alpha.shape; most = {}
+    for s in (-1, 1):
+        m = np.nonzero(s * P[:, 0] > 0)[0]; U = np.round(uv[m, 0], 4); rows = []
+        for u in np.unique(U):
+            i = m[U == u]; i = i[np.argsort(s * P[i, 0])]
+            if len(i) < 3: continue
+            x = np.linspace(s * P[i[0], 0], s * P[i[-1], 0], 120); v = np.interp(x, s * P[i, 0], uv[i, 1]); c = int(np.clip(u * W, 1, W - 2)); on = np.array([alpha[int(np.clip(a * H, 0, H - 1)), c - 1:c + 2].max() for a in v]) > T["alpha"]
+            g = np.flatnonzero(np.diff(np.r_[0, on.astype(int), 0])).reshape(-1, 2)
+            if len(g): a, b = g[np.argmax(g[:, 1] - g[:, 0])]; rows.append((P[i, 2].mean(), x[a], x[b - 1], u))
+        R = np.array(rows); R = R[np.argsort(R[:, 0])]; out = outer(hair, s, R[:, 0]) if len(R) > 3 else R[:, 0] * 0; need = np.clip(R[:, 1] - (out - T["over"]), 0, None); need = gaussian_filter1d(np.maximum(need, 0), 1.2)
+        d = np.interp(P[m, 2], R[:, 0], need) * np.clip((T["z"][1] - P[m, 2]) / (T["z"][1] - T["z"][0]), 0, 1); Q[m, 0] -= s * d; most[s] = d.max()
+    print("잔머리 띠를 큰 머리카락에 붙임: 왼쪽 %.0f mm, 오른쪽 %.0f mm까지 안으로" % (most[1] * 1000, most[-1] * 1000)); return Q
