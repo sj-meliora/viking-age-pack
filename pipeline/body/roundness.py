@@ -48,7 +48,9 @@ def fit(X, T, on, sigma, to=None):
         k = np.array(k); n = N[i]; k = k[m[k] @ n > .25]
         if len(k) < 14: continue
         u = np.cross(n, [0, 0, 1.] if abs(n[2]) < .8 else [1., 0, 0]); u /= np.linalg.norm(u); v = np.cross(n, u); d = Q[k] - X[i]; x, y, z = d @ u / sigma, d @ v / sigma, d @ n; w = np.sqrt(w0[k] * np.exp(-.5 * (d * d).sum(1) / sigma ** 2)); B = np.c_[np.ones(len(k)), x, y, x * x, x * y, y * y] * w[:, None]
-        h = np.linalg.lstsq(B, z * w, rcond=1e-6)[0]; Y[i] = X[i] + n * h[0] * on[i]; g = n - (u * h[1] + v * h[2]) / sigma; g = g / np.linalg.norm(g) * on[i] + N[i] * (1 - on[i]); M[i] = g / np.linalg.norm(g)
+        h = np.linalg.lstsq(B, z * w, rcond=1e-6)[0]; r = np.abs(z - B @ h / np.maximum(w, 1e-12)); lim = max(3 * np.median(r), .0006)
+        if (r > lim).any(): c = np.minimum(1, lim / np.maximum(r, 1e-9)); h = np.linalg.lstsq(B * c[:, None], z * w * c, rcond=1e-6)[0]      # 겨드랑이에서는 팔과 몸통의 살이 가까이 있어서, 다른 쪽의 살이 섞이면 뾰족하게 솟는다. 곡면에서 먼 점의 몫을 줄여 한 번 더 맞춘다
+        Y[i] = X[i] + n * h[0] * on[i]; g = n - (u * h[1] + v * h[2]) / sigma; g = g / np.linalg.norm(g) * on[i] + N[i] * (1 - on[i]); M[i] = g / np.linalg.norm(g)
     return Y, M
 
 
