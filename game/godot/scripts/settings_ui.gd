@@ -34,6 +34,7 @@ func setup(m) -> void:
 	rows.add_theme_constant_override("separation", 12)
 	panel.add_child(rows)
 	var mm: Minimap = main.minimap
+	pick("프레임", [["30", "30 (폰이 덜 뜨거움)"], ["40", "40 (원해는 60)"], ["60", "60 (가장 부드럽게)"]], str(main.pace_pick), func(v): main._set_smooth(int(v), true))
 	pick("미니맵", [["auto", "자동 (농장에서만 숨김)"], ["on", "늘 보기"], ["off", "숨기기"]], mm.pick.show, func(v): mm.set_pick("show", v))
 	pick("지도의 위쪽", [["north", "북쪽"], ["view", "보는 쪽"]], mm.pick.up, func(v): mm.set_pick("up", v))
 	pick("지도의 자리", [["left", "왼쪽 위"], ["right", "오른쪽 위"]], mm.pick.side, func(v): mm.set_pick("side", v))
@@ -77,3 +78,11 @@ func pick(title: String, all: Array, now: String, done: Callable) -> void:
 		b.text = all[state[0]][1]
 		done.call(all[state[0]][0]))
 	picks[title] = b
+	b.set_meta("show", func(v: String) -> void: # 다른 곳(디버그의 버튼)에서 바꾼 값을 보인다
+		for i in all.size():
+			if all[i][0] == v:
+				state[0] = i
+				b.text = all[i][1])
+
+func show_pick(title: String, now: String) -> void:
+	if picks.has(title): picks[title].get_meta("show").call(now)

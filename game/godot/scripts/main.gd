@@ -17,8 +17,8 @@ const SETTINGS_PATH := "user://settings.cfg"
 # 한 초에 그리는 장수의 제한(pace.gd). Godot 4.8은 안드로이드에서 화면 버퍼를 다시 만들 때(켤 때, 다른 앱에서 돌아올 때) 이 제한을
 # 프레임 간격 조정기(Swappy)에 다시 알리지 않는다. 그러면 120 Hz 화면에서 프레임이 25, 33, 42 ms 간격으로 들쑥날쑥
 # 나가서, 게임 안의 시계로는 고른 30 fps인데도 화면이 떨린다. 그래서 1초마다 다시 알린다(#27, Claude가 정한 결정).
-var pace_fps := 40 # 지금의 장수. 시험(testrun.gd)은 0으로 두고 프레임을 하나씩 넘긴다
-var pace_pick := 40 # 사용자가 고른 장수. 화면이 고르게 낼 수 없으면 pace_fps만 30으로 낮춘다
+var pace_fps := 30 # 지금의 장수. 시험(testrun.gd)은 0으로 두고 프레임을 하나씩 넘긴다
+var pace_pick := 30 # 사용자가 고른 장수. 화면이 고르게 낼 수 없으면 pace_fps만 30으로 낮춘다
 # 자리마다의 장수 (#26, Claude가 정한 결정): 원해는 집의 것을 모두 숨겨 GPU 시간이 집의 3분의 2라서 60장까지 올린다. S24+의 0.1.196은 원해에서
 # 60장을 청하자 60장이 고르게 나갔고(고르지 않은 몫 0%), 집에서는 19~23 ms가 들어 60장(16.7 ms)이 될 수 없었다. 버튼에서 30을 고르면 어디서나 30장이다
 const PACE_SEA := 60
@@ -174,7 +174,7 @@ func _ready() -> void:
 	Spinner.mark("버튼")
 	var vc := ConfigFile.new()
 	vc.load(SETTINGS_PATH)
-	var pick := int(vc.get_value("view", "fps", Pace.ORDER[0]))
+	var pick := int(vc.get_value("view", PACE_KEY, Pace.ORDER[0]))
 	pace_cap = float(vc.get_value("view", "cap", 0.0))
 	_set_smooth(pick if pick in Pace.ORDER else Pace.ORDER[0], false)
 	if pace_fps == 30 and pace_pick == 40: pace_try = 0
@@ -623,6 +623,7 @@ func _on_quality() -> void:
 	_apply_quality()
 
 # 달릴 때의 부드러움: 한 초에 그리는 장수 (pace.gd). 장수가 늘면 한 장에 쓸 시간이 줄어서, 자동 화질이 장수마다 따로 자리를 잡는다
+const PACE_KEY := "pace" # 고른 장수. 예전 판의 "fps"는 읽지 않는다: 처음 값이 40이던 때의 것이라 모두 30에서 다시 시작한다
 func _on_smooth() -> void:
 	_set_smooth(Pace.ORDER[(Pace.ORDER.find(pace_pick) + 1) % Pace.ORDER.size()], true)
 
@@ -642,7 +643,7 @@ func _set_smooth(fps: int, save: bool) -> void:
 	if save:
 		var cfg := ConfigFile.new()
 		cfg.load(SETTINGS_PATH)
-		cfg.set_value("view", "fps", fps)
+		cfg.set_value("view", PACE_KEY, fps)
 		cfg.set_value("view", "cap", 0.0)
 		cfg.save(SETTINGS_PATH)
 		_reapply_pace()
@@ -701,6 +702,7 @@ func _keep_cap(hz: float) -> void:
 
 func _smooth_label() -> void:
 	btn_smooth.text = "프레임: %d%s" % [pace_pick, pace_note]
+	settings_ui.show_pick("프레임", str(pace_pick))
 
 # 고른 장수를 고르게 낼 수 없으면 한 단계 낮춘다(60 → 40 → 30). 60 Hz로 도는 화면에서 40장은 17 ms와 33 ms를 오가고, GPU가 벅차면
 # 늦은 장이 섞여서, 둘 다 낮은 장수보다 더 버벅인다. 자동 화질이 해상도를 낮출 틈은 먼저 준다

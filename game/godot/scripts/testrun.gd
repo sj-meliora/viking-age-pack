@@ -5173,6 +5173,15 @@ func _title() -> void:
 	if t.dark.visible: bad.append("어둠이 걷히지 않음")
 	t.btn_set.pressed.emit()
 	if not main.settings_ui.panel.is_visible_in_tree(): bad.append("설정이 열리지 않음")
+	# 프레임: 처음 값은 30이고, 설정과 디버그의 버튼이 같은 값을 보인다
+	var fr: Button = main.settings_ui.picks["프레임"]
+	var said := []
+	for k in 4:
+		said.append([main.pace_pick, fr.text.left(2), main.btn_smooth.text.substr(5, 2)])
+		if k % 2 == 0: fr.pressed.emit()
+		else: main._on_smooth()
+	if said != [[30, "30", "30"], [40, "40", "40"], [60, "60", "60"], [30, "30", "30"]]: bad.append("프레임을 고르기: %s" % [said])
+	main._set_smooth(30, true)
 	main.step(dt)
 	if t.ui.visible: bad.append("설정 창과 로고가 겹쳐 보임")
 	# 시작: 테두리가 되돌아가지 않고 차는지, 기다리는 시간, 카메라가 한 장에 튀는 거리와 다 간 뒤의 자리
