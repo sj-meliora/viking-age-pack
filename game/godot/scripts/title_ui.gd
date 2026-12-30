@@ -158,7 +158,9 @@ func step(dt: float) -> void:
 		_was = main.hero.position
 	# 로딩 화면의 큰 로고가 다 사라진 뒤에 어둠을 걷는다. 함께 하면 큰 로고와 작은 로고가 겹쳐 보인다
 	if _frames > WARM and is_instance_valid(boot):
-		if boot.gone < 0.0: Spinner.mark("첫 장")
+		if boot.gone < 0.0:
+			Spinner.mark("첫 장")
+			Spinner.remember()
 		boot.leave()
 	elif _frames > WARM and dark.visible:
 		dark.modulate.a = move_toward(dark.modulate.a, 0.0, dt / OPEN)

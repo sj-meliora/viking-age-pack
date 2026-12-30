@@ -58,6 +58,22 @@ func _process(_dt: float) -> void:
 	slow.resize(mini(slow.size(), 3))
 	if _since > 12.0: _since = -1.0
 
+# 켤 때마다의 시간과 그때 저장되어 있던 셰이더의 양을 다섯 번까지 남긴다. 캐시가 듣는지는 여러 번을 견줘야 보인다
+const HISTORY := "user://boots.cfg"
+var past := ""
+func remember() -> void:
+	print("BOOT ", note().replace("\n", " "))
+	if not OS.has_feature("android"): return
+	var c := ConfigFile.new()
+	c.load(HISTORY)
+	var l: Array = c.get_value("boot", "list", [])
+	var ver := str(ProjectSettings.get_setting("application/config/version")).get_slice(" ", 0).get_slice(".", 2)
+	l.append("%s판 %.0f초(%s)" % [ver, marks[-1][1] / 1000.0, saved.get_slice(" ", 2) + "MB"])
+	l = l.slice(-5)
+	c.set_value("boot", "list", l)
+	c.save(HISTORY)
+	past = ", ".join(l)
+
 func note() -> String:
 	var l := []
 	var was := 0
@@ -67,6 +83,7 @@ func note() -> String:
 		if l.size() == 6: l.append("\n") # 한 줄에 다 들어가지 않는다
 	var s := "켜기 %.1f초 (%s)" % [was / 1000.0, ", ".join(l).replace(", \n, ", ",\n")]
 	if not slow.is_empty(): s += "\n시작 뒤 긴 장: " + ", ".join(slow.map(func(q): return "%.0f ms(%.1f초)" % q))
+	if past != "": s += "\n켤 때마다: " + past
 	return s
 
 # 메시만 꺼내 쓰고 버리는 모델. 켜는 동안에는 바로 지우지 않고 모아 두었다가 앱을 끌 때 지운다. 엔진은 메시가 든 마디를 지우기 전에,

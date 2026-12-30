@@ -239,9 +239,19 @@ jobs:
               exit 1
             fi
           done
-          ~/godot/godot --headless --path . --export-release Android ../build/hero-walk.apk > ../export.log 2>&1 || true
+          # 셰이더를 미리 번역해 앱에 넣는다(export_presets.cfg의 shader_baker). 폰이 처음 켤 때 할 일이 크게 준다. 엔진은 그래픽 장치가
+          # 있어야 굽고, 없으면 아무 말 없이 건너뛴다. 그래서 가상 화면과 CPU로 도는 Vulkan(lavapipe)을 붙이고, 들어갔는지 센다
+          sudo apt-get update -qq && sudo apt-get install -y -qq mesa-vulkan-drivers xvfb > /dev/null
+          xvfb-run -a -s "-screen 0 640x360x24" ~/godot/godot --path . --export-release Android ../build/hero-walk.apk > ../export.log 2>&1 || true
           if [ ! -s ../build/hero-walk.apk ]; then
             grep -E "ERROR|error" ../export.log | head -20 | sed 's/^/::error::/'
+            exit 1
+          fi
+          baked=$(unzip -l ../build/hero-walk.apk | grep -c "shader_cache/" || true)
+          echo "미리 구운 셰이더 파일 ${baked}개"
+          if [ "$baked" -lt 50 ]; then
+            echo "::error::셰이더가 미리 구워지지 않음"
+            grep -iE "bak|vulkan|error" ../export.log | head -20
             exit 1
           fi
           apksigner=$(ls "$ANDROID_HOME"/build-tools/36.1.0/apksigner)

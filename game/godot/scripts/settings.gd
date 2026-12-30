@@ -11,13 +11,13 @@ extends Node
 const LEVELS := ["auto", "high", "medium", "low"]
 const LABEL := {"auto": "자동", "high": "높음", "medium": "보통", "low": "낮음"}
 const PRESETS := {
-	"high": {"scale": 1.0, "grass": 1.0, "ssao": false, "ssil": false, "glow": true, "soft_shadow": true, "shadow_size": 4096, "sss": true, "reflect": 0.5},
+	"high": {"scale": 1.0, "grass": 1.0, "ssao": false, "ssil": false, "glow": true, "soft_shadow": true, "shadow_size": 4096, "sss": false, "reflect": 0.5},
 	"medium": {"scale": 0.75, "grass": 0.7, "ssao": false, "ssil": false, "glow": true, "soft_shadow": false, "shadow_size": 2048, "sss": false, "reflect": 0.4},
 	"low": {"scale": 0.55, "grass": 0.4, "ssao": false, "ssil": false, "glow": false, "soft_shadow": false, "shadow_size": 2048, "sss": false, "reflect": 0.3},
 }
 
 var level := "auto"
-var sss := true
+var sss := false
 
 func preset() -> Dictionary:
 	return PRESETS["high" if level == "auto" else level]
