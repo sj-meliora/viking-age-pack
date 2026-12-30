@@ -143,6 +143,8 @@ def make(rig, bn, dn, m, path, fps, floor):
         if g: Rw[:, i] = Rotation.from_rotvec(move[g]).as_matrix() @ rig.down[i][:3, :3]
     # 팔: 그림의 늘어뜨린 자세에서, 가슴의 옆 축으로 흔들고 팔꿈치를 더 굽힌다
     amp = m.get("arm", 1.0); arm = soft(cur["arm"]); arm = (arm - arm.mean()) * amp + m.get("arm_mid", arm.mean()); el = soft(cur["elbow"]); el = (el - el.min()) * m.get("elbow", 1.0)
+    if "elbow_swing" in m:                                                     # 기록의 사람은 팔꿈치를 11도만 움직였다. 위팔이 뒤끝에서 앞끝으로 갈 때 덜 굽은 각에서 더 굽은 각으로 가게 한다(쉬는 자세에 더하는 각)
+        lo, hi, late, pw = m["elbow_swing"]; n01 = (arm - arm.min()) / np.ptp(arm); el = lo + (hi - lo) * soft(lag(n01, -late), 1.0) ** pw
     for s, q in (("L", 0.0), ("R", half)):
         a, e = lag(arm, q), lag(el, q); X = chest @ np.array([1.0, 0, 0])
         Rs = Rotation.from_rotvec(X * np.radians(-a)[:, None]).as_matrix(); Re = Rotation.from_rotvec(X * np.radians(-e)[:, None]).as_matrix()
