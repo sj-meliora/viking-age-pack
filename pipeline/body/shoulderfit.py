@@ -8,11 +8,13 @@
            사용자(12-29): "어깨 관절 위치를 살짝만 앞으로 옮겨서 약간의 라운드숄더를 만드는건 어때?"
            안으로 옮긴 만큼 팔이 몸통과 넓적다리에 파고들므로 open으로 팔을 조금 벌리고, 손이 어깨를 따라 앞으로 나가지 않게 back으로 팔을 조금 뒤로 내린다.
            앞으로만 옮기면 뒤로 젖혀 있던 빗장뼈가 옆으로 펴져서 정면의 어깨가 1 cm에 3%씩 넓어진다. 그래서 안쪽과 아래로도 조금 옮긴다.
+--fore     팔꿈치에서 아래팔을 안으로 모은다. 어깨에서 팔을 벌리면 손목이 원본보다 2.6 cm 바깥으로 나가는데(12-30), 어깨의 각을 줄이면
+           위팔이 원본보다 안으로 들어가므로 팔꿈치에서만 고친다. 손이 넓적다리에 닿지 않게 손은 따로 돌리고, 걸을 때에는 덜 모은다.
 --line     서 있는 자세의 정면에서 어깨의 바깥선을 원본에서 잰 선에 맞춘다. 관절을 앞으로 옮기면 빗장뼈가 돌면서 삼각근은 그대로 넓은데
            그 밑의 팔만 안으로 들어가서, 바깥선에 7 mm의 턱이 졌다(12-30). 어깨관절보다 바깥의 살만 민다.
 
 glb.py가 GLB를 쓴 다음에 설정의 on에 적은 것을 차례로 한다.
-설정(shoulder_fit): on [할 것], slim {front 남길 두께의 몫, tip 끝에서 더 줄이는 몫, tip_from [시작 높이, 폭](m), keep}, forward {forward, down, inward}(cm), open(팔을 옆으로 벌리는 각, 도), back(팔을 뒤로 내리는 각, 도), line {line [[바닥에서의 높이, 가운데에서의 거리], ...], from [시작, 끝]}(cm, 게임 축척). 그 밖의 높이는 GLB의 자리(m)다.
+설정(shoulder_fit): on [할 것], slim {front 남길 두께의 몫, tip 끝에서 더 줄이는 몫, tip_from [시작 높이, 폭](m), keep}, forward {forward, down, inward}(cm), open(팔을 옆으로 벌리는 각, 도), back(팔을 뒤로 내리는 각, 도), fore {in, hand, walk {in, hand}}(도), line {line [[바닥에서의 높이, 가운데에서의 거리], ...], from [시작, 끝]}(cm, 게임 축척). 그 밖의 높이는 GLB의 자리(m)다.
 메시와 관절만 고친다. 빛 지도와 채점용 plain.npz는 옛 모양에 맞춰져 있으므로, 정식으로 넣기 전에 그 단계들을 다시 돌린다.
 """
 import json, os, struct, sys
@@ -67,6 +69,19 @@ def forward(gl, b, D):
     print("어깨관절을 앞으로 %.1f, 아래로 %.1f, 안으로 %.1f cm 옮김" % (D["forward"], D["down"], D["inward"]))
 
 
+def fore(gl, b, D):
+    """팔꿈치에서 아래팔을 안으로 모은다(in, 도). 손은 hand만큼만 함께 돌린다. 동작마다 다르게 하려면 동작의 이름으로 따로 적는다. 세계의 앞뒤 축을 돌리므로 굽힌 정도와 앞뒤의 자리는 지킨다."""
+    rot = lambda M: M / np.cbrt(np.linalg.det(M))[..., None, None]; gl.b = bytes(b)
+    for name, an in gl.anims.items():
+        A = {**D, **D.get(name, {})}; ch = {(c["target"]["node"], c["target"]["path"]): an["samplers"][c["sampler"]] for c in an["channels"]}; t, W = gl.sample(name, fps=30)
+        for s in "LR":
+            f, h = (gl.joints[gl.jname.index(n + "." + s)] for n in ("forearm", "hand")); g = np.sign(gl.joint(W, "hand." + s)[:, 0].mean()); turn = lambda d: R.from_euler("z", -g * d, degrees=True).as_matrix()
+            U0, F0, T0, H0 = (rot(W[:, i, :3, :3]) for i in (gl.parent[f], f, gl.parent[h], h)); E = turn(A["in"])
+            for node, M in ((f, U0.transpose(0, 2, 1) @ (E @ F0)), (h, (E @ T0).transpose(0, 2, 1) @ (turn(A["hand"]) @ H0))):
+                sm = ch[(node, "rotation")]; key = view(gl, b, sm["input"])[:, 0]; o = view(gl, b, sm["output"]); new = Slerp(t, R.from_matrix(M))(np.clip(key, t[0], t[-1])).as_quat(); o[:] = new * np.sign((new * o).sum(1))[:, None]
+        print("%s: 아래팔을 안으로 %.1f도, 손을 %.1f도 돌림" % (name, A["in"], A["hand"]))
+
+
 def line(gl, b, D):
     """서 있는 자세(숨쉬기로 흔들리는 장면들의 평균)의 정면에서 어깨의 바깥선을 원본에서 잰 선에 맞춘다. 어깨관절보다 바깥의 살만 옆으로 밀고, 묶은 자세로 되돌려 적는다."""
     gl.b = bytes(b); W = gl.sample("idle")[1].mean(0, keepdims=True); p = {x["name"]: x for x in gl.prims}["limb"]; V0 = p["pos"]; T = p["tri"]; J3 = W[0, gl.joints] @ gl.ibm; A = sum(p["w"][:, i, None, None] * J3[p["j"][:, i]] for i in range(4))
@@ -90,8 +105,8 @@ def line(gl, b, D):
 
 def fit(src, dst, D, todo):
     gl = J.Glb(src); b = bytearray(gl.b)
-    for n in ("slim", "forward", "line"):
-        if n in todo: {"slim": slim, "forward": forward, "line": line}[n](gl, b, D[n])
+    for n in ("slim", "forward", "fore", "line"):
+        if n in todo: {"slim": slim, "forward": forward, "fore": fore, "line": line}[n](gl, b, D[n])
     j = json.dumps(gl.g, ensure_ascii=False, separators=(",", ":")).encode(); j += b" " * (-len(j) % 4); b += b"\0" * (-len(b) % 4)
     open(dst, "wb").write(struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(j) + 8 + len(b)) + struct.pack("<II", len(j), 0x4E4F534A) + j + struct.pack("<II", len(b), 0x004E4942) + bytes(b)); print("나간 파일", dst)
 

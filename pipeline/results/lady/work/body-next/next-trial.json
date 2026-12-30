@@ -1,5 +1,5 @@
 {
- "note": "0.1.226 다음의 시험판 설정(2026-12-30). 사용자가 정하면 pipeline/body/lady.json에 합친다. crown_paint는 crownpaint.py를 lady-hair.png에 돌리는 설정이다(정수리의 살빛 얼룩)",
+ "note": "0.1.226 다음의 시험판 설정(2026-12-30). 사용자가 정하면 pipeline/body/lady.json에 합친다. crown_paint는 crownpaint.py를 lady-hair.png에 돌리는 설정이다(정수리의 살빛 얼룩). shoulder_fit.fore는 팔꿈치에서 아래팔을 안으로 모으는 각이고(도, hand는 손의 각, walk는 걸을 때의 값), 합칠 때 shoulder_fit.on의 forward 뒤에 fore를 넣는다",
  "crown_paint": {
   "box": [
    672,
@@ -10,5 +10,15 @@
   "feather": 26,
   "broad": 22,
   "detail": 1.0
+ },
+ "shoulder_fit": {
+  "fore": {
+   "in": 4.2,
+   "hand": -1.5,
+   "walk": {
+    "in": 2.5,
+    "hand": -1.0
+   }
+  }
  }
 }
