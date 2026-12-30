@@ -6,7 +6,7 @@
 설정 shoulder_round: size 없앨 굴곡의 크기(m), z [0이 되는 아래, 다 펴는 아래](m), rim 머리와 만나는 경계에서 [0, 다 펴는 거리](m),
   front 가슴 쪽에서 펴지 않는 자리 [[높이 아래, 높이 위], [가운데에서의 거리 안쪽, 바깥쪽], [앞, 뒤]](m), keep [{at [x, y, z], r [덜 펴는 반지름, 다 펴는 반지름], least 가운데에서 곱하는 몫}],
   top {line [[가운데에서의 거리, 높이], …] 목 옆에서 어깨로 내려오는 윗선(원본에서 잼), depth 이 깊이까지 함께 옮긴다(m)}: 펴면 목과 어깨 사이의 오목한 곳이 메워져 승모가 두꺼워지므로 윗선을 되돌린다,
-  clavicle {line [[x, y, z], …], height, sigma, ends}: 다 편 살에 빗장뼈의 능선 하나만 새로 얹는다. 바탕의 잔주름까지 남지 않는다
+  clavicle {line [[x, y, z], …], height, sigma, ends, groove {off 능선에서 위로 떨어진 거리, depth, sigma}}: 다 편 살에 빗장뼈의 능선 하나만 새로 얹는다. 바탕의 잔주름까지 남지 않는다
 """
 import numpy as np
 import scipy.sparse as sp
@@ -64,10 +64,13 @@ def smooth(limb, R, log=print, rest=None):
         c = R["clavicle"]; e = c["ends"]; n = normal(X, t); push = np.zeros(len(X))
         for g in (1, -1):                                                          # 왼쪽과 오른쪽의 선을 따로 서 있는 자세로 옮긴다. 함께 옮기면 서 있는 몸의 가운데가 옆으로 2~3 mm 옮겨 간 만큼 한쪽 쇄골이 안으로 밀린다
             L = np.array(c["line"], float) * [g, 1, 1]; dd, near = cKDTree(V_[idx]).query(L, 8); ww = 1 / (dd + .002); line = curve(L + ((X - V_[idx])[near] * ww[..., None]).sum(1) / ww.sum(1, keepdims=True))      # 둘레의 점이 옮겨 간 거리만 쓴다. 점의 자리를 평균하면 메시가 촘촘한 쪽으로 치우친다
-            d, i = cKDTree(line).query(X); u = i / (len(line) - 1); push += np.exp(-.5 * (d / c["sigma"]) ** 2) * smoothstep(u / e[0]) * smoothstep((1 - u) / e[1])
+            d, i = cKDTree(line).query(X); u = i / (len(line) - 1); push += c["height"] * np.exp(-.5 * (d / c["sigma"]) ** 2) * smoothstep(u / e[0]) * smoothstep((1 - u) / e[1])
+            if "groove" in c:                                                      # 쇄골 바로 위의 얕은 골. 원본에서 쇄골이 어깨선까지 이어져 보이는 것은 이 골의 가는 그늘 때문이다
+                q = c["groove"]; tan = np.gradient(line, axis=0); m = n[cKDTree(X).query(line)[1]]; up = np.cross(tan, m); up *= np.sign(up @ [0, .5, 1])[:, None]; up /= np.linalg.norm(up, axis=1, keepdims=True)
+                d, i = cKDTree(line + up * q["off"]).query(X); u = i / (len(line) - 1); push -= q["depth"] * np.exp(-.5 * (d / q["sigma"]) ** 2) * smoothstep(u / e[0]) * smoothstep((1 - u) / e[1])
         W = sp.csr_matrix((np.ones(6 * len(t)), (np.concatenate([t[:, k] for k in (0, 1, 2, 1, 2, 0)]), np.concatenate([t[:, k] for k in (1, 2, 0, 0, 1, 2)]))), (len(X), len(X))); W.data[:] = 1; W = sp.diags(1 / np.maximum(np.asarray(W.sum(1)).ravel(), 1)) @ W
         for _ in range(c.get("soft", 4)): push = .5 * push + .5 * (W @ push)       # 메시의 결을 따라 자잘하게 접히지 않게 능선의 높이를 이웃과 고른다
-        X = X + n * (c["height"] * push)[:, None]
+        X = X + n * push[:, None]
     D = np.zeros_like(V); D[idx] = X - V[idx]; far = np.linalg.norm(D, axis=1); Q = V + D
     N = normal(Q, T)
     out = dict(limb); out["pos"] = Q[back].astype(P.dtype); m = np.clip(far / .0004, 0, 1)[back][:, None]; n = limb["nrm"] * (1 - m) + N[back] * m; out["nrm"] = (n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)).astype(limb["nrm"].dtype)
