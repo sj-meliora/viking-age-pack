@@ -51,6 +51,11 @@ class Tools:
         for box in ((0, 0, w, h), (w // 2 - h // 2, 0, w // 2 + h // 2, h), (w // 2 - h // 3, h // 8, w // 2 + h // 3, h * 19 // 24), (w // 2 - h * 9 // 20, h // 10, w // 2 + h * 4 // 20, h * 3 // 4), (w // 2 - h * 4 // 20, h // 10, w // 2 + h * 9 // 20, h * 3 // 4)):
             c = a[box[1]:box[3], max(box[0], 0):box[2]]; r = self.lm.detect(self.wrap(c)).face_landmarks
             if r: return np.array([(p.x * c.shape[1] + max(box[0], 0), p.y * c.shape[0] + box[1]) for p in r[0]])
+        n = h * 4 // 5                                                                              # 79도의 게임 그림을 위의 다섯 칸에서 못 찾은 일이 있다(12-31). 칸을 조금씩 옮겨 한 번 더 찾는다. 더 작은 칸은 머리카락이나 배경을 얼굴로 잘못 찾아서 쓰지 않고, 얼굴이 그림 높이의 3할보다 작으면 버린다
+        for dx in (0, -3, 3, -6, 6, -9, 9, -12, 12):
+            for y in (0, h * 2 // 25, h * 4 // 25):
+                x = max(w // 2 + h * dx // 100 - n // 2, 0); c = a[y:y + n, x:x + n]; r = self.lm.detect(self.wrap(c)).face_landmarks
+                if r and np.ptp([p.y for p in r[0]]) * c.shape[0] > .3 * h: return np.array([(p.x * c.shape[1] + x, p.y * c.shape[0] + y) for p in r[0]])
         return None
 
     def parts(self, a):
