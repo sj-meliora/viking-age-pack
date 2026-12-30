@@ -6,7 +6,7 @@
 fair는 다 만든 GLB에서 glb.py가 부른다(설정 upper_back.fair). 서 있기의 평균 자세에서 목덜미부터 어깨뼈 밑까지의 뒤쪽 선을 재고, 휘는 정도가 고르게 바뀌는 한 번의 곡선으로 잇는다.
 머리와 몸을 이은 자리에 깊이 6~8 mm의 가로 홈이 있고 그 바로 아래(147 cm)와 윗등(140 cm)이 따로 튀어나와서, 옆에서 두 번 꺾여 보였다(사용자, 12-30: "뒷목 아래도 좀 튀어나왔는데 어색해보여").
 설정 upper_back: in [[높이, 들이는 거리], ...](m), across [[가운데에서의 거리, 몫], ...], front 이보다 앞의 점은 두는 자리(y, m)
-설정 upper_back.fair: z [아래 끝, 위 끝](서 있는 자세의 높이, m), keep 원래 선을 따르는 정도(작을수록 완만하다), across [다 옮기는 폭, 0이 되는 폭](m), most [들이는 한도, 내미는 한도](m), front 이보다 앞의 점은 두는 자리(뒤가 +, m)
+설정 upper_back.fair: z [아래 끝, 위 끝](서 있는 자세의 높이, m), keep 원래 선을 따르는 정도(작을수록 완만하다), across [다 옮기는 폭, 0이 되는 폭](m), most [들이는 한도, 내미는 한도](m), front 이보다 앞의 점은 두는 자리(뒤가 +, m), skin 머리 메시의 아래 끝도 옮길지, again 한 번 더 할 때 바꿀 설정
 """
 import json, os, struct, sys
 import numpy as np
@@ -43,13 +43,16 @@ def fair(src, dst, F):
     for i in range(len(X)):
         ok = np.isfinite(Y[i]) & (Y[i] > F["front"]); w = np.where(ok, hold, 0); s = np.linalg.solve(np.diag(w) + E.T @ E * 1e2 + np.eye(len(Z)) * 1e-9, w * np.where(ok, Y[i], 0)); M[i] = np.where(ok, np.clip(Y[i] - s, -F["most"][1], F["most"][0]), 0)
     M = gaussian_filter(M, (2.2, .8)); G = gaussian_filter(np.where(np.isfinite(Y), Y, F["front"] + .02), .8); at = lambda g, P: RegularGridInterpolator((X, Z), g, bounds_error=False, fill_value=0)(P[:, :2])
-    P = V["limb"]; t = np.clip((-P[:, 2] - F["front"]) / np.maximum(at(G, P) - F["front"], .015), 0, 1); d = at(M, P) * step(t) * step((F["across"][1] - np.abs(P[:, 0])) / (F["across"][1] - F["across"][0]))
-    R = np.linalg.inv(A["limb"][:, :3, :3]); new = prim["limb"]["pos"] + np.einsum("nij,nj->ni", R, np.c_[np.zeros((len(d), 2)), d]); T = prim["limb"]["tri"]; key = np.unique(np.round(prim["limb"]["pos"] * 1e4).astype(int), axis=0, return_inverse=True)[1].ravel()
-    f = np.cross(new[T[:, 1]] - new[T[:, 0]], new[T[:, 2]] - new[T[:, 0]]); N = np.zeros((key.max() + 1, 3)); [np.add.at(N, key[T[:, k]], f) for k in range(3)]; N = (N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12))[key]
-    for me in gl.g["meshes"]:
-        for q in me["primitives"]:
-            if gl.g["materials"][q["material"]]["name"] != "limb": continue
-            i = q["attributes"]["POSITION"]; v = view(gl, b, i); v[:] = new; a = gl.g["accessors"][i]; n = view(gl, b, q["attributes"]["NORMAL"]); k = np.clip(np.abs(d) / .001, 0, 1)[:, None]; m = n * (1 - k) + N * k; n[:] = m / np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-12)
-            if "min" in a: a["min"], a["max"] = v.min(0).tolist(), v.max(0).tolist()
-    print("목덜미부터 어깨뼈 밑까지를 한 곡선으로 이음: 들임 %.1f mm, 메움 %.1f mm까지" % (d.max() * 1000, -d.min() * 1000)); j = json.dumps(gl.g, ensure_ascii=False, separators=(",", ":")).encode(); j += b" " * (-len(j) % 4); b += b"\0" * (-len(b) % 4)
+    most = [0, 0]
+    for nm in ("limb", "skin") if F.get("skin") else ("limb",):          # 머리 메시의 아래 끝도 함께 옮겨야 몸과 이어지는 자리에 홈이 남지 않는다
+        P = V[nm]; t = np.clip((-P[:, 2] - F["front"]) / np.maximum(at(G, P) - F["front"], .015), 0, 1); d = at(M, P) * step(t) * step((F["across"][1] - np.abs(P[:, 0])) / (F["across"][1] - F["across"][0])); most = [max(most[0], d.max()), max(most[1], -d.min())]
+        R = np.linalg.inv(A[nm][:, :3, :3]); new = prim[nm]["pos"] + np.einsum("nij,nj->ni", R, np.c_[np.zeros((len(d), 2)), d]); T = prim[nm]["tri"]; key = np.unique(np.round(prim[nm]["pos"] * 1e4).astype(int), axis=0, return_inverse=True)[1].ravel()
+        f = np.cross(new[T[:, 1]] - new[T[:, 0]], new[T[:, 2]] - new[T[:, 0]]); N = np.zeros((key.max() + 1, 3)); [np.add.at(N, key[T[:, k]], f) for k in range(3)]; N = (N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12))[key]
+        for me in gl.g["meshes"]:
+            for q in me["primitives"]:
+                if gl.g["materials"][q["material"]]["name"] != nm: continue
+                i = q["attributes"]["POSITION"]; v = view(gl, b, i); v[:] = new; a = gl.g["accessors"][i]; n = view(gl, b, q["attributes"]["NORMAL"]); k = np.clip(np.abs(d) / .001, 0, 1)[:, None]; m = n * (1 - k) + N * k; n[:] = m / np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-12)
+                if "min" in a: a["min"], a["max"] = v.min(0).tolist(), v.max(0).tolist()
+    print("목덜미부터 어깨뼈 밑까지를 한 곡선으로 이음: 들임 %.1f mm, 메움 %.1f mm까지" % (most[0] * 1000, most[1] * 1000)); j = json.dumps(gl.g, ensure_ascii=False, separators=(",", ":")).encode(); j += b" " * (-len(j) % 4); b += b"\0" * (-len(b) % 4)
     open(dst, "wb").write(struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(j) + 8 + len(b)) + struct.pack("<II", len(j), 0x4E4F534A) + j + struct.pack("<II", len(b), 0x004E4942) + bytes(b))
+    if F.get("again"): fair(dst, dst, {**F, "again": None, **F["again"]})          # 목과 등이 이어지는 자리의 좁은 홈만 한 번 더 고른다
