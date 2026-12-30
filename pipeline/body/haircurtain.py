@@ -5,6 +5,7 @@
 옛 메시는 점이 고르지 않고 옆 가장자리가 구겨져 있어서, 원본의 가닥을 옮기면 45도에서 찢긴 조각처럼 보였다. 텍스처의 가로(u)는 몸의 왼쪽에서 오른쪽으로, 세로(v)는 위에서 아래로 이어져 있으므로 그 자리를 그대로 쓰는 격자를 새로 만든다.
 격자의 위쪽은 옛 메시의 자리를 그대로 따라가 이음매가 보이지 않고, 아래로 갈수록 등에 얹힌 도톰한 면으로 바뀐다. 가닥마다 조금씩 솟아(relief) 옆에서 본 윤곽도 고르지 않다. 안쪽에 좌우를 뒤집은 얇은 면(under)을 하나 더 두어, 가닥 사이로 안쪽의 머리카락이 비치게 한다.
 설정 hair.curtain: v [시작, 바뀌기 시작, 다 바뀜, 끝](텍스처의 세로), drop 이 세로보다 아래의 옛 삼각형을 뺀다, lining [세로, 높이 cm] 텍스처의 세로가 이보다 위인 짙은 안감을 이 높이에서 끝낸다(가닥 사이로 비치지 않게), rows와 cols 격자의 칸 수, high [[v, 높이 cm], ...], wide [[높이 cm, 반폭 cm], ...] 그림의 머리카락이 다 들어오는 폭, deep [[높이 cm, 더할 두께 cm], ...], edge와 power 옆으로 줄어드는 모양(hairlens와 같음), gap 살에서 띄우는 거리(m), relief 가닥이 솟는 높이(m), face [몫, 위로 드는 정도] 옆 가장자리의 법선을 뒤쪽으로 돌리는 정도(그대로 두면 옆을 보는 끝 가닥만 어둡다), under {v, in 두께의 몫, narrow 폭의 몫, tip 맨 위에서 폭을 더 줄이는 몫(그대로 두면 윗모서리가 어깨 뒤로 삐져나온다), up 올리는 높이 cm}
+panel {cell [u0, u1, v0, v1] 텍스처의 칸, z [아래, 위](m, 서 있는 자세의 높이), fade 위에서 서서히 물리는 높이, side 바깥 머리카락의 앞 가장자리를 재는 |x|, behind 그보다 뒤로 두는 거리(m), most 물리는 거리의 한도(m), turn 법선을 옆으로 돌리는 몫(앞만 보면 옆에서 빛을 받지 못해 검푸르다), open 빛이 막힌 정도의 한도(정점 색의 A)}.
 높이와 폭의 cm는 게임의 크기(키 172 cm)이고, 가로의 +는 뒤에서 볼 때의 오른쪽이다.
 """
 import json, os, struct, sys
@@ -36,6 +37,16 @@ def write(g, b, new, dst):
     open(dst, "wb").write(struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(j) + 8 + len(out)) + struct.pack("<II", len(j), 0x4E4F534A) + j + struct.pack("<II", len(out), 0x004E4942) + bytes(out))
 
 
+def panel(o, F, U, d, mat, stand):
+    """목 옆에서 앞을 보는 짙은 판(텍스처의 cell)을 바깥 머리카락의 앞 가장자리에 맞춰 뒤로 물리고, 옆에서도 빛을 받게 한다. 그대로 두면 옆에서 검은 천처럼 보인다. 다 물리면 목과 머리카락 사이가 비어서 한도를 둔다"""
+    A = mat(o["WEIGHTS_0"], o["JOINTS_0"].astype(int)); P = stand(A, o["POSITION"]); uv = o["TEXCOORD_0"]; a, b, c, e = d["cell"]; hit = (uv[:, 0] > a) & (uv[:, 0] < b) & (uv[:, 1] > c) & (uv[:, 1] < e); flow = (uv[F][:, :, 0].max(1) < U) & (uv[F][:, :, 1].max(1) < .945); Q = scatter(P, F[flow]); hs = np.arange(d["z"][0] - .02, d["z"][1] + .03, .006); Z = P.copy()
+    for s in (1, -1):
+        q = Q[Q[:, 0] * s > d["side"]]; f = gaussian_filter1d(fill(np.array([q[np.abs(q[:, 1] - y) < .006][:, 2].max() if (np.abs(q[:, 1] - y) < .006).any() else np.nan for y in hs])), 1.5); m = hit & (P[:, 0] * s > 0); y = P[m, 1]; back = np.clip(P[m, 2] - (np.interp(y, hs, f) - d["behind"]), 0, d["most"]) * step((d["z"][1] - y) / d["fade"]); Z[m, 2] -= back; print("목 옆의 짙은 판을 뒤로 물림(%s): 점 %d개, 가장 멀리 %.1f cm" % ("왼쪽" if s > 0 else "오른쪽", (back > 1e-4).sum(), back.max() * 100))
+    R = np.einsum("nij,nj->ni", A[:, :3, :3], o["NORMAL"]); k = d["turn"] * step((d["z"][1] - P[:, 1]) / d["fade"])[:, None] * hit[:, None]; M = R * (1 - k) + np.c_[np.sign(P[:, 0]) * .8, np.full(len(P), .25), np.full(len(P), .55)] * k; M /= np.maximum(np.linalg.norm(M, axis=1, keepdims=True), 1e-9); N = np.einsum("nij,nj->ni", np.linalg.inv(A[:, :3, :3]), M); N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
+    c = o["COLOR_0"].astype(float); top = 255.0 if c.max() > 1.5 else 1.0; w = np.where(k[:, 0] > 0, np.minimum(c[:, 3], (128 + 127 * d["open"]) / 255 * top), c[:, 3]); c[:, 3] = c[:, 3] * (1 - np.clip(k[:, 0] / max(d["turn"], 1e-6), 0, 1)) + w * np.clip(k[:, 0] / max(d["turn"], 1e-6), 0, 1)
+    return {**o, "POSITION": stand(np.linalg.inv(A), Z), "NORMAL": np.where(hit[:, None], N, o["NORMAL"]), "COLOR_0": c}
+
+
 def curtain(src, dst, D, locks):
     U = locks["uv"][0]          # 흘러내린 머리카락이 쓰는 텍스처의 가로 폭
     gl = J.Glb(src); g = gl.g; q = next(q for m in g["meshes"] for q in m["primitives"] if g["materials"][q["material"]]["name"] == "hair"); at = q["attributes"]; O = {k: read(g, gl.b, i).copy() for k, i in at.items()}; T = read(g, gl.b, q["indices"]).reshape(-1, 3).astype(int); uv = O["TEXCOORD_0"]
@@ -63,7 +74,9 @@ def curtain(src, dst, D, locks):
 
     keep = ~(flow & (uv[T][:, :, 1].min(1) > D["drop"])) & ~((uv[T][:, :, 0].min(1) >= U) & (uv[T][:, :, 1].max(1) < D["lining"][0]) & (X[T][:, :, 1].min(1) * K < D["lining"][1])); T = T[keep]; used = np.unique(T); re = np.full(len(uv), -1); re[used] = np.arange(len(used)); T = re[T]; parts = [{k: a[used] for k, a in O.items()}]; tris, n = [T], len(used); u = D["under"]
     for s, F in (sheet(D["v"][0], D["v"][3], D["rows"], None), sheet(u["v"][0], u["v"][1], u["rows"], u)): parts.append(s); tris.append(F + n); n += len(s["POSITION"])
-    R = np.linalg.norm(parts[1]["NORMAL"], axis=1, keepdims=True); parts[1]["NORMAL"] /= R; parts[2]["NORMAL"] /= np.linalg.norm(parts[2]["NORMAL"], axis=1, keepdims=True); new = {at[k]: np.concatenate([p[k] for p in parts]).astype(O[k].dtype) for k in at}; new[q["indices"]] = np.concatenate(tris).astype(np.uint32).reshape(-1, 1); write(g, gl.b, new, dst)
+    R = np.linalg.norm(parts[1]["NORMAL"], axis=1, keepdims=True); parts[1]["NORMAL"] /= R; parts[2]["NORMAL"] /= np.linalg.norm(parts[2]["NORMAL"], axis=1, keepdims=True); F = np.concatenate(tris); O2 = {k: np.concatenate([p[k] for p in parts]) for k in at}
+    if "panel" in D: O2 = panel(O2, F, U, D["panel"], mat, stand)
+    new = {at[k]: O2[k].astype(O[k].dtype) for k in at}; new[q["indices"]] = np.concatenate(tris).astype(np.uint32).reshape(-1, 1); write(g, gl.b, new, dst)
     print("머리카락의 아래쪽을 새 메시로 바꿈: 점 %d → %d, 삼각형 %d → %d" % (len(uv), n, len(keep), sum(map(len, tris))))
 
 

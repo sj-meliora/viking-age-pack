@@ -6,6 +6,7 @@
 서 있는 자세에서 텍스처의 화소마다 자리와 방향을 구하고, 뒤를 보는 자리는 뒷모습에서, 옆을 보는 자리는 왼쪽 옆모습(오른쪽은 뒤집어)에서 색을 읽는다. 두 그림의 머리카락은 hairmatte.py로 떼어 둔 것이다.
 높이마다 메시의 폭을 그림의 폭에 맞춰서 읽으므로, 가장자리에 배경이 묻지 않는다. 넓은 명암과 색은 지금 텍스처의 것을 지킨다(게임의 빛에 이미 맞춰 두었다).
 설정 hair.locks: tall 그림에서 머리끝부터 발끝까지가 게임에서 몇 cm인지, back과 left {file 떼어 낸 그림, box 그림에서 그 상자의 왼쪽 위, up 키운 배율, top과 foot 원본 그림에서 머리끝과 발끝의 줄, mid 몸의 가운데가 원본 그림에서 몇 번째 화소인지}, uv [흘러내린 머리의 오른쪽 끝, 아래 끝], wide 넓은 명암을 재는 폭(화소), contrast 가닥의 명암을 살리는 몫, tint 가닥마다 다른 색을 살리는 몫, edge 메시의 끝에서 가닥 사이를 비우는 폭(cm), wall [이 높이부터, 다 지우는 높이](cm) 어깨 아래에서 옆을 보는 벽을 지운다, tips [이 높이부터, 다 바꾸는 높이](cm) 아래로 갈수록 가닥 사이를 비운다, back.cut 원본에서 가닥 사이로 살이 보이는 곳 [[가로 cm, 높이 cm], ...]의 목록, bits 새 메시에서 이보다 작은 외딴 조각(화소)을 지운다, wisps {seed, gap 잔가닥 사이의 거리, len 길이, wide 굵기(cm), wave 물결의 세기}
+panel {cell [u0, u1, v0, v1] 목 옆의 짙은 판이 쓰는 칸, lift [빨강, 초록, 파랑]의 배율, dark 이보다 밝은 곳은 덜 밝힌다}: 옆에서 그 판이 검은 천처럼 보이지 않게 그늘진 갈색으로 밝힌다.
 """
 import os, sys
 import cv2
@@ -109,6 +110,8 @@ def main(cfg, glb, tex, out):
                 t, b = run[0], run[-1]; k = st((run - t + 1) / (b - t + 2))[:, None]; im[run, x, :3] = im[2 * t - run - 1, x, :3] * (1 - k) + im[np.minimum(2 * b - run + 1, n - 1), x, :3] * k
         # 외따로 떨어진 작은 조각은 등에 찍힌 점으로 보이므로 지운다
         m, q = nd.label((im[..., 3] > .2) & (np.arange(n)[:, None] > cur["v"][2] * n) & (np.arange(n)[None] < o["uv"][0] * n)); bits = np.bincount(m.ravel(), minlength=q + 1) < o["bits"]; bits[0] = False; im[..., 3] = np.where(bits[m], 0, im[..., 3])
+    if "panel" in o:
+        q = o["panel"]; h_, w_ = im.shape[:2]; a, b, c, e = q["cell"]; box = (slice(int(np.ceil(c * h_)), int(e * h_)), slice(int(np.ceil(a * w_)), int(b * w_))); t = np.where(im[box][..., :3] <= .04045, im[box][..., :3] / 12.92, ((im[box][..., :3] + .055) / 1.055) ** 2.4); L = t @ np.array([.3, .6, .1]); t = t * (1 + (np.array(q["lift"]) - 1) * np.exp(-L / q["dark"])[..., None]); im[box][..., :3] = np.where(t <= .0031308, t * 12.92, 1.055 * np.clip(t, 1e-9, None) ** (1 / 2.4) - .055)      # 목 옆의 짙은 판: 어두운 곳만 그늘진 갈색으로 밝힌다
     Image.fromarray((im.clip(0, 1) * 255 + .5).astype(np.uint8)).save(out); print("원본의 머리카락을 옮김: 칠한 화소 %.0f%%, 넓은 명암의 배율 %s" % (100 * (W > .5).sum() / mine.sum(), g.round(2)))
 
 
