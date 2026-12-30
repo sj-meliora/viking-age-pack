@@ -1,6 +1,6 @@
-"""shoulderfit.py: 다 만든 GLB에서 어깨를 원본의 옆모습에 맞춘다. 두 가지를 따로 한다.
+"""shoulderfit.py: 다 만든 GLB에서 어깨를 원본의 옆모습에 맞춘다. 세 가지를 따로 한다.
 
-    python3 pipeline/body/shoulderfit.py <설정.json> <glb> <나갈 glb> [--slim] [--forward]        (아무것도 적지 않으면 둘 다)
+    python3 pipeline/body/shoulderfit.py <설정.json> <glb> <나갈 glb> [--slim] [--forward] [--line]        (아무것도 적지 않으면 모두)
 
 --slim     어깨와 위팔을 앞뒤로만 얇게 한다. 뒤 끝에서 keep만큼 들어온 자리를 그대로 두고 앞을 깎으며, 어깨 끝으로 갈수록 tip만큼 더 좁힌다.
            사용자(12-29): "어깨 삼각근 자체가 원본보다 엄청 큰거 같아", "어깨 끄트머리는 폭이 더 좁은데, 우리 모델은 끄트머리꺼지 거의 폭이 동일하잖어"
@@ -8,9 +8,11 @@
            사용자(12-29): "어깨 관절 위치를 살짝만 앞으로 옮겨서 약간의 라운드숄더를 만드는건 어때?"
            안으로 옮긴 만큼 팔이 몸통과 넓적다리에 파고들므로 open으로 팔을 조금 벌리고, 손이 어깨를 따라 앞으로 나가지 않게 back으로 팔을 조금 뒤로 내린다.
            앞으로만 옮기면 뒤로 젖혀 있던 빗장뼈가 옆으로 펴져서 정면의 어깨가 1 cm에 3%씩 넓어진다. 그래서 안쪽과 아래로도 조금 옮긴다.
+--line     서 있는 자세의 정면에서 어깨의 바깥선을 원본에서 잰 선에 맞춘다. 관절을 앞으로 옮기면 빗장뼈가 돌면서 삼각근은 그대로 넓은데
+           그 밑의 팔만 안으로 들어가서, 바깥선에 7 mm의 턱이 졌다(12-30). 어깨관절보다 바깥의 살만 민다.
 
 glb.py가 GLB를 쓴 다음에 설정의 on에 적은 것을 차례로 한다.
-설정(shoulder_fit): on [할 것], slim {front 남길 두께의 몫, tip 끝에서 더 줄이는 몫, tip_from [시작 높이, 폭](m), keep}, forward {forward, down, inward}(cm), open(팔을 옆으로 벌리는 각, 도), back(팔을 뒤로 내리는 각, 도). 높이는 GLB의 자리(m)다.
+설정(shoulder_fit): on [할 것], slim {front 남길 두께의 몫, tip 끝에서 더 줄이는 몫, tip_from [시작 높이, 폭](m), keep}, forward {forward, down, inward}(cm), open(팔을 옆으로 벌리는 각, 도), back(팔을 뒤로 내리는 각, 도), line {line [[바닥에서의 높이, 가운데에서의 거리], ...], from [시작, 끝]}(cm, 게임 축척). 그 밖의 높이는 GLB의 자리(m)다.
 메시와 관절만 고친다. 빛 지도와 채점용 plain.npz는 옛 모양에 맞춰져 있으므로, 정식으로 넣기 전에 그 단계들을 다시 돌린다.
 """
 import json, os, struct, sys
@@ -44,7 +46,7 @@ def slim(gl, b, D):
         for q in m["primitives"]:
             V = view(gl, b, q["attributes"]["POSITION"])
             if len(V) == len(P) and np.allclose(V, P, atol=1e-5): V[:, 2] = z; done += 1
-    assert done == 1; d = np.abs(z - P[:, 2]) * 1000; print("어깨를 앞뒤로 얇게 함: 점 %d개, 옮긴 거리 최대 %.1f mm" % ((d > 1).sum(), d.max()))
+    assert done == 1; d = np.abs(z - P[:, 2]) * 1000; p["pos"][:, 2] = z; print("어깨를 앞뒤로 얇게 함: 점 %d개, 옮긴 거리 최대 %.1f mm" % ((d > 1).sum(), d.max()))
 
 
 def forward(gl, b, D):
@@ -65,16 +67,37 @@ def forward(gl, b, D):
     print("어깨관절을 앞으로 %.1f, 아래로 %.1f, 안으로 %.1f cm 옮김" % (D["forward"], D["down"], D["inward"]))
 
 
+def line(gl, b, D):
+    """서 있는 자세(숨쉬기로 흔들리는 장면들의 평균)의 정면에서 어깨의 바깥선을 원본에서 잰 선에 맞춘다. 어깨관절보다 바깥의 살만 옆으로 밀고, 묶은 자세로 되돌려 적는다."""
+    gl.b = bytes(b); W = gl.sample("idle")[1].mean(0, keepdims=True); p = {x["name"]: x for x in gl.prims}["limb"]; V0 = p["pos"]; T = p["tri"]; J3 = W[0, gl.joints] @ gl.ibm; A = sum(p["w"][:, i, None, None] * J3[p["j"][:, i]] for i in range(4))
+    P = (np.einsum("vij,vj->vi", A[:, :3, :3], V0) + A[:, :3, 3]) * CM; hs, xs = np.array(D["line"], float).T; ks = np.arange(D["from"][0], D["from"][1] + .01, .5); N = P.copy(); mid = (gl.joint(W, "upper_arm.L")[0, 0] + gl.joint(W, "upper_arm.R")[0, 0]) / 2 * CM
+    E = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]])
+    for s, g in (("L", 1), ("R", -1)):
+        c = abs(gl.joint(W, "upper_arm." + s)[0, 0] * CM - mid); X = g * (P[:, 0] - mid); r = []
+        for h in ks:
+            a, e = P[E[:, 0], 1], P[E[:, 1], 1]; m = (a - h) * (e - h) < 0; t = (h - a[m]) / (e[m] - a[m]); now = (X[E[m, 0]] + (X[E[m, 1]] - X[E[m, 0]]) * t).max(); r.append((np.interp(h, hs, xs) - c) / (now - c))
+        r = np.convolve(np.pad(np.array(r), 2, mode="edge"), [.1, .2, .4, .2, .1], "valid"); u = np.maximum(X - c, 0); low = step((P[:, 1] - D["from"][0]) / 1.5); k = 1 - (1 - np.interp(P[:, 1], ks, r)) * low * step(u / 2); N[:, 0] = np.where(X > c, mid + g * (c + u * k), N[:, 0]); print(s, "바깥선: 어깨관절에서 바깥까지 %.2f~%.2f배" % (r.min(), r.max()))
+    d = np.einsum("vij,vj->vi", np.linalg.inv(A[:, :3, :3]), (N - P) / CM); V1 = V0 + d; _, own = np.unique(V0.round(6), axis=0, return_inverse=True); own = own.ravel()
+    def normals(V):
+        f = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]); n = np.zeros((own.max() + 1, 3)); [np.add.at(n, own[T[:, i]], f) for i in range(3)]; n = n[own]; return n / np.maximum(np.linalg.norm(n, axis=1), 1e-12)[:, None]
+    a, e = normals(V0), normals(V1); ax = np.cross(a, e); Q = R.from_rotvec(ax / np.maximum(np.linalg.norm(ax, axis=1), 1e-9)[:, None] * np.arcsin(np.clip(np.linalg.norm(ax, axis=1), 0, 1))[:, None]); done = 0
+    for m in gl.g["meshes"]:
+        for q in m["primitives"]:
+            v = view(gl, b, q["attributes"]["POSITION"])
+            if len(v) == len(V0) and np.allclose(v, V0, atol=1e-5): v[:] = V1; n = view(gl, b, q["attributes"]["NORMAL"]); n[:] = Q.apply(n); done += 1
+    assert done == 1; d = np.linalg.norm(N - P, axis=1) * 10; print("바깥선을 원본에 맞춤: 점 %d개, 옮긴 거리 최대 %.1f mm" % ((d > .5).sum(), d.max()))
+
+
 def fit(src, dst, D, todo):
     gl = J.Glb(src); b = bytearray(gl.b)
-    for n in ("slim", "forward"):
-        if n in todo: {"slim": slim, "forward": forward}[n](gl, b, D[n])
+    for n in ("slim", "forward", "line"):
+        if n in todo: {"slim": slim, "forward": forward, "line": line}[n](gl, b, D[n])
     j = json.dumps(gl.g, ensure_ascii=False, separators=(",", ":")).encode(); j += b" " * (-len(j) % 4); b += b"\0" * (-len(b) % 4)
     open(dst, "wb").write(struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(j) + 8 + len(b)) + struct.pack("<II", len(j), 0x4E4F534A) + j + struct.pack("<II", len(b), 0x004E4942) + bytes(b)); print("나간 파일", dst)
 
 
 def main():
-    a = [x for x in sys.argv[1:] if not x.startswith("--")]; todo = [x[2:] for x in sys.argv[1:] if x.startswith("--")] or ["slim", "forward"]
+    a = [x for x in sys.argv[1:] if not x.startswith("--")]; todo = [x[2:] for x in sys.argv[1:] if x.startswith("--")] or ["slim", "forward", "line"]
     fit(a[1], a[2], json.load(open(a[0]))["shoulder_fit"], todo)
 
 

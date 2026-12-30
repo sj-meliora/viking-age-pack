@@ -1,5 +1,5 @@
 {
- "note": "새 드레스의 회색 모형을 지은 설정(2026-12-30). arm-foot-trial.json을 합친 lady.json에 gown으로 넣어 gown.py를 돌린다. 사용자의 판정을 기다린다",
+ "note": "새 드레스의 회색 모형을 지은 설정(2026-12-30). lady.json에 gown으로 넣어 gown.py를 돌린다. 수영복 모델을 끝낸 뒤에 잇는다(사용자의 결정)",
  "gown": {
   "grid": 0.004,
   "close": 0.05,

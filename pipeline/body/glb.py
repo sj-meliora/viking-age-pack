@@ -268,9 +268,10 @@ def main(cfg_path, out, dest):
         print("  다시 읽은 %s: 뼈의 자리가 move.npz와 가장 크게 다른 곳 %.3f mm" % (clip, err * 1000))
         if err > 1e-3: raise SystemExit("내보낸 동작이 move.npz와 다르다")
     fit = (cfg.get("shoulder_fit") or {}).get("on") or []
-    if fit: import shoulderfit; shoulderfit.fit(path, path, cfg["shoulder_fit"], fit)      # 어깨를 원본의 옆모습에 맞춰 깎고 관절을 옮긴다. 확인을 마친 뒤에 한다
+    if fit: import shoulderfit; shoulderfit.fit(path, path, cfg["shoulder_fit"], [x for x in fit if x != "line"])      # 어깨를 원본의 옆모습에 맞춰 깎고 관절을 옮긴다. 확인을 마친 뒤에 한다
     if (cfg.get("upper_back") or {}).get("fair"): import upperback; upperback.fair(path, path, cfg["upper_back"]["fair"])      # 목덜미부터 어깨뼈 밑까지를 한 곡선으로 잇는다. 서 있는 자세에서 재므로 GLB를 쓴 다음에 한다
     if "shoulder_round" in cfg: import roundness; roundness.fair(path, path, cfg["shoulder_round"])      # 어깨와 윗등의 잔굴곡을 없애 둥글게 한다(사용자, 12-30)
+    if "line" in fit: shoulderfit.fit(path, path, cfg["shoulder_fit"], ["line"])           # 둥글게 펴는 단계가 어깨의 바깥선을 다시 정하므로 그다음에 원본의 선에 맞춘다
     if "lay" in HR: import hairlay; hairlay.lay(path, path, HR["lay"])                      # 어깨 아래의 머리카락을 등에 얹고 옆에서 본 두께를 맞춘다
     if "lens" in HR: import hairlens; hairlens.lens(path, path, HR["lens"])                  # 흘러내린 머리카락의 단면을 빈 상자에서 가운데가 도톰한 모양으로 바꾼다
     if "curtain" in HR: import haircurtain; haircurtain.curtain(path, path, HR["curtain"], HR["locks"])      # 흘러내린 머리카락의 아래쪽을 고른 새 메시로 바꾼다. 텍스처는 이다음에 hairback.py가 칠한다
