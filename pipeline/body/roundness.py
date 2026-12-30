@@ -61,9 +61,13 @@ def smooth(limb, R, log=print, rest=None):
     for _ in range(R.get("times", 3)): X = X + solve((w * A)[:, None] * (V0 - X))          # 한 번만 풀면 어깨의 큰 둥근 꼴까지 낮아진다. 줄어든 몫을 되돌리며 풀어서 잔굴곡만 없앤다(사용자: "어깨를 아예 죽여버리면 안돼")
     if "top" in R: X = X + top(X, t, R["top"])
     if "clavicle" in R:
-        c = R["clavicle"]; q = V_[idx].copy(); q[:, 0] = np.abs(q[:, 0]); m = X.copy(); m[:, 0] = np.abs(m[:, 0]); dd, near = cKDTree(q).query(np.array(c["line"], float), 8); ww = 1 / (dd + .002); line = curve((m[near] * ww[..., None]).sum(1) / ww.sum(1, keepdims=True))      # 선도 서 있는 자세로 옮긴다. 쉬는 자세의 거리로 얹으면 늘어난 메시를 따라 주름이 진다
-        d, i = cKDTree(line).query(m); u = i / (len(line) - 1); e = c["ends"]
-        n = normal(X, t); X = X + n * (c["height"] * np.exp(-.5 * (d / c["sigma"]) ** 2) * smoothstep(u / e[0]) * smoothstep((1 - u) / e[1]))[:, None]
+        c = R["clavicle"]; e = c["ends"]; n = normal(X, t); push = np.zeros(len(X))
+        for g in (1, -1):                                                          # 왼쪽과 오른쪽의 선을 따로 서 있는 자세로 옮긴다. 함께 옮기면 서 있는 몸의 가운데가 옆으로 2~3 mm 옮겨 간 만큼 한쪽 쇄골이 안으로 밀린다
+            L = np.array(c["line"], float) * [g, 1, 1]; dd, near = cKDTree(V_[idx]).query(L, 8); ww = 1 / (dd + .002); line = curve(L + ((X - V_[idx])[near] * ww[..., None]).sum(1) / ww.sum(1, keepdims=True))      # 둘레의 점이 옮겨 간 거리만 쓴다. 점의 자리를 평균하면 메시가 촘촘한 쪽으로 치우친다
+            d, i = cKDTree(line).query(X); u = i / (len(line) - 1); push += np.exp(-.5 * (d / c["sigma"]) ** 2) * smoothstep(u / e[0]) * smoothstep((1 - u) / e[1])
+        W = sp.csr_matrix((np.ones(6 * len(t)), (np.concatenate([t[:, k] for k in (0, 1, 2, 1, 2, 0)]), np.concatenate([t[:, k] for k in (1, 2, 0, 0, 1, 2)]))), (len(X), len(X))); W.data[:] = 1; W = sp.diags(1 / np.maximum(np.asarray(W.sum(1)).ravel(), 1)) @ W
+        for _ in range(c.get("soft", 4)): push = .5 * push + .5 * (W @ push)       # 메시의 결을 따라 자잘하게 접히지 않게 능선의 높이를 이웃과 고른다
+        X = X + n * (c["height"] * push)[:, None]
     D = np.zeros_like(V); D[idx] = X - V[idx]; far = np.linalg.norm(D, axis=1); Q = V + D
     N = normal(Q, T)
     out = dict(limb); out["pos"] = Q[back].astype(P.dtype); m = np.clip(far / .0004, 0, 1)[back][:, None]; n = limb["nrm"] * (1 - m) + N[back] * m; out["nrm"] = (n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)).astype(limb["nrm"].dtype)
