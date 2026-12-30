@@ -28,6 +28,16 @@ var marks := []
 func mark(name: String) -> void:
 	marks.append([name, Time.get_ticks_msec()])
 
+# 폰이 저장해 둔, 준비한 셰이더의 양. 두 번째로 켤 때부터 이것을 읽어 빨리 켠다
+var saved := ""
+func _saved() -> String:
+	var n := 0
+	if DirAccess.dir_exists_absolute("user://vulkan"):
+		for f in DirAccess.get_files_at("user://vulkan"):
+			var h := FileAccess.open("user://vulkan".path_join(f), FileAccess.READ)
+			if h != null: n += h.get_length()
+	return "저장된 셰이더 %.1f MB" % (n / 1048576.0)
+
 # 놀이로 들어간 뒤 12초 동안 가장 길었던 장 셋: [ms, 들어간 뒤 지난 초]
 var slow := []
 var _since := -1.0
@@ -54,12 +64,26 @@ func note() -> String:
 	for m in marks:
 		l.append("%s %.1f" % [m[0], (m[1] - was) / 1000.0])
 		was = m[1]
-	var s := "켜기 %.1f초 (%s)" % [was / 1000.0, ", ".join(l)]
-	if not slow.is_empty(): s += "   시작 뒤 긴 장: " + ", ".join(slow.map(func(q): return "%.0f ms(%.1f초)" % q))
+		if l.size() == 6: l.append("\n") # 한 줄에 다 들어가지 않는다
+	var s := "켜기 %.1f초 (%s)" % [was / 1000.0, ", ".join(l).replace(", \n, ", ",\n")]
+	if not slow.is_empty(): s += "\n시작 뒤 긴 장: " + ", ".join(slow.map(func(q): return "%.0f ms(%.1f초)" % q))
 	return s
+
+# 메시만 꺼내 쓰고 버리는 모델. 켜는 동안에는 바로 지우지 않고 모아 두었다가 앱을 끌 때 지운다. 엔진은 메시가 든 마디를 지우기 전에,
+# 뒤에서 준비하던 셰이더가 모두 끝나기를 기다린다. 아직 보이지 않는 것까지 기다리느라 S24+에서 4초쯤 멈췄다 (0.1.221의 기록)
+var loading := false
+var _bin: Array[Node] = []
+func toss(n: Node) -> void:
+	if loading: _bin.append(n)
+	else: n.free()
+
+func _exit_tree() -> void:
+	for n in _bin: n.free()
+	_bin.clear()
 
 func _init() -> void:
 	mark("엔진")
+	saved = _saved()
 	show_ring() # 주 장면을 읽기 전이다. 읽는 1초 동안에도 돌게 한다
 
 func show_ring() -> void:

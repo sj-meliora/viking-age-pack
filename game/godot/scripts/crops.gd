@@ -244,7 +244,7 @@ func stooks() -> void:
 			var bm: Material = mi.mesh.surface_get_material(i)
 			if bm != null and by.has(bm.resource_name): mi.mesh.surface_set_material(i, by[bm.resource_name])
 		meshes.append(mi.mesh)
-	scn.free()
+	Spinner.toss(scn)
 	var r := RandomNumberGenerator.new()
 	r.seed = 1933
 	var lists := {}

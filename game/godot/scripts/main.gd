@@ -118,7 +118,8 @@ func _ready() -> void:
 	# 시험은 한 번에 만든다. 켤 때는 로딩 화면을 띄우고, 사이사이 화면을 그리며 만든다 (#100)
 	var boot: BootUI = null
 	if not testing() or "--test=boot" in OS.get_cmdline_user_args():
-		Engine.max_fps = 60
+		# 여기서 장수를 60으로 올리지 않는다. 화면에 60 Hz를 청하게 되어, 40장을 고르게 내지 못하고 6초 뒤에 30장으로 내려갔다 (0.1.219~0.1.221)
+		Spinner.loading = true
 		Spinner.show_ring() # 켜자마자 띄우지 못했으면 한 번 더 해 본다
 		boot = BootUI.new()
 		add_child(boot)
@@ -140,7 +141,9 @@ func _ready() -> void:
 	add_child(hero)
 	await world.breathe()
 	hero.use_rig("outfit", "full")
+	Spinner.mark("주인공")
 	await world.breathe()
+	Spinner.mark("그리기1")
 	# 처음 자리: 마당에 서서 선착장과 건너편 벽의 폭포 쪽을 본다 (pipeline/terrain/bake.py가 정한다)
 	var st: Dictionary = world.terrain.start
 	hero.place(st.pos[0], st.pos[1], st.hero_yaw)
@@ -163,9 +166,12 @@ func _ready() -> void:
 	camera.far = 2500
 	camera.cull_mask = 0xFFFFF & ~world.REFLECT_LAYER # 물에 비친 그림만 그리는 판은 반사 카메라만 본다
 	add_child(camera)
-	await world.breathe()
+	Spinner.mark("배와 도구")
+	if boot != null: await get_tree().process_frame
+	Spinner.mark("그리기2")
 	_build_ui()
 	await world.breathe()
+	Spinner.mark("버튼")
 	var vc := ConfigFile.new()
 	vc.load(SETTINGS_PATH)
 	var pick := int(vc.get_value("view", "fps", Pace.ORDER[0]))
@@ -175,17 +181,20 @@ func _ready() -> void:
 	screen_hz = Pace.screen()
 	_reapply_pace()
 	_apply_quality()
+	Spinner.mark("화질")
 	_update_camera(0.0, true)
 	_start_sound()
+	Spinner.mark("소리")
 	world.slice = 0
 	world._held.clear()
 	world.visible = true
 	world.process_mode = Node.PROCESS_MODE_INHERIT
 	booted = true
+	Spinner.loading = false
 	if testing() and boot == null: hint_later()
 	else: open_title()
 	if boot != null: title.boot = boot
-	Spinner.mark("주인공과 화면")
+	Spinner.mark("장면")
 	# 시험 (game/tests/): 명령줄에 --test=... 가 있을 때만 붙는다
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--device-test="):
@@ -1040,4 +1049,4 @@ func _update_hud(dt: float) -> void:
 	status_label.text = "%s %.1f m/s   %d fps   고르지 않은 간격 %d%%   GPU %.0f ms   %d×%d의 %d%%" % [
 		use.state_text() if use.state_text() != "" else LABEL[hero.state], hero.speed, Engine.get_frames_per_second(), int(round(pace_uneven())), gpu_ms, win.x, win.y, int(round(render_scale * 100))]
 	boot_note.visible = debug_top.visible and Spinner.marks.size() > 1
-	if boot_note.visible: boot_note.text = Spinner.note()
+	if boot_note.visible: boot_note.text = Spinner.note() + "\n화면 %.0f Hz, 장수 %d%s, %s" % [screen_hz, pace_fps, " (%s)" % pace_why if pace_why != "" else "", Spinner.saved]

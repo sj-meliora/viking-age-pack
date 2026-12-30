@@ -65,7 +65,7 @@ func setup(r) -> void:
 	if not ResourceLoader.exists("res://assets/farm/catch.glb"): return
 	var scn: Node = (load("res://assets/farm/catch.glb") as PackedScene).instantiate()
 	for mi in scn.find_children("*", "MeshInstance3D", true, false): meshes[String(mi.name)] = mi.mesh
-	scn.free()
+	Spinner.toss(scn)
 	for k in [["wet", "res://shaders/catch_wet.gdshader"], ["dry", "res://shaders/catch.gdshader"]]:
 		var m: ShaderMaterial = world._shader_mat(k[1])
 		m.set_shader_parameter("tex", load("res://assets/farm/catch.png"))

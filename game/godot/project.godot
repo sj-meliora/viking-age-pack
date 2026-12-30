@@ -47,6 +47,7 @@ pointing/emulate_mouse_from_touch=false
 
 [rendering]
 
+rendering_device/pipeline_cache/save_chunk_size_mb=0.5
 environment/ssao/quality=1
 environment/ssao/blur_passes=1
 renderer/rendering_method="forward_plus"

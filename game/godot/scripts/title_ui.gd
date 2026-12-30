@@ -214,7 +214,7 @@ func _prepare() -> void:
 	warmed = maxf(warmed, _sea * 0.5 + seen * 0.5)
 	if warmed >= 1.0:
 		main.walker.prepare() # 지도에서 고른 곳까지 걸어가는 길의 격자. 셈은 다른 일꾼이 한다
-		look.queue_free()
+		look.render_target_update_mode = SubViewport.UPDATE_DISABLED # 지우지 않는다. 지우면 준비하던 셰이더를 모두 기다릴 수 있다
 
 # 폰의 재기는 늘 같은 조건에서 재야 한다. 메인 화면이 고른 계절 그대로면 처음의 여름으로 되돌린다
 func plain() -> void:

@@ -2784,7 +2784,7 @@ func _tree_library() -> void:
 				tree_mats.append([m, m.albedo_color])
 			tree_meshes["%s-%s" % [sp, v]] = mesh
 			mesh.set_meta("sp", sp)
-		scn.free()
+		Spinner.toss(scn)
 
 # 잎의 재질: 엔진의 기본 재질에서 그림만 옮겨 받아 leaves.gdshader로 바꾼다. 세 모델이 같은 재질을 나눠 쓰므로 한 번만 만든다
 var _leaf_of := {}
