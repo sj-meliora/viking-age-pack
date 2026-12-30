@@ -87,6 +87,7 @@ var title: TitleUI # 메인 화면 (#100). 시험에서는 띄우지 않는다
 var sheet: MapSheet # 확대 지도 (#93)
 var walker := Walker.new() # 지도에서 고른 곳까지 스스로 걸어가기 (#93)
 var toast: Label
+var boot_note: Label
 var result_panel: PanelContainer
 var result_label: Label
 var result_buttons: HBoxContainer
@@ -122,6 +123,7 @@ func _ready() -> void:
 		boot = BootUI.new()
 		add_child(boot)
 		await get_tree().process_frame
+	Spinner.mark("스크립트")
 	world = World.new()
 	add_child(world)
 	if boot != null:
@@ -131,6 +133,7 @@ func _ready() -> void:
 		world.slice = BUILD_MS if not Spinner.on else 100
 	world.planting = "--test=plant" in OS.get_cmdline_user_args()
 	await world.build()
+	Spinner.mark("농장")
 	world.gust_rng.randomize() # 바람이 부는 때는 켤 때마다 다르다. 시험에서는 testrun.gd가 씨앗을 고정한다
 	hero = Hero.new()
 	hero.world = world
@@ -182,6 +185,7 @@ func _ready() -> void:
 	if testing() and boot == null: hint_later()
 	else: open_title()
 	if boot != null: title.boot = boot
+	Spinner.mark("주인공과 화면")
 	# 시험 (game/tests/): 명령줄에 --test=... 가 있을 때만 붙는다
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--device-test="):
@@ -342,6 +346,18 @@ func _build_ui() -> void:
 	var b1 := _button(result_buttons, "결과를 사진으로 저장", func(): take_photo(true))
 	var b2 := _button(result_buttons, "닫기", func(): result_panel.visible = false)
 	input.blockers.append_array([b1, b2])
+
+	boot_note = Label.new() # 켜는 시간의 기록. "디버그"를 펴면 맨 아래에 보인다 (spinner.gd)
+	boot_note.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	boot_note.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	boot_note.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	boot_note.offset_bottom = -6
+	boot_note.offset_top = -6
+	boot_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boot_note.add_theme_font_size_override("font_size", 19)
+	boot_note.add_theme_stylebox_override("normal", _panel_style(0.75))
+	boot_note.visible = false
+	root.add_child(boot_note)
 
 	hint = Label.new()
 	hint.text = "왼쪽: 이동, 끝까지 밀면 달리기   오른쪽: 화면 회전   두 손가락: 확대와 축소"
@@ -801,7 +817,6 @@ func step(dt: float) -> void:
 	_update_camera(dt, false, look)
 	minimap.step(dt)
 	sheet.step(dt)
-	if title != null: title.peek()
 	RenderingServer.global_shader_parameter_set("hero_pos", hero.position)
 	# 물속에서 걸으면 다리 둘레에 물결이 퍼진다 (water.gdshader)
 	wake = lerpf(wake, clampf(hero.speed / 1.2, 0.0, 1.0) * smoothstep(0.02, 0.13, hero.wade), 1.0 - exp(-dt * 2.5))
@@ -1024,3 +1039,5 @@ func _update_hud(dt: float) -> void:
 	var win := DisplayServer.window_get_size()
 	status_label.text = "%s %.1f m/s   %d fps   고르지 않은 간격 %d%%   GPU %.0f ms   %d×%d의 %d%%" % [
 		use.state_text() if use.state_text() != "" else LABEL[hero.state], hero.speed, Engine.get_frames_per_second(), int(round(pace_uneven())), gpu_ms, win.x, win.y, int(round(render_scale * 100))]
+	boot_note.visible = debug_top.visible and Spinner.marks.size() > 1
+	if boot_note.visible: boot_note.text = Spinner.note()

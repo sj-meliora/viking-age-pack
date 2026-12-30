@@ -8,7 +8,7 @@ extends Node
 # JavaClassWrapper가 새 클래스를 적어 두는 표를 두 스레드가 함께 고치지 않게 하려는 것이다.
 
 const RING := preload("res://assets/title/icon-ring.png")
-const TURN := 1.25  # 한 바퀴 도는 시간(초)
+const TURN := 2.2   # 한 바퀴 도는 시간(초)
 const SIZE := 78.0  # 높이 720의 화면에서의 크기. 그림의 둘레에 빛이 번질 자리가 있어 고리는 이보다 작다
 const EDGE := Vector2(46.0, 40.0) # 오른쪽과 아래에서 떨어진 거리
 const FADE := 0.35
@@ -23,7 +23,43 @@ var _spin
 var _in
 var _out
 
+# 켜는 시간의 기록: [이름, 앱의 엔진이 켜진 뒤 지난 ms]. "디버그"를 펴면 화면 위에 보인다 (main.gd의 boot_note)
+var marks := []
+func mark(name: String) -> void:
+	marks.append([name, Time.get_ticks_msec()])
+
+# 놀이로 들어간 뒤 12초 동안 가장 길었던 장 셋: [ms, 들어간 뒤 지난 초]
+var slow := []
+var _since := -1.0
+var _last := 0
+func watch() -> void:
+	slow = []
+	_since = 0.0
+	_last = Time.get_ticks_usec()
+
+func _process(_dt: float) -> void:
+	if _since < 0.0: return
+	var now := Time.get_ticks_usec()
+	var ms := (now - _last) / 1000.0
+	_last = now
+	_since += ms / 1000.0
+	slow.append([ms, _since])
+	slow.sort_custom(func(a, b): return a[0] > b[0])
+	slow.resize(mini(slow.size(), 3))
+	if _since > 12.0: _since = -1.0
+
+func note() -> String:
+	var l := []
+	var was := 0
+	for m in marks:
+		l.append("%s %.1f" % [m[0], (m[1] - was) / 1000.0])
+		was = m[1]
+	var s := "켜기 %.1f초 (%s)" % [was / 1000.0, ", ".join(l)]
+	if not slow.is_empty(): s += "   시작 뒤 긴 장: " + ", ".join(slow.map(func(q): return "%.0f ms(%.1f초)" % q))
+	return s
+
 func _init() -> void:
+	mark("엔진")
 	show_ring() # 주 장면을 읽기 전이다. 읽는 1초 동안에도 돌게 한다
 
 func show_ring() -> void:

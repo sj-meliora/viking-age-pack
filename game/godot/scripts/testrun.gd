@@ -203,6 +203,7 @@ func _ready() -> void:
 		"titlefilm": await _titlefilm()
 		"boot": _boot()
 		"plant": _plant()
+		"runin": await _runin()
 	get_tree().quit()
 
 func _stick(x: float, y: float, m: float) -> Dictionary:
@@ -5332,6 +5333,8 @@ const GLBS := ["longhouse.glb", "wattle.glb", "garden.glb", "sheaves.glb", "brid
 func _plant() -> void:
 	var out: String = args.get("out", World.PLANTED)
 	main.world.planted["sum"] = main.world.made
+	main.world.set_season("spring") # 봄꽃도 함께 심어 둔다
+	main.world.set_season("summer")
 	# 켤 때 미리 읽을 것: 지금 쓰고 있는 그림과 셰이더, 그리고 꺼내 쓰고 놓아주는 모델
 	var loads := []
 	var walk := func(me: Callable, d: String) -> void:
@@ -5358,5 +5361,48 @@ func _boot() -> void:
 		if one != two: bad.append("나눠 만든 농장이 다름: %s, %s" % [one, two])
 	if not main.at_title(): bad.append("메인 화면이 뜨지 않음")
 	for k in TitleUI.WARM + 2: main.step(1.0 / 30.0)
+	print(Spinner.note())
 	if b.gone < 0.0: bad.append("로딩 화면이 걷히지 않음")
 	print("로딩 화면 시험: ", "통과" if bad.is_empty() else str(bad))
+
+# 메인 화면에서 시작해 선착장에서 집까지 달려가며, 장마다 게임의 셈, 새로 준비하는 셰이더, 그리는 양을 적는다 (#100).
+# 사용자가 "게임에 진입했는데 집쪽을 바라보고 달려가는 순간 확 느려져"라고 했다. --rest=초: 메인 화면에 머무는 시간
+func _runin() -> void:
+	var dt := 1.0 / 30.0
+	main.open_title(int(args.get("scene", "1")))
+	for i in int(float(args.get("rest", "6")) / dt):
+		main.step(dt)
+		await RenderingServer.frame_post_draw
+	print("메인 화면 ", _compiled(), " 준비 %.2f" % main.title.warmed)
+	main.title.warmed = 1.0
+	main.title.start()
+	var vp := get_viewport().get_viewport_rid()
+	var g0 := Time.get_ticks_usec()
+	main.walker.prepare()
+	print("길의 격자 모으기 %.1f ms" % ((Time.get_ticks_usec() - g0) / 1000.0))
+	var t := 0.0
+	var was := _compiled()
+	var worst := 0.0
+	var top := Vector2(main.world.house_pos.x, main.world.house_pos.z)
+	for i in int(float(args.get("secs", "14")) / dt):
+		t += dt
+		if t > 3.0: # 집 쪽으로 돌아서 달린다
+			var h := Vector2(main.hero.position.x, main.hero.position.z)
+			var to := top - h
+			main.cam.yaw = lerp_angle(main.cam.yaw, atan2(-to.x, -to.y), 0.12)
+			main.input.override = _stick(0, -1, 1.0)
+		var u := Time.get_ticks_usec()
+		main.step(dt)
+		var ms := (Time.get_ticks_usec() - u) / 1000.0
+		worst = maxf(worst, ms)
+		await RenderingServer.frame_post_draw
+		var c := _compiled()
+		if c != was or i % 30 == 0:
+			var d := []
+			for k in c.size(): d.append(c[k] - was[k])
+			print("%5.1f초 (%.0f, %.0f) 셈 %.1f ms, 새 셰이더 %s, 그리기 %d, 삼각형 %d천" % [t, main.hero.position.x, main.hero.position.z, worst, d,
+				RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME),
+				RenderingServer.viewport_get_render_info(vp, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME) / 1000])
+			was = c
+			worst = 0.0
+	main.input.override = null

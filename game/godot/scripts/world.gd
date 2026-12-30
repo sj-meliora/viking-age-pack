@@ -76,6 +76,7 @@ func breathe() -> void:
 func build() -> void:
 	_read_planted()
 	await _fetch()
+	if slice > 0: Spinner.mark("그림")
 	rng.seed = 20261217
 	hnoise.seed = 11
 	hnoise.frequency = 0.018
@@ -1512,7 +1513,10 @@ func _contact_lines(mi: MeshInstance3D, tufts: bool) -> void:
 			if (dc > 0.0) != (da > 0.0): q.append(c.lerp(a, dc / (dc - da)))
 			if q.size() == 2: feet.append([Vector2(q[0].x, q[0].z), Vector2(q[1].x, q[1].z), 0.0, reach, tufts, mid])
 
-func _feet() -> void:
+var feet_hash := 0
+# 돌과 기둥, 벽이 땅에 닿는 자리의 그늘. feet(닿는 선)는 풀을 심는 셈만 쓰므로, 미리 심은 것을 읽으면 비어 있다
+func _feet_px(w: int, h: int) -> PackedByteArray:
+	var px := PackedByteArray()
 	_collect_feet()
 	for g in perf_groups:
 		var rock: bool = g == "rocks"
@@ -1523,9 +1527,6 @@ func _feet() -> void:
 			for mi in list:
 				_contact_lines(mi, rock)
 				await breathe()
-	var w := int(FEET_RECT.size.x / FEET_STEP)
-	var h := int(FEET_RECT.size.y / FEET_STEP)
-	var px := PackedByteArray()
 	px.resize(w * h)
 	for f in feet:
 		await breathe()
@@ -1544,6 +1545,16 @@ func _feet() -> void:
 				if d >= f[3]: continue
 				var v := int(255.0 * (1.0 - maxf(d, 0.0) / float(f[3])))
 				if v > px[j * w + i]: px[j * w + i] = v
+	return px
+
+func _feet() -> void:
+	var w := int(FEET_RECT.size.x / FEET_STEP)
+	var h := int(FEET_RECT.size.y / FEET_STEP)
+	var px := PackedByteArray()
+	if planted.has("feet") and not planting: px = planted.feet
+	else: px = await _feet_px(w, h)
+	if planting: planted["feet"] = px
+	feet_hash = hash(px)
 	var img := Image.create_from_data(w, h, false, Image.FORMAT_L8, px)
 	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
@@ -2577,6 +2588,10 @@ func _outcrops(base_mat: ShaderMaterial) -> void:
 	mat.set_shader_parameter("stone_a", Color(0.50, 0.48, 0.44))
 	mat.set_shader_parameter("stone_b", Color(0.31, 0.30, 0.275))
 	mat.set_shader_parameter("merged", true)
+	if planted.has("outcrops") and not planting:
+		for arr in planted.outcrops: _outcrop(arr, mat)
+		outcrop_count = planted.outcrop_count
+		return
 	var r := RandomNumberGenerator.new()
 	r.seed = 3030
 	var meshes := []
@@ -2661,19 +2676,28 @@ func _outcrops(base_mat: ShaderMaterial) -> void:
 			var key := Vector2i(floori((t.origin.x - OUTCROP_RECT.position.x) / OUTCROP_CELL), floori((t.origin.z - OUTCROP_RECT.position.y) / OUTCROP_CELL))
 			if not cells.has(key): cells[key] = []
 			cells[key].append([arrays[i], t])
+	if planting: planted["outcrops"] = []
 	for key in cells:
-		var mi := MeshInstance3D.new()
-		mi.mesh = _merge_rocks(cells[key])
-		mi.material_override = mat
-		# 물에 닿은 바위는 물에도 비친다. 빠뜨리면 바위에 가려야 할 먼 벽이 비친 그림에 네모난 구멍으로 드러난다 (#29)
-		if mi.mesh.get_aabb().position.y < 0.3: mi.layers = 1 | REFLECT_LAYER
-		_add("outcrops", mi)
+		var arr := _merge_rocks(cells[key])
+		_outcrop(arr, mat)
+		if planting: planted.outcrops.append(arr)
 	outcrop_count = 0
 	for i in meshes.size(): outcrop_count += xf[i].size()
+	if planting: planted["outcrop_count"] = outcrop_count
+
+func _outcrop(arr: Array, mat: Material) -> void:
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var mi := MeshInstance3D.new()
+	mi.mesh = m
+	mi.material_override = mat
+	# 물에 닿은 바위는 물에도 비친다. 빠뜨리면 바위에 가려야 할 먼 벽이 비친 그림에 네모난 구멍으로 드러난다 (#29)
+	if m.get_aabb().position.y < 0.3: mi.layers = 1 | REFLECT_LAYER
+	_add("outcrops", mi)
 
 # 바위 여럿을 한 메시로 합친다. 바위의 칠(rock.gdshader)이 쓰는 바위 안의 높이(아래쪽을 어둡게 하는 데 쓴다)는
 # 합치면 잃으므로, 꼭짓점 색의 R에 (y + 1) / 2로 담는다. 노멀은 MultiMesh로 그릴 때와 같게 바위의 기저로 돌린다.
-func _merge_rocks(items: Array) -> ArrayMesh:
+func _merge_rocks(items: Array) -> Array:
 	var vv := PackedVector3Array()
 	var nn := PackedVector3Array()
 	var cc := PackedColorArray()
@@ -2695,9 +2719,7 @@ func _merge_rocks(items: Array) -> ArrayMesh:
 	arr[Mesh.ARRAY_NORMAL] = nn
 	arr[Mesh.ARRAY_COLOR] = cc
 	arr[Mesh.ARRAY_INDEX] = ii
-	var m := ArrayMesh.new()
-	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	return m
+	return arr
 
 func _place_rock(meshes: Array, mat: Material, x: float, z: float, s: float, obstacle: bool) -> void:
 	var mi := MeshInstance3D.new()
@@ -3507,7 +3529,7 @@ func _sum() -> Dictionary:
 	var h := 0
 	for i in grass_chunks.size(): h = hash([h, grass_base[i], grass_counts[i], grass_centers[i]])
 	for t in tall_tiles: h = hash([h, t[1], t[2], t[3]])
-	return {"rng": rng.state, "obstacles": obstacles.size(), "feet": feet.size(), "stems": stems.size(), "grass": grass_chunks.size(), "tall": tall_tiles.size(), "sum": h, "children": get_child_count()}
+	return {"rng": rng.state, "obstacles": obstacles.size(), "feet": feet_hash, "outcrops": outcrop_count, "meadow": perf_groups.get("flowers", []).size(), "stems": stems.size(), "grass": grass_chunks.size(), "tall": tall_tiles.size(), "sum": h, "children": get_child_count()}
 
 # 켤 때 쓰는 그림과 모델을 여러 일꾼이 한꺼번에 미리 읽는다. 하나씩 읽으면 그때마다 로딩 아이콘이 멈춘다. 목록은 --test=plant가 적는다
 var _held := [] # 다 만들 때까지 쥐고 있는다

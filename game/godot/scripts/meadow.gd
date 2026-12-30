@@ -33,6 +33,13 @@ func spring() -> Node3D:
 	var root := Node3D.new()
 	var r := RandomNumberGenerator.new()
 	r.seed = 8453
+	var m := _mat(0.0)
+	m.set_shader_parameter("tex", load("res://assets/ground/meadow_spring.png"))
+	m.set_shader_parameter("cell", Vector3(0.25, 0.52, 0.0)) # 그림은 0.24 x 0.48 m: 풀잎 위로 꽃이 올라오게 조금 키운다
+	m.set_shader_parameter("bloom_gain", 0.74) # 햇빛을 정면으로 받은 흰 꽃잎이 새하얗게 날아가지 않게
+	if _ready_made("spring", m, NEAR_FAR, "flowers", root):
+		add_sibling(root)
+		return root
 	var white := _noise(71, 13.0)
 	var clump := _noise(72, 2.2)
 	var gold := _noise(73, 10.0)
@@ -62,11 +69,7 @@ func spring() -> Node3D:
 		if u > p or not _meadow(x, z, 0.8): continue
 		c.g = (kind + 0.5) / 8.0
 		_put(tiles, Vector3(x, w.height(x, z) - 0.01, z), Vector2.ZERO, c)
-	var m := _mat(0.0)
-	m.set_shader_parameter("tex", load("res://assets/ground/meadow_spring.png"))
-	m.set_shader_parameter("cell", Vector3(0.25, 0.52, 0.0)) # 그림은 0.24 x 0.48 m: 풀잎 위로 꽃이 올라오게 조금 키운다
-	m.set_shader_parameter("bloom_gain", 0.74) # 햇빛을 정면으로 받은 흰 꽃잎이 새하얗게 날아가지 않게
-	_tiles(tiles, m, NEAR_FAR, "flowers", root)
+	_tiles("spring", tiles, m, NEAR_FAR, "flowers", root)
 	add_sibling(root)
 	return root
 
@@ -92,6 +95,8 @@ func _noise(seed: int, size: float) -> FastNoiseLite:
 func _plants() -> void:
 	var r := RandomNumberGenerator.new()
 	r.seed = 8451
+	var m := _mat(0.0)
+	if _ready_made("plants", m, NEAR_FAR, "flowers"): return
 	var yellow := _noise(61, 15.0)
 	var white := _noise(62, 17.0)
 	var violet := _noise(63, 13.0)
@@ -127,11 +132,13 @@ func _plants() -> void:
 		c.g = (kind + 0.5) / 8.0
 		c.a *= clampf(w.farm.grass_height(x, z), 0.6, 1.1)
 		_put(tiles, Vector3(x, w.height(x, z) - 0.01, z), Vector2.ZERO, c)
-	_tiles(tiles, _mat(0.0), NEAR_FAR, "flowers")
+	_tiles("plants", tiles, m, NEAR_FAR, "flowers")
 
 func _bands() -> void:
 	var r := RandomNumberGenerator.new()
 	r.seed = 8452
+	var m := _mat(1.0)
+	if _ready_made("bands", m, BAND_FAR, "talltufts"): return
 	var patch := _noise(65, 9.0)
 	var bloom := _noise(61, 15.0) # 가까운 노란 꽃과 같은 자리에 꽃이 섞인 띠가 선다
 	var step := sqrt(BAND_M2)
@@ -149,35 +156,47 @@ func _bands() -> void:
 			c.a *= clampf(w.farm.grass_height(x, z), 0.5, 1.1) * (0.85 + 0.5 * n)
 			var g := Vector2(w.height(x + 0.6, z) - w.height(x - 0.6, z), w.height(x, z + 0.6) - w.height(x, z - 0.6)) / 1.2
 			_put(tiles, Vector3(x, w.height(x, z), z), g, c)
-	_tiles(tiles, _mat(1.0), BAND_FAR, "talltufts")
+	_tiles("bands", tiles, m, BAND_FAR, "talltufts")
 
 func _put(tiles: Dictionary, p: Vector3, grad: Vector2, c: Color) -> void:
 	var key := Vector2i(floori(p.x / TILE), floori(p.z / TILE))
 	if not tiles.has(key): tiles[key] = []
 	tiles[key].append([p, grad, c])
 
-func _tiles(tiles: Dictionary, mat: ShaderMaterial, far: float, group: String, to: Node3D = self) -> void:
+# 미리 심은 것(world.gd의 PLANTED)이 있으면 붙이기만 하고 참을 돌려준다
+func _ready_made(name: String, mat: ShaderMaterial, far: float, group: String, to: Node3D = self) -> bool:
+	if w.planting or not w.planted.has("rng"): return false
+	var l: Array = w.planted.get(name, [])
+	if l.is_empty(): return false
+	for q in l: _tile(q, _quad(mat), far, group, to)
+	return true
+
+func _quad(mat: ShaderMaterial) -> QuadMesh:
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE
 	quad.material = mat
+	return quad
+
+func _tiles(name: String, tiles: Dictionary, mat: ShaderMaterial, far: float, group: String, to: Node3D = self) -> void:
+	var quad := _quad(mat)
+	var out := []
 	for key in tiles:
 		var at := Vector3((key.x + 0.5) * TILE, 0.0, (key.y + 0.5) * TILE)
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_custom_data = true
-		mm.mesh = quad
-		mm.instance_count = tiles[key].size()
-		for i in tiles[key].size():
-			var q: Array = tiles[key][i]
+		var buf := PackedFloat32Array()
+		for q in tiles[key]:
 			# 땅의 기울기를 기저의 y에 실어 보낸다: 셰이더가 띠의 두 끝을 땅에 붙인다
-			mm.set_instance_transform(i, Transform3D(Basis(Vector3(1, q[1].x, 0), Vector3.UP, Vector3(0, q[1].y, 1)), q[0] - at))
-			mm.set_instance_custom_data(i, q[2])
-		var mi := MultiMeshInstance3D.new()
-		mi.multimesh = mm
-		mi.position = at
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.extra_cull_margin = 1.0
-		mi.visibility_range_end = far + TILE * 0.75
-		to.add_child(mi)
-		if not w.perf_groups.has(group): w.perf_groups[group] = []
-		w.perf_groups[group].append(mi)
+			var o: Vector3 = q[0] - at
+			var c: Color = q[2]
+			buf.append_array(PackedFloat32Array([1.0, 0.0, 0.0, o.x, q[1].x, 1.0, q[1].y, o.y, 0.0, 0.0, 1.0, o.z, c.r, c.g, c.b, c.a]))
+		out.append([at, buf])
+		_tile(out[-1], quad, far, group, to)
+	if w.planting: w.planted[name] = out
+
+func _tile(q: Array, quad: Mesh, far: float, group: String, to: Node3D) -> void:
+	var mi := w._tufts(quad, q[1], null)
+	mi.position = q[0]
+	mi.extra_cull_margin = 1.0
+	mi.visibility_range_end = far + TILE * 0.75
+	to.add_child(mi)
+	if not w.perf_groups.has(group): w.perf_groups[group] = []
+	w.perf_groups[group].append(mi)
