@@ -206,6 +206,7 @@ jobs:
           lines:대화 시험
           pads:버튼 시험
           title:메인 화면 시험
+          keep:셰이더 지키기 시험
           seaboat:원해 시험
           seatrip:원해 다녀오기 시험
           crew:노 젓는 사람 시험

@@ -215,6 +215,7 @@ func _prepare() -> void:
 		if stuck or Time.get_ticks_usec() > end: break
 	warmed = maxf(warmed, _sea * 0.5 + seen * 0.5)
 	if warmed >= 1.0:
+		Spinner.keep.full = true
 		main.walker.prepare() # 지도에서 고른 곳까지 걸어가는 길의 격자. 셈은 다른 일꾼이 한다
 		look.render_target_update_mode = SubViewport.UPDATE_DISABLED # 지우지 않는다. 지우면 준비하던 셰이더를 모두 기다릴 수 있다
 

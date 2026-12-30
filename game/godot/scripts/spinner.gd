@@ -30,13 +30,13 @@ func mark(name: String) -> void:
 
 # 폰이 저장해 둔, 준비한 셰이더의 양. 두 번째로 켤 때부터 이것을 읽어 빨리 켠다
 var saved := ""
+var keep := ShaderKeep.new() # 엔진이 그 파일을 덮어쓰지 못하게 지킨다 (shader_keep.gd)
 func _saved() -> String:
-	var n := 0
-	if DirAccess.dir_exists_absolute("user://vulkan"):
-		for f in DirAccess.get_files_at("user://vulkan"):
-			var h := FileAccess.open("user://vulkan".path_join(f), FileAccess.READ)
-			if h != null: n += h.get_length()
-	return "저장된 셰이더 %.1f MB" % (n / 1048576.0)
+	return "저장된 셰이더 %.1f MB" % (keep.size0 / 1048576.0)
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT]: keep.leave()
+	elif what in [NOTIFICATION_APPLICATION_RESUMED, NOTIFICATION_APPLICATION_FOCUS_IN]: keep.back()
 
 # 놀이로 들어간 뒤 12초 동안 가장 길었던 장 셋: [ms, 들어간 뒤 지난 초]
 var slow := []
@@ -71,6 +71,8 @@ func remember() -> void:
 	l.append("%s판 %.0f초(%s)" % [ver, marks[-1][1] / 1000.0, saved.get_slice(" ", 2) + "MB"])
 	l = l.slice(-5)
 	c.set_value("boot", "list", l)
+	keep.took = marks[-1][1] / 1000.0
+	if keep.mode == ShaderKeep.BUILD: c.set_value("boot", "cold", keep.took)
 	c.save(HISTORY)
 	past = ", ".join(l)
 
@@ -100,6 +102,11 @@ func _exit_tree() -> void:
 
 func _init() -> void:
 	mark("엔진")
+	if OS.has_feature("android"):
+		var c := ConfigFile.new()
+		var first := c.load(HISTORY) != OK
+		keep.cold = float(c.get_value("boot", "cold", 0.0))
+		keep.start(first)
 	saved = _saved()
 	show_ring() # 주 장면을 읽기 전이다. 읽는 1초 동안에도 돌게 한다
 

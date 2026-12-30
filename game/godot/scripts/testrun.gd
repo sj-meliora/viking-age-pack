@@ -143,7 +143,7 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not (args.get("test", "") == "bench" and args.has("pace")) and not args.get("test", "") in ["title", "boot", "plant", "motion", "camera", "animals", "people", "use", "interact", "talk", "lines", "voice", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "walkto", "debugui"]:
+	if not (args.get("test", "") == "bench" and args.has("pace")) and not args.get("test", "") in ["title", "boot", "plant", "keep", "motion", "camera", "animals", "people", "use", "interact", "talk", "lines", "voice", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "walkto", "debugui"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -203,6 +203,7 @@ func _ready() -> void:
 		"titlefilm": await _titlefilm()
 		"boot": _boot()
 		"plant": _plant()
+		"keep": _keep()
 		"runin": await _runin()
 	get_tree().quit()
 
@@ -5406,3 +5407,67 @@ func _runin() -> void:
 			was = c
 			worst = 0.0
 	main.input.override = null
+
+# 준비한 셰이더의 파일을 지키는 차례(shader_keep.gd). 엔진의 몫은 흉내 낸다: 쓸 수 있을 때만 쓰고, 읽은 것이 있으면 작은 것으로 덮어쓴다.
+# 이 환경은 root라서 읽기 전용에도 쓸 수 있으므로, 흉내 낸 엔진이 스스로 지킨다
+func _keep() -> void:
+	var bad := []
+	var d := "user://keeptest"
+	DirAccess.make_dir_recursive_absolute(d)
+	var p := d.path_join("pipelines.test.cache")
+	if FileAccess.file_exists(p):
+		FileAccess.set_unix_permissions(p, ShaderKeep.OPEN)
+		DirAccess.remove_absolute(p)
+	var put := func(n: int) -> void:
+		if FileAccess.file_exists(p) and FileAccess.get_unix_permissions(p) & 128 == 0: return
+		var b := PackedByteArray()
+		b.resize(n)
+		var f := FileAccess.open(p, FileAccess.WRITE)
+		f.store_buffer(b)
+	var cold := [0.0]
+	# 한 번 켰다 닫는다. 걸린 시간을 돌려준다. fit: 저장한 것이 지금의 앱과 드라이버에 맞는가
+	var run := func(first: bool, fit := true, killed := false) -> float:
+		var had := FileAccess.get_file_as_bytes(p).size() if FileAccess.file_exists(p) else 0
+		var warm := had > 9000 and fit
+		put.call(1000) # 엔진이 스크립트보다 먼저 쓴다
+		var k := ShaderKeep.new()
+		k.dir = d
+		k.cold = cold[0]
+		k.start(first)
+		if not killed:
+			put.call(1000 if warm else 17000)
+			k.took = 5.0 if warm else 38.0
+			k.full = true
+			if k.mode == ShaderKeep.BUILD: cold[0] = k.took
+		k.leave()
+		return k.took
+	var got := []
+	for q in [[true], [false], [false], [false, false], [false], [false], [false]]: got.append(run.callv(q))
+	if got != [38.0, 5.0, 5.0, 38.0, 38.0, 5.0, 5.0]: bad.append("처음 설치하고, 드라이버가 바뀐 뒤: %s" % [got])
+	# 예전 판이 남긴 풀린 파일: 한 번 새로 만들고 나면 늘 빠르다
+	FileAccess.set_unix_permissions(p, ShaderKeep.OPEN)
+	put.call(17000)
+	got = []
+	for i in 4: got.append(run.call(false))
+	if got != [5.0, 38.0, 5.0, 5.0]: bad.append("예전 판에서 올라온 뒤: %s" % [got])
+	# 만들다가 닫혀도 다음에 온전히 만든다
+	FileAccess.set_unix_permissions(p, ShaderKeep.OPEN)
+	DirAccess.remove_absolute(p)
+	got = [run.call(true, true, true), run.call(false), run.call(false)]
+	if got != [0.0, 38.0, 5.0]: bad.append("켜다가 닫은 뒤: %s" % [got])
+	# 뒤로 갔다가 돌아와도 이어서 채운다
+	FileAccess.set_unix_permissions(p, ShaderKeep.OPEN)
+	DirAccess.remove_absolute(p)
+	put.call(1000)
+	var k := ShaderKeep.new()
+	k.dir = d
+	k.start(true)
+	k.took = 38.0
+	k.full = true
+	k.leave()
+	if not k.locked(): bad.append("뒤로 갈 때 잠그지 않음")
+	k.back()
+	put.call(17000)
+	k.leave()
+	if k.size() != 17000 or not k.locked(): bad.append("돌아온 뒤에 이어서 채우지 못함: %d" % k.size())
+	print("셰이더 지키기 시험: ", "통과" if bad.is_empty() else str(bad))

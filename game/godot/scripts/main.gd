@@ -1049,4 +1049,4 @@ func _update_hud(dt: float) -> void:
 	status_label.text = "%s %.1f m/s   %d fps   고르지 않은 간격 %d%%   GPU %.0f ms   %d×%d의 %d%%" % [
 		use.state_text() if use.state_text() != "" else LABEL[hero.state], hero.speed, Engine.get_frames_per_second(), int(round(pace_uneven())), gpu_ms, win.x, win.y, int(round(render_scale * 100))]
 	boot_note.visible = debug_top.visible and Spinner.marks.size() > 1
-	if boot_note.visible: boot_note.text = Spinner.note() + "\n화면 %.0f Hz, 장수 %d%s, %s" % [screen_hz, pace_fps, " (%s)" % pace_why if pace_why != "" else "", Spinner.saved]
+	if boot_note.visible: boot_note.text = Spinner.note() + "\n화면 %.0f Hz, 장수 %d%s, %s" % [screen_hz, pace_fps, " (%s)" % pace_why if pace_why != "" else "", Spinner.saved + ", " + Spinner.keep.word()]
