@@ -196,8 +196,6 @@ def main(cfg_path, out, dest):
         import fine; limb = fine.refine(limb, cfg["fine"])
     if "upper_back" in cfg:                                                        # 어깨뼈 높이의 윗등이 모나게 튀어나온 것을 들인다(12-30)
         import upperback; limb = upperback.soften(limb, cfg["upper_back"])
-    if "shoulder_round" in cfg:                                                    # 어깨와 윗등의 잔굴곡을 없애 둥글게 한다(사용자, 12-30)
-        import roundness; limb = roundness.smooth(limb, cfg["shoulder_round"])
     HD.temple(cfg, hp); skin = head_mesh(hp, names, "skin", bn, dn["v"])
     hair, strand, lash = (head_mesh(hp, names, k) for k in ("hair", "strand", "lash")); strand = no_fins(strand, cfg.get("hair", {}).get("fins"))
     if cfg.get("hair", {}).get("back"):                                                     # 어깨 아래의 머리: 옆에서 보면 원본보다 12~20 mm 얇고, 뒤에서 보면 아래로 갈수록 좁아지지 않았다(12-29). 높이마다 뒤로 밀고 가운데로 모은다
@@ -269,6 +267,7 @@ def main(cfg_path, out, dest):
     fit = (cfg.get("shoulder_fit") or {}).get("on") or []
     if fit: import shoulderfit; shoulderfit.fit(path, path, cfg["shoulder_fit"], fit)      # 어깨를 원본의 옆모습에 맞춰 깎고 관절을 옮긴다. 확인을 마친 뒤에 한다
     if (cfg.get("upper_back") or {}).get("fair"): import upperback; upperback.fair(path, path, cfg["upper_back"]["fair"])      # 목덜미부터 어깨뼈 밑까지를 한 곡선으로 잇는다. 서 있는 자세에서 재므로 GLB를 쓴 다음에 한다
+    if "shoulder_round" in cfg: import roundness; roundness.fair(path, path, cfg["shoulder_round"])      # 어깨와 윗등의 잔굴곡을 없애 둥글게 한다(사용자, 12-30)
     if "lay" in HR: import hairlay; hairlay.lay(path, path, HR["lay"])                      # 어깨 아래의 머리카락을 등에 얹고 옆에서 본 두께를 맞춘다
     if "lens" in HR: import hairlens; hairlens.lens(path, path, HR["lens"])                  # 흘러내린 머리카락의 단면을 빈 상자에서 가운데가 도톰한 모양으로 바꾼다
     if "curtain" in HR: import haircurtain; haircurtain.curtain(path, path, HR["curtain"], HR["locks"])      # 흘러내린 머리카락의 아래쪽을 고른 새 메시로 바꾼다. 텍스처는 이다음에 hairback.py가 칠한다

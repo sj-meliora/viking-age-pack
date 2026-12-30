@@ -52,17 +52,35 @@ def top(P, T, B):
     d *= smoothstep((xs - xs[0]) / e[0]) * smoothstep((xs[-1] - xs) / e[1]); a = np.abs(P[:, 0]); D = np.zeros_like(P); w = smoothstep(1 - (np.interp(a, xs, h) - P[:, 2]) / B["depth"]); D[:, 2] = np.interp(a, xs, d, 0, 0) * w; return D
 
 
-def smooth(limb, R, log=print):
-    P = limb["pos"]; one, back = np.unique(np.round(P * 1e5).astype(np.int64), axis=0, return_index=True, return_inverse=True)[1:]; back = back.ravel(); V = P[one].astype(float); T = back[limb["tri"]]
-    T = T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 2] != T[:, 0])]; e = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1); u, c = np.unique(e, axis=0, return_counts=True); edge = np.unique(u[c == 1]); rim = V[edge][V[edge][:, 2] > R["z"][0]]
-    s = size_at(V, rim, R); s[edge] = 0; use = V[:, 2] > R["z"][0] - .06; idx = np.nonzero(use)[0]; at = -np.ones(len(V), int); at[idx] = np.arange(len(idx)); t = at[T[use[T].all(1)]]; X = V[idx]; s = s[idx]
-    for _ in range(R.get("times", 1)):
-        L, A = cotan(X, t); k = np.maximum(s, 1e-4) / R["size"]; w = np.minimum(k ** -4, 1e8); M = R["size"] ** 4 * (L.T @ sp.diags(1 / A) @ L) + sp.diags(w * A); X = splu(M.tocsc()).solve((w * A)[:, None] * X)
+def smooth(limb, R, log=print, rest=None):
+    """rest: 자리를 정할 때 쓰는 쉬는 자세의 점(없으면 limb의 점). limb에 서 있는 자세를 주면, 펴는 일은 서 있는 자세에서 한다"""
+    P = limb["pos"]; one, back = np.unique(np.round(P * 1e5).astype(np.int64), axis=0, return_index=True, return_inverse=True)[1:]; back = back.ravel(); V = P[one].astype(float); V_ = V if rest is None else rest[one].astype(float); T = back[limb["tri"]]
+    T = T[(T[:, 0] != T[:, 1]) & (T[:, 1] != T[:, 2]) & (T[:, 2] != T[:, 0])]; e = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1); u, c = np.unique(e, axis=0, return_counts=True); edge = np.unique(u[c == 1]); rim = V_[edge][V_[edge][:, 2] > R["z"][0]]
+    s = size_at(V_, rim, R); s[edge] = 0; use = V_[:, 2] > R["z"][0] - .06; idx = np.nonzero(use)[0]; at = -np.ones(len(V), int); at[idx] = np.arange(len(idx)); t = at[T[use[T].all(1)]]; X = V[idx]; s = s[idx]
+    L, A = cotan(X, t); k = np.maximum(s, 1e-4) / R["size"]; w = np.minimum(k ** -4, 1e8); solve = splu((R["size"] ** 4 * (L.T @ sp.diags(1 / A) @ L) + sp.diags(w * A)).tocsc()).solve; V0 = X; X = np.zeros_like(X)
+    for _ in range(R.get("times", 3)): X = X + solve((w * A)[:, None] * (V0 - X))          # 한 번만 풀면 어깨의 큰 둥근 꼴까지 낮아진다. 줄어든 몫을 되돌리며 풀어서 잔굴곡만 없앤다(사용자: "어깨를 아예 죽여버리면 안돼")
     if "top" in R: X = X + top(X, t, R["top"])
     if "clavicle" in R:
-        c = R["clavicle"]; line = curve(c["line"]); q = X.copy(); q[:, 0] = np.abs(q[:, 0]); d, i = cKDTree(line).query(q); u = i / (len(line) - 1); e = c["ends"]
+        c = R["clavicle"]; q = V_[idx].copy(); q[:, 0] = np.abs(q[:, 0]); m = X.copy(); m[:, 0] = np.abs(m[:, 0]); dd, near = cKDTree(q).query(np.array(c["line"], float), 8); ww = 1 / (dd + .002); line = curve((m[near] * ww[..., None]).sum(1) / ww.sum(1, keepdims=True))      # 선도 서 있는 자세로 옮긴다. 쉬는 자세의 거리로 얹으면 늘어난 메시를 따라 주름이 진다
+        d, i = cKDTree(line).query(m); u = i / (len(line) - 1); e = c["ends"]
         n = normal(X, t); X = X + n * (c["height"] * np.exp(-.5 * (d / c["sigma"]) ** 2) * smoothstep(u / e[0]) * smoothstep((1 - u) / e[1]))[:, None]
     D = np.zeros_like(V); D[idx] = X - V[idx]; far = np.linalg.norm(D, axis=1); Q = V + D
     N = normal(Q, T)
     out = dict(limb); out["pos"] = Q[back].astype(P.dtype); m = np.clip(far / .0004, 0, 1)[back][:, None]; n = limb["nrm"] * (1 - m) + N[back] * m; out["nrm"] = (n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)).astype(limb["nrm"].dtype)
     log("어깨를 둥글게 폄: 가장 많이 %.1f mm, 1 mm 넘게 옮긴 점 %d개" % (far.max() * 1000, (far > .001).sum())); return out
+
+
+def fair(src, dst, R):
+    """다 쓴 GLB에서, 서 있기의 평균 자세로 몸을 편 뒤 쉬는 자세로 되돌려 적는다. 쉬는 자세에서 펴면 팔을 내리고 어깨관절을 옮길 때 생기는 주름이 남는다"""
+    import json, struct; import judge as J; from shoulderfit import view
+    gl = J.Glb(src); b = bytearray(gl.b); W = gl.sample("idle")[1]; B = (W[np.linspace(0, len(W) - 1, 9).astype(int)[:-1]][:, gl.joints] @ gl.ibm).mean(0); p = next(p for p in gl.prims if p["name"] == "limb")
+    A = np.einsum("nk,nkij->nij", p["w"] / p["w"].sum(1, keepdims=True), B[p["j"]]); P = p["pos"].astype(float); V = np.einsum("nij,nj->ni", A[:, :3], np.c_[P, np.ones(len(P))]); work = lambda X: np.c_[X[:, 0], -X[:, 2], X[:, 1]]; game = lambda X: np.c_[X[:, 0], X[:, 2], -X[:, 1]]
+    out = smooth({"pos": work(V), "nrm": work(p["nrm"] if "nrm" in p else P * 0), "tri": p["tri"]}, R, rest=work(P)); d = game(out["pos"]) - V; far = np.linalg.norm(d, axis=1); inv = np.linalg.inv(A[:, :3, :3]); new = P + np.einsum("nij,nj->ni", inv, d)
+    T = p["tri"]; key = np.unique(np.round(P * 1e4).astype(int), axis=0, return_inverse=True)[1].ravel(); f = np.cross(new[T[:, 1]] - new[T[:, 0]], new[T[:, 2]] - new[T[:, 0]]); N = np.zeros((key.max() + 1, 3)); [np.add.at(N, key[T[:, k]], f) for k in range(3)]; N = (N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12))[key]
+    for me in gl.g["meshes"]:
+        for q in me["primitives"]:
+            if gl.g["materials"][q["material"]]["name"] != "limb": continue
+            i = q["attributes"]["POSITION"]; v = view(gl, b, i); v[:] = new; a = gl.g["accessors"][i]; n = view(gl, b, q["attributes"]["NORMAL"]); k = np.clip(far / .0004, 0, 1)[:, None]; m = n * (1 - k) + N * k; n[:] = m / np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-12)
+            if "min" in a: a["min"], a["max"] = v.min(0).tolist(), v.max(0).tolist()
+    j = json.dumps(gl.g, ensure_ascii=False, separators=(",", ":")).encode(); j += b" " * (-len(j) % 4); b += b"\0" * (-len(b) % 4)
+    open(dst, "wb").write(struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(j) + 8 + len(b)) + struct.pack("<II", len(j), 0x4E4F534A) + j + struct.pack("<II", len(b), 0x004E4942) + bytes(b))
