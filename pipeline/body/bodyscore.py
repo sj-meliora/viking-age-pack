@@ -72,8 +72,9 @@ class Game:
         """더한 굴곡이 없을 때의 화면의 자리와, 굴곡 때문에 밝아진 배율(삼각형의 꼭짓점마다). 고른 빛(shoot.py의 STUDIO)에서 살이 받는 빛을 법선으로 셈한다"""
         t = p["tri"]
         if plain is None or p["name"] != "limb": return uv[t], np.ones(t.shape)
-        assert len(plain["pos"]) == len(X), "plain.npz가 이 glb의 것이 아니다. plain.py를 다시 돌린다"
-        X0 = np.einsum("nk,nkij,nj->ni", p["w"] / p["w"].sum(1, keepdims=True), W[p["j"]], np.c_[plain["pos"], np.ones(len(X))])[:, :3]; fn = np.cross(X0[t[:, 1]] - X0[t[:, 0]], X0[t[:, 2]] - X0[t[:, 0]]); v0 = np.zeros_like(vn); [np.add.at(v0, key[t[:, i]], fn) for i in range(3)]
+        P0 = plain["pos"]; more = len(X) - len(P0)                               # 끝에 덧붙인 점(strapmesh.py의 어깨끈)에는 우리가 더한 굴곡이 없다
+        assert more >= 0 and np.linalg.norm(p["pos"][:len(P0)] - P0, axis=1).max() < 0.05, "plain.npz가 이 glb의 것이 아니다. plain.py를 다시 돌린다"
+        X0 = np.einsum("nk,nkij,nj->ni", p["w"] / p["w"].sum(1, keepdims=True), W[p["j"]], np.c_[np.vstack([P0, p["pos"][len(P0):]]), np.ones(len(X))])[:, :3]; fn = np.cross(X0[t[:, 1]] - X0[t[:, 0]], X0[t[:, 2]] - X0[t[:, 0]]); v0 = np.zeros_like(vn); [np.add.at(v0, key[t[:, i]], fn) for i in range(3)]
         amb, sun, _, az, el = LIGHT; az, el = np.radians(az), np.radians(el); l = self.c[:, :3] @ np.array([np.sin(az) * np.cos(el), np.sin(el), np.cos(az) * np.cos(el)]); e = lambda n: amb + sun * np.maximum((n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)) @ l, 0)
         g = e(vn) / e(v0)
         if self.light: import bodylight as LT; q = LT.at_yaw(self.light, self.yaw); g = g * 2 ** ((LT.field(vn @ self.c[:, :3], q, self.light["light"]) - LT.field(v0 @ self.c[:, :3], q, self.light["light"])) @ [.2126, .7152, .0722])            # 각도별 빛(bodylight.py)이 굴곡에 더한 명암

@@ -1,0 +1,9 @@
+--- a/game/godot/shaders/skin.gdshader
++++ b/game/godot/shaders/skin.gdshader
+@@ -248,5 +248,5 @@
+ 	float d = nh * ag, k = ag / max(1.0 - nh * nh + d * d, 1e-7);
+ 	float V = 0.5 / max(mix(2.0 * n * nv, n + nv, ag), 1e-5);
+ 	float f = 1.0 - lh;
+-	SPECULAR_LIGHT += LIGHT_COLOR * (n * k * k / PI * V * (v_f0 + (1.0 - v_f0) * f * f * f * f * f)) * SPECULAR_AMOUNT * a * o * step(0.001, v_f0) * mix(1.0, hair_sheen, v_hair);
++	SPECULAR_LIGHT += LIGHT_COLOR * (n * k * k / PI * V * (v_f0 + max(mix(gloss, 1.0, v_hair) - v_f0, 0.0) * f * f * f * f * f)) * SPECULAR_AMOUNT * a * o * step(0.001, v_f0) * mix(1.0, hair_sheen, v_hair);
+ }
