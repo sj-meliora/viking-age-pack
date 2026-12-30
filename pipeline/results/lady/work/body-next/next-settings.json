@@ -13,5 +13,7 @@
   "hair.locks.card.most": 2.4,
   "hair.locks.card.back": [-2.6, -10.6],
   "hair.curtain.wide": [[118, 8.0], [122, 9.0], [126, 11.4], [130, 13.6], [134, 15.6], [138, 15.9], [144, 15.8], [148, 14.8], [150, 14.0]],
-  "hair.curtain.light": [-0.2, 0.1, 0.4]
+  "hair.curtain.light": [-0.2, 0.1, 0.4],
+  "pit_paint": {"rows": [137.4, 133.4, 130.0], "reach": 11, "ring": [12, 18], "mix": 0.3, "amount": 0.9, "deep": 3, "at": [13.6, 13.3], "tint": 0.4, "soft": 1.2, "slope": 1.0, "inner": 0.25},
+  "body_make.steps": ["glb", "plain", "lashes", "hairlock", "hairback", "crownpaint", "shoot body", "bodylight", "strappaint", "shoot body", "bodypaint", "shoot body", "bodypaint", "evenskin first", "shoot body", "bodypaint", "evenskin", "bowpaint", "cuppaint", "bottompaint", "navelpaint", "shoot body", "reliefpaint", "shoot body", "reliefpaint", "evenskin end", "innerleg", "clavpaint", "skingrain", "hairshade", "footpaint", "shoot body", "bodyshade", "shoot body", "pitpaint", "shoot body", "bodyscore"]
 }

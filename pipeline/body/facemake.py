@@ -14,7 +14,7 @@ make.py가 몸을 만드는 것처럼, 얼굴도 설정 하나로 다시 만들 
 import json, os, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.join(HERE, "..", "..")
-HEAVY = {"anglepaint", "faceturn", "neckedge", "bodylight", "bodypaint", "bodyscore", "bodyshade", "reliefpaint"}
+HEAVY = {"anglepaint", "faceturn", "neckedge", "bodylight", "bodypaint", "bodyscore", "bodyshade", "reliefpaint", "pitpaint"}
 # 스크립트마다: 고치는 파일, 인자. {in} 지금의 파일, {out} 나갈 파일, {now} 지금의 폴더, {to} 나갈 폴더, {glb} 모델, {shot} 가장 가까운 앞의 한낮 폴더, {before} 그 앞의 한낮 폴더, {made} make.py의 작업 폴더(몸), {who} 인물의 이름
 SKIN, TURN, NECK, HAIR, LIMB = "skin.png", "turn-skin.png", "swim-turn-neck.png", "turn-hair.png", "swim-limb.png"; BODY = "{made} {glb} {in} {shot}/st {out}"
 STEPS = {
@@ -23,7 +23,7 @@ STEPS = {
     "faceturn": (TURN, "{glb} {shot} {in} {out}"), "turnspots": (TURN, "{in} {out}"), "eartone": (TURN, "{glb} {shot} {in} {out}"), "neckedge": (NECK, "{glb} {shot} {in} {out}"), "neckturn": (NECK, "{glb} {shot} {out}"),
     "glb": ("swim.glb", "{made} {to}"), "plain": (None, "{made}"), "lashes": ("swim.glb", "{in} {out}"), "hairlock": ("hair.png", "{in} {out}"), "hairback": ("hair.png", "{glb} {in} {out}"), "crownpaint": ("hair.png", "{in} {out}"), "underear": (None, "{glb} {shot} {now} {to}"), "relight": (None, "{glb} {before} {shot} {now} {to}"), "lashes": ("swim.glb", "{in} {out}"), "hairlight": (None, "{shot} {to}"),
     "bodylight": (NECK, "{made} {glb} {shot}/st,{shot}/day {in} {out}"), "bodypaint": (LIMB, "{made} {glb} {in} {shot}/st {shot}/day {out}"), "evenskin": (LIMB, "{glb} {in} {out}"), "bowpaint": (LIMB, BODY), "cuppaint": (LIMB, BODY), "bottompaint": (LIMB, BODY), "navelpaint": (LIMB, BODY), "clavpaint": (LIMB, "{made} {glb} {in} {out}"), "innerleg": (LIMB, "{glb} {in} {out}"), "skingrain": (LIMB, "{glb} {in} {out}"), "footpaint": (LIMB, "{made} {glb} {in} {out}"), "hairshade": (LIMB, "{glb} {in} {hair} {out}"), "reliefpaint": (LIMB, BODY),
-    "strappaint": (None, "{made} {now}/{who}-swim-limb.png {to}/{who}-swim-limb.png {now}/{who}-swim-turn-neck.png {to}/{who}-swim-turn-neck.png --glb={glb}"), "bodyshade": (NECK, "{made} {glb} {shot}/st,{shot}/day {in} {out}"),
+    "strappaint": (None, "{made} {now}/{who}-swim-limb.png {to}/{who}-swim-limb.png {now}/{who}-swim-turn-neck.png {to}/{who}-swim-turn-neck.png --glb={glb}"), "bodyshade": (NECK, "{made} {glb} {shot}/st,{shot}/day {in} {out}"), "pitpaint": (None, "{made} {glb} {now}/{who}-swim-limb.png {shot}/st {to}/{who}-swim-limb.png {now}/{who}-swim-turn-neck.png {to}/{who}-swim-turn-neck.png"),
     "bodyscore": (None, "{made} {to} 판={glb}:{shot}/st,{shot}/day")}
 
 
