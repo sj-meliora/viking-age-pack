@@ -118,6 +118,7 @@ func _ready() -> void:
 	var boot: BootUI = null
 	if not testing() or "--test=boot" in OS.get_cmdline_user_args():
 		Engine.max_fps = 60
+		Spinner.show_ring() # 켜자마자 띄우지 못했으면 한 번 더 해 본다
 		boot = BootUI.new()
 		add_child(boot)
 		await get_tree().process_frame
@@ -126,7 +127,8 @@ func _ready() -> void:
 	if boot != null:
 		world.visible = false # 만드는 동안 물에 비친 그림이 덜 된 농장을 그리지 않는다
 		world.process_mode = Node.PROCESS_MODE_DISABLED
-		world.slice = BUILD_MS
+		# 고리를 안드로이드가 돌리면 자주 그릴 까닭이 없다. 화면을 기다리는 시간이 줄어 더 빨리 켜진다
+		world.slice = BUILD_MS if not Spinner.on else 100
 	world.planting = "--test=plant" in OS.get_cmdline_user_args()
 	await world.build()
 	world.gust_rng.randomize() # 바람이 부는 때는 켤 때마다 다르다. 시험에서는 testrun.gd가 씨앗을 고정한다

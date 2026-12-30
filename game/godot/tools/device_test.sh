@@ -20,6 +20,12 @@ adb logcat -c
 # Godot은 남은 엔진을 스스로 끈다("Force quitting Godot instance"). 시험할 것은 사진의 저장이므로 앱이 이렇게
 # 꺼졌을 때만 두 번까지 다시 띄우고, 다시 띄운 것을 기록에 남긴다. 그 밖의 까닭으로 죽으면 실패로 둔다.
 adb shell am start -W -n "$ACT"
+# 로딩 고리: 게임이 스레드를 멈춰 둔 동안(SPINNER_BLOCK) 화면을 찍는다. 찍을 때마다 고리의 각도가 달라야 한다 (scripts/spinner.gd)
+for i in $(seq 1 180); do adb logcat -d | grep -q "SPINNER_BLOCK" && break; sleep 1; done
+adb logcat -d | grep -o "SPINNER_BLOCK.*" | head -1
+for i in 1 2 3 4 5 6; do adb exec-out screencap -p > "$OUT/ring$i.png"; done
+adb logcat -d | grep -c "SPINNER_END" | sed 's/^/찍는 동안 끝난 횟수(0이어야 함): /'
+python3 "$(dirname "$0")/check_ring.py" "$OUT"/ring?.png | tee "$OUT/ring.txt"
 found=0
 starts=1
 for i in $(seq 1 200); do

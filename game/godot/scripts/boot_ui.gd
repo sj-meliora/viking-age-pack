@@ -1,21 +1,19 @@
 class_name BootUI
 extends CanvasLayer
-# 켤 때의 로딩 화면 (#100). 엔진이 띄운 그림(project.godot의 boot_splash)과 같은 색과 자리에 로고를 이어서 그리고, 오른쪽 아래에서
-# 작은 방패를 돌린다(사용자가 정함: "로고 화면 오른쪽 하단 귀퉁이에 작은 아이콘을 두고 로딩하는 동안 뱅글뱅글 돌아가게"). 방패의 모양과
-# 빠르기는 Claude가 정한 결정이다. 농장을 만드는 쪽(world.gd의 breathe)이 사이사이 화면을 그려 주어야 돌아간다.
+# 켤 때의 로딩 화면 (#100). 엔진이 띄운 그림(project.godot의 boot_splash)과 같은 색과 자리에 로고를 이어서 그린다. 오른쪽 아래에서 도는
+# 고리(사용자가 정함)는 폰에서는 spinner.gd가 안드로이드에게 맡기고, 폰이 아니거나 맡기지 못했을 때에만 여기서 직접 돌린다.
 
 const BG := Color(0.035, 0.043, 0.059) # project.godot의 boot_splash/bg_color
 const SPLASH := preload("res://assets/title/splash.png")
-const SHIELD := preload("res://assets/title/icon-shield.png")
-const TURN := 2.4 # 한 바퀴 도는 시간(초)
-const SIZE := 62.0
 const FADE := 0.35
 
 var root := Control.new()
 var pic := TextureRect.new()
 var icon := TextureRect.new()
 var gone := -1.0
+var handed := false # 안드로이드가 돌렸다. 사라지는 동안 여기서 다시 그리지 않는다
 var spun := 0.0
+var _checked := false
 var frames := 0   # 로딩하는 동안 그린 장수와 가장 긴 장(ms). 재기와 시험이 읽는다
 var worst := 0.0
 
@@ -32,9 +30,9 @@ func _ready() -> void:
 	pic.texture = SPLASH
 	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	root.add_child(pic)
-	icon.texture = SHIELD
+	icon.texture = Spinner.RING
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.size = Vector2.ONE * SIZE
+	icon.size = Vector2.ONE * Spinner.SIZE
 	icon.pivot_offset = icon.size * 0.5
 	icon.modulate.a = 0.0
 	root.add_child(icon)
@@ -43,7 +41,7 @@ func _ready() -> void:
 		var k := get_viewport().get_screen_transform().get_scale().x
 		pic.size = SPLASH.get_size() / k
 		pic.position = (root.size - pic.size) * 0.5
-		icon.position = root.size - icon.size - Vector2(60.0, 56.0)
+		icon.position = root.size - icon.size - Spinner.EDGE
 	root.resized.connect(place)
 	place.call()
 
@@ -52,8 +50,11 @@ func _process(dt: float) -> void:
 	if frames > 2: worst = maxf(worst, dt * 1000.0)
 	# 무거운 장 뒤에 한꺼번에 많이 돌아 튀지 않게, 한 장에 도는 양을 묶는다
 	spun += minf(dt, 0.05)
-	icon.rotation = spun / TURN * TAU
-	icon.modulate.a = minf(spun / 0.4, 1.0) * 0.85
+	if spun > 0.5 and not _checked:
+		_checked = true
+		Spinner.check()
+	icon.rotation = spun / Spinner.TURN * TAU
+	icon.modulate.a = 0.0 if Spinner.on or handed else minf(spun / 0.4, 1.0)
 	if gone < 0.0: return
 	gone += dt
 	var k := 1.0 - smoothstep(0.0, FADE, gone)
@@ -65,4 +66,6 @@ func _process(dt: float) -> void:
 func leave() -> void:
 	if gone < 0.0:
 		gone = 0.0
+		handed = Spinner.on
+		Spinner.hide_ring()
 		root.mouse_filter = Control.MOUSE_FILTER_IGNORE

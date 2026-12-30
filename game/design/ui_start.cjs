@@ -10,10 +10,6 @@ const ship = S('M5 24.5c-1.8-.6-2-3.2 0-3.7 1.6-.3 2.700 .9 2.600 2.400C7.400 28
   + S('M9.500 30.200c4 1.500 9 2.200 14.500 2.200s10.500-.7 14.500-2.200', 1.1) + S('M24 7.500v24.500') + S('M14.500 10.500h19') +
   S('M15.500 10.500c-1.900 5-1.900 10.500 0 15.500 5.500 1.800 11.500 1.800 17 0 1.900-5 1.900-10.500 0-15.500') + S('M19.700 10.500c-1 5.300-1 11 0 16.600M28.300 10.500c1 5.300 1 11 0 16.600', 1) + S('M10 40.500c2.300-1.600 4.700-1.600 7 0s4.700 1.600 7 0 4.700-1.600 7 0 4.700 1.600 7 0', 1.1);
 const axes = [1, -1].map(m => `<g transform="translate(24 24) scale(${m} 1) rotate(45)">` + S('M0-16.500V18') + S('M0-14.500c3-.3 5.500-1.700 8.200-4.200 1.500 4.700 1.500 9.700 0 14.400C5.500-6.700 3-8 0-8.300') + '</g>').join('');
-// 둥근 방패: 가운데의 쇠 덮개에서 테두리로 휘어 나가는 여덟 갈래. 하나 걸러 옅게 칠해서, 돌아가는 것이 보인다
-const at = (r, a) => `${(24 + r * Math.cos(a)).toFixed(2)} ${(24 + r * Math.sin(a)).toFixed(2)}`;
-const shield = [0, 2, 4, 6].map(i => { const a = i * Math.PI / 4, b = a + Math.PI / 4, w = .38; return `<path d="M${at(6.500, a)}Q${at(12, a + .02)} ${at(17.500, a + w)}A17.500 17.500 0 0 1 ${at(17.500, b + w)}Q${at(12, b + .02)} ${at(6.500, b)}A6.500 6.500 0 0 0 ${at(6.500, a)}Z" fill="#fff" fill-opacity=".34" stroke="#fff" stroke-width="1" stroke-linejoin="round"/>`; }).join('')
-  + S('M24 5a19 19 0 1 0 .01 0', 1.8) + S('M24 17.500a6.500 6.500 0 1 0 .01 0', 1.5) + '<circle cx="24" cy="24" r="3" fill="#fff"/>';
 const svg = (g, s) => `<svg width="${s}" height="${s}" viewBox="0 0 48 48">${g}</svg>`;
 const ring = (r, g, i) => `<span style="width:${r}px;height:${r}px;border-radius:50%;border:1.5px solid rgba(255,255,255,.55);background:rgba(8,10,14,.28);display:grid;place-items:center">${svg(g, i)}</span>`;
 const old = `<b style="font:700 46px P">시작하기</b><span style="width:148px;height:148px;border-radius:50%;border:3px solid #fffb;background:#12141a99;display:grid;place-items:center"><svg width="74" height="74" viewBox="0 0 24 24" fill="#fff"><path d="M6 4.500h12V13H6zM11 2.500h1.800V16H11zM3 15.500h18l-1.400 2.900-3 1.900-4.600.5-4.600-.5-3-1.900z"/></svg></span>`;
@@ -29,10 +25,27 @@ const V = [['지금', old], ['가. 가는 고리와 선으로 그린 배', t(400
   await p.waitForTimeout(300);
   await p.screenshot({ path: out, type: 'jpeg', quality: 88 });
   // 게임에 넣을 그림: 흰 선만, 투명한 바탕
-  for (const [n, g] of [['ship', ship], ['shield', shield]]) {
+  for (const [n, g] of [['ship', ship]]) {
     await p.setViewportSize({ width: 256, height: 256 });
     await p.setContent(`<body style="margin:0;background:transparent">${svg(g, 256)}`);
     await p.screenshot({ path: path.join(path.dirname(out), `icon-${n}.png`), omitBackground: true });
   }
+  // 로딩 고리: 옅은 회색 테두리 위로 은빛 한 줄기가 꼬리를 끌며 돈다. 그림은 멈춰 있고 게임이 돌린다 (scripts/spinner.gd)
+  await p.setContent('<body style="margin:0;background:transparent"><canvas width=256 height=256></canvas>');
+  await p.evaluate(() => {
+    const x = document.querySelector('canvas').getContext('2d'), R = 98, T = Math.PI * 2;
+    x.lineWidth = 5; x.strokeStyle = 'rgba(176,184,194,.26)'; x.beginPath(); x.arc(128, 128, R, 0, T); x.stroke();
+    const tail = (w, a, blur) => {
+      x.save(); x.filter = blur ? `blur(${blur}px)` : 'none'; x.lineWidth = w;
+      const g = x.createConicGradient(0, 128, 128);
+      g.addColorStop(0, 'rgba(200,208,218,0)'); g.addColorStop(.35, 'rgba(200,208,218,0)');
+      g.addColorStop(.75, `rgba(206,214,224,${a * .35})`); g.addColorStop(.985, `rgba(244,248,252,${a})`); g.addColorStop(1, `rgba(255,255,255,${a})`);
+      x.strokeStyle = g; x.beginPath(); x.arc(128, 128, R, T * .35, T - .001); x.stroke(); x.restore();
+    };
+    tail(16, .55, 9); tail(6, 1, 0);
+    x.save(); x.filter = 'blur(7px)'; x.fillStyle = 'rgba(255,255,255,.75)'; x.beginPath(); x.arc(128 + R, 128, 9, 0, T); x.fill(); x.restore();
+    x.fillStyle = '#fff'; x.beginPath(); x.arc(128 + R, 128, 3.6, 0, T); x.fill();
+  });
+  await p.screenshot({ path: path.join(path.dirname(out), 'icon-ring.png'), omitBackground: true });
   await b.close();
 })();

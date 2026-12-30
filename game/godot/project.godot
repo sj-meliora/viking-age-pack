@@ -19,6 +19,7 @@ boot_splash/stretch_mode=0
 
 [autoload]
 
+Spinner="*res://scripts/spinner.gd"
 Settings="*res://scripts/settings.gd"
 
 [display]
