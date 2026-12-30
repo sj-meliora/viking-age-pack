@@ -69,11 +69,13 @@ func show_ring() -> void:
 	on = true
 	_run(_attach)
 
-# 붙이라고 맡긴 뒤 정말 화면에 떴는지 본다. 아니면 boot_ui.gd가 직접 돌리게 한다
+# 붙이라고 맡긴 뒤 정말 화면에 떴는지 본다. 뜬 적이 없으면 떼어 내고 boot_ui.gd가 직접 돌리게 한다.
+# 떼지 않으면, 늦게 붙은 고리가 지워지지 않고 놀이의 화면에 남는다
 func check() -> void:
 	if on and not _view.isShown():
 		on = false
 		why = "붙이지 못함"
+		_run(_detach)
 
 func hide_ring() -> void:
 	if not on: return
@@ -127,6 +129,7 @@ func _make() -> String:
 	return ""
 
 func _attach() -> void:
+	if not on: return # 붙이기 전에 그만두었다
 	_act.addContentView(_box, _place)
 	_box.startAnimation(_in)
 	_view.startAnimation(_spin)

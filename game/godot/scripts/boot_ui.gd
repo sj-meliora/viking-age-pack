@@ -50,7 +50,7 @@ func _process(dt: float) -> void:
 	if frames > 2: worst = maxf(worst, dt * 1000.0)
 	# 무거운 장 뒤에 한꺼번에 많이 돌아 튀지 않게, 한 장에 도는 양을 묶는다
 	spun += minf(dt, 0.05)
-	if spun > 0.5 and not _checked:
+	if spun > 1.5 and not _checked:
 		_checked = true
 		Spinner.check()
 	icon.rotation = spun / Spinner.TURN * TAU

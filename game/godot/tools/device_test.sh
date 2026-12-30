@@ -24,7 +24,7 @@ adb shell am start -W -n "$ACT"
 # 막 켜진 에뮬레이터가 앱을 끄면(아래의 설명) 여기서도 다시 띄운다. 그러지 않으면 바탕 화면을 찍는다
 again=0
 for i in $(seq 1 90); do
-	adb logcat -d | grep -q "SPINNER_BLOCK" && break
+	adb logcat -d | grep -q "SPINNER_BLOCK on=true" && break
 	sleep 2
 	if [ "$i" -gt 5 ] && [ "$again" -lt 3 ] && [ -z "$(adb shell pidof "$PKG" | tr -d '\r')" ]; then
 		again=$((again + 1))
@@ -32,8 +32,9 @@ for i in $(seq 1 90); do
 		adb shell am start -W -n "$ACT"
 	fi
 done
-adb logcat -d | grep -o "SPINNER_BLOCK.*" | head -1
+adb logcat -d | grep -o "SPINNER_BLOCK.*"
 for i in 1 2 3 4 5 6; do adb exec-out screencap -p > "$OUT/ring$i.png"; done
+echo "찍은 뒤의 앱: $(adb shell pidof "$PKG" | tr -d '\r')  맨 앞: $(adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" | tr -d '\r')"
 adb logcat -d | grep -c "SPINNER_END" | sed 's/^/찍는 동안 끝난 횟수(0이어야 함): /'
 python3 "$(dirname "$0")/check_ring.py" "$OUT"/ring?.png | tee "$OUT/ring.txt"
 found=0
