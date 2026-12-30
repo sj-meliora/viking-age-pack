@@ -1,0 +1,14 @@
+{
+ "note": "0.1.226 다음의 시험판 설정(2026-12-30). 사용자가 정하면 pipeline/body/lady.json에 합친다. crown_paint는 crownpaint.py를 lady-hair.png에 돌리는 설정이다(정수리의 살빛 얼룩)",
+ "crown_paint": {
+  "box": [
+   672,
+   0,
+   860,
+   268
+  ],
+  "feather": 26,
+  "broad": 22,
+  "detail": 1.0
+ }
+}
