@@ -5,7 +5,7 @@
 서 있는 자세에서 가로로 잘라 보니 어깨 아래의 머리카락은 두께 2~3 mm의 뒷판이 등에서 5 cm 떠 있고 양옆이 직각으로 꺾여 닫힌 빈 상자였다. 그래서 굴껍데기처럼 붕 떠 보였다(사용자, 12-30).
 높이마다 살의 뒤 끝에서 잰 깊이를 뒷판의 깊이로 나눈 몫 f와 가로 자리로 바꾸고, 가운데는 그대로 두며 옆으로 갈수록 깊이를 줄인다. 옆벽(f가 1에서 0으로 가는 자리)은 spread만큼 옆으로 펴서 살에 비스듬히 닿게 한다.
 옮긴 거리는 점마다 뼈의 회전으로 되돌려 쉬는 자세에 적는다.
-설정 hair.lens: on [이 높이부터 아래로, 다 바꾸는 높이](m), edge 옆 끝에서 남길 두께의 몫, power 옆으로 줄어드는 모양(클수록 가운데가 넓게 도톰하다), spread 옆벽을 펴는 폭(m), gap 살에서 띄우는 거리(m)
+설정 hair.lens: on [이 높이부터 아래로, 다 바꾸는 높이](m), edge 옆 끝에서 남길 두께의 몫, power 옆으로 줄어드는 모양(클수록 가운데가 넓게 도톰하다), spread 옆벽을 펴는 폭(m), gap 살에서 띄우는 거리(m), width [[높이, 반폭](m), ...] 높이마다 좁힐 반폭(없으면 폭을 그대로 둔다)
 """
 import json, os, struct, sys
 import numpy as np
@@ -35,7 +35,8 @@ def lens(src, dst, D):
             n = gl.g["materials"][q["material"]]["name"]
             if n not in ("hair", "strand"): continue
             P = X[n]; w, T = np.interp(P[:, 1], HY, half), np.maximum(np.interp(P[:, 1], HY, deep), .01); e = -P[:, 2] - at(P); f = e / T; u = np.clip(np.abs(P[:, 0]) / w, 0, 1.15); t = on(P[:, 1]) * step((f + .3) / .3); side = step((u - .72) / .28)
-            x = P[:, 0] + np.sign(P[:, 0]) * D["spread"] * np.clip(1 - f, 0, 1) * side; L = 1 - (1 - D["edge"]) * np.clip(u, 0, 1) ** D["power"]; Q = P.copy(); Q[:, 0] = x; z = -(at(Q) + D["gap"] + np.maximum(e, 0) * L); m = np.c_[x - P[:, 0], np.zeros(len(P)), z - P[:, 2]] * t[:, None]; m[P[:, 1] > D["on"][0]] = 0
+            g = np.interp(P[:, 1], *np.array(D["width"]).T) / w if "width" in D else 1.0; g = 1 + (np.clip(g, .35, 1.1) - 1) * t
+            x = P[:, 0] * g + np.sign(P[:, 0]) * D["spread"] * np.clip(1 - f, 0, 1) * side; L = 1 - (1 - D["edge"]) * np.clip(u, 0, 1) ** D["power"]; Q = P.copy(); Q[:, 0] = x; z = -(at(Q) + D["gap"] + np.maximum(e, 0) * L); m = np.c_[x - P[:, 0], np.zeros(len(P)), z - P[:, 2]] * t[:, None]; m[P[:, 1] > D["on"][0]] = 0
             i = q["attributes"]["POSITION"]; V = view(gl, b, i); assert len(V) == len(P); V += np.einsum("nij,nj->ni", np.linalg.inv(A[n][:, :3, :3]), m).astype(np.float32); a = gl.g["accessors"][i]
             if "min" in a: a["min"], a["max"] = V.min(0).tolist(), V.max(0).tolist()
             T3 = prim[n]["tri"]; N = view(gl, b, q["attributes"]["NORMAL"]); key = np.unique(np.round(prim[n]["pos"] * 1e4).astype(int), axis=0, return_inverse=True)[1].ravel(); g = np.cross(V[T3[:, 1]] - V[T3[:, 0]], V[T3[:, 2]] - V[T3[:, 0]]).astype(float); G = np.zeros((key.max() + 1, 3)); [np.add.at(G, key[T3[:, c]], g) for c in range(3)]
