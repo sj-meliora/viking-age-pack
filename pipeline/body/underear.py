@@ -20,7 +20,7 @@ def read(cfg, shots, video, tmp):
     """그림마다 원본에서 읽을 살의 색(귀와 머리카락을 메운 것)과 게임의 색을 같은 화소에 맞춰 적어 둔다. 얼굴을 찾는 도구가 기억 장치를 많이 써서 따로 돌리고 끝낸다"""
     E = cfg["under_ear"]; T = F.Tools(); V = F.Video(cfg, video); cam = json.load(open(os.path.join(shots, "cams.json")))
     for k in cfg["face_turn"]["shots"] + list(E.get("front", {})):
-        c = cam[k]; p = V.P[c["video"]][c["frame"]]; a = V.image(c["video"], c["frame"]); png = os.path.join(shots, "noon-%s.png" % k); g = np.asarray(Image.open(png).convert("RGB")); H, W = g.shape[:2]; mm = p[3]; HA, HB = F.head(T, a, T.points(a)), F.head(T, g, T.points(g)); la, lb = F.lin(a), F.lin(g); K = np.median(la[HA["face"]], 0) / np.median(lb[HB["face"]], 0)
+        c = cam[k]; p = V.P[c["video"]][c["frame"]]; a = V.image(c["video"], c["frame"]); png = os.path.join(shots, "noon-%s.png" % k); g = np.asarray(Image.open(png).convert("RGB")); H, W = g.shape[:2]; mm = p[3]; pa = T.points(a); HA, HB = F.head(T, a, pa), F.head(T, g, T.points(g, pa + (W / 2 - p[4], H / 2 - p[5]))); la, lb = F.lin(a), F.lin(g); K = np.median(la[HA["face"]], 0) / np.median(lb[HB["face"]], 0)
         ea = Image.new("L", (a.shape[1], a.shape[0])); eb = Image.new("L", (W, H)); m0 = 2.06
         for A_, B_ in E["ear"].get(k, []): ImageDraw.Draw(ea).polygon([(p[4] + x * mm, p[5] + y * mm) for x, y in A_], fill=1); ImageDraw.Draw(eb).polygon([(W / 2 + x * m0, H / 2 + y * m0) for x, y in B_], fill=1)
         ok = nd.binary_erosion((HA["skin"] | HA["face"]) & ~HA["hair"], iterations=2) & ~nd.binary_dilation(np.asarray(ea) > 0, iterations=2); d = nd.distance_transform_edt(~ok, return_indices=True)[1]; fill = la[d[0], d[1]]; z = int(2.5 * mm) | 1; fill = np.stack([nd.gaussian_filter(nd.median_filter(fill[..., j], z), .5 * mm) for j in range(3)], -1)

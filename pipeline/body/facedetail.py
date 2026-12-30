@@ -37,7 +37,7 @@ def region(p, sets, grow, shape):
 
 def gains(T, S, a, b, mm):
     """원본의 장 a와 게임의 그림 b(같은 자리) → 게임의 색에 곱할 값(선형, log)과 믿는 곳"""
-    pa, pb = T.points(a), T.points(b); face = lambda im, p: F.head(T, im, p)["face"]; a2 = warp(a, pa, pb); f = face(b, pb) & (warp((face(a, pa) * 255).astype(np.uint8)[..., None].repeat(3, 2), pa, pb)[..., 0] > 127)
+    pa = T.points(a); pb = T.points(b, pa); face = lambda im, p: F.head(T, im, p)["face"]; a2 = warp(a, pa, pb); f = face(b, pb) & (warp((face(a, pa) * 255).astype(np.uint8)[..., None].repeat(3, 2), pa, pb)[..., 0] > 127)
     f &= ~region(pb, EYE, S["lash"] * mm, f.shape); f = nd.binary_erosion(f, iterations=2); fine = np.zeros(f.shape, bool)
     for s, g in FINE: fine |= region(pb, s, g * mm, f.shape)
     fine = nd.gaussian_filter(fine.astype(float), 1.0 * mm)[..., None]; la, lb = LAB(a2), LAB(b); r = int(round(S["spot"] * mm)); k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)); ca = la.copy(); shut = cv2.morphologyEx(la[..., 0].astype(np.float32), cv2.MORPH_CLOSE, k); spot = nd.gaussian_filter(np.clip((shut - la[..., 0] - 3) / 6, 0, 1), .5 * mm)

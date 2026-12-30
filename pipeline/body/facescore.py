@@ -45,18 +45,19 @@ class Tools:
 
     def wrap(self, a): return self.mp.Image(image_format=self.mp.ImageFormat.SRGB, data=np.ascontiguousarray(a))
 
-    def points(self, a):
-        """특징점 478개의 화소 자리. 옆얼굴처럼 전체 그림에서 못 찾으면 머리 둘레만 잘라 다시 찾는다. 못 찾으면 None"""
-        h, w = a.shape[:2]
-        for box in ((0, 0, w, h), (w // 2 - h // 2, 0, w // 2 + h // 2, h), (w // 2 - h // 3, h // 8, w // 2 + h // 3, h * 19 // 24), (w // 2 - h * 9 // 20, h // 10, w // 2 + h * 4 // 20, h * 3 // 4), (w // 2 - h * 4 // 20, h // 10, w // 2 + h * 9 // 20, h * 3 // 4)):
-            c = a[box[1]:box[3], max(box[0], 0):box[2]]; r = self.lm.detect(self.wrap(c)).face_landmarks
-            if r: return np.array([(p.x * c.shape[1] + max(box[0], 0), p.y * c.shape[0] + box[1]) for p in r[0]])
-        n = h * 4 // 5                                                                              # 79도의 게임 그림을 위의 다섯 칸에서 못 찾은 일이 있다(12-31). 칸을 조금씩 옮겨 한 번 더 찾는다. 더 작은 칸은 머리카락이나 배경을 얼굴로 잘못 찾아서 쓰지 않고, 얼굴이 그림 높이의 3할보다 작으면 버린다
-        for dx in (0, -3, 3, -6, 6, -9, 9, -12, 12):
-            for y in (0, h * 2 // 25, h * 4 // 25):
-                x = max(w // 2 + h * dx // 100 - n // 2, 0); c = a[y:y + n, x:x + n]; r = self.lm.detect(self.wrap(c)).face_landmarks
-                if r and np.ptp([p.y for p in r[0]]) * c.shape[0] > .3 * h: return np.array([(p.x * c.shape[1] + x, p.y * c.shape[0] + y) for p in r[0]])
-        return None
+    def points(self, a, near=None):
+        """특징점 478개의 화소 자리. 옆얼굴처럼 전체 그림에서 못 찾으면 머리 둘레만 잘라 다시 찾는다. 못 찾으면 None.
+        near는 특징점이 있을 자리(같은 카메라로 찍은 영상의 특징점)다. 주면 거기서 먼 얼굴(머리카락이나 배경)은 버리고 그 둘레를 더 찾으며, 그래도 없으면 near를 그대로 쓴다. 79도의 게임 그림에서 얼굴 다시 만들기가 두 번 멈춰서 넣었다(12-31)"""
+        h, w = a.shape[:2]; boxes = [(0, 0, w, h), (w // 2 - h // 2, 0, w // 2 + h // 2, h), (w // 2 - h // 3, h // 8, w // 2 + h // 3, h * 19 // 24), (w // 2 - h * 9 // 20, h // 10, w // 2 + h * 4 // 20, h * 3 // 4), (w // 2 - h * 4 // 20, h // 10, w // 2 + h * 9 // 20, h * 3 // 4)]
+        if near is not None:
+            c, r = (near.min(0) + near.max(0)) / 2, np.ptp(near, 0).max()
+            boxes += [tuple(int(v) for v in (c[0] - r * k + r * x, c[1] - r * k + r * y, c[0] + r * k + r * x, c[1] + r * k + r * y)) for k in (1.2, .9, 1.5) for x in (0, .15, -.15, .3, -.3) for y in (0, -.15, .15)]
+        for x0, y0, x1, y1 in boxes:
+            x0, y0 = max(x0, 0), max(y0, 0); c = a[y0:y1, x0:x1]; r = self.lm.detect(self.wrap(c)).face_landmarks
+            if not r: continue
+            p = np.array([(q.x * c.shape[1] + x0, q.y * c.shape[0] + y0) for q in r[0]])
+            if near is None or np.median(np.linalg.norm(p - near, axis=1)) < .06 * np.ptp(near, 0).max(): return p
+        return near
 
     def parts(self, a):
         """0 배경, 1 머리카락, 2 몸의 살, 3 얼굴의 살, 4 옷, 5 다른 것"""

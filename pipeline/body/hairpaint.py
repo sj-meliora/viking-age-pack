@@ -45,7 +45,7 @@ def main(cfg, glb, shots, tex, dest, again=""):
         share = share[1 if again else 0] if isinstance(share, list) else share
         if not share: continue
         q = cam[k]; p = V.P[q["video"]][q["frame"]]; mm = p[3]; a = V.image(q["video"], q["frame"]); png = os.path.join(shots, "noon-%s.png" % k); im = np.asarray(Image.open(png).convert("RGB")); M = np.array([[1, 0, p[4] - im.shape[1] / 2], [0, 1, p[5] - im.shape[0] / 2]], float); b = cv2.warpAffine(im, M, (a.shape[1], a.shape[0]), borderMode=cv2.BORDER_REPLICATE)
-        pa, pb = T.points(a), T.points(b); mx, my = lay(a, pa, pb, S["near"] * mm); ha, hb = F.head(T, a, pa), F.head(T, b, pb); put = lambda m: cv2.remap(m.astype(np.float32), mx, my, cv2.INTER_LINEAR)
+        pa = T.points(a); pb = T.points(b, pa); mx, my = lay(a, pa, pb, S["near"] * mm); ha, hb = F.head(T, a, pa), F.head(T, b, pb); put = lambda m: cv2.remap(m.astype(np.float32), mx, my, cv2.INTER_LINEAR)
         a2 = cv2.remap(a, mx, my, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE); lab_, k_ = nd.label(ha["hair"]); big = np.r_[False, nd.sum(ha["hair"], lab_, range(1, k_ + 1)) > (10 * mm) ** 2]; hair, face, band = put(big[lab_]), put(ha["face"]), put(ha["band"])
         good = (hair + face > .6) & (nd.distance_transform_edt(band < .5) > 1.6 * mm) & (nd.distance_transform_edt(~hb["band"]) > 1.6 * mm) & hb["all"]                                  # 두 그림 모두에서 띠가 아닌 머리
         inside = nd.distance_transform_edt(hair < .5) / mm; zone = np.clip(1 - inside / S["fade"], 0, 1); zone = zone * zone * (3 - 2 * zone) * nd.gaussian_filter(nd.binary_erosion(good, iterations=2).astype(float), 1.5) * good          # 머리카락에서 1, 이마 쪽으로 fade mm에서 0
