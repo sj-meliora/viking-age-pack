@@ -1,0 +1,14 @@
+{
+ "note": "정수리의 살빛 얼룩을 지우는 설정(2026-12-30). lady.json에 crown_paint로 넣고 crownpaint.py를 lady-hair.png에 돌린다. 사용자의 판정을 기다린다",
+ "crown_paint": {
+  "box": [
+   672,
+   0,
+   860,
+   268
+  ],
+  "feather": 26,
+  "broad": 22,
+  "detail": 1.0
+ }
+}
