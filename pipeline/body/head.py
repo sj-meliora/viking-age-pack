@@ -178,6 +178,22 @@ def band_rim(cfg, hp):
     h["uv"] = uv; print("머리띠의 천을 두께면까지 이어 입힘: 점 %d개" % n); return hp
 
 
+def band_tuck(cfg, skin, hair):
+    """머리띠의 끝을 귓바퀴 뒤로 넣는다. 귀를 안으로 들이고 뒤로 물리면서(ear_set) 띠의 끝은 두피 위에 떠 있게 했더니, 오른쪽에서 띠의 끝이 귀의 윗부분을 덮었다(사용자 12-30: "오른쪽 귀가 머리띠에 짤려").
+    below: 이 높이(m) 아래의 띠의 점만 본다. 옆에서 보아 그 자리에 귀의 살이 있으면, 살의 바깥 면보다 under(m)만큼 안쪽에 놓는다. sides: 고칠 쪽(R은 인물의 오른쪽). 왼쪽은 띠의 끝이 이미 귀 뒤에 있다. 띠가 귀의 위 가장자리에서 귀 뒤로 사라져 보인다."""
+    S = cfg["head_reuse"].get("band_tuck"); R = cfg["head_reuse"].get("band_rim")
+    if not S or not S.get("on", True): return hair
+    P = hair["pos"].astype(float); t = hair["uv"][:, 1][:, None] - np.array(R["strips"]); on = (hair["uv"][:, 0] > R["u"]) & ((t > -1e-3) & (t < R["rows"][0][-1] + 3.5e-3)).any(1) & (P[:, 2] < S["below"]); K = skin["pos"].astype(float); T = skin["tri"]; far = []
+    for side in [{"R": -1, "L": 1}[n] for n in S["sides"]]:
+        q = K[T]; q = q[((q[:, :, 0] * side > .05) & (q[:, :, 2] > 1.5)).all(1)]; a, b, c = q[:, 0], q[:, 1], q[:, 2]; den = (b[:, 1] - a[:, 1]) * (c[:, 2] - a[:, 2]) - (c[:, 1] - a[:, 1]) * (b[:, 2] - a[:, 2]); ok = np.abs(den) > 1e-12; a, b, c, den = a[ok], b[ok], c[ok], den[ok]
+        for i in np.nonzero(on & (P[:, 0] * side > .05))[0]:
+            y, z = P[i, 1], P[i, 2]; u = ((y - a[:, 1]) * (c[:, 2] - a[:, 2]) - (c[:, 1] - a[:, 1]) * (z - a[:, 2])) / den; v = ((b[:, 1] - a[:, 1]) * (z - a[:, 2]) - (y - a[:, 1]) * (b[:, 2] - a[:, 2])) / den; hit = (u >= 0) & (v >= 0) & (u + v <= 1)
+            if not hit.any(): continue
+            x = ((a[:, 0] + u * (b[:, 0] - a[:, 0]) + v * (c[:, 0] - a[:, 0])) * side)[hit].max() - S["under"]
+            if P[i, 0] * side > x: far.append((side, P[i, 0] * side - x)); P[i, 0] = x * side
+    hair["pos"] = P.astype(hair["pos"].dtype); print("머리띠의 끝을 귀 뒤로 넣음: " + ", ".join("%s 점 %d개, 가장 많이 %.1f mm" % (n, len(d), max(d) * 1e3) for n, d in (("오른쪽", [v for s, v in far if s < 0]), ("왼쪽", [v for s, v in far if s > 0])) if d)); return hair
+
+
 def temple(cfg, hp):
     """관자놀이부터 뒤쪽의 머리(살, 귀, 띠, 머리카락)를 가운데로 좌우 똑같이 조금 좁힌다.
     정면에서 띠와 관자놀이가 원본보다 양쪽 평균으로 3~5 mm 바깥에 있어서 이마가 넓어 보였다(사용자 12-28: "헤어라인이 살짝 더 넓고 이게 인상에 미치는 영향이 크네").

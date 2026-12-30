@@ -123,6 +123,7 @@ def main(cfg_path, out):
         dz = float(np.median(Vd[m, 2] - sh["fitted"][m, 2])); front = np.asarray(Image.open(C.at(cfg["pictures"]["front"])).convert("RGB"))
         print("팔을 내린 몸의 가슴 앞면이 T 자세보다 %.1f mm 높다" % (dz * 1000))
         Vd = SH.lift_fold(Vd - [0, 0, dz], tris, tp, see, front, Lf) + [0, 0, dz]
+    if D.get("arm_fit"): Vd, V_bind, G = arm_fit(Vd, V_bind, G, bn, names, parent, rest, Rl, D["arm_fit"], tris)
     if B: G = repivot(names, parent, G, idx, B)
     np.savez_compressed(os.path.join(out, "down.npz"), v=Vd, v_bind=V_bind, rest=G, cal=np.array(cal))
     check(Vd, tris, img, mask, cal, out)
@@ -148,6 +149,47 @@ def set_arm(names, parent, rest, idx, Rl, s, a_up, a_fo, shoulder_z, fwd=0.0, fi
         Rl[i] = cur[:3, :3].T @ Rw @ cur[:3, :3]; G = fk(names, parent, rest, Rl)
     if fingers: Rl, G = set_fingers(names, parent, rest, idx, Rl, G, s, fingers)
     return Rl, G, tw
+
+
+def arm_fit(Vd, V_bind, G, bn, names, parent, rest, Rl, A, tris):
+    """팔을 내린 몸에서 아래팔을 늘이고 손바닥을 줄인다(사용자, 12-30: "손목 위치는 훨신 위인데 손끝은 거의 비슷하니 손이 큰거같아").
+    바탕의 손바닥은 손목 관절에서 가운뎃손가락의 첫 관절까지 10.0 cm로 길고(보통 8.5 cm), 아래팔은 23.1 cm로 짧았다(키 172 cm에서 보통 25 cm).
+    forearm: 아래팔을 늘일 길이(m, 팔꿈치에서 0, 손목에서 전부), palm: 손바닥의 길이에 곱하는 몫, width: 손바닥의 너비에 곱하는 몫. 손가락은 크기를 두고 첫 관절과 함께 옮긴다.
+    pose: 손의 새 자세(fingers와 같은 꼴: pronate, to). fingers를 바꾸면 겨드랑이와 몸통까지 다시 맞춰져서 점이 2 cm까지 움직였으므로, 다 맞춘 몸에서 손의 뼈만 돌린다.
+    smooth: 손목 둘레를 펴는 횟수(times)와 손목에서 손의 축으로 잰 자리(from, m).
+    점은 뼈의 가중치대로 섞어 옮겨서 손목과 손가락의 뿌리에 단이 지지 않는다"""
+    idx = {n: i for i, n in enumerate(names)}; n = len(bn["j"]); out = []
+    if A.get("pose"):
+        G0 = fk(names, parent, rest, Rl); R2, G2 = dict(Rl), G0
+        for s in SIDES:
+            for b, f in (("forearm_twist", .5), ("hand", 1.0)): i = idx[b + "." + s]; G2 = rotate_bone(names, parent, rest, R2, G2, i, Rotation.from_rotvec(G2[idx["hand." + s]][:3, 1] * palm_angle(G2, idx, s, A["pose"]["pronate"]) * f).as_matrix())
+            R2, G2 = set_fingers(names, parent, rest, idx, R2, G2, s, A["pose"])
+        print("손의 자세를 바꾸기 전의 뼈 자리 차이 %.3f mm" % (np.abs(G - G0)[:, :3, 3].max() * 1000)); mine = np.isin(bn["j"], [i for i in range(len(names)) if np.abs(G2[i] - G0[i]).max() > 1e-9]) & (bn["w"] > 0); mine = mine.any(1)
+        for V in (Vd, V_bind): q = skin(V[:n], bn["j"], bn["w"], G0, G2); V[:n][mine] = q[mine]
+        G = G2
+    G = G.copy()
+    for V in (Vd, V_bind):
+        V = V.copy(); base = V[:n].copy(); add = np.zeros((n, 3)); new = G.copy()
+        for s in SIDES:
+            E, W = G[idx["forearm." + s]][:3, 3], G[idx["hand." + s]][:3, 3]; a = W - E; L = np.linalg.norm(a); a /= L; h = G[idx["hand." + s]][:3, 1]
+            b = G[idx["index.01." + s]][:3, 3] - G[idx["pinky.01." + s]][:3, 3]; b = b - (b @ h) * h; b /= np.linalg.norm(b); mid = (G[idx["middle.01." + s]][:3, 3] - W) @ b
+            def palm(p): d = p - W; u = np.maximum(d @ h, 0); return A["forearm"] * a - (1 - A["palm"]) * u[..., None] * h - (1 - A["width"]) * np.clip(u / .03, 0, 1)[..., None] * ((d @ b) - mid)[..., None] * b
+            for i, m in enumerate(names):
+                if not m.endswith("." + s): continue
+                k = m.split(".")[0]; w = np.where(bn["j"] == i, bn["w"], 0).sum(1)
+                if k in ("forearm", "forearm_twist"): t = np.clip((base - E) @ a / L, 0, 1); add += (w * t)[:, None] * A["forearm"] * a; new[i][:3, 3] += np.clip((G[i][:3, 3] - E) @ a / L, 0, 1) * A["forearm"] * a
+                elif k == "hand": add += w[:, None] * palm(base); new[i][:3, 3] += A["forearm"] * a
+                elif k in ("thumb", "index", "middle", "ring", "pinky"): d = palm(G[idx[k + ".01." + s]][:3, 3][None])[0]; add += w[:, None] * d; new[i][:3, 3] += d
+            if V_bind is not None and len(out) == 0: print("%s: 아래팔 %.1f → %.1f cm, 손목~가운뎃손가락 첫 관절 %.1f → %.1f cm (파일의 축척)" % (s, L * 100, np.linalg.norm(new[idx["hand." + s]][:3, 3] - new[idx["forearm." + s]][:3, 3]) * 100, np.linalg.norm(G[idx["middle.01." + s]][:3, 3] - W) * 100, np.linalg.norm(new[idx["middle.01." + s]][:3, 3] - new[idx["hand." + s]][:3, 3]) * 100))
+        V[:n] = base + add
+        if A.get("smooth"):                                                        # 손바닥을 줄이면 엄지 두덩의 모서리가 더 서므로, 손목 둘레만 매끈하게 편다
+            lo, hi = A["smooth"]["from"]; e = np.vstack([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]]); e = np.unique(np.sort(e[(e < n).all(1)], 1), axis=0); deg = np.maximum(np.bincount(e.ravel(), minlength=n), 1)[:, None]
+            for s in SIDES:
+                M = new[idx["hand." + s]]; arm = np.where(np.isin(bn["j"], [idx[b + "." + s] for b in ("forearm", "forearm_twist", "hand")]), bn["w"], 0).sum(1); u = (V[:n] - M[:3, 3]) @ M[:3, 1]; w = np.clip(np.minimum(u - lo, hi - u) / ((hi - lo) / 3), 0, 1) * np.clip(arm * 2 - 1, 0, 1)
+                for k in range(A["smooth"]["times"]):
+                    for f in (.5, -.52): m = np.zeros((n, 3)); np.add.at(m, e[:, 0], V[e[:, 1]]); np.add.at(m, e[:, 1], V[e[:, 0]]); V[:n] += f * (m / deg - V[:n]) * w[:, None]
+        out.append(V)
+    return out[0], out[1], new
 
 
 def rotate_bone(names, parent, rest, Rl, G, i, Rw):

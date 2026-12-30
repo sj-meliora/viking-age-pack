@@ -190,7 +190,9 @@ def main(cfg_path, out, dest):
         for r in [cfg["arm_round"]] + [cfg["arm_round"][k] for k in ("fore",) if k in cfg["arm_round"]]: limb = armround.turn(limb, r, at, {s: (limb["weights"] * arm[s]).sum(1) for s in "LR"})
     if "deltoid" in cfg:
         import deltoid; limb = deltoid.sculpt(limb, cfg["deltoid"])
-    if "arm_round" in cfg or "deltoid" in cfg:                                     # 옮긴 점의 법선만 다시 잰다
+    if "toes" in cfg:                                                             # 바탕의 길고 벌어진 발가락을 원본처럼 짧고 가지런하게 모은다(12-30)
+        import toes; q = toes.shape(dn["v"], toes.template_weight(tp), tp.tris if hasattr(tp, "tris") else np.load(os.path.join(out, "shape.npz"))["tris"], cfg["toes"]); limb["pos"] = limb["pos"] + (q - dn["v"])[limb["src"]].astype(limb["pos"].dtype)
+    if any(k in cfg for k in ("arm_round", "deltoid", "toes")):                                     # 옮긴 점의 법선만 다시 잰다
         one, back = np.unique(limb["src"], return_index=True)[1], np.unique(limb["src"], return_inverse=True)[1]; Nr = normals(limb["pos"][one], back[limb["tri"]]); moved = np.linalg.norm(limb["pos"] - before, axis=1) > 1e-5; limb["nrm"] = np.where(moved[:, None], Nr[back], limb["nrm"])
     if "fine" in cfg:
         import fine; limb = fine.refine(limb, cfg["fine"])
@@ -198,6 +200,7 @@ def main(cfg_path, out, dest):
         import upperback; limb = upperback.soften(limb, cfg["upper_back"])
     HD.temple(cfg, hp); skin = head_mesh(hp, names, "skin", bn, dn["v"])
     hair, strand, lash = (head_mesh(hp, names, k) for k in ("hair", "strand", "lash")); strand = no_fins(strand, cfg.get("hair", {}).get("fins"))
+    hair = HD.band_tuck(cfg, skin, hair)                                          # 머리띠의 끝이 귀를 덮지 않고 귀 뒤로 들어간다
     if cfg.get("hair", {}).get("back"):                                                     # 어깨 아래의 머리: 옆에서 보면 원본보다 12~20 mm 얇고, 뒤에서 보면 아래로 갈수록 좁아지지 않았다(12-29). 높이마다 뒤로 밀고 가운데로 모은다
         HB = cfg["hair"]["back"]; q = hair["pos"]; z = q[:, 2].copy(); at = lambda k: np.interp(z, *np.array(sorted(HB[k]), float).T); back = q[:, 1] > HB["behind"]; q[:, 1] += at("push") * back; q[:, 0] *= np.where(back, at("narrow"), 1)
         print("흘러내린 머리의 아래: 뒤로 가장 많이 %.0f mm 밀고, 폭을 가장 많이 %.0f%%로 좁힘" % (at("push").max() * 1000, at("narrow").min() * 100))
