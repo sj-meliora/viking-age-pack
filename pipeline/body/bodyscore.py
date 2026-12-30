@@ -54,6 +54,7 @@ class Game:
             W = np.stack([M.get(gl.jname[k], np.eye(4)) for k in range(len(gl.jname))]) @ gl.ibm; X = np.einsum("nk,nkij,nj->ni", p["w"] / p["w"].sum(1, keepdims=True), W[p["j"]], np.c_[p["pos"], np.ones(len(p["pos"]))])[:, :3]
             self.X[p["name"]] = X; uv, z = self.project(X); t = p["tri"]
             k = self.part(gl, p, X, J0) if p["name"] == "limb" else np.full(len(X), {"hair": 100, "strand": 100, "lash": 101}.get(p["name"], 99))
+            if plain is not None and p["name"] == "limb": k[len(plain["pos"]):] = 101                      # 어깨끈의 메시(strapmesh.py)는 옷이다. 몸의 윤곽과 살에서 뺀다
             key = np.unique(np.round(p["pos"] * 1e4).astype(int), axis=0, return_inverse=True)[1].ravel(); fn = np.cross(X[t[:, 1]] - X[t[:, 0]], X[t[:, 2]] - X[t[:, 0]]); vn = np.zeros((key.max() + 1, 3)); [np.add.at(vn, key[t[:, i]], fn) for i in range(3)]
             n = vn[key[t]] @ c[:, :3]; tris.append((z[t], uv[t], np.median(k[t], 1), n / np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-12), *self.without(p, X, plain, key, vn, uv, W)))
         z, uv, k, nn, uv0, gain = [np.concatenate([a[i] for a in tris]) for i in range(6)]; shape = (self.h, self.w); top, top0, body = np.full(shape, -1, np.int32), np.full(shape, -1, np.int32), np.zeros(shape, np.uint8)
