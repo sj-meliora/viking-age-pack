@@ -1,0 +1,17 @@
+{
+  "hair.locks.back.file": "inputs/people/lady-hair-back-fine.webp",
+  "hair.locks.back.cut": [[[10.94, 140.95], [11.43, 140.06], [11.83, 137.7], [11.53, 136.7], [10.74, 134.1], [10.44, 135.7], [10.05, 137.5], [9.81, 139.5]], [[9.6, 141], [11.6, 141], [11.9, 137], [12.2, 133], [10.9, 132.4], [10.45, 134.2], [10.35, 135.2], [9.6, 137.5]]],
+  "hair.locks.wisps.gap": [3.0, 6.0],
+  "hair.locks.wisps.len": [0.8, 1.8],
+  "hair.locks.wisps.wide": [0.04, 0.08],
+  "hair.locks.card.trim": [[147, 5], [143, 3.2], [139, 1.2], [135, 0.1], [125.5, 0.1]],
+  "hair.locks.card.jag": 0,
+  "hair.locks.card.fray": 0,
+  "hair.locks.card.even": 0.2,
+  "hair.locks.card.tint": 0.6,
+  "hair.locks.card.contrast": 1.0,
+  "hair.locks.card.most": 2.4,
+  "hair.locks.card.back": [-2.6, -10.6],
+  "hair.curtain.wide": [[118, 8.0], [122, 9.0], [126, 11.4], [130, 13.6], [134, 15.6], [138, 15.9], [144, 15.8], [148, 14.8], [150, 14.0]],
+  "hair.curtain.light": [-0.2, 0.1, 0.4]
+}

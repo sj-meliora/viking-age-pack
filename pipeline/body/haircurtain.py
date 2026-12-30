@@ -6,7 +6,8 @@
 격자의 위쪽은 옛 메시의 자리를 그대로 따라가 이음매가 보이지 않고, 아래로 갈수록 등에 얹힌 도톰한 면으로 바뀐다. 가닥마다 조금씩 솟아(relief) 옆에서 본 윤곽도 고르지 않다. 안쪽에 좌우를 뒤집은 얇은 면(under)을 하나 더 두어, 가닥 사이로 안쪽의 머리카락이 비치게 한다.
 설정 hair.curtain: v [시작, 바뀌기 시작, 다 바뀜, 끝](텍스처의 세로), drop 이 세로보다 아래의 옛 삼각형을 뺀다, lining [세로, 높이 cm] 텍스처의 세로가 이보다 위인 짙은 안감을 이 높이에서 끝낸다(가닥 사이로 비치지 않게), rows와 cols 격자의 칸 수, high [[v, 높이 cm], ...], wide [[높이 cm, 반폭 cm], ...] 그림의 머리카락이 다 들어오는 폭, deep [[높이 cm, 더할 두께 cm], ...], edge와 power 옆으로 줄어드는 모양(hairlens와 같음), gap 살에서 띄우는 거리(m), relief 가닥이 솟는 높이(m), face [몫, 위로 드는 정도] 옆 가장자리의 법선을 뒤쪽으로 돌리는 정도(그대로 두면 옆을 보는 끝 가닥만 어둡다), under {v, in 두께의 몫, narrow 폭의 몫, tip 맨 위에서 폭을 더 줄이는 몫(그대로 두면 윗모서리가 어깨 뒤로 삐져나온다), up 올리는 높이 cm}
 panel {cell [u0, u1, v0, v1] 텍스처의 칸, z [아래, 위](m, 서 있는 자세의 높이), fade 위에서 서서히 물리는 높이, side 바깥 머리카락의 앞 가장자리를 재는 |x|, behind 그보다 뒤로 두는 거리(m), most 물리는 거리의 한도(m), turn 법선을 옆으로 돌리는 몫(앞만 보면 옆에서 빛을 받지 못해 검푸르다), open 빛이 막힌 정도의 한도(정점 색의 A)}.
-cards {cell [u0, u1, v0, v1] 텍스처에서 옆모습의 가닥을 칠한 칸(가로가 위에서 아래, 세로가 앞에서 뒤), h [위, 아래](cm), at [[반폭의 몇 배 자리에 세우는지, 아래 끝을 올리는 높이 cm], ...], lean 앞쪽을 바깥으로 벌리는 몫, front와 deep 등에서 앞 끝과 뒤 끝까지의 거리(cm), rear 법선을 뒤로 돌리는 몫, rows와 cols}: 등과 바깥 면 사이에 앞뒤로 세운 가닥. 이것이 없으면 옆에서 볼 때 얇은 막처럼 보인다.
+cards {cell [u0, u1, v0, v1] 텍스처에서 옆모습의 가닥을 칠한 칸(가로가 위에서 아래, 세로가 앞에서 뒤), h [위, 아래](cm), at [[반폭의 몇 배 자리에 세우는지, 아래 끝을 올리는 높이 cm], ...], lean 앞쪽을 바깥으로 벌리는 몫, front와 deep 등에서 앞 끝과 뒤 끝까지의 거리(cm), rear 법선을 뒤로 돌리는 몫, rows와 cols}
+light [바깥 면, 안쪽 면, 두께 면]의 막힌 정도(-1 트임, 1 막힘): 있으면 옛 메시에서 읽은 정점 색 대신 새 면의 방향과 이 값을 쓴다. 옛 값은 양옆의 가장자리에서 막힌 자리로 되어 있어서 바깥 가닥의 끝이 회갈색으로 어두웠다.: 등과 바깥 면 사이에 앞뒤로 세운 가닥. 이것이 없으면 옆에서 볼 때 얇은 막처럼 보인다.
 높이와 폭의 cm는 게임의 크기(키 172 cm)이고, 가로의 +는 뒤에서 볼 때의 오른쪽이다.
 """
 import json, os, struct, sys
@@ -63,6 +64,13 @@ def curtain(src, dst, D, locks):
     deep = gaussian_filter1d(fill(deep), 2.0) + np.interp(HY * K, *np.array(sorted(D["deep"]), float).T) / K
     pic = Picture(locks["back"], locks["tall"]); Y = gaussian_filter(np.where(pic.A > .3, pic.D, 0), .35 * pic.s * locks["back"]["up"]); Y = np.clip(Y / max(2 * Y[pic.A > .5].std(), 1e-6), -1, 1)
 
+    full = 255. if col.max() > 1.5 else 1.
+
+    def lit(c, M, s, w):
+        """정점 색: 둘레가 트인 쪽(xyz)과 막힌 정도(A). 옛 메시에서 읽은 값은 가장자리에서 '아래를 보고 다 막힌 자리'로 되어 있어서, 바깥 가닥의 끝만 회갈색으로 어두웠다. 새 면의 방향과 정한 값(w)으로 바꾼다"""
+        if "light" not in D: return c
+        q = (c / full * 255 - 128) / 127; m = M + np.array([0, .2, 0]); m = m / np.linalg.norm(m, axis=1, keepdims=True); s = np.asarray(s, float).reshape(-1, 1) * np.ones((len(c), 1)); return np.clip(np.round((q * (1 - s) + np.c_[m, np.full(len(m), w)] * s) * 127 + 128), 0, 255) / 255 * full
+
     def sheet(v0, v1, rows, inner):
         v, t = np.meshgrid(np.linspace(v0, v1, rows + 1), np.linspace(.008, .992, D["cols"] + 1), indexing="ij"); v, t = v.ravel(), t.ravel(); o = look(np.c_[t * U, v]); s = step((v - D["v"][1]) / (D["v"][2] - D["v"][1])); h = np.interp(v, *np.array(D["high"], float).T) + (inner["up"] if inner else 0); wide = np.interp(h, *np.array(sorted(D["wide"]), float).T); r = (2 * t - 1) * wide
         o_ = pic.o; bump = map_coordinates(Y, [((pic.tall - h) * pic.s + o_["top"] - o_["box"][1]) * o_["up"], (r * pic.s + o_["mid"] - o_["box"][0]) * o_["up"]], order=1, cval=0); x, y = -r / K, h / K; L = 1 - (1 - D["edge"]) * np.abs(2 * t - 1) ** D["power"]; thick = np.interp(y, HY, deep) * L
@@ -71,14 +79,14 @@ def curtain(src, dst, D, locks):
         c = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
         if np.median(c[:, 2]) > 0: F = F[:, ::-1]; c = -c
         M = np.zeros_like(P); [np.add.at(M, F[:, a], c) for a in range(3)]; M /= np.maximum(np.linalg.norm(M, axis=1, keepdims=True), 1e-12); M = M + np.array([0, D["face"][1], -1.0]) * D["face"][0] * np.clip(np.abs(2 * t - 1) * 2 - .6, 0, 1)[:, None]; M /= np.maximum(np.linalg.norm(M, axis=1, keepdims=True), 1e-12); M = out * (1 - s[:, None]) + M * s[:, None]; M /= np.maximum(np.linalg.norm(M, axis=1, keepdims=True), 1e-12)
-        w = np.clip(o[:, 10:], 0, None); jj = np.argsort(-w, 1)[:, :4]; ww = np.take_along_axis(w, jj, 1); ww /= ww.sum(1, keepdims=True); jj = np.where(ww > 0, jj, 0); R = np.linalg.inv(mat(ww, jj)); rest = stand(R, P); return {"POSITION": rest, "NORMAL": np.einsum("nij,nj->ni", R[:, :3, :3], M), "TEXCOORD_0": np.c_[(1 - t if inner else t) * U, v], "JOINTS_0": jj, "WEIGHTS_0": ww, "COLOR_0": o[:, 6:10]}, F
+        w = np.clip(o[:, 10:], 0, None); jj = np.argsort(-w, 1)[:, :4]; ww = np.take_along_axis(w, jj, 1); ww /= ww.sum(1, keepdims=True); jj = np.where(ww > 0, jj, 0); R = np.linalg.inv(mat(ww, jj)); rest = stand(R, P); return {"POSITION": rest, "NORMAL": np.einsum("nij,nj->ni", R[:, :3, :3], M), "TEXCOORD_0": np.c_[(1 - t if inner else t) * U, v], "JOINTS_0": jj, "WEIGHTS_0": ww, "COLOR_0": lit(o[:, 6:10], np.einsum("nij,nj->ni", R[:, :3, :3], M), s, D.get("light", [0, 0, 0])[1 if inner else 0])}, F
 
     def card(side, q):
         """등과 바깥 면 사이에 앞뒤로 세운 가닥의 면. 옆에서 볼 때 머리카락의 두께가 된다. 텍스처는 hairback.py가 원본 옆모습에서 칠한다"""
         a, b = np.meshgrid(np.linspace(0, 1, q["rows"] + 1), np.linspace(0, 1, q["cols"] + 1), indexing="ij"); a, b = a.ravel(), b.ravel(); hs, vs = np.array(D["high"], float)[:, 1], np.array(D["high"], float)[:, 0]; h = q["h"][0] + (q["h"][1] + q["up"] - q["h"][0]) * a; wide = np.interp(h, *np.array(sorted(D["wide"]), float).T); r = side * q["at"] * wide * (1 + q["lean"] * (.5 - b))
         x, y = -r / K, h / K; o = look(np.c_[np.clip((r / wide + 1) / 2, .01, .99) * U, np.interp(-h, -hs, vs)]); P = np.c_[x, y, -(behind(x, y) + (q["front"] + (q["deep"] - q["front"]) * b) / K)]; n = q["cols"] + 1; i = (np.arange(q["rows"])[:, None] * n + np.arange(q["cols"])[None]).ravel(); F = np.concatenate([np.c_[i, i + n, i + 1], np.c_[i + 1, i + n, i + n + 1]])
         if (np.cross(P[F[0, 1]] - P[F[0, 0]], P[F[0, 2]] - P[F[0, 0]])[0] < 0) != (x[0] < 0): F = F[:, ::-1]
-        M = np.tile(np.array([-side, .35, -q["rear"]]) / np.linalg.norm([1, .35, q["rear"]]), (len(P), 1)); w = np.clip(o[:, 10:], 0, None); jj = np.argsort(-w, 1)[:, :4]; ww = np.take_along_axis(w, jj, 1); ww /= ww.sum(1, keepdims=True); jj = np.where(ww > 0, jj, 0); R = np.linalg.inv(mat(ww, jj)); c0, c1, d0, d1 = q["cell"]; return {"POSITION": stand(R, P), "NORMAL": np.einsum("nij,nj->ni", R[:, :3, :3], M), "TEXCOORD_0": np.c_[c0 + (c1 - c0) * a, d0 + (d1 - d0) * b], "JOINTS_0": jj, "WEIGHTS_0": ww, "COLOR_0": o[:, 6:10]}, F
+        M = np.tile(np.array([-side, .35, -q["rear"]]) / np.linalg.norm([1, .35, q["rear"]]), (len(P), 1)); w = np.clip(o[:, 10:], 0, None); jj = np.argsort(-w, 1)[:, :4]; ww = np.take_along_axis(w, jj, 1); ww /= ww.sum(1, keepdims=True); jj = np.where(ww > 0, jj, 0); R = np.linalg.inv(mat(ww, jj)); c0, c1, d0, d1 = q["cell"]; return {"POSITION": stand(R, P), "NORMAL": np.einsum("nij,nj->ni", R[:, :3, :3], M), "TEXCOORD_0": np.c_[c0 + (c1 - c0) * a, d0 + (d1 - d0) * b], "JOINTS_0": jj, "WEIGHTS_0": ww, "COLOR_0": lit(o[:, 6:10], np.einsum("nij,nj->ni", R[:, :3, :3], M), 1, D.get("light", [0, 0, 0])[2])}, F
 
     keep = ~(flow & (uv[T][:, :, 1].min(1) > D["drop"])) & ~((uv[T][:, :, 0].min(1) >= U) & (uv[T][:, :, 1].max(1) < D["lining"][0]) & (X[T][:, :, 1].min(1) * K < D["lining"][1])); T = T[keep]; used = np.unique(T); re = np.full(len(uv), -1); re[used] = np.arange(len(used)); T = re[T]; parts = [{k: a[used] for k, a in O.items()}]; tris, n = [T], len(used); u = D["under"]
     for s, F in (sheet(D["v"][0], D["v"][3], D["rows"], None), sheet(u["v"][0], u["v"][1], u["rows"], u), *(card(e, dict(D["cards"], at=a, up=b)) for a, b in D.get("cards", {}).get("at", ()) for e in (-1, 1))): parts.append(s); tris.append(F + n); n += len(s["POSITION"])
