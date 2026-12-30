@@ -7,7 +7,8 @@
   front 가슴 쪽에서 펴지 않는 자리 [[높이 아래, 높이 위], [가운데에서의 거리 안쪽, 바깥쪽], [앞, 뒤]](m), keep [{at [x, y, z], r [덜 펴는 반지름, 다 펴는 반지름], least 가운데에서 곱하는 몫}],
   top {line [[가운데에서의 거리, 높이], …] 목 옆에서 어깨로 내려오는 윗선(원본에서 잼), depth 이 깊이까지 함께 옮긴다(m)}: 펴면 목과 어깨 사이의 오목한 곳이 메워져 승모가 두꺼워지므로 윗선을 되돌린다,
   corner {at [x, z] 어깨 속의 중심, line [[각도(도, 0 = 바깥, 90 = 위), 반지름], …] 원본에서 잰 둥근 모서리(좌우 평균), depth 안으로 이 깊이까지 함께 민다(m), fair 채운 뒤 없앨 잔굴곡의 크기(m), rounds 채우고 펴기를 되풀이하는 횟수, ends [아래 끝, 위 끝에서 서서히 0이 되는 각도]},
-  clavicle {line [[x, y, z], …], height, sigma, ends, groove {off 능선에서 위로 떨어진 거리, depth, sigma}}: 다 편 살에 빗장뼈의 능선 하나만 새로 얹는다. 바탕의 잔주름까지 남지 않는다
+  chest {line [[높이, 앞으로 나온 거리], …] 원본의 옆모습에서 잰 앞 윤곽, x [다 옮기는 너비, 0이 되는 너비], depth, ends}, even 왼쪽과 오른쪽을 같게 하는 횟수,
+  clavicle {line [[x, y, z], …], height, sigma, ends, groove {off 능선에서 위로 떨어진 거리, depth, sigma}}: 다 편 살에 빗장뼈의 능선 하나만 새로 얹는다. 바탕의 잔주름까지 남지 않는다 inner는 목에 가까운 안쪽을 낮추고 가늘게 하는 몫이다. 안쪽이 높으면 옆에서 볼 때 목 밑에 턱이 진다.
 """
 import numpy as np
 import scipy.sparse as sp
@@ -37,12 +38,12 @@ def normal(P, T):
     f = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]); N = np.zeros_like(P); [np.add.at(N, T[:, k], f) for k in range(3)]; return N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
 
 
-def fit(X, T, on, sigma):
+def fit(X, T, on, sigma, to=None):
     """점마다 둘레(sigma, m)의 살에 이차 곡면을 맞춘다. 반환: 곡면까지의 거리만큼 옮긴 점, 곡면의 법선. on(0~1)만큼만 바꾼다
-    어깨 끝의 삼각형은 3 cm 길이로 가늘게 늘어나 있어서, 메시의 이웃끼리 고르면 늘어난 방향으로 옅은 줄이 남는다. 곡면은 거리로만 맞추므로 줄이 남지 않고, 둥근 꼴도 줄지 않는다"""
-    N = normal(X, T); a = np.linalg.norm(np.cross(X[T[:, 1]] - X[T[:, 0]], X[T[:, 2]] - X[T[:, 0]]), axis=1); A = np.bincount(T.ravel(), np.repeat(a / 6, 3), len(X)); E = np.unique(np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1), axis=0); p, q = E.T; d = X[q] - X[p]
+    어깨 끝의 삼각형은 3 cm 길이로 가늘게 늘어나 있어서, 메시의 이웃끼리 고르면 늘어난 방향으로 옅은 줄이 남는다. 곡면은 거리로만 맞추므로 줄이 남지 않고, 둥근 꼴도 줄지 않는다. to(점, 삼각형)를 주면 자기 살이 아니라 그 살의 곡면으로 옮긴다"""
+    N0, X0 = normal(X, T), X; X, T = (X, T) if to is None else to; N = normal(X, T); a = np.linalg.norm(np.cross(X[T[:, 1]] - X[T[:, 0]], X[T[:, 2]] - X[T[:, 0]]), axis=1); A = np.bincount(T.ravel(), np.repeat(a / 6, 3), len(X)); E = np.unique(np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1), axis=0); p, q = E.T; d = X[q] - X[p]
     mid = (X[p] + X[q]) / 2 - ((d * N[p]).sum(1, keepdims=True) * N[p] - (d * N[q]).sum(1, keepdims=True) * N[q]) / 8; deg = np.bincount(E.ravel(), minlength=len(X)); m = N[p] + N[q]      # 모서리의 가운데는 곧은 선이 아니라 두 끝의 법선이 만드는 곡선 위에서 고른다. 곧은 선 위의 점은 안쪽에 있어서, 삼각형이 큰 곳의 점이 1 mm쯤 꺼진다
-    Q = np.concatenate([X, mid]); m = np.concatenate([N, m / np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-12)]); w0 = np.concatenate([A, A[p] / deg[p] + A[q] / deg[q]]); tree = cKDTree(Q); Y, M = X.copy(), N.copy(); use = np.nonzero(on > .01)[0]
+    Q = np.concatenate([X, mid]); m = np.concatenate([N, m / np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-12)]); w0 = np.concatenate([A, A[p] / deg[p] + A[q] / deg[q]]); tree = cKDTree(Q); X, N = X0, N0; Y, M = X.copy(), N.copy(); use = np.nonzero(on > .01)[0]
     for i, k in zip(use, tree.query_ball_point(X[use], 2.6 * sigma)):
         k = np.array(k); n = N[i]; k = k[m[k] @ n > .25]
         if len(k) < 14: continue
@@ -80,6 +81,14 @@ def corner(P, T, B, log=print):
     return D
 
 
+def chest(P, T, B, log=print):
+    """목 앞에서 가슴 위까지의 앞 윤곽을 line의 자리로 옮기는 거리. 원본의 옆모습에서 잰 선이다"""
+    L = np.array(B["line"], float); zs = np.arange(L[0, 0], L[-1, 0] + 1e-6, .004); E = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]); a, b = P[E[:, 0]], P[E[:, 1]]; have = []
+    for z in zs: m = ((a[:, 2] - z) * (b[:, 2] - z) <= 0) & (np.abs(a[:, 2] - b[:, 2]) > 1e-9); u = ((z - a[m, 2]) / (b[m, 2] - a[m, 2]))[:, None]; q = a[m] + u * (b[m] - a[m]); have.append(-q[np.abs(q[:, 0]) < B["x"][0], 1].min())
+    have = np.array(have); d = np.interp(zs, L[:, 0], L[:, 1]) - have; d = np.convolve(np.pad(d, 3, "edge"), np.array([1, 2, 3, 4, 3, 2, 1]) / 16, "valid"); d *= smoothstep((zs - zs[0]) / B["ends"][0]) * smoothstep((zs[-1] - zs) / B["ends"][1]); x = np.abs(P[:, 0]); D = np.zeros_like(P)
+    w = smoothstep(1 - (np.interp(P[:, 2], zs, have) + P[:, 1]) / B["depth"]) * smoothstep((B["x"][1] - x) / (B["x"][1] - B["x"][0])); D[:, 1] = -np.interp(P[:, 2], zs, d, 0, 0) * w; log("가슴 위의 앞 윤곽을 옮김: %.1f~%.1f mm" % (d.min() * 1000, d.max() * 1000)); return D
+
+
 def smooth(limb, R, log=print, rest=None):
     """rest: 자리를 정할 때 쓰는 쉬는 자세의 점(없으면 limb의 점). limb에 서 있는 자세를 주면, 펴는 일은 서 있는 자세에서 한다"""
     P = limb["pos"]; one, back = np.unique(np.round(P * 1e5).astype(np.int64), axis=0, return_index=True, return_inverse=True)[1:]; back = back.ravel(); V = P[one].astype(float); V_ = V if rest is None else rest[one].astype(float); T = back[limb["tri"]]
@@ -91,11 +100,17 @@ def smooth(limb, R, log=print, rest=None):
     on = np.clip(s / R["size"], 0, 1); near_c = np.full(len(X), 9.)
     if "corner" in R:                                                              # 채우고 펴기를 번갈아 한다. 한 번에 채우면 채운 살의 안쪽 가장자리가 접힌 줄로 남는다
         for k in range(R["corner"].get("rounds", 2)): X = fit(X + corner(X, t, R["corner"], (lambda *a: None) if k else log), t, on, R["corner"]["fair"])[0]
+    if "chest" in R: X = fit(X + chest(X, t, R["chest"], log), t, on, .01)[0]
+    for _ in range(R.get("even", 0)):                                              # 한쪽을 뒤집은 살과의 차이를 반씩 나누어 왼쪽과 오른쪽을 같게 한다
+        Y = fit(X, t, on, .009, (X * [-1, 1, 1], t[:, ::-1]))[0]; far = np.linalg.norm(Y - X, axis=1); far[far > .008] = 0; X = X + .5 * (Y - X) * (far > 0)[:, None]; log("좌우의 차이: 95%% %.2f mm, 최대 %.2f mm" % (np.quantile(far[on > .5], .95) * 1000, far.max() * 1000))
     if "clavicle" in R:
         c = R["clavicle"]; e = c["ends"]; n = fit(X, t, on, .007)[1]; push = np.zeros(len(X))
-        for g in (1, -1):                                                          # 왼쪽과 오른쪽의 선을 따로 서 있는 자세로 옮긴다. 함께 옮기면 서 있는 몸의 가운데가 옆으로 2~3 mm 옮겨 간 만큼 한쪽 쇄골이 안으로 밀린다
-            L = np.array(c["line"], float) * [g, 1, 1]; dd, near = cKDTree(V_[idx]).query(L, 8); ww = 1 / (dd + .002); line = curve(L + ((X - V_[idx])[near] * ww[..., None]).sum(1) / ww.sum(1, keepdims=True))      # 둘레의 점이 옮겨 간 거리만 쓴다. 점의 자리를 평균하면 메시가 촘촘한 쪽으로 치우친다
-            d, i = cKDTree(line).query(X); near_c = np.minimum(near_c, d); u = i / (len(line) - 1); push += c["height"] * np.exp(-.5 * (d / c["sigma"]) ** 2) * smoothstep(u / e[0]) * smoothstep((1 - u) / e[1])
+        lines = []
+        for g in (1, -1):                                                          # 쉬는 자세의 선을 서 있는 자세로 옮긴다. 둘레의 점이 옮겨 간 거리만 쓴다. 점의 자리를 평균하면 메시가 촘촘한 쪽으로 치우친다
+            L = np.array(c["line"], float) * [g, 1, 1]; dd, near = cKDTree(V_[idx]).query(L, 8); ww = 1 / (dd + .002); lines.append((L + ((X - V_[idx])[near] * ww[..., None]).sum(1) / ww.sum(1, keepdims=True)) * [g, 1, 1])
+        for g in (1, -1):
+            line = curve(np.mean(lines, 0) * [g, 1, 1])                            # 왼쪽과 오른쪽의 평균을 쓴다. 따로 쓰면 자리가 4 mm쯤 어긋난다
+            d, i = cKDTree(line).query(X); near_c = np.minimum(near_c, d); u = i / (len(line) - 1); thin = 1 - c.get("inner", 0) * (1 - smoothstep(u / .5)); push += c["height"] * thin * np.exp(-.5 * (d / (c["sigma"] * (1 + thin) / 2)) ** 2) * smoothstep(u / e[0]) * smoothstep((1 - u) / e[1])
             if "groove" in c:                                                      # 쇄골 바로 위의 얕은 골. 원본에서 쇄골이 어깨선까지 이어져 보이는 것은 이 골의 가는 그늘 때문이다
                 q = c["groove"]; tan = np.gradient(line, axis=0); m = n[cKDTree(X).query(line)[1]]; up = np.cross(tan, m); up *= np.sign(up @ [0, .5, 1])[:, None]; up /= np.linalg.norm(up, axis=1, keepdims=True)
                 d, i = cKDTree(line + up * q["off"]).query(X); u = i / (len(line) - 1); push -= q["depth"] * np.exp(-.5 * (d / q["sigma"]) ** 2) * smoothstep(u / e[0]) * smoothstep((1 - u) / e[1])
@@ -105,7 +120,8 @@ def smooth(limb, R, log=print, rest=None):
     D = np.zeros_like(V); D[idx] = X - V[idx]; far = np.linalg.norm(D, axis=1); Q = V + D
     N = normal(Q, T); on = np.clip(size_at(V_, rim, {**R, "keep": []}) / R["size"], 0, 1)[idx]; k = smoothstep((near_c - .014) / .014)[:, None]      # 법선도 둘레의 곡면에서 얻는다. 쇄골의 둘레는 능선이 흐려지지 않게 좁은 곡면(.0035)을 쓴다
     N[idx] = fit(X, t, on * (k[:, 0] > 0), .007)[1] * k + fit(X, t, on * (k[:, 0] < 1), .0035)[1] * (1 - k); N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
-    out = dict(limb); out["pos"] = Q[back].astype(P.dtype); m = np.clip(far / .0004, 0, 1)[back][:, None]; n = limb["nrm"] * (1 - m) + N[back] * m; out["nrm"] = (n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)).astype(limb["nrm"].dtype)
+    # 편 자리에서는 우연히 거의 옮기지 않은 점도 새 법선을 쓴다. 옮긴 거리로만 섞으면 그런 점에 옛 굴곡의 법선이 남아 가는 줄로 보인다
+    out = dict(limb); out["pos"] = Q[back].astype(P.dtype); m = np.clip(far / .0004, 0, 1); m[idx] = np.maximum(m[idx], np.clip(on / .15, 0, 1)); out["blend"] = m[back]; m = m[back][:, None]; n = limb["nrm"] * (1 - m) + N[back] * m; out["nrm"] = (n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)).astype(limb["nrm"].dtype)
     log("어깨를 둥글게 폄: 가장 많이 %.1f mm, 1 mm 넘게 옮긴 점 %d개" % (far.max() * 1000, (far > .001).sum())); return out
 
 
@@ -119,7 +135,7 @@ def fair(src, dst, R):
     for me in gl.g["meshes"]:
         for q in me["primitives"]:
             if gl.g["materials"][q["material"]]["name"] != "limb": continue
-            i = q["attributes"]["POSITION"]; v = view(gl, b, i); v[:] = new; a = gl.g["accessors"][i]; n = view(gl, b, q["attributes"]["NORMAL"]); k = np.clip(far / .0004, 0, 1)[:, None]; m = n * (1 - k) + N * k; n[:] = m / np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-12)
+            i = q["attributes"]["POSITION"]; v = view(gl, b, i); v[:] = new; a = gl.g["accessors"][i]; n = view(gl, b, q["attributes"]["NORMAL"]); k = out["blend"][:, None]; m = n * (1 - k) + N * k; n[:] = m / np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-12)
             if "min" in a: a["min"], a["max"] = v.min(0).tolist(), v.max(0).tolist()
     j = json.dumps(gl.g, ensure_ascii=False, separators=(",", ":")).encode(); j += b" " * (-len(j) % 4); b += b"\0" * (-len(b) % 4)
     open(dst, "wb").write(struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(j) + 8 + len(b)) + struct.pack("<II", len(j), 0x4E4F534A) + j + struct.pack("<II", len(b), 0x004E4942) + bytes(b))

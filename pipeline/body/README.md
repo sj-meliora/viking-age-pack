@@ -111,7 +111,7 @@
 | `hairmatte.py` | 원본 그림에서 머리카락만 떼어 내 크게 키우고, 결을 따라 가는 가닥을 더한다. 투명도를 풀 때에만 `pymatting`(MIT)을 쓴다. 결과는 `inputs/people/lady-hair-back.webp`와 `lady-hair-left.webp`에 있어서, 원본 그림이 바뀔 때에만 다시 돌린다 |
 | `hairback.py` | 떼어 낸 머리카락을 머리카락 텍스처의 뒤와 옆에 옮긴다. 색, 결, 가닥이 갈라진 윤곽을 원본에서 가져오고, 넓은 명암은 지금 텍스처의 것을 지킨다(설정 `hair.locks`). 원본에서 가닥 사이로 살이 보이는 곳은 `back.cut`으로 연다. 목 옆의 짙은 판은 그늘진 갈색으로 밝힌다(`panel`). `cards`의 면에는 원본 옆모습의 어깨 아래 머리카락을 텍스처의 빈 칸에 옮겨 칠한다(`card`). 새 텍스처로 바꾼 뒤에는 `hairshade.py`로 살의 그늘도 다시 칠한다. 시험판의 설정이다 |
 | `upperback.py` | 어깨뼈 높이의 윗등이 뒤로 모나게 튀어나온 것을 목덜미에서 등으로 이어지는 완만한 선으로 들인다(설정 `upper_back`). `glb.py`가 `fine.py` 다음에 부른다. 시험판의 설정이다. 설정 `upper_back.fair`를 두면, 다 만든 뒤에 서 있는 자세에서 목덜미부터 어깨뼈 밑까지의 뒤 선을 한 번만 휘는 고른 곡선으로 잇는다(머리와 몸을 이은 자리의 홈을 메우고, 그 아래와 어깨뼈 높이에서 튀어나온 자리를 들인다) |
-| `roundness.py` | 어깨와 윗등의 잔굴곡을 없애고, 어깨 끝의 둥근 모서리를 원본의 윤곽까지 채우고, 쇄골의 능선 하나만 새로 얹는다(설정 `shoulder_round`). `glb.py`가 부른다. 아직 `lady.json`에 켜지 않은 시험판이고, 시험판의 설정은 `pipeline/results/lady/work/body-next/shoulder-round.json`에 있다 |
+| `roundness.py` | 어깨와 윗등의 잔굴곡을 없애고, 어깨 끝의 둥근 모서리를 원본의 윤곽까지 채우고, 쇄골의 능선 하나만 새로 얹는다(설정 `shoulder_round`). `glb.py`가 부른다. 옆모습의 앞 윤곽(`chest`)과 좌우(`even`)도 맞춘다. 모양은 사용자가 정했고, 게임에 넣을 때 `lady.json`에 켠다. 그때까지 설정은 `pipeline/results/lady/work/body-next/shoulder-round.json`에 있다 |
 | `clay.py` | 칠과 머리카락을 뺀 회색 모형으로 어깨 둘레의 모양만 다섯 방향에서 견준다. 게임이 쓰는 법선으로 비추므로 게임에서 보일 굴곡이 그대로 드러난다 |
 | `hair.py` | 흘러내린 머리카락(뼈 3×3)을 중력과 몸에 대한 충돌로 프레임마다 풀어 `move.npz`에 넣는다 | 됨 (12-27) |
 
