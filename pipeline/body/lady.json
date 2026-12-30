@@ -7036,6 +7036,8 @@
   "steps": [
    "shoot",
    "hairpaint",
+   "shoot",
+   "hairpaint again",
    "eyeball",
    "eyepaint",
    "photopaint",

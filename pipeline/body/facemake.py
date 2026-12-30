@@ -52,7 +52,9 @@ def main():
         if name == "relight" and "--hair" in more or name == "relight" and "hairlight" in M["steps"][max(i - 2, 0):i]: words["before"] = next("%s/%02d-hairlight" % (work, j) for j in range(i - 1, -1, -1) if M["steps"][j] == "hairlight")      # 머리카락의 빛은 hairlight.py가 만든 목표 그림에 맞춘다
         order = ["python3", "%s/%s.py" % (HERE, name)] + (["thin"] if name == "lids" else []) + [os.path.abspath(a[0])] + [w.format(**words) for w in form.split()] + more; print("%02d %s" % (i, line), flush=True)
         if "dry" in o: print("   ", " ".join(order)); continue
-        os.makedirs(to, exist_ok=True); [subprocess.run(shoot("close", stage)) for _ in [0] if name in HEAVY]
+        os.makedirs(to, exist_ok=True); os.makedirs(env["FRAMES"], exist_ok=True)
+        if not os.path.lexists(to + "/video"): os.symlink(os.path.abspath(env["FRAMES"]), to + "/video")      # 단계마다 도는 영상을 따로 풀어서 한 단계에 350 MB, 모두 10 GB를 쓰고 디스크가 가득 찼다(12-31)
+        [subprocess.run(shoot("close", stage)) for _ in [0] if name in HEAVY]
         if name == "neckturn" and "--start" not in more: shutil.copy(words["in"], words["out"])                 # 이 스크립트만 받은 지도를 제자리에서 고친다
         if run(order, to + ".log"): sys.exit("실패했다: %s.log" % to)
         for n in os.listdir(to):

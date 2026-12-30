@@ -221,7 +221,7 @@ def main(cfg_path, out, dest):
     if "even" in HR: hair["pos"] = hairopen.even(hair["pos"], HR["even"])
     if "open" in HR:
         HO = HR["open"]; body = np.r_[limb["pos"], skin["pos"]]; bn = np.r_[limb["nrm"], skin["nrm"]]; line = hairopen.edges(hair["pos"], HO)
-        for nm, q in (("머리카락", hair), ("잔머리", strand)): d = hairopen.pull(q["pos"], line, HO, body, bn); far = np.linalg.norm(d - q["pos"], axis=1); print("%s의 앞끝을 뒤로 물림: 가장 많이 %.0f mm, 1 cm 넘게 옮긴 점 %d개" % (nm, far.max() * 1000, (far > .01).sum())); q["pos"] = d
+        for nm, q in (("머리카락", hair), ("잔머리", strand)): d = hairopen.pull(q["pos"], line, HO, body, bn); d = np.where(HD.on_band(cfg, q["uv"])[:, None], q["pos"], d); far = np.linalg.norm(d - q["pos"], axis=1); print("%s의 앞끝을 뒤로 물림: 가장 많이 %.0f mm, 1 cm 넘게 옮긴 점 %d개" % (nm, far.max() * 1000, (far > .01).sum())); q["pos"] = d
     if "tuck" in HR:
         from PIL import Image; strand["pos"] = hairopen.tuck(strand, hair["pos"], np.asarray(Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", HR["tuck"]["texture"])).convert("RGBA"))[..., 3] / 255., HR["tuck"])
     w = Writer()

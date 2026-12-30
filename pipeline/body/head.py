@@ -178,6 +178,13 @@ def band_rim(cfg, hp):
     h["uv"] = uv; print("머리띠의 천을 두께면까지 이어 입힘: 점 %d개" % n); return hp
 
 
+def on_band(cfg, uv):
+    """머리카락의 점 가운데 머리띠의 점. 머리카락의 앞끝을 뒤로 물리는 단계(hairopen.pull)가 띠의 끝까지 구기던 것을 막는다(12-31)"""
+    R = cfg["head_reuse"].get("band_rim")
+    if not R: return np.zeros(len(uv), bool)
+    t = uv[:, 1][:, None] - np.array(R["strips"]); return (uv[:, 0] > R["u"]) & ((t > -4e-3) & (t < R["rows"][0][-1] + 3.5e-3)).any(1)
+
+
 def band_tuck(cfg, skin, hair):
     """머리띠의 끝을 귓바퀴 뒤로 넣는다. 귀를 안으로 들이고 뒤로 물리면서(ear_set) 띠의 끝은 두피 위에 떠 있게 했더니, 오른쪽에서 띠의 끝이 귀의 윗부분을 덮었다(사용자 12-30: "오른쪽 귀가 머리띠에 짤려").
     below: 이 높이(m) 아래의 띠의 점만 본다. 옆에서 보아 그 자리에 귀의 살이 있으면, 살의 바깥 면보다 under(m)만큼 안쪽에 놓는다. sides: 고칠 쪽(R은 인물의 오른쪽). 왼쪽은 띠의 끝이 이미 귀 뒤에 있다. 띠가 귀의 위 가장자리에서 귀 뒤로 사라져 보인다."""

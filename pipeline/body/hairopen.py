@@ -20,9 +20,10 @@ def pull(P, line, o, body, bn):
     h, f, b = line; z = P[:, 2]; f, b = np.interp(z, h, f), np.interp(z, h, b); K = np.array(o["front"], float); want = np.minimum(np.interp(z, K[:, 0], K[:, 1]), f); a, c = o["side"]
     x = np.clip((np.abs(P[:, 0]) - a) / (c - a), 0, 1); on = x * x * (3 - 2 * x) * np.clip((o["fade"][0] - z) / o["fade"][1], 0, 1); y = -P[:, 1]; k = np.clip(np.where(f - b > .02, (want - b) / np.maximum(f - b, .02), 1), o["least"], 1)
     Q = P.copy(); Q[:, 1] = -np.where(y > b, b + (y - b) * (1 + (k - 1) * on), y); tree = cKDTree(body); i0 = tree.query(P, k=6)[1]; free = ((P[:, None] - body[i0]) * bn[i0]).sum(-1).mean(1) > 0
+    low = np.clip((o["fade"][0] - z) / o["fade"][1], 0, 1)[:, None]; Q0 = Q.copy()                  # 살에서 띄우는 일도 앞끝을 물리는 높이에서만 한다. 높이를 가리지 않았더니 이마의 머리띠와 머리카락 뿌리까지 두피에서 2~8 mm 들려서, 띠 밑에 검은 털과 틈이 보였다(12-31)
     for _ in range(4):
         d, i = tree.query(Q, k=6); g = ((Q[:, None] - body[i]) * bn[i]).sum(-1).mean(1); bad = (g < o["gap"]) & free & (d[:, 0] < .04) & (z > o["front"][0][0]); n = bn[i].mean(1); n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-6); Q[bad] += n[bad] * (o["gap"] - g[bad])[:, None]
-    return Q
+    return Q0 + (Q - Q0) * low
 
 
 def outer(P, s, h, w=.012):

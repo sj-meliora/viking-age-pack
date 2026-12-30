@@ -10,6 +10,7 @@ hem: 수영복의 가장자리에서 이만큼(텍스처의 화소)의 살을 �
 trim: [넓은 천, 가는 끈]의 가장자리를 다듬는 반지름(텍스처의 화소).
 first_only: 첫 차례(마지막 인자가 first)에만 쓰는 keep의 부위와 calm의 이름. 몸통은 첫 차례에 T 자세 그림의 굴곡을 지워 두고, 그다음 차례에 팔 내린 원본의 굴곡을 한 번만 옮긴다
 end: 마지막 인자가 end일 때에만 고칠 자리(calm과 같은 꼴). 다른 부위와 수영복의 가장자리는 건드리지 않는다. 겨드랑이 밑은 팔 내린 그림에 가려 T 자세 그림 세 장이 만나는 얼룩이 있었고, 어깨 앞에는 원본의 조명이 만든 윤기가 칠해져 있어 위에서 보면 어깨 끝만 툭 튀어나와 보였다(12-29, 사용자가 0.1.213에서 찾음)
+hue: calm과 end의 자리에 true로 두면 빛깔만 펴고 밝기는 건드리지 않으며, neck이 막은 목도 고친다. 목은 앞, 옆 그림의 살빛이 서로 달라 보랏빛과 주황빛 얼룩이 있었다(12-31). 밝기까지 폈더니 쇄골과 목 앞의 굴곡이 지워져서 버렸다.
 calm: [{name, at 묶은 자세의 자리(m, 왼쪽), r [안, 밖](m), grain 남기는 결의 굵기(mm), wide 이 자리에서만 더 넓게 펴는 거리 [빛깔, 밝기](mm, 없어도 된다)}] 잔주름을 지울 자리.
 """
 import os, sys
@@ -42,7 +43,7 @@ def calm(o, p, key, pos, A, v, w, F, skin, r, c, size, thin):
         m = np.minimum(m, 1 - used); used = used + m                              # 자리가 겹치는 곳에서 두 번 빼면 자국의 명암이 뒤집혀 남는다(12-29)
         if not (m > 0).any(): continue
         n = m > 0; e = P[n]; px = np.median(np.linalg.norm(np.diff(e, axis=0), axis=1)[np.diff(c[n]) == 1]); sg = q["grain"] / 1000 / px; low = nd.gaussian_filter(on, sg)      # px: 화소 하나의 길이(m)
-        for i in range(4):
+        for i in range(1 if q.get("hue") else 0, 4):
             a = np.zeros((size, size)); a[r, c] = rest[:, i]; g[:, i] -= m * (nd.gaussian_filter(a, sg) / np.maximum(low, .05))[r, c]
         print("잔주름을 지운 자리", q["name"], "화소 %d개, 화소 하나 %.2f mm" % (n.sum(), px * 1000))
     return np.where(skin[:, None], g[:, :1] + g[:, 1:], 0)
@@ -81,6 +82,7 @@ def main(cfg_path, glb, tex, out, turn="last"):
     for _ in range(12): R = .5 * R + .5 * (near @ R) / deg[:, None]                                             # 부위의 경계에서 펴는 거리가 갑자기 바뀌지 않게 한다
     for q in o.get("calm", []):
         if "wide" in q: d_ = np.linalg.norm(np.c_[np.abs(pos[:, 0]), pos[:, 1:]] - np.array(q["at"]), axis=1); m_ = np.clip((q["r"][1] - d_) / (q["r"][1] - q["r"][0]), 0, 1)[:, None]; R[:, :2] = R[:, :2] * (1 - m_) + np.array(q["wide"], float) * m_
+        if q.get("hue"): free = np.maximum(free, m_[:, 0])                         # 목도 고친다. 밝기는 그대로여서 쇄골과 목의 굴곡이 남는다
     new = A.copy(); vi = np.nonzero(have)[0]; tree = cKDTree(pos[vi])
     for col, chans in ((0, [1, 2, 3]), (1, [0])):
         most = R[:, col].max() / 1000
@@ -100,7 +102,8 @@ def main(cfg_path, glb, tex, out, turn="last"):
         soft = lambda sg: nd.gaussian_filter(suit * W_, sg) / np.maximum(nd.gaussian_filter(W_, sg), 1e-4); g = soft(o["trim"][0]) * near + soft(o["trim"][1]) * (1 - near); q = nd.gaussian_gradient_magnitude(g, .7)
         cover = np.clip((g - .5) / np.maximum(q, .08) / 1.4 + .5, 0, 1)[..., None]; core = nd.binary_erosion(suit | ~inside, iterations=1) & suit; navy = np.where(core[..., None], L_, near_(core.astype(float), 2.5)); bare = inside & ~nd.binary_dilation(suit, iterations=1); flesh = np.where(bare[..., None], L_, near_(bare.astype(float), 2.5))
         edge = nd.binary_dilation(suit, iterations=6) & ~nd.binary_erosion(suit | ~inside, iterations=6) & inside; px = np.where(edge[..., None], BP.to_srgb(np.clip(flesh * (1 - cover) + navy * cover, 0, 1)) * 255, px); print("가장자리를 다듬은 화소 %d개" % (edge & (np.abs(cover[..., 0] - suit) > .5)).sum())
-    i = nd.distance_transform_edt(~inside, return_distances=True, return_indices=True); pad = (i[0] > 0) & (i[0] < 9); px[pad] = px[tuple(i[1][:, pad])]; im[..., :3] = np.clip(np.round(px), 0, 255); Image.fromarray(im).save(out)
+    # 고친 살의 둘레만 여백을 다시 메운다. 모두 메웠더니 footpaint.py가 칠한 발가락 둘레까지 바뀌었다(12-31)
+    i = nd.distance_transform_edt(~inside, return_distances=True, return_indices=True); new_ = (np.abs(px - im[..., :3]) > .5).any(-1) & inside; pad = (i[0] > 0) & (i[0] < 9) & new_[tuple(i[1])]; px[pad] = px[tuple(i[1][:, pad])]; im[..., :3] = np.clip(np.round(px), 0, 255); Image.fromarray(im).save(out)
     print("고르게 편 정도(2의 거듭제곱) 밝기 p95 %.2f 빛깔 p95 %.2f, 나간 파일 %s" % (np.percentile(np.abs(D[have, 0]), 95), np.percentile(np.abs(D[have, 1:]).max(1), 95), out))
 
 
