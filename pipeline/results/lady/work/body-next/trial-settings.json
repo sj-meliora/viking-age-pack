@@ -528,5 +528,44 @@
     ]
    }
   }
+ },
+ "body_make": {
+  "steps": [
+   "glb",
+   "plain",
+   "lashes",
+   "hairlock",
+   "hairback",
+   "shoot body",
+   "bodylight",
+   "strappaint",
+   "shoot body",
+   "bodypaint",
+   "shoot body",
+   "bodypaint",
+   "evenskin first",
+   "shoot body",
+   "bodypaint",
+   "evenskin",
+   "bowpaint",
+   "cuppaint",
+   "bottompaint",
+   "navelpaint",
+   "shoot body",
+   "reliefpaint",
+   "shoot body",
+   "reliefpaint",
+   "evenskin end",
+   "innerleg",
+   "skingrain",
+   "hairshade",
+   "shoot body",
+   "bodyshade",
+   "shoot body",
+   "reliefpaint --set=어깨뼈",
+   "bodyshade",
+   "shoot body",
+   "bodyscore"
+  ]
  }
 }
