@@ -196,6 +196,8 @@ def main(cfg_path, out, dest):
         import fine; limb = fine.refine(limb, cfg["fine"])
     if "upper_back" in cfg:                                                        # 어깨뼈 높이의 윗등이 모나게 튀어나온 것을 들인다(12-30)
         import upperback; limb = upperback.soften(limb, cfg["upper_back"])
+    if "shoulder_round" in cfg:                                                    # 어깨와 윗등의 잔굴곡을 없애 둥글게 한다(사용자, 12-30)
+        import roundness; limb = roundness.smooth(limb, cfg["shoulder_round"])
     HD.temple(cfg, hp); skin = head_mesh(hp, names, "skin", bn, dn["v"])
     hair, strand, lash = (head_mesh(hp, names, k) for k in ("hair", "strand", "lash")); strand = no_fins(strand, cfg.get("hair", {}).get("fins"))
     if cfg.get("hair", {}).get("back"):                                                     # 어깨 아래의 머리: 옆에서 보면 원본보다 12~20 mm 얇고, 뒤에서 보면 아래로 갈수록 좁아지지 않았다(12-29). 높이마다 뒤로 밀고 가운데로 모은다
