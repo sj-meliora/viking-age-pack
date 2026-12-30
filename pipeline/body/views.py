@@ -83,12 +83,30 @@ def tpose_glb(cfg, work, dest, glb):
     W[:, :, 2, 3] -= min(MV.lowest(W, soles[s]).min() for s in "LR")                # 발바닥을 땅(파일 안 높이 0)에 놓는다
     Q, P = rig.local(W); mv.update({"idle.W": W, "idle.Q": Q, "idle.P": P})
     np.savez_compressed(os.path.join(tw, "move.npz"), **mv)
-    out = os.path.join(dest, "tpose-glb")
+    # 어깨와 등을 다듬는 단계는 서 있는 자세에서 재므로 T 자세의 몸에 하면 팔이 뭉개진다(12-30). 그 단계를 뺀 glb에서는 T 자세의 관절 값만 얻고, 메시는 게임에 넣는 glb의 것을 쓴다
+    plain = {k: v for k, v in C.config(cfg["_path"]).items() if k not in ("shoulder_fit", "shoulder_round")}; plain["upper_back"] = {k: v for k, v in (plain.get("upper_back") or {}).items() if k != "fair"}
+    pc = os.path.join(tw, "tpose.json"); json.dump(plain, open(pc, "w"), ensure_ascii=False); out = os.path.join(dest, "tpose-glb")
     with open(os.path.join(dest, "tpose-glb.log"), "w") as f:
-        r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "glb.py"), cfg["_path"], tw, out], stdout=f, stderr=subprocess.STDOUT)
+        r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "glb.py"), pc, tw, out], stdout=f, stderr=subprocess.STDOUT)
     if r.returncode: raise SystemExit("T 자세 glb를 쓰지 못했다: " + os.path.join(dest, "tpose-glb.log"))
     for src in beside(glb): shutil.copy(src, out)
-    return os.path.join(out, cfg["export"]["name"] + ".glb")
+    path = os.path.join(out, cfg["export"]["name"] + ".glb"); stand_t(glb, path); return path
+
+
+def stand_t(glb, path):
+    """glb의 서 있기를 path의 glb(T 자세)의 관절 값으로 바꿔 path에 덮어쓴다. 메시, 가중치, 걷기는 glb의 것이다."""
+    import judge as J, shoulderfit as SF, struct
+    t, g = J.Glb(path), J.Glb(glb); b = bytearray(g.b); tb = bytearray(t.b); node = lambda gl, i: gl.g["nodes"][i].get("name", i); val = {}
+    for c in t.anims["idle"]["channels"]: val[(node(t, c["target"]["node"]), c["target"]["path"])] = SF.view(t, tb, t.anims["idle"]["samplers"][c["sampler"]]["output"])[0].copy()
+    miss = 0
+    for c in g.anims["idle"]["channels"]:
+        k = (node(g, c["target"]["node"]), c["target"]["path"]); o = SF.view(g, b, g.anims["idle"]["samplers"][c["sampler"]]["output"])
+        if k not in val:                                                         # T 자세에서 움직이지 않아 적지 않은 값: 마디의 처음 값이다. 위팔은 shoulder_fit이 길이를 바꾸므로 glb의 것을 쓴다
+            n = c["target"]["node"] if k[0].startswith("upper_arm.") else None; own = g.g["nodes"][n] if n is not None else next(x for x in t.g["nodes"] if x.get("name") == k[0]); miss += 1
+            val[k] = own.get(k[1], {"translation": [0, 0, 0], "rotation": [0, 0, 0, 1], "scale": [1, 1, 1]}[k[1]])
+        o[:] = val[k]
+    j = json.dumps(g.g, ensure_ascii=False, separators=(",", ":")).encode(); j += b" " * (-len(j) % 4); b += b"\0" * (-len(b) % 4)
+    open(path, "wb").write(struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(j) + 8 + len(b)) + struct.pack("<II", len(j), 0x4E4F534A) + j + struct.pack("<II", len(b), 0x004E4942) + bytes(b)); print("T 자세의 관절 값 %d개를 넣음, 그 가운데 마디의 처음 값 %d개" % (len(val), miss))
 
 
 def restore(cfg):
