@@ -257,6 +257,10 @@ func step(dt: float, stick: Dictionary) -> bool:
 	if p.state == "walk": _halt()
 	p.left = maxf(p.left, 1.0)
 	p.wait = 0.0
+	# 걷던 사람은 말을 건 뒤에도 반걸음쯤 나아가며 멈춘다. 그동안 방향이 어긋나면 그때부터 돌아선다
+	if not turning and absf(_off_yaw()) > 0.6:
+		turning = true
+		(p.ap as AnimationPlayer).play("walk", 0.25)
 	if turning:
 		var a := _off_yaw()
 		p.yaw = wrapf(p.yaw + clampf(a * 4.0, -TURN, TURN) * dt, -PI, PI)
