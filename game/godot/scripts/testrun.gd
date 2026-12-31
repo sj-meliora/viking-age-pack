@@ -5364,6 +5364,7 @@ func _boot() -> void:
 	var b: BootUI = main.title.boot
 	print("로딩: %d장, 가장 긴 장 %.0f ms, 메인 화면까지 %d ms" % [b.frames, b.worst, Time.get_ticks_msec()])
 	if b.frames < 30: bad.append("로딩하는 동안 화면이 %d장만 그려짐" % b.frames)
+	if Time.get_ticks_msec() < BootUI.LATE and b.say.visible != (args.get("say", "") == "1"): bad.append("셰이더를 준비한다는 글이 잘못 보임: %s" % b.say.visible)
 	if not main.world.planted.has("sum"): bad.append("미리 심은 풀을 읽지 못함 (--test=plant를 먼저 돌린다)")
 	else:
 		var one: Dictionary = main.world.planted.sum
