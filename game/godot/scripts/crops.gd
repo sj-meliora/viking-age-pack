@@ -60,8 +60,9 @@ func build(world: World) -> void:
 			hi = hi.max(Vector2(q[0], q[1]))
 	lo = (lo - Vector2.ONE).floor()
 	hi = (hi + Vector2.ONE).ceil()
-	_shell(lo, hi)
-	_stalks(lo, hi)
+	await _shell(lo, hi)
+	await _stalks(lo, hi)
+	await w.breathe()
 	_edges(lo, hi)
 	_lo = lo
 	_hi = hi
@@ -78,6 +79,7 @@ func _shell(lo: Vector2, hi: Vector2) -> void:
 	mats.append(mat)
 	for cx in int(ceil((hi.x - lo.x) / SHELL)):
 		for cz in int(ceil((hi.y - lo.y) / SHELL)):
+			await w.breathe()
 			var o := lo + Vector2(cx, cz) * SHELL
 			var st := SurfaceTool.new()
 			st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -184,6 +186,7 @@ func _stalks(lo: Vector2, hi: Vector2) -> void:
 	var r := RandomNumberGenerator.new()
 	for cx in int(ceil((hi.x - lo.x) / CHUNK)):
 		for cz in int(ceil((hi.y - lo.y) / CHUNK)):
+			await w.breathe()
 			var o := lo + Vector2(cx, cz) * CHUNK
 			r.seed = 1900 + cx * 100 + cz
 			var it := []
@@ -241,7 +244,7 @@ func stooks() -> void:
 			var bm: Material = mi.mesh.surface_get_material(i)
 			if bm != null and by.has(bm.resource_name): mi.mesh.surface_set_material(i, by[bm.resource_name])
 		meshes.append(mi.mesh)
-	scn.free()
+	Spinner.toss(scn)
 	var r := RandomNumberGenerator.new()
 	r.seed = 1933
 	var lists := {}

@@ -107,9 +107,9 @@ func title() -> String:
 	return FOUL[world.season].name
 
 func news() -> String:
-	if not bad(): return "하늘이 개고 있어요. 너울은 천천히 잦아들어요."
-	return {"spring": "약한 비가 내려요.", "summer": "강한 비가 쏟아져요.", "autumn": "비바람이 몰려와요. 물결이 점점 거세져요.",
-		"winter": "눈보라가 몰려와요. 큰 파도는 뱃머리로 맞받아 타고 넘어요."}[world.season]
+	if not bad(): return "하늘이 갭니다. 너울은 천천히 잦아듭니다."
+	return {"spring": "약한 비가 내립니다.", "summer": "강한 비가 쏟아집니다.", "autumn": "비바람이 몰려옵니다. 물결이 점점 거세집니다.",
+		"winter": "눈보라가 몰려옵니다. 큰 파도는 뱃머리로 받아야 합니다."}[world.season]
 
 func bad() -> bool:
 	return world.mood == "cloud"

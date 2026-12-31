@@ -14,7 +14,7 @@ func build(world: World) -> void:
 	if not ResourceLoader.exists("res://assets/farm/garden.glb") or not w.farm.info.has("garden"): return
 	var scn: Node = (load("res://assets/farm/garden.glb") as PackedScene).instantiate()
 	for mi in scn.find_children("*", "MeshInstance3D", true, false): _meshes[String(mi.name)] = mi.mesh
-	scn.free()
+	Spinner.toss(scn)
 	_vegetables()
 	_haystacks()
 

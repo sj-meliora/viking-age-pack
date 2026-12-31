@@ -126,7 +126,7 @@ func build() -> void:
 	if info.is_empty(): return
 	var scn: Node = (load("res://assets/farm/wattle.glb") as PackedScene).instantiate()
 	for mi in scn.find_children("*", "MeshInstance3D", true, false): _meshes[String(mi.name)] = mi.mesh
-	scn.free()
+	Spinner.toss(scn)
 	withy = _material(_meshes["panel_a"], 0, false)
 	var card: ShaderMaterial = null
 	for v in VARIANTS:

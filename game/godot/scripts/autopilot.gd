@@ -310,7 +310,7 @@ func drive(dt: float, stick: Dictionary) -> Dictionary:
 	_push = _push + dt if float(stick.get("m", 0.0)) > 0.3 else 0.0
 	if _push > 0.12:
 		stop()
-		ride.main.show_toast("자동 항해를 멈췄어요.")
+		ride.main.show_toast("자동 항해를 멈췄습니다.")
 		return stick
 	var rig: Sailing = ride.rig
 	var big: bool = ride.crew != null
@@ -328,7 +328,7 @@ func drive(dt: float, stick: Dictionary) -> Dictionary:
 	var past: bool = _i >= path.size() - 2 and by.length() < (44.0 if big else 20.0) and absf(wrapf(atan2(by.x, by.y) - ride.yaw, -PI, PI)) > 1.2
 	if not tour and (left < (22.0 if big else 9.0) or past or (v < 0.6 and left < 30.0 and not rig.on())) and not rig.on():
 		stop()
-		ride.main.show_toast("다 왔어요." + (" 새 떼 밑이에요. 줄을 내려 보세요." if not big and sea.bank(ride.at) > 0.5 else ""))
+		ride.main.show_toast("도착했습니다." + (" 새 떼 아래입니다. 줄을 내릴 수 있습니다." if not big and sea.bank(ride.at) > 0.5 else ""))
 		return {}
 	# 나아가지 못하면 길을 다시 찾는다
 	_still += dt
@@ -340,7 +340,7 @@ func drive(dt: float, stick: Dictionary) -> Dictionary:
 		_tries += 1
 		if _tries > 2 or not _plan(goal):
 			stop()
-			ride.main.show_toast("길이 막혔어요. 직접 몰아 주세요.")
+			ride.main.show_toast("길이 막혔습니다. 직접 몰아야 합니다.")
 			return {}
 	_wait += dt
 	var coast := _coast()

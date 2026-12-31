@@ -128,7 +128,7 @@ func _place(kind: String, items: Array) -> void:
 	var scn: Node = (load("res://assets/farm/%s.glb" % kind) as PackedScene).instantiate()
 	var meshes := {}
 	for mi in scn.find_children("*", "MeshInstance3D", true, false): meshes[String(mi.name)] = mi.mesh
-	scn.free()
+	Spinner.toss(scn)
 	if meshes.has("oar"): # 배와 노 (#61). 노는 boat_ride.gd가 배에 얹는다
 		oar_mesh = meshes.oar
 		boat_info = shape.boat

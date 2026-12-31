@@ -17,8 +17,8 @@ const SETTINGS_PATH := "user://settings.cfg"
 # 한 초에 그리는 장수의 제한(pace.gd). Godot 4.8은 안드로이드에서 화면 버퍼를 다시 만들 때(켤 때, 다른 앱에서 돌아올 때) 이 제한을
 # 프레임 간격 조정기(Swappy)에 다시 알리지 않는다. 그러면 120 Hz 화면에서 프레임이 25, 33, 42 ms 간격으로 들쑥날쑥
 # 나가서, 게임 안의 시계로는 고른 30 fps인데도 화면이 떨린다. 그래서 1초마다 다시 알린다(#27, Claude가 정한 결정).
-var pace_fps := 40 # 지금의 장수. 시험(testrun.gd)은 0으로 두고 프레임을 하나씩 넘긴다
-var pace_pick := 40 # 사용자가 고른 장수. 화면이 고르게 낼 수 없으면 pace_fps만 30으로 낮춘다
+var pace_fps := 30 # 지금의 장수. 시험(testrun.gd)은 0으로 두고 프레임을 하나씩 넘긴다
+var pace_pick := 30 # 사용자가 고른 장수. 화면이 고르게 낼 수 없으면 pace_fps만 30으로 낮춘다
 # 자리마다의 장수 (#26, Claude가 정한 결정): 원해는 집의 것을 모두 숨겨 GPU 시간이 집의 3분의 2라서 60장까지 올린다. S24+의 0.1.196은 원해에서
 # 60장을 청하자 60장이 고르게 나갔고(고르지 않은 몫 0%), 집에서는 19~23 ms가 들어 60장(16.7 ms)이 될 수 없었다. 버튼에서 30을 고르면 어디서나 30장이다
 const PACE_SEA := 60
@@ -83,9 +83,11 @@ var btn_debug: Button
 var debug_on := false
 var minimap: Minimap # 미니맵 (#91)
 var settings_ui: SettingsUI
+var title: TitleUI # 메인 화면 (#100). 시험에서는 띄우지 않는다
 var sheet: MapSheet # 확대 지도 (#93)
 var walker := Walker.new() # 지도에서 고른 곳까지 스스로 걸어가기 (#93)
 var toast: Label
+var boot_note: Label
 var result_panel: PanelContainer
 var result_label: Label
 var result_buttons: HBoxContainer
@@ -113,14 +115,35 @@ var hud_t := 0.0
 
 func _ready() -> void:
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
+	# 시험은 한 번에 만든다. 켤 때는 로딩 화면을 띄우고, 사이사이 화면을 그리며 만든다 (#100)
+	var boot: BootUI = null
+	if not testing() or "--test=boot" in OS.get_cmdline_user_args():
+		# 여기서 장수를 60으로 올리지 않는다. 화면에 60 Hz를 청하게 되어, 40장을 고르게 내지 못하고 6초 뒤에 30장으로 내려갔다 (0.1.219~0.1.221)
+		Spinner.loading = true
+		Spinner.show_ring() # 켜자마자 띄우지 못했으면 한 번 더 해 본다
+		boot = BootUI.new()
+		add_child(boot)
+		await get_tree().process_frame
+	Spinner.mark("스크립트")
 	world = World.new()
 	add_child(world)
-	world.build()
+	if boot != null:
+		world.visible = false # 만드는 동안 물에 비친 그림이 덜 된 농장을 그리지 않는다
+		world.process_mode = Node.PROCESS_MODE_DISABLED
+		# 고리를 안드로이드가 돌리면 자주 그릴 까닭이 없다. 화면을 기다리는 시간이 줄어 더 빨리 켜진다
+		world.slice = BUILD_MS if not Spinner.on else 100
+	world.planting = "--test=plant" in OS.get_cmdline_user_args()
+	await world.build()
+	Spinner.mark("농장")
 	world.gust_rng.randomize() # 바람이 부는 때는 켤 때마다 다르다. 시험에서는 testrun.gd가 씨앗을 고정한다
 	hero = Hero.new()
 	hero.world = world
 	add_child(hero)
+	await world.breathe()
 	hero.use_rig("outfit", "full")
+	Spinner.mark("주인공")
+	await world.breathe()
+	Spinner.mark("그리기1")
 	# 처음 자리: 마당에 서서 선착장과 건너편 벽의 폭포 쪽을 본다 (pipeline/terrain/bake.py가 정한다)
 	var st: Dictionary = world.terrain.start
 	hero.place(st.pos[0], st.pos[1], st.hero_yaw)
@@ -143,20 +166,35 @@ func _ready() -> void:
 	camera.far = 2500
 	camera.cull_mask = 0xFFFFF & ~world.REFLECT_LAYER # 물에 비친 그림만 그리는 판은 반사 카메라만 본다
 	add_child(camera)
+	Spinner.mark("배와 도구")
+	if boot != null: await get_tree().process_frame
+	Spinner.mark("그리기2")
 	_build_ui()
+	await world.breathe()
+	Spinner.mark("버튼")
 	var vc := ConfigFile.new()
 	vc.load(SETTINGS_PATH)
-	var pick := int(vc.get_value("view", "fps", Pace.ORDER[0]))
+	var pick := int(vc.get_value("view", PACE_KEY, Pace.ORDER[0]))
 	pace_cap = float(vc.get_value("view", "cap", 0.0))
 	_set_smooth(pick if pick in Pace.ORDER else Pace.ORDER[0], false)
 	if pace_fps == 30 and pace_pick == 40: pace_try = 0
 	screen_hz = Pace.screen()
 	_reapply_pace()
 	_apply_quality()
+	Spinner.mark("화질")
 	_update_camera(0.0, true)
 	_start_sound()
-	var t := get_tree().create_timer(9.0)
-	t.timeout.connect(func(): _hide_hint())
+	Spinner.mark("소리")
+	world.slice = 0
+	world._held.clear()
+	world.visible = true
+	world.process_mode = Node.PROCESS_MODE_INHERIT
+	booted = true
+	Spinner.loading = false
+	if testing() and boot == null: hint_later()
+	else: open_title()
+	if boot != null: title.boot = boot
+	Spinner.mark("장면")
 	# 시험 (game/tests/): 명령줄에 --test=... 가 있을 때만 붙는다
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--device-test="):
@@ -169,6 +207,29 @@ func _ready() -> void:
 			tr.main = self
 			add_child(tr)
 			break
+
+const BUILD_MS := 14 # 켤 때 한 장에 농장을 만드는 시간(ms). 로딩 아이콘이 고르게 돌 만큼 짧고, 켜는 시간을 많이 늘리지 않을 만큼 길다
+var booted := false # 다 만들었다
+
+# 시험으로 켰는가. 시험은 메인 화면을 거치지 않고 바로 마당에서 시작한다
+func testing() -> bool:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--test=") or a.begins_with("--device-test="): return true
+	return false
+
+func open_title(which := -1) -> void:
+	if title == null:
+		title = TitleUI.new()
+		ui_root.add_child(title)
+		ui_root.move_child(title, settings_ui.get_index()) # 설정 창은 메인 화면 위에 뜬다
+		title.setup(self, which)
+	else: title._open(which)
+
+func at_title() -> bool:
+	return title != null and title.on
+
+func hint_later() -> void: # 조작 안내를 잠깐 보였다가 지운다
+	get_tree().create_timer(9.0).timeout.connect(func(): _hide_hint())
 
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
@@ -295,8 +356,20 @@ func _build_ui() -> void:
 	var b2 := _button(result_buttons, "닫기", func(): result_panel.visible = false)
 	input.blockers.append_array([b1, b2])
 
+	boot_note = Label.new() # 켜는 시간의 기록. "디버그"를 펴면 맨 아래에 보인다 (spinner.gd)
+	boot_note.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	boot_note.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	boot_note.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	boot_note.offset_bottom = -6
+	boot_note.offset_top = -6
+	boot_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boot_note.add_theme_font_size_override("font_size", 19)
+	boot_note.add_theme_stylebox_override("normal", _panel_style(0.75))
+	boot_note.visible = false
+	root.add_child(boot_note)
+
 	hint = Label.new()
-	hint.text = "왼쪽: 움직이기 (끝까지 밀면 뛰기) · 오른쪽: 화면 돌리기 · 두 손가락: 당기고 밀기"
+	hint.text = "왼쪽: 이동, 끝까지 밀면 달리기   오른쪽: 화면 회전   두 손가락: 확대와 축소"
 	hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	hint.position.y -= 56
@@ -306,7 +379,7 @@ func _build_ui() -> void:
 # 디버그 버튼들을 펴고 접는다 (사용자가 정함, 2026-12-28). 접으면 상태 글자까지 사라져 풍경과 미니맵만 남는다. 고른 것을 기억한다
 func set_debug(on: bool, save := false) -> void:
 	debug_on = on
-	debug_top.visible = on or (bench != null and bench.running) # 재는 동안에는 남은 시간이 보여야 한다
+	debug_top.visible = _debug_wanted() # 재는 동안에는 남은 시간이 보여야 한다
 	btn_debug.self_modulate.a = 1.0 if on else 0.55
 	if not save: return
 	var cfg := ConfigFile.new()
@@ -314,8 +387,12 @@ func set_debug(on: bool, save := false) -> void:
 	cfg.set_value("view", "debug", on)
 	cfg.save(SETTINGS_PATH)
 
+func _debug_wanted() -> bool:
+	return (debug_on or (bench != null and bench.running)) and not at_title()
+
 func _theme() -> Theme:
 	var t := Theme.new()
+	t.default_font = preload("res://assets/font/IBMPlexSansKR-Medium.ttf")
 	t.default_font_size = 22
 	t.set_stylebox("panel", "PanelContainer", _panel_style(0.55))
 	t.set_stylebox("normal", "Button", _panel_style(0.68))
@@ -356,6 +433,7 @@ func start_bench() -> void:
 		bench.finished.connect(_on_bench_done)
 	result_panel.visible = false
 	_hide_hint()
+	if title != null: title.plain()
 	bench.start()
 
 func _on_bench_done(r: Dictionary) -> void:
@@ -545,6 +623,7 @@ func _on_quality() -> void:
 	_apply_quality()
 
 # 달릴 때의 부드러움: 한 초에 그리는 장수 (pace.gd). 장수가 늘면 한 장에 쓸 시간이 줄어서, 자동 화질이 장수마다 따로 자리를 잡는다
+const PACE_KEY := "pace" # 고른 장수. 예전 판의 "fps"는 읽지 않는다: 처음 값이 40이던 때의 것이라 모두 30에서 다시 시작한다
 func _on_smooth() -> void:
 	_set_smooth(Pace.ORDER[(Pace.ORDER.find(pace_pick) + 1) % Pace.ORDER.size()], true)
 
@@ -564,7 +643,7 @@ func _set_smooth(fps: int, save: bool) -> void:
 	if save:
 		var cfg := ConfigFile.new()
 		cfg.load(SETTINGS_PATH)
-		cfg.set_value("view", "fps", fps)
+		cfg.set_value("view", PACE_KEY, fps)
 		cfg.set_value("view", "cap", 0.0)
 		cfg.save(SETTINGS_PATH)
 		_reapply_pace()
@@ -623,6 +702,7 @@ func _keep_cap(hz: float) -> void:
 
 func _smooth_label() -> void:
 	btn_smooth.text = "프레임: %d%s" % [pace_pick, pace_note]
+	settings_ui.show_pick("프레임", str(pace_pick))
 
 # 고른 장수를 고르게 낼 수 없으면 한 단계 낮춘다(60 → 40 → 30). 60 Hz로 도는 화면에서 40장은 17 ms와 33 ms를 오가고, GPU가 벅차면
 # 늦은 장이 섞여서, 둘 다 낮은 장수보다 더 버벅인다. 자동 화질이 해상도를 낮출 틈은 먼저 준다
@@ -692,7 +772,12 @@ func _set_scale(s: float) -> void:
 	# FSR은 텍스처를 더 선명한 밉맵에서 읽게 한다(-log2(1/비율)). 먼 숲과 물처럼 잔무늬가 깜박이는 셰이더는 이를 되돌린다.
 	RenderingServer.global_shader_parameter_set("fsr_bias", -log(s) / log(2.0) if s < 0.99 else 0.0)
 
+# 다른 일꾼이 걸어가는 길의 격자를 셈하는 동안 끄면, 셈이 읽던 땅이 먼저 사라져 비정상 종료된다. 끝나기를 기다린다
+func _exit_tree() -> void:
+	walker._finish()
+
 func _process(dt: float) -> void:
+	if not booted: return
 	_track_pace()
 	if pace_fps > 0: dt = clock.take(Time.get_ticks_usec(), pace_fps, screen_hz)
 	if paused: return
@@ -732,10 +817,11 @@ func step(dt: float) -> void:
 	hero.set_bounce(lerpf(world.bounce, 0.012, hero_in_k))
 	var look := input.take_look()
 	var stick := input.vector()
+	if title != null: title.step(dt)
 	if sea.on: sea.tick(dt)
 	stick = walker.drive(dt, stick)
 	if not ride.step(dt, stick) and not use.step(dt, stick) and not talk.step(dt, stick): hero.step(dt, stick, cam.yaw)
-	interact.step(dt, not use.busy() and not ride.busy() and not talk.busy())
+	interact.step(dt, not use.busy() and not ride.busy() and not talk.busy() and not (title != null and title.hush()))
 	_use_ui(dt)
 	world.wind_at = Vector2(hero.position.x, hero.position.z)
 	world.tick(dt)
@@ -760,7 +846,7 @@ func _press(i: int) -> void:
 func _use_ui(dt: float) -> void:
 	var l: Array = ["", ""]
 	var title := ""
-	if bench and bench.running: pass
+	if (bench and bench.running) or at_title(): pass
 	elif ride.busy(): l = ride.labels()
 	elif use.busy(): l = use.labels()
 	elif talk.busy():
@@ -957,10 +1043,12 @@ func _update_hud(dt: float) -> void:
 	hud_t += dt
 	if hud_t < 0.5: return
 	hud_t = 0.0
-	if debug_top.visible != (debug_on or (bench != null and bench.running)): set_debug(debug_on)
+	if debug_top.visible != _debug_wanted(): set_debug(debug_on)
 	if bench and bench.running:
 		status_label.text = bench.progress()
 		return
 	var win := DisplayServer.window_get_size()
 	status_label.text = "%s %.1f m/s   %d fps   고르지 않은 간격 %d%%   GPU %.0f ms   %d×%d의 %d%%" % [
 		use.state_text() if use.state_text() != "" else LABEL[hero.state], hero.speed, Engine.get_frames_per_second(), int(round(pace_uneven())), gpu_ms, win.x, win.y, int(round(render_scale * 100))]
+	boot_note.visible = debug_top.visible and Spinner.marks.size() > 1
+	if boot_note.visible: boot_note.text = Spinner.note() + "\n화면 %.0f Hz, 장수 %d%s, %s" % [screen_hz, pace_fps, " (%s)" % pace_why if pace_why != "" else "", Spinner.saved + ", " + Spinner.keep.word()]

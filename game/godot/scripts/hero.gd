@@ -109,7 +109,7 @@ func _shadow_from(r: Dictionary, path: String) -> void:
 		same = from.get_bone_name(i) == sk.get_bone_name(i) and from.get_bone_rest(i).is_equal_approx(sk.get_bone_rest(i))
 	if not same:
 		push_warning("그림자용 모델의 뼈대가 달라서 원본의 그림자를 쓴다: " + path)
-		root.free()
+		Spinner.toss(root)
 		return
 	for m in r.root.find_children("*", "MeshInstance3D", true, false):
 		(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -123,7 +123,7 @@ func _shadow_from(r: Dictionary, path: String) -> void:
 		mi.skeleton = NodePath("..")
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 		mi.extra_cull_margin = 1.5
-	root.free()
+	Spinner.toss(root)
 
 func _load_rig(path: String) -> Dictionary:
 	var root: Node3D = load(path).instantiate()

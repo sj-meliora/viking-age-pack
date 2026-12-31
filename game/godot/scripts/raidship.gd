@@ -49,7 +49,7 @@ static func fit(main) -> void:
 	sh.mesh = part.shields
 	_dress(sh, yard.mats)
 	boat.add_child(sh)
-	scene.free()
+	Spinner.toss(scene)
 	# 물
 	var wl := Vector2(d.water[0], d.water[1])
 	yard.waterline = wl
