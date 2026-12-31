@@ -143,7 +143,7 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not (args.get("test", "") == "bench" and args.has("pace")) and not args.get("test", "") in ["title", "ring", "pause", "boot", "plant", "keep", "motion", "camera", "animals", "people", "use", "interact", "talk", "lines", "voice", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "walkto", "debugui"]:
+	if not (args.get("test", "") == "bench" and args.has("pace")) and not args.get("test", "") in ["title", "ring", "pause", "tips", "boot", "plant", "keep", "motion", "camera", "animals", "people", "use", "interact", "talk", "lines", "voice", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "walkto", "debugui"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -201,6 +201,8 @@ func _ready() -> void:
 		"title": await _title()
 		"ring": _ring()
 		"pause": await _pause()
+		"tips": _tips()
+		"tipsfilm": await _tipsfilm()
 		"pausefilm": await _pausefilm()
 		"firsttime": await _firsttime()
 		"titlefilm": await _titlefilm()
@@ -1582,7 +1584,6 @@ func _talkfilm() -> void:
 	_set_cam(main.hero.yaw + PI + float(args.get("yaw", "0.4")), 0.14, 4.2)
 	for i in 30: _step(dt, IDLE)
 	var tag := "%s-%s" % [args.get("who", "wife"), args.get("time", "late")]
-	main.hint.visible = false
 	var tk: Talk = main.talk
 	if args.has("say"): tk.lines.talks = tk.lines.talks.filter(func(k): return k.id == args.say) # --say=<대화의 id>: 그 대화만 한다
 	for sh in String(args.get("shots", "near,over,bust,face")).split(","): # face:12는 이야기를 고르고 12초 뒤
@@ -4895,7 +4896,6 @@ func _mapfilm() -> void:
 	var out: String = args.get("out", "user://map")
 	DirAccess.make_dir_recursive_absolute(out)
 	var mm: Minimap = main.minimap
-	main.hint.visible = false
 	var dt := 1.0 / 30.0
 	var n := 0
 	for look in String(args.get("looks", "farm:summer:late:north:left")).split(","):
@@ -5130,6 +5130,100 @@ func _uifilm() -> void:
 		for i in 6: await RenderingServer.frame_post_draw # 하늘빛을 다시 굽는다
 		_save(out.path_join(name + ".png"))
 
+# 조작 안내의 시험 (#101): 오갈 때마다 못 본 것이 하나씩 뜨고, 글이 사라진 뒤에 자리를 옮기고, 다 보면 어두운 시간이 원래대로인지, 누르면 넘어가는지,
+# 첫 농장의 안내가 해 보면 사라지고 다시 뜨지 않는지 본다
+func _tips() -> void:
+	var bad := []
+	var dt := 1.0 / 30.0
+	var t: TipsUI = main.tips
+	t.off = false
+	t.seen = []
+	for i in 40: _step(dt, IDLE)
+	if t.coach != "walk" or t.coach_a < 1.0: bad.append("걷기의 안내가 뜨지 않음")
+	for i in 90: _step(dt, _stick(0, -1, 0.5))
+	for i in 40: _step(dt, IDLE)
+	if t.coach != "look": bad.append("걸은 뒤에 둘러보기의 안내가 뜨지 않음: '%s'" % t.coach)
+	for i in 20:
+		main.input.look_delta = Vector2(20, 0)
+		_step(dt, IDLE)
+	for i in 40: _step(dt, IDLE)
+	if t.coach != "" or t.coach_a > 0.0 or not ("walk" in t.seen and "look" in t.seen): bad.append("해 본 뒤에도 안내가 남음")
+	var cfg := ConfigFile.new()
+	cfg.load(main.SETTINGS_PATH)
+	if not "look" in cfg.get_value("tips", "seen", []): bad.append("본 것이 남지 않음")
+	# 한 번 오가기: 본 안내, 다 어두운 채로 있던 시간, 자리를 옮기는 장에 글이 보였는지
+	var trip := func(go: Callable, tap: bool) -> Array:
+		var shown := ""
+		var black := 0.0
+		var ship := RaidShip.on()
+		var was_on: bool = main.sea.on
+		go.call()
+		for i in 400:
+			var before := t.alpha
+			_step(dt, IDLE)
+			if (main.sea.on != was_on or RaidShip.on() != ship) and before > 0.01: bad.append("글이 보이는 동안 자리를 옮김 (%.2f)" % before)
+			was_on = main.sea.on
+			ship = RaidShip.on()
+			if t.alpha > 0.9: shown = str(t.tip.get("id", "없음"))
+			if t.alpha > 0.0 and main.input.modulate.a > 0.01: bad.append("로딩 화면에 조이스틱이 보임")
+			if main.ride.dark >= 1.0: black += dt
+			if tap and t.alpha > 0.9: t.skip()
+			if t.place == "" and main.ride.dark <= 0.0: break
+		if main.input.modulate.a != 1.0 or main.pause_ui.bar.modulate.a != 1.0: bad.append("놀이의 버튼이 돌아오지 않음")
+		return [shown, snappedf(black, 0.1)]
+	var out := func() -> void:
+		main.hero.place(main.ride.stand.x, main.ride.stand.y, 0.0)
+		main.ride.start()
+	main.world.birds_awake = 1.0
+	var log := []
+	for i in 6:
+		log.append(trip.call(out, i == 1))
+		log.append(trip.call(main.ride.go_home, false))
+	print("  오간 차례: ", log)
+	var ids := log.map(func(x): return x[0])
+	var sea := [ids[0], ids[2], ids[4], ids[6]]
+	if sea[0] != "row" or sea[2] != "auto" and sea[2] != "sail": bad.append("원해의 안내의 차례: %s" % [sea])
+	for id in ids: if id != "없음" and ids.count(id) != 1: bad.append("같은 안내가 다시 뜸: %s" % id)
+	if ids[1] != "talk" or ids[3] != "photo": bad.append("농장의 안내의 차례: %s" % [ids])
+	if log[0][1] < TipsUI.TWO - 0.2 or log[2][1] > BoatRide.HOLD + 0.7: bad.append("안내의 시간: %s, 눌러서 넘긴 것 %s" % [log[0], log[2]])
+	if ids[10] != "없음" or log[10][1] > BoatRide.HOLD + 0.2: bad.append("다 본 뒤에도 어두운 시간이 김: %s" % [log[10]])
+	trip.call(out, false)
+	var ship: Array = trip.call(main.ride.swap, false)
+	if ship[0] != "crew": bad.append("레이드 배의 안내: %s" % [ship])
+	trip.call(main.ride.swap, false)
+	main.ride.cancel()
+	for i in 4: _step(dt, IDLE)
+	if t.place != "" or t.alpha > 0.0: bad.append("그만둔 뒤에 로딩 화면이 남음")
+	print("조작 안내 시험: ", "통과" if bad.is_empty() else str(bad))
+
+# 조작 안내를 굽는다: 첫 농장의 둘과, 오갈 때마다의 로딩 화면
+func _tipsfilm() -> void:
+	var out: String = args.get("out", "user://tips")
+	DirAccess.make_dir_recursive_absolute(out)
+	var dt := 1.0 / 30.0
+	main.set_debug(false)
+	var t: TipsUI = main.tips
+	t.off = false
+	t.seen = []
+	for i in 40: _step(dt, IDLE)
+	for i in 3: await RenderingServer.frame_post_draw
+	_save(out.path_join("walk.png"))
+	RenderingServer.render_loop_enabled = false
+	var n := 0
+	for go in ["out", "home", "out"]:
+		if go == "out":
+			main.hero.place(main.ride.stand.x, main.ride.stand.y, 0.0)
+			main.ride.start()
+		else: main.ride.go_home()
+		for i in 45: _step(dt, IDLE)
+		RenderingServer.render_loop_enabled = true
+		for i in 2: await RenderingServer.frame_post_draw
+		_save(out.path_join("tip%d.png" % n))
+		RenderingServer.render_loop_enabled = false
+		n += 1
+		for i in 200: _step(dt, IDLE)
+	RenderingServer.render_loop_enabled = true
+
 # 일시정지의 시험 (#102): 농장, 원해, 이야기에서 멈추면 아무것도 나아가지 않는지, 그대로 이어지는지, 뒤로 가기의 차례, 고른 설정이 남는지, 메인 화면으로 돌아갔다가 다시 시작되는지
 func _pause() -> void:
 	var bad := []
@@ -5225,7 +5319,6 @@ func _pausefilm() -> void:
 	var out: String = args.get("out", "user://pause")
 	DirAccess.make_dir_recursive_absolute(out)
 	main.set_debug(false)
-	main._hide_hint()
 	for i in 30: _step(1.0 / 30.0, IDLE)
 	if args.has("sea"):
 		_to_sea()
@@ -5338,7 +5431,7 @@ func _title() -> void:
 	for k in 60: main.step(dt)
 	if main.hero.position.distance_to(at) > 0.02: bad.append("메인 화면에서 주인공이 움직임")
 	if main.input.stick != null: bad.append("메인 화면에서 조이스틱이 잡힘")
-	for c in [main.input, main.act_ui, main.debug_top, main.pause_ui.bar, main.hint, main.minimap]:
+	for c in [main.input, main.act_ui, main.debug_top, main.pause_ui.bar, main.minimap]:
 		if c.is_visible_in_tree(): bad.append("메인 화면에서 보임: %s" % c)
 	if t.dark.visible: bad.append("어둠이 걷히지 않음")
 	t.btn_set.pressed.emit()

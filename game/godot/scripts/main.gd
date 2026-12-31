@@ -64,7 +64,7 @@ const CAM_GROUND := 0.35 # 카메라와 땅 사이를 띄우는 높이(m)
 
 # 화면 위의 글과 버튼
 var status_label: Label
-var hint: Label
+var tips: TipsUI # 조작 안내 (#101)
 var btn_outfit: Button
 var btn_model: Button
 var btn_quality: Button
@@ -192,8 +192,7 @@ func _ready() -> void:
 	world.process_mode = Node.PROCESS_MODE_INHERIT
 	booted = true
 	Spinner.loading = false
-	if testing() and boot == null: hint_later()
-	else: open_title()
+	if not (testing() and boot == null): open_title()
 	if boot != null: title.boot = boot
 	Spinner.mark("장면")
 	# 시험 (game/tests/): 명령줄에 --test=... 가 있을 때만 붙는다
@@ -228,9 +227,6 @@ func open_title(which := -1) -> void:
 
 func at_title() -> bool:
 	return title != null and title.on
-
-func hint_later() -> void: # 조작 안내를 잠깐 보였다가 지운다
-	get_tree().create_timer(9.0).timeout.connect(func(): _hide_hint())
 
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
@@ -366,13 +362,9 @@ func _build_ui() -> void:
 	boot_note.visible = false
 	root.add_child(boot_note)
 
-	hint = Label.new()
-	hint.text = "왼쪽: 이동, 끝까지 밀면 달리기   오른쪽: 화면 회전   두 손가락: 확대와 축소"
-	hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	hint.position.y -= 56
-	hint.add_theme_stylebox_override("normal", _panel_style(0.5))
-	root.add_child(hint)
+	tips = TipsUI.new()
+	root.add_child(tips)
+	tips.setup(self)
 	for c in [pause_ui, settings_ui]: root.move_child(c, -1) # 안내 글이 일시정지와 설정 위로 비치지 않게 한다
 
 # 디버그 버튼들을 펴고 접는다 (사용자가 정함, 2026-12-28). 접으면 상태 글자까지 사라져 풍경과 미니맵만 남는다. 고른 것을 기억한다
@@ -418,7 +410,6 @@ func start_bench() -> void:
 		add_child(bench)
 		bench.finished.connect(_on_bench_done)
 	result_panel.visible = false
-	_hide_hint()
 	if title != null: title.plain()
 	bench.start()
 
@@ -563,11 +554,6 @@ func show_toast(text: String) -> void:
 	_toast_tw = tw
 	tw.tween_interval(3.0)
 	tw.tween_property(toast, "modulate:a", 0.0, 0.8)
-
-func _hide_hint() -> void:
-	if hint.modulate.a < 1.0: return
-	var tw := create_tween()
-	tw.tween_property(hint, "modulate:a", 0.0, 1.0)
 
 func _on_outfit() -> void:
 	hero.use_rig("bare" if hero.outfit == "outfit" else "outfit", hero.kind)
@@ -814,6 +800,7 @@ func step(dt: float) -> void:
 	if not ride.step(dt, stick) and not use.step(dt, stick) and not talk.step(dt, stick): hero.step(dt, stick, cam.yaw)
 	interact.step(dt, not use.busy() and not ride.busy() and not talk.busy() and not (title != null and title.hush()))
 	_use_ui(dt)
+	tips.step(dt, absf(look.x) + absf(look.y))
 	world.wind_at = Vector2(hero.position.x, hero.position.z)
 	world.tick(dt)
 	_update_camera(dt, false, look)
@@ -825,7 +812,6 @@ func step(dt: float) -> void:
 	RenderingServer.global_shader_parameter_set("hero_wake", wake)
 	_update_auto(dt)
 	_update_hud(dt)
-	if input.used: _hide_hint()
 
 func _press(i: int) -> void:
 	if ride.busy(): ride.press(i)
