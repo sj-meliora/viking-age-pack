@@ -5130,27 +5130,13 @@ func _uifilm() -> void:
 		for i in 6: await RenderingServer.frame_post_draw # 하늘빛을 다시 굽는다
 		_save(out.path_join(name + ".png"))
 
-# 조작 안내의 시험 (#101): 오갈 때마다 못 본 것이 하나씩 뜨고, 글이 사라진 뒤에 자리를 옮기고, 다 보면 어두운 시간이 원래대로인지, 누르면 넘어가는지,
-# 첫 농장의 안내가 해 보면 사라지고 다시 뜨지 않는지 본다
+# 조작 안내의 시험 (#101): 오갈 때마다 못 본 것이 하나씩 뜨고, 글이 사라진 뒤에 자리를 옮기고, 다 보면 어두운 시간이 원래대로인지, 누르면 넘어가는지 본다
 func _tips() -> void:
 	var bad := []
 	var dt := 1.0 / 30.0
 	var t: TipsUI = main.tips
 	t.off = false
 	t.seen = []
-	for i in 40: _step(dt, IDLE)
-	if t.coach != "walk" or t.coach_a < 1.0: bad.append("걷기의 안내가 뜨지 않음")
-	for i in 90: _step(dt, _stick(0, -1, 0.5))
-	for i in 40: _step(dt, IDLE)
-	if t.coach != "look": bad.append("걸은 뒤에 둘러보기의 안내가 뜨지 않음: '%s'" % t.coach)
-	for i in 20:
-		main.input.look_delta = Vector2(20, 0)
-		_step(dt, IDLE)
-	for i in 40: _step(dt, IDLE)
-	if t.coach != "" or t.coach_a > 0.0 or not ("walk" in t.seen and "look" in t.seen): bad.append("해 본 뒤에도 안내가 남음")
-	var cfg := ConfigFile.new()
-	cfg.load(main.SETTINGS_PATH)
-	if not "look" in cfg.get_value("tips", "seen", []): bad.append("본 것이 남지 않음")
 	# 한 번 오가기: 본 안내, 다 어두운 채로 있던 시간, 자리를 옮기는 장에 글이 보였는지
 	var trip := func(go: Callable, tap: bool) -> Array:
 		var shown := ""
@@ -5180,6 +5166,9 @@ func _tips() -> void:
 		log.append(trip.call(out, i == 1))
 		log.append(trip.call(main.ride.go_home, false))
 	print("  오간 차례: ", log)
+	var cfg := ConfigFile.new()
+	cfg.load(main.SETTINGS_PATH)
+	if not "row" in cfg.get_value("tips", "seen", []): bad.append("본 것이 남지 않음")
 	var ids := log.map(func(x): return x[0])
 	var sea := [ids[0], ids[2], ids[4], ids[6]]
 	if sea[0] != "row" or sea[2] != "auto" and sea[2] != "sail": bad.append("원해의 안내의 차례: %s" % [sea])
@@ -5196,7 +5185,7 @@ func _tips() -> void:
 	if t.place != "" or t.alpha > 0.0: bad.append("그만둔 뒤에 로딩 화면이 남음")
 	print("조작 안내 시험: ", "통과" if bad.is_empty() else str(bad))
 
-# 조작 안내를 굽는다: 첫 농장의 둘과, 오갈 때마다의 로딩 화면
+# 조작 안내를 굽는다: 오갈 때마다의 로딩 화면
 func _tipsfilm() -> void:
 	var out: String = args.get("out", "user://tips")
 	DirAccess.make_dir_recursive_absolute(out)
@@ -5205,9 +5194,6 @@ func _tipsfilm() -> void:
 	var t: TipsUI = main.tips
 	t.off = false
 	t.seen = []
-	for i in 40: _step(dt, IDLE)
-	for i in 3: await RenderingServer.frame_post_draw
-	_save(out.path_join("walk.png"))
 	RenderingServer.render_loop_enabled = false
 	var n := 0
 	for go in ["out", "home", "out"]:

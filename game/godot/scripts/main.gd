@@ -800,7 +800,7 @@ func step(dt: float) -> void:
 	if not ride.step(dt, stick) and not use.step(dt, stick) and not talk.step(dt, stick): hero.step(dt, stick, cam.yaw)
 	interact.step(dt, not use.busy() and not ride.busy() and not talk.busy() and not (title != null and title.hush()))
 	_use_ui(dt)
-	tips.step(dt, absf(look.x) + absf(look.y))
+	tips.step(dt)
 	world.wind_at = Vector2(hero.position.x, hero.position.z)
 	world.tick(dt)
 	_update_camera(dt, false, look)

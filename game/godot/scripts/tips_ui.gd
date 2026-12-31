@@ -2,7 +2,7 @@ class_name TipsUI
 extends Control
 # 조작 안내 (#101). 사용자가 정함(2026-12-31): 농장과 원해를 오가는 로딩 화면에 자막처럼 하나씩 띄우고, 앱을 켤 때의 로고에는 넣지 않는다.
 # - 아직 못 본 것 하나를 고른다. 본 것은 기억해서 다시 띄우지 않고, 다 보면 어두운 시간도 원래대로 짧아진다. 화면을 누르면 넘어간다. (Claude가 정한 결정)
-# - 걷기와 둘러보기는 로딩 화면이 없는 첫 농장에서 필요하다. 처음 한 번만 풍경 위에 띄우고, 해 보면 사라진다. (Claude가 정한 결정)
+# - 시작하자마자 뜨는 걷기와 둘러보기의 안내는 넣지 않는다. 나중에 튜토리얼을 만들면 거기에서 다룬다 (사용자가 정함, 2026-12-31)
 
 const ONE := 3.4  # 한 줄짜리를 띄우는 시간(초)
 const TWO := 4.6  # 두 줄짜리
@@ -34,21 +34,12 @@ var tip := {}
 var place := ""
 var alpha := 0.0          # 로딩 화면의 짙기
 var spun := 0.0
-var coach := ""           # 농장에서 띄운 것: "walk", "look"
-var coach_a := 0.0
-var _done := 0.0          # 해 본 만큼
-var _was := Vector3.ZERO
-var _wait := 0.0
-var _soft := StyleBoxFlat.new()
 
 func setup(m) -> void:
 	main = m
 	off = main.testing()
 	mouse_filter = MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	_soft.bg_color = Color(Look.INK, 0.0)
-	_soft.set_corner_radius_all(24)
-	_soft.shadow_size = 34
 	var cfg := ConfigFile.new()
 	cfg.load(main.SETTINGS_PATH)
 	seen = cfg.get_value("tips", "seen", [])
@@ -73,11 +64,7 @@ func begin(where: String) -> float:
 		return TWO if q.has("more") else ONE
 	return BoatRide.HOLD
 
-func step(dt: float, look: float) -> void:
-	_load(dt)
-	_teach(dt, look)
-
-func _load(dt: float) -> void:
+func step(dt: float) -> void:
 	if place == "": return
 	var ride: BoatRide = main.ride
 	# 무거운 셈(원해를 펴고 접는 것)은 글이 보이지 않는 때에 하도록, 다 어두워진 뒤에 나타나고 옮기기 앞에 사라진다
@@ -99,46 +86,13 @@ func skip() -> void:
 func _input(e: InputEvent) -> void:
 	if alpha > 0.0 and e is InputEventScreenTouch and e.pressed: skip()
 
-# 첫 농장의 걷기와 둘러보기
-func _teach(dt: float, look: float) -> void:
-	var on: bool = not off and not main.at_title() and not (main.title != null and main.title.glide >= 0.0) and not main.ride.busy() \
-		and not main.use.busy() and not main.talk.busy() and not (main.bench != null and main.bench.running)
-	if coach == "" and coach_a <= 0.0:
-		if not on or ("walk" in seen and "look" in seen): return
-		_wait += dt
-		if _wait < 0.5: return
-		coach = "look" if "walk" in seen else "walk"
-		_done = 0.0
-		_was = main.hero.position
-	if coach != "":
-		if coach == "walk": _done += main.hero.position.distance_to(_was) / 2.0
-		else: _done += look / 260.0
-		_was = main.hero.position
-		if _done >= 1.0:
-			_saw(coach)
-			coach = ""
-			_wait = 0.0
-		else: _text = _lesson()
-	coach_a = move_toward(coach_a, 1.0 if coach != "" and on else 0.0, dt / 0.35)
-	queue_redraw()
-
-var _text := ""
-func _lesson() -> String:
-	if coach == "walk": return "조이스틱을 밀면 걷고, 끝까지 밀면 달립니다"
-	return "화면의 %s을 끌면 둘러봅니다" % ("왼쪽" if main.input.swapped else "오른쪽")
-
-func _line(t: String, y: float, f: int, c: Color, shade := false) -> void:
+func _line(t: String, y: float, f: int, c: Color) -> void:
 	var font := get_theme_default_font()
 	var w := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, f).x
 	var at := Vector2((size.x - w) * 0.5, y)
-	if shade:
-		_soft.shadow_color = Color(Look.INK, 0.4 * c.a)
-		draw_style_box(_soft, Rect2(at.x, y - f * 0.6, w, f * 0.5))
-		draw_string_outline(font, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, f, 7, Color(Look.INK, 0.4 * c.a))
 	draw_string(font, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, f, c)
 
 func _draw() -> void:
-	if coach_a > 0.0: _line(_text, size.y * 0.86, 28, Color(1, 1, 1, smoothstep(0.0, 1.0, coach_a)), true)
 	if alpha <= 0.0: return
 	_line(NAME[place], size.y * 0.30, 30, Color(Look.GOLD, alpha))
 	if not tip.is_empty():
