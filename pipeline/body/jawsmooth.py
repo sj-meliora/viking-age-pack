@@ -1,6 +1,7 @@
 """jawsmooth.py: 게임에서 찍은 그림에 보이는 턱의 줄만 골라, 그 줄을 만드는 텍스처의 칸을 고친다. 채점은 jawlines.py가 한다
 
     python3 pipeline/body/jawsmooth.py <설정.json> <기준 모델 폴더> <지금 모델 폴더> <나갈 폴더> <지도 폴더> <찍은 폴더,찍은 폴더,...>
+    python3 pipeline/body/jawsmooth.py fine <위와 같음>          # 점수가 멈춘 뒤, 얇은 선만(설정 jaw_smooth의 fine). 한 번 할 때마다 even도 한다
     python3 pipeline/body/jawsmooth.py even <설정.json> <기준 폴더> <지금 폴더> <나갈 폴더>          # 다 되풀이한 뒤에 한 번
 
 줄은 얼굴의 살 텍스처, 목의 텍스처, 두 메시가 맞닿은 선의 색 차이가 겹쳐 만든다. 텍스처만 따로 펴면(jawclean.py) 맞닿은 선에 새 줄이 생겼다. 그래서 화면에서 바로 재서 되돌린다.
@@ -31,9 +32,13 @@ def screen(gl, d, h, w, prim):
 KEEP = {}
 
 
-def ready(g, base, maps, cells):
+def settings(g, fine):
+    c = C.config(g); q = c["jaw_smooth"]; return dict(c, jaw_smooth={**q, **(q["fine"] if fine else {})})
+
+
+def ready(g, base, maps, cells, fine):
     """일꾼마다 모델과 칸을 한 번만 읽는다"""
-    cv2.setNumThreads(1); gl = J.Glb(base); KEEP.update(cfg=C.config(g), gl=gl, S=JL.seam(gl), maps=maps, cells=cells)
+    cv2.setNumThreads(1); gl = J.Glb(base); KEEP.update(cfg=settings(g, fine), gl=gl, S=JL.seam(gl), maps=maps, cells=cells)
 
 
 def one(f):
@@ -48,14 +53,14 @@ def one(f):
     return out
 
 
-def main(g, base, now, dst, maps, folders):
-    cfg = C.config(g); o, q = cfg["jaw_lines"], cfg["jaw_smooth"]; glb = os.path.join(base, "lady-swim.glb"); gl = J.Glb(glb); S = cKDTree(JL.seam(gl)); cells, put, tex = {}, {}, {}
+def main(g, base, now, dst, maps, folders, fine=False):
+    cfg = settings(g, fine); o, q = cfg["jaw_lines"], cfg["jaw_smooth"]; glb = os.path.join(base, "lady-swim.glb"); gl = J.Glb(glb); S = cKDTree(JL.seam(gl)); cells, put, tex = {}, {}, {}
     for n, w0 in (("skin", o["band"]), ("limb", o["neck"])):
         im = np.asarray(Image.open(os.path.join(now, TEX[n]))); _, s, T = part(gl, n); p = next(p for p in gl.prims if p["name"] == n); (r, c), t, w = BP.texels(s["TEXCOORD_0"].astype(float), p["tri"], len(im)); X = (p["pos"].astype(float)[p["tri"][t]] * w[..., None]).sum(1); near = (X[:, 1] > 1.36) & (X[:, 1] < 1.56) & (np.abs(X[:, 0]) < .13); i = np.flatnonzero(near); d = S.query(X[i])[0] * 1000; j = d < w0 - .5; i, d = i[j], d[j]
         if n == "skin" and im.shape[2] == 4: j = im[r[i], c[i], 3] < 140; i, d = i[j], d[j]
         full = np.zeros(im.shape[:2], bool); full[r, c] = True; cells[n] = (X[i], p["tri"][t[i]], w[i]); far_ear = np.min([np.linalg.norm(X[i] - np.array(e) / 1000, axis=1) for e in cfg["ear_rim"]["at"]], 0) * 1000; put[n] = (r[i], c[i], st((w0 - .5 - d) / q["edge"]), full, st((far_ear - q["ear"][0]) / (q["ear"][1] - q["ear"][0]))[:, None]); tex[n] = im.copy()
     fs = [os.path.join(a, f) for a in folders.split(",") for f in sorted(os.listdir(a)) if f.startswith("noon") and f.endswith(".png") and "warm" not in f and any(k in f for k in o["shots"])]
-    with mp.get_context("spawn").Pool(3, ready, (g, glb, maps, cells)) as pool: got = [x for x in pool.imap_unordered(one, fs) if x]
+    with mp.get_context("spawn").Pool(3, ready, (g, glb, maps, cells, fine)) as pool: got = [x for x in pool.imap_unordered(one, fs) if x]
     os.makedirs(dst, exist_ok=True)
     for n in cells:
         num, den = sum(x[n][0] for x in got), sum(x[n][1] for x in got); D = num / np.maximum(den, q["least"])[:, None] * q["gain"]; r, c, h, full, gate = put[n]; im = tex[n]; b0 = np.asarray(Image.open(os.path.join(base, TEX[n])))[r, c, :3]; lg = lambda v: np.log2(np.maximum(B.lin(v / 255.), 1e-4)); L0 = lg(b0); new = np.clip(lg(im[r, c, :3]) + D * h[:, None] - L0, -q["limit"] * gate, q["limit"] * gate) + L0; v = np.clip(np.round(B.srgb(np.clip(2. ** new, 0, 1)) * 255), 0, 255); same = (np.abs(D).max(1) < 1e-3) & ((np.abs(lg(im[r, c, :3]) - L0) <= q["limit"] * gate + 1e-6).all(1)); v[same] = im[r[same], c[same], :3]; im[r, c, :3] = v
@@ -72,4 +77,4 @@ def even(g, base, now, dst):
         h2 = np.zeros(full.shape, bool); h2[r, c] = True; e, at = nd.distance_transform_edt(~full, return_indices=True); pad = ~full & (e < 5) & h2[tuple(at)]; im[pad, :3] = im[at[0][pad], at[1][pad], :3]; Image.fromarray(im).save(os.path.join(dst, TEX[n])); g_ = np.abs(v - old).max(1); print("%s: 바뀐 칸 %d, 그 가운데 둘레와 다르게 바뀌어 되돌린 칸 %d, 바뀐 값 50/99/최대 %.0f/%.0f/%.0f" % (n, hit.sum(), stray.sum(), *np.percentile(g_, (50, 99, 100))))
 
 
-if __name__ == "__main__": even(*sys.argv[2:6]) if sys.argv[1] == "even" else main(*sys.argv[1:7])
+if __name__ == "__main__": even(*sys.argv[2:6]) if sys.argv[1] == "even" else main(*sys.argv[2:8], True) if sys.argv[1] == "fine" else main(*sys.argv[1:7])
