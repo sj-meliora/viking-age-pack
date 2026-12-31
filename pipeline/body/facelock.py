@@ -6,6 +6,7 @@
 
 한 곳을 고치는 스크립트가 다른 곳까지 건드려서, 맞춰 놓은 얼굴이 여러 번 뭉개졌다(사용자, 12-31: "왜 기껏 잡아놓은 얼굴이 뭉개지는거냐 또"). 그래서 얼굴에 관한 것을 모두 견준다.
   - 얼굴의 메시(재질 skin과 lash의 점, 법선, 텍스처의 자리, 가중치): 허락한 자리 밖에서 하나라도 다르면 멈춘다.
+  - 두 모델 파일(수영복 차림, 옷 입은 모델)의 자료가 형식에 맞지 않으면 멈춘다. 옷 입은 모델은 뼈의 무게를 정수로 담아서, 실수로 쓰면 게임에서 얼굴이 터진다(12-31 오후).
   - 살 텍스처(윤기의 칸까지)와 살의 각도별 빛 지도: 얼굴의 메시가 쓰는 화소 가운데 허락한 자리 밖이 바뀌었으면 멈춘다.
 --mend: 새 폴더의 텍스처와 빛 지도에서, 허락한 자리 밖의 얼굴을 승인된 화소로 되돌려 저장한다. 여러 번 고치는 동안 가장자리로 조금씩 번진 것을 없앤다. 메시가 바뀌었으면 되돌리지 않고 멈춘다.
 --shots: 눈높이에서 찍은 두 그림(cams/lady.json이나 lady-under.json의 s90 등)의 얼굴을 화소마다 견준다. 파일에서는 허락한 자리만 바뀌었어도 눈높이의 화면이 달라질 수 있기 때문이다(턱 밑을 고르다가 턱선이 밝아졌다). 얼굴에서 pixel(255단계)보다 다른 화소의 비율이 share를 넘으면 멈춘다. 허락한 귀의 자리는 뺀다. 턱의 밑면(underchin.py가 고친 그림을 쓰는 자리)은 따로 재서, 평균 색이 tone(255단계)보다 달라졌으면 멈춘다. 얼룩은 지우되 턱의 밝기는 지키기 위해서다. 그림에는 얼굴에서 바뀐 화소를 빨강, 턱의 밑면에서 바뀐 화소를 노랑으로 칠한다.
@@ -19,6 +20,18 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common as C, judge as J, bodypaint as BP, bodyscore as B, underchin as U
 
 
+def sound(path):
+    """모델 파일의 자료가 형식에 맞는지: 자료의 길이와 뼈의 무게의 합. 어긋나면 게임에서 메시가 터진다"""
+    gl = J.Glb(path); size = {5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4}; n = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}; bad = []
+    for i, a in enumerate(gl.g["accessors"]):
+        v = gl.g["bufferViews"][a["bufferView"]]
+        if "byteStride" not in v and not a.get("byteOffset") and v["byteLength"] != a["count"] * n[a["type"]] * size[a["componentType"]]: bad.append("자료 %d의 길이" % i)
+    for m in gl.g["meshes"]:
+        for q in m["primitives"]:
+            if "WEIGHTS_0" in q["attributes"]: w = sum(J.HD.accessor(gl.g, gl.b, q["attributes"][k]).astype(float).sum(1) for k in q["attributes"] if k.startswith("WEIGHTS")); np.abs(w - 1).max() > .02 and bad.append("재질 %s의 뼈 무게" % gl.g["materials"][q["material"]]["name"])
+    return bad
+
+
 def parts(folder):
     gl = J.Glb(folder + "/lady-swim.glb"); o = {}
     for m in gl.g["meshes"]:
@@ -30,6 +43,8 @@ def parts(folder):
 
 def main(cfg_path, old, new, out=None, mend=False):
     c = C.config(cfg_path); L = c["face_lock"]; A, E = parts(old), parts(new); bad = []
+    for f in ("lady-swim.glb", "lady-day.glb"):
+        if os.path.exists(new + "/" + f): e = sound(new + "/" + f); print("%s의 자료: %s" % (f, ", ".join(e) or "형식에 맞음")); bad += ["%s의 %s" % (f, x) for x in e]
     s = A["skin"]; uv = s["TEXCOORD_0"].astype(float); P0, N0 = s["POSITION"].astype(float), s["NORMAL"].astype(float); show = None; free = {k: np.zeros(len(P0), bool) for k in s}; v = c.get("ear_video") if L["allow"].get("ear_right") else None; near = lambda x, y, k=1.: np.hypot(x - v["uv"][0] * k, y - v["uv"][1] * k)          # free: 바뀌어도 되는 점
     if v: ear = near(uv[:, 0] * 2048, uv[:, 1] * 2048) < v.get("reach", 192); [free[k].__setitem__(ear, True) for k in ("POSITION", "NORMAL")]
     if L["allow"].get("under_chin") and "chin_seam" in c: u = U.below(P0, c["under_chin"], .012) > 0; free["NORMAL"] |= u; free["COLOR_0"] |= u

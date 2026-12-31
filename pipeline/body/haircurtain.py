@@ -29,10 +29,14 @@ def read(g, b, i):
 
 
 def write(g, b, new, dst):
-    """자료마다 다시 이어 붙여 쓴다. new {자료 번호: 새 배열}"""
+    """자료마다 다시 이어 붙여 쓴다. new {자료 번호: 새 배열}. 0~1의 실수를 정수로 담는 자료(옷 입은 모델의 무게와 색)는 그 형식으로 되돌려 쓴다"""
     out, views = bytearray(), []
     for i, a in enumerate(g["accessors"]):
-        d = np.ascontiguousarray(new[i] if i in new else read(g, b, i)); old = g["bufferViews"][a["bufferView"]]; views.append({**{k: v for k, v in old.items() if k == "target"}, "buffer": 0, "byteOffset": len(out), "byteLength": d.nbytes}); a.update(bufferView=i, count=len(d)); a.pop("byteOffset", None)
+        d = np.ascontiguousarray(new[i] if i in new else read(g, b, i)); t = {5121: np.uint8, 5123: np.uint16}.get(a["componentType"])
+        if t and d.dtype.kind == "f":
+            if a.get("normalized") and d.max() <= 1.001: d = d * np.iinfo(t).max
+            d = np.round(d).astype(t)
+        old = g["bufferViews"][a["bufferView"]]; views.append({**{k: v for k, v in old.items() if k == "target"}, "buffer": 0, "byteOffset": len(out), "byteLength": d.nbytes}); a.update(bufferView=i, count=len(d)); a.pop("byteOffset", None)
         if "min" in a: a["min"], a["max"] = d.min(0).tolist(), d.max(0).tolist()
         out += d.tobytes(); out += b"\0" * (-len(out) % 4)
     g["bufferViews"] = views; g["buffers"] = [{"byteLength": len(out)}]; j = json.dumps(g, ensure_ascii=False, separators=(",", ":")).encode(); j += b" " * (-len(j) % 4)
