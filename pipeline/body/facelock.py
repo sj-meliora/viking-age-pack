@@ -64,7 +64,7 @@ def main(cfg_path, old, new, out=None, mend=False):
     if v: ear = near(uv[:, 0] * 2048, uv[:, 1] * 2048) < v.get("reach", 192); [free[k].__setitem__(ear, True) for k in ("POSITION", "NORMAL")]
     if L["allow"].get("under_chin") and "chin_seam" in c: u = U.below(P0, c["under_chin"], .012) > 0; free["NORMAL"] |= u; free["COLOR_0"] |= u
     if L["allow"].get("ears"): m_ = ears(P0, c); [free[k].__setitem__(m_, True) for k in ("POSITION", "NORMAL", "COLOR_0")]
-    if L["allow"].get("jaw_line"): free["COLOR_0"] |= jaw(old + "/lady-swim.glb", P0, c["chin_seam"]["open"][1] + 3)
+    if L["allow"].get("jaw_line") and "open" in c["chin_seam"]: free["COLOR_0"] |= jaw(old + "/lady-swim.glb", P0, c["chin_seam"]["open"][1] + 3)
     for n in A:
         for k in A[n]:
             a, b = A[n][k].astype(float), E[n][k].astype(float); m = n == "skin" and k != "tri" and len(b) >= len(a)
