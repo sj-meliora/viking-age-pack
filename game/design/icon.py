@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""로고(logo/logo.png)에서 떼어 앱 아이콘의 후보를 만든다 (Claude가 정한 결정).
+"""로고(logo/logo.png)에서 떼어 앱 아이콘을 만든다. 사용자가 "beast-n1"(용머리와 오로라, 오른쪽 아래에 N)을 골랐다 (2026-12-31).
 
-    python3 game/design/icon.py <나갈 폴더>
+    python3 game/design/icon.py <나갈 폴더>          # 후보를 모두 만든다
+    python3 game/design/icon.py --app               # 고른 것을 game/godot/assets/icon에 넣는다
 
 안드로이드의 적응형 아이콘은 앞 그림과 뒤 그림을 따로 받고, 폰이 모양(동그라미, 둥근 네모)대로 오려 낸다. 108칸 가운데 가운데의 72칸이
 보이고, 어떤 모양에서도 남는 곳은 지름 66칸의 동그라미다. 여기서는 1024 x 1024(108칸)로 만든다.
@@ -109,7 +110,33 @@ ICONS = {
     "beast-n3": (NIGHT, over(place(beast(), 1.50, .06, .33, 1.45), place(letter(), .37, -.185, .215, 1.2))),
 }
 
-if __name__ == "__main__":
+PICK = "beast-n1"
+
+
+def app():
+    d = os.path.join(HERE, "..", "godot", "assets", "icon")
+    os.makedirs(d, exist_ok=True)
+    b, f = ICONS[PICK]
+    q = b.convert("RGBA")
+    q.alpha_composite(f)
+    c = (N - SHOW) // 2
+    seen = q.convert("RGB").crop((c, c, c + SHOW, c + SHOW))
+    b.resize((432, 432), Image.LANCZOS).save(os.path.join(d, "back.png"))
+    f.resize((432, 432), Image.LANCZOS).save(os.path.join(d, "front.png"))
+    seen.resize((192, 192), Image.LANCZOS).save(os.path.join(d, "main.png"))
+    seen.resize((512, 512), Image.LANCZOS).save(os.path.join(d, "..", "..", "icon.png"))
+    # 폰의 테마 색으로 칠하는 아이콘(안드로이드 13): 모양만 쓰므로, 밝은 곳은 짙게 어두운 선은 옅게 해서 무늬를 남긴다
+    a = np.asarray(f).astype(float)
+    lum = a[..., :3].mean(2) / 255
+    solid = np.where(a[..., 3] > 200, np.clip((lum - .12) / .33, 0, 1), 0)
+    o = np.full((N, N, 4), 255, np.uint8)
+    o[..., 3] = (solid * 255).astype(np.uint8)
+    Image.fromarray(o).resize((432, 432), Image.LANCZOS).save(os.path.join(d, "mono.png"))
+
+
+if __name__ == "__main__" and OUT == "--app":
+    app()
+elif __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     for n, (b, f) in ICONS.items():
         b.save(os.path.join(OUT, n + "-back.png"))
