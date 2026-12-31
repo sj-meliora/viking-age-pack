@@ -11,7 +11,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 G=${GAME:-$(cd "$HERE/../../godot" && pwd)} # GAME: 다른 커밋을 꺼낸 폴더의 game/godot을 굽는다 (review.py가 쓴다)
 P="$OUT.proj"
 mkdir -p "$P"
-for f in .godot assets data export_presets.cfg icon.svg icon.svg.import project.godot scenes scripts shaders tools; do
+for f in .godot assets data export_presets.cfg icon.png icon.png.import project.godot scenes scripts shaders tools; do
   [ -e "$P/$f" ] || ln -s "$G/$f" "$P/$f"
 done
 cp "$HERE/override.cfg" "$P/override.cfg"

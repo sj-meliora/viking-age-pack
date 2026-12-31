@@ -143,7 +143,7 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not (args.get("test", "") == "bench" and args.has("pace")) and not args.get("test", "") in ["title", "boot", "plant", "keep", "motion", "camera", "animals", "people", "use", "interact", "talk", "lines", "voice", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "walkto", "debugui"]:
+	if not (args.get("test", "") == "bench" and args.has("pace")) and not args.get("test", "") in ["title", "ring", "pause", "boot", "plant", "keep", "motion", "camera", "animals", "people", "use", "interact", "talk", "lines", "voice", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "walkto", "debugui"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -199,6 +199,9 @@ func _ready() -> void:
 		"debugui": await _debugui()
 		"uifilm": await _uifilm()
 		"title": await _title()
+		"ring": _ring()
+		"pause": await _pause()
+		"pausefilm": await _pausefilm()
 		"firsttime": await _firsttime()
 		"titlefilm": await _titlefilm()
 		"boot": _boot()
@@ -1279,7 +1282,7 @@ func _lines() -> void:
 	tk.sub.fingers[0].ms -= 1000
 	touch.call(0, mid, false)
 	if say.call() != first: bad.append("오래 눌렀는데 넘어감")
-	var top_btn: Vector2 = main.btn_debug.get_global_rect().get_center()
+	var top_btn: Vector2 = main.pause_ui.camera.get_global_rect().get_center()
 	tk.sub._input(_tap_at(top_btn, true))
 	tk.sub._input(_tap_at(top_btn, false))
 	if say.call() != first: bad.append("위의 버튼을 눌렀는데 넘어감")
@@ -3539,6 +3542,8 @@ func _touch() -> void:
 	res["debug"] = {"closed": not main.btn_swap.is_visible_in_tree(), "blocked_closed": main.input._blocked(hidden)}
 	_save(out.path_join("touch-debug-off.png"))
 	var dc: Vector2 = main.btn_debug.get_global_rect().get_center()
+	main.pause_ui.open()
+	await _wait(0.5)
 	_touch_ev(4, dc, true)
 	_mouse_ev(dc, true)
 	await _wait(0.1)
@@ -4648,11 +4653,17 @@ func _debugui() -> void:
 			e.global_position = at
 			e.pressed = down
 			get_viewport().push_input(e, true)
+	main.pause_ui.open()
+	await get_tree().process_frame
+	await get_tree().process_frame
 	var knob: Rect2 = main.btn_debug.get_global_rect()
+	main.pause_ui.close()
 	var area := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
 	for want in [true, false]:
 		var before: Vector2 = main.btn_swap.get_global_rect().get_center()
 		if want and (main.status_label.is_visible_in_tree() or main.input._blocked(before)): bad.append("접혀 있는데 보이거나 터치를 막음")
+		main.pause_ui.open()
+		await get_tree().process_frame
 		click.call(knob.get_center())
 		await get_tree().process_frame
 		await get_tree().process_frame
@@ -4694,7 +4705,7 @@ func _mapui() -> void:
 			_step(dt, IDLE)
 			var r := mm.get_global_rect()
 			if not main.ui_root.get_global_rect().encloses(r): bad.append("%s: 화면 밖" % side)
-			for b in [main.btn_debug, main.settings_ui.button, main.status_label.get_parent()] + pad.blockers.filter(func(x): return x is Button):
+			for b in [main.pause_ui.bar, main.status_label.get_parent()] + pad.blockers.filter(func(x): return x is Button):
 				if b.is_visible_in_tree() and b.get_global_rect().intersects(r): bad.append("%s, 디버그 %s: 버튼과 겹침 (%s)" % [side, open, b.get("text")])
 	main.set_debug(false)
 	mm.pick.side = "left"
@@ -5119,6 +5130,165 @@ func _uifilm() -> void:
 		for i in 6: await RenderingServer.frame_post_draw # 하늘빛을 다시 굽는다
 		_save(out.path_join(name + ".png"))
 
+# 일시정지의 시험 (#102): 농장, 원해, 이야기에서 멈추면 아무것도 나아가지 않는지, 그대로 이어지는지, 뒤로 가기의 차례, 고른 설정이 남는지, 메인 화면으로 돌아갔다가 다시 시작되는지
+func _pause() -> void:
+	var bad := []
+	var dt := 1.0 / 30.0
+	var p: PauseUI = main.pause_ui
+	var wait := func(n: int) -> void:
+		for i in n: await get_tree().process_frame
+	main.set_debug(false)
+	main.paused = false
+	Engine.max_fps = 0
+	for where in ["farm", "sea", "talk"]:
+		match where:
+			"sea":
+				_to_sea()
+				main.input.override = {"x": 0.0, "y": -1.0, "m": 0.6, "run": false}
+			"talk":
+				main.ride.cancel()
+				main.input.override = null
+				var q: Dictionary = _who(main.world.people)
+				var b := _beside(q, 0.0, 1.4)
+				main.hero.place(b.x, b.y, atan2(q.pos.x - b.x, q.pos.y - b.y))
+				_set_cam(main.hero.yaw + PI + 0.4, 0.14, 4.2)
+				for i in 6: _step(dt, IDLE)
+				main.interact.run(0)
+				for i in 60: _step(dt, IDLE)
+				if not main.talk.busy(): bad.append("이야기를 시작하지 못함")
+		await wait.call(8)
+		p.open()
+		var was := [main.hero.global_transform, main.camera.global_transform, main.world.day_k, main.talk.t]
+		await wait.call(20)
+		if not p.on or not get_tree().paused or not p.menu.is_visible_in_tree(): bad.append("%s: 멈추지 않음" % where)
+		if was != [main.hero.global_transform, main.camera.global_transform, main.world.day_k, main.talk.t]: bad.append("%s: 멈춘 동안 나아감" % where)
+		if main.input.vector().m != 0.0 and main.input.override == null: bad.append("%s: 멈춘 동안 조작이 먹음" % where)
+		var busy := [main.ride.busy(), main.talk.busy()]
+		p.items[0].pressed.emit()
+		if p.on or get_tree().paused or main.input.asleep or not p.bar.visible: bad.append("%s: 이어지지 않음" % where)
+		await wait.call(8)
+		if busy != [main.ride.busy(), main.talk.busy()]: bad.append("%s: 하던 일이 끊김" % where)
+	main.input.override = null
+	# 사진은 메뉴 밖에 있고, 두 버튼이 겹치지 않는다. 엄지로 누를 만큼 크다
+	var cr := p.camera.get_global_rect()
+	if cr.intersects(p.button.get_global_rect()) or not main.input._blocked(cr.get_center()) or cr.size.x < 78.0: bad.append("사진 버튼의 자리")
+	# 뒤로 가기의 차례: 놀이 → 멈춤 → 설정 닫기 → 이어하기, 확대 지도 닫기
+	main.talk.cancel()
+	p.back()
+	if not p.on: bad.append("뒤로 가기로 멈추지 않음")
+	p.items[1].pressed.emit()
+	await wait.call(2)
+	if not main.settings_ui.panel.is_visible_in_tree() or p.items[0].visible: bad.append("설정이 열리지 않거나 차례표와 겹침")
+	if main.settings_ui.panel.get_combined_minimum_size().y > 700.0: bad.append("설정 창이 화면보다 큼: %.0f" % main.settings_ui.panel.get_combined_minimum_size().y)
+	var pick: Button = main.settings_ui.picks["조이스틱"]
+	pick.pressed.emit()
+	var cfg := ConfigFile.new()
+	cfg.load(main.SETTINGS_PATH)
+	if not main.input.swapped or not cfg.get_value("view", "swapped", false): bad.append("조이스틱의 자리가 남지 않음")
+	pick.pressed.emit()
+	if main.input.swapped: bad.append("조이스틱의 자리가 되돌아오지 않음")
+	p.back()
+	if main.settings_ui.panel.visible or not p.on: bad.append("뒤로 가기가 설정만 닫지 않음")
+	p.back()
+	if p.on: bad.append("뒤로 가기로 이어지지 않음")
+	for i in 20: _step(dt, IDLE)
+	main.sheet.toggle(true)
+	if main.sheet.visible:
+		p.back()
+		if main.sheet.visible or p.on: bad.append("뒤로 가기가 지도만 닫지 않음")
+	else: bad.append("지도가 열리지 않음")
+	# 다른 앱으로 넘어가기
+	p.notification(NOTIFICATION_APPLICATION_PAUSED)
+	if not p.on: bad.append("다른 앱으로 넘어가도 멈추지 않음")
+	p.close()
+	# 원해에서 메인 화면으로, 다시 시작
+	_to_sea()
+	await wait.call(4)
+	p.open()
+	p.items[2].pressed.emit()
+	if p.on or get_tree().paused or not main.at_title() or main.sea.on or main.ride.busy(): bad.append("원해에서 메인 화면으로 가지 못함")
+	if p.bar.visible or not main.input.asleep: bad.append("메인 화면에 놀이의 버튼이 남음")
+	p.notification(NOTIFICATION_APPLICATION_PAUSED)
+	if p.on: bad.append("메인 화면에서 멈춤")
+	main.paused = true
+	for i in 30: main.step(dt)
+	main.title.btn_start.pressed.emit()
+	for i in 600:
+		main.step(dt)
+		OS.delay_msec(2)
+		if not main.at_title() and main.title.glide < 0.0: break
+	if main.at_title() or main.input.asleep or not p.bar.visible: bad.append("다시 시작되지 않음")
+	print("일시정지 시험: ", "통과" if bad.is_empty() else str(bad))
+
+# 일시정지의 앞, 멈춘 화면, 설정, 이어서 한 화면을 굽는다
+func _pausefilm() -> void:
+	var out: String = args.get("out", "user://pause")
+	DirAccess.make_dir_recursive_absolute(out)
+	main.set_debug(false)
+	main._hide_hint()
+	for i in 30: _step(1.0 / 30.0, IDLE)
+	if args.has("sea"):
+		_to_sea()
+		for i in 60: _step(1.0 / 30.0, IDLE)
+	for i in 6: await RenderingServer.frame_post_draw
+	_save(out.path_join("before.png"))
+	var p: PauseUI = main.pause_ui
+	await p.snap()
+	for i in 2: await RenderingServer.frame_post_draw
+	_save(out.path_join("photo.png"))
+	p.open()
+	for i in 14: await RenderingServer.frame_post_draw
+	_save(out.path_join("pause.png"))
+	p.items[1].pressed.emit()
+	for i in 3: await RenderingServer.frame_post_draw
+	_save(out.path_join("settings.png"))
+	p.close()
+	for i in 3:
+		await RenderingServer.frame_post_draw
+		_save(out.path_join("after%d.png" % i))
+	for i in 6: await RenderingServer.frame_post_draw
+	_save(out.path_join("after.png"))
+
+# 조이스틱의 시험 (#99, #101): 대면 펴지고, 76%를 넘기면 금빛이 되고, 떼면 접히고, 가만히 있으면 다시 그리지 않는지. 쉬는 자리와 크기는 그대로인지
+func _ring() -> void:
+	var bad := []
+	var pad := PlayerInput.new()
+	add_child(pad)
+	pad.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	pad.size = Vector2(1560, 720)
+	pad.set_process(false)
+	var run := func(n: int) -> void:
+		for i in n:
+			if pad.is_processing(): pad._process(1.0 / 30.0)
+	var touch := func(p: Vector2, on: bool) -> void:
+		var e := InputEventScreenTouch.new()
+		e.index = 0; e.position = pad.get_global_transform_with_canvas() * p; e.pressed = on
+		pad._input(e)
+	var drag := func(p: Vector2) -> void:
+		var e := InputEventScreenDrag.new()
+		e.index = 0; e.position = pad.get_global_transform_with_canvas() * p
+		pad._input(e)
+	var c := Vector2(300, 480)
+	if pad.radius != 95.0: bad.append("고리의 크기 %.1f" % pad.radius)
+	if pad.open != 0.0 or pad.is_processing(): bad.append("처음부터 펴져 있음")
+	touch.call(c, true)
+	run.call(1)
+	if pad.open <= 0.0 or pad.open >= 1.0: bad.append("펴지는 사이가 없음 %.2f" % pad.open)
+	run.call(10)
+	if pad.open != 1.0 or pad.ring_c != c: bad.append("손가락의 자리에서 펴지지 않음")
+	if pad.is_processing(): bad.append("다 펴졌는데 계속 그림")
+	drag.call(c + Vector2(0, -0.5 * pad.radius)); run.call(10)
+	if pad.warm != 0.0 or pad.vector().run: bad.append("걷는데 금빛")
+	drag.call(c + Vector2(0, -0.9 * pad.radius)); run.call(10)
+	if pad.warm != 1.0 or not pad.vector().run: bad.append("뛰는데 금빛이 아님")
+	touch.call(c, false); run.call(10)
+	if pad.open != 0.0 or pad.warm != 0.0 or pad.is_processing(): bad.append("떼어도 접히지 않음")
+	touch.call(c, true); run.call(10)
+	pad.asleep = true; run.call(10)
+	if pad.open != 0.0: bad.append("메인 화면에서 접히지 않음")
+	pad.queue_free()
+	print("조이스틱 시험: ", "통과" if bad.is_empty() else str(bad))
+
 # 메인 화면의 시험 (#100): 장면마다 계절과 시각이 맞는지, 놀이의 화면이 숨고 조작이 막히는지, 버튼이 충분히 크고 겹치지 않는지,
 # 무작위로 고를 때 같은 것이 잇달아 나오지 않는지, 시작을 누르면 카메라가 튀지 않고 놀이의 자리로 가는지, 재기가 늘 여름에서 도는지
 func _title() -> void:
@@ -5168,7 +5338,7 @@ func _title() -> void:
 	for k in 60: main.step(dt)
 	if main.hero.position.distance_to(at) > 0.02: bad.append("메인 화면에서 주인공이 움직임")
 	if main.input.stick != null: bad.append("메인 화면에서 조이스틱이 잡힘")
-	for c in [main.input, main.act_ui, main.btn_debug, main.debug_top, main.settings_ui.button, main.hint, main.minimap]:
+	for c in [main.input, main.act_ui, main.debug_top, main.pause_ui.bar, main.hint, main.minimap]:
 		if c.is_visible_in_tree(): bad.append("메인 화면에서 보임: %s" % c)
 	if t.dark.visible: bad.append("어둠이 걷히지 않음")
 	t.btn_set.pressed.emit()
@@ -5204,7 +5374,7 @@ func _title() -> void:
 	if gone < TitleUI.RING * 0.9 or gone > TitleUI.WAIT + 1.0: bad.append("테두리가 %.1f초 만에 참" % gone)
 	if jump > 0.12: bad.append("시작할 때 카메라가 한 장에 %.2f m 튐" % jump)
 	if t.ui.visible or main.at_title() or main.camera.h_offset != 0.0: bad.append("시작한 뒤에도 메인 화면이 남음")
-	for c in [main.input, main.act_ui, main.btn_debug, main.settings_ui.button]:
+	for c in [main.input, main.act_ui, main.pause_ui.bar]:
 		if c.modulate.a != 1.0: bad.append("놀이의 버튼이 옅게 남음")
 	for k in 900: # 미리 준비하기가 끝까지 가는지
 		if t.warmed >= 1.0: break
@@ -5219,7 +5389,7 @@ func _title() -> void:
 	if t.warmed < 1.0 or left_ms > 5.0: bad.append("바다가 미리 준비되지 않음: %.2f, 남은 시간 %.0f ms" % [t.warmed, left_ms])
 	if main.sea.on or main.sea.visible: bad.append("미리 만든 바다가 보임")
 	if absf(main.cam.dist - TitleUI.PLAY_DIST) > 0.01 or absf(main.cam.pitch - TitleUI.PLAY_PITCH) > 0.01: bad.append("시작한 뒤의 카메라: 거리 %.2f, 각 %.2f" % [main.cam.dist, main.cam.pitch])
-	if main.settings_ui.panel.visible or not main.settings_ui.button.visible or not main.input.visible: bad.append("놀이의 화면이 돌아오지 않음")
+	if main.settings_ui.panel.visible or not main.pause_ui.bar.visible or not main.input.visible: bad.append("놀이의 화면이 돌아오지 않음")
 	# 배 곁에서 시작하지만, 조금 걷기 전에는 할 일의 버튼이 뜨지 않는다. 걷고 나서 배 곁에 서면 뜬다
 	if main.interact.pick != null: bad.append("걷기도 전에 버튼이 뜸: %s" % main.interact.title())
 	at = main.hero.position
