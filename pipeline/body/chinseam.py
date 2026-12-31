@@ -3,7 +3,7 @@
     python3 pipeline/body/chinseam.py <설정.json> <glb> <나갈 glb>
 
 얼굴 메시의 아래 끝은 목의 표면과 거의 같은 자리에 겹쳐 있어서, 두 메시가 삼각형마다 번갈아 앞으로 나온다. 두 메시의 법선과 가림이 다르면 그 경계가 톱니 모양으로 보인다(사용자, 12-31: "턱은 아레에서 찍어봐". 눈높이보다 35° 아래에서 찍은 그림에서 드러났다). 색을 맞추는 것(underchin.py)은 찍은 빛에서만 맞으므로, 어떤 빛에서도 이어지도록 법선부터 목의 것으로 바꾼다.
-설정 chin_seam: touch 목의 표면과 맞닿았다고 보는 거리(mm), hold 다 바꾸는 폭(mm), reach 원래 값으로 돌아가는 거리(mm), down [바꾸기 시작하는, 다 바꾸는] 기울기(법선의 -y. 옆을 보는 턱선은 고치지 않는다), even 목의 법선을 고르게 하는 폭(mm), area [가장 높은 자리, 가장 뒤의 자리](m, 묶인 자세)
+설정 chin_seam: touch 목의 표면과 맞닿았다고 보는 거리(mm), hold 다 바꾸는 폭(mm), reach 원래 값으로 돌아가는 거리(mm), down [바꾸기 시작하는, 다 바꾸는] 기울기(법선의 -y. 옆을 보는 턱선은 고치지 않는다), open [가림을 다 여는, 원래 값으로 돌아가는] 거리(mm, 목과 맞닿은 곳에서 잰다), open_top과 open_rear 그 일을 하는 가장 높은 자리와 가장 뒤의 자리(m, 없으면 area와 같다), open_ear 고치지 않을 귀의 자리 [가운데에서 바깥으로, 이보다 위, 이보다 뒤](m), even 목의 법선을 고르게 하는 폭(mm), area [가장 높은 자리, 가장 뒤의 자리](m, 묶인 자세)
 """
 import copy, os, sys
 import numpy as np
@@ -28,7 +28,9 @@ def main(cfg, src, dst):
     e, i = tree.query(P[use], k=64); g = np.exp(-((e - e[:, :1]) * 1000 / o["even"]) ** 2 / 2); t = (G[i] * g[..., None]).sum(1); t /= np.linalg.norm(t, axis=1, keepdims=True)
     e, i = cKDTree(P[use]).query(P[use], k=24); g = np.exp(-(e * 1000 / 6) ** 2 / 2); f = (N[use][i] * g[..., None]).sum(1); f /= np.linalg.norm(f, axis=1, keepdims=True)                     # 넓게 본 얼굴의 법선
     k = st((o["reach"] - D) / (o["reach"] - o["hold"])) * st((-f[:, 1] - o["down"][0]) / (o["down"][1] - o["down"][0])); k *= (t * f).sum(1) > .2; k = (k * below(P[use], C.config(cfg)["under_chin"], .012) * under(P[use], -f[:, 1], C.config(cfg)["under_chin"]["keep"]))[:, None]          # 승인된 얼굴로 넘어가지 않게 턱의 밑면(under_chin.roof의 아래)에서, 그림과 같은 범위(under_chin.keep)로만 고친다
-    new = N.copy(); v = N[use] * (1 - k) + t * k; new[use] = v / np.linalg.norm(v, axis=1, keepdims=True); c = s["COLOR_0"].astype(float).copy(); full = np.iinfo(s["COLOR_0"].dtype).max if s["COLOR_0"].dtype.kind == "u" else 1.; c[use] = c[use] * (1 - k) + 128 / 255 * full * k
+    new = N.copy(); v = N[use] * (1 - k) + t * k; new[use] = v / np.linalg.norm(v, axis=1, keepdims=True)
+    # 목에는 가림의 값이 없어서 언제나 다 열려 있다. 얼굴의 값도 목에 가까울수록 열어 둔다. 방향은 그대로 두고 벌어진 각도(w)만 끝까지 넓힌다. 방향까지 0으로 섞으면 셰이더가 "값이 없음"으로 읽는 순간 밝기가 뛰어서, 밤에 화덕 앞에서 턱 밑에 각진 경계가 생긴다
+    c = s["COLOR_0"].astype(float).copy(); full = np.iinfo(s["COLOR_0"].dtype).max if s["COLOR_0"].dtype.kind == "u" else 1.; lo, hi = o["open"]; near = np.flatnonzero((P[:, 1] < o.get("open_top", top)) & (P[:, 2] > o.get("open_rear", rear))); D2 = cKDTree(X).query(P[near])[0] * 1000; edge = P[near][D2 < o["touch"]]; D2 = cKDTree(edge).query(P[near])[0] * 1000; j = st((hi - D2) / (hi - lo)); x0, y0, z0 = o.get("open_ear", [9, 9, 9]); at = P[near]; j *= 1 - st((np.abs(at[:, 0]) - x0 + .003) / .003) * st((at[:, 1] - y0 + .006) / .006) * st((z0 - at[:, 2] + .003) / .003); c[near, 3] = c[near, 3] * (1 - j) + 1 / 255 * full * j
     write(copy.deepcopy(gl.g), gl.b, {q["attributes"]["NORMAL"]: new.astype(s["NORMAL"].dtype), q["attributes"]["COLOR_0"]: c.astype(s["COLOR_0"].dtype)}, dst); a = np.degrees(np.arccos(np.clip((new[use] * N[use]).sum(1), -1, 1))); print("맞닿은 점 %d개, 고친 점 %d개, 법선을 돌린 각 가운데값 %.0f°, 가장 크게 %.0f°, 저장 %s" % (len(touch), (k > .02).sum(), np.median(a[k[:, 0] > .5]), a.max(), dst))
 
 
