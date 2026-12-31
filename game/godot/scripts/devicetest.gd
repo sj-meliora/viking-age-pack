@@ -34,7 +34,7 @@ func _ready() -> void:
 	r["old_exists"] = FileAccess.file_exists(old_path)
 	r["old_read_back"] = FileAccess.get_file_as_bytes(old_path).size()
 	# 2. 사진 모음(MediaStore)에 직접 넣기
-	var e: String = main._save_mediastore(png, "devtest-mediastore.png")
+	var e: String = await main._save_mediastore(png, "devtest-mediastore.png")
 	r["mediastore"] = "OK" if e == "" else e
 	# 3. 다운로드 폴더에 파일로 쓰기
 	e = main._save_file(r.downloads_dir.path_join("devtest-download.png"), png)

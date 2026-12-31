@@ -5330,8 +5330,15 @@ func _pausefilm() -> void:
 	for i in 6: await RenderingServer.frame_post_draw
 	_save(out.path_join("before.png"))
 	var p: PauseUI = main.pause_ui
-	await p.snap()
-	for i in 2: await RenderingServer.frame_post_draw
+	# 사진: 누른 뒤의 장을 차례로 남긴다
+	p.snap()
+	for i in 12:
+		await RenderingServer.frame_post_draw
+		_save(out.path_join("snap%02d.png" % i))
+	while p._busy: await get_tree().process_frame
+	main.hush()
+	main.shutter.done("갤러리에 저장했습니다") # 이 환경에는 갤러리가 없어서 글을 직접 띄운다
+	for i in 12: await RenderingServer.frame_post_draw
 	_save(out.path_join("photo.png"))
 	p.open()
 	for i in 14: await RenderingServer.frame_post_draw
