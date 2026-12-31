@@ -239,7 +239,7 @@ func _build_ui() -> void:
 	ui_root = root
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.theme = _theme()
+	root.theme = Look.theme()
 	layer.add_child(root)
 	# 잠들 때 화면을 덮는 검정. 버튼의 아래에 둔다
 	dark_rect = ColorRect.new()
@@ -300,6 +300,7 @@ func _build_ui() -> void:
 	btn_bench = _button(row2, "재기 (1분)", start_bench)
 	input.blockers = [btn_outfit, btn_model, btn_quality, btn_smooth, btn_mood, btn_swap, btn_season, btn_time, btn_sound, btn_photo, btn_bench]
 	btn_debug = _button(root, "디버그", func(): set_debug(not debug_on, true))
+	Look.bare(btn_debug)
 	btn_debug.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	btn_debug.offset_left = -18 - 96
 	btn_debug.offset_right = -18
@@ -311,7 +312,7 @@ func _build_ui() -> void:
 	set_debug(bool(dc.get_value("view", "debug", false)))
 
 	# 사람이나 물건 가까이에서만 뜨는 버튼. 화면을 돌리는 엄지손가락 가까이에 둔다
-	act_ui = InteractUI.new()
+	act_ui = ActLook.new()
 	root.add_child(act_ui)
 	act_ui.setup(input)
 	act_ui.chosen.connect(_press)
@@ -380,7 +381,7 @@ func _build_ui() -> void:
 func set_debug(on: bool, save := false) -> void:
 	debug_on = on
 	debug_top.visible = _debug_wanted() # 재는 동안에는 남은 시간이 보여야 한다
-	btn_debug.self_modulate.a = 1.0 if on else 0.55
+	btn_debug.self_modulate.a = 1.0 if on else 0.7
 	if not save: return
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS_PATH)
@@ -390,29 +391,8 @@ func set_debug(on: bool, save := false) -> void:
 func _debug_wanted() -> bool:
 	return (debug_on or (bench != null and bench.running)) and not at_title()
 
-func _theme() -> Theme:
-	var t := Theme.new()
-	t.default_font = preload("res://assets/font/IBMPlexSansKR-Medium.ttf")
-	t.default_font_size = 22
-	t.set_stylebox("panel", "PanelContainer", _panel_style(0.55))
-	t.set_stylebox("normal", "Button", _panel_style(0.68))
-	t.set_stylebox("hover", "Button", _panel_style(0.8))
-	t.set_stylebox("pressed", "Button", _panel_style(0.95))
-	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
-	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		t.set_color(c, "Button", Color(0.12, 0.14, 0.15))
-	t.set_color("font_color", "Label", Color(0.12, 0.14, 0.15))
-	return t
-
 func _panel_style(alpha: float) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color = Color(1, 1, 1, alpha)
-	s.set_corner_radius_all(10)
-	s.content_margin_left = 14
-	s.content_margin_right = 14
-	s.content_margin_top = 7
-	s.content_margin_bottom = 7
-	return s
+	return Look.panel(alpha)
 
 func _button(parent: Control, text: String, cb: Callable) -> Button:
 	var b := Button.new()

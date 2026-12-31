@@ -14,7 +14,8 @@ func setup(m) -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	button = main._button(self, "설정", func(): panel.visible = not panel.visible)
-	button.self_modulate.a = 0.55
+	Look.bare(button, "gear", 42.0)
+	button.self_modulate.a = 0.85
 	button.set_anchors_and_offsets_preset(PRESET_TOP_RIGHT)
 	button.offset_left = -18 - 96
 	button.offset_right = -18

@@ -15,8 +15,8 @@ func setup(m, s) -> void:
 	main.ui_root.add_child(self)
 	main.ui_root.move_child(self, main.sheet.get_index()) # 지도가 버튼을 덮는다
 	button = main._button(self, "지도", func(): toggle(true))
-	button.custom_minimum_size = Vector2(110, 62)
-	button.add_theme_font_size_override("font_size", 26)
+	Look.bare(button, "map", 46.0)
+	button.custom_minimum_size = Vector2(110, 72)
 	main.input.blockers.append(button)
 	hide()
 
