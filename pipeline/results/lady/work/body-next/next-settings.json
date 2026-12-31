@@ -1,36 +1,5 @@
 {
- "note": "0.1.242 다음 시험판의 설정. 승인되면 lady.json에 합친다(fold_paint와 jaw_blend는 묶음째 바꾼다). 차례: foldpaint.py, undersuit.py(몸) / jawclean.py → jawblend.py 0번 → 1번 → facelock.py --mend(얼굴). 값은 모두 Claude가 정했다",
- "fold_paint": {
-  "view": "l180",
-  "band": [
-   90,
-   75,
-   5
-  ],
-  "layers": [
-   0,
-   4,
-   5
-  ],
-  "skin": {
-   "fine": 2.5,
-   "wide": 26,
-   "odd": 0.12,
-   "clear": 4,
-   "round": [
-    95,
-    130
-   ],
-   "grain": 0.05,
-   "band": [
-    88,
-    77,
-    11
-   ],
-   "soft": 9,
-   "shade": 0.6
-  }
- },
+ "note": "0.1.242 다음 시험판의 설정. 승인되면 lady.json에 합친다. 차례: undersuit.py → redline.py(몸), 게임에서 찍고 jawsmooth.py를 되풀이한다(턱, 점수는 jawlines.py). 엉덩이 밑의 주름, 턱 밑의 그늘, 목의 밝기는 0.1.242 그대로다. 값은 모두 Claude가 정했다",
  "under_suit": {
   "along": [
    -0.05,
@@ -83,79 +52,48 @@
    0.03
   ]
  },
- "jaw_clean": {
-  "fine": 0.7,
+ "red_line": {
+  "band": [
+   0.765,
+   0.735
+  ],
+  "seed": 4,
+  "edge": 1.5,
   "wide": 6,
-  "reach": [
-   12,
-   18
-  ],
-  "top": [
-   1.505,
-   1.53
-  ],
-  "ear": 4,
-  "back": [
-   0.02,
-   0.0
-  ]
+  "grow": 1.0,
+  "step": 6
  },
- "jaw_blend": {
-  "hue": 20,
-  "light": 11,
-  "face": [
-   7,
-   18
+ "jaw_smooth": {
+  "from": [
+   0.45,
+   0.85
   ],
-  "neck": [
-   45,
-   85
+  "gain": 1.0,
+  "edge": 4,
+  "limit": 0.6,
+  "least": 0.1,
+  "taper": 3.0
+ },
+ "jaw_lines": {
+  "band": 18,
+  "neck": 10,
+  "broad": 2.2,
+  "sharp": 0.4,
+  "run": 5,
+  "inset": 3.0,
+  "shade": 1.0,
+  "rest": 0.15,
+  "shots": [
+   "z-",
+   "z5",
+   "j-",
+   "y",
+   "b35",
+   "d-",
+   "d5"
   ],
-  "front": [
-   0.35,
-   0.0
-  ],
-  "rear": [
-   -0.02,
-   0.005
-  ],
-  "gain": 1.15,
-  "most": 1.2,
-  "top": 1.515,
-  "calm": [
-   [
-    3,
-    1.6
-   ],
-   [
-    5,
-    1.8
-   ]
-  ],
-  "share": [
-   0.25,
-   0.1
-  ],
-  "lobe": [
-   4,
-   30
-  ],
-  "along": [
-   14,
-   2.5,
-   12,
-   30
-  ],
-  "lift": [
-   6,
-   2,
-   0,
-   2,
-   6
-  ],
-  "below": [
-   0.7,
-   0.2
-  ]
+  "step": 0.014,
+  "graze": 0.08,
+  "born": 0.5
  }
 }
