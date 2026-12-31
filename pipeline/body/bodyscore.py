@@ -74,7 +74,9 @@ class Game:
         t = p["tri"]
         if plain is None or p["name"] != "limb": return uv[t], np.ones(t.shape)
         P0 = plain["pos"]; more = len(X) - len(P0)                               # 끝에 덧붙인 점(strapmesh.py의 어깨끈)에는 우리가 더한 굴곡이 없다
-        assert more >= 0 and np.linalg.norm(p["pos"][:len(P0)] - P0, axis=1).max() < 0.05, "plain.npz가 이 glb의 것이 아니다. plain.py를 다시 돌린다"
+        moved = np.linalg.norm(p["pos"][:len(P0)] - P0, axis=1) > 0.05 if more >= 0 else np.ones(999, bool)       # undersuit.py가 몸속에서 꺼낸 점 몇 개(1% 아래)는 굴곡이 아니므로 지금 자리를 쓴다
+        assert moved.mean() < .01, "plain.npz가 이 glb의 것이 아니다. plain.py를 다시 돌린다"
+        P0 = np.where(moved[:, None], p["pos"][:len(P0)], P0)
         X0 = np.einsum("nk,nkij,nj->ni", p["w"] / p["w"].sum(1, keepdims=True), W[p["j"]], np.c_[np.vstack([P0, p["pos"][len(P0):]]), np.ones(len(X))])[:, :3]; fn = np.cross(X0[t[:, 1]] - X0[t[:, 0]], X0[t[:, 2]] - X0[t[:, 0]]); v0 = np.zeros_like(vn); [np.add.at(v0, key[t[:, i]], fn) for i in range(3)]
         amb, sun, _, az, el = LIGHT; az, el = np.radians(az), np.radians(el); l = self.c[:, :3] @ np.array([np.sin(az) * np.cos(el), np.sin(el), np.cos(az) * np.cos(el)]); e = lambda n: amb + sun * np.maximum((n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)) @ l, 0)
         g = e(vn) / e(v0)
