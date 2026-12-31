@@ -132,7 +132,7 @@ func _open(i: int) -> void:
 
 # 놀이의 화면에 뜨는 것들을 숨기고 되돌린다
 func _play_ui(v: bool) -> void:
-	for c in [main.input, main.act_ui, main.btn_debug, main.settings_ui.button, main.hint]: c.visible = v
+	for c in [main.input, main.act_ui, main.pause_ui.button, main.hint]: c.visible = v
 	main.minimap.hold = not v
 	main.set_debug(main.debug_on)
 
@@ -190,7 +190,7 @@ func step(dt: float) -> void:
 		_play_ui(true)
 		main.hint_later()
 	var k := smoothstep(HAND, HAND + 0.8, glide)
-	for c in [main.input, main.act_ui, main.btn_debug, main.settings_ui.button]: c.modulate.a = k if glide < GLIDE else 1.0
+	for c in [main.input, main.act_ui, main.pause_ui.button]: c.modulate.a = k if glide < GLIDE else 1.0
 	if glide >= GLIDE:
 		main.camera.h_offset = 0.0
 		ui.hide()
@@ -267,20 +267,12 @@ func _bare(text: String, cb: Callable) -> Button:
 	ui.add_child(b)
 	return b
 
-# 화면의 구멍과 둥근 모서리를 피하는 폭 (단위). [왼쪽, 오른쪽]
-func _inset() -> Vector2:
-	if not OS.has_feature("mobile"): return Vector2.ZERO
-	var a := DisplayServer.get_display_safe_area()
-	var w := Vector2(DisplayServer.screen_get_size())
-	if a.size.x <= 0 or w.x <= 0.0: return Vector2.ZERO
-	return Vector2(a.position.x, w.x - a.end.x).max(Vector2.ZERO) * size.x / w.x
-
 var _k := 1.0
 func _layout() -> void:
 	if size.x < 10.0: return
 	# 폰에서는 720에 맞춘 크기 그대로. 태블릿은 화면이 커서 단위가 작으므로 조금만 줄인다
 	_k = sqrt(main.act_ui._mm() / InteractUI.UNITS_MM)
-	var ins := _inset()
+	var ins := Look.inset(self)
 	var left := maxf(60.0, ins.x + 16.0)
 	var right := size.x - maxf(60.0, ins.y + 16.0)
 	var w := size.x * 440.0 / 1560.0

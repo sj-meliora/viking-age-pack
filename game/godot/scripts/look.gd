@@ -6,7 +6,7 @@ extends RefCounted
 const GOLD := Color(0.93, 0.85, 0.66)
 const INK := Color(0.03, 0.04, 0.055)
 const SHEET := preload("res://assets/title/icon-acts.png")
-const ICONS := ["ship", "talk", "hello", "chat", "cast", "pull", "oar", "sail", "furl", "anchor", "back", "up", "moon", "sit", "lie", "look", "gear", "map"]
+const ICONS := ["ship", "talk", "hello", "chat", "cast", "pull", "oar", "sail", "furl", "anchor", "back", "up", "moon", "sit", "lie", "look", "gear", "map", "pause"]
 
 static func icon(to: CanvasItem, name: String, c: Vector2, s: float, col: Color) -> void:
 	var i := ICONS.find(name)
@@ -48,3 +48,11 @@ static func bare(b: Button, name := "", s := 44.0) -> void:
 		var c := b.size * 0.5
 		b.draw_circle(c, s * 0.72, Color(INK, 0.34), true, -1.0, true) # 눈밭과 밝은 하늘에서도 흰 선이 보이게 한다
 		icon(b, name, c, s, GOLD if b.is_pressed() else Color.WHITE))
+
+# 화면의 구멍과 둥근 모서리를 피하는 폭 (단위). [왼쪽, 오른쪽]
+static func inset(of: Control) -> Vector2:
+	if not OS.has_feature("mobile"): return Vector2.ZERO
+	var a := DisplayServer.get_display_safe_area()
+	var w := Vector2(DisplayServer.screen_get_size())
+	if a.size.x <= 0 or w.x <= 0.0: return Vector2.ZERO
+	return Vector2(a.position.x, w.x - a.end.x).max(Vector2.ZERO) * of.size.x / w.x

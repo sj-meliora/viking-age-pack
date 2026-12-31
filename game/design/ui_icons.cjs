@@ -37,9 +37,10 @@ const ICONS = {
   gear: (() => { let d = '', n = 8; for (let i = 0; i < n; i++) for (const [a, r] of [[-.30, 13], [-.19, 18], [.19, 18], [.30, 13]]) { const t = (i + a) / n * Math.PI * 2 - Math.PI / 2; d += (d ? 'L' : 'M') + (24 + Math.cos(t) * r).toFixed(2) + ' ' + (24 + Math.sin(t) * r).toFixed(2); } return S(d + 'z'); })() + '<circle cx="24" cy="24" r="5.500" fill="none" stroke="#fff" stroke-width="1.900"/>',
   // 지도: 접었다 편 종이
   map: S('M7 12.500l11-4 12 4 11-4v27l-11 4-12-4-11 4zM18 8.500v27M30 12.500v27'),
+  pause: S('M17 11v26M31 11v26', 4.2),
 };
 (async () => {
-  const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 768, height: 384 } });
+  const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 768, height: 512 } });
   const g = Object.values(ICONS).map(i => `<svg width=128 height=128 viewBox="0 0 48 48" style="display:block">${i}</svg>`).join('');
   const page = c => `<body style="margin:0;background:${c}"><div style="display:grid;grid-template-columns:repeat(6,128px)">${g}</div>`;
   await p.setContent(page('transparent')); await p.screenshot({ path: out, omitBackground: true });

@@ -79,7 +79,8 @@ var btn_photo: Button
 var ui_layer: CanvasLayer
 var ui_root: Control
 var debug_top: Control # 화면 위의 상태 글자와 흰 버튼들. 만드는 동안에만 쓰는 것이라 "디버그" 버튼으로 펴고 접는다
-var btn_debug: Button
+var btn_debug: Button # 일시정지 화면에 있다 (pause_ui.gd)
+var pause_ui: PauseUI
 var debug_on := false
 var minimap: Minimap # 미니맵 (#91)
 var settings_ui: SettingsUI
@@ -289,7 +290,7 @@ func _build_ui() -> void:
 	spacer2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer2.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row2.add_child(spacer2)
-	btn_swap = _button(row2, "조작 좌우 바꾸기", func(): input.set_swapped(not input.swapped))
+	btn_swap = _button(row2, "조작 좌우 바꾸기", func(): set_swap(not input.swapped))
 	btn_smooth = _button(row2, "", _on_smooth)
 	btn_season = _button(row2, "", _on_season)
 	btn_time = _button(row2, "", _on_time)
@@ -299,17 +300,10 @@ func _build_ui() -> void:
 	btn_photo = _button(row2, "사진", func(): take_photo(false))
 	btn_bench = _button(row2, "재기 (1분)", start_bench)
 	input.blockers = [btn_outfit, btn_model, btn_quality, btn_smooth, btn_mood, btn_swap, btn_season, btn_time, btn_sound, btn_photo, btn_bench]
-	btn_debug = _button(root, "디버그", func(): set_debug(not debug_on, true))
-	Look.bare(btn_debug)
-	btn_debug.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	btn_debug.offset_left = -18 - 96
-	btn_debug.offset_right = -18
-	btn_debug.offset_top = 18 + 62 + 10 # 위는 "설정" 버튼의 자리 (settings_ui.gd)
-	btn_debug.offset_bottom = 18 + 62 + 10 + 62
-	input.blockers.append(btn_debug)
 	var dc := ConfigFile.new()
 	dc.load(SETTINGS_PATH)
 	set_debug(bool(dc.get_value("view", "debug", false)))
+	input.set_swapped(bool(dc.get_value("view", "swapped", false)))
 
 	# 사람이나 물건 가까이에서만 뜨는 버튼. 화면을 돌리는 엄지손가락 가까이에 둔다
 	act_ui = ActLook.new()
@@ -326,6 +320,9 @@ func _build_ui() -> void:
 	root.add_child(settings_ui)
 	root.move_child(sheet, settings_ui.get_index()) # 지도가 위의 버튼들을 덮는다
 	settings_ui.setup(self)
+	pause_ui = PauseUI.new()
+	root.add_child(pause_ui)
+	pause_ui.setup(self)
 	walker.setup(self)
 
 	toast = Label.new()
@@ -376,12 +373,21 @@ func _build_ui() -> void:
 	hint.position.y -= 56
 	hint.add_theme_stylebox_override("normal", _panel_style(0.5))
 	root.add_child(hint)
+	for c in [pause_ui, settings_ui]: root.move_child(c, -1) # 안내 글이 일시정지와 설정 위로 비치지 않게 한다
 
 # 디버그 버튼들을 펴고 접는다 (사용자가 정함, 2026-12-28). 접으면 상태 글자까지 사라져 풍경과 미니맵만 남는다. 고른 것을 기억한다
+# 조이스틱의 자리. 고른 것을 기억한다
+func set_swap(v: bool) -> void:
+	input.set_swapped(v)
+	settings_ui.show_pick("조이스틱", "right" if v else "left")
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("view", "swapped", v)
+	cfg.save(SETTINGS_PATH)
+
 func set_debug(on: bool, save := false) -> void:
 	debug_on = on
 	debug_top.visible = _debug_wanted() # 재는 동안에는 남은 시간이 보여야 한다
-	btn_debug.self_modulate.a = 1.0 if on else 0.7
 	if not save: return
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS_PATH)
@@ -1014,6 +1020,7 @@ func _on_sound() -> void:
 	if sound == null: return
 	sound.set_on(not sound.on)
 	btn_sound.text = "소리: " + ("켬" if sound.on else "끔")
+	settings_ui.show_pick("소리", "on" if sound.on else "off")
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS_PATH)
 	cfg.set_value("sound", "on", sound.on)
