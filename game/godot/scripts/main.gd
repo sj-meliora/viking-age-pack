@@ -257,7 +257,7 @@ func _build_ui() -> void:
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for side in ["left", "right", "top"]:
 		top.add_theme_constant_override("margin_" + side, 18)
-	top.add_theme_constant_override("margin_right", 18 + 96 + 10) # 오른쪽 끝은 "디버그" 버튼의 자리
+	top.add_theme_constant_override("margin_right", int(PauseUI.WIDE) + 10) # 오른쪽 끝은 사진과 일시정지 버튼의 자리
 	root.add_child(top)
 	debug_top = top
 	var col := VBoxContainer.new()
@@ -458,7 +458,12 @@ func take_photo(with_ui: bool) -> String:
 	ui_layer.visible = true
 	var stamp := Time.get_datetime_string_from_system(false, false).replace("-", "").replace(":", "").replace("T", "-")
 	var name := "herowalk-%s%s.png" % [stamp, "-bench" if with_ui else ""]
-	var r := save_picture(img.save_png_to_buffer(), name)
+	# 폰의 해상도를 PNG로 바꾸는 셈이 길어서 다른 일꾼에게 맡긴다. 그 사이에도 놀이가 이어진다
+	var box := []
+	var job := WorkerThreadPool.add_task(func(): box.append(img.save_png_to_buffer()))
+	while not WorkerThreadPool.is_task_completed(job): await get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(job)
+	var r := save_picture(box[0], name)
 	show_toast(r.msg)
 	print("photo ", JSON.stringify(r))
 	return r.path
@@ -473,7 +478,7 @@ func save_picture(png: PackedByteArray, name: String) -> Dictionary:
 		var e := _save_mediastore(png, name)
 		if e == "":
 			return {"ok": true, "how": "mediastore", "path": "Pictures/%s/%s" % [PHOTO_ALBUM, name],
-				"msg": "사진 저장: 갤러리의 %s 앨범 (%s)" % [PHOTO_ALBUM, name], "tried": tried}
+				"msg": "갤러리에 사진을 저장했습니다", "tried": tried}
 		tried.append("사진 모음: " + e)
 		var dl := OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS)
 		if dl != "":

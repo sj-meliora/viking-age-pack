@@ -6,7 +6,7 @@ extends RefCounted
 const GOLD := Color(0.93, 0.85, 0.66)
 const INK := Color(0.03, 0.04, 0.055)
 const SHEET := preload("res://assets/title/icon-acts.png")
-const ICONS := ["ship", "talk", "hello", "chat", "cast", "pull", "oar", "sail", "furl", "anchor", "back", "up", "moon", "sit", "lie", "look", "gear", "map", "pause"]
+const ICONS := ["ship", "talk", "hello", "chat", "cast", "pull", "oar", "sail", "furl", "anchor", "back", "up", "moon", "sit", "lie", "look", "gear", "map", "pause", "camera"]
 
 static func icon(to: CanvasItem, name: String, c: Vector2, s: float, col: Color) -> void:
 	var i := ICONS.find(name)

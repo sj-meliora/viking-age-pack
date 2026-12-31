@@ -132,7 +132,7 @@ func _open(i: int) -> void:
 
 # 놀이의 화면에 뜨는 것들을 숨기고 되돌린다
 func _play_ui(v: bool) -> void:
-	for c in [main.input, main.act_ui, main.pause_ui.button, main.hint]: c.visible = v
+	for c in [main.input, main.act_ui, main.pause_ui.bar, main.hint]: c.visible = v
 	main.minimap.hold = not v
 	main.set_debug(main.debug_on)
 
@@ -190,7 +190,7 @@ func step(dt: float) -> void:
 		_play_ui(true)
 		main.hint_later()
 	var k := smoothstep(HAND, HAND + 0.8, glide)
-	for c in [main.input, main.act_ui, main.pause_ui.button]: c.modulate.a = k if glide < GLIDE else 1.0
+	for c in [main.input, main.act_ui, main.pause_ui.bar]: c.modulate.a = k if glide < GLIDE else 1.0
 	if glide >= GLIDE:
 		main.camera.h_offset = 0.0
 		ui.hide()

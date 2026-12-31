@@ -38,6 +38,7 @@ const ICONS = {
   // 지도: 접었다 편 종이
   map: S('M7 12.500l11-4 12 4 11-4v27l-11 4-12-4-11 4zM18 8.500v27M30 12.500v27'),
   pause: S('M17 11v26M31 11v26', 4.2),
+  camera: S('M9 14.500h6.500l3-4.500h11l3 4.500H39a3.500 3.500 0 013.500 3.500v17A3.500 3.500 0 0139 38.500H9A3.500 3.500 0 015.500 35V18A3.500 3.500 0 019 14.500z') + '<circle cx="24" cy="26" r="7" fill="none" stroke="#fff" stroke-width="1.900"/>',
 };
 (async () => {
   const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 768, height: 512 } });
