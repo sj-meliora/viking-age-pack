@@ -103,6 +103,10 @@ ICONS = {
     "axe": (SLATE, place(axe(), .86, .01, .0, 1.3, -18)),
     "letter": (SLATE, place(letter(), .66, 0, 0, 1.12)),
     "letter-axe": (RED, over(place(axe(), .98, .02, .0, 1.2, -38), place(letter(), .50, .0, .06, 1.12))),
+    # 사용자가 "가에다 N 을 좀 끼워넣으면 어때"라고 했다
+    "beast-n1": (NIGHT, over(place(beast(), 1.62, -.055, .385, 1.45), place(letter(), .335, .205, .235, 1.25))),
+    "beast-n2": (NIGHT, over(place(letter(), .80, .06, .02, .80), place(beast(), 1.50, -.03, .42, 1.5))),
+    "beast-n3": (NIGHT, over(place(beast(), 1.50, .06, .33, 1.45), place(letter(), .37, -.185, .215, 1.2))),
 }
 
 if __name__ == "__main__":
