@@ -6,10 +6,10 @@ extends CanvasLayer
 const BG := Color(0.035, 0.043, 0.059) # project.godot의 boot_splash/bg_color
 const SPLASH := preload("res://assets/title/splash.png")
 const FADE := 0.35
-# 셰이더를 새로 만드느라 오래 걸릴 때만 고리의 왼쪽에 까닭을 적는다 (사용자가 정함, 글은 Claude). 처음 설치했을 때와, 앱이나 드라이버가
+# 셰이더를 새로 만드느라 오래 걸릴 때만 고리의 왼쪽에 까닭을 적는다 (사용자가 정함, 글도). 처음 설치했을 때와, 앱이나 드라이버가
 # 바뀌어 저장해 둔 것이 낡았을 때다. 평소처럼 4초쯤에 켜질 때에는 띄우지 않는다
-const SAY := "셰이더를 준비하는 중입니다"
-const SAY_MORE := "다음부터는 빨리 켜집니다"
+const SAY := "셰이더를 준비 중입니다"
+const SAY_MORE := "처음 실행" # 정말 처음일 때만. 드라이버가 바뀌어 다시 만들 때에는 윗줄만 띄운다
 const LATE := 9000 # 새로 만드는 줄 몰랐더라도 이만큼(ms) 지났으면 띄운다
 
 var root := Control.new()
@@ -52,6 +52,7 @@ func _ready() -> void:
 		l.add_theme_font_override("font", preload("res://assets/font/IBMPlexSansKR-Regular.ttf"))
 		l.add_theme_font_size_override("font_size", q[1])
 		l.add_theme_color_override("font_color", Color(0.86, 0.89, 0.93, q[2]))
+		l.visible = q[0] == SAY or Spinner.first or "--say=1" in OS.get_cmdline_user_args()
 		say.add_child(l)
 	root.add_child(say)
 	var place := func() -> void:

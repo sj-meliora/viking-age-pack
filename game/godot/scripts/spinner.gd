@@ -60,6 +60,7 @@ func _process(_dt: float) -> void:
 
 # 켤 때마다의 시간과 그때 저장되어 있던 셰이더의 양을 다섯 번까지 남긴다. 캐시가 듣는지는 여러 번을 견줘야 보인다
 const HISTORY := "user://boots.cfg"
+var first := false # 설치하고 처음 켰다
 var past := ""
 func remember() -> void:
 	print("BOOT ", note().replace("\n", " "))
@@ -104,7 +105,7 @@ func _init() -> void:
 	mark("엔진")
 	if OS.has_feature("android"):
 		var c := ConfigFile.new()
-		var first := c.load(HISTORY) != OK
+		first = c.load(HISTORY) != OK
 		keep.cold = float(c.get_value("boot", "cold", 0.0))
 		keep.start(first)
 	saved = _saved()
