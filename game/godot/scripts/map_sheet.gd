@@ -12,8 +12,8 @@ const FRAME := {"sea": "frame-sea", "farm": "frame-farm", "town": "frame-town", 
 const INK := Color(0.24, 0.15, 0.09)
 const RED := Color(0.80, 0.20, 0.13)
 const SLOP := 14.0
-const NO := ["아니요", null]
-const CITY := ["대도시", "아직은 갈 수 없는 지역이에요."] # 갈 수 없는 곳은 할 일 대신 알릴 말을 적는다. 맵을 만들면 할 일로 바꾼다
+const NO := ["취소", null]
+const CITY := ["대도시", "아직 갈 수 없는 곳입니다."] # 갈 수 없는 곳은 할 일 대신 알릴 말을 적는다. 맵을 만들면 할 일로 바꾼다
 const FARM_WIDE := 140.0 # 농장에서 처음 보이는 너비(m). 동서 230 m를 다 넣으면 표시자가 겹쳐서, 내 둘레만 보이고 끌어서 옮긴다
 const SPOT := 44.0  # 표시자의 지름
 const SEAL := 80.0  # 가장자리의 도장의 지름
@@ -127,8 +127,8 @@ func toggle(on: bool) -> void:
 		var g: Array = main.sea.info.range
 		seals = [
 			{"icon": "sail", "at": Vector2(float(g[0]) + float(g[2]) - 35.0, float(g[1])), "text": "어디로 갈까요?", "to": [["집", main.ride.go_home], CITY]}, # 뭍은 동쪽에 있다
-			{"icon": "ship" if ship else "boat", "edge": Vector2(0.5, 1.0), "text": "레이드 배로 갈아탈까요?" if ship else "낚싯배로 갈아탈까요?", "to": [["네", main.ride.swap], NO]},
-			{"icon": "tour", "edge": Vector2(0.0, 0.72), "text": "어장을 한 바퀴 둘러볼까요?", "to": [["네", main.ride.auto.wander], NO]},
+			{"icon": "ship" if ship else "boat", "edge": Vector2(0.5, 1.0), "text": "레이드 배로 갈아탈까요?" if ship else "낚싯배로 갈아탈까요?", "to": [["갈아타기", main.ride.swap], NO]},
+			{"icon": "tour", "edge": Vector2(0.0, 0.72), "text": "어장을 한 바퀴 둘러볼까요?", "to": [["둘러보기", main.ride.auto.wander], NO]},
 		]
 	else:
 		var c: Dictionary = main.minimap._farm
@@ -298,7 +298,7 @@ func _tap(q: Vector2) -> void:
 			best = s
 	if place == "sea":
 		if not main.ride.auto.go(best.get("at", world_at(q))):
-			main.show_toast("그곳에는 배로 갈 수 없어요.")
+			main.show_toast("그곳에는 배로 갈 수 없습니다.")
 			return
 	elif best.is_empty(): main.walker.go({"at": world_at(q)})
 	elif best.has("follow"): main.walker.go({"follow": best.follow})

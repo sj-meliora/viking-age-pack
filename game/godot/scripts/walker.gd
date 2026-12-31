@@ -286,7 +286,7 @@ func drive(dt: float, stick: Dictionary) -> Dictionary:
 		_finish()
 		if _old: _old = false
 		elif on and _job.has("path"):
-			if _job.path.size() < 2: return _halt("그곳까지 가는 길이 없어요.")
+			if _job.path.size() < 2: return _halt("그곳까지 가는 길이 없습니다.")
 			path = _job.path
 			_i = 0
 			_mark = _here()
@@ -322,7 +322,7 @@ func drive(dt: float, stick: Dictionary) -> Dictionary:
 	elif _still > GIVE_UP and _task < 0:
 		_tries += 1
 		_still = 0.0
-		if _tries > 3: return _halt("길이 막혔어요. 직접 걸어 주세요.")
+		if _tries > 3: return _halt("길이 막혔습니다. 직접 걸어야 합니다.")
 		_plan()
 	var k := _at(_g, h)
 	var room := float(_g.clear[k]) if k >= 0 else 0.0

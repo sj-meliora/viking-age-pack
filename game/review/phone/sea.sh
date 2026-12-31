@@ -9,7 +9,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 G=${GAME:-$(cd "$HERE/../../godot" && pwd)}
 P="$OUT.proj"
 mkdir -p "$P" "$OUT"
-for f in .godot assets data export_presets.cfg icon.svg icon.svg.import project.godot scenes scripts shaders tools; do
+for f in .godot assets data export_presets.cfg icon.png icon.png.import project.godot scenes scripts shaders tools; do
   [ -e "$P/$f" ] || ln -s "$G/$f" "$P/$f"
 done
 cp "$HERE/override.cfg" "$P/override.cfg"

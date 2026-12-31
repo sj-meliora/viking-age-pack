@@ -405,7 +405,7 @@ func sail_on(dt: float, stick: Dictionary) -> void:
 	_stall = _stall + dt if push < 0.08 and ease_ < 0.3 and set_ > 0.9 else 0.0
 	if _stall > 3.0 and _said > 60.0:
 		_said = 0.0
-		ride.main.show_toast("바람을 마주 보면 돛이 힘을 잃어요. 옆으로 돌리거나 돛을 내려요.")
+		ride.main.show_toast("맞바람에는 돛이 힘을 잃습니다. 뱃머리를 돌리거나 돛을 내려야 합니다.")
 	# 화면은 바람이 오는 쪽으로 조금 비켜 선다. 돛에 가리지 않고 가는 곳이 보인다
 	if signf(course) != _side and absf(course) > 0.35 and absf(course) < 2.8: _side = signf(course)
 

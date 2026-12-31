@@ -8,8 +8,15 @@ var main
 func _ready() -> void:
 	# 땅과 숲, 물은 그리지 않는다. 시험할 것은 사진의 저장이고, 에뮬레이터의 호환 렌더러는 땅의 셰이더(유니폼이 한도를 넘는다)를
 	# 번역하다 에뮬레이터째 죽는 것으로 보인다(실행 51156643793, 앱을 띄우고 1분쯤 뒤). 화면에는 하늘과 단추만 남는다.
+	# 고리: 게임의 스레드를 통째로 멈춘 동안 CI가 화면을 여러 번 찍는다 (tools/device_test.sh, #100)
+	OS.delay_msec(2000)
+	Spinner.check()
+	print("SPINNER_BLOCK on=%s why=%s" % [Spinner.on, Spinner.why])
+	OS.delay_msec(25000)
+	print("SPINNER_END")
 	main.world.visible = false
 	main.hero.visible = false
+	await Spinner.hide_ring()
 	await get_tree().create_timer(6.0).timeout
 	for i in 2: await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()

@@ -112,4 +112,4 @@ func step(dt: float, at: Vector2) -> void:
 	for n in sites.size():
 		if not found[n] and at.distance_to(Vector2(sites[n][0], sites[n][1])) < float(sites[n][2]) * 0.8:
 			found[n] = true
-			sea.main.show_toast("고기 떼를 찾았어요")
+			sea.main.show_toast("고기 떼를 찾았습니다.")
