@@ -5217,12 +5217,10 @@ func _pause() -> void:
 	var p: PauseUI = main.pause_ui
 	var wait := func(n: int) -> void:
 		for i in n: await get_tree().process_frame
-	var tap := func(at: Vector2) -> void: # 화면을 실제로 누른다. at은 화면에서의 비율
+	var tap := func(at: Vector2) -> void: # 손가락으로 누른다. 폰에는 마우스의 신호가 오지 않는다 (emulate_mouse_from_touch를 껐다). at은 화면에서의 비율
 		for down in [true, false]:
-			var e := InputEventMouseButton.new()
-			e.button_index = MOUSE_BUTTON_LEFT
+			var e := InputEventScreenTouch.new()
 			e.position = get_viewport().get_visible_rect().size * at
-			e.global_position = e.position
 			e.pressed = down
 			get_viewport().push_input(e, true)
 	main.set_debug(false)

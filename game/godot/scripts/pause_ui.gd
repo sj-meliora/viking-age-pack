@@ -103,7 +103,8 @@ func _layout() -> void:
 # 뗄 때 이어서, 누른 손가락이 조이스틱이나 카메라를 잡지 않는다. 설정이 떠 있으면 설정만 닫는다
 var _down := false
 func _tap(e: InputEvent) -> void:
-	if not (e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT): return
+	# 폰에서는 손가락(ScreenTouch)만 온다. 마우스로 바꾸어 주는 기능은 꺼져 있다 (project.godot)
+	if not (e is InputEventScreenTouch or (e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT)): return
 	if e.pressed: _down = true
 	elif _down:
 		_down = false
