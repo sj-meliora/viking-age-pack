@@ -3,7 +3,7 @@
     python3 pipeline/body/earrim.py <설정.json> <바탕 폴더> <나갈 폴더>
 
 귀의 가장자리에서 메시의 점이 1 mm쯤 들쭉날쭉하면 옆에서 본 윤곽이 움푹 파여 보인다(사용자, 12-31: "귓바퀴는 좀 더 매끄럽게"). 귀를 비스듬히 본 화면에서 가장자리의 선을 3차원으로 찾고(rim), 각도에 따라 부드럽게 이은 선으로 옮긴다. 귀의 안쪽과 머리에 붙은 쪽은 거리에 따라 옅어지게 따라오므로 귀의 생김새는 그대로다.
-설정 ear_rim: yaw 가장자리를 찾는 각도, at [왼쪽 귀의 가운데, 오른쪽 귀의 가운데](mm, 묶인 자세), arc [시작, 끝] 가장자리로 보는 각도의 범위(0은 얼굴 쪽, 90은 위, 180은 뒤, 270은 아래), smooth 선을 고르는 폭(도), near 점이 따라오는 거리(mm), most 가장 크게 옮기는 거리(mm), band 색을 고르는 가장자리의 폭(mm), along 색을 고르는 길이(mm), across 색을 섞는 두께(mm), clear 옆에서 볼 때 가장자리와 머리카락 사이에 두는 틈(mm), comb 머리카락을 가장 크게 물리는 거리(mm), fade 물린 만큼이 옅어지는 길이(mm), hide 귀 뒤의 밝은 조각을 덮는 값 {reach 가장자리에서 바깥으로(mm), arc 각도의 범위, over 이보다 밝은 것만, color}
+설정 ear_rim: yaw 가장자리를 찾는 각도, at [왼쪽 귀의 가운데, 오른쪽 귀의 가운데](mm, 묶인 자세), arc [시작, 끝] 가장자리로 보는 각도의 범위(0은 얼굴 쪽, 90은 위, 180은 뒤, 270은 아래), smooth 선을 고르는 폭(도), near 점이 따라오는 거리(mm), most 가장 크게 옮기는 거리(mm), band 색을 고르는 가장자리의 폭(mm), along 색을 고르는 길이(mm), across 색을 섞는 두께(mm), clear 옆에서 볼 때 가장자리와 머리카락 사이에 두는 틈(mm), comb 머리카락을 가장 크게 물리는 거리(mm), fade 물린 만큼이 옅어지는 길이(mm), tint 테두리의 색조를 귀 안쪽의 살에 맞추는 정도(0~1), hide 귀 뒤의 밝은 조각을 덮는 값 {reach 가장자리에서 바깥으로(mm), arc 각도의 범위, over 이보다 밝은 것만, color}
 """
 import copy, os, sys
 import numpy as np
@@ -99,7 +99,13 @@ def paint(o, ears, P, N, U, T, src, dst):
         for e in ears:
             m = np.flatnonzero(np.abs(X - e.c).max(1) < 40); d, i = e.near(X[m], e.Y); m, d, i = m[d < o["band"] * 1.6], d[d < o["band"] * 1.6], i[d < o["band"] * 1.6]; a, b, z = e.flat(X[m]); ra, rb, rz = e.flat(e.Y); ang = np.radians(e.A[i]); rho = np.hypot(a, b) - np.hypot(ra[i], rb[i]); deep = z - rz[i]
             q = np.stack([e.len[i] / o["along"], rho / o["across"], deep / (o["across"] * 3)], 1); v = L[:, r[m], c[m]]; f_ = flesh[r[m], c[m]]; pick = np.flatnonzero(f_)[::max(1, f_.sum() // 20000)]; tree = cKDTree(q[pick]); vs = v[:, pick]; g, j = tree.query(q, k=300, distance_upper_bound=2.6); g = np.where(np.isfinite(g), np.exp(-g ** 2 / 2), 0); j = np.minimum(j, vs.shape[1] - 1)
-            y = np.stack([(vs[l][j] * g[..., None]).sum(1) / np.maximum(g.sum(1), 1e-9)[:, None] for l in range(k)]); end = st((e.len[i] - 4) / 6) * st((e.len[-1] - e.len[i] - 4) / 6); h = (st((o["band"] * 1.5 - d) / (o["band"] * .7)) * end * (g.sum(1) > 1) * nd.gaussian_filter(flesh.astype(float), n / 1000)[r[m], c[m]])[None, :, None]; out[:, r[m], c[m]] = v * (1 - h) + y * h; put[r[m], c[m]] = True
+            y = np.stack([(vs[l][j] * g[..., None]).sum(1) / np.maximum(g.sum(1), 1e-9)[:, None] for l in range(k)])
+            if o.get("tint"):                                                                     # 붉게 달아오른 테두리의 색조를 귀 안쪽의 살과 같게 한다. 밝기는 그대로 둔다
+                w_ = np.flatnonzero(np.abs(X - e.c).max(1) < 30); d_, i_ = e.near(X[w_], e.Y); a_, b_, z_ = e.flat(X[w_]); w_ = w_[(d_ > 4) & (d_ < 11) & (np.hypot(a_, b_) < np.hypot(ra[i_], rb[i_])) & flesh[r[w_], c[w_]] & (G[w_] @ e.e > .3)]; q_ = L[:, r[w_], c[w_]]
+                for l in range(k):
+                    if f == "lady-skin.png": t_ = np.median(q_[l] / (q_[l].mean(1, keepdims=True) + 1e-6), axis=0); u_ = y[l].mean(1, keepdims=True); y[l] = y[l] * (1 - o["tint"]) + u_ * t_ * o["tint"]
+                    else: t_ = np.median(q_[l] - q_[l].mean(1, keepdims=True), axis=0); u_ = y[l].mean(1, keepdims=True); y[l] = y[l] * (1 - o["tint"]) + (u_ + t_) * o["tint"]
+            end = st((e.len[i] - 4) / 6) * st((e.len[-1] - e.len[i] - 4) / 6); h = (st((o["band"] * 1.5 - d) / (o["band"] * .7)) * end * (g.sum(1) > 1) * nd.gaussian_filter(flesh.astype(float), n / 1000)[r[m], c[m]])[None, :, None]; out[:, r[m], c[m]] = v * (1 - h) + y * h; put[r[m], c[m]] = True
             print(f, "왼쪽" if e.side > 0 else "오른쪽", "띠의 화소 %d, 바뀐 크기 평균 %.1f, 가장 크게 %.0f" % (len(m), np.abs((y - v) * h).mean(), np.abs((y - v) * h).max()))
             if f == "lady-skin.png" and "hide" in o:                                             # 귀 뒤에서 머리에 붙은 자리: 귀의 가장자리보다 바깥이고 카메라에서 멀다
                 m = np.flatnonzero((np.abs(X - e.c).max(1) < 45)); a, b, z = e.flat(X[m]); an = np.degrees(np.arctan2(b, a)) % 360; ra_, rz_ = np.interp(an, e.A, np.hypot(ra, rb), left=99, right=99), np.interp(an, e.A, rz); ho = np.hypot(a, b) - ra_; x = st((ho - .5) / 1) * st((rz_ - z - .3) / 1.5) * st((o["hide"]["reach"] - ho) / 5) * st((an - o["hide"]["arc"][0]) / 8) * st((o["hide"]["arc"][1] - an) / 8); lum = L[0, r[m], c[m]].mean(-1); x *= st((lum - o["hide"]["over"]) / 15); col = np.array(o["hide"]["color"], float); out[0, r[m], c[m]] = out[0, r[m], c[m]] * (1 - x[:, None]) + col * x[:, None]; put[r[m][x > 0], c[m][x > 0]] = True; print("   귀 뒤의 밝은 조각 %d화소를 그늘로 덮음" % (x > .3).sum())
