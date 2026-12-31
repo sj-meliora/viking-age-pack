@@ -15,7 +15,8 @@ var camera: Button
 var on := false
 var still := TextureRect.new()
 var menu := Control.new()
-var items: Array[Button] = []
+var say := Label.new()
+var items: Array[Button] = [] # 설정, 메인 화면으로
 var _asleep := []          # [보이지 않는 화면, 하던 방식]
 var _left := -1            # 그림을 걷기까지 남은 장 수
 var _tw: Tween
@@ -50,14 +51,17 @@ func setup(m) -> void:
 	add_child(menu)
 	menu.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	menu.hide()
+	menu.gui_input.connect(_tap)
 	menu.add_child(_dim())
-	for it in [["계속하기", close], ["설정", func(): main.settings_ui.panel.visible = true], ["메인 화면으로", home]]:
+	say.text = "화면을 누르면 이어집니다"
+	say.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	say.add_theme_font_size_override("font_size", 28)
+	menu.add_child(say)
+	for it in [["설정", func(): main.settings_ui.panel.visible = true], ["메인 화면으로", home]]:
 		var b: Button = main._button(menu, it[0], it[1])
 		Look.bare(b)
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.add_theme_font_size_override("font_size", 34)
 		items.append(b)
-	items[0].draw.connect(func(): items[0].draw_line(Vector2(0, items[0].size.y - 12), Vector2(300, items[0].size.y - 12), Look.GOLD, 2.0, true))
 	var d: Button = main._button(menu, "디버그", func():
 		main.set_debug(not main.debug_on, true)
 		close())
@@ -87,10 +91,23 @@ func _layout() -> void:
 	var left := maxf(76.0, Look.inset(self).x + 24.0)
 	var h := maxf(92.0, 9.7 * main.act_ui._mm()) # 엄지로 누를 크기 (interact_ui.gd의 MM)
 	for i in items.size():
-		items[i].size = Vector2(420, h)
-		items[i].position = Vector2(left, size.y * 0.5 + (i - items.size() * 0.5) * h)
+		# 누르는 자리를 글자의 폭에 맞춘다. 옆을 눌렀을 때 메인 화면으로 가지 않고 이어지게 한다
+		items[i].size = Vector2(items[i].get_theme_default_font().get_string_size(items[i].text, HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x + 48.0, h)
+		items[i].position = Vector2(left - 24.0, 40.0 + i * h) # 엄지가 쉬는 아래쪽을 피해 왼쪽 위에 둔다
+	say.size = Vector2(size.x, 40)
+	say.position = Vector2(0, size.y * 0.86 - 20.0)
 	main.btn_debug.size = Vector2(130, 78)
-	main.btn_debug.position = Vector2(size.x - 18.0 - 130.0, size.y - 18.0 - 78.0)
+	main.btn_debug.position = Vector2(left - 35.0, 40.0 + items.size() * h + 8.0)
+
+# 아무 데나 누르면 이어진다 (사용자가 정함, 2026-12-31): "계속하기"를 따로 두었더니 "메인 화면으로"를 잘못 누르는 일이 잦았다.
+# 뗄 때 이어서, 누른 손가락이 조이스틱이나 카메라를 잡지 않는다. 설정이 떠 있으면 설정만 닫는다
+var _down := false
+func _tap(e: InputEvent) -> void:
+	if not (e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT): return
+	if e.pressed: _down = true
+	elif _down:
+		_down = false
+		back()
 
 func can() -> bool:
 	return main.booted and not on and not main.at_title() and not (main.bench != null and main.bench.running)
@@ -98,6 +115,7 @@ func can() -> bool:
 func open() -> void:
 	if not can(): return
 	on = true
+	_down = false
 	_left = -1
 	main.input.asleep = true # 누르고 있던 손가락을 놓는다
 	main.act_ui.press_i = -1
@@ -183,7 +201,7 @@ func _unhandled_key_input(e: InputEvent) -> void:
 	if e.is_action_pressed("ui_cancel"): back()
 
 func _process(_dt: float) -> void:
-	if on: for c in items + [main.btn_debug]: c.visible = not main.settings_ui.panel.visible
+	if on: for c in items + [main.btn_debug, say]: c.visible = not main.settings_ui.panel.visible
 	if _left > 0:
 		_left -= 1
 		if _left == 0:

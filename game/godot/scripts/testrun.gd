@@ -5217,6 +5217,14 @@ func _pause() -> void:
 	var p: PauseUI = main.pause_ui
 	var wait := func(n: int) -> void:
 		for i in n: await get_tree().process_frame
+	var tap := func(at: Vector2) -> void: # 화면을 실제로 누른다. at은 화면에서의 비율
+		for down in [true, false]:
+			var e := InputEventMouseButton.new()
+			e.button_index = MOUSE_BUTTON_LEFT
+			e.position = get_viewport().get_visible_rect().size * at
+			e.global_position = e.position
+			e.pressed = down
+			get_viewport().push_input(e, true)
 	main.set_debug(false)
 	main.paused = false
 	Engine.max_fps = 0
@@ -5244,7 +5252,7 @@ func _pause() -> void:
 		if was != [main.hero.global_transform, main.camera.global_transform, main.world.day_k, main.talk.t]: bad.append("%s: 멈춘 동안 나아감" % where)
 		if main.input.vector().m != 0.0 and main.input.override == null: bad.append("%s: 멈춘 동안 조작이 먹음" % where)
 		var busy := [main.ride.busy(), main.talk.busy()]
-		p.items[0].pressed.emit()
+		tap.call(Vector2(0.6, 0.4))
 		if p.on or get_tree().paused or main.input.asleep or not p.bar.visible: bad.append("%s: 이어지지 않음" % where)
 		await wait.call(8)
 		if busy != [main.ride.busy(), main.talk.busy()]: bad.append("%s: 하던 일이 끊김" % where)
@@ -5252,14 +5260,24 @@ func _pause() -> void:
 	# 사진은 메뉴 밖에 있고, 두 버튼이 겹치지 않는다. 엄지로 누를 만큼 크다
 	var cr := p.camera.get_global_rect()
 	if cr.intersects(p.button.get_global_rect()) or not main.input._blocked(cr.get_center()) or cr.size.x < 78.0: bad.append("사진 버튼의 자리")
+	# "메인 화면으로"의 바로 옆과 조이스틱의 자리는 이어지는 자리다
+	for at in [Vector2(p.items[1].get_global_rect().end.x + 12.0, p.items[1].get_global_rect().get_center().y), main.input.rest]:
+		p.open()
+		await wait.call(1)
+		tap.call(at / get_viewport().get_visible_rect().size)
+		if p.on or main.at_title(): bad.append("%s를 눌러도 이어지지 않음" % at)
 	# 뒤로 가기의 차례: 놀이 → 멈춤 → 설정 닫기 → 이어하기, 확대 지도 닫기
 	main.talk.cancel()
 	p.back()
 	if not p.on: bad.append("뒤로 가기로 멈추지 않음")
-	p.items[1].pressed.emit()
+	p.items[0].pressed.emit()
 	await wait.call(2)
-	if not main.settings_ui.panel.is_visible_in_tree() or p.items[0].visible: bad.append("설정이 열리지 않거나 차례표와 겹침")
+	if not main.settings_ui.panel.is_visible_in_tree() or p.say.visible: bad.append("설정이 열리지 않거나 차례표와 겹침")
 	if main.settings_ui.panel.get_combined_minimum_size().y > 700.0: bad.append("설정 창이 화면보다 큼: %.0f" % main.settings_ui.panel.get_combined_minimum_size().y)
+	tap.call(Vector2(0.97, 0.5))
+	if main.settings_ui.panel.visible or not p.on: bad.append("설정의 바깥을 눌러도 설정만 닫히지 않음")
+	p.items[0].pressed.emit()
+	await wait.call(2)
 	var pick: Button = main.settings_ui.picks["조이스틱"]
 	pick.pressed.emit()
 	var cfg := ConfigFile.new()
@@ -5285,7 +5303,7 @@ func _pause() -> void:
 	_to_sea()
 	await wait.call(4)
 	p.open()
-	p.items[2].pressed.emit()
+	p.items[1].pressed.emit()
 	if p.on or get_tree().paused or not main.at_title() or main.sea.on or main.ride.busy(): bad.append("원해에서 메인 화면으로 가지 못함")
 	if p.bar.visible or not main.input.asleep: bad.append("메인 화면에 놀이의 버튼이 남음")
 	p.notification(NOTIFICATION_APPLICATION_PAUSED)
@@ -5318,7 +5336,7 @@ func _pausefilm() -> void:
 	p.open()
 	for i in 14: await RenderingServer.frame_post_draw
 	_save(out.path_join("pause.png"))
-	p.items[1].pressed.emit()
+	p.items[0].pressed.emit()
 	for i in 3: await RenderingServer.frame_post_draw
 	_save(out.path_join("settings.png"))
 	p.close()
