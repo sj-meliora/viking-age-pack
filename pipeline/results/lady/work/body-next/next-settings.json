@@ -1,5 +1,5 @@
 {
- "note": "0.1.239 다음 시험판의 설정. 승인되면 lady.json에 합친다. 차례: chinseam.py(0.1.239의 가림 값을 고치기 전의 모델에서) → earrim.py → neckcone.py → jawtone.py → facelock.py. 게임에 넣을 때 lady-day.json의 look에 marked: true를 적는다. 값은 모두 Claude가 정했다",
+ "note": "0.1.239 다음 시험판의 설정. 승인되면 lady.json에 합친다. 차례: chinseam.py(0.1.239의 가림 값을 고치기 전의 모델에서) → earrim.py → neckcone.py → jawtone.py → (이 판을 한낮에 여러 방향에서 찍기) → jawblend.py → facelock.py. 게임에 넣을 때 lady-day.json의 look에 marked: true를 적는다. 값은 모두 Claude가 정했다",
  "chin_seam": {
   "touch": 1.5,
   "hold": 5,
@@ -98,5 +98,46 @@
   "ear_right": true,
   "ears": true,
   "jaw_line": true
+ },
+ "jaw_blend": {
+  "hue": 20,
+  "light": 11,
+  "face": [
+   7,
+   18
+  ],
+  "neck": [
+   45,
+   85
+  ],
+  "front": [
+   0.35,
+   0.0
+  ],
+  "rear": [
+   -0.02,
+   0.005
+  ],
+  "gain": 1.15,
+  "most": 1.2,
+  "top": 1.515,
+  "calm": [
+   [
+    3,
+    1.6
+   ],
+   [
+    5,
+    1.8
+   ]
+  ],
+  "share": [
+   0.7,
+   0.2
+  ],
+  "lobe": [
+   4,
+   30
+  ]
  }
 }
