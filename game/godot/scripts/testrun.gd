@@ -143,7 +143,7 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not (args.get("test", "") == "bench" and args.has("pace")) and not args.get("test", "") in ["title", "boot", "plant", "keep", "motion", "camera", "animals", "people", "use", "interact", "talk", "lines", "voice", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "walkto", "debugui"]:
+	if not (args.get("test", "") == "bench" and args.has("pace")) and not args.get("test", "") in ["title", "ring", "boot", "plant", "keep", "motion", "camera", "animals", "people", "use", "interact", "talk", "lines", "voice", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "walkto", "debugui"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -199,6 +199,7 @@ func _ready() -> void:
 		"debugui": await _debugui()
 		"uifilm": await _uifilm()
 		"title": await _title()
+		"ring": _ring()
 		"firsttime": await _firsttime()
 		"titlefilm": await _titlefilm()
 		"boot": _boot()
@@ -5118,6 +5119,46 @@ func _uifilm() -> void:
 		main.hush() # 원해로 나갈 때 뜨는 안내 글을 지운다
 		for i in 6: await RenderingServer.frame_post_draw # 하늘빛을 다시 굽는다
 		_save(out.path_join(name + ".png"))
+
+# 조이스틱의 시험 (#99, #101): 대면 펴지고, 76%를 넘기면 금빛이 되고, 떼면 접히고, 가만히 있으면 다시 그리지 않는지. 쉬는 자리와 크기는 그대로인지
+func _ring() -> void:
+	var bad := []
+	var pad := PlayerInput.new()
+	add_child(pad)
+	pad.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	pad.size = Vector2(1560, 720)
+	pad.set_process(false)
+	var run := func(n: int) -> void:
+		for i in n:
+			if pad.is_processing(): pad._process(1.0 / 30.0)
+	var touch := func(p: Vector2, on: bool) -> void:
+		var e := InputEventScreenTouch.new()
+		e.index = 0; e.position = pad.get_global_transform_with_canvas() * p; e.pressed = on
+		pad._input(e)
+	var drag := func(p: Vector2) -> void:
+		var e := InputEventScreenDrag.new()
+		e.index = 0; e.position = pad.get_global_transform_with_canvas() * p
+		pad._input(e)
+	var c := Vector2(300, 480)
+	if pad.radius != 95.0: bad.append("고리의 크기 %.1f" % pad.radius)
+	if pad.open != 0.0 or pad.is_processing(): bad.append("처음부터 펴져 있음")
+	touch.call(c, true)
+	run.call(1)
+	if pad.open <= 0.0 or pad.open >= 1.0: bad.append("펴지는 사이가 없음 %.2f" % pad.open)
+	run.call(10)
+	if pad.open != 1.0 or pad.ring_c != c: bad.append("손가락의 자리에서 펴지지 않음")
+	if pad.is_processing(): bad.append("다 펴졌는데 계속 그림")
+	drag.call(c + Vector2(0, -0.5 * pad.radius)); run.call(10)
+	if pad.warm != 0.0 or pad.vector().run: bad.append("걷는데 금빛")
+	drag.call(c + Vector2(0, -0.9 * pad.radius)); run.call(10)
+	if pad.warm != 1.0 or not pad.vector().run: bad.append("뛰는데 금빛이 아님")
+	touch.call(c, false); run.call(10)
+	if pad.open != 0.0 or pad.warm != 0.0 or pad.is_processing(): bad.append("떼어도 접히지 않음")
+	touch.call(c, true); run.call(10)
+	pad.asleep = true; run.call(10)
+	if pad.open != 0.0: bad.append("메인 화면에서 접히지 않음")
+	pad.queue_free()
+	print("조이스틱 시험: ", "통과" if bad.is_empty() else str(bad))
 
 # 메인 화면의 시험 (#100): 장면마다 계절과 시각이 맞는지, 놀이의 화면이 숨고 조작이 막히는지, 버튼이 충분히 크고 겹치지 않는지,
 # 무작위로 고를 때 같은 것이 잇달아 나오지 않는지, 시작을 누르면 카메라가 튀지 않고 놀이의 자리로 가는지, 재기가 늘 여름에서 도는지
