@@ -3,7 +3,7 @@
     python3 pipeline/body/newspot.py <설정.json> <모델 폴더> <새 그림 폴더,...> <게임에 있는 판의 그림 폴더,...> <나갈 폴더>
 
 새 그림과 게임에 있는 판의 그림에서 저마다 잔무늬(조금 흐린 밝기에서 많이 흐린 밝기를 뺀 것)를 구한다. 새 그림의 잔무늬가 그 곁(near mm)에 본래 있던 잔무늬보다 센 만큼만 새로 생긴 흠으로 보고, 그만큼을 텍스처에서 뺀다. 본래 있던 살결과 주름은 바뀌지 않는다.
-설정 new_spot: shots 쓸 그림, band 잔무늬를 구할 때 흐리는 두 폭(mm), y 고칠 높이의 범위(m), near 본래의 잔무늬를 찾는 거리(mm), least 이보다 약한 것은 두는 한도(log2), deep 윤곽에서 떨어질 거리(mm), spread 텍스처에 쓸 때 흐리는 폭([살, 몸] 칸), most 한 번에 바꾸는 한도(log2), ear 텍스처를 건드리지 않을 귀(-1 오른쪽), lobe 그 귀에서도 고칠 자리 [x, y, z, 반지름](m), rim 머리카락과 맞닿은 목의 가장자리가 안쪽보다 밝으면 안쪽에 맞춰 어둡게 한다: shots, wide 가장자리의 폭(mm), look 견줄 안쪽의 폭(mm), y 높이의 범위(m), reach 머리카락 밑으로 이어 칠할 거리(칸), most 한도(단), doubt 다른 그림에서 가장자리가 아닌 살로 보인 칸을 덜 고치는 무게, flat 머리카락이 물러나 새로 드러난, 본래 그림이 거친 자리 [x, y, z, 반지름(m), 몫]: 그 자리의 살을 밝기가 몫째인 색으로 고르게 맞춘다
+설정 new_spot: shots 쓸 그림, band 잔무늬를 구할 때 흐리는 두 폭(mm), y 고칠 높이의 범위(m), near 본래의 잔무늬를 찾는 거리(mm), least 이보다 약한 것은 두는 한도(log2), deep 윤곽에서 떨어질 거리(mm), spread 텍스처에 쓸 때 흐리는 폭([살, 몸] 칸), most 한 번에 바꾸는 한도(log2), ear 텍스처를 건드리지 않을 귀(-1 오른쪽), lobe 그 귀에서도 고칠 자리 [[x, y, z, 반지름], ...](m), rim 머리카락과 맞닿은 목의 가장자리가 안쪽보다 밝으면 안쪽에 맞춰 어둡게 한다: shots, wide 가장자리의 폭(mm), look 견줄 안쪽의 폭(mm), y 높이의 범위(m), reach 머리카락 밑으로 이어 칠할 거리(칸), most 한도(단), doubt 다른 그림에서 가장자리가 아닌 살로 보인 칸을 덜 고치는 무게, flat 머리카락이 물러나 새로 드러난, 본래 그림이 거친 자리 [x, y, z, 반지름(m), 몫, 면(없으면 모든 살, 1 얼굴, 2 목)]: 그 자리의 살을 밝기가 몫째인 색으로 고르게 맞춘다(몫이 1보다 크면 그만큼(mm) 흐린 제 그늘에 맞춘다)
 """
 import json, os, shutil, sys
 import cv2
@@ -30,7 +30,7 @@ def rim(o, gl, find, new, t):
 
 def main(cfg, src, new, base, dst):
     c = json.load(open(cfg)); o = c["new_spot"]; gl = K.model(src); img = {1: "lady-skin.png", 2: "lady-swim-limb.png"}; T = {k: np.asarray(Image.open(os.path.join(src, f))).copy() for k, f in img.items()}; S = {k: (np.zeros(a.shape[:2] + (3,)), np.zeros(a.shape[:2])) for k, a in T.items()}; lum = np.array([.2126, .7152, .0722]); find = lambda fs, n: next((p for f in fs.split(",") for p in [os.path.join(f, "noon-%s.png" % n)] if os.path.exists(p)), None)
-    skin = next(p for p in gl.prims if p["name"] == "skin"); P = skin["pos"].astype(float); ear = FL.ears(P, c) & (P[:, 0] * o["ear"] > 0) & ((np.abs(P[:, 0]) > c["jaw_soft"]["out"][0]) | (P[:, 1] > c["jaw_soft"]["out"][1])); n = T[1].shape[0]; ear &= (np.linalg.norm(P - np.array(o["lobe"][:3]), axis=1) > o["lobe"][3]) if "lobe" in o else True; ears = np.zeros((n, n), np.uint8); cv2.fillPoly(ears, list(np.round(gl.uv["skin"][skin["tri"][ear[skin["tri"]].all(1)]] * n).astype(np.int32)), 1); shut = {1: cv2.dilate(ears, np.ones((7, 7), np.uint8)) > 0, 2: np.zeros(T[2].shape[:2], bool)}
+    skin = next(p for p in gl.prims if p["name"] == "skin"); P = skin["pos"].astype(float); ear = FL.ears(P, c) & (P[:, 0] * o["ear"] > 0) & ((np.abs(P[:, 0]) > c["jaw_soft"]["out"][0]) | (P[:, 1] > c["jaw_soft"]["out"][1])); n = T[1].shape[0]; ear &= np.all([np.linalg.norm(P - np.array(q[:3]), axis=1) > q[3] for q in o.get("lobe", [])] or [True], axis=0); ears = np.zeros((n, n), np.uint8); cv2.fillPoly(ears, list(np.round(gl.uv["skin"][skin["tri"][ear[skin["tri"]].all(1)]] * n).astype(np.int32)), 1); shut = {1: cv2.dilate(ears, np.ones((7, 7), np.uint8)) > 0, 2: np.zeros(T[2].shape[:2], bool)}
     for name in o["shots"]:
         a, b = find(new, name), find(base, name)
         if a is None or b is None: print("없음", name); continue
@@ -38,9 +38,9 @@ def main(cfg, src, new, base, dst):
         gn, gb = grain(f(a), use, mm, *o["band"]), grain(f(b), use, mm, *o["band"]); ln, lb = gn @ lum, nd.maximum_filter(np.abs(gb @ lum), 2 * int(round(o["near"] * mm)) + 1); part = np.maximum(1 - (lb + o["least"]) / np.maximum(np.abs(ln), 1e-4), 0); D = np.clip(-gn * part[..., None], -o["most"], o["most"])
         on = use & (at[..., 1] > o["y"][0]) & (at[..., 1] < o["y"][1]) & (face > .2) & (nd.distance_transform_edt(np.pad(use, 1))[1:-1, 1:-1] / mm > o["deep"]); E = np.abs(D[on]).max()
         for q in o.get("flat", []):
-            r = np.clip(2 - 2 * np.linalg.norm(at - np.array(q[:3]), axis=-1) / q[3], 0, 1) * flesh * (face > .1); k = r > .5
+            r = np.clip(2 - 2 * np.linalg.norm(at - np.array(q[:3]), axis=-1) / q[3], 0, 1) * (flesh if len(q) < 6 else who == q[5]) * (face > .1); k = r > .5
             if k.sum() < 12: continue
-            L = cv2.GaussianBlur(f(a), (0, 0), .6); b_ = L @ lum; t = np.quantile(b_[k], q[4]); goal = L[k][np.abs(b_[k] - t) <= np.sort(np.abs(b_[k] - t))[k.sum() // 6]].mean(0); D = D * (1 - r[..., None]) + np.clip(goal - L, -1.5, 1.5) * r[..., None]; on = on | (r > .02); print("%-5s 고르게 맞추는 자리 %4d칸, 목표에서 벗어난 정도 %.3f단" % (name, k.sum(), np.abs(b_[k] - t).mean()))
+            L = cv2.GaussianBlur(f(a), (0, 0), .6); b_ = L @ lum; w_ = (flesh if len(q) < 6 else who == q[5]).astype(np.float32); t = np.quantile(b_[k], min(q[4], 1)); goal = cv2.GaussianBlur(L * w_[..., None], (0, 0), q[4] * mm) / np.maximum(cv2.GaussianBlur(w_, (0, 0), q[4] * mm), 1e-3)[..., None] if q[4] > 1 else L[k][np.abs(b_[k] - t) <= np.sort(np.abs(b_[k] - t))[k.sum() // 6]].mean(0); D = D * (1 - r[..., None]) + np.clip(goal - L, -1.5, 1.5) * r[..., None]; on = on | (r > .02); print("%-5s 고르게 맞추는 자리 %4d칸, 목표에서 벗어난 정도 %.3f단" % (name, k.sum(), np.abs(b_[k] - t).mean()))
         print("%-5s 새로 생긴 잔무늬 %4d칸, 가장 센 곳 %.3f단" % (name, (part[on] > 0).sum(), E))
         for j in (1, 2):
             k = on & (who == j); s = T[j].shape[0]; x = np.clip((uv[k] * s).astype(int), 0, s - 1); v = face[k] ** 2; np.add.at(S[j][0], (x[:, 1], x[:, 0]), D[k] * v[:, None]); np.add.at(S[j][1], (x[:, 1], x[:, 0]), v)
