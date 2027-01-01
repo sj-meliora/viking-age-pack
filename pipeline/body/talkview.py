@@ -4,7 +4,7 @@
 
 - 폰에서 사용자가 보는 것과 같은 화면이다: 게임의 말 걸기(talk.gd)로 "이야기하기"를 고르고, 손가락으로 돌린 것처럼 카메라를 돌려 찍는다
   (--test=talkfilm, 폰의 화면 크기 2340x1080). 빛, 그림자, 톤 매핑, 시선이 모두 게임의 것이다.
-- glb마다 같은 폴더의 <이름>-limb.png와 함께 게임의 assets/people/에 넣고 찍은 뒤, 저장소의 결과(설정의 views.restore)로 되돌린다.
+- glb마다 같은 폴더의 텍스처(몸, 얼굴, 머리카락, 목의 비틀림)와 함께 게임의 assets/people/에 넣고 찍은 뒤, 저장소의 결과(설정의 views.restore)로 되돌린다.
   게임 폴더는 GAME 환경 변수로 바꿀 수 있다(빌드처럼 푼 사본에서 찍을 때).
 - 상대는 말하는 동안 이쪽을 보느라 고개를 돌린다. 그래서 돌린 각이 아니라, 얼굴이 향한 쪽에서 잰 카메라의 각(testrun.gd의 SEEN 줄)으로 영상의 장을 고른다.
 - 첫 줄은 원본(도는 영상의 장), 다음 줄부터 glb의 판이다. 칸마다 머리의 크기와 자리가 같다(1 m의 화소와 머리 가운데의 자리로 맞춘다).
@@ -25,9 +25,9 @@ def shoot(T, glb, out, time, reuse):
     """glb를 게임에 넣고 각도마다 찍는다. 반환: [(그림, 각, 위아래, x, y, 1 m의 화소)]"""
     os.makedirs(out, exist_ok=True); log = os.path.join(out, "film.log")
     if not (reuse and os.path.exists(log)):
-        people = os.path.join(GAME, "assets", "people"); base = os.path.splitext(os.path.basename(glb))[0]
-        for src in (glb, os.path.join(os.path.dirname(glb), base + "-limb.png")):
-            if os.path.exists(src): shutil.copy(src, people)
+        people = os.path.join(GAME, "assets", "people")
+        import views
+        for src in [glb] + views.beside(glb): shutil.copy(src, people)
         with open(os.path.join(out, "import.log"), "w") as f: subprocess.run([GODOT, "--headless", "--path", GAME, "--import"], stdout=f, stderr=subprocess.STDOUT, timeout=1500)
         shots = ",".join("face:2:%g" % a if a else "face:2" for a in T["shots"])
         with open(log, "w") as f:
