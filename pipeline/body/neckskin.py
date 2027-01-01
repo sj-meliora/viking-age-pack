@@ -17,8 +17,10 @@ neckgrain.py는 정면 사진 한 조각의 결을 난수로 입혔는데 그 �
 shade (--shade가 쓴다): broad 차이를 펴는 폭(mm), most 고치는 양의 한도(2의 거듭제곱), light와 hue 밝기와 색의 차이 가운데 고칠 몫, face 얼굴에서 [다 고치는, 그대로 두는] 맞닿은 선에서의 거리(mm), fade 목에서 [다 고치는, 그대로 두는] 높이(mm), least 그림에서 이만큼은 보인 칸만 쓰는 정도, red 붉어지는 쪽으로 고치는 양의 한도(영상의 붉은 옷이 목에 번져 있다). 지도의 한계(0~255)에 걸리면 세 색을 함께 옮긴다. 한 색만 잘리면 붉은 얼룩이 생긴다
 side 목의 옆에서 [다 고치는, 그대로 두는] 가운데에서의 거리(mm). 어깨는 텍스처가 늘어나 있어서 결을 넣으면 줄무늬가 된다
 join (--join이 쓴다): 맞닿은 선에서 얼굴과 목의 밝기와 색이 갑자기 달라지는 만큼(영상에 있는 차이는 뺀다)을 각도별 빛 지도에서 양쪽에 share로 나누어 없앤다. wide 선의 양쪽을 재는 폭(mm), along 선을 따라 펴는 폭(mm), face와 neck 고친 양이 0이 되는 거리(mm), most 한도(2의 거듭제곱), enough 이만큼은 보인 자리만 쓰는 정도, rear 귓불 밑에서 [다 고치는, 그대로 두는] 거리(mm). 턱 끝 쪽까지 고치면 턱이 목을 가리는 선을 단차로 잘못 재서 밝은 줄이 생긴다
+rear 목의 뒤쪽에서는 영상의 결을 쓰지 않는다: 앞뒤 자리(mm)가 [이보다 앞이면 다 쓰고, 이보다 뒤면 안 쓴다]. 뒤쪽의 영상에는 머리카락의 자국이 섞여 있어서 세로줄로 보인다. 그 자리는 만든 결로 채운다
 hem (--hem이 쓴다): 안으로 들인 자락의 가장자리가 화면에 가는 조각으로 남는 것을, 바로 옆의 살빛에 맞춘다. moved 이만큼(mm) 넘게 옮긴 자락만, lift 목에서 이 높이(mm)보다 떨어진 살(귓불)은 둘레로 치지 않는다, beside 둘레를 재는 폭(mm), most 한도(2의 거듭제곱)
 sliver (--sliver가 쓴다): 귓불 바로 밑에 낀 가늘고 밝은 조각을 둘레의 그늘에 맞춘다. thin 이 폭(mm)보다 가는 조각만, least 이만큼(2의 거듭제곱) 넘게 밝은 것만, most 한도, share 고칠 몫, side 왼쪽 귀는 1, 오른쪽 귀는 -1, reach 귓불 밑에서 [다 고치는, 그대로 두는] 거리(mm)
+settle (--settle <설정> <들이기 전 폴더> <이 판> <나갈 폴더> <들이기 전의 사진> <이 판의 사진>이 쓴다): 자락을 들인 자리의 둘레만, 들이기 전의 화면에서 보이던 명암으로 되돌린다. moved 이만큼(mm) 넘게 달라진 자리, reach 그 둘레(mm), smooth 앞 그림을 펴는 폭(mm), fine 이 판의 그림을 펴는 폭(mm), rear 귓불 뒤의 찢긴 조각은 따라 하지 않도록 앞뒤 자리(mm)로 [다 고치는, 그대로 두는] 한계, most 한도(2의 거듭제곱)
 --mend는 새로 드러난 목의 칸과, 안으로 들인 자락의 가장자리(fold)를 둘레의 살빛으로 채운다
 """
 import hashlib, json, os, sys
@@ -93,7 +95,7 @@ def main(cfg, src, dst, shot):
                     if have[i:i + t, j:j + t].min() > .6: a_ = lum[i:i + t, j:j + t]; P2 += np.abs(np.fft.fft2((a_ - a_.mean()) * w2)) ** 2; cn += 1
             z = rng.standard_normal((n, n)); fy, fx = np.fft.fftfreq(n), np.fft.fftfreq(n); amp = nd.map_coordinates(np.fft.fftshift(np.sqrt(P2 / max(cn, 1))), np.meshgrid(fy * t + t / 2, fx * t + t / 2, indexing="ij"), order=1, mode="nearest"); spec = np.fft.ifft2(np.fft.fft2(z) * amp).real; spec /= spec.std(); level = np.median([lum[i:i + t, j:j + t].std() for i in range(0, n - t, t // 2) for j in range(0, n - t, t // 2) if have[i:i + t, j:j + t].min() > .6]); den0 = den; print("  결을 잰 조각 %d, 결의 세기 %.3f" % (cn, level))
         made = spec if den == den0 else nd.zoom(spec, den / den0, order=1)[:n, :n] if den > den0 else spec; made = np.pad(made, ((0, n - made.shape[0]), (0, n - made.shape[1])), mode="wrap") if made.shape[0] < n else made
-        d = near.query(q["X"])[0] * 1000; off = grid(st((d - o["seam"][0]) / (o["seam"][1] - o["seam"][0]))); have = have * off                                    # 턱선 가까이의 영상에는 턱이 드리운 그늘의 가장자리가 들어 있다. 거기서는 만든 결만 얹는다
+        d = near.query(q["X"])[0] * 1000; off = grid(st((d - o["seam"][0]) / (o["seam"][1] - o["seam"][0]))); have = have * off * (grid(st((X[:, 2] - o["rear"][1]) / (o["rear"][0] - o["rear"][1]))) if "rear" in o else 1)                                    # 턱선 가까이의 영상에는 턱이 드리운 그늘의 가장자리가 들어 있다. 거기서는 만든 결만 얹는다
         new = y0 * have[..., None] + (made * level * np.sqrt(np.clip(1 - have ** 2, 0, 1)) * o["fill"])[..., None]; im = np.asarray(Image.open(src + "/" + f)).copy(); I = np.log2(np.maximum(S.lin(im[..., :3] / 255.), 1e-4)); cur = S.lab(S.lin(im[..., :3] / 255.)); ok = on * (cur[..., 1] > 3) * (cur[..., 2] > 6); ok = nd.binary_opening(ok > 0, iterations=1).astype(float); wide = bl(I * ok[..., None], o["broad"]) / np.maximum(bl(ok, o["broad"]), 1e-3)[..., None]; old = I - wide
         h = st((X[:, 1] - o["fade"][1]) / (o["fade"][0] - o["fade"][1])) * beside(X, o) if name == "limb" else st((o["face"][1] - d) / (o["face"][1] - o["face"][0])) * st((q["N"][:, 1] - o["down"][1]) / (o["down"][0] - o["down"][1])); edge = nd.distance_transform_edt(ok > 0)[r, k_] / den; h = h * st((edge - .6) / 1.2) if name == "limb" else h; K = grid(h)
         I2 = I + K[..., None] * (new * o["gain"] - old * (off * o["swap"] if name == "limb" else 0 * off)[..., None]); far, at = nd.distance_transform_edt(on == 0, return_indices=True); pad = (on == 0) & (far < 6) & (K[tuple(at)] > 0); rgb = S.srgb(2. ** I2) if hasattr(S, "srgb") else (lambda L_: np.where(L_ > .0031308, 1.055 * np.maximum(L_, 1e-9) ** (1 / 2.4) - .055, 12.92 * L_))(2. ** I2); hit = K > 0; out = im.copy(); out[..., :3][hit] = np.clip(rgb[hit] * 255 + .5, 0, 255).astype(np.uint8); out[..., :3][pad] = out[..., :3][at[0][pad], at[1][pad]]; Image.fromarray(out).save(dst + "/" + f); print("  고친 칸 %d" % hit.sum())
@@ -243,4 +245,42 @@ def sliver(cfg, src, dst, shots):
     im = raw.copy(); r, x = q["r"][near], q["c"][near]; v = S.lin(im[r, x, :3] / 255.) * 2 ** D[:, None]; v = np.where(v <= .0031308, v * 12.92, 1.055 * np.maximum(v, 1e-9) ** (1 / 2.4) - .055); im[r, x, :3] = np.clip(np.round(v * 255), 0, 255); every, put = np.zeros((2, n, n), bool); every[q["r"], q["c"]] = True; put[r, x] = True; fd, ft = nd.distance_transform_edt(~every, return_indices=True); pad = ~every & (fd < 5) & put[tuple(ft)]; im[pad] = im[ft[0][pad], ft[1][pad]]; Image.fromarray(im).save(dst + "/lady-skin.png"); print("밝은 조각에서 고친 칸 %d, 가장 크게 %.2f" % ((D < -.02).sum(), D.min()))
 
 
-if __name__ == "__main__": sliver(*sys.argv[2:6]) if sys.argv[1] == "--sliver" else hem(*sys.argv[2:7]) if sys.argv[1] == "--hem" else mend(*sys.argv[2:6]) if sys.argv[1] == "--mend" else join(*sys.argv[2:6]) if sys.argv[1] == "--join" else shade(*sys.argv[2:6]) if sys.argv[1] == "--shade" else main(*sys.argv[1:5])
+def set_settle(cfg, old, src):
+    cv2.setNumThreads(1); gl, was = J.Glb(src + "/lady-swim.glb"), J.Glb(old + "/lady-swim.glb"); BOX.update(c=cfg, gl=gl, was=was, S=JL.seam(gl), So=JL.seam(was), src=src, old=old, Q=[texels(gl, n, Image.open(src + "/" + f).size[0], 1535, 1420) for n, f in (("skin", "lady-skin.png"), ("limb", "lady-swim-limb.png")) + TURN])
+
+
+def settled(a):
+    """자락을 들이기 전과 뒤를 같은 카메라로 찍은 두 그림에서, 들인 자리의 둘레가 몇 배 달라졌나(2의 거듭제곱, 색마다)"""
+    import facelock as FL
+    png, yaw = a; B = BOX; o = B["c"]["neck_skin"]["settle"]; d = json.load(open(png[1][:-4] + ".json")); m, w = JL.lay(B["gl"], B["S"], png[1], store(B["gl"], B["src"])), JL.lay(B["was"], B["So"], png[0], store(B["was"], B["old"])); mm = float(m["mm"]); I, G = (S.lin(np.asarray(Image.open(p).convert("RGB")) / 255.) for p in png)
+    flesh = lambda k: ((k["who"] == 1) | (k["who"] == 2)) & ~FL.ears(k["at"].reshape(-1, 3), B["c"]).reshape(k["who"].shape) & (k["at"][..., 2] * 1000 > o["rear"][1]); f0, f1 = flesh(w).astype(float), flesh(m).astype(float); moved = (f0 > 0) & (f1 > 0) & ((w["who"] != m["who"]) | (np.linalg.norm(w["at"] - m["at"], axis=-1) > o["moved"] / 1000)) & (np.abs(m["at"][..., 0]) > .035); moved = nd.binary_opening(moved, iterations=1)
+    if moved.sum() < 30: return yaw, None
+    bl = lambda X, u, k: cv2.GaussianBlur(X * u[..., None], (0, 0), k * mm) / np.maximum(cv2.GaussianBlur(u, (0, 0), k * mm), 1e-3)[..., None]; D = np.log2(np.maximum(bl(I, f0, o["smooth"]), 1e-4) / np.maximum(bl(G, f1, o["fine"]), 1e-4)); far = nd.distance_transform_edt(~moved) / mm; h = st((o["reach"] - far) / o["reach"]) * st((m["at"][..., 2] * 1000 - o["rear"][1]) / (o["rear"][0] - o["rear"][1])) * f1; out = []
+    for q, name in zip(B["Q"], ("skin", "limb", "skin", "limb")):
+        uv, dz = cast(B["gl"], q, name, d); i = np.round(uv).astype(int); j = np.flatnonzero((i >= 1).all(1) & (i[:, 0] < W_ - 1) & (i[:, 1] < H - 1)); y, x = i[j, 1], i[j, 0]; good = (np.abs(m["z"][y, x] - dz[j]) < .0015) & (m["who"][y, x] == (2 if name == "limb" else 1)) & (f1[y, x] > 0) & (h[y, x] > 0); j, y, x = j[good], y[good], x[good]; out.append((j, np.stack([nd.map_coordinates(D[..., k], [uv[j, 1], uv[j, 0]], order=1) for k in range(3)], 1), h[y, x], np.clip(m["face"][y, x], .02, 1)))
+    return yaw, out
+
+
+def settle(cfg, old, src, dst, was, now):
+    """자락을 들인 자리는 밝은 턱이 어두운 목과 바로 맞닿아 선이 된다. 들이기 전의 화면에서 보이던 부드러운 명암으로 그 자리만 되돌린다. 각도에 상관없는 몫은 살의 그림에, 각도마다 다른 몫은 빛 지도에 넣는다"""
+    c = C.config(cfg); o = c["neck_skin"]["settle"]; K = json.load(open(src + "/lady-day.json"))["look"]; t1, t2 = K["turn_at"][:2]; yaws = np.array([-t2, -t1, 0, t1, t2]); scale = [K["turn_at"][2], K.get("neck_turn", 1.)]; cams = json.load(open(now + "/cams.json")); jobs = [((was + "/noon-%s.png" % k, now + "/noon-%s.png" % k), v["yaw"]) for k, v in cams.items() if k != "warm" and os.path.exists(was + "/noon-%s.png" % k) and os.path.exists(now + "/noon-%s.png" % k)]; set_settle(c, old, src); [os.makedirs(store(g, f), exist_ok=True) for g, f in ((BOX["gl"], src), (BOX["was"], old))]; Q = BOX["Q"]
+    with mp.get_context("spawn").Pool(3, set_settle, (c, old, src)) as pool: R = [r for r in pool.map(settled, jobs) if r[1]]
+    os.makedirs(dst, exist_ok=True); N = [len(q["r"]) for q in Q]; base = []
+    for s_ in (0, 1):                                                                                    # 각도에 상관없는 몫
+        v, w, h = np.zeros((N[s_], 3)), np.zeros(N[s_]), np.zeros(N[s_])
+        for _, out in R: j, D, u, face = out[s_]; k = face ** 2; v[j] += D * k[:, None]; w[j] += k; h[j] = np.maximum(h[j], u)
+        X = Q[s_]["X"] * 1000; on = w > 0; t = cKDTree(X[on]); near = np.flatnonzero(t.query(X)[0] < 1.); e, i = t.query(X[near], k=12); g = np.exp(-(e / .35) ** 2 / 2) * np.minimum(w[on][i], 1); E = np.zeros((N[s_], 3)); E[near] = np.clip((v[on][i] / w[on][i][..., None] * g[..., None]).sum(1) / np.maximum(g.sum(1), 1e-9)[:, None], -o["most"], o["most"]) * ((h[on][i] * g).sum(1) / np.maximum(g.sum(1), 1e-9))[:, None]; base.append((X, E))
+    for s_, f in enumerate(("lady-skin.png", "lady-swim-limb.png")):
+        im = np.asarray(Image.open(src + "/" + f)).copy(); n = im.shape[1]; q = Q[s_]; E = base[s_][1]; on = np.flatnonzero(np.abs(E).max(1) > .004); r, x = q["r"][on], q["c"][on]; v = S.lin(im[r, x, :3] / 255.) * 2 ** E[on]; v = np.where(v <= .0031308, v * 12.92, 1.055 * np.maximum(v, 1e-9) ** (1 / 2.4) - .055); im[r, x, :3] = np.clip(np.round(v * 255), 0, 255); every, put = np.zeros((2, n, n), bool); every[q["r"], q["c"]] = True; put[r, x] = True; fd, ft = nd.distance_transform_edt(~every, return_indices=True); pad = ~every & (fd < 5) & put[tuple(ft)]; im[pad] = im[ft[0][pad], ft[1][pad]]; Image.fromarray(im).save(dst + "/" + f); print(f, "고친 칸 %d, 바꾼 크기 90%% %.2f, 가장 크게 %.2f" % (len(on), np.percentile(np.abs(E[on]), 90), np.abs(E[on]).max()))
+    for s_, (name, f) in enumerate(TURN):                                                                # 각도마다 다른 몫. 빛 지도는 칸이 성겨서 넓은 것만 담는다
+        q = Q[s_ + 2]; n = q["size"]; X = q["X"] * 1000; t = cKDTree(base[s_][0]); E = base[s_][1][t.query(X)[1]]; V, U = np.zeros((5, len(X), 3)), np.zeros((5, len(X)))
+        for yaw, out in R: j, D, u, face = out[s_ + 2]; lam = np.array([np.interp(np.clip(yaw, -t2, t2), yaws, np.eye(5)[k]) for k in range(5)]); g = lam[:, None] * np.clip(face, 0, 1); V[:, j] += ((np.clip(D, -o["most"], o["most"]) * u[:, None] - E[j])[None] * g[..., None]); U[:, j] += g
+        im = np.asarray(Image.open(src + "/" + f)); L = im.reshape(-1, n, n, im.shape[2]).astype(float).copy(); every = np.zeros((n, n), bool); every[q["r"], q["c"]] = True; fd, ft = nd.distance_transform_edt(~every, return_indices=True); pad = ~every & (fd < 4); big = 0
+        for k in range(5):
+            on = U[k] > .05
+            if not on.any(): continue
+            tr = cKDTree(X[on]); near = np.flatnonzero(tr.query(X)[0] < 2.5); e, i = tr.query(X[near], k=min(16, on.sum())); g = np.exp(-(e / 1.2) ** 2 / 2) * np.minimum(U[k][on][i], 1); D = (V[k][on][i] / U[k][on][i][..., None] * g[..., None]).sum(1) / np.maximum(g.sum(1), 1e-9)[:, None] * st((2.5 - e[:, 0]) / 2)[:, None]; big = max(big, np.abs(D).max()); l = L[k]; l[q["r"][near], q["c"][near], :3] = np.clip(l[q["r"][near], q["c"][near], :3] + D * 127 / scale[s_], 0, 255); l[pad] = l[ft[0][pad], ft[1][pad]]
+        Image.fromarray(np.clip(np.round(L), 0, 255).reshape(im.shape).astype(np.uint8)).save(dst + "/" + f); print(f, "각도마다 다른 몫, 가장 크게 %.2f" % big)
+
+
+if __name__ == "__main__": settle(*sys.argv[2:8]) if sys.argv[1] == "--settle" else sliver(*sys.argv[2:6]) if sys.argv[1] == "--sliver" else hem(*sys.argv[2:7]) if sys.argv[1] == "--hem" else mend(*sys.argv[2:6]) if sys.argv[1] == "--mend" else join(*sys.argv[2:6]) if sys.argv[1] == "--join" else shade(*sys.argv[2:6]) if sys.argv[1] == "--shade" else main(*sys.argv[1:5])
