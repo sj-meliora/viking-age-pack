@@ -31,6 +31,7 @@ def rim(o, gl, find, new, t):
 def main(cfg, src, new, base, dst):
     c = json.load(open(cfg)); o = c["new_spot"]; gl = K.model(src); img = {1: "lady-skin.png", 2: "lady-swim-limb.png"}; T = {k: np.asarray(Image.open(os.path.join(src, f))).copy() for k, f in img.items()}; S = {k: (np.zeros(a.shape[:2] + (3,)), np.zeros(a.shape[:2])) for k, a in T.items()}; lum = np.array([.2126, .7152, .0722]); find = lambda fs, n: next((p for f in fs.split(",") for p in [os.path.join(f, "noon-%s.png" % n)] if os.path.exists(p)), None)
     skin = next(p for p in gl.prims if p["name"] == "skin"); P = skin["pos"].astype(float); ear = FL.ears(P, c) & (P[:, 0] * o["ear"] > 0) & ((np.abs(P[:, 0]) > c["jaw_soft"]["out"][0]) | (P[:, 1] > c["jaw_soft"]["out"][1])); n = T[1].shape[0]; ear &= np.all([np.linalg.norm(P - np.array(q[:3]), axis=1) > q[3] for q in o.get("lobe", [])] or [True], axis=0); ears = np.zeros((n, n), np.uint8); cv2.fillPoly(ears, list(np.round(gl.uv["skin"][skin["tri"][ear[skin["tri"]].all(1)]] * n).astype(np.int32)), 1); shut = {1: cv2.dilate(ears, np.ones((7, 7), np.uint8)) > 0, 2: np.zeros(T[2].shape[:2], bool)}
+    M = [(np.zeros(T[q["side"]].shape[:2]), np.zeros(T[q["side"]].shape[:2])) for q in o.get("dim", [])]
     for name in o["shots"]:
         a, b = find(new, name), find(base, name)
         if a is None or b is None: print("없음", name); continue
@@ -39,9 +40,11 @@ def main(cfg, src, new, base, dst):
         on = use & (at[..., 1] > o["y"][0]) & (at[..., 1] < o["y"][1]) & (face > .2) & (nd.distance_transform_edt(np.pad(use, 1))[1:-1, 1:-1] / mm > o["deep"]); E = np.abs(D[on]).max()
         for q in o.get("flat", []):
             r = np.clip(2 - 2 * np.linalg.norm(at - np.array(q[:3]), axis=-1) / q[3], 0, 1) * (flesh if len(q) < 6 else who == q[5]) * (face > .1); k = r > .5
-            if len(q) > 6 and name not in q[6]: on = on & (r < .02); continue          # 적어 둔 그림에서만 재고, 다른 그림은 이 자리에 쓰지 않는다
             if k.sum() < 12: continue
-            L = cv2.GaussianBlur(f(a), (0, 0), .6); b_ = L @ lum; w_ = ((flesh if len(q) < 6 else who == q[5]) & (~k if len(q) > 6 else True)).astype(np.float32); t = np.quantile(b_[k], min(q[4], 1)); goal = cv2.GaussianBlur(L * w_[..., None], (0, 0), q[4] * mm) / np.maximum(cv2.GaussianBlur(w_, (0, 0), q[4] * mm), 1e-3)[..., None] if q[4] > 1 else L[k][np.abs(b_[k] - t) <= np.sort(np.abs(b_[k] - t))[k.sum() // 6]].mean(0); D = D * (1 - r[..., None]) + np.clip(goal - L, -1.5, 1.5) * r[..., None]; on = on | (r > .02); print("%-5s 고르게 맞추는 자리 %4d칸, 목표에서 벗어난 정도 %.3f단" % (name, k.sum(), np.abs(b_[k] - t).mean()))
+            L = cv2.GaussianBlur(f(a), (0, 0), .6); b_ = L @ lum; w_ = (flesh if len(q) < 6 else who == q[5]).astype(np.float32); t = np.quantile(b_[k], min(q[4], 1)); goal = cv2.GaussianBlur(L * w_[..., None], (0, 0), q[4] * mm) / np.maximum(cv2.GaussianBlur(w_, (0, 0), q[4] * mm), 1e-3)[..., None] if q[4] > 1 else L[k][np.abs(b_[k] - t) <= np.sort(np.abs(b_[k] - t))[k.sum() // 6]].mean(0); D = D * (1 - r[..., None]) + np.clip(goal - L, -1.5, 1.5) * r[..., None]; on = on | (r > .02); print("%-5s 고르게 맞추는 자리 %4d칸, 목표에서 벗어난 정도 %.3f단" % (name, k.sum(), np.abs(b_[k] - t).mean()))
+        for i, q in enumerate(o.get("dim", [])):                                          # 여러 각도에서 밝기가 달리 보이는 자리: 적어 둔 그림에서 둘레보다 밝은 만큼의 몫만 어둡게 한다
+            if name not in q["shots"]: continue
+            r = np.clip(2 - 2 * np.linalg.norm(at - np.array(q["at"][:3]), axis=-1) / q["at"][3], 0, 1) * (who == q["side"]) * (face > .1); k = r > .02; L = cv2.GaussianBlur(f(a) @ lum, (0, 0), .6); w_ = ((who == q["side"]) & (r <= .5)).astype(np.float32); goal = cv2.GaussianBlur(L * w_, (0, 0), q["wide"] * mm) / np.maximum(cv2.GaussianBlur(w_, (0, 0), q["wide"] * mm), 1e-3); s = T[q["side"]].shape[0]; x = np.clip((uv[k] * s).astype(int), 0, s - 1); e = (np.minimum(goal - L, 0) * r)[k]; np.add.at(M[i][0], (x[:, 1], x[:, 0]), e); np.add.at(M[i][1], (x[:, 1], x[:, 0]), 1.); print("%-5s 둘레보다 밝은 자리 %4d칸, 가장 밝은 곳 %.2f단" % (name, k.sum(), -e.min() if k.any() else 0))
         print("%-5s 새로 생긴 잔무늬 %4d칸, 가장 센 곳 %.3f단" % (name, (part[on] > 0).sum(), E))
         for j in (1, 2):
             k = on & (who == j); s = T[j].shape[0]; x = np.clip((uv[k] * s).astype(int), 0, s - 1); v = face[k] ** 2; np.add.at(S[j][0], (x[:, 1], x[:, 0]), D[k] * v[:, None]); np.add.at(S[j][1], (x[:, 1], x[:, 0]), v)
@@ -50,7 +53,10 @@ def main(cfg, src, new, base, dst):
         if os.path.abspath(src) != os.path.abspath(dst): shutil.copy(os.path.join(src, f), os.path.join(dst, f))
     if "rim" in o: rim(o, gl, find, new, T[2])
     for j, a in T.items():
-        v, w = S[j]; r = o["spread"][j - 1]; q = nd.gaussian_filter(w, r); G = np.stack([nd.gaussian_filter(v[..., i], r) for i in range(3)], -1) / np.maximum(q, 1e-9)[..., None]; k = (q > .01) & ~shut[j] & (np.abs(G).max(-1) > .004); a[k, :3] = np.clip(np.round(B.srgb(np.clip(B.lin(a[k][:, :3] / 255.) * 2 ** G[k], 0, 1)) * 255), 0, 255); Image.fromarray(a).save(os.path.join(dst, img[j])); print("%s: 고친 칸 %d, 가장 큰 변화 %.2f단" % (img[j], k.sum(), np.abs(G[k]).max() if k.any() else 0))
+        v, w = S[j]; r = o["spread"][j - 1]; q = nd.gaussian_filter(w, r); G = np.stack([nd.gaussian_filter(v[..., i], r) for i in range(3)], -1) / np.maximum(q, 1e-9)[..., None] * (q > .01)[..., None]
+        for c_, (e, n_) in zip(o.get("dim", []), M):
+            if c_["side"] == j: y = nd.gaussian_filter(n_, c_["spread"]); G = G + (c_["share"] * nd.gaussian_filter(e, c_["spread"]) / np.maximum(y, 1e-9) * (y > .01))[..., None]
+        k = ~shut[j] & (np.abs(G).max(-1) > .004); a[k, :3] = np.clip(np.round(B.srgb(np.clip(B.lin(a[k][:, :3] / 255.) * 2 ** G[k], 0, 1)) * 255), 0, 255); Image.fromarray(a).save(os.path.join(dst, img[j])); print("%s: 고친 칸 %d, 가장 큰 변화 %.2f단" % (img[j], k.sum(), np.abs(G[k]).max() if k.any() else 0))
 
 
 if __name__ == "__main__": main(*sys.argv[1:6])
