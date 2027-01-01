@@ -39,8 +39,9 @@ def main(cfg, src, new, base, dst):
         on = use & (at[..., 1] > o["y"][0]) & (at[..., 1] < o["y"][1]) & (face > .2) & (nd.distance_transform_edt(np.pad(use, 1))[1:-1, 1:-1] / mm > o["deep"]); E = np.abs(D[on]).max()
         for q in o.get("flat", []):
             r = np.clip(2 - 2 * np.linalg.norm(at - np.array(q[:3]), axis=-1) / q[3], 0, 1) * (flesh if len(q) < 6 else who == q[5]) * (face > .1); k = r > .5
+            if len(q) > 6 and name not in q[6]: on = on & (r < .02); continue          # 적어 둔 그림에서만 재고, 다른 그림은 이 자리에 쓰지 않는다
             if k.sum() < 12: continue
-            L = cv2.GaussianBlur(f(a), (0, 0), .6); b_ = L @ lum; w_ = (flesh if len(q) < 6 else who == q[5]).astype(np.float32); t = np.quantile(b_[k], min(q[4], 1)); goal = cv2.GaussianBlur(L * w_[..., None], (0, 0), q[4] * mm) / np.maximum(cv2.GaussianBlur(w_, (0, 0), q[4] * mm), 1e-3)[..., None] if q[4] > 1 else L[k][np.abs(b_[k] - t) <= np.sort(np.abs(b_[k] - t))[k.sum() // 6]].mean(0); D = D * (1 - r[..., None]) + np.clip(goal - L, -1.5, 1.5) * r[..., None]; on = on | (r > .02); print("%-5s 고르게 맞추는 자리 %4d칸, 목표에서 벗어난 정도 %.3f단" % (name, k.sum(), np.abs(b_[k] - t).mean()))
+            L = cv2.GaussianBlur(f(a), (0, 0), .6); b_ = L @ lum; w_ = ((flesh if len(q) < 6 else who == q[5]) & (~k if len(q) > 6 else True)).astype(np.float32); t = np.quantile(b_[k], min(q[4], 1)); goal = cv2.GaussianBlur(L * w_[..., None], (0, 0), q[4] * mm) / np.maximum(cv2.GaussianBlur(w_, (0, 0), q[4] * mm), 1e-3)[..., None] if q[4] > 1 else L[k][np.abs(b_[k] - t) <= np.sort(np.abs(b_[k] - t))[k.sum() // 6]].mean(0); D = D * (1 - r[..., None]) + np.clip(goal - L, -1.5, 1.5) * r[..., None]; on = on | (r > .02); print("%-5s 고르게 맞추는 자리 %4d칸, 목표에서 벗어난 정도 %.3f단" % (name, k.sum(), np.abs(b_[k] - t).mean()))
         print("%-5s 새로 생긴 잔무늬 %4d칸, 가장 센 곳 %.3f단" % (name, (part[on] > 0).sum(), E))
         for j in (1, 2):
             k = on & (who == j); s = T[j].shape[0]; x = np.clip((uv[k] * s).astype(int), 0, s - 1); v = face[k] ** 2; np.add.at(S[j][0], (x[:, 1], x[:, 0]), D[k] * v[:, None]); np.add.at(S[j][1], (x[:, 1], x[:, 0]), v)
