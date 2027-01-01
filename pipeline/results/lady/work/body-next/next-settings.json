@@ -1,0 +1,55 @@
+{
+ "note": "승인을 기다리는 시험판의 설정. 승인되면 pipeline/body/lady.json에 합친다. 0.1.252에서 옆모습의 턱선과 오른쪽 뒷목만 고쳤다(jawmeld.py)",
+ "jaw_meld": {
+  "box": [
+   1.438,
+   1.507
+  ],
+  "rear": -0.014,
+  "front": 0.072,
+  "side": 0.15,
+  "step": 0.6,
+  "seam": 1.8,
+  "face": 9,
+  "neck": 20,
+  "stiff": 0.02,
+  "calm": 3.5,
+  "bend": 14,
+  "nape": [
+   [
+    -0.0125,
+    0.0185
+   ],
+   [
+    1.456,
+    1.498
+   ]
+  ],
+  "most": 28,
+  "dark": 0.4,
+  "hair": -0.001,
+  "free": 7,
+  "hue": 0.006,
+  "lit": [
+   2.2,
+   1.6,
+   0.5
+  ]
+ },
+ "face_lock": {
+  "allow": {
+   "under_chin": true,
+   "ear_right": true,
+   "ears": true,
+   "jaw_line": true,
+   "lobe_tuck": true,
+   "jaw_meld": true
+  },
+  "edge": 0.013,
+  "down": 0.25,
+  "least": 1,
+  "pixel": 4,
+  "share": 0.005,
+  "tone": 4
+ }
+}

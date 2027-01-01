@@ -93,6 +93,7 @@ def main(cfg_path, old, new, out=None, mend=False):
             for h in v["hollow"]: ok |= (q >= h[0] * k_ - 1) & (q <= h[1] * k_ + 1) & (r >= h[2] * k_ - 1) & (r <= h[3] * k_ + 1)
         if L["allow"].get("ears"): ok |= ears(P, c)
         if L["allow"].get("jaw_line") and not layers: ok |= jaw(old + "/lady-swim.glb", P, c["jaw_tone"]["face"][1] + 3)
+        if L["allow"].get("jaw_meld") and layers: ok |= jaw(old + "/lady-swim.glb", P, c["jaw_meld"]["free"] + .5) & (np.abs(nn[:, 0]) > .25)          # 옆에서 본 턱선의 곁(jawmeld.py)
         hit = d[:, r, q] > L["least"]; wrong = hit & ~ok; print("%s: 바뀐 화소 %d개, 그 가운데 허락한 자리 밖 %d개(가장 크게 %d/255)" % (f, hit.any(0).sum(), wrong.any(0).sum(), d[:, r, q][wrong].max(initial=0)))
         if mend and wrong.any():
             raw = np.asarray(Image.open(new + "/" + f)).copy(); was = np.asarray(Image.open(old + "/" + f)); w = wrong.any(0)
