@@ -84,9 +84,6 @@ def main(cfg_path, old, new, out=None, mend=False):
     if L["allow"].get("chin_edge"):
         m_ = chin_edge(P0); d_ = np.abs(E["skin"]["POSITION"][:len(P0)].astype(float) - P0).max(1)[m_].max(initial=0); free["POSITION"] |= m_; free["NORMAL"] |= m_
         if d_ > .002: bad.append("턱 밑의 가장자리가 %.1f mm 옮겨짐" % (d_ * 1000))
-    if L["allow"].get("jaw_slope"):                                                                          # 귀 밑의 벽을 비탈로 편 자리(jawslope.py): 그 상자 안에서 most mm까지만
-        q = c["jaw_slope"]; B_, f_ = np.array(q["box"]), q["edge"]; X_ = np.abs(P0 * [1, 0, 0]) + P0 * [0, 1, 1]; m_ = ((X_ > B_[:, 0] - f_) & (X_ < B_[:, 1] + f_)).all(1); d_ = np.linalg.norm(E["skin"]["POSITION"][:len(P0)].astype(float) - P0, axis=1)[m_].max(initial=0); free["POSITION"] |= m_; free["NORMAL"] |= m_
-        if d_ > q["most"] / 1000 + .002: bad.append("귀 밑의 비탈이 %.1f mm 옮겨짐" % (d_ * 1000))
     lash = L["allow"].get("side_eye") and len(A["lash"]["POSITION"]) < len(E["lash"]["POSITION"])          # 속눈썹의 면을 더한 판: 더한 점이 모두 눈의 둘레에 있으면 된다
     if lash: print("메시 lash: 점 %d → %d개" % (len(A["lash"]["POSITION"]), len(E["lash"]["POSITION"]))); lids(E["lash"]["POSITION"].astype(float)).all() or bad.append("메시 lash가 눈 밖으로 나감")
     for n in A:

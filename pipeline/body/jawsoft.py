@@ -3,7 +3,7 @@
     python3 pipeline/body/jawsoft.py <설정.json> <모델 폴더> <그림 폴더,그림 폴더,...> <나갈 폴더>
 
 그림마다 계단은 남기고 살결만 지운 밝기(양방향 필터)와, 계단까지 흐린 밝기(가우스)의 차이를 구한다. 그 차이를 더하면 계단은 그늘이 되고 살결은 그대로 남는다. 여러 각도의 차이를 평균 내서 얼굴과 목의 텍스처에 함께 곱한다. 계단이 없는 자리에서는 차이가 0이라서 바뀌지 않는다.
-설정 jaw_soft: shots 쓸 그림(카메라 이름), zone [[높이의 범위], [앞뒤의 범위]](m), reach 두 면이 만나는 선에서 [다 고치는 거리, 그만두는 거리](mm), areas 선의 곁이 아니어도 계단을 펼 목의 자리 [{side 쪽, box 가로(바깥이 +)와 높이와 앞뒤의 범위(m), fade 옅어지는 폭(mm)}] (오른쪽 뒷목에 남은 옛 조각의 모서리), blur 계단을 흐리는 폭(mm), lobe 귀의 점에서 [손대지 않는 거리, 다 고치는 거리](mm), spread 텍스처에 쓸 때 흐리는 폭([살, 몸] 칸. 몸은 뒷목의 조각마다 촘촘함이 달라서, 넓으면 성긴 조각에서 번져 흰 줄이 된다), keep 이보다 작은 차이를 살결로 보는 한도(log2), most 한 번에 바꾸는 한도(log2), ear 텍스처에서 귀를 통째로 잠글 쪽(오른쪽 -1. 오른쪽 귀는 원본 영상에 맞춰 둔 것이라 가장자리도 바꾸지 않는다). 값은 Claude가 정했다
+설정 jaw_soft: shots 쓸 그림(카메라 이름), zone [[높이의 범위], [앞뒤의 범위]](m), reach 두 면이 만나는 선에서 [다 고치는 거리, 그만두는 거리](mm), areas 선의 곁이 아니어도 계단을 펼 목의 자리 [{side 쪽, box 가로(바깥이 +)와 높이와 앞뒤의 범위(m), fade 옅어지는 폭(mm)}] (오른쪽 뒷목에 남은 옛 조각의 모서리), blur 계단을 흐리는 폭(mm), out 이보다 바깥에 있거나 높은 점만 귀로 본다 [가로, 높이](m. 귓불 밑의 얼굴 자락은 귀가 아니다), lobe 귀의 점에서 [손대지 않는 거리, 다 고치는 거리](mm), spread 텍스처에 쓸 때 흐리는 폭([살, 몸] 칸. 몸은 뒷목의 조각마다 촘촘함이 달라서, 넓으면 성긴 조각에서 번져 흰 줄이 된다), keep 이보다 작은 차이를 살결로 보는 한도(log2), most 한 번에 바꾸는 한도(log2), ear 텍스처에서 귀를 통째로 잠글 쪽(오른쪽 -1. 오른쪽 귀는 원본 영상에 맞춰 둔 것이라 가장자리도 바꾸지 않는다). 값은 Claude가 정했다
 """
 import json, os, shutil, sys
 import cv2
@@ -33,7 +33,7 @@ def area(m, side, o):
 
 
 def main(cfg, src, folders, dst):
-    c = json.load(open(cfg)); o = c["jaw_soft"]; gl = K.model(src); img = {1: "lady-skin.png", 2: "lady-swim-limb.png"}; T = {k: np.asarray(Image.open(os.path.join(src, f))).copy() for k, f in img.items()}; S = {k: (np.zeros(a.shape[:2] + (3,)), np.zeros(a.shape[:2])) for k, a in T.items()}; skin = next(p for p in gl.prims if p["name"] == "skin"); P = skin["pos"].astype(float); ear = FL.ears(P, c); near = cKDTree(P[ear]); n = T[1].shape[0]; ears = np.zeros((n, n), np.uint8); cv2.fillPoly(ears, list(np.round(gl.uv["skin"][skin["tri"][(ear & (P[:, 0] * o["ear"] > 0))[skin["tri"]].all(1)]] * n).astype(np.int32)), 1); ears = cv2.dilate(ears, np.ones((7, 7), np.uint8)) > 0; shut = {1: ears, 2: np.zeros(T[2].shape[:2], bool)}
+    c = json.load(open(cfg)); o = c["jaw_soft"]; gl = K.model(src); img = {1: "lady-skin.png", 2: "lady-swim-limb.png"}; T = {k: np.asarray(Image.open(os.path.join(src, f))).copy() for k, f in img.items()}; S = {k: (np.zeros(a.shape[:2] + (3,)), np.zeros(a.shape[:2])) for k, a in T.items()}; skin = next(p for p in gl.prims if p["name"] == "skin"); P = skin["pos"].astype(float); ear = FL.ears(P, c) & ((np.abs(P[:, 0]) > o["out"][0]) | (P[:, 1] > o["out"][1])); near = cKDTree(P[ear]); n = T[1].shape[0]; ears = np.zeros((n, n), np.uint8); cv2.fillPoly(ears, list(np.round(gl.uv["skin"][skin["tri"][(ear & (P[:, 0] * o["ear"] > 0))[skin["tri"]].all(1)]] * n).astype(np.int32)), 1); ears = cv2.dilate(ears, np.ones((7, 7), np.uint8)) > 0; shut = {1: ears, 2: np.zeros(T[2].shape[:2], bool)}
     for name in o["shots"]:
         png = next((p for f in folders.split(",") for p in [os.path.join(f, "noon-%s.png" % name)] if os.path.exists(p)), None)
         if png is None: print("없음", name); continue
