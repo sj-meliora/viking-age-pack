@@ -92,6 +92,7 @@ func _dim() -> TextureRect:
 
 const ROW := 84.0      # 한 줄의 높이
 const COL := 340.0     # 목록의 폭
+const LIST := 204.0    # 목록이 시작하는 높이
 const HOLD := 0.55     # 이만큼 눌러야 감긴다(초). 감은 날은 되돌리지 못한다
 
 var date := Control.new()
@@ -117,10 +118,10 @@ func _draw_date() -> void:
 	var put := func(f: Font, t: String, y: float, s: int, c: Color) -> void:
 		date.draw_string(f, Vector2(right - f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, s).x, y), t, HORIZONTAL_ALIGNMENT_LEFT, -1, s, c)
 	put.call(med, cal.year_text(), 26.0, 26, Look.GOLD)
-	put.call(DateUI.THIN, Calendar.date_text(cal.day), 136.0, 108, Color.WHITE)
-	put.call(med, cal.part(), 184.0, 27, Color(1, 1, 1, 0.8))
+	put.call(DateUI.THIN, Calendar.date_text(cal.day), 110.0, 78, Color.WHITE)
+	put.call(med, cal.part(), 152.0, 26, Color(1, 1, 1, 0.8))
 	var hint := "길게 누르면 그날까지 감습니다" if cal.can_skip() else "시간은 농장에서 감을 수 있습니다"
-	put.call(med, hint, 240.0 + ROW * (2.0 if cal.can_skip() else 0.0) + 32.0, 20, Color(1, 1, 1, lerpf(0.45, 1.0, clampf(_nudge, 0.0, 1.0))))
+	put.call(med, hint, LIST + ROW * (2.0 if cal.can_skip() else 0.0) + 32.0, 20, Color(1, 1, 1, lerpf(0.45, 1.0, clampf(_nudge, 0.0, 1.0))))
 
 func _draw_skip(b: Button, k: String) -> void:
 	var med := get_theme_default_font()
@@ -164,10 +165,10 @@ func _layout() -> void:
 	# 오른쪽: 날짜와 감을 곳
 	var ins := maxf(76.0, Look.inset(self).y + 24.0)
 	date.size = Vector2(COL + 120.0, 460.0)
-	date.position = Vector2(size.x - ins - date.size.x, maxf(size.y * 0.5 - 230.0, 60.0))
+	date.position = Vector2(size.x - ins - date.size.x, maxf(size.y * 0.5 - 212.0, 60.0))
 	for i in 2:
 		skips[["day", "month"][i]].size = Vector2(COL, ROW)
-		skips[["day", "month"][i]].position = Vector2(date.size.x - COL, 240.0 + i * ROW)
+		skips[["day", "month"][i]].position = Vector2(date.size.x - COL, LIST + i * ROW)
 	main.btn_debug.size = Vector2(130, 78)
 	main.btn_debug.position = Vector2(left - 35.0, 40.0 + items.size() * h + 8.0)
 

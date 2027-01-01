@@ -5368,6 +5368,7 @@ func _datefilm() -> void:
 	for i in 14: await RenderingServer.frame_post_draw
 	_save(out.path_join("pause.png"))
 	main.pause_ui.close()
+	if args.has("still"): return # --still=1: 일시정지까지만
 	RenderingServer.render_loop_enabled = false
 	cal.skip("month")
 	for i in 6:
