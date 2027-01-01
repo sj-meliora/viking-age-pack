@@ -160,8 +160,8 @@ func _layout() -> void:
 		# 누르는 자리를 글자의 폭에 맞춘다. 옆을 눌렀을 때 메인 화면으로 가지 않고 이어지게 한다
 		items[i].size = Vector2(items[i].get_theme_default_font().get_string_size(items[i].text, HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x + 48.0, h)
 		items[i].position = Vector2(left - 24.0, 40.0 + i * h) # 엄지가 쉬는 아래쪽을 피해 왼쪽 위에 둔다
-	say.size = Vector2(size.x * 0.62, 40)
-	say.position = Vector2(size.x * 0.06, size.y * 0.86 - 20.0)
+	say.size = Vector2(size.x, 40)
+	say.position = Vector2(0, size.y * 0.86 - 20.0)
 	# 오른쪽: 날짜와 감을 곳
 	var ins := maxf(76.0, Look.inset(self).y + 24.0)
 	date.size = Vector2(COL + 120.0, 460.0)

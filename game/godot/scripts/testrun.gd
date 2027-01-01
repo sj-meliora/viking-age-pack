@@ -5296,6 +5296,13 @@ func _calendar() -> void:
 	if main.input.asleep or main.pause_ui.bar.modulate.a != 1.0 or w.wind: bad.append("감은 뒤 놀이로 돌아오지 않음")
 	# 길게 눌러야 감긴다
 	var p: PauseUI = main.pause_ui
+	for shape in [Vector2(1560, 720), Vector2(1600, 1000)]: # 안내 글은 화면의 가운데에 있고 날짜의 목록과 겹치지 않는다
+		p.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		p.size = shape
+		await get_tree().process_frame
+		var list := Rect2(p.date.position, Vector2(p.date.size.x, PauseUI.LIST + PauseUI.ROW * 2.0 + 40.0))
+		if absf(p.say.get_rect().get_center().x - shape.x * 0.5) > 1.0 or list.intersects(Rect2(shape.x * 0.5 - 150.0, p.say.position.y, 300.0, 40.0)): bad.append("%s에서 안내 글의 자리" % shape)
+	p.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for long in [false, true]:
 		p.open()
 		for i in 3: await get_tree().process_frame
