@@ -5212,7 +5212,7 @@ func _tipsfilm() -> void:
 		for i in 200: _step(dt, IDLE)
 	RenderingServer.render_loop_enabled = true
 
-# 날짜의 시험 (#103): 달력의 셈, 하루에 한 번 해가 동쪽에서 뜨고 서쪽으로 지는지, 그때 날짜가 뜨는지, 저장과 깨진 저장, 빨리 감기와 중간에 멈추기,
+# 날짜의 시험 (#103): 달력의 셈, 하루에 한 번 해가 동쪽에서 뜨고 서쪽으로 지는지, 그때 날짜가 뜨는지, 저장과 깨진 저장, 다음 날까지 감기와 먼 날로 건너뛰기,
 # 해와 계절이 바뀌는지, 길게 눌러야 감기는지, 바다에서는 감지 못하는지 본다
 func _calendar() -> void:
 	var bad := []
@@ -5259,18 +5259,18 @@ func _calendar() -> void:
 	c3.setup(main)
 	if c3.day != Calendar.START.day or c3.clock >= 0.0: bad.append("깨진 저장을 읽음")
 	# 감기
-	var run := func(kind: String, tap: float) -> Dictionary:
-		var r := {"rise": 0, "secs": 0.0, "from": w.clock}
+	var run := func(kind: String) -> Dictionary:
+		var r := {"rise": 0, "secs": 0.0, "from": w.clock, "worn": w.season}
 		cal.skip(kind)
 		var b: Dictionary = cal._sun()
 		while not cal.wind.is_empty() and r.secs < 20.0:
 			main.step(dt)
 			main.dates._process(dt)
 			r.secs += dt
-			if tap > 0.0 and r.secs >= tap: main.dates._input(_finger())
-			if not cal.wind.is_empty() and kind == "month":
-				var big := posmod(Calendar.month_day(cal.day).x - 1 + roundi(cal.wind.slide), 12) + 1
-				if big != Calendar.month_day(cal.after(floori(cal.wind.done + 0.001))[1]).x and absf(cal.wind.slide - 0.5) > 0.12: bad.append("큰 달 이름과 날짜가 어긋남: %d월" % big)
+			# 계절이 바뀌는 장은 다 어두울 때 지나간다
+			if kind == "month" and w.season != r.worn:
+				r.worn = w.season
+				if not cal.wind.is_empty() and cal.wind.black < 1.0: bad.append("어두워지기 전에 계절이 바뀜")
 			var s: Dictionary = cal._sun()
 			if b.alt < Daylight.SKYLINE and s.alt >= Daylight.SKYLINE: r.rise += 1
 			b = s
@@ -5283,16 +5283,14 @@ func _calendar() -> void:
 		r["season"] = w.season
 		return r
 	var got := []
-	got.append(run.call("day", 0.0))
-	got.append(run.call("month", 0.0))
-	got.append(run.call("month", 2.0))
-	for i in 5: got.append(run.call("month", 0.0))
+	got.append(run.call("day"))
+	for i in 6: got.append(run.call("month"))
 	for g in got: print("  ", g)
 	if got[0].date != "845 8월 16일" or got[0].part != "아침": bad.append("다음 날: %s" % got[0])
 	if got[1].date != "845 9월 1일" or got[1].season != "autumn": bad.append("다음 달: %s" % got[1])
-	if not got[2].date.begins_with("845 9월") or got[2].date == "845 9월 1일" or got[2].secs > 5.0: bad.append("중간에 멈추기: %s" % got[2])
-	if got[3].date != "845 10월 1일" or got[4].season != "winter" or got[6].date != "846 1월 1일": bad.append("해를 넘기기: %s %s" % [got[3], got[6]])
-	for g in got: if g.rise != 1: bad.append("감는 동안 해가 %d번 뜸" % g.rise)
+	if got[2].date != "845 10월 1일" or got[3].season != "winter" or got[5].date != "846 1월 1일": bad.append("해를 넘기기: %s %s" % [got[2], got[5]])
+	if got[0].rise != 1: bad.append("다음 날로 가는 동안 해가 %d번 뜸" % got[0].rise)
+	for g in got.slice(1): if g.secs > 3.5: bad.append("건너뛰는 데 %.1f초" % g.secs)
 	if main.input.asleep or main.pause_ui.bar.modulate.a != 1.0 or w.wind: bad.append("감은 뒤 놀이로 돌아오지 않음")
 	# 길게 눌러야 감긴다
 	var p: PauseUI = main.pause_ui
@@ -5328,11 +5326,6 @@ func _calendar() -> void:
 	cal.leave()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SaveFile.path))
 	print("날짜 시험: ", "통과" if bad.is_empty() else str(bad))
-
-func _finger() -> InputEventScreenTouch:
-	var e := InputEventScreenTouch.new()
-	e.pressed = true
-	return e
 
 # 날짜의 화면을 굽는다: 해가 뜰 때, 일시정지, 한 달을 감는 동안
 func _datefilm() -> void:
@@ -5379,7 +5372,7 @@ func _datefilm() -> void:
 	RenderingServer.render_loop_enabled = false
 	cal.skip("month")
 	for i in 6:
-		for k in 30:
+		for k in 15:
 			main.step(dt)
 			main.dates._process(dt)
 		await shot.call("wind%d" % i)

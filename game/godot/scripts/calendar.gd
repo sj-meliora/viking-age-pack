@@ -4,7 +4,7 @@ extends RefCounted
 # - 진짜 달력이다: 한 해 열두 달, 365일(윤년은 세지 않는다). 845년 8월 14일 늦은 오후에서 시작한다.
 # - 일시정지, 메인 화면, 앱을 끈 동안에는 흐르지 않는다. 날이 바뀔 때와 멈출 때 저절로 저장한다.
 # - 해는 동쪽 끝(90도)에서 떠서 서쪽 끝(262도)으로 진다(daylight.gd). 날짜는 해가 동쪽 산등성이 위로 올라올 때 화면에 뜬다.
-# - 감을 때 해는 실제로 도는 길을 한 번만 지나간다. 한 달을 감아도 낮과 밤을 서른 번 깜박이지 않는다.
+# - 다음 날로 갈 때 해는 실제로 도는 길을 지나간다: 서쪽으로 지고, 동쪽에서 뜬다.
 # (값과 규칙은 Claude가 정한 결정이다)
 
 const MONTHS := [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
@@ -13,9 +13,10 @@ const START := {"year": 845, "day": 226} # 8월 14일
 const SEASON_OF := ["winter", "winter", "winter", "spring", "spring", "summer", "summer", "summer", "autumn", "autumn", "winter", "winter"]
 const NAME := {"summer": "여름", "autumn": "가을", "winter": "겨울", "spring": "봄"}
 const SHOW := {"summer": 232, "autumn": 278, "winter": 10, "spring": 121} # 디버그의 계절 버튼이 옮겨 가는 날
-const LEN := {"day": 4.5, "month": 7.0} # 감는 시간(초)
-const TURN := 0.90 # 감는 동안의 이만큼에서 마지막 날에 닿는다. 남은 동안 아침이 밝는다
-const HASTE := 1.6 # 감다가 누르면 이만큼 뒤에 멈춘다(초)
+const DAY_S := 4.5    # 다음 날까지 감는 시간(초)
+const CARD_S := 3.2   # 먼 날로 건너뛰는 시간(초). 몇 달이든 같다
+const CARD_IN := 0.45 # 어두워지는 시간
+const CARD_OUT := 0.8 # 밝아지는 시간
 
 var main
 var world: World
@@ -147,63 +148,66 @@ func _dress() -> void:
 func can_skip() -> bool:
 	return on and wind.is_empty() and world.time_name == "flow" and world._flow_to == "" and not main.sea.on and not main.ride.busy() and not main.talk.busy() and not main.use.sleeping()
 
+# 다음 날은 해가 지고 뜨는 것을 지켜본다. 다음 달처럼 먼 날은 어두운 화면에서 달의 이름만 넘기고 바로 그날 아침으로 간다.
+# 몇 달을 건너뛰어도 걸리는 시간과 그리는 일은 같다 (사용자가 정함, 2027-01-01)
 func skip(kind: String) -> void:
 	if not can_skip(): return
 	var n := 1 if kind == "day" else to_month()
-	wind = {"kind": kind, "n": n, "from": 0.0, "done": 0.0, "slide": 0.0, "crossed": false}
-	_run(n, LEN[kind])
-	world.wind = true
+	var to := after(n)
+	var s := season_of(to[1])
+	wind = {"kind": kind, "n": n, "t": 0.0, "year": year, "day": day, "to": to, "done": 0.0, "slide": 0.0, "black": 0.0, "crossed": false,
+		"c0": world.clock, "end": Daylight.clock_of("morning", s, world.late_rot(s))}
+	world.wind = kind == "day"
 	main.input.asleep = true
 	main.dates.wind(true)
 
-# 지금의 시각에서, 밤을 한 번 지나 아침까지 간다
-func _run(n: int, secs: float) -> void:
-	var s := season_of(after(n)[1])
-	var morning := Daylight.clock_of("morning", s, world.late_rot(s))
-	wind.n = n
-	wind.from = wind.done
-	wind.c0 = world.clock
-	wind.hours = morning - world.clock + (0.0 if wind.crossed else 24.0)
-	wind.t = 0.0
-	wind.secs = secs
-	wind.end = morning
-
 func _wind(dt: float) -> void:
 	wind.t += dt
-	var u := clampf(wind.t / wind.secs, 0.0, 1.0)
+	if wind.kind == "day": _wind_day()
+	else: _wind_card()
+
+# 지금의 시각에서, 밤을 한 번 지나 아침까지 간다
+func _wind_day() -> void:
+	var u := clampf(wind.t / DAY_S, 0.0, 1.0)
 	u = lerpf(u, smoothstep(0.0, 1.0, u), 0.8) # 천천히 시작하고 천천히 멎는다
-	wind.done = lerpf(wind.from, float(wind.n), minf(u / TURN, 1.0))
-	# 달의 이름은 1일이 되는 때를 가운데에 두고 옆으로 넘어간다
-	wind.slide = smoothstep(TURN * 2.0 - 1.0, 1.0, u) if wind.n >= to_month() else 0.0
-	var c: float = wind.c0 + wind.hours * u
+	wind.done = u
+	var c: float = lerpf(wind.c0, wind.end + 24.0, u)
 	if c >= 24.0 and not wind.crossed: # 한밤: 가장 어두울 때 계절을 바꾼다
 		wind.crossed = true
-		var s := season_of(after(wind.n)[1])
-		if s != world.season: main.dates.dip(func():
-			world.set_season(s)
-			main._season_label())
+		var s := season_of(wind.to[1])
+		if s != world.season: main.dates.dip(func(): _wear(s))
 	world.clock = fposmod(c, 24.0)
 	if u >= 1.0: _finish()
 
-# 감는 동안 화면을 눌렀다: 그 날의 아침에서 멈춘다. 거의 다 왔으면 그대로 둔다
-func stop() -> void:
-	if wind.is_empty() or wind.kind != "month" or wind.has("stopped"): return
-	var n := maxi(ceili(wind.done), 1)
-	if n >= int(wind.n) or wind.secs - wind.t < HASTE: return
-	wind["stopped"] = true
-	_run(n, HASTE)
+func _wind_card() -> void:
+	var t: float = wind.t
+	wind.black = smoothstep(0.0, CARD_IN, t) * (1.0 - smoothstep(CARD_S - CARD_OUT, CARD_S, t))
+	var a := Calendar.month_day(wind.day).x + 12 * int(wind.year)
+	var b := Calendar.month_day(wind.to[1]).x + 12 * int(wind.to[0])
+	wind.slide = smoothstep(CARD_IN + 0.25, CARD_S - CARD_OUT - 0.35, t) * (b - a)
+	if t > CARD_IN + 0.1 and not wind.crossed: # 다 어두워진 뒤에 옮긴다. 눈을 까는 무거운 장이 보이지 않는다
+		wind.crossed = true
+		_arrive()
+	if t >= CARD_S: _finish()
 
-func _finish() -> void:
-	var n: int = wind.n
-	var c: float = wind.end
-	wind = {}
-	world.wind = false
-	var a := after(n)
-	year = a[0]
-	day = a[1]
-	_put(c)
+func _wear(s: String) -> void:
+	world.set_season(s)
+	main._season_label()
+
+func _arrive() -> void:
+	year = wind.to[0]
+	day = wind.to[1]
+	if season_of(day) != world.season and wind.kind != "day": _wear(season_of(day))
+	_put(wind.end)
 	_dress()
 	save()
+
+func _finish() -> void:
+	world.wind = false
+	if wind.kind == "day" or not wind.crossed: _arrive()
+	wind = {}
+	_last = world.clock
+	_alt = _sun().alt
 	main.input.asleep = false
 	main.dates.wind(false)
 

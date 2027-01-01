@@ -120,7 +120,7 @@ func _draw_date() -> void:
 	put.call(med, cal.year_text(), 26.0, 26, Look.GOLD)
 	put.call(DateUI.THIN, Calendar.date_text(cal.day), 110.0, 78, Color.WHITE)
 	put.call(med, cal.part(), 152.0, 26, Color(1, 1, 1, 0.8))
-	var hint := "길게 누르면 그날까지 감습니다" if cal.can_skip() else "시간은 농장에서 감을 수 있습니다"
+	var hint := "건너뛰려면 길게 누르세요" if cal.can_skip() else "농장에서만 건너뛸 수 있습니다"
 	put.call(med, hint, LIST + ROW * (2.0 if cal.can_skip() else 0.0) + 32.0, 20, Color(1, 1, 1, lerpf(0.45, 1.0, clampf(_nudge, 0.0, 1.0))))
 
 func _draw_skip(b: Button, k: String) -> void:

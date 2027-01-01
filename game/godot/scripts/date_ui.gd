@@ -57,7 +57,8 @@ func _process(dt: float) -> void:
 		_cap = 0.0
 	_cap += dt
 	_a = move_toward(_a, 1.0 if _on else 0.0, dt / 0.5)
-	if _on: _row = {"kind": cal.wind.kind, "done": cal.wind.done, "slide": cal.wind.slide, "day": cal.day, "year": cal.year}
+	if _on: _row = {"kind": cal.wind.kind, "done": cal.wind.done, "slide": cal.wind.slide, "black": cal.wind.black, "day": cal.wind.day, "year": cal.wind.year}
+	elif _row.get("black", 0.0) > 0.0: _row.black = 0.0
 	if _dip < DIP * 3.0:
 		_dip += dt
 		if _dip >= DIP and _job.is_valid():
@@ -68,9 +69,6 @@ func _process(dt: float) -> void:
 		for c in [main.input, main.act_ui, main.pause_ui.bar]: c.modulate.a = 1.0 - _a
 	_was_a = _a
 	queue_redraw()
-
-func _input(e: InputEvent) -> void:
-	if _on and e is InputEventScreenTouch and e.pressed: cal.stop()
 
 func _say(font: Font, t: String, c: Vector2, f: int, col: Color) -> void:
 	var w := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, f).x
@@ -86,35 +84,38 @@ func _draw() -> void:
 		var a := smoothstep(0.0, 0.7, _cap) * (1.0 - smoothstep(SHOW - 0.9, SHOW, _cap))
 		_say(_wide, Calendar.date_text(cal.day), Vector2(mid, size.y * 0.23), 50, Color(1, 1, 1, a))
 		_say(med, cal.year_text(), Vector2(mid, size.y * 0.23 + 42.0), 24, Color(0.96, 0.90, 0.75, a))
-	if _a > 0.0 and not _row.is_empty():
+	if not _row.is_empty() and _row.kind == "day" and _a > 0.0:
 		draw_texture_rect(_shade, Rect2(0, 0, size.x, size.y * 0.5), false, Color(1, 1, 1, _a))
-		_strip(mid, med)
-		if _row.kind == "month": _say(med, "화면을 누르면 멈춥니다", Vector2(mid, size.y * 0.90), 25, Color(1, 1, 1, 0.9 * _a))
+		_strip(med, size.y * 0.235, _row.done, _a)
+	elif not _row.is_empty() and _row.kind != "day" and _row.black > 0.0:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, _row.black))
+		_strip(med, size.y * 0.5, _row.slide, _row.black)
 	if _dip < DIP * 3.0:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, smoothstep(0.0, DIP, _dip) * (1.0 - smoothstep(DIP * 1.5, DIP * 3.0, _dip))))
 
 # 앞뒤의 날이나 달 사이로 지금이 지나간다. 가운데가 가장 크다
-func _strip(mid: float, med: Font) -> void:
-	var far: float = _row.done
-	var day := int(_row.day)
-	var n := floori(far + 0.001)
-	var month: bool = _row.kind == "month"
-	var pos := far
-	var base := 0
-	if month:
-		pos = _row.slide
-		base = Calendar.month_day(day).x - 1
+func _strip(med: Font, y: float, pos: float, alpha: float) -> void:
+	var mid := size.x * 0.5
+	var month: bool = _row.kind != "day"
+	var first := Calendar.month_day(_row.day).x - 1
 	var gap := 265.0 if month else 360.0
 	var big := 96.0 if month else 78.0
-	var y := size.y * 0.235
 	for k in range(floori(pos) - 2, floori(pos) + 4):
 		var d := absf(k - pos)
 		if d > 2.4: continue
 		var s := lerpf(big, big * 0.46, minf(d, 1.0)) if d <= 1.0 else lerpf(big * 0.46, big * 0.30, minf(d - 1.0, 1.0))
 		var a := lerpf(1.0, 0.5, minf(d, 1.0)) if d <= 1.0 else lerpf(0.5, 0.0, clampf((d - 1.0) / 1.4, 0.0, 1.0))
-		var t := "%d월" % (posmod(base + k, 12) + 1) if month else Calendar.date_text(Calendar.shift(int(_row.year), day, k)[1])
-		_say(THIN, t, Vector2(mid + (k - pos) * gap, y - (big - s) * 0.22), int(s), Color(1, 1, 1, a * _a))
-	var at := Calendar.shift(int(_row.year), day, n)
-	var sub := "%d년 %s" % [at[0], Calendar.NAME[Calendar.season_of(at[1])]]
-	if month: sub += "  %d일" % Calendar.month_day(at[1]).y
-	_say(med, sub, Vector2(mid, y + 46.0), 24, Color(0.96, 0.90, 0.75, _a))
+		var t := "%d월" % (posmod(first + k, 12) + 1) if month else Calendar.date_text(Calendar.shift(_row.year, _row.day, k)[1])
+		_say(THIN, t, Vector2(mid + (k - pos) * gap, y - (big - s) * 0.22), int(s), Color(1, 1, 1, a * alpha))
+	# 해와 계절은 가운데에 온 것을 따른다
+	var near := roundi(pos)
+	var year: int = _row.year
+	var season := ""
+	if month:
+		year += (first + near) / 12
+		season = Calendar.SEASON_OF[posmod(first + near, 12)]
+	else:
+		var at := Calendar.shift(year, _row.day, near)
+		year = at[0]
+		season = Calendar.season_of(at[1])
+	_say(med, "%d년 %s" % [year, Calendar.NAME[season]], Vector2(mid, y + 46.0), 24, Color(0.96, 0.90, 0.75, alpha))
