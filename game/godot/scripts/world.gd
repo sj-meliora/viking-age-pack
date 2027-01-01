@@ -656,6 +656,23 @@ var _flow_left := 0.0
 var _flow_rate := 0.0
 const SKIP_TIME := 2.6 # 시각을 바꿀 때 하늘이 넘어가는 시간(s)
 
+var wind := false # 빨리 감는 중: 시각은 calendar.gd가 정하고, 그늘과 하늘빛은 바로 따라간다
+var _sky_left := 0.0
+
+func _fast() -> bool:
+	return wind or _flow_to != ""
+
+func late_rot(s: String) -> Vector3:
+	return SEASON_MOODS.get(s, {}).get(mood, {}).get("sun_rot", MOODS[mood].sun_rot)
+
+# 시각을 그 시각으로 맞추고 흐르게 한다
+func set_clock(c: float) -> void:
+	set_time("flow")
+	clock = c
+	_key_clock = c
+	_bake_left = 0.0
+	apply_mood(mood)
+
 func _late_rot() -> Vector3:
 	return SEASON_MOODS.get(season, {}).get(mood, {}).get("sun_rot", MOODS[mood].sun_rot)
 
@@ -685,7 +702,8 @@ func skip_to(name: String) -> void:
 func _tick_time(dt: float) -> void:
 	if time_name != "flow": return
 	_bake_left -= dt
-	if _flow_to != "":
+	if wind: pass
+	elif _flow_to != "":
 		# 처음과 끝을 천천히 넘긴다
 		var k := clampf(1.0 - _flow_left / maxf(_flow_rate * SKIP_TIME, 1e-4), 0.0, 1.0)
 		var step := _flow_rate * dt * lerpf(0.35, 1.7, sin(k * PI))
@@ -698,6 +716,10 @@ func _tick_time(dt: float) -> void:
 	else:
 		clock = fposmod(clock + flow_speed * dt, 24.0)
 		_tick_pass(dt)
+		# 해는 1초에 0.25도만 움직인다. 구름이 해를 지나갈 때가 아니면 한 초에 다섯 번만 빛을 다시 정해서 폰의 셈을 줄인다
+		_sky_left -= dt
+		if _sky_left > 0.0 and _pass_t < 0.0: return
+		_sky_left = 0.2
 	apply_mood(mood)
 
 func set_season(s: String) -> void:
@@ -802,7 +824,7 @@ func apply_mood(name: String) -> void:
 	if (time_name != "flow" and _turn >= 1.0) or _bake_left <= 0.0:
 		for k in ["horizon_power", "cloud_cover", "cloud_soft", "cloud_opacity"]:
 			if sm.get_shader_parameter(k) != m[k]: sm.set_shader_parameter(k, m[k])
-		_bake_left = 0.15 if _flow_to != "" or _turn < 1.0 else BAKE_EVERY
+		_bake_left = 0.15 if _fast() or _turn < 1.0 else BAKE_EVERY
 		_bake_n = fposmod(_bake_n + 1.0, 1000.0)
 		sm.set_shader_parameter("bake", _bake_n)
 	env.fog_light_color = m.fog_color
@@ -915,7 +937,7 @@ func _key_light(m: Dictionary) -> void:
 	# 자글거렸다(멈췄을 때 3.1%, 흐를 때 10.3%). 그래서 방향은 멈춰 두고, 구름이 해를 가려 그림자가 사라진 동안에만 옮긴다.
 	# 빛이 거의 없는 해질녘과, 버튼으로 빠르게 넘길 때에는 바로 따라간다 (Claude가 정한 결정)
 	var u := {"alt": m.sun_alt, "az": m.sun_az}
-	if time_name == "flow" and _flow_to == "" and float(m.sun_energy) > 0.05 and (night > 0.0) == _key_night:
+	if time_name == "flow" and not _fast() and float(m.sun_energy) > 0.05 and (night > 0.0) == _key_night:
 		if _pass_t >= PASS_OUT and not _pass_moved: # 구름이 해를 다 가렸다
 			_pass_moved = true
 			_key_clock = fposmod(clock + flow_speed * _pass_wait * 0.5, 24.0)

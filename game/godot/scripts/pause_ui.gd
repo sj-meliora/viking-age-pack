@@ -68,16 +68,17 @@ func setup(m) -> void:
 	Look.bare(d)
 	d.self_modulate.a = 0.7
 	main.btn_debug = d
+	_build_date()
 	resized.connect(_layout)
 	_layout()
 
+# 왼쪽의 메뉴와 오른쪽의 날짜 뒤를 어둡게 한다
 func _dim() -> TextureRect:
 	var g := Gradient.new()
-	g.set_color(0, Color(Look.INK, 0.86))
-	g.set_color(1, Color(Look.INK, 0.42))
+	g.offsets = PackedFloat32Array([0.0, 0.38, 0.72, 1.0])
+	g.colors = PackedColorArray([Color(Look.INK, 0.74), Color(Look.INK, 0.48), Color(Look.INK, 0.76), Color(Look.INK, 0.88)])
 	var t := GradientTexture2D.new()
 	t.gradient = g
-	t.fill_to = Vector2(0.75, 0.0)
 	t.width = 256
 	t.height = 4
 	var r := TextureRect.new()
@@ -87,6 +88,70 @@ func _dim() -> TextureRect:
 	r.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	return r
 
+# ---------------------------------------------------------------- 날짜와 감을 곳 (#103)
+
+const ROW := 84.0      # 한 줄의 높이
+const COL := 340.0     # 목록의 폭
+const HOLD := 0.55     # 이만큼 눌러야 감긴다(초). 감은 날은 되돌리지 못한다
+
+var date := Control.new()
+var skips := {}        # "day", "month" -> 버튼
+var _held := {"day": 0.0, "month": 0.0}
+var _nudge := 0.0      # 짧게 눌렀을 때 "길게 누르면"을 밝히는 남은 시간
+
+func _build_date() -> void:
+	date.mouse_filter = MOUSE_FILTER_IGNORE
+	menu.add_child(date)
+	date.draw.connect(_draw_date)
+	for k in ["day", "month"]:
+		var b: Button = main._button(date, "", func(): pass)
+		Look.bare(b)
+		b.button_up.connect(func(): if _held[k] < HOLD: _nudge = 1.6)
+		b.draw.connect(func(): _draw_skip(b, k))
+		skips[k] = b
+
+func _draw_date() -> void:
+	var cal: Calendar = main.cal
+	var med := get_theme_default_font()
+	var right := date.size.x
+	var put := func(f: Font, t: String, y: float, s: int, c: Color) -> void:
+		date.draw_string(f, Vector2(right - f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, s).x, y), t, HORIZONTAL_ALIGNMENT_LEFT, -1, s, c)
+	put.call(med, cal.year_text(), 26.0, 26, Look.GOLD)
+	put.call(DateUI.THIN, Calendar.date_text(cal.day), 136.0, 108, Color.WHITE)
+	put.call(med, cal.part(), 184.0, 27, Color(1, 1, 1, 0.8))
+	var hint := "길게 누르면 그날까지 감습니다" if cal.can_skip() else "시간은 농장에서 감을 수 있습니다"
+	put.call(med, hint, 240.0 + ROW * (2.0 if cal.can_skip() else 0.0) + 32.0, 20, Color(1, 1, 1, lerpf(0.45, 1.0, clampf(_nudge, 0.0, 1.0))))
+
+func _draw_skip(b: Button, k: String) -> void:
+	var med := get_theme_default_font()
+	var u: float = clampf(_held[k] / HOLD, 0.0, 1.0)
+	var ink := Look.GOLD if u > 0.0 else Color(1, 1, 1, 0.95)
+	var y := b.size.y * 0.5 + 10.0
+	b.draw_line(Vector2(0, 0), Vector2(b.size.x, 0), Color(1, 1, 1, 0.16), 1.0)
+	if u > 0.0: b.draw_line(Vector2(0, b.size.y - 1.0), Vector2(b.size.x * u, b.size.y - 1.0), Look.GOLD, 3.0)
+	b.draw_string(med, Vector2(0, y), "다음 날" if k == "day" else "다음 달", HORIZONTAL_ALIGNMENT_LEFT, -1, 28, ink)
+	var q := Calendar.month_day(main.cal.after(1 if k == "day" else main.cal.to_month())[1])
+	var t := "%d일 아침" % q.y if k == "day" else "%d월" % q.x
+	var n := 1 if k == "day" else 2
+	b.draw_string(med, Vector2(b.size.x - 62.0 - med.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 23).x, y - 2.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 23, Color(1, 1, 1, 0.58))
+	for i in n:
+		var x := b.size.x - 12.0 - (n - 1 - i) * 13.0
+		b.draw_polyline(PackedVector2Array([Vector2(x - 9.0, y - 19.0), Vector2(x, y - 10.0), Vector2(x - 9.0, y - 1.0)]), ink, 2.4, true)
+
+func _tick_date(dt: float) -> void:
+	_nudge = maxf(_nudge - dt, 0.0)
+	for k in skips:
+		var b: Button = skips[k]
+		b.visible = main.cal.can_skip()
+		_held[k] = _held[k] + dt if b.visible and b.is_pressed() else 0.0
+		b.queue_redraw()
+		if _held[k] >= HOLD:
+			_held[k] = 0.0
+			close()
+			main.cal.skip(k)
+			return
+	date.queue_redraw()
+
 func _layout() -> void:
 	var left := maxf(76.0, Look.inset(self).x + 24.0)
 	var h := maxf(92.0, 9.7 * main.act_ui._mm()) # 엄지로 누를 크기 (interact_ui.gd의 MM)
@@ -94,8 +159,15 @@ func _layout() -> void:
 		# 누르는 자리를 글자의 폭에 맞춘다. 옆을 눌렀을 때 메인 화면으로 가지 않고 이어지게 한다
 		items[i].size = Vector2(items[i].get_theme_default_font().get_string_size(items[i].text, HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x + 48.0, h)
 		items[i].position = Vector2(left - 24.0, 40.0 + i * h) # 엄지가 쉬는 아래쪽을 피해 왼쪽 위에 둔다
-	say.size = Vector2(size.x, 40)
-	say.position = Vector2(0, size.y * 0.86 - 20.0)
+	say.size = Vector2(size.x * 0.62, 40)
+	say.position = Vector2(size.x * 0.06, size.y * 0.86 - 20.0)
+	# 오른쪽: 날짜와 감을 곳
+	var ins := maxf(76.0, Look.inset(self).y + 24.0)
+	date.size = Vector2(COL + 120.0, 460.0)
+	date.position = Vector2(size.x - ins - date.size.x, maxf(size.y * 0.5 - 230.0, 60.0))
+	for i in 2:
+		skips[["day", "month"][i]].size = Vector2(COL, ROW)
+		skips[["day", "month"][i]].position = Vector2(date.size.x - COL, 240.0 + i * ROW)
 	main.btn_debug.size = Vector2(130, 78)
 	main.btn_debug.position = Vector2(left - 35.0, 40.0 + items.size() * h + 8.0)
 
@@ -111,7 +183,7 @@ func _tap(e: InputEvent) -> void:
 		back()
 
 func can() -> bool:
-	return main.booted and not on and not main.at_title() and not (main.bench != null and main.bench.running)
+	return main.booted and not on and not main.dates.busy() and not main.at_title() and not (main.bench != null and main.bench.running)
 
 func open() -> void:
 	if not can(): return
@@ -120,6 +192,7 @@ func open() -> void:
 	_left = -1
 	main.input.asleep = true # 누르고 있던 손가락을 놓는다
 	main.act_ui.press_i = -1
+	main.cal.save()
 	get_tree().paused = true
 	bar.hide()
 	_n += 1
@@ -196,13 +269,16 @@ func back() -> void:
 func _notification(what: int) -> void:
 	if main == null: return
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST: back()
-	elif what == NOTIFICATION_APPLICATION_PAUSED: open()
+	elif what == NOTIFICATION_APPLICATION_PAUSED:
+		if main.cal != null: main.cal.save()
+		open()
 
 func _unhandled_key_input(e: InputEvent) -> void:
 	if e.is_action_pressed("ui_cancel"): back()
 
-func _process(_dt: float) -> void:
-	if on: for c in items + [main.btn_debug, say]: c.visible = not main.settings_ui.panel.visible
+func _process(dt: float) -> void:
+	if on and menu.visible and not main.settings_ui.panel.visible: _tick_date(dt)
+	if on: for c in items + [main.btn_debug, say, date]: c.visible = not main.settings_ui.panel.visible
 	if _left > 0:
 		_left -= 1
 		if _left == 0:

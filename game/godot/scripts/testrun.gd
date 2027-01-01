@@ -143,7 +143,7 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	# 노이즈 그림이 다 만들어질 때까지 기다린다 (화면 없이 도는 동작 시험은 그리지 않으므로 기다리지 않는다)
-	if not (args.get("test", "") == "bench" and args.has("pace")) and not args.get("test", "") in ["title", "ring", "pause", "tips", "boot", "plant", "keep", "motion", "camera", "animals", "people", "use", "interact", "talk", "lines", "voice", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "walkto", "debugui"]:
+	if not (args.get("test", "") == "bench" and args.has("pace")) and not args.get("test", "") in ["title", "ring", "pause", "calendar", "tips", "boot", "plant", "keep", "motion", "camera", "animals", "people", "use", "interact", "talk", "lines", "voice", "pads", "row", "fish", "sail", "flock", "seaboat", "seapace", "ram", "auto", "seatrip", "weather", "bakecrew", "crew", "escape", "sound", "soles", "waterview", "hitch", "pace", "minimap", "mapui", "walkto", "debugui"]:
 		for i in 30: await RenderingServer.frame_post_draw
 	match args.get("test", ""):
 		"shots": await _shots()
@@ -201,6 +201,8 @@ func _ready() -> void:
 		"title": await _title()
 		"ring": _ring()
 		"pause": await _pause()
+		"calendar": await _calendar()
+		"datefilm": await _datefilm()
 		"tips": _tips()
 		"tipsfilm": await _tipsfilm()
 		"pausefilm": await _pausefilm()
@@ -5208,6 +5210,171 @@ func _tipsfilm() -> void:
 		RenderingServer.render_loop_enabled = false
 		n += 1
 		for i in 200: _step(dt, IDLE)
+	RenderingServer.render_loop_enabled = true
+
+# 날짜의 시험 (#103): 달력의 셈, 하루에 한 번 해가 동쪽에서 뜨고 서쪽으로 지는지, 그때 날짜가 뜨는지, 저장과 깨진 저장, 빨리 감기와 중간에 멈추기,
+# 해와 계절이 바뀌는지, 길게 눌러야 감기는지, 바다에서는 감지 못하는지 본다
+func _calendar() -> void:
+	var bad := []
+	var dt := 1.0 / 30.0
+	var cal: Calendar = main.cal
+	var w: World = main.world
+	main.paused = true
+	SaveFile.path = "user://save-test.cfg"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SaveFile.path))
+	cal.keep = true
+	if Calendar.date_text(226) != "8월 14일" or Calendar.date_text(1) != "1월 1일" or Calendar.date_text(365) != "12월 31일" or Calendar.date_text(59) != "2월 28일": bad.append("달력의 셈")
+	if Calendar.shift(845, 365, 1) != [846, 1] or Calendar.shift(845, 226, 365) != [846, 226]: bad.append("해를 넘기는 셈")
+	cal.begin()
+	if w.season != "summer" or w.time_name != "flow" or cal.part() != "늦은 오후": bad.append("시작이 8월의 늦은 오후가 아님: %s %s" % [w.season, cal.part()])
+	# 하루: 열 배 빠르게 흘려 해가 뜨고 지는 방위를 잰다
+	w.flow_speed = World.FLOW_HOURS * 10.0
+	var rise := []
+	var fall := []
+	var caps := 0
+	var before: Dictionary = cal._sun()
+	var cap0: float = main.dates._cap
+	for i in 30 * 150:
+		main.step(dt)
+		main.dates._process(dt)
+		var s: Dictionary = cal._sun()
+		if before.alt < Daylight.SKYLINE and s.alt >= Daylight.SKYLINE: rise.append(snappedf(s.az, 0.1))
+		if before.alt >= Daylight.SKYLINE and s.alt < Daylight.SKYLINE: fall.append(snappedf(s.az, 0.1))
+		if main.dates._cap < cap0: caps += 1
+		cap0 = main.dates._cap
+		before = s
+	w.flow_speed = World.FLOW_HOURS
+	print("  해가 뜬 방위 %s, 진 방위 %s, 날짜가 뜬 횟수 %d, 날짜 %s" % [rise, fall, caps, Calendar.date_text(cal.day)])
+	if rise.size() != 1 or fall.size() != 1 or caps != 1 or cal.day != 227: bad.append("하루가 한 번 지나지 않음")
+	elif absf(rise[0] - 90.0) > 12.0 or absf(fall[0] - 262.0) > 12.0: bad.append("해가 동쪽에서 떠 서쪽으로 지지 않음")
+	# 저장
+	cal.save()
+	var c2 := Calendar.new()
+	c2.setup(main)
+	if c2.day != cal.day or c2.year != 845 or absf(c2.clock - w.clock) > 0.001: bad.append("저장한 것과 다름: %s %s" % [c2.day, c2.clock])
+	var f := FileAccess.open(SaveFile.path, FileAccess.WRITE)
+	f.store_string("[save\nversion=")
+	f.close()
+	var c3 := Calendar.new()
+	c3.setup(main)
+	if c3.day != Calendar.START.day or c3.clock >= 0.0: bad.append("깨진 저장을 읽음")
+	# 감기
+	var run := func(kind: String, tap: float) -> Dictionary:
+		var r := {"rise": 0, "secs": 0.0, "from": w.clock}
+		cal.skip(kind)
+		var b: Dictionary = cal._sun()
+		while not cal.wind.is_empty() and r.secs < 20.0:
+			main.step(dt)
+			main.dates._process(dt)
+			r.secs += dt
+			if tap > 0.0 and r.secs >= tap: main.dates._input(_finger())
+			if not cal.wind.is_empty() and kind == "month":
+				var big := posmod(Calendar.month_day(cal.day).x - 1 + roundi(cal.wind.slide), 12) + 1
+				if big != Calendar.month_day(cal.after(floori(cal.wind.done + 0.001))[1]).x and absf(cal.wind.slide - 0.5) > 0.12: bad.append("큰 달 이름과 날짜가 어긋남: %d월" % big)
+			var s: Dictionary = cal._sun()
+			if b.alt < Daylight.SKYLINE and s.alt >= Daylight.SKYLINE: r.rise += 1
+			b = s
+			if main.input.vector().m != 0.0: bad.append("감는 동안 조작이 먹음")
+		for i in 60:
+			main.step(dt)
+			main.dates._process(dt)
+		r["date"] = "%d %s" % [cal.year, Calendar.date_text(cal.day)]
+		r["part"] = cal.part()
+		r["season"] = w.season
+		return r
+	var got := []
+	got.append(run.call("day", 0.0))
+	got.append(run.call("month", 0.0))
+	got.append(run.call("month", 2.0))
+	for i in 5: got.append(run.call("month", 0.0))
+	for g in got: print("  ", g)
+	if got[0].date != "845 8월 16일" or got[0].part != "아침": bad.append("다음 날: %s" % got[0])
+	if got[1].date != "845 9월 1일" or got[1].season != "autumn": bad.append("다음 달: %s" % got[1])
+	if not got[2].date.begins_with("845 9월") or got[2].date == "845 9월 1일" or got[2].secs > 5.0: bad.append("중간에 멈추기: %s" % got[2])
+	if got[3].date != "845 10월 1일" or got[4].season != "winter" or got[6].date != "846 1월 1일": bad.append("해를 넘기기: %s %s" % [got[3], got[6]])
+	for g in got: if g.rise != 1: bad.append("감는 동안 해가 %d번 뜸" % g.rise)
+	if main.input.asleep or main.pause_ui.bar.modulate.a != 1.0 or w.wind: bad.append("감은 뒤 놀이로 돌아오지 않음")
+	# 길게 눌러야 감긴다
+	var p: PauseUI = main.pause_ui
+	for long in [false, true]:
+		p.open()
+		for i in 3: await get_tree().process_frame
+		p.skips.day.button_down.emit()
+		var at: Vector2 = p.skips.day.get_global_rect().get_center()
+		for down in [true, false]:
+			var e := InputEventScreenTouch.new()
+			e.position = at
+			e.pressed = down
+			if down or not long: get_viewport().push_input(e, true)
+			if down:
+				for i in (4 if not long else 1): p._tick_date(0.1 if not long else 0.0)
+				if long:
+					for i in 8: if p.on: p._tick_date(0.1)
+		if long == cal.wind.is_empty(): bad.append("%s 눌렀는데 %s" % ["길게" if long else "짧게", "감기지 않음" if long else "감김"])
+		if not long and not p.on: bad.append("짧게 눌렀는데 일시정지가 풀림")
+		if p.on: p.close()
+	while not cal.wind.is_empty(): main.step(dt)
+	for i in 60: main.dates._process(dt)
+	_to_sea()
+	if cal.can_skip(): bad.append("바다에서 감을 수 있음")
+	main.ride.cancel()
+	cal.leave()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SaveFile.path))
+	print("날짜 시험: ", "통과" if bad.is_empty() else str(bad))
+
+func _finger() -> InputEventScreenTouch:
+	var e := InputEventScreenTouch.new()
+	e.pressed = true
+	return e
+
+# 날짜의 화면을 굽는다: 해가 뜰 때, 일시정지, 한 달을 감는 동안
+func _datefilm() -> void:
+	var out: String = args.get("out", "user://date")
+	DirAccess.make_dir_recursive_absolute(out)
+	var dt := 1.0 / 30.0
+	var cal: Calendar = main.cal
+	main.set_debug(false)
+	cal.day = int(args.get("day", "226"))
+	cal.begin()
+	RenderingServer.render_loop_enabled = false
+	var shot := func(n: String) -> void:
+		RenderingServer.render_loop_enabled = true
+		for i in 4: await RenderingServer.frame_post_draw
+		_save(out.path_join(n + ".png"))
+		RenderingServer.render_loop_enabled = false
+	# 해가 뜰 때 동쪽을 본다
+	_set_cam(-PI * 0.5 + PI + float(args.get("yaw", "0.0")), 0.10, 4.6)
+	main.cam.yaw = PI * 1.5
+	var s := "summer"
+	main.world.set_clock(Daylight.clock_of("morning", s, main.world.late_rot(s)) - 1.0)
+	cal._last = main.world.clock
+	cal._alt = cal._sun().alt
+	main.world.flow_speed *= 6.0
+	for i in 2000:
+		main.step(dt)
+		main.dates._process(dt)
+		if main.dates._cap < 90.0: break
+	main.world.flow_speed = World.FLOW_HOURS
+	for i in 45:
+		main.step(dt)
+		main.dates._process(dt)
+	await shot.call("dawn")
+	cal.begin()
+	main.dates._cap = 99.0
+	_set_cam(main.world.terrain.start.cam_yaw, 0.14, 4.2)
+	for i in 10: main.step(dt)
+	RenderingServer.render_loop_enabled = true
+	main.pause_ui.open()
+	for i in 14: await RenderingServer.frame_post_draw
+	_save(out.path_join("pause.png"))
+	main.pause_ui.close()
+	RenderingServer.render_loop_enabled = false
+	cal.skip("month")
+	for i in 6:
+		for k in 30:
+			main.step(dt)
+			main.dates._process(dt)
+		await shot.call("wind%d" % i)
 	RenderingServer.render_loop_enabled = true
 
 # 일시정지의 시험 (#102): 농장, 원해, 이야기에서 멈추면 아무것도 나아가지 않는지, 그대로 이어지는지, 뒤로 가기의 차례, 고른 설정이 남는지, 메인 화면으로 돌아갔다가 다시 시작되는지

@@ -34,6 +34,7 @@ const BUSY_MS := 5.0 # 테두리가 차는 동안과 설정 창이 열린 동안
 const RING := 0.9 # 준비가 이미 끝났어도 테두리가 차는 데 걸리는 시간(초)
 const WAIT := 5.0 # 준비가 이보다 오래 걸리면 기다리지 않고 들어간다. 남은 것은 놀이 중에 조금씩 한다(초)
 const STROLL := 3.0 # 시작한 뒤 이만큼 걸을 때까지 할 일의 버튼을 띄우지 않는다(m). 먼저 움직여 보게 한다 (사용자가 정함, 거리는 Claude)
+const VEIL := 0.4 # 적어 둔 날짜로 바꾸려고 어두워지는 시간(초)
 const PULSE := 0.45 # 다 찬 테두리가 퍼지며 사라지는 시간(초)
 const FACE := preload("res://assets/font/IBMPlexSansKR-Regular.ttf")
 const SHIP := preload("res://assets/title/icon-ship.png")
@@ -101,6 +102,7 @@ func _roll() -> int:
 func _open(i: int) -> void:
 	pick = i
 	var s: Array = SCENES[i]
+	main.cal.leave()
 	on = true
 	glide = -1.0
 	held = -1.0
@@ -162,7 +164,7 @@ func step(dt: float) -> void:
 			Spinner.mark("첫 장")
 			Spinner.remember()
 		boot.leave()
-	elif _frames > WARM and dark.visible:
+	elif _frames > WARM and dark.visible and glide < 0.0:
 		dark.modulate.a = move_toward(dark.modulate.a, 0.0, dt / OPEN)
 		dark.visible = dark.modulate.a > 0.0
 	if not dark.visible: _prepare()
@@ -185,12 +187,17 @@ func step(dt: float) -> void:
 	main.camera.h_offset = SIDE * (1.0 - smoothstep(0.0, 1.0, glide / GLIDE))
 	ui.modulate.a = 1.0 - smoothstep(0.1, 0.8, glide)
 	btn_start.queue_redraw()
+	# 메인 화면의 계절과 시각은 그때그때 다르다. 다가가는 사이에 잠깐 어두워지고, 적어 둔 날짜의 세계로 바뀐다 (calendar.gd)
+	dark.visible = glide < VEIL * 3.5
+	dark.modulate.a = smoothstep(0.0, VEIL, glide) * (1.0 - smoothstep(VEIL * 1.5, VEIL * 3.5, glide))
+	if was < VEIL and glide >= VEIL: main.cal.begin()
 	if was < HAND and glide >= HAND:
 		main.input.asleep = false
 		_play_ui(true)
 	var k := smoothstep(HAND, HAND + 0.8, glide)
 	for c in [main.input, main.act_ui, main.pause_ui.bar]: c.modulate.a = k if glide < GLIDE else 1.0
 	if glide >= GLIDE:
+		main.dates.caption()
 		main.camera.h_offset = 0.0
 		ui.hide()
 		glide = -1.0
@@ -221,7 +228,8 @@ func _prepare() -> void:
 # 폰의 재기는 늘 같은 조건에서 재야 한다. 메인 화면이 고른 계절 그대로면 처음의 여름으로 되돌린다
 func plain() -> void:
 	var s: Array = SCENES[pick]
-	if main.world.season != s[0] or main.time_pick != s[1] or main.world.mood != s[2]: return # 사용자가 따로 골랐다
+	if main.cal.on: main.cal.leave()
+	elif main.world.season != s[0] or main.time_pick != s[1] or main.world.mood != s[2]: return # 사용자가 따로 골랐다
 	main.world.set_season("summer")
 	main.world.set_time("late")
 	main.time_pick = "late"
