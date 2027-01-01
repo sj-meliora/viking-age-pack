@@ -9,7 +9,8 @@
    "lobe_tuck": true,
    "jaw_meld": true,
    "chin_edge": true,
-   "side_eye": true
+   "side_eye": true,
+   "jaw_slope": true
   },
   "edge": 0.013,
   "down": 0.25,
@@ -306,7 +307,13 @@
     2.4
    ],
    "soft": 0.5,
-   "most": 0.6
+   "most": 0.6,
+   "wide": [
+    "w60",
+    "w-60",
+    "w75",
+    "w-75"
+   ]
   }
  },
  "closing": {
@@ -400,16 +407,16 @@
    0.002
   ],
   "born": 0.5,
-  "jaw": [
-   [
-    0.042,
-    0.072
+  "jaw": {
+   "y": [
+    1.452,
+    1.503
    ],
-   [
-    0.03,
-    0.072
+   "z": [
+    0.005,
+    0.075
    ]
-  ],
+  },
   "ear": [
    1.513,
    1.543
@@ -704,12 +711,115 @@
     "{m}"
    ],
    [
+    "jawslope",
+    "{cfg}",
+    "{m}",
+    "{m}"
+   ],
+   [
+    "film",
+    "pipeline/body/cams/lady-close-jaw.json"
+   ],
+   [
+    "jawsoft",
+    "{cfg}",
+    "{m}",
+    "{s}",
+    "{m}"
+   ],
+   [
+    "film",
+    "pipeline/body/cams/lady-close-jaw.json"
+   ],
+   [
+    "jawsoft",
+    "{cfg}",
+    "{m}",
+    "{s}",
+    "{m}"
+   ],
+   [
+    "seamfilm",
+    "{cfg}",
+    "{m}",
+    "{s}",
+    "{m}",
+    "",
+    "wide"
+   ],
+   [
     "facelock",
     "--mend",
     "{cfg}",
     "{start}",
     "{m}"
    ]
+  ]
+ },
+ "jaw_slope": {
+  "box": [
+   [
+    0.035,
+    0.09
+   ],
+   [
+    1.476,
+    1.503
+   ],
+   [
+    0.0,
+    0.05
+   ]
+  ],
+  "edge": 0.006,
+  "under": 0.4,
+  "reach": [
+   6,
+   14
+  ],
+  "turns": 60,
+  "most": 4,
+  "sides": [
+   1
+  ]
+ },
+ "jaw_soft": {
+  "shots": [
+   "p90",
+   "p75",
+   "w75",
+   "w60",
+   "w105",
+   "p-90",
+   "p-75",
+   "w-60"
+  ],
+  "zone": [
+   [
+    1.455,
+    1.503
+   ],
+   [
+    0.005,
+    0.06
+   ]
+  ],
+  "reach": [
+   5,
+   9
+  ],
+  "blur": 2.5,
+  "keep": 0.07,
+  "most": 0.5,
+  "ear": -1,
+  "areas": [],
+  "spread": [
+   2.2,
+   0.8
+  ],
+  "lobe": [
+   1.0,
+   3.0
   ]
  }
 }
