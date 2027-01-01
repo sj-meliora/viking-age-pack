@@ -255,6 +255,14 @@ def board(sets, scores, dest, width=300):
     o.save(dest, quality=92)
 
 
+def light(n0, a, n1, b):
+    """두 판을 같은 빛에서 찍었는지 본다: 얼굴과 머리카락이 오지 않는 위쪽 구석(배경)의 색이 얼마나 다른가(ΔE). 1이 넘으면 살의 색과 명암의 점수를 견줄 수 없다"""
+    f = lambda im: cv2.cvtColor((cv2.GaussianBlur(im, (0, 0), 6) / 255.).astype(np.float32), cv2.COLOR_RGB2LAB); d = {}
+    for s in a:
+        if s in b: e = np.linalg.norm(f(a[s]["b"]) - f(b[s]["b"]), axis=-1); h, w = e.shape; d[s] = round(float(np.median(np.concatenate([e[:h // 5, :w // 7].ravel(), e[:h // 5, -w // 7:].ravel()]))), 2)
+    k = max(d, key=d.get); print("빛의 차이(%s, %s의 배경, ΔE): 가장 큰 곳 %s %.2f%s" % (n0, n1, k, d[k], "  ** 빛이 달라서 점수를 견줄 수 없다. 두 판을 같은 순서로 다시 찍는다 **" if d[k] > 1 else ""), d)
+
+
 def main():
     mode, cfg = sys.argv[1], json.load(open(sys.argv[2])); F = cfg["face_score"]
     if mode == "cams": json.dump(Video(cfg, os.path.join(os.path.dirname(os.path.abspath(sys.argv[4])), "video")).cams(cfg, sys.argv[3]), open(sys.argv[4], "w"), indent=0); return
@@ -262,6 +270,7 @@ def main():
     if mode == "scale":
         lo = floor_of(T, V, cfg); z = measure(T, V, sys.argv[4], refit=True); print(json.dumps({k: [round(lo[k], 3), round(float(np.nanmedian([r["d"][k] for r in z.values()])), 3)] for k in WEIGHT}, ensure_ascii=False)); return
     sets = [(a.split("=", 1)[0], measure(T, V, a.split("=", 1)[1])) for a in sys.argv[4:]]; scores = [{s: score(q["d"], scale) for s, q in m.items()} for _, m in sets]; rep = {}
+    for nm, m in sets[1:]: light(sets[0][0], sets[0][1], nm, m)
     for (nm, m), sc in zip(sets, scores):
         mean = {k: float(np.nanmean([sc[s][k] for s in sc])) for k in list(WEIGHT)}; mean["합"] = sum(WEIGHT[k] * mean[k] for k in WEIGHT) / sum(WEIGHT.values()); raw = {k: float(np.nanmean([m[s]["d"][k] for s in m])) for k in list(WEIGHT) + ["_머리선", "_띠", "_색조"]}
         rep[nm] = dict(mean=mean, raw=raw, shots={s: dict(score=sc[s], diff=m[s]["d"], yaw=m[s]["yaw"]) for s in sc})
