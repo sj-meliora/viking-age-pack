@@ -82,6 +82,8 @@ var ui_root: Control
 var debug_top: Control # 화면 위의 상태 글자와 흰 버튼들. 만드는 동안에만 쓰는 것이라 "디버그" 버튼으로 펴고 접는다
 var btn_debug: Button # 일시정지 화면에 있다 (pause_ui.gd)
 var pause_ui: PauseUI
+var cal: Calendar # 날짜와 세월 (#103)
+var dates: DateUI
 var debug_on := false
 var minimap: Minimap # 미니맵 (#91)
 var settings_ui: SettingsUI
@@ -363,6 +365,11 @@ func _build_ui() -> void:
 	boot_note.visible = false
 	root.add_child(boot_note)
 
+	cal = Calendar.new()
+	cal.setup(self)
+	dates = DateUI.new()
+	root.add_child(dates)
+	dates.setup(self)
 	shutter = Shutter.new()
 	root.add_child(shutter)
 	tips = TipsUI.new()
@@ -417,6 +424,7 @@ func start_bench() -> void:
 	bench.start()
 
 func _on_bench_done(r: Dictionary) -> void:
+	if not at_title() and not testing(): cal.begin() # 재기 앞의 날짜로 돌아간다
 	show_result(Bench.text(r))
 	_update_hud(1.0)
 	print("bench ", JSON.stringify(r))
@@ -626,6 +634,7 @@ func _on_season() -> void:
 	var all: Array = World.SEASONS
 	world.set_season(all[(all.find(world.season) + 1) % all.size()])
 	_season_label()
+	if cal.on: cal.to_season(world.season)
 
 func _season_label() -> void:
 	btn_season.text = "계절: " + str(World.SEASON_NAMES[world.season])
@@ -844,11 +853,12 @@ func step(dt: float) -> void:
 	if sea.on: sea.tick(dt)
 	stick = walker.drive(dt, stick)
 	if not ride.step(dt, stick) and not use.step(dt, stick) and not talk.step(dt, stick): hero.step(dt, stick, cam.yaw)
-	interact.step(dt, not use.busy() and not ride.busy() and not talk.busy() and not (title != null and title.hush()))
+	interact.step(dt, not use.busy() and not ride.busy() and not talk.busy() and not (title != null and title.hush()) and not dates.busy())
 	_use_ui(dt)
 	tips.step(dt)
 	world.wind_at = Vector2(hero.position.x, hero.position.z)
 	world.tick(dt)
+	cal.step(dt)
 	_update_camera(dt, false, look)
 	minimap.step(dt)
 	sheet.step(dt)
