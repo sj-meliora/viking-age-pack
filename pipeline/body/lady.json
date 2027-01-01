@@ -7395,7 +7395,15 @@
   "keep": {"down": [0.55, 0.85], "front": [0.045, 0.065], "speck": [0.25, 0.45], "near": [0.07, 0.085], "size": 12}
  },
  "fold_paint": {"view": "l180", "band": [90, 75, 5], "layers": [0, 4, 5], "broad": 45, "soft": 0.8, "thin": 6, "line": 0.4, "most": 0.8, "clear": 3, "face": [0.4, 0.7]},
- "face_lock": {"allow": {"under_chin": true, "ear_right": true, "ears": true, "jaw_line": true}, "edge": 0.013, "down": 0.25, "least": 1, "pixel": 4, "share": 0.005, "tone": 4},
+ "face_lock": {
+  "allow": {"under_chin": true, "ear_right": true, "ears": true, "jaw_line": true, "lobe_tuck": true},
+  "edge": 0.013,
+  "down": 0.25,
+  "least": 1,
+  "pixel": 4,
+  "share": 0.005,
+  "tone": 4
+ },
  "chin_seam": {"touch": 1.5, "hold": 5, "reach": 18, "down": [0.35, 0.65], "even": 4, "area": [1.53, -0.01]},
  "ear_video": {
   "models": ["lady-swim.glb", "lady-day.glb"],
@@ -7501,5 +7509,27 @@
   "step": 0.014,
   "graze": 0.08,
   "born": 0.5
- }
+ },
+ "neck_skin": {
+  "yaws": [-76, 76, 8],
+  "broad": 3.0,
+  "sharp": 0.5,
+  "limit": [0.2, 0.26],
+  "gain": 1.6,
+  "swap": 1.0,
+  "fill": 0.9,
+  "pick": 10,
+  "top": 1535,
+  "fade": [1420, 1365],
+  "face": [6, 16],
+  "down": [-0.45, -0.1],
+  "spot": [1.0, 0.06],
+  "seam": [5, 12],
+  "side": [62, 82],
+  "hem": {"moved": 0.3, "lift": 4.0, "beside": 2.0, "most": 1.0},
+  "sliver": {"thin": 4.0, "least": 0.2, "most": 1.4, "share": 0.9, "side": 1, "reach": [17, 21]},
+  "rear": [32, 20],
+  "settle": {"moved": 0.4, "reach": 6, "smooth": 1.6, "fine": 0.45, "rear": [32, 26], "most": 1.0}
+ },
+ "lobe_tuck": {"at": [0.063, 1.494, 0.03], "size": [0.017, 0.022, 0.028], "lift": 0.0042, "soft": 0.0012, "depth": 0.003, "cover": 0.0015}
 }
