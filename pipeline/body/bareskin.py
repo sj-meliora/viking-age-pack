@@ -1,9 +1,11 @@
 """bareskin.py: 머리카락을 고치면서 새로 드러난 귀 뒤의 살(얼굴의 텍스처와 목의 텍스처)을, 바로 곁에 있는 목의 밝기와 색에 맞춘다 (Claude가 정한 방법)
 
-    python3 pipeline/body/bareskin.py <설정.json> <모델 폴더> <새 그림 폴더,...> <게임에 있는 판의 모델 폴더> <게임에 있는 판의 그림 폴더,...> <나갈 폴더>
+    python3 pipeline/body/bareskin.py <설정.json> <모델 폴더> <새 그림 폴더,...> <게임에 있는 판의 모델 폴더> <게임에 있는 판의 그림 폴더,...> <나갈 폴더> [skin]
 
 머리카락에 가려 있던 살에는 그늘을 칠한 적이 없어서, 머리카락이 물러나면 밝은 조각으로 보인다. 같은 각도에서 게임에 있는 판에는 머리카락이 있고 새 판에는 살이 있는 화소만 모은다.
-설정 bare_skin: shots 쓸 그림, y 고칠 높이의 범위(m), near 곁의 목을 볼 거리(mm), deep 곁의 목에 견준 밝기(단. 틈 안쪽이라 조금 어둡게), spread 텍스처에 쓸 때 흐리는 폭(칸), most 한 번에 바꾸는 한도(단), 어두워지는 쪽으로만 바꾼다(머리카락과 섞인 어두운 화소를 밝히면 가장자리에 밝은 선이 생긴다), reach 본 칸에서 이만큼(칸) 떨어진 곳까지 같은 값으로 이어 칠한다. 게임에 있는 판에서 이미 보이던 살은 빼고 칠한다
+설정 bare_skin: shots 쓸 그림, y 고칠 높이의 범위(m), near 곁의 목을 볼 거리(mm), deep 곁의 목에 견준 밝기(단. 틈 안쪽이라 조금 어둡게), spread 텍스처에 쓸 때 흐리는 폭(칸), most 한 번에 바꾸는 한도(단), 어두워지는 쪽으로만 바꾼다(머리카락과 섞인 어두운 화소를 밝히면 가장자리에 밝은 선이 생긴다), reach 본 칸에서 이만큼(칸) 떨어진 곳까지 같은 값으로 이어 칠한다. 게임에 있는 판에서 이미 보이던 살은 빼고 칠한다.
+끝에 skin을 적으면 얼굴의 텍스처만 고친다.
+neck 목의 텍스처에만 따로 쓰는 값: spread, most, hue 색이 달라지는 한도(단), doubt 몇 화소만 본 칸을 덜 고치는 정도(몇 화소의 값이 그대로 번져 목에 검붉은 점이 생겼다)
 """
 import json, os, shutil, sys
 import numpy as np
@@ -12,7 +14,7 @@ from scipy import ndimage as nd
 import bodyscore as B, closing as K
 
 
-def main(cfg, src, new, old, base, dst):
+def main(cfg, src, new, old, base, dst, only=""):
     o = json.load(open(cfg))["bare_skin"]; g1, g0 = K.model(src), K.model(old); F = {1: "lady-skin.png", 2: "lady-swim-limb.png"}; T = {w: np.asarray(Image.open(os.path.join(src, f))).copy() for w, f in F.items()}; S, W, shown = ({w: np.zeros(t.shape[:2] + e, d) for w, t in T.items()} for e, d in (((3,), float), ((), float), ((), bool))); find = lambda fs, x: next((p for f in fs.split(",") for p in [os.path.join(f, "noon-%s.png" % x)] if os.path.exists(p)), None)
     for name in o["shots"]:
         a, b = find(new, name), find(base, name)
@@ -26,8 +28,8 @@ def main(cfg, src, new, old, base, dst):
     for f in os.listdir(src):
         if os.path.abspath(src) != os.path.abspath(dst): shutil.copy(os.path.join(src, f), os.path.join(dst, f))
     for w, t in T.items():
-        if not W[w].any(): continue
-        u = o["spread"] * t.shape[0] / 2048; r = o["reach"] * t.shape[0] / 2048; q = nd.gaussian_filter(W[w], u); G = np.stack([nd.gaussian_filter(S[w][..., i], u) for i in range(3)], -1) / np.maximum(q, 1e-9)[..., None]; known = q > .03 / (t.shape[0] / 2048) ** 2; far, (i, j) = nd.distance_transform_edt(~known, return_indices=True); hold = nd.binary_closing(shown[w], iterations=3); G = G[i, j] * np.clip(2 - 2 * far / r, 0, 1)[..., None]; G[hold & ~known] = 0; G = np.stack([nd.gaussian_filter(G[..., i], u / 2) for i in range(3)], -1); k = np.abs(G).max(-1) > .01; t[k, :3] = np.clip(np.round(B.srgb(np.clip(B.lin(t[k][:, :3] / 255.) * 2 ** G[k], 0, 1)) * 255), 0, 255); Image.fromarray(t).save(os.path.join(dst, F[w])); print("%s: 고친 칸 %d, 가장 많이 어두워진 곳 %.2f단" % (F[w], k.sum(), G.min()))
+        if not W[w].any() or only and w != 1: continue
+        n_ = o["neck"] if w == 2 else {}; u = n_.get("spread", o["spread"]) * t.shape[0] / 2048; r = o["reach"] * t.shape[0] / 2048; q = nd.gaussian_filter(W[w], u); G = np.stack([nd.gaussian_filter(S[w][..., i], u) for i in range(3)], -1) / np.maximum(q + n_.get("doubt", 0) * q.max(), 1e-9)[..., None]; mid = G.mean(-1, keepdims=True); G = mid + np.clip(G - mid, -n_.get("hue", 9), n_.get("hue", 9)); known = q > .03 / (t.shape[0] / 2048) ** 2; far, (i, j) = nd.distance_transform_edt(~known, return_indices=True); hold = nd.binary_closing(shown[w], iterations=3); G = G[i, j] * np.clip(2 - 2 * far / r, 0, 1)[..., None]; G[hold & ~known] = 0; G = np.maximum(np.stack([nd.gaussian_filter(G[..., i], u / 2) for i in range(3)], -1), -n_.get("most", o["most"])); k = np.abs(G).max(-1) > .01; t[k, :3] = np.clip(np.round(B.srgb(np.clip(B.lin(t[k][:, :3] / 255.) * 2 ** G[k], 0, 1)) * 255), 0, 255); Image.fromarray(t).save(os.path.join(dst, F[w])); print("%s: 고친 칸 %d, 가장 많이 어두워진 곳 %.2f단" % (F[w], k.sum(), G.min()))
 
 
-if __name__ == "__main__": main(*sys.argv[1:7])
+if __name__ == "__main__": main(*sys.argv[1:8])
