@@ -1,6 +1,6 @@
 --- a/game/godot/scripts/testrun.gd
 +++ b/game/godot/scripts/testrun.gd
-@@ -13,6 +13,8 @@
+@@ -13,6 +13,8 @@ extends Node
  #                                   저장한 그림을 확인한다
  #   --ui=0                          조작 버튼과 글자를 숨기고 그린다
  
@@ -9,7 +9,7 @@
  var main
  var args := {}
  
-@@ -179,7 +181,34 @@
+@@ -179,7 +181,34 @@ func _ready() -> void:
  		"seatrip": await _seatrip()
  		"weather": _weather()
  		"film": await _film()
@@ -45,7 +45,7 @@
  		"camera": _camera_sway()
  		"touch": await _touch()
  		"perf": await _perf()
-@@ -3262,7 +3291,7 @@
+@@ -3262,7 +3291,7 @@ func _people() -> void:
  const FACE_SCENES := {
  	"late": ["late", "sun", "garden", 0.0], "noon": ["noon", "sun", "garden", 0.0], "morning": ["morning", "sun", "garden", 0.0],
  	"evening": ["evening", "sun", "garden", 0.0], "cloud": ["late", "cloud", "garden", 0.0], "back": ["late", "sun", "garden", 180.0],
@@ -54,8 +54,13 @@
  const FACE_SHOTS := {"near": [0.0, 0.62, 0.0], "side": [38.0, 0.66, 0.02], "talk": [-22.0, 1.5, 0.05], "play": [12.0, 3.4, 0.25],
  	"photo": [-1.7, 1.405, 0.0, 18.5], "photo40": [40.0, 1.405, 0.0, 15.9], "photo78": [75.8, 1.405, 0.0, 15.9], "photo84": [84.0, 1.405, 0.0, 15.9], "rphoto40": [-40.0, 1.405, 0.0, 15.9], "rphoto78": [-75.8, 1.405, 0.0, 15.9],
  	"pairl": [80.0, 2.6, 0.1, 34.0], "pairr": [-80.0, 2.6, 0.1, 34.0], "backl": [28.0, 2.5, 0.12, 30.0], "backr": [-28.0, 2.5, 0.12, 30.0], "bust": [0.0, 7.0, 0.0, 7.0],
-@@ -3292,14 +3321,29 @@
- 		var e: Array = FACE_SCENES[sc]
+@@ -3289,17 +3318,35 @@ func _face() -> void:
+ 		if c is CanvasLayer: c.visible = false
+ 	_alone(ps, p)
+ 	for sc in str(args.get("scenes", "late,noon,morning,evening,cloud,back,hall")).split(","):
+-		var e: Array = FACE_SCENES[sc]
++		var e: Array = (FACE_SCENES[sc.get_slice("+", 0)] as Array).duplicate()
++		if "+" in sc: e[3] = float(sc.get_slice("+", 1))      # evening+45처럼 적으면 인물이 해에서 그만큼(도) 돌아선다
  		if w.mood != e[1]: w.apply_mood(e[1])
  		if w.time_name != e[0]: w.set_time(e[0])
 -		p.home = sc == "hall"
@@ -71,7 +76,9 @@
 +			var hb: Vector3 = w.hearth_light.get_meta("home")
 +			var hf := Vector2(hb.x - p.pos.x, hb.z - p.pos.y).length()
 +			w.hearth_light.global_position = Vector3(p.pos.x + sin(p.yaw + deg_to_rad(e[3])) * hf, hb.y, p.pos.y + cos(p.yaw + deg_to_rad(e[3])) * hf)
-+		else: p.yaw += deg_to_rad(e[3])
++		else:
++			p.yaw += deg_to_rad(e[3])
++			ps._place(p)                                        # 서 있는 인물은 이 함수를 불러야 몸이 돌아간다. 이것이 빠져서 back(역광)이 늘 late와 같은 그림이었다
 +		var want_yaw: float = p.yaw
  		p.left = 1e6
  		p.calm = not args.has("look")
@@ -87,11 +94,15 @@
  		if args.has("face_hero"):                           # 주인공이 이만큼 앞에 마주 서고, 인물은 고개를 들어 바라본다 (--shots=pairl,pairr,backl,backr와 함께)
  			var to_hero := Vector2(sin(p.yaw), cos(p.yaw)) * float(args["face_hero"])
  			main.hero.place(p.pos.x + to_hero.x, p.pos.y + to_hero.y, p.yaw + PI)
-@@ -3308,22 +3352,50 @@
+@@ -3307,23 +3354,53 @@ func _face() -> void:
+ 			p.met = true
  			p.meet = 1e6
  		p.fresh_light = true
- 		for i in 45: ps.step(dt, main.hero.position, p.node.position)
+-		for i in 45: ps.step(dt, main.hero.position, p.node.position)
 -		for sp in str(args.get("shots", "near,side,talk,play")).split(","):
++		for i in 45:
++			p.yaw = want_yaw
++			ps.step(dt, main.hero.position, p.node.position)
 +		var cams: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(args["headcams"])) if args.has("headcams") else {}   # 머리뼈에서 본 카메라의 자리들 (pipeline/body/facescore.py)
 +		for sp in (",".join(PackedStringArray(cams.keys())) if not cams.is_empty() else str(args.get("shots", "near,side,talk,play"))).split(","):
  			var sh: String = sp.get_slice(":", 0)       # --shots=near:shut 처럼 뒤에 half, shut(감은 눈), glance(곁눈)를 붙인다
@@ -106,7 +117,7 @@
  			if not args.has("face_hero"): p.ap.seek(2.6, true)    # 서 있는 동작이 흐르는 만큼 고개가 돈다. 장마다 같은 때로 돌려놓아야 찍는 차례와 상관없이 같은 각도로 견준다
 -			for i in 3: main.step(dt)
 +			for i in 3:
-+				if sc.begins_with("hall"): p.yaw = want_yaw
++				p.yaw = want_yaw
 +				main.step(dt)
  			var hd: Vector3 = (p.sk.global_transform * p.sk.get_bone_global_pose(p.head)).origin + Vector3(0, 0.055, 0)
  			var a: float = p.yaw + deg_to_rad(q[0])
@@ -140,7 +151,7 @@
  			if args.has("studio"):                          # 사진과 같은 고른 앞빛, 회색 배경, 선형 톤: 같은 모형과 셰이더가 빛만 바꾸면 어디까지 가는지 본다
  				var st: PackedFloat64Array = str(args["studio"]).split_floats("/")   # 하늘빛/앞빛/노출/앞빛의 방위(도)/높이(도)
  				var sv: Environment = w.env
-@@ -3345,6 +3417,7 @@
+@@ -3345,6 +3422,7 @@ func _face() -> void:
  				w.sun.light_color = Color(1, 1, 1)
  				w.sun.light_energy = st[1]
  				var sa: float = p.yaw + deg_to_rad(st[3])
