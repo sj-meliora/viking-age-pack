@@ -5244,6 +5244,24 @@ func _calendar() -> void:
 		cap0 = main.dates._cap
 		before = s
 	w.flow_speed = World.FLOW_HOURS
+	# 하루(24분)를 제 빠르기로 흘려, 빛을 다시 정한 횟수와 한 번에 바뀌는 밝기를 잰다. 띄엄띄엄 정해도 툭 튀지 않아야 한다
+	var n0 := w.redone
+	var b0: float = w._bake_n
+	var bakes := 0
+	var jump := [0.0, 0.0]
+	var lum := w.exposure_out * (w.sun.light_energy + 0.4 * w.day_k)
+	w.set_clock(0.5)
+	for i in 1440 * 5:
+		w._pass_wait = 30.0 # 구름이 지나는 동안은 빼고 센다
+		w._tick_time(0.2)
+		if w._bake_n != b0: bakes += 1
+		b0 = w._bake_n
+		var l := w.exposure_out * (w.sun.light_energy + 0.4 * w.day_k)
+		if i > 5 and absf(l / lum - 1.0) > jump[0]: jump = [absf(l / lum - 1.0), w._alt_now]
+		lum = l
+	print("  하루에 빛을 다시 정한 횟수 %d, 하늘빛을 구운 횟수 %d, 한 번에 가장 크게 바뀐 밝기 %.1f%% (해의 높이 %.1f도)" % [w.redone - n0, bakes, jump[0] * 100.0, jump[1]])
+	if jump[0] > 0.06: bad.append("빛이 한 번에 %.1f%% 튐" % (jump[0] * 100.0))
+	cal._put(8.0)
 	print("  해가 뜬 방위 %s, 진 방위 %s, 날짜가 뜬 횟수 %d, 날짜 %s" % [rise, fall, caps, Calendar.date_text(cal.day)])
 	if rise.size() != 1 or fall.size() != 1 or caps != 1 or cal.day != 227: bad.append("하루가 한 번 지나지 않음")
 	elif absf(rise[0] - 90.0) > 12.0 or absf(fall[0] - 262.0) > 12.0: bad.append("해가 동쪽에서 떠 서쪽으로 지지 않음")
