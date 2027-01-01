@@ -50,3 +50,11 @@ func _ready() -> void:
 	Pace.screen()
 	r["hz_after"] = [Pace.told, Pace.mode_hz]
 	print("DEVICE_TEST ", JSON.stringify(r))
+
+# 끝내기의 시험: 결과를 적은 뒤 뒤로 갔다가 다시 앞에 오면 스스로 끝낸다. 앱이 남아 있지 않은지는 tools/device_test.sh가 본다
+var _left := false
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED: _left = true
+	elif what == NOTIFICATION_APPLICATION_RESUMED and _left:
+		print("QUIT_TEST")
+		get_tree().quit()
