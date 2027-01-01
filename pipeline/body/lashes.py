@@ -31,6 +31,18 @@ def put(j, b, i, x):
         if k in a: a[k] = [float(v) if x.dtype.kind == "f" else int(v) for v in f(x, 0)]
 
 
+def pack(path):
+    """put이 남긴 옛 자료를 걷어 내고 다시 저장한다. 값은 바꾸지 않는다"""
+    j, b = read(path); used = sorted({a["bufferView"] for a in j["accessors"] if "bufferView" in a} | {i["bufferView"] for i in j.get("images", []) if "bufferView" in i}); o = bytearray(); V = []
+    for i in used:
+        v = dict(j["bufferViews"][i]); at = v.get("byteOffset", 0); o += b"\0" * (-len(o) % 4); v["byteOffset"] = len(o); o += b[at:at + v["byteLength"]]; V.append(v)
+    to = {i: k for k, i in enumerate(used)}; was = len(b)
+    for a in j["accessors"] + j.get("images", []):
+        if "bufferView" in a: a["bufferView"] = to[a["bufferView"]]
+    j["bufferViews"] = V; o += b"\0" * (-len(o) % 4); j["buffers"][0]["byteLength"] = len(o); h = json.dumps(j, separators=(",", ":"), ensure_ascii=False).encode(); h += b" " * (-len(h) % 4); body = struct.pack("<II", len(h), 0x4E4F534A) + h + struct.pack("<II", len(o), 0x004E4942) + bytes(o)
+    open(path, "wb").write(struct.pack("<III", 0x46546C67, 2, 12 + len(body)) + body); print("쓰지 않는 자료를 걷어 냄: %d → %d 바이트" % (was, len(o)))
+
+
 def curve(P, s):
     d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; return np.stack([np.interp(np.asarray(s) * d[-1], d, P[:, k]) for k in range(P.shape[1])], -1)
 

@@ -10,7 +10,7 @@
   - 살 텍스처(윤기의 칸까지)와 살의 각도별 빛 지도: 얼굴의 메시가 쓰는 화소 가운데 허락한 자리 밖이 바뀌었으면 멈춘다.
 --mend: 새 폴더의 텍스처와 빛 지도에서, 허락한 자리 밖의 얼굴을 승인된 화소로 되돌려 저장한다. 여러 번 고치는 동안 가장자리로 조금씩 번진 것을 없앤다. 메시가 바뀌었으면 되돌리지 않고 멈춘다.
 --shots: 눈높이에서 찍은 두 그림(cams/lady.json이나 lady-under.json의 s90 등)의 얼굴을 화소마다 견준다. 파일에서는 허락한 자리만 바뀌었어도 눈높이의 화면이 달라질 수 있기 때문이다(턱 밑을 고르다가 턱선이 밝아졌다). 얼굴에서 pixel(255단계)보다 다른 화소의 비율이 share를 넘으면 멈춘다. 허락한 귀의 자리는 뺀다. 턱의 밑면(underchin.py가 고친 그림을 쓰는 자리)은 따로 재서, 평균 색이 tone(255단계)보다 달라졌으면 멈춘다. 얼룩은 지우되 턱의 밝기는 지키기 위해서다. 그림에는 얼굴에서 바뀐 화소를 빨강, 턱의 밑면에서 바뀐 화소를 노랑으로 칠한다.
-설정 face_lock.allow: {"under_chin": true} 턱의 밑면(under_chin.roof와 flat), {"ear_right": true} 오른쪽 귀(ear_video의 옛 칸 uv에서 reach화소 안의 점과 면, 새 칸, 그리고 hollow). {"ears": true} 두 귀와 귀의 바로 뒤, {"lobe_tuck": true} lobetuck.py가 목 안으로 들이는 귓불 밑의 자락(점과 법선), {"jaw_line": true} 목과 맞닿은 선에서 jaw_tone.face의 거리 안(빛 지도)과 chin_seam.open의 거리 안(가림 값). chin_seam을 썼으면 턱 밑면의 법선과 가림 값도 허락한다. edge는 허락한 자리의 가장자리로 보는 폭(m). 값은 Claude가 정했다(12-31)
+설정 face_lock.allow: {"under_chin": true} 턱의 밑면(under_chin.roof와 flat), {"ear_right": true} 오른쪽 귀(ear_video의 옛 칸 uv에서 reach화소 안의 점과 면, 새 칸, 그리고 hollow). {"ears": true} 두 귀와 귀의 바로 뒤, {"lobe_tuck": true} lobetuck.py가 목 안으로 들이는 귓불 밑의 자락(점과 법선), {"chin_edge": true} 턱 밑의 아래 가장자리(2 mm까지), {"side_eye": true} 윗눈꺼풀 둘레의 빛 지도와 속눈썹의 면, {"jaw_line": true} 목과 맞닿은 선에서 jaw_tone.face의 거리 안(빛 지도)과 chin_seam.open의 거리 안(가림 값). chin_seam을 썼으면 턱 밑면의 법선과 가림 값도 허락한다. edge는 허락한 자리의 가장자리로 보는 폭(m). 값은 Claude가 정했다(12-31)
 """
 import os, sys
 import cv2, numpy as np
@@ -61,6 +61,16 @@ def jaw(glb, P, reach):
     k = F[(X[F][:, :, 1].min(1) < 1.57) & (X[F][:, :, 2].max(1) > -.08)]; Y = np.einsum("wk,tkc->twc", w, X[k]).reshape(-1, 3); Y = Y[cKDTree(G).query(Y)[0] < .0016]; return cKDTree(Y).query(P)[0] * 1000 < reach
 
 
+def chin_edge(P):
+    """턱의 밑에서 목으로 넘어가는 얼굴의 아래 가장자리(earseam.py가 벌어진 틈을 메우며 옮기는 자리)"""
+    return (P[:, 1] < 1.468) & (P[:, 2] > .055) & (np.abs(P[:, 0]) < .05)
+
+
+def lids(P):
+    """두 눈의 윗눈꺼풀 둘레(sideeye.py와 lidmatch.py가 고치는 자리)"""
+    return (P[:, 1] > 1.532) & (P[:, 1] < 1.566) & (P[:, 2] > .085) & (np.abs(P[:, 0]) > .012) & (np.abs(P[:, 0]) < .056)
+
+
 def main(cfg_path, old, new, out=None, mend=False):
     c = C.config(cfg_path); L = c["face_lock"]; A, E = parts(old), parts(new); bad = []
     for f in ("lady-swim.glb", "lady-day.glb"):
@@ -71,7 +81,13 @@ def main(cfg_path, old, new, out=None, mend=False):
     if L["allow"].get("ears"): m_ = ears(P0, c); [free[k].__setitem__(m_, True) for k in ("POSITION", "NORMAL", "COLOR_0")]
     if L["allow"].get("lobe_tuck"): m_ = flap(P0, c); [free[k].__setitem__(m_, True) for k in ("POSITION", "NORMAL")]
     if L["allow"].get("jaw_line") and "open" in c["chin_seam"]: free["COLOR_0"] |= jaw(old + "/lady-swim.glb", P0, c["chin_seam"]["open"][1] + 3)
+    if L["allow"].get("chin_edge"):
+        m_ = chin_edge(P0); d_ = np.abs(E["skin"]["POSITION"][:len(P0)].astype(float) - P0).max(1)[m_].max(initial=0); free["POSITION"] |= m_; free["NORMAL"] |= m_
+        if d_ > .002: bad.append("턱 밑의 가장자리가 %.1f mm 옮겨짐" % (d_ * 1000))
+    lash = L["allow"].get("side_eye") and len(A["lash"]["POSITION"]) < len(E["lash"]["POSITION"])          # 속눈썹의 면을 더한 판: 더한 점이 모두 눈의 둘레에 있으면 된다
+    if lash: print("메시 lash: 점 %d → %d개" % (len(A["lash"]["POSITION"]), len(E["lash"]["POSITION"]))); lids(E["lash"]["POSITION"].astype(float)).all() or bad.append("메시 lash가 눈 밖으로 나감")
     for n in A:
+        if n == "lash" and lash: continue
         for k in A[n]:
             a, b = A[n][k].astype(float), E[n][k].astype(float); m = n == "skin" and k != "tri" and len(b) >= len(a)
             if m and v: b = b[:len(a)]          # 뒤에 더한 점은 새 귀의 것이다. 어느 면이 옮겨 갔는지는 tri에서 본다
@@ -92,6 +108,7 @@ def main(cfg_path, old, new, out=None, mend=False):
             k_ = n / 2048; ok |= near(q, r, k_) < v.get("reach", 192) * k_ + 1
             for h in v["hollow"]: ok |= (q >= h[0] * k_ - 1) & (q <= h[1] * k_ + 1) & (r >= h[2] * k_ - 1) & (r <= h[3] * k_ + 1)
         if L["allow"].get("ears"): ok |= ears(P, c)
+        if L["allow"].get("side_eye") and not layers: ok |= lids(P)
         if L["allow"].get("jaw_line") and not layers: ok |= jaw(old + "/lady-swim.glb", P, c["jaw_tone"]["face"][1] + 3)
         if L["allow"].get("jaw_meld") and layers: ok |= jaw(old + "/lady-swim.glb", P, c["jaw_meld"]["free"] + .5) & (np.abs(nn[:, 0]) > .25)          # 옆에서 본 턱선의 곁(jawmeld.py)
         hit = d[:, r, q] > L["least"]; wrong = hit & ~ok; print("%s: 바뀐 화소 %d개, 그 가운데 허락한 자리 밖 %d개(가장 크게 %d/255)" % (f, hit.any(0).sum(), wrong.any(0).sum(), d[:, r, q][wrong].max(initial=0)))
