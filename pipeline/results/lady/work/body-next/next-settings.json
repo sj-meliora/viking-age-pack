@@ -1,0 +1,125 @@
+{
+ "note": "0.1.247 다음의 시험판(얼굴과 목의 경계)의 설정. 승인을 받으면 lady.json에 합친다",
+ "neck_skin": {
+  "yaws": [
+   -76,
+   76,
+   8
+  ],
+  "broad": 3.0,
+  "sharp": 0.5,
+  "limit": [
+   0.2,
+   0.26
+  ],
+  "gain": 1.6,
+  "swap": 1.0,
+  "fill": 0.9,
+  "pick": 10,
+  "top": 1535,
+  "fade": [
+   1420,
+   1365
+  ],
+  "face": [
+   6,
+   16
+  ],
+  "down": [
+   -0.45,
+   -0.1
+  ],
+  "spot": [
+   1.0,
+   0.06
+  ],
+  "seam": [
+   5,
+   12
+  ],
+  "shade": {
+   "broad": 10,
+   "most": 0.8,
+   "light": 0.95,
+   "hue": 0.9,
+   "face": [
+    2,
+    12
+   ],
+   "fade": [
+    1425,
+    1350
+   ],
+   "red": 0.02,
+   "least": 0.3
+  },
+  "side": [
+   62,
+   82
+  ],
+  "join": {
+   "wide": 1.5,
+   "along": 4,
+   "face": 10,
+   "neck": 14,
+   "share": [
+    0.5,
+    0.5
+   ],
+   "most": 0.6,
+   "enough": 3,
+   "rear": [
+    42,
+    62
+   ]
+  },
+  "hem": {
+   "moved": 0.3,
+   "lift": 4.0,
+   "beside": 2.0,
+   "most": 1.0
+  },
+  "sliver": {
+   "thin": 4.0,
+   "least": 0.2,
+   "most": 1.4,
+   "share": 0.9,
+   "side": 1,
+   "reach": [
+    17,
+    21
+   ]
+  }
+ },
+ "lobe_tuck": {
+  "at": [
+   0.063,
+   1.494,
+   0.03
+  ],
+  "size": [
+   0.017,
+   0.022,
+   0.028
+  ],
+  "lift": 0.0042,
+  "soft": 0.0012,
+  "depth": 0.003,
+  "cover": 0.0015
+ },
+ "face_lock": {
+  "allow": {
+   "under_chin": true,
+   "ear_right": true,
+   "ears": true,
+   "jaw_line": true,
+   "lobe_tuck": true
+  },
+  "edge": 0.013,
+  "down": 0.25,
+  "least": 1,
+  "pixel": 4,
+  "share": 0.005,
+  "tone": 4
+ }
+}

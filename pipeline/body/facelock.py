@@ -10,7 +10,7 @@
   - 살 텍스처(윤기의 칸까지)와 살의 각도별 빛 지도: 얼굴의 메시가 쓰는 화소 가운데 허락한 자리 밖이 바뀌었으면 멈춘다.
 --mend: 새 폴더의 텍스처와 빛 지도에서, 허락한 자리 밖의 얼굴을 승인된 화소로 되돌려 저장한다. 여러 번 고치는 동안 가장자리로 조금씩 번진 것을 없앤다. 메시가 바뀌었으면 되돌리지 않고 멈춘다.
 --shots: 눈높이에서 찍은 두 그림(cams/lady.json이나 lady-under.json의 s90 등)의 얼굴을 화소마다 견준다. 파일에서는 허락한 자리만 바뀌었어도 눈높이의 화면이 달라질 수 있기 때문이다(턱 밑을 고르다가 턱선이 밝아졌다). 얼굴에서 pixel(255단계)보다 다른 화소의 비율이 share를 넘으면 멈춘다. 허락한 귀의 자리는 뺀다. 턱의 밑면(underchin.py가 고친 그림을 쓰는 자리)은 따로 재서, 평균 색이 tone(255단계)보다 달라졌으면 멈춘다. 얼룩은 지우되 턱의 밝기는 지키기 위해서다. 그림에는 얼굴에서 바뀐 화소를 빨강, 턱의 밑면에서 바뀐 화소를 노랑으로 칠한다.
-설정 face_lock.allow: {"under_chin": true} 턱의 밑면(under_chin.roof와 flat), {"ear_right": true} 오른쪽 귀(ear_video의 옛 칸 uv에서 reach화소 안의 점과 면, 새 칸, 그리고 hollow). {"ears": true} 두 귀와 귀의 바로 뒤, {"jaw_line": true} 목과 맞닿은 선에서 jaw_tone.face의 거리 안(빛 지도)과 chin_seam.open의 거리 안(가림 값). chin_seam을 썼으면 턱 밑면의 법선과 가림 값도 허락한다. edge는 허락한 자리의 가장자리로 보는 폭(m). 값은 Claude가 정했다(12-31)
+설정 face_lock.allow: {"under_chin": true} 턱의 밑면(under_chin.roof와 flat), {"ear_right": true} 오른쪽 귀(ear_video의 옛 칸 uv에서 reach화소 안의 점과 면, 새 칸, 그리고 hollow). {"ears": true} 두 귀와 귀의 바로 뒤, {"lobe_tuck": true} lobetuck.py가 목 안으로 들이는 귓불 밑의 자락(점과 법선), {"jaw_line": true} 목과 맞닿은 선에서 jaw_tone.face의 거리 안(빛 지도)과 chin_seam.open의 거리 안(가림 값). chin_seam을 썼으면 턱 밑면의 법선과 가림 값도 허락한다. edge는 허락한 자리의 가장자리로 보는 폭(m). 값은 Claude가 정했다(12-31)
 """
 import os, sys
 import cv2, numpy as np
@@ -48,6 +48,11 @@ def ears(P, c):
     return o
 
 
+def flap(P, c):
+    """귓불 밑에서 목 안으로 들이는 자락(lobetuck.py가 점을 옮길 수 있는 상자). 가장자리의 법선까지 1 mm 넓게 본다"""
+    o = c["lobe_tuck"]; return np.any([(np.abs(P - np.array(o["at"]) * [sg, 1, 1]) < np.array(o["size"]) + .001).all(1) for sg in (1, -1)], axis=0)
+
+
 def jaw(glb, P, reach):
     """얼굴의 메시가 목에 맞닿는 선에서 reach mm 안. 뺨 쪽으로는 이만큼만 바뀔 수 있다"""
     import chinseam as S
@@ -64,6 +69,7 @@ def main(cfg_path, old, new, out=None, mend=False):
     if v: ear = near(uv[:, 0] * 2048, uv[:, 1] * 2048) < v.get("reach", 192); [free[k].__setitem__(ear, True) for k in ("POSITION", "NORMAL")]
     if L["allow"].get("under_chin") and "chin_seam" in c: u = U.below(P0, c["under_chin"], .012) > 0; free["NORMAL"] |= u; free["COLOR_0"] |= u
     if L["allow"].get("ears"): m_ = ears(P0, c); [free[k].__setitem__(m_, True) for k in ("POSITION", "NORMAL", "COLOR_0")]
+    if L["allow"].get("lobe_tuck"): m_ = flap(P0, c); [free[k].__setitem__(m_, True) for k in ("POSITION", "NORMAL")]
     if L["allow"].get("jaw_line") and "open" in c["chin_seam"]: free["COLOR_0"] |= jaw(old + "/lady-swim.glb", P0, c["chin_seam"]["open"][1] + 3)
     for n in A:
         for k in A[n]:
