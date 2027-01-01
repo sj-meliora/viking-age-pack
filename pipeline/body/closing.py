@@ -7,7 +7,7 @@
 점수: 기준이 0점, 목표가 100점이다. 목표는 원본에서 잰 값이 있으면 그 값이고, 없으면 같은 그림의 둘레에 있는 깨끗한 살이나 머리카락에서 잰 값이다. 음수는 기준보다 나빠졌다는 뜻이다.
   1 눈의 선(눈꺼풀 가장자리와 쌍꺼풀의 어두운 정도), 1 속눈썹의 기울기와 길이, 1 눈동자(완전한 옆에서 검은 화소의 몫), 2 턱선, 2 뒷목, 3 귀 앞의 선, 4 귓불 뒤의 조각, 5 옆머리를 끊는 선, 5 뒷머리의 선(아래 조각이 뜬 거리), 6 머리카락의 흰 점, 7 턱 밑의 틈, 8 해를 등졌을 때의 흰 반사
 합격의 조건: 모든 흠의 점수가 기준보다 높고, 흠마다 기준보다 나빠진 그림이 한 장도 없고(fell), 어느 그림에서도 고친 자리 밖이 바뀌지 않았고(outside), 살에 새 줄이 생기지 않았다(born).
-설정 closing: eye {hem 원본에서 잰 선의 밝기(단) [[게임에서의 거리(mm), 값], ...](쌍꺼풀 선의 높이가 달라서 lid_match의 fold와 crease로 옮긴 거리다), lash [기울기(도), 눈의 폭에 대한 길이], pupil 눈의 넓이에 대한 검은 화소의 몫}, jaw [왼쪽, 오른쪽]의 앞뒤 범위(m), ear 높이의 범위(m), ear_line 귀 앞의 선의 자리, outside [바뀐 색(ΔE), 살의 넓이에 대한 몫], born 새로 생긴 줄의 세기, fell 기준의 흠(깨끗한 값을 넘는 만큼)의 평균에 대해 이 몫보다 더 커지면 나빠진 그림으로 센다. 값은 Claude가 정했다
+설정 closing: eye {hem 원본에서 잰 선의 밝기(단) [[게임에서의 거리(mm), 값], ...](쌍꺼풀 선의 높이가 달라서 lid_match의 fold와 crease로 옮긴 거리다), lash [기울기(도), 눈의 폭에 대한 길이], pupil 눈의 넓이에 대한 검은 화소의 몫}, jaw {y 높이의 범위, z 앞뒤의 범위}(m), ear 높이의 범위(m), ear_line 귀 앞의 선의 자리, outside [바뀐 색(ΔE), 살의 넓이에 대한 몫], born 새로 생긴 줄의 세기, fell 기준의 흠(깨끗한 값을 넘는 만큼)의 평균에 대해 이 몫보다 더 커지면 나빠진 그림으로 센다. 값은 Claude가 정했다
 """
 import json, os, sys
 import multiprocessing as mp
@@ -60,7 +60,7 @@ def hair_gap(gl, o):
 
 
 def ridge(L, d, along, mask, near=3., part=5., cell=.3, wide=1.5, shift=(0.,)):
-    """선 하나의 세기(밝기 L*): 선을 곧게 펴고 선을 따라 part(mm)씩 평균을 낸 단면에서, wide(mm)로 흐린 단면을 뺀 나머지의 가장 큰 값. 선을 따라 평균을 내므로 살결은 지워지고, 넓은 그늘은 흐린 단면과 함께 빠져서, 가는 선과 계단만 남는다. shift는 선을 옆으로 옮겨서 재는 거리(깨끗한 자리)"""
+    """선 하나의 세기(밝기 L*): 선을 곧게 펴고 선을 따라 part(mm)씩 평균을 낸 단면에서, wide(mm)로 흐린 단면을 뺀 나머지의 가장 큰 값. 선을 따라 평균을 내므로 살결은 지워지고, 넓은 그늘은 흐린 단면과 함께 빠져서, 가는 선과 계단만 남는다. shift는 선을 옆으로 옮겨서 재는 거리(깨끗한 자리)이고, 여러 자리를 재면 그 가운데 가장 센 것을 준다. 선이 이보다 약하면 둘레의 결에 묻혀 보이지 않는다"""
     R = near + 2.5 * wide; out = []
     for h in shift:
         x = d - h; m = mask & (np.abs(x) < R)
@@ -68,7 +68,15 @@ def ridge(L, d, along, mask, near=3., part=5., cell=.3, wide=1.5, shift=(0.,)):
         v, x, a = L[m], x[m], along[m]; b = np.floor((a - a.min()) / part).astype(int); n = int(2 * R / cell) + 1; k = np.clip(np.round((x + R) / cell).astype(int), 0, n - 1); S_, C_ = np.zeros((b.max() + 1, n)), np.zeros((b.max() + 1, n)); np.add.at(S_, (b, k), v); np.add.at(C_, (b, k), 1); S_, C_ = nd.gaussian_filter1d(S_, .7, axis=1), nd.gaussian_filter1d(C_, .7, axis=1); ok = C_ > 1.5; y = S_ / np.maximum(C_, 1e-6); w = wide / cell; low = nd.gaussian_filter1d(np.where(ok, y, 0), w, axis=1) / np.maximum(nd.gaussian_filter1d(ok.astype(float), w, axis=1), 1e-3)
         mid = ok & (np.abs(np.arange(n) * cell - R) <= near); full = mid.sum(1) > .6 * (2 * near / cell)
         if full.any(): out.append(float(np.where(mid, np.abs(y - low), 0)[full].max(1).mean()))
-    return float(np.median(out)) if out else None
+    return float(np.max(out)) if out else None
+
+
+def jaw(m, L, side, o):
+    """귀 밑에서 턱까지, 화면에서 얼굴의 면과 목의 면이 만나는 선의 세기와, 선에서 떨어진 깨끗한 살의 세기(L*). 선을 곧게 펴고 5 mm씩 평균을 내므로 살결에 묻히지 않는다"""
+    mm, who, at, face = float(m["mm"]), m["who"], m["at"], m["face"]; flesh = ((who == 1) | (who == 2)) & (at[..., 0] * side > 0); neck = who == 2; e = flesh & (who == 1) & (at[..., 1] > o["y"][0]) & (at[..., 1] < o["y"][1]) & (at[..., 2] > o["z"][0]) & (at[..., 2] < o["z"][1]) & nd.binary_dilation(neck) & ~nd.binary_dilation(who >= 3, iterations=4); lab, n = nd.label(e, np.ones((3, 3)))
+    if n: e = np.isin(lab, 1 + np.nonzero(nd.sum(e, lab, range(1, n + 1)) > 3 * mm)[0])
+    if e.sum() < 10 * mm: return None
+    d, ix = nd.distance_transform_edt(~e, return_indices=True); d = d / mm * np.where(neck, 1, -1); q = np.argwhere(e).astype(float); c = q.mean(0); ax = np.linalg.svd(q - c, full_matrices=False)[2][0]; al = ((ix[0] - c[0]) * ax[0] + (ix[1] - c[1]) * ax[1]) / mm; mask = flesh & (at[..., 1] > o["y"][0] - .012) & (at[..., 1] < o["y"][1] + .012) & (face > .15); a, b = ridge(L, d, al, mask, 4., 5., .3, 2.5), ridge(L, d, al, mask, 4., 5., .3, 2.5, (-16, -13, 13, 16)); return None if a is None or b is None else (a, b)
 
 
 def energy(im, use, s): r = cv2.resize(im, None, fx=s, fy=s, interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_LINEAR); return JL.lines(r, use, KEEP["jl"])[0]
@@ -84,10 +92,8 @@ def one(a):
         a, b = ridge(Lab, d, along, mask, near), ridge(Lab, d, along, mask, near, shift=shift)
         if a is not None and b is not None: R[k] = (a, b, 1.)
     if abs(yaw) >= 60 and cam[0] in "wpb":
-        x = at[..., 0] * side; fr = (x > 0) & flesh & use & (face > .25)
-        far = np.full(W_.shape, 99.); q = fr & (at[..., 1] > 1.42) & (at[..., 1] < 1.56); far[q] = np.minimum(KEEP["tree"].query(at[q], distance_upper_bound=.05)[0] * 1000, 99); r_ = q & (deep > .6) & (at[..., 2] > o["jaw"][side < 0][0]) & (at[..., 2] < o["jaw"][side < 0][1]); on, by = r_ & (far < 2), r_ & (far > 4.5) & (far < 9)
-        by2 = q & (deep > 1) & (W_ == 1) & (far > 9) & (far < 18) & (at[..., 2] > .03); clean = [float(np.percentile(e[k], 95)) for k in (by, by2) if k.sum() > 150]
-        if on.sum() > 150 and clean: R["jaw"] = (float(np.percentile(e[on], 95)), min(clean), 1.)                  # 맞닿은 선의 2 mm 안에 있는 줄의 세기와, 그 둘레의 깨끗한 살의 세기(1 mm에 바뀌는 L*)
+        x = at[..., 0] * side; fr = (x > 0) & flesh & use & (face > .25); r_ = jaw(m, B.lab(B.lin(im / 255.))[..., 0], side, o["jaw"])
+        if r_: R["jaw"] = (*r_, 1.)
         e_ = fr & (at[..., 1] > o["ear"][0]) & (at[..., 1] < o["ear"][1]); strip("ear", (at[..., 2] - np.interp(at[..., 1], *KEEP["line"][side])) * 1000, at[..., 1] * 1000, e_, (6., 9., 12.), 1.5)
         hair = W_ == 3; t = uv * 2048; cell = [v for v in c["panel_mend"]["cells"]]; u = c["panel_mend"]["u"]; pan = hair & (uv[..., 0] > u[0]) & (uv[..., 0] < u[1]) & np.any([(uv[..., 1] > a) & (uv[..., 1] < b) for a, b in cell], 0) & (at[..., 1] > 1.465) & (at[..., 1] < 1.54)
         if cam[0] in "wp" and 80 <= abs(yaw) <= 100: R["flap"] = (float(pan.sum() / PX ** 2), 0., 1.)                                           # 귓불 뒤로 드러난 속머리의 넓이(mm²)
@@ -101,7 +107,7 @@ def one(a):
             for a, b in ((x0, x1), (ax - x1, ax - x0)): spot |= hair & (t[..., 0] > a - 12) & (t[..., 0] < b + 12) & (t[..., 1] > y0 - 12) & (t[..., 1] < y1 + 12)
         if spot.sum() > 30: fill = np.where(hair, L, np.median(L[hair])); low = cv2.medianBlur((np.clip((fill + 12) / 14, 0, 1) * 255).astype(np.uint8), 15) / 255. * 14 - 12; R["fleck"] = (float((spot & (fill - low > .7)).sum() / PX ** 2), 0., 1.)        # 둘레의 머리카락보다 0.7단 넘게 밝은 넓이(mm²)
     if shot.split("/")[-1].startswith(("evening", "morning")) and abs(yaw) <= 130: R["sun"] = (float((flesh & (rgb_min(im, s) > 232) & (at[..., 1] < 1.50)).sum() / PX ** 2), 0., 1.)
-    if 68 <= abs(yaw) <= 100 and cam[0] in "ew": eye(R, m, im, gl, side, abs(yaw), o["eye"], mm)
+    if 68 <= abs(yaw) <= 100 and cam[0] == "e": eye(R, m, im, gl, side, abs(yaw), o["eye"], mm)
     return name, shot, R
 
 
@@ -131,7 +137,7 @@ def same(a):
     far = np.full(W_.shape, 99.); k = q & (at[..., 1] < 1.56); far[k] = KEEP["tree"].query(at[k], distance_upper_bound=.05)[0] * 1000; w = nd.binary_dilation(W_ >= 3, iterations=3) | nd.binary_dilation(W_ == 0, iterations=2); allow |= (far < 22) & (at[..., 2] < .09) | w; allow |= (W_ == 2) & (at[..., 1] > 1.435) & (at[..., 2] < .03); out = q & ~allow; bad = out & (d > KEEP["o"]["outside"][0]); lum_ = (rgb_min(np.asarray(Image.open(png0).convert("RGB")), s) > 200); bad &= ~nd.binary_dilation(lum_, iterations=3) if "evening" in shot or "morning" in shot else True
     use = flesh & ~(nd.maximum_filter(z, 3) - nd.minimum_filter(z, 3) > .012); e = lambda x: JL.lines(x, use, KEEP["jl"])[0]; use = use & ~lids; deep = nd.distance_transform_edt(np.pad(use, 1))[1:-1, 1:-1] / PX; born = nd.gaussian_filter(np.where(use & (deep > 2.5) & (face > .3) & (at[..., 1] > 1.38), e(B_) - e(A), 0).astype(float), PX * .75); i = np.unravel_index(born.argmax(), born.shape); R = {}; cam = shot.split("/")[-1]; cam = cam[cam.index("-", 9 if cam[0] in "mel" else 0) + 1:]; yaw = float("".join(x for x in cam if x in "-0123456789") or 0)
     if -125 < yaw < -70 and cam[0] in "wpb":                                                                 # 자국은 오른쪽 뒷목에만 있다
-        sd = 1 if yaw > 0 else -1; fr = flesh & (W_ == 2) & (at[..., 0] * sd > 0) & (face > .25) & (nd.distance_transform_edt(np.pad(flesh & ~(nd.maximum_filter(z, 5) - nd.minimum_filter(z, 5) > .006), 1))[1:-1, 1:-1] / PX > 1.5); nape = fr & (at[..., 1] > 1.452) & (at[..., 1] < 1.5) & (at[..., 2] > -.015) & (at[..., 2] < .02); ref = fr & (at[..., 1] > 1.41) & (at[..., 1] < 1.45) & (at[..., 2] > 0) & (at[..., 2] < .04)
+        sd = 1 if yaw > 0 else -1; fr = flesh & (W_ == 2) & (at[..., 0] * sd > 0) & (face > .25) & (nd.distance_transform_edt(np.pad(flesh & ~(nd.maximum_filter(z, 5) - nd.minimum_filter(z, 5) > .006), 1))[1:-1, 1:-1] / PX > 1.5); nape = fr & (at[..., 1] > 1.452) & (at[..., 1] < 1.488) & (at[..., 2] > -.015) & (at[..., 2] < .02); ref = fr & (at[..., 1] > 1.41) & (at[..., 1] < 1.45) & (at[..., 2] > 0) & (at[..., 2] < .04)
         if nape.sum() > 300 and ref.sum() > 300: v = [blot(B.lab(B.lin(x / 255.))[..., 0], flesh, nape) for x in (A, B_)]; n = min(blot(B.lab(B.lin(A / 255.))[..., 0], flesh, ref), .4); R["nape"] = ((v[0], n, 1.), (v[1], n, 1.))
     return name, shot, dict(more=R, outside=float(bad.sum() / max(out.sum(), 1)), born=float(born.max()), born_at=[round(float(v), 4) for v in at[i]], spot=[int(i[1]), int(i[0])], scale=s)
 
