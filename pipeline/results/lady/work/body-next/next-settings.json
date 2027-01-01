@@ -789,6 +789,18 @@
     "pipeline/body/cams/lady-close-back.json"
    ],
    [
+    "napefilm",
+    "{cfg}",
+    "{m}",
+    "{s}",
+    "{m}",
+    "nape_last"
+   ],
+   [
+    "film",
+    "pipeline/body/cams/lady-close-back.json"
+   ],
+   [
     "bareskin",
     "{cfg}",
     "{m}",
@@ -798,12 +810,29 @@
     "{m}"
    ],
    [
-    "napefilm",
+    "film",
+    "pipeline/body/cams/lady-close-back.json"
+   ],
+   [
+    "bareskin",
     "{cfg}",
     "{m}",
     "{s}",
+    "{start}",
+    "{b}",
+    "{m}"
+   ],
+   [
+    "film",
+    "pipeline/body/cams/lady-close-back.json"
+   ],
+   [
+    "newspot",
+    "{cfg}",
     "{m}",
-    "nape_last"
+    "{s}",
+    "{b}",
+    "{m}"
    ],
    [
     "facelock",
@@ -873,7 +902,12 @@
    "w-60",
    "w-75",
    "w-45",
-   "w-30"
+   "w-30",
+   "b-35",
+   "b70",
+   "b-70",
+   "b90",
+   "b-90"
   ],
   "y": [
    1.4,
@@ -908,16 +942,24 @@
    "w-45",
    "w-60",
    "w-75",
-   "w-90"
+   "w-90",
+   "b35",
+   "b-35",
+   "b70",
+   "b-70",
+   "b90",
+   "b-90"
   ],
   "y": [
-   1.485,
+   1.475,
    1.525
   ],
   "near": 3,
   "deep": -0.12,
   "spread": 3,
-  "most": 1.5
+  "most": 1.5,
+  "reach": 24,
+  "hair": 1
  },
  "nape_last": {
   "note": "마지막에 한 번 더. 아래에서 본 그림까지 넣고, 머리카락 곁 2.5 mm는 재지 않는다. 값은 Claude가 정했다(01-02)",
