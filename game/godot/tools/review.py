@@ -217,7 +217,7 @@ PHONE_SEQS = ["shore-still-down", "shore-run", "yard-walk"]
 
 
 # 화면 없이 도는 놀이의 시험. 그림을 견주는 것만으로는 고장 난 조작과 바다의 배를 알 수 없다
-PLAY_TESTS = {"interact": [], "row": ["--minutes=1"], "fish": ["--n=2"], "sail": [], "flock": [], "seatrip": [], "weather": [], "crew": [], "minimap": [], "mapui": [], "walkto": ["--trips=4"], "debugui": [], "ring": [], "pause": [],
+PLAY_TESTS = {"interact": [], "row": ["--minutes=1"], "fish": ["--n=2"], "sail": [], "flock": [], "seatrip": [], "weather": [], "crew": [], "minimap": [], "mapui": [], "walkto": ["--trips=4"], "debugui": [], "ring": [], "pause": [], "tips": [],
               "seaboat": ["--n=900", "--sail=1"], "seaboat+ship": ["--n=900", "--ship=1"], "ram": [], "ram+ship": ["--ship=1"],
               "auto": ["--trips=5"], "auto+ship": ["--trips=5", "--ship=1"]} # + 뒤는 이름만 가르는 말이다
 

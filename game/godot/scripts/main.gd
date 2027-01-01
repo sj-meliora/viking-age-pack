@@ -64,7 +64,8 @@ const CAM_GROUND := 0.35 # 카메라와 땅 사이를 띄우는 높이(m)
 
 # 화면 위의 글과 버튼
 var status_label: Label
-var hint: Label
+var shutter: Shutter # 사진을 찍는 효과
+var tips: TipsUI # 조작 안내 (#101)
 var btn_outfit: Button
 var btn_model: Button
 var btn_quality: Button
@@ -192,8 +193,7 @@ func _ready() -> void:
 	world.process_mode = Node.PROCESS_MODE_INHERIT
 	booted = true
 	Spinner.loading = false
-	if testing() and boot == null: hint_later()
-	else: open_title()
+	if not (testing() and boot == null): open_title()
 	if boot != null: title.boot = boot
 	Spinner.mark("장면")
 	# 시험 (game/tests/): 명령줄에 --test=... 가 있을 때만 붙는다
@@ -228,9 +228,6 @@ func open_title(which := -1) -> void:
 
 func at_title() -> bool:
 	return title != null and title.on
-
-func hint_later() -> void: # 조작 안내를 잠깐 보였다가 지운다
-	get_tree().create_timer(9.0).timeout.connect(func(): _hide_hint())
 
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
@@ -366,13 +363,11 @@ func _build_ui() -> void:
 	boot_note.visible = false
 	root.add_child(boot_note)
 
-	hint = Label.new()
-	hint.text = "왼쪽: 이동, 끝까지 밀면 달리기   오른쪽: 화면 회전   두 손가락: 확대와 축소"
-	hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	hint.position.y -= 56
-	hint.add_theme_stylebox_override("normal", _panel_style(0.5))
-	root.add_child(hint)
+	shutter = Shutter.new()
+	root.add_child(shutter)
+	tips = TipsUI.new()
+	root.add_child(tips)
+	tips.setup(self)
 	for c in [pause_ui, settings_ui]: root.move_child(c, -1) # 안내 글이 일시정지와 설정 위로 비치지 않게 한다
 
 # 디버그 버튼들을 펴고 접는다 (사용자가 정함, 2026-12-28). 접으면 상태 글자까지 사라져 풍경과 미니맵만 남는다. 고른 것을 기억한다
@@ -418,7 +413,6 @@ func start_bench() -> void:
 		add_child(bench)
 		bench.finished.connect(_on_bench_done)
 	result_panel.visible = false
-	_hide_hint()
 	if title != null: title.plain()
 	bench.start()
 
@@ -451,31 +445,69 @@ func take_photo(with_ui: bool) -> String:
 		result_buttons.modulate.a = 0.0
 	else:
 		ui_layer.visible = false
-	for i in 2: await RenderingServer.frame_post_draw
-	var img := get_viewport().get_texture().get_image()
+	for i in (2 if with_ui else 1): await RenderingServer.frame_post_draw
+	var box := []
+	var waited := _grab(box) # 참이면 게임을 세우고 받았다
 	for c in shown: c.visible = true
 	result_buttons.modulate.a = 1.0
 	ui_layer.visible = true
+	if not with_ui: shutter.flash(world.day_k)
+	for i in 90:
+		if not box.is_empty(): break
+		await get_tree().process_frame
+	if box.is_empty():
+		show_toast("사진을 찍지 못했습니다")
+		return ""
+	var img: Image = box[0]
 	var stamp := Time.get_datetime_string_from_system(false, false).replace("-", "").replace(":", "").replace("T", "-")
 	var name := "herowalk-%s%s.png" % [stamp, "-bench" if with_ui else ""]
-	# 폰의 해상도를 PNG로 바꾸는 셈이 길어서 다른 일꾼에게 맡긴다. 그 사이에도 놀이가 이어진다
-	var box := []
-	var job := WorkerThreadPool.add_task(func(): box.append(img.save_png_to_buffer()))
-	while not WorkerThreadPool.is_task_completed(job): await get_tree().process_frame
-	WorkerThreadPool.wait_for_task_completion(job)
-	var r := save_picture(box[0], name)
-	show_toast(r.msg)
+	if not with_ui:
+		await _off(func():
+			var small := img.duplicate() as Image
+			small.resize(504, int(504.0 * img.get_height() / img.get_width()), Image.INTERPOLATE_TRILINEAR)
+			box.append(small))
+		shutter.show_picture(box[1])
+	await _off(func(): 
+		img.convert(Image.FORMAT_RGB8)
+		box.append(img.save_png_to_buffer()))
+	var r: Dictionary = await save_picture(box[-1], name)
+	if with_ui or not r.ok or r.how == "app": show_toast(r.msg)
+	else: shutter.done("갤러리에 저장했습니다")
+	r["stalled"] = waited
 	print("photo ", JSON.stringify(r))
 	return r.path
+
+# 긴 셈을 다른 일꾼에게 맡기고, 놀이를 이어 가며 기다린다
+func _off(f: Callable) -> void:
+	var job := WorkerThreadPool.add_task(f)
+	while not WorkerThreadPool.is_task_completed(job): await get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(job)
+
+# 방금 그린 화면을 box에 담는다. get_image()는 그래픽 칩이 다 그릴 때까지 게임을 세워서, 기다리지 않고 몇 장 뒤에 받는다
+func _grab(box: Array) -> bool:
+	var tex := get_viewport().get_texture()
+	var rd := RenderingServer.get_rendering_device()
+	if rd != null:
+		var id := RenderingServer.texture_get_rd_texture(tex.get_rid())
+		if id.is_valid():
+			var f := rd.texture_get_format(id)
+			if f.format == RenderingDevice.DATA_FORMAT_R8G8B8A8_UNORM:
+				var got := func(data: PackedByteArray) -> void:
+					var im := Image.create_from_data(f.width, f.height, false, Image.FORMAT_RGBA8, data)
+					box.append(im)
+				if rd.texture_get_data_async(id, 0, got) == OK: return false
+	box.append(tex.get_image())
+	return true
 
 # 사진을 저장한다 (#26). 안드로이드에서는 갤러리에 보이도록 사진 모음(MediaStore)에 직접 넣는다.
 # 예전에는 Pictures/HeroWalk 폴더에 파일로 썼는데, 폰에서 저장되지 않았다. Godot 4.8은 그런 경로를
 # 사진 모음에 맡기지만 파일의 종류(image/png)를 알리지 않는다. 그래서 안드로이드의 사진 모음 API를
 # 직접 부르고(JavaClassWrapper), 안 되면 다운로드 폴더, 그다음 앱의 폴더에 저장한다. (Claude가 정한 결정)
+const PHOTO_STEP := 1 << 20 # 한 장에 쓰는 크기 (1 MB)
 func save_picture(png: PackedByteArray, name: String) -> Dictionary:
 	var tried := []
 	if OS.get_name() == "Android":
-		var e := _save_mediastore(png, name)
+		var e: String = await _save_mediastore(png, name)
 		if e == "":
 			return {"ok": true, "how": "mediastore", "path": "Pictures/%s/%s" % [PHOTO_ALBUM, name],
 				"msg": "갤러리에 사진을 저장했습니다", "tried": tried}
@@ -539,7 +571,12 @@ func _save_mediastore(png: PackedByteArray, name: String) -> String:
 	if item == null: return _java_why("insert")
 	var out = resolver.openOutputStream(item)
 	if out == null: return _java_why("openOutputStream")
-	out.write(png)
+	# 한꺼번에 쓰면 그 장이 늦어져서, 장마다 조금씩 쓴다
+	var at := 0
+	while at < png.size():
+		out.write(png.slice(at, at + PHOTO_STEP))
+		at += PHOTO_STEP
+		if at < png.size(): await get_tree().process_frame
 	out.flush()
 	out.close()
 	return _java_why("")
@@ -563,11 +600,6 @@ func show_toast(text: String) -> void:
 	_toast_tw = tw
 	tw.tween_interval(3.0)
 	tw.tween_property(toast, "modulate:a", 0.0, 0.8)
-
-func _hide_hint() -> void:
-	if hint.modulate.a < 1.0: return
-	var tw := create_tween()
-	tw.tween_property(hint, "modulate:a", 0.0, 1.0)
 
 func _on_outfit() -> void:
 	hero.use_rig("bare" if hero.outfit == "outfit" else "outfit", hero.kind)
@@ -814,6 +846,7 @@ func step(dt: float) -> void:
 	if not ride.step(dt, stick) and not use.step(dt, stick) and not talk.step(dt, stick): hero.step(dt, stick, cam.yaw)
 	interact.step(dt, not use.busy() and not ride.busy() and not talk.busy() and not (title != null and title.hush()))
 	_use_ui(dt)
+	tips.step(dt)
 	world.wind_at = Vector2(hero.position.x, hero.position.z)
 	world.tick(dt)
 	_update_camera(dt, false, look)
@@ -825,7 +858,6 @@ func step(dt: float) -> void:
 	RenderingServer.global_shader_parameter_set("hero_wake", wake)
 	_update_auto(dt)
 	_update_hud(dt)
-	if input.used: _hide_hint()
 
 func _press(i: int) -> void:
 	if ride.busy(): ride.press(i)

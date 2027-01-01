@@ -9,7 +9,7 @@ extends RefCounted
 # - 집 앞에서는 젓지 않는다. 사용자가 2026-12-28에 집 근처의 낚시는 넣지 않기로 했다. 배는 매여 있고, 낚은 고기는 덕장에 걸린다.
 
 const FADE := 0.45  # 타고 내릴 때 어두워지는 시간(초)
-const HOLD := 1.4    # 어두운 채로 노 젓는 소리만 들리는 시간(초)
+const HOLD := 1.4    # 어두운 채로 노 젓는 소리만 들리는 시간(초). 조작 안내를 띄우면 늘어난다 (tips_ui.gd)
 const SHADE := 12.0  # 배를 탄 동안 그림자를 그리는 거리(m). 배 끝까지 들어온다
 const EYE := Vector3(0.0, 1.12, -0.35) # 카메라가 보는 곳 (배에서)
 # 젓기
@@ -35,6 +35,7 @@ var home := Transform3D() # 배가 매여 있는 자리
 var stand := Vector2(7.6, 36.6) # 선착장에서 타고 내리는 자리
 var phase := "" # "" | in(어두워진다) | go | out
 var t := 0.0
+var hold := HOLD
 var at := Vector2.ZERO # 배의 가운데 (x, z)
 var v := 0.0
 var yaw := 0.0
@@ -105,8 +106,13 @@ func _acts() -> Array:
 
 # 원해로 나간다
 func start() -> void:
+	hold = main.tips.begin("sea")
 	phase = "in"
 	t = 0.0
+
+# 안내를 다 읽었다: 남은 어두운 시간을 줄인다. 글이 사라질 틈(0.3초)은 남긴다
+func hurry() -> void:
+	hold = minf(hold, maxf(HOLD, (t - FADE if phase == "out" else t) + 0.3))
 
 func press(i := 0) -> void:
 	if phase != "go": return
@@ -125,6 +131,7 @@ func press(i := 0) -> void:
 func go_home() -> void:
 	if phase != "go": return
 	auto.stop()
+	hold = main.tips.begin("home")
 	phase = "out"
 	t = 0.0
 
@@ -132,6 +139,7 @@ func go_home() -> void:
 func swap() -> void:
 	if phase != "go" or going: return
 	auto.stop()
+	hold = main.tips.begin("boat" if RaidShip.on() else "ship")
 	phase = "swap"
 	t = 0.0
 
@@ -210,6 +218,7 @@ func _sweep(k: float) -> void:
 func cancel() -> void:
 	if phase == "": return
 	phase = ""
+	hold = HOLD
 	dark = 0.0
 	fish.stop()
 	auto.drop()
@@ -255,7 +264,7 @@ func step(dt: float, stick := {}) -> bool:
 		"out":
 			dark = smoothstep(0.0, FADE, t)
 			if t >= FADE and fish.busy(): fish.stop()
-			if t >= FADE + HOLD:
+			if t >= FADE + hold:
 				cancel()
 				dark = 1.0
 				main.cam.yaw = hero.yaw + PI
@@ -276,8 +285,8 @@ func step(dt: float, stick := {}) -> bool:
 				return true
 		"go":
 			if going: # 넘어온 뒤 어두운 동안은 저절로 젓는다
-				dark = 1.0 - smoothstep(HOLD, HOLD + FADE, t)
-				if t < HOLD: stick = AHEAD
+				dark = 1.0 - smoothstep(hold, hold + FADE, t)
+				if t < hold: stick = AHEAD
 				else: going = dark > 0.0
 	if phase == "out": stick = AHEAD if t > FADE else {}
 	if auto.on and phase == "go" and not going: stick = auto.drive(dt, stick)
