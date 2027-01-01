@@ -63,7 +63,6 @@ var _season := ""
 var menu: SeaMenu
 var flock: Flock # 오늘의 어장과 그 위의 새 떼 (#80)
 var wx: SeaWeather # 계절마다 다른 궂은 날
-var _shown := false # 원해의 조작을 한 번 알렸다
 var _told := 9.0 # 어장의 끝을 알린 뒤로 흐른 시간(초)
 var _k := []
 var _w := []
@@ -243,9 +242,6 @@ func enter() -> void:
 	menu.open()
 	main.place_pace()
 	main.ride.auto.prepare(self)
-	main._hide_hint()
-	if not _shown: main.show_toast("조이스틱을 밀면 노를 젓습니다. " + ("새가 모여 도는 곳에 고기가 있습니다." if world.birds_awake > 0.5 else "밤에는 새가 날지 않습니다. 줄은 어디서나 내릴 수 있습니다."))
-	_shown = true
 	follow(main.camera)
 
 # 들어오는 자리에서 배에 탄다. 뱃머리는 북쪽, 바위섬 뒤의 산을 본다
