@@ -99,9 +99,9 @@ const HOLD := 0.55     # 이만큼 눌러야 감긴다(초). 감은 날은 되�
 
 var date := Control.new()
 var skips := {}        # "day", "month" -> 버튼
-var pick := MonthPick.new() # "먼 날로"가 여는, 달을 고르는 화면
+var pick := MonthPick.new() # "몇 달 뒤"가 여는, 달을 고르는 화면
 var _held := {"day": 0.0, "month": 0.0}
-var _nudge := 0.0      # 짧게 눌렀을 때 "길게 누르면"을 밝히는 남은 시간
+var _nudge := 0.0      # 짧게 눌렀을 때 "길게 누르세요"를 띄우는 남은 시간
 
 func _build_date() -> void:
 	date.mouse_filter = MOUSE_FILTER_IGNORE
@@ -123,8 +123,7 @@ func _draw_date() -> void:
 	put.call(med, cal.year_text(), 26.0, 26, Look.GOLD)
 	put.call(DateUI.THIN, Calendar.date_text(cal.day), 110.0, 78, Color.WHITE)
 	put.call(med, cal.part(), 152.0, 26, Color(1, 1, 1, 0.8))
-	var hint := "다음 날은 길게 누르세요" if cal.can_skip() else "농장에서만 건너뛸 수 있습니다"
-	put.call(med, hint, LIST + ROW * (2.0 if cal.can_skip() else 0.0) + 32.0, 20, Color(1, 1, 1, lerpf(0.45, 1.0, clampf(_nudge, 0.0, 1.0))))
+	if not cal.can_skip(): put.call(med, "농장에서만 건너뛸 수 있습니다", LIST + 32.0, 20, Color(1, 1, 1, 0.45))
 
 func _draw_skip(b: Button, k: String) -> void:
 	var med := get_theme_default_font()
@@ -133,10 +132,12 @@ func _draw_skip(b: Button, k: String) -> void:
 	var y := b.size.y * 0.5 + 10.0
 	b.draw_line(Vector2(0, 0), Vector2(b.size.x, 0), Color(1, 1, 1, 0.16), 1.0)
 	if u > 0.0: b.draw_line(Vector2(0, b.size.y - 1.0), Vector2(b.size.x * u, b.size.y - 1.0), Look.GOLD, 3.0)
-	b.draw_string(med, Vector2(0, y), "다음 날" if k == "day" else "먼 날로", HORIZONTAL_ALIGNMENT_LEFT, -1, 28, ink)
-	var t := "%d일 아침" % Calendar.month_day(main.cal.after(1)[1]).y if k == "day" else "달 고르기"
+	b.draw_string(med, Vector2(0, y), "다음 날" if k == "day" else "몇 달 뒤", HORIZONTAL_ALIGNMENT_LEFT, -1, 28, ink)
+	var t := "%d일 아침" % Calendar.month_day(main.cal.after(1)[1]).y if k == "day" else "%d월부터" % Calendar.month_day(main.cal.after(main.cal.to_month())[1]).x
+	var told := k == "day" and _nudge > 0.0 # 짧게 눌렀을 때만 알려 준다
+	if told: t = "길게 누르세요"
 	var n := 1 if k == "day" else 2
-	b.draw_string(med, Vector2(b.size.x - 62.0 - med.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 23).x, y - 2.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 23, Color(1, 1, 1, 0.58))
+	b.draw_string(med, Vector2(b.size.x - 62.0 - med.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 23).x, y - 2.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 23, Look.GOLD if told else Color(1, 1, 1, 0.58))
 	for i in n:
 		var x := b.size.x - 12.0 - (n - 1 - i) * 13.0
 		b.draw_polyline(PackedVector2Array([Vector2(x - 9.0, y - 19.0), Vector2(x, y - 10.0), Vector2(x - 9.0, y - 1.0)]), ink, 2.4, true)

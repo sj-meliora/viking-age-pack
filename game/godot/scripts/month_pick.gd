@@ -2,10 +2,11 @@ class_name MonthPick
 extends Control
 # 먼 날로 건너뛸 달을 고른다 (#103, 사용자가 정함 2027-01-02): 달의 줄을 좌우로 밀어 고르고, 아래의 글자를 눌러 건너뛴다.
 # 계절은 따로 고르지 않는다. 고른 달이 정하고, 달의 밑에 보인다.
-# 일시정지 화면의 "먼 날로"가 연다. 줄은 건너뛰는 어두운 화면(date_ui.gd)과 같은 자리에 같은 모습이라, 고른 달이 그대로 남아 이어진다.
+# 일시정지 화면의 "몇 달 뒤"가 연다. 줄은 건너뛰는 어두운 화면(date_ui.gd)과 같은 자리에 같은 모습이라, 고른 달이 그대로 남아 이어진다.
 # 고르는 것만으로는 아무것도 바뀌지 않으므로 길게 누르지 않아도 된다. 빈 곳을 누르면 일시정지로 돌아간다 (Claude가 정한 결정)
 
 const FAR := 12        # 한 번에 갈 수 있는 가장 먼 달 (내년의 같은 달)
+const AFTER := ["다음 달", "두 달 뒤", "세 달 뒤", "네 달 뒤", "다섯 달 뒤", "여섯 달 뒤", "일곱 달 뒤", "여덟 달 뒤", "아홉 달 뒤", "열 달 뒤", "열한 달 뒤", "일 년 뒤"]
 const SLIP := 16.0     # 이보다 적게 움직였으면 민 것이 아니라 누른 것이다
 const OUT := 0.35      # 고른 뒤 다 어두워지는 시간(초)
 
@@ -130,10 +131,9 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, lerpf(0.80, 1.0, _fade())))
 	var mid := size.x * 0.5
 	var a := 1.0 - _fade()
-	DateUI.say(self, med, "옆으로 밀어 달을 고르세요", Vector2(mid, size.y * 0.5 - 170.0), 22.0, Color(1, 1, 1, 0.6 * a))
 	DateUI.strip(self, med, {"kind": "month", "day": main.cal.day, "year": main.cal.year}, size.y * 0.5, pos, 1.0)
 	var k := picked()
-	DateUI.say(self, med, "다음 달" if k == 1 else ("1년 뒤" if k == 12 else "%d달 뒤" % k), Vector2(mid, size.y * 0.5 + 84.0), 22.0, Color(1, 1, 1, 0.6 * a))
+	DateUI.say(self, med, AFTER[k - 1], Vector2(mid, size.y * 0.5 + 84.0), 22.0, Color(1, 1, 1, 0.6 * a))
 
 func _draw_go() -> void:
 	var t := "%d월로 건너뛰기" % (posmod(_month0() + picked(), 12) + 1)

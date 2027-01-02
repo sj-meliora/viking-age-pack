@@ -5338,7 +5338,7 @@ func _calendar() -> void:
 		if p.on: p.close()
 	while not cal.wind.is_empty(): main.step(dt)
 	for i in 60: main.dates._process(dt)
-	# 먼 날로: 손가락으로 달을 골라 건너뛴다. 밀기, 옆의 달 누르기, 빈 곳 눌러 돌아가기
+	# 몇 달 뒤: 손가락으로 달을 골라 건너뛴다. 밀기, 옆의 달 누르기, 빈 곳 눌러 돌아가기
 	var mp: MonthPick = p.pick
 	var finger := func(a: Vector2, b: Vector2, steps: int) -> void:
 		for q in [true, false]:
@@ -5364,7 +5364,7 @@ func _calendar() -> void:
 	p.open()
 	for i in 3: await get_tree().process_frame
 	await finger.call(p.skips.month.get_global_rect().get_center(), p.skips.month.get_global_rect().get_center(), 0)
-	if not mp.visible: bad.append("먼 날로를 눌러도 달의 줄이 뜨지 않음")
+	if not mp.visible: bad.append("몇 달 뒤를 눌러도 달의 줄이 뜨지 않음")
 	await finger.call(mid + Vector2(300, 0), mid + Vector2(300 - DateUI.GAP * 2.0 - MonthPick.SLIP, 0), 20)
 	settle.call()
 	if mp.picked() != 3: bad.append("두 칸 밀었는데 %d달 뒤" % mp.picked())
@@ -5438,6 +5438,9 @@ func _datefilm() -> void:
 	for i in 14: await RenderingServer.frame_post_draw
 	_save(out.path_join("pause.png"))
 	var mp: MonthPick = main.pause_ui.pick
+	main.pause_ui._nudge = 99.0
+	for i in 2: await RenderingServer.frame_post_draw
+	_save(out.path_join("nudge.png"))
 	mp.open()
 	for q in [["pick1", 1.0], ["pick2", 2.5], ["pick3", 8.0]]:
 		for i in 12: await RenderingServer.frame_post_draw
