@@ -33,7 +33,10 @@ for i in $(seq 1 90); do
 	fi
 done
 adb logcat -d | grep -o "SPINNER_BLOCK.*"
-for i in 1 2 3 4 5 6; do adb exec-out screencap -p > "$OUT/ring$i.png"; done
+# 여섯 장을 쉬지 않고 찍으면 1.3초 안에 끝난다. 막 켜진 에뮬레이터가 그때 잠깐 멈추면 모두 같은 그림이 되어, 잘 도는 고리도 실패로 나왔다(2027-01-02에 두 번).
+# 고리를 띄워 두는 25초 안에서 간격을 벌려 찍는다
+sleep 1
+for i in 1 2 3 4 5 6; do adb exec-out screencap -p > "$OUT/ring$i.png"; sleep 1.3; done
 echo "찍은 뒤의 앱: $(adb shell pidof "$PKG" | tr -d '\r')  맨 앞: $(adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" | tr -d '\r')"
 adb logcat -d | grep -c "SPINNER_END" | sed 's/^/찍는 동안 끝난 횟수(0이어야 함): /'
 python3 "$(dirname "$0")/check_ring.py" "$OUT"/ring?.png | tee "$OUT/ring.txt"
