@@ -170,6 +170,7 @@ func _draw_marks() -> void:
 		var w: Vector2 = Sea.WIND.normalized().rotated(turn)
 		var n := w.orthogonal()
 		var o := size * 0.5 - w * (size.x * 0.5 - 9.0)
+		if o.distance_to(Vector2(40.0, 62.0) * size.x / 240.0) < 66.0 * size.x / 240.0: o = size * 0.5 + w * (size.x * 0.5 - 27.0) # 왼쪽 위의 문자판(sky_ui.gd)에 가리면 바람이 나가는 쪽에 그린다
 		for k in 2:
 			var h := o + w * (6.0 * k + 6.0)
 			marks.draw_polyline(PackedVector2Array([h - w * 6.0 + n * 7.0, h, h - w * 6.0 - n * 7.0]), INK, 5.0, true)

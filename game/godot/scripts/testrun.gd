@@ -5392,21 +5392,26 @@ func _calendar() -> void:
 	for i in 60: main.dates._process(dt)
 	# 놀이 화면의 날짜와 날씨: 농장과 원해, 해와 궂은 날
 	var sk: SkyUI = p.sky
-	var told := func() -> Array:
-		sk.look()
-		return [sk.date, sk.line, sk.kind]
 	w.set_season("winter")
 	for m in ["sun", "cloud"]:
+		w.set_clock(12.0)
 		w.apply_mood(m)
-		print("  놀이 화면의 글 ", told.call())
-		if sk.kind != ("sun" if m == "sun" else "snow") or sk.date != Calendar.date_text(cal.day): bad.append("놀이 화면의 날씨 %s" % [told.call()])
-	w.set_clock(0.5)
+		sk.look()
+		var md := Calendar.month_day(cal.day)
+		if sk.kind != ("sun" if m == "sun" else "snow") or sk.date != "%d.%d" % [md.x, md.y] or sk.hour != 12 or absf(sk.u - 0.5) > 0.01: bad.append("문자판: %s %s %s %s" % [sk.kind, sk.date, sk.hour, sk.u])
 	w.apply_mood("sun")
-	if told.call()[2] != "moon" or not sk.line.begins_with("깊은 밤"): bad.append("밤의 날씨 %s" % [told.call()])
+	for q in [["summer", 0.5, true], ["summer", 7.0, false], ["summer", 19.0, false], ["winter", 19.0, true]]:
+		w.set_season(q[0])
+		w.set_clock(q[1])
+		sk.look()
+		print("  문자판 %s %.1f시: %s, 지나온 길 %.2f, 해가 지는 때 %.1f시" % [q[0], q[1], sk.kind, sk.u, 12.0 + sk._half])
+		if sk.night != q[2] or sk.hour != int(q[1]): bad.append("문자판의 낮밤 %s" % [q])
 	w.set_season("summer")
+	w.set_clock(12.0)
 	_to_sea()
 	w.apply_mood("cloud")
-	if told.call()[2] != "rain" or not "강한 비" in sk.line: bad.append("원해의 날씨 %s" % [told.call()])
+	sk.look()
+	if sk.kind != "rain": bad.append("원해의 날씨 %s" % sk.kind)
 	w.apply_mood("sun")
 	if cal.can_skip(): bad.append("바다에서 감을 수 있음")
 	main.ride.cancel()
@@ -5429,6 +5434,15 @@ func _datefilm() -> void:
 		for i in 4: await RenderingServer.frame_post_draw
 		_save(out.path_join(n + ".png"))
 		RenderingServer.render_loop_enabled = false
+	if args.has("offshore"): # --offshore=1: 원해의 미니맵과 문자판
+		_to_sea()
+		for i in 60: main.step(dt)
+		main.world.apply_mood("cloud")
+		for i in 90: main.step(dt)
+		main.pause_ui.sky.look()
+		await shot.call("sea")
+		RenderingServer.render_loop_enabled = true
+		return
 	# 해가 뜰 때 동쪽을 본다
 	_set_cam(-PI * 0.5 + PI + float(args.get("yaw", "0.0")), 0.10, 4.6)
 	main.cam.yaw = PI * 1.5
@@ -5451,7 +5465,7 @@ func _datefilm() -> void:
 	_set_cam(main.world.terrain.start.cam_yaw, 0.14, 4.2)
 	for i in 10: main.step(dt)
 	RenderingServer.render_loop_enabled = true
-	for q in [["sky-map", "summer", 16.0, "sun"], ["sky-sun", "summer", 16.0, "sun"], ["sky-snow", "winter", 12.0, "cloud"], ["sky-night", "summer", 0.0, "sun"]]:
+	for q in [["sky-map", "summer", 16.0, "sun"], ["sky-sun", "summer", 16.0, "sun"], ["sky-snow", "winter", 12.0, "cloud"], ["sky-night", "summer", 23.0, "sun"], ["sky-dusk", "summer", 19.6, "sun"], ["sky-morn", "summer", 7.5, "sun"]]:
 		if main.world.season != q[1]: main.world.set_season(q[1])
 		main.world.set_clock(q[2])
 		main.cal._last = q[2] # 시각을 되돌린 것을 날이 바뀐 것으로 세지 않는다
