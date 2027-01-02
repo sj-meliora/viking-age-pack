@@ -164,10 +164,10 @@ def nd_smooth(T, f, times):
     return relax(f[:, None], T, .5, times)[:, 0]
 
 
-def ring(V, c, n, lo, hi):
+def ring(V, c, n, lo, hi, wide=.06):
     """높이 lo~hi의 천을 둘레의 n방향으로 나눠 가장 바깥의 반지름을 잰다"""
     th = np.arange(n) * 2 * np.pi / n; q = V[(V[:, 1] > lo) & (V[:, 1] < hi)][:, [0, 2]] - np.array([0, c]); a = np.arctan2(q[:, 0], q[:, 1]) % (2 * np.pi); r = np.linalg.norm(q, axis=1)
-    return nd.gaussian_filter1d(np.array([r[np.abs((a - t + np.pi) % (2 * np.pi) - np.pi) < .06].max() for t in th]), 2, mode="wrap")
+    return nd.gaussian_filter1d(np.array([r[np.abs((a - t + np.pi) % (2 * np.pi) - np.pi) < wide].max() for t in th]), 2, mode="wrap")
 
 
 def press(D, X):
@@ -185,13 +185,23 @@ def press(D, X):
     return f
 
 
-def skirt(D, lift, P, waist, arms):
+def near(D, rr, TH, cup, Y, W, T, pa, pr, py):
+    """허리띠 바로 밑의 치마. 고리가 성기면 치마가 한참 아래의 골반 폭까지 미리 벌어져 허리띠를 밖으로 민다. 그래서 첫 고리들을 버리고, 허리띠에 눌린 허리의 둘레에서 그 아래의 고리까지를 원본 그림에서 잰 곡선(open)으로 촘촘히 잇는다. 그 아래의 고리는 그대로다"""
+    N = D["skirt"]["near"]; k = np.nonzero(Y < N["to"])[0][0]; low = D["belt"]["from"]; h = np.array(N["at"] + list(np.linspace(low, Y[k], N["rings"] + 1)[1:-1])); f = table(N["open"], np.clip((low - h) / (low - Y[k]), 0, 1))[:, None]; n = TH.shape[1]
+    waist = ring(dense(W, W, T[(W[T][:, :, 1].min(1) < N["from"][1]) & (W[T][:, :, 1].max(1) > N["from"][0])], .002)[0], D["skirt"]["center"], 240, *N["from"], .02); r0 = np.interp(TH[0] % (2 * np.pi), np.arange(len(waist) + 1) * 2 * np.pi / len(waist), np.r_[waist, waist[0]]) + N["over"]; x = r0 * np.sin(TH[0]) * (1 - f) + rr[k] * np.sin(TH[k]) * f; z = r0 * np.cos(TH[0]) * (1 - f) + rr[k] * np.cos(TH[k]) * f; r, t = np.hypot(x, z), np.arctan2(x, z); need = np.zeros_like(r)
+    for i, y in enumerate(h): q = np.abs(py - y) < .004; need[i] = np.where(np.abs((pa[q][None] - t[i][:, None] + np.pi) % (2 * np.pi) - np.pi) < .05, pr[q][None], 0).max(1) + N["clear"]
+    grow = np.maximum(need - r, 0); print("허리띠 밑의 치마: 고리 %d줄을 %d줄로 바꿈, 몸 밖으로 민 거리 %.1f mm" % (k, len(h), grow.max() * 1000)); r = r + np.maximum(nd.gaussian_filter(grow, (.6, 2), mode=("nearest", "wrap")), grow)
+    return np.r_[r, rr[k:]], np.r_[t, TH[k:]], np.r_[cup[k] * f, cup[k:]], np.r_[h, Y[k:]]
+
+
+def skirt(D, lift, P, waist, arms, cloth):
     """치마. 줄은 높이의 고리, 칸은 둘레다. 칸은 주름의 자리(phase)를 따라 놓아서, 골이 늘 점의 줄에 놓인다. 세로로 이어 붙인 폭(골과 골 사이)이 원본의 무늬가 잘리는 자리다.
     나오는 것: 점, 삼각형, 부위(0 붉은 천, 3 밑단의 띠, 4 속 드레스), 점마다의 [CF에서 잰 둘레의 길이, 폭의 가운데에서 잰 길이, 밑단에서 잰 길이, 골의 깊이(0 마루 ~ 1 골)], 치마와 속 드레스의 [고리 수, 칸 수]"""
     K = D["skirt"]; F = K["fold"]; way = PchipInterpolator(np.radians([q[0] for q in F["valley"]]), np.pi * np.array([q[1] for q in F["valley"]], float)); last = F["valley"][-1][1]; fine = np.linspace(0, np.pi, 4001)
     ph = np.linspace(0, np.pi * last, int(last) * K["step"] + 1); half = np.interp(ph, way(fine), fine); t = np.concatenate([half, -half[1:-1][::-1]]); ph = np.concatenate([ph, -ph[1:-1][::-1]]); n = len(t); base = 0; V_, T_, C_, A_, size = [], [], [], [], []
     for lo, hi, m, kind, inset in ((K["hem"], D["waist"] + .02, K["rings"], 0, 0.0), (K["under"], K["hem"] + .06, K["under_rings"], 4, K["inset"])):
-        ys = hi + (lo - hi) * np.linspace(0, 1, m) ** (1.0 if kind else K["bias"]); rr, TH, cup = np.zeros((m, n)), np.zeros((m, n)), np.zeros((m, n))
+        ys = hi + (lo - hi) * np.linspace(0, 1, m) ** (1.0 if kind else K["bias"])
+        rr, TH, cup = np.zeros((m, n)), np.zeros((m, n)), np.zeros((m, n))
         if kind == 0: k = np.abs(ys - (K["hem"] + K["band"])).argmin(); ys[k] = K["hem"] + K["band"]
         for i, y in enumerate(ys):
             a, e = table(K["side"], y), table(K["round"], y); b = np.where(np.abs(t) < np.pi / 2, table(K["front"], y), table(K["back"], y)); th = np.arctan2(a * np.sin(t), b * np.cos(t)); rad = 1 / ((np.abs(np.sin(th)) / a) ** e + (np.abs(np.cos(th)) / b) ** e) ** (1 / e)
@@ -202,15 +212,24 @@ def skirt(D, lift, P, waist, arms):
             q = (P[:, 1] < Y[max(i - 1, 0)] + .006) & (P[:, 1] > Y[min(i + 1, m - 1)] - .006)      # 이웃한 두 고리 사이에서 몸이 가장 나온 만큼
             if q.any(): dd = np.abs((pa[q][None] - TH[i][:, None] + np.pi) % (2 * np.pi) - np.pi); need[i] = np.where(dd < .1, pr[q][None], 0).max(1) + K["clear"] - inset * .6
         grow = nd.gaussian_filter(np.maximum(need - rr, 0), (2, 6), mode=("nearest", "wrap")); hit = need > rr + 1e-5; grow = grow * np.clip((need - rr)[hit].max() / max(grow[hit].max(), 1e-6) if hit.any() else 0, 0, K["grow"]); print("치마를 몸 밖으로 민 거리: 가장 많이 %.1f mm" % (grow.max() * 1000)); rr = np.maximum(arms(TH, Y, rr + grow), .01)
+        if kind == 0 and "near" in K: rr, TH, cup, Y = near(D, rr, TH, cup, Y, *cloth, pa, pr, P[:, 1]); m = len(Y)
         V = np.stack([rr * np.sin(TH), np.repeat(Y[:, None], n, 1), c0[1] + rr * np.cos(TH)], -1); along = np.linalg.norm(np.diff(np.concatenate([V, V[:, :1]], 1), axis=1), axis=2); s = np.concatenate([np.zeros((m, 1)), np.cumsum(along, 1)], 1); s = np.where(t >= 0, s[:, :n], s[:, :n] - s[:, n:]); wide = np.round((np.abs(ph) / np.pi) / 2).astype(int) * 2; mid = np.array([np.nonzero((np.abs(np.abs(ph) - w_ * np.pi) < 1e-6) & ((ph >= 0) == (g_ >= 0)))[0][0] if w_ not in (0, last) else (0 if w_ == 0 else np.nonzero(np.abs(ph - np.pi * last) < 1e-6)[0][0]) for w_, g_ in zip(wide, ph)])
         local = s - np.where((wide == last) & (ph < 0), s[:, mid] - s[:, :1] * 0 - 2 * s[:, mid], s[:, mid]); down = np.concatenate([np.cumsum(np.linalg.norm(np.diff(V, axis=0), axis=2)[::-1], 0)[::-1], np.zeros((1, n))]); V_.append(V.reshape(-1, 3)); A_.append(np.stack([s, local, down, cup], -1).reshape(-1, 4))
         i = np.arange(m - 1)[:, None] * n + np.arange(n)[None]; r = np.roll(np.arange(n), -1)[None] + np.arange(m - 1)[:, None] * n; T_.append(np.concatenate([np.stack([i, i + n, r], -1).reshape(-1, 3), np.stack([r, i + n, r + n], -1).reshape(-1, 3)]) + base); base += m * n; C_.append(np.repeat(np.where(ys < K["hem"] + K["band"] - 1e-6, 3, 0) if kind == 0 else np.full(m, 4), n)); size += [m, n]
     return np.concatenate(V_), np.concatenate(T_), np.concatenate(C_), np.concatenate(A_), size
 
 
+def cinch(D, W, al):
+    """허리띠가 윗옷을 조이는 만큼 옆폭을 들인다. 높이 to까지는 그대로 줄이고 그 위로 서서히 풀어서, 허리띠의 위 가장자리에 계단이 생기지 않게 한다"""
+    N = D.get("cinch")
+    if not N: return W
+    W = W.copy(); W[:, 0] *= 1 - N["share"] * (1 - step((W[:, 1] - N["to"]) / N["fade"])) * (al < 0)
+    return W
+
+
 def belt(D, V, T):
     """허리띠: 윗옷과 치마의 둘레를 두께만큼 감싸는 고리. 높이마다 그 높이의 둘레를 재서, 치마가 퍼지기 시작하는 아래 가장자리도 천에 묻히지 않는다"""
-    B = D["belt"]; n = 96; th = np.arange(n) * 2 * np.pi / n; c = D["skirt"]["center"]; X = dense(V, normals(V, T), T[(V[T][:, :, 1].min(1) < B["to"] + .03) & (V[T][:, :, 1].max(1) > B["from"] - .03)], .004)[0]; ys = np.linspace(B["from"], B["to"], 5); R = np.stack([nd.gaussian_filter1d(ring(X, c, n, y - .006, y + .006), 2, mode="wrap") for y in ys]); R = np.maximum(R, ring(X, c, n, ys[0] - .004, ys[-1] + .004) - .004)
+    B = D["belt"]; n = 96; th = np.arange(n) * 2 * np.pi / n; c = D["skirt"]["center"]; X = dense(V, normals(V, T), T[(V[T][:, :, 1].min(1) < B["to"] + .03) & (V[T][:, :, 1].max(1) > B["from"] - .03)], B.get("dense", .004))[0]; ys = np.linspace(B["from"], B["to"], 5); R = np.stack([nd.gaussian_filter1d(ring(X, c, n, y - B.get("span", .006), y + B.get("span", .006), B.get("wide", .06)), 2, mode="wrap") for y in ys]); R = np.maximum(R, ring(X, c, n, ys[0] - .004, ys[-1] + .004, B.get("wide", .06)) - B.get("cone", .004))
     prof = [(ys[0], R[0], 0)] + [(y, r, B["thick"]) for y, r in zip(ys, R)] + [(ys[-1], R[-1], 0)]; P = np.concatenate([np.stack([(r + o) * np.sin(th), np.full(n, y), c + (r + o) * np.cos(th)], 1) for y, r, o in prof]); m = len(prof) - 1; i = np.arange(m)[:, None] * n + np.arange(n)[None]; k = np.roll(np.arange(n), -1)[None] + np.arange(m)[:, None] * n
     return P, np.concatenate([np.stack([i, k, i + n], -1).reshape(-1, 3), np.stack([k, k + n, i + n], -1).reshape(-1, 3)]), np.full(len(P), 5)
 
@@ -262,10 +281,10 @@ def main():
     arm = np.isin(q["j"][np.arange(len(q["w"])), q["w"].argmax(1)], [i for i, m in enumerate(g.jname) if m.split(".")[0] in ARM]); jt = {s: [YUP(sh["j.%s.%s" % (n, s)][None])[0] for n in ("shoulder", "elbow")] for s in "LR"}; at = arm[q["tri"]]
     if len(sys.argv) > 5: z = np.load(sys.argv[5]); nu = int(z["upper"]); U = {k: z[k][:nu] if k in ("v", "part") else z[k] for k in ("v", "part", "t_pose", "body_t", "edge", "al")}; U["t"] = z["t"][(z["t"] < nu).all(1)]
     else: U = bodice(cfg, D, g, q, sh, dn, jt, arm)
-    W, T, C, al = U["v"], U["t"], U["part"], U["al"]; clip_ = arms_out(g, g.sample("idle")[1][::10], D["arms"]); XA = np.concatenate([dense(P, normals(P, q["tri"]), q["tri"][at.all(1)], .006)[0] for P in g.skin(clip_, q)])      # 서 있는 동안 팔이 지나는 자리
-    X = dense(q["pos"], normals(q["pos"], q["tri"]), q["tri"][~at.any(1)], .012)[0]; S = skirt(D, lambda y: np.interp(y, lm[0], lm[1]), X, ring(W[al < 0], D["skirt"]["center"], 240, D["waist"], D["waist"] + .012), press(D, XA)); k = (T[:, 0] >= 0) & (al[T].max(1) < .1); R = belt(D, np.concatenate([W, S[0]]), np.concatenate([T[k], S[1] + len(W)])); vs, ts, cs, b = [], [], [], 0
+    W, T, C, al = U["v"], U["t"], U["part"], U["al"]; W = W if len(sys.argv) > 5 and "cinched" in z.files else cinch(D, W, al); clip_ = arms_out(g, g.sample("idle")[1][::10], D["arms"]); XA = np.concatenate([dense(P, normals(P, q["tri"]), q["tri"][at.all(1)], .006)[0] for P in g.skin(clip_, q)])      # 서 있는 동안 팔이 지나는 자리
+    X = dense(q["pos"], normals(q["pos"], q["tri"]), q["tri"][~at.any(1)], .012)[0]; k = al[T].max(1) < .1; S = skirt(D, lambda y: np.interp(y, lm[0], lm[1]), X, ring(W[al < 0], D["skirt"]["center"], 240, D["waist"], D["waist"] + .012), press(D, XA), (W, T[k])); R = belt(D, np.concatenate([W, S[0]]), np.concatenate([T[k], S[1] + len(W)])); vs, ts, cs, b = [], [], [], 0
     for v, t, c in ((W, T, C), S[:3], R): vs.append(v); ts.append(t + b); cs.append(c); b += len(v)
-    np.savez(out, v=np.concatenate(vs), t=np.concatenate(ts), part=np.concatenate(cs), upper=len(W), skirt=len(S[0]), t_pose=U["t_pose"], body_t=U["body_t"], edge=U["edge"], al=al, sew=S[3], grid=S[4]); print("드레스: 점 %d, 삼각형 %d (윗옷 %d, 치마 %d, 띠 %d)" % (b, len(np.concatenate(ts)), len(T), len(S[1]), len(R[1])))
+    np.savez(out, v=np.concatenate(vs), t=np.concatenate(ts), part=np.concatenate(cs), upper=len(W), skirt=len(S[0]), t_pose=U["t_pose"], body_t=U["body_t"], edge=U["edge"], al=al, sew=S[3], grid=S[4], cinched=True); print("드레스: 점 %d, 삼각형 %d (윗옷 %d, 치마 %d, 띠 %d)" % (b, len(np.concatenate(ts)), len(T), len(S[1]), len(R[1])))
 
 
 if __name__ == "__main__": main()
