@@ -5451,10 +5451,13 @@ func _datefilm() -> void:
 	_set_cam(main.world.terrain.start.cam_yaw, 0.14, 4.2)
 	for i in 10: main.step(dt)
 	RenderingServer.render_loop_enabled = true
-	for q in [["sky-sun", "summer", 16.0, "sun"], ["sky-snow", "winter", 12.0, "cloud"], ["sky-night", "summer", 0.0, "sun"]]:
+	for q in [["sky-map", "summer", 16.0, "sun"], ["sky-sun", "summer", 16.0, "sun"], ["sky-snow", "winter", 12.0, "cloud"], ["sky-night", "summer", 0.0, "sun"]]:
 		if main.world.season != q[1]: main.world.set_season(q[1])
 		main.world.set_clock(q[2])
+		main.cal._last = q[2] # 시각을 되돌린 것을 날이 바뀐 것으로 세지 않는다
 		main.world.apply_mood(q[3])
+		main.minimap.pick.show = "on" if q[0] == "sky-map" else "auto"
+		for i in 12: main.step(dt)
 		main.pause_ui.sky.look()
 		for i in 6: await RenderingServer.frame_post_draw
 		_save(out.path_join(q[0] + ".png"))
