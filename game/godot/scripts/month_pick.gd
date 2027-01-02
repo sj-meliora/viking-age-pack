@@ -1,6 +1,7 @@
 class_name MonthPick
 extends Control
-# 먼 날로 건너뛸 달을 고른다 (#103, 사용자가 정함 2027-01-02): 달의 줄을 좌우로 밀거나 계절을 눌러 고르고, 아래의 글자를 눌러 건너뛴다.
+# 먼 날로 건너뛸 달을 고른다 (#103, 사용자가 정함 2027-01-02): 달의 줄을 좌우로 밀어 고르고, 아래의 글자를 눌러 건너뛴다.
+# 계절은 따로 고르지 않는다. 고른 달이 정하고, 달의 밑에 보인다.
 # 일시정지 화면의 "먼 날로"가 연다. 줄은 건너뛰는 어두운 화면(date_ui.gd)과 같은 자리에 같은 모습이라, 고른 달이 그대로 남아 이어진다.
 # 고르는 것만으로는 아무것도 바뀌지 않으므로 길게 누르지 않아도 된다. 빈 곳을 누르면 일시정지로 돌아간다 (Claude가 정한 결정)
 
@@ -11,9 +12,7 @@ const OUT := 0.35      # 고른 뒤 다 어두워지는 시간(초)
 var main
 var pos := 1.0         # 가운데에 온 달 (이번 달에서 몇 달 뒤)
 var goal := 1.0
-var starts: Array[int] = [] # 계절이 시작하는 달 넷 (몇 달 뒤)
 var go: Button
-var seasons: Array[Button] = []
 var _touch := -2       # 잡은 손가락. -1은 마우스, -2는 없음
 var _from := Vector2.ZERO
 var _at := Vector2.ZERO
@@ -28,11 +27,6 @@ func setup(m) -> void:
 	mouse_filter = MOUSE_FILTER_STOP
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	hide()
-	for i in 4:
-		var b: Button = main._button(self, "", func(): if _out < 0.0: goal = starts[i])
-		Look.bare(b)
-		b.draw.connect(func(): _draw_season(b, i))
-		seasons.append(b)
 	go = main._button(self, "", _pick)
 	Look.bare(go)
 	go.draw.connect(_draw_go)
@@ -40,17 +34,10 @@ func setup(m) -> void:
 	_layout()
 
 func _layout() -> void:
-	for i in 4:
-		seasons[i].size = Vector2(150, 84)
-		seasons[i].position = Vector2(size.x * 0.5 + (i - 2) * 150.0, size.y * 0.5 - 226.0)
 	go.size = Vector2(380, 92)
 	go.position = Vector2(size.x * 0.5 - 190.0, size.y * 0.5 + 138.0)
 
 func open() -> void:
-	starts.clear()
-	var m := _month0()
-	for k in range(1, FAR + 1):
-		if Calendar.SEASON_OF[posmod(m + k, 12)] != Calendar.SEASON_OF[posmod(m + k - 1, 12)]: starts.append(k)
 	pos = 1.0
 	goal = 1.0
 	_touch = -2
@@ -130,9 +117,8 @@ func _process(dt: float) -> void:
 			main.pause_ui.close()
 			main.cal.skip("month", k)
 			return
-	for b in seasons + [go]:
-		b.modulate.a = 1.0 - _fade()
-		b.queue_redraw()
+	go.modulate.a = 1.0 - _fade()
+	go.queue_redraw()
 	queue_redraw()
 
 func _fade() -> float:
@@ -144,18 +130,10 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, lerpf(0.80, 1.0, _fade())))
 	var mid := size.x * 0.5
 	var a := 1.0 - _fade()
-	DateUI.say(self, med, "옆으로 밀어 달을 고르세요", Vector2(mid, size.y * 0.5 - 258.0), 22.0, Color(1, 1, 1, 0.6 * a))
+	DateUI.say(self, med, "옆으로 밀어 달을 고르세요", Vector2(mid, size.y * 0.5 - 170.0), 22.0, Color(1, 1, 1, 0.6 * a))
 	DateUI.strip(self, med, {"kind": "month", "day": main.cal.day, "year": main.cal.year}, size.y * 0.5, pos, 1.0)
 	var k := picked()
 	DateUI.say(self, med, "다음 달" if k == 1 else ("1년 뒤" if k == 12 else "%d달 뒤" % k), Vector2(mid, size.y * 0.5 + 84.0), 22.0, Color(1, 1, 1, 0.6 * a))
-
-func _draw_season(b: Button, i: int) -> void:
-	if i >= starts.size(): return
-	var s: String = Calendar.SEASON_OF[posmod(_month0() + starts[i], 12)]
-	var now: bool = Calendar.SEASON_OF[posmod(_month0() + picked(), 12)] == s
-	var col := Look.GOLD if now or b.is_pressed() else Color(1, 1, 1, 0.62)
-	DateUI.say(b, get_theme_default_font(), Calendar.NAME[s], Vector2(b.size.x * 0.5, b.size.y * 0.5 + 10.0), 28.0, col)
-	if now: b.draw_line(Vector2(b.size.x * 0.5 - 26.0, b.size.y * 0.5 + 26.0), Vector2(b.size.x * 0.5 + 26.0, b.size.y * 0.5 + 26.0), Look.GOLD, 2.0)
 
 func _draw_go() -> void:
 	var t := "%d월로 건너뛰기" % (posmod(_month0() + picked(), 12) + 1)

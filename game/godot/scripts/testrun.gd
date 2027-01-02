@@ -5338,7 +5338,7 @@ func _calendar() -> void:
 		if p.on: p.close()
 	while not cal.wind.is_empty(): main.step(dt)
 	for i in 60: main.dates._process(dt)
-	# 먼 날로: 손가락으로 달을 골라 건너뛴다. 밀기, 계절 누르기, 빈 곳 눌러 돌아가기
+	# 먼 날로: 손가락으로 달을 골라 건너뛴다. 밀기, 옆의 달 누르기, 빈 곳 눌러 돌아가기
 	var mp: MonthPick = p.pick
 	var finger := func(a: Vector2, b: Vector2, steps: int) -> void:
 		for q in [true, false]:
@@ -5377,12 +5377,13 @@ func _calendar() -> void:
 	await finger.call(Vector2(60, p.size.y - 40), Vector2(60, p.size.y - 40), 0)
 	if mp.visible or not p.on or cal.day != d0: bad.append("빈 곳을 눌러 돌아가지 못함")
 	mp.open()
-	var c3rd: Vector2 = mp.seasons[2].get_global_rect().get_center()
-	await finger.call(c3rd, c3rd, 0)
-	settle.call()
-	var want: String = Calendar.SEASON_OF[posmod(Calendar.month_day(cal.day).x - 1 + mp.starts[2], 12)]
-	print("  계절이 시작하는 달 %s, 고른 달 %d달 뒤, %s → %s" % [mp.starts, mp.picked(), w.season, want])
-	if mp.picked() != mp.starts[2] or mp.starts.size() != 4: bad.append("계절을 눌러 고르지 못함")
+	for i in 2: # 밀기만으로 두 계절 넘게 간다 (한 번에 세 달 반씩)
+		await finger.call(mid + Vector2(480, 0), mid + Vector2(480 - DateUI.GAP * 3.5 - MonthPick.SLIP, 0), 16)
+		settle.call()
+	var far := mp.picked()
+	var want: String = Calendar.SEASON_OF[posmod(Calendar.month_day(cal.day).x - 1 + far, 12)]
+	print("  두 번 밀어 고른 달 %d달 뒤, %s → %s" % [far, w.season, want])
+	if far < 7: bad.append("두 번 밀었는데 %d달 뒤" % far)
 	await finger.call(mp.go.get_global_rect().get_center(), mp.go.get_global_rect().get_center(), 0)
 	settle.call()
 	if p.on or cal.wind.is_empty() or main.dates._row.get("black", 0.0) < 1.0: bad.append("고른 뒤 어두운 화면으로 이어지지 않음")
@@ -5438,7 +5439,7 @@ func _datefilm() -> void:
 	_save(out.path_join("pause.png"))
 	var mp: MonthPick = main.pause_ui.pick
 	mp.open()
-	for q in [["pick1", 1.0], ["pick2", 2.5], ["pick3", float(mp.starts[2])]]:
+	for q in [["pick1", 1.0], ["pick2", 2.5], ["pick3", 8.0]]:
 		for i in 12: await RenderingServer.frame_post_draw
 		mp.pos = q[1]
 		mp.goal = q[1]
