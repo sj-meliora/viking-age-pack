@@ -125,7 +125,7 @@ func _draw_date() -> void:
 		date.draw_string(f, Vector2(right - f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, s).x, y), t, HORIZONTAL_ALIGNMENT_LEFT, -1, s, c)
 	put.call(med, cal.year_text(), 26.0, 26, Look.GOLD)
 	put.call(DateUI.THIN, Calendar.date_text(cal.day), 110.0, 78, Color.WHITE)
-	put.call(med, cal.part(), 152.0, 26, Color(1, 1, 1, 0.8))
+	put.call(med, cal.hour_text(), 152.0, 26, Color(1, 1, 1, 0.8))
 	if not cal.can_skip(): put.call(med, "농장에서만 건너뛸 수 있습니다", LIST + 32.0, 20, Color(1, 1, 1, 0.45))
 
 func _draw_skip(b: Button, k: String) -> void:

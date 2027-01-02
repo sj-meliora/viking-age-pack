@@ -5228,7 +5228,12 @@ func _calendar() -> void:
 	if Calendar.date_text(226) != "8월 14일" or Calendar.date_text(1) != "1월 1일" or Calendar.date_text(365) != "12월 31일" or Calendar.date_text(59) != "2월 28일": bad.append("달력의 셈")
 	if Calendar.shift(845, 365, 1) != [846, 1] or Calendar.shift(845, 226, 365) != [846, 226]: bad.append("해를 넘기는 셈")
 	cal.begin()
-	if w.season != "summer" or w.time_name != "flow" or cal.part() != "늦은 오후": bad.append("시작이 8월의 늦은 오후가 아님: %s %s" % [w.season, cal.part()])
+	if w.season != "summer" or w.time_name != "flow" or not cal.hour_text() in ["오후 3시", "오후 4시", "오후 5시"]: bad.append("시작이 8월의 늦은 오후가 아님: %s %s" % [w.season, cal.hour_text()])
+	for q in [[0.2, "오전 12시"], [5.9, "오전 5시"], [12.0, "오후 12시"], [23.9, "오후 11시"]]:
+		var c0 := w.clock
+		w.clock = q[0]
+		if cal.hour_text() != q[1]: bad.append("시각의 글: %s" % cal.hour_text())
+		w.clock = c0
 	# 하루: 열 배 빠르게 흘려 해가 뜨고 지는 방위를 잰다
 	w.flow_speed = World.FLOW_HOURS * 10.0
 	var rise := []
@@ -5299,14 +5304,14 @@ func _calendar() -> void:
 			main.step(dt)
 			main.dates._process(dt)
 		r["date"] = "%d %s" % [cal.year, Calendar.date_text(cal.day)]
-		r["part"] = cal.part()
+		r["part"] = cal.hour_text()
 		r["season"] = w.season
 		return r
 	var got := []
 	got.append(run.call("day"))
 	for i in 6: got.append(run.call("month"))
 	for g in got: print("  ", g)
-	if got[0].date != "845 8월 16일" or got[0].part != "아침": bad.append("다음 날: %s" % got[0])
+	if got[0].date != "845 8월 16일" or not got[0].part.begins_with("오전"): bad.append("다음 날: %s" % got[0])
 	if got[1].date != "845 9월 1일" or got[1].season != "autumn": bad.append("다음 달: %s" % got[1])
 	if got[2].date != "845 10월 1일" or got[3].season != "winter" or got[5].date != "846 1월 1일": bad.append("해를 넘기기: %s %s" % [got[2], got[5]])
 	if got[0].rise != 1: bad.append("다음 날로 가는 동안 해가 %d번 뜸" % got[0].rise)

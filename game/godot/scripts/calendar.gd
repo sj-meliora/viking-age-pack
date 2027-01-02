@@ -81,15 +81,10 @@ func to_month(k := 1) -> int:
 func _sun() -> Dictionary:
 	return Daylight.sun_at(world.clock, world.season, world.late_rot(world.season))
 
-# 지금의 때를 말로. 시와 분은 적지 않는다
-func part() -> String:
-	var s := _sun()
-	var c := world.clock
-	if s.alt < -3.0: return "깊은 밤" if c > 21.5 or c < 2.5 else ("새벽" if c < 12.0 else "밤")
-	if s.alt < Daylight.LOW: return "해 뜰 녘" if s.am else "해 질 녘"
-	if absf(c - 12.0) < 1.5: return "한낮"
-	if s.am: return "아침"
-	return "늦은 오후" if s.p < 1.15 else "오후"
+# 지금의 시각 (사용자가 정함, 2027-01-02: "늦은 오후 라고 하지 말고 시간을 쓰자"). 한 시간이 1분이라 분은 적지 않는다
+func hour_text() -> String:
+	var h := int(world.clock) % 24
+	return "%s %d시" % ["오전" if h < 12 else "오후", (h + 11) % 12 + 1]
 
 # 놀이를 시작한다: 세계를 적어 둔 날짜와 시각으로 맞춘다
 func begin() -> void:
