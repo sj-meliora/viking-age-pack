@@ -139,10 +139,20 @@ def pearls(p, D, s, d, at, size, pitch):
     x, y = near(s, pitch), d - at; q = np.hypot(x / (pitch * .49), y / (size / 2)); p.lay(np.clip((size * .62 - np.abs(y)) / .0008, 0, 1), np.array([.018, .008, .008]), .85, 0, 0.0); dome = np.sqrt(np.clip(1 - q * q, 0, 1)); p.lay(np.clip((1.02 - q) * 5, 0, 1), lin(np.array(D["pearl"]["color"]) / 255)[None, None] * (.55 + .5 * dome)[..., None], D["pearl"]["rough"], 0, dome * size * .5)
 
 
-def trim(p, D, t, s, d, width, name, period, start, on, flip=1, pearl=(1, 1), fit=1.0):
-    """수놓은 남색 띠. d는 띠의 한쪽 가장자리에서 잰 거리(0~width), s는 띠를 따라 잰 거리. 바깥부터 진주, 금실 줄, 남색 바탕의 무늬. name은 무늬 조각"""
+def beads(panel, xy, s, d, k):
+    """k인 자리의 진주를 팔 내린 모양에서 둥글게 하려면 간격(s)과 크기(d)에 곱할 값. 목선의 천은 옷본에서 팔 내린 모양으로 가면서 늘거나 줄어서, 옷본의 길이대로 놓으면 진주가 눌린다"""
+    from scipy.interpolate import LinearNDInterpolator
+    hx, hy = np.abs(np.gradient(xy[..., 0], axis=1)).max(), np.abs(np.gradient(xy[..., 1], axis=0)).max(); f = LinearNDInterpolator(panel["U"], panel["L"]["V"]); q = xy[k]; e = .0015; J = np.stack([(f(q + [e, 0]) - f(q - [e, 0])) / (2 * e), (f(q + [0, e]) - f(q - [0, e])) / (2 * e)], 2)
+    sg = np.sign(np.gradient(xy[..., 1], axis=0)).mean(); out = []
+    for a in (s, d):
+        g = np.stack([np.gradient(a, axis=1) / hx, np.gradient(a, axis=0) / hy * sg], -1)[k]; n2 = (g ** 2).sum(1); ok = (n2 > .05) & (n2 < 20) & ~np.isnan(J).any((1, 2)); w = np.einsum("nij,nj->ni", J[ok], g[ok] / n2[ok][:, None]); out.append(1 / float(np.median(np.linalg.norm(w, axis=1))) if ok.sum() > 50 else 1.0)
+    print("진주의 간격 %.2f배, 크기 %.2f배 (화소 %d)" % (*out, k.sum())); return out
+
+
+def trim(p, D, t, s, d, width, name, period, start, on, flip=1, pearl=(1, 1), fit=1.0, bead=((1.0, 1.0), (1.0, 1.0))):
+    """수놓은 남색 띠. d는 띠의 한쪽 가장자리에서 잰 거리(0~width), s는 띠를 따라 잰 거리. 바깥부터 진주, 금실 줄, 남색 바탕의 무늬. name은 무늬 조각. bead는 두 가장자리에서 진주의 간격과 크기에 곱하는 값"""
     B = D["trim"]; c = width / 2; q = d - c; sub = Paint(s.shape, D); sub.lay(np.ones_like(s), lin(np.array(B["navy"]) / 255), B["rough"], 0, .0004); z = t[name + ".size"]; half = c - B["pearl"] - B["cord"] * 1.2; m = tile(t[name], z, near(s, period, start) * z[1 if name in B["tall"] else 0] / period * fit, q * flip) if name not in B["tall"] else tile(t[name], z, q, near(s, period, start) * z[1] / period * flip)
-    m = m * (np.abs(q) < half); sub.lay(m, gold(D), D["gold"]["rough"], D["gold"]["metal"], .0011); [cord(sub, D, s, q, g * (c - B["pearl"] - B["cord"] / 2), B["cord"]) for g in (-1, 1)]; [pearls(sub, D, s, q, g * (c - B["pearl"] / 2), B["pearl"], B["pitch"]) for g, o in zip((-1, 1), pearl) if o]
+    m = m * (np.abs(q) < half); sub.lay(m, gold(D), D["gold"]["rough"], D["gold"]["metal"], .0011); [cord(sub, D, s, q, g * (c - B["pearl"] * r[1] - B["cord"] * r[1] / 2), B["cord"] * r[1]) for g, r in zip((-1, 1), bead)]; [pearls(sub, D, s, q, g * (c - B["pearl"] * r[1] / 2), B["pearl"] * r[1], B["pitch"] * r[0]) for g, o, r in zip((-1, 1), pearl, bead) if o]
     k = np.clip(on, 0, 1) * (np.abs(q) < c - (0.0 if pearl[0] else 0)); 
     for a in ("c", "h", "r", "m"): u, v = getattr(p, a), getattr(sub, a); w = k[..., None] if u.ndim == 3 else k; setattr(p, a, u * (1 - w) + v * w)
 
@@ -170,7 +180,7 @@ def paint_panel(D, t, panel, face, lo, size, px, G):
     for l in (nl, sl): k = len(l) // 2; e = l[k + 1] - l[k - 1]; q = inner[np.linalg.norm(inner - l[k], axis=1).argmin()] - l[k]; sides.append(1 if e[0] * q[1] - e[1] * q[0] > 0 else -1)
     d, s, L = strip_coords(nl, wn / 2, xy, sides[0]); de, se, Le = strip_coords(sl, ws / 2, xy, sides[1])
     if face > 0: per = B["period"]; trim(p, D, t, y, np.abs(x) + B["front"] / 2, B["front"], "hexa", per, D["front_start"], (np.abs(x) < B["front"] / 2) * 1.0, 1)
-    k = L / (round(L / B["period"] - .5) + .5); d = across(G, panel, xy, np.where(d < -.004, -.004, d), wn * 2.2) * wn; trim(p, D, t, s, d, wn, "hexa", k, 0.0, (d < wn) * 1.0, 1); k = Le / max(1, round(Le / B["period"])); trim(p, D, t, se, de, ws, "hexa", k, k / 2, (de < ws) * 1.0, 1); return p, xy
+    k = L / (round(L / B["period"] - .5) + .5); d = across(G, panel, xy, np.where(d < -.004, -.004, d), wn * 2.2) * wn; trim(p, D, t, s, d, wn, "hexa", k, 0.0, (d < wn) * 1.0, 1, bead=[beads(panel, xy, s, d, np.abs(d - q) < .0025) for q in (.003, wn - .003)]); k = Le / max(1, round(Le / B["period"])); trim(p, D, t, se, de, ws, "hexa", k, k / 2, (de < ws) * 1.0, 1); return p, xy
 
 
 def paint_skirt(D, t, z, px, K):
