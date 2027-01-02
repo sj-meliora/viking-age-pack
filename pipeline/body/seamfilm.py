@@ -1,9 +1,9 @@
 """seamfilm.py: 귀와 얼굴의 면이 만나는 가는 선을, 게임에서 찍은 그림으로 재서 텍스처에서 지운다 (사용자, 01-01: 옆모습의 흠을 목록대로 고치기)
 
-    python3 pipeline/body/seamfilm.py <설정.json> <모델 폴더> <그림 폴더> <나갈 폴더> [확인 그림.png 또는 ""] [쓸 그림의 설정 이름: shots(완전한 옆, 기본) 또는 wide(60도와 75도)]
+    python3 pipeline/body/seamfilm.py <설정.json> <모델 폴더> <그림 폴더> <나갈 폴더> [확인 그림.png 또는 ""] [쓸 그림의 설정 이름: shots(완전한 옆, 기본), wide(60도와 75도), front(30도와 45도)]
 
 귀의 그늘(셰이더의 ear)은 텍스처의 자리로 정해져서, 텍스처의 색을 똑같이 맞춰도 선의 양쪽이 게임에서는 다르게 보인다. 그래서 찍은 그림에서 선을 찾고, 선의 둘레를 바깥의 살에서 이어 온 색으로 채운 그림을 만든 뒤, 그 그림과 찍은 그림의 비를 살 텍스처에 곱한다. 찍고 고치기를 두 번 하면 선이 사라진다.
-설정 ear_seam.film: shots 완전한 옆에서 찍은 그림(카메라 이름), wide 60도와 75도에서 찍은 그림(그 각도에서만 보이는 선이 따로 있다), jump 이만큼 텍스처의 자리가 건너뛰면 선으로 본다, band [바깥의 살에서 이어 온 색으로 다 채우는 거리, 그만두는 거리](mm), soft 바깥의 살을 읽을 때 흐리는 폭(mm), most 한 번에 바꾸는 한도(log2). 값은 Claude가 정했다
+설정 ear_seam.film: shots 완전한 옆에서 찍은 그림(카메라 이름), wide 60도와 75도에서 찍은 그림(그 각도에서만 보이는 선이 따로 있다), front 30도와 45도에서 귓불까지 크게 찍은 그림, box_front 그때 볼 상자들(없으면 box 하나), jump 이만큼 텍스처의 자리가 건너뛰면 선으로 본다, band [바깥의 살에서 이어 온 색으로 다 채우는 거리, 그만두는 거리](mm), soft 바깥의 살을 읽을 때 흐리는 폭(mm), most 한 번에 바꾸는 한도(log2). 값은 Claude가 정했다
 """
 import json, os, shutil, sys
 import numpy as np
@@ -24,10 +24,10 @@ def fill(v, hole):
 
 
 def main(cfg, src, shots, dst, pic=None, which="shots"):
-    c = json.load(open(cfg)); o = c["ear_seam"]; f = o["film"]; B3 = o["box"]; gl = K.model(src); skin = np.asarray(Image.open(os.path.join(src, "lady-skin.png"))).copy(); S = skin.shape[0]; sumv, sumw, reach, show = np.zeros((S, S, 3)), np.zeros((S, S)), np.zeros((S, S)), []
+    c = json.load(open(cfg)); o = c["ear_seam"]; f = o["film"]; B3 = f.get("box_" + which, [o["box"]]); gl = K.model(src); skin = np.asarray(Image.open(os.path.join(src, "lady-skin.png"))).copy(); S = skin.shape[0]; sumv, sumw, reach, show = np.zeros((S, S, 3)), np.zeros((S, S)), np.zeros((S, S)), []
     for name in f[which]:
         png = os.path.join(shots, "noon-%s.png" % name); m = K.maps(gl, png); im = np.asarray(Image.open(png).convert("RGB")).astype(float); mm = float(m["mm"]); at, uv = m["at"], m["uv"]; side = 1 if at[..., 0][m["who"] == 1].mean() > 0 else -1; flesh = (m["who"] == 1) & (at[..., 0] * side > 0)
-        box = flesh & (at[..., 0] * side > B3[0][0]) & (at[..., 1] > B3[1][0]) & (at[..., 1] < B3[1][1]) & (at[..., 2] > B3[2][0]) & (at[..., 2] < B3[2][1]); line = np.zeros(box.shape, bool)
+        box = flesh & np.any([(at[..., 0] * side > b[0][0]) & (at[..., 1] > b[1][0]) & (at[..., 1] < b[1][1]) & (at[..., 2] > b[2][0]) & (at[..., 2] < b[2][1]) for b in B3], axis=0); line = np.zeros(box.shape, bool)
         for a in (0, 1): d = np.zeros(box.shape); d[tuple(slice(0, -1) if k == a else slice(None) for k in (0, 1))] = np.abs(np.diff(uv, axis=a)).max(-1); near = np.roll(box, -1, a); line |= (d > f["jump"]) & box & near
         r, x = np.nonzero(line); y0, y1, x0, x1 = max(r.min() - 60, 0), r.max() + 60, max(x.min() - 90, 0), x.max() + 90; q = lambda v: v[y0:y1, x0:x1]; line, fl, im, uv = q(line), q(flesh), q(im), q(uv); d = distance_transform_edt(~line) / mm; hole = (d < f["band"][0]) & fl; L = np.log2(B.lin(im / 255.) + .002); k = fl & ~hole; s = f["soft"] * mm; w = gaussian_filter(k.astype(float), s); low = np.stack([gaussian_filter(np.where(k, L[..., e], 0), s) for e in range(3)], -1) / np.maximum(w, 1e-4)[..., None]; known = np.where(k[..., None], low, np.nan)
         T = fill(known, hole); fade = 1 - step(f["band"][0], f["band"][1], d); own = fl & (fade > 0); w = gaussian_filter(own.astype(float), .6); now = np.stack([gaussian_filter(np.where(own, L[..., e], 0), .6) for e in range(3)], -1) / np.maximum(w, 1e-4)[..., None]; D = np.clip((T - now), -f["most"], f["most"]) * fade[..., None]; D[~own] = 0
