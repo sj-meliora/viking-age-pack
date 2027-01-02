@@ -69,6 +69,8 @@ func setup(m) -> void:
 	d.self_modulate.a = 0.7
 	main.btn_debug = d
 	_build_date()
+	menu.add_child(pick)
+	pick.setup(main)
 	resized.connect(_layout)
 	_layout()
 
@@ -97,6 +99,7 @@ const HOLD := 0.55     # 이만큼 눌러야 감긴다(초). 감은 날은 되�
 
 var date := Control.new()
 var skips := {}        # "day", "month" -> 버튼
+var pick := MonthPick.new() # "먼 날로"가 여는, 달을 고르는 화면
 var _held := {"day": 0.0, "month": 0.0}
 var _nudge := 0.0      # 짧게 눌렀을 때 "길게 누르면"을 밝히는 남은 시간
 
@@ -105,9 +108,9 @@ func _build_date() -> void:
 	menu.add_child(date)
 	date.draw.connect(_draw_date)
 	for k in ["day", "month"]:
-		var b: Button = main._button(date, "", func(): pass)
+		var b: Button = main._button(date, "", func(): if k == "month": pick.open())
 		Look.bare(b)
-		b.button_up.connect(func(): if _held[k] < HOLD: _nudge = 1.6)
+		b.button_up.connect(func(): if k == "day" and _held[k] < HOLD: _nudge = 1.6)
 		b.draw.connect(func(): _draw_skip(b, k))
 		skips[k] = b
 
@@ -120,19 +123,18 @@ func _draw_date() -> void:
 	put.call(med, cal.year_text(), 26.0, 26, Look.GOLD)
 	put.call(DateUI.THIN, Calendar.date_text(cal.day), 110.0, 78, Color.WHITE)
 	put.call(med, cal.part(), 152.0, 26, Color(1, 1, 1, 0.8))
-	var hint := "건너뛰려면 길게 누르세요" if cal.can_skip() else "농장에서만 건너뛸 수 있습니다"
+	var hint := "다음 날은 길게 누르세요" if cal.can_skip() else "농장에서만 건너뛸 수 있습니다"
 	put.call(med, hint, LIST + ROW * (2.0 if cal.can_skip() else 0.0) + 32.0, 20, Color(1, 1, 1, lerpf(0.45, 1.0, clampf(_nudge, 0.0, 1.0))))
 
 func _draw_skip(b: Button, k: String) -> void:
 	var med := get_theme_default_font()
 	var u: float = clampf(_held[k] / HOLD, 0.0, 1.0)
-	var ink := Look.GOLD if u > 0.0 else Color(1, 1, 1, 0.95)
+	var ink := Look.GOLD if u > 0.0 or b.is_pressed() else Color(1, 1, 1, 0.95)
 	var y := b.size.y * 0.5 + 10.0
 	b.draw_line(Vector2(0, 0), Vector2(b.size.x, 0), Color(1, 1, 1, 0.16), 1.0)
 	if u > 0.0: b.draw_line(Vector2(0, b.size.y - 1.0), Vector2(b.size.x * u, b.size.y - 1.0), Look.GOLD, 3.0)
-	b.draw_string(med, Vector2(0, y), "다음 날" if k == "day" else "다음 달", HORIZONTAL_ALIGNMENT_LEFT, -1, 28, ink)
-	var q := Calendar.month_day(main.cal.after(1 if k == "day" else main.cal.to_month())[1])
-	var t := "%d일 아침" % q.y if k == "day" else "%d월" % q.x
+	b.draw_string(med, Vector2(0, y), "다음 날" if k == "day" else "먼 날로", HORIZONTAL_ALIGNMENT_LEFT, -1, 28, ink)
+	var t := "%d일 아침" % Calendar.month_day(main.cal.after(1)[1]).y if k == "day" else "달 고르기"
 	var n := 1 if k == "day" else 2
 	b.draw_string(med, Vector2(b.size.x - 62.0 - med.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 23).x, y - 2.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 23, Color(1, 1, 1, 0.58))
 	for i in n:
@@ -144,7 +146,7 @@ func _tick_date(dt: float) -> void:
 	for k in skips:
 		var b: Button = skips[k]
 		b.visible = main.cal.can_skip()
-		_held[k] = _held[k] + dt if b.visible and b.is_pressed() else 0.0
+		_held[k] = _held[k] + dt if k == "day" and b.visible and b.is_pressed() else 0.0
 		b.queue_redraw()
 		if _held[k] >= HOLD:
 			_held[k] = 0.0
@@ -231,6 +233,7 @@ func close() -> void:
 	if not on: return
 	on = false
 	main.settings_ui.panel.hide()
+	pick.hide()
 	_thaw()
 	_left = KEEP
 	menu.hide()
@@ -261,6 +264,7 @@ func snap() -> void:
 func back() -> void:
 	if not main.booted: return
 	if main.settings_ui.panel.visible: main.settings_ui.panel.hide()
+	elif on and pick.visible: pick.hide()
 	elif on: close()
 	elif main.result_panel.visible: main.result_panel.hide()
 	elif main.sheet.visible: main.sheet.toggle(false)
@@ -278,8 +282,8 @@ func _unhandled_key_input(e: InputEvent) -> void:
 	if e.is_action_pressed("ui_cancel"): back()
 
 func _process(dt: float) -> void:
-	if on and menu.visible and not main.settings_ui.panel.visible: _tick_date(dt)
-	if on: for c in items + [main.btn_debug, say, date]: c.visible = not main.settings_ui.panel.visible
+	if on and menu.visible and not pick.visible and not main.settings_ui.panel.visible: _tick_date(dt)
+	if on: for c in items + [main.btn_debug, say, date]: c.visible = not main.settings_ui.panel.visible and not pick.visible
 	if _left > 0:
 		_left -= 1
 		if _left == 0:
