@@ -101,7 +101,7 @@ func _layout() -> void:
 	var s: Vector2 = main.ui_root.size
 	var under: bool = main.debug_top.visible # 디버그 버튼들이 펴져 있으면 그 아래로 내려간다
 	size = Vector2(d, d)
-	position = Vector2(EDGE, 72.0 if under else EDGE) if pick.side == "left" else Vector2(s.x - PauseUI.WIDE - 14.0 - d, 132.0 if under else EDGE)
+	position = Vector2(EDGE, 72.0 if under else EDGE) if pick.side == "left" else Vector2(s.x - PauseUI.WIDE - SkyUI.WIDE - 22.0 - d, 132.0 if under else EDGE)
 
 func _box() -> Rect2:
 	var c: Dictionary = main.sea.info.chart if _place == "sea" else _farm

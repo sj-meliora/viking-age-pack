@@ -30,6 +30,7 @@ func setup(m) -> void:
 	pick("프레임", [["30", "30 (폰이 덜 뜨거움)"], ["40", "40 (원해는 60)"], ["60", "60 (가장 부드럽게)"]], str(main.pace_pick), func(v): main._set_smooth(int(v), true))
 	var cfg := ConfigFile.new()
 	cfg.load(main.SETTINGS_PATH)
+	pick("화질", [["cool", "시원하게 (폰이 덜 뜨거움)"], ["sharp", "선명하게"]], "cool" if cfg.get_value("view", "cool", true) else "sharp", func(v): main.set_cool(v == "cool"))
 	pick("소리", [["on", "켬"], ["off", "끔"]], "on" if cfg.get_value("sound", "on", true) else "off", func(v): if main.sound != null and main.sound.on != (v == "on"): main._on_sound())
 	pick("조이스틱", [["left", "왼쪽"], ["right", "오른쪽"]], "right" if main.input.swapped else "left", func(v): main.set_swap(v == "right"))
 	pick("미니맵", [["auto", "자동 (농장에서만 숨김)"], ["on", "늘 보기"], ["off", "숨기기"]], mm.pick.show, func(v): mm.set_pick("show", v))

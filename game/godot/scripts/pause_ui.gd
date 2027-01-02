@@ -12,6 +12,7 @@ var main
 var bar := Control.new()   # 놀이 화면의 오른쪽 위: 사진과 멈춤
 var button: Button
 var camera: Button
+var sky := SkyUI.new()     # 날짜, 때, 날씨
 var on := false
 var still := TextureRect.new()
 var menu := Control.new()
@@ -42,6 +43,8 @@ func setup(m) -> void:
 		b[0].size = Vector2(84, 78)
 		main.input.blockers.append(b[0])
 	button.position.x = 84.0
+	bar.add_child(sky)
+	sky.setup(main)
 	still.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	still.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(still)

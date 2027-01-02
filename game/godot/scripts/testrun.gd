@@ -5390,7 +5390,24 @@ func _calendar() -> void:
 	while not cal.wind.is_empty(): main.step(dt)
 	if w.season != want or Calendar.month_day(cal.day).y != 1: bad.append("두 계절 넘게 건너뛰기: %s %s" % [w.season, Calendar.date_text(cal.day)])
 	for i in 60: main.dates._process(dt)
+	# 놀이 화면의 날짜와 날씨: 농장과 원해, 해와 궂은 날
+	var sk: SkyUI = p.sky
+	var told := func() -> Array:
+		sk.look()
+		return [sk.date, sk.line, sk.kind]
+	w.set_season("winter")
+	for m in ["sun", "cloud"]:
+		w.apply_mood(m)
+		print("  놀이 화면의 글 ", told.call())
+		if sk.kind != ("sun" if m == "sun" else "snow") or sk.date != Calendar.date_text(cal.day): bad.append("놀이 화면의 날씨 %s" % [told.call()])
+	w.set_clock(0.5)
+	w.apply_mood("sun")
+	if told.call()[2] != "moon" or not sk.line.begins_with("깊은 밤"): bad.append("밤의 날씨 %s" % [told.call()])
+	w.set_season("summer")
 	_to_sea()
+	w.apply_mood("cloud")
+	if told.call()[2] != "rain" or not "강한 비" in sk.line: bad.append("원해의 날씨 %s" % [told.call()])
+	w.apply_mood("sun")
 	if cal.can_skip(): bad.append("바다에서 감을 수 있음")
 	main.ride.cancel()
 	cal.leave()
@@ -5434,6 +5451,13 @@ func _datefilm() -> void:
 	_set_cam(main.world.terrain.start.cam_yaw, 0.14, 4.2)
 	for i in 10: main.step(dt)
 	RenderingServer.render_loop_enabled = true
+	for q in [["sky-sun", "summer", 16.0, "sun"], ["sky-snow", "winter", 12.0, "cloud"], ["sky-night", "summer", 0.0, "sun"]]:
+		if main.world.season != q[1]: main.world.set_season(q[1])
+		main.world.set_clock(q[2])
+		main.world.apply_mood(q[3])
+		main.pause_ui.sky.look()
+		for i in 6: await RenderingServer.frame_post_draw
+		_save(out.path_join(q[0] + ".png"))
 	main.pause_ui.open()
 	for i in 14: await RenderingServer.frame_post_draw
 	_save(out.path_join("pause.png"))
@@ -5695,6 +5719,13 @@ func _title() -> void:
 	t.btn_set.pressed.emit()
 	if not main.settings_ui.panel.is_visible_in_tree(): bad.append("설정이 열리지 않음")
 	# 프레임: 처음 값은 30이고, 설정과 디버그의 버튼이 같은 값을 보인다
+	var ql: Button = main.settings_ui.picks["화질"]
+	var cool0: bool = main.auto_cool
+	var key0: String = main._scale_key()
+	ql.pressed.emit()
+	if main.auto_cool == cool0 or main._scale_key() == key0: print("::error::설정의 화질이 먹지 않음")
+	ql.pressed.emit()
+	if main.auto_cool != cool0 or (cool0 and main.render_scale > 0.9): print("::error::설정의 화질이 돌아오지 않음")
 	var fr: Button = main.settings_ui.picks["프레임"]
 	var said := []
 	for k in 4:
