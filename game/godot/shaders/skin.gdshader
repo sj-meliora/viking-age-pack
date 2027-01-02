@@ -45,6 +45,7 @@ uniform float iris_turn = 0.0;                        // 비스듬히 볼 때 �
 uniform vec4 eye_ball = vec4(0.0);                   // 눈동자를 공 위에 그린다: 그림의 가로와 세로 반지름, 공의 반지름, 정점 색의 x에 적은 깊이의 눈금(mm). 0이면 그림을 밀어서 움직인다
 uniform float glint_soft = 0.35;                      // 맺힌 빛의 가장자리가 흐려지기 시작하는 자리. 작을수록 부드럽다
 uniform float gloss = 1.0;                            // 살이 해와 하늘을 비추는 정도
+uniform float gloss_sun = 0.0;                        // 1이면 해가 카메라의 맞은편에 있을 때 살이 햇빛을 비추지 않는다. 0이면 portrait가 앞으로 돌려 놓은 빛으로 셈해서, 해를 등진 턱 밑과 어깨 위가 빛난다
 uniform float dull = 0.0;                             // 입안처럼 어두운 살이 하늘을 비추지 않게 한다. 위를 보는 입술 안쪽이 잿빛 띠로 떠 보였다
 uniform float eye_dim = 0.0;                        // 옆에서 볼 때 눈알을 어둡게 하는 정도. 눈꺼풀과 속눈썹이 흰자를 가려 그늘지는 몫이다
 uniform vec2 eye_side = vec2(0.12, 0.78);           // 눈알을 다 어둡게 하는 방향과 그대로 두는 방향 (카메라 쪽이 얼굴 앞과 이루는 각의 코사인)
@@ -91,7 +92,11 @@ float aside(mat4 inv_view) {
 vec2 rolled(vec2 q, float deep, vec3 eye) {
 	vec3 p = vec3(q.x * eye_ball.x, -q.y * eye_ball.y, deep);
 	float b = dot(p, eye);
-	vec3 n = normalize(p - eye * (b - sqrt(max(b * b - dot(p, p) + eye_ball.z * eye_ball.z, 0.0))));
+	vec3 o = p - eye * b;                              // 시선에서 가운데까지의 자리. 눈알의 앞은 공보다 튀어나와서, 완전한 옆에서는 시선이 공을 비껴가 동공이 세로줄로 늘어난다. 공의 가장자리 안쪽으로 모은다
+	float h = length(o);
+	float r = eye_ball.z * 0.883;
+	o *= h > r ? (r + (h - r) * 0.56) / h : 1.0;
+	vec3 n = normalize(o + eye * sqrt(max(eye_ball.z * eye_ball.z - dot(o, o), 0.0)));
 	vec2 a = -asin(clamp(gaze - vec2(0.0, eye_up), -0.9, 0.9));
 	n = vec3(n.x * cos(a.x) + n.z * sin(a.x), -n.y, n.z * cos(a.x) - n.x * sin(a.x));
 	return vec2(n.x, n.y * cos(a.y) + n.z * sin(a.y)) * eye_ball.z / eye_ball.xy + (n.z < 0.0 ? 0.9 : 0.0);
@@ -207,7 +212,7 @@ void fragment() {
 	float down = clamp(-(INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y, 0.0, 1.0);
 	if (!eye) c *= mix(vec3(1.0), under_tint, down * (1.0 - hair) * smoothstep(under_from, under_from + 0.02, UV.x));
 	if (eye) c *= 1.0 - eye_dim * (1.0 - smoothstep(eye_side.x, eye_side.y, ahead(INV_VIEW_MATRIX)));
-	if (!eye && fall.x > 0.0) c *= exp2(-fall.x * fall_tint * max(fall.y - NORMAL.x * v_side, 0.0) * (1.0 - 0.5 * hair) * mix(1.0, fall_neck.y, smoothstep(fall_neck.x, fall_neck.x + 0.05, UV.x)) * (1.0 - v_ear));
+	if (!eye && fall.x > 0.0) c *= exp2(-fall.x * fall_tint * max(fall.y - NORMAL.x * v_side, 0.0) * (1.0 - 0.5 * hair) * mix(1.0, fall_neck.y, smoothstep(fall_neck.x, fall_neck.x + 0.05, UV.x) * (1.0 - UV2.x)) * (1.0 - v_ear));
 	if (!eye) c *= turned(UV, to_rest * INV_VIEW_MATRIX[2].xyz);
 	ALBEDO = c;
 	EMISSION = c * mix(fill_color, vec3(0.93, 0.90, 0.89), v_dip) * fill * (eye ? eye_fill : 1.0 + lift * dip + under * down);
@@ -248,5 +253,6 @@ void light() {
 	float d = nh * ag, k = ag / max(1.0 - nh * nh + d * d, 1e-7);
 	float V = 0.5 / max(mix(2.0 * n * nv, n + nv, ag), 1e-5);
 	float f = 1.0 - lh;
-	SPECULAR_LIGHT += LIGHT_COLOR * (n * k * k / PI * V * (v_f0 + max(mix(gloss, 1.0, v_hair) - v_f0, 0.0) * f * f * f * f * f)) * SPECULAR_AMOUNT * a * o * step(0.001, v_f0) * mix(1.0, hair_sheen, v_hair);
+	float away = gloss_sun * (1.0 - v_hair) * smoothstep(0.4, 0.8, -dot(LIGHT, VIEW));
+	SPECULAR_LIGHT += LIGHT_COLOR * (n * k * k / PI * V * (v_f0 + max(mix(gloss, 1.0, v_hair) - v_f0, 0.0) * f * f * f * f * f)) * SPECULAR_AMOUNT * a * o * (1.0 - away) * step(0.001, v_f0) * mix(1.0, hair_sheen, v_hair);
 }
