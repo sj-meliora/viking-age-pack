@@ -658,6 +658,32 @@ const SKIP_TIME := 2.6 # 시각을 바꿀 때 하늘이 넘어가는 시간(s)
 
 var wind := false # 빨리 감는 중: 시각은 calendar.gd가 정하고, 그늘과 하늘빛은 바로 따라간다
 var _sky_left := 0.0
+var _disc_left := 0.0
+var _lum := 1.0 # 마지막으로 빛을 정했을 때의 밝기와 그 시각(초)
+var _lum_t := -1.0
+var _alt_now := 30.0 # 마지막으로 빛을 정했을 때의 해의 높이각
+
+# 빛을 다시 정하는 간격(초)
+func sky_step() -> float:
+	return lerpf(0.5, 6.0, maxf(smoothstep(12.0, 24.0, _alt_now), smoothstep(-5.5, -7.0, _alt_now)))
+
+# 해가 능선을 넘을 때와 달빛이 바뀔 때에는 밝기가 몇 초 만에 몇 배가 된다. 그때에는 한 번에 몇 %만 바뀌도록 간격을 스스로 줄인다
+func _next_sky() -> float:
+	var l := exposure_out * (sun.light_energy + 0.4 * day_k)
+	var t := clock / FLOW_HOURS
+	var gone := t - _lum_t
+	var rate := absf(l / maxf(_lum, 0.001) - 1.0) / gone if gone > 0.01 and gone < 20.0 else 0.0
+	_lum = l
+	_lum_t = t
+	return clampf(0.012 / maxf(rate, 0.0001), 0.2, sky_step())
+
+# 하늘에 그린 해의 자리만 옮긴다. 값 하나라서 거의 들지 않고, 해를 바라볼 때 툭툭 건너뛰지 않는다
+func _sun_disc() -> void:
+	_disc_left = 0.2
+	var s := Daylight.sun_at(clock, season, mood_base(mood).sun_rot)
+	var d := Daylight.dir(s.alt, s.az)
+	RenderingServer.global_shader_parameter_set("sky_sun", d)
+	RenderingServer.global_shader_parameter_set("haze_dir", d)
 
 func _fast() -> bool:
 	return wind or _flow_to != ""
@@ -671,6 +697,7 @@ func set_clock(c: float) -> void:
 	clock = c
 	_key_clock = c
 	_bake_left = 0.0
+	_sky_left = 0.0
 	apply_mood(mood)
 
 func _late_rot() -> Vector3:
@@ -716,10 +743,16 @@ func _tick_time(dt: float) -> void:
 	else:
 		clock = fposmod(clock + flow_speed * dt, 24.0)
 		_tick_pass(dt)
-		# 해는 1초에 0.25도만 움직인다. 구름이 해를 지나갈 때가 아니면 한 초에 다섯 번만 빛을 다시 정해서 폰의 셈을 줄인다
+		# 빛은 띄엄띄엄 다시 정한다 (사용자가 정함, 2027-01-01: "너무 연속적으로 하는대신 적당히 그리게"). 낮과 밤에는 빛이 거의 그대로라
+		# 6초에 한 번이면 되고, 해 뜰 녘과 해 질 녘에는 0.5초에 한 번 한다. 구름이 해를 지나는 동안에만 장마다 한다
 		_sky_left -= dt
-		if _sky_left > 0.0 and _pass_t < 0.0: return
-		_sky_left = 0.2
+		if _sky_left > 0.0 and _pass_t < 0.0:
+			_disc_left -= dt
+			if _disc_left <= 0.0: _sun_disc()
+			return
+		apply_mood(mood)
+		_sky_left = _next_sky()
+		return
 	apply_mood(mood)
 
 func set_season(s: String) -> void:
@@ -796,6 +829,7 @@ func apply_mood(name: String) -> void:
 	var key: float = m.get("key", 1.0) # 늦은 오후에 견준 직사광
 	if m.has("sun_alt"):
 		sky_dir = Daylight.dir(m.sun_alt, m.sun_az)
+		_alt_now = m.sun_alt
 		m["far_col"] = m.sun_color
 		m["far_energy"] = m.sun_energy
 		_night_lift(m)
@@ -824,7 +858,7 @@ func apply_mood(name: String) -> void:
 	if (time_name != "flow" and _turn >= 1.0) or _bake_left <= 0.0:
 		for k in ["horizon_power", "cloud_cover", "cloud_soft", "cloud_opacity"]:
 			if sm.get_shader_parameter(k) != m[k]: sm.set_shader_parameter(k, m[k])
-		_bake_left = 0.15 if _fast() or _turn < 1.0 else BAKE_EVERY
+		_bake_left = 0.15 if _fast() or _turn < 1.0 else maxf(BAKE_EVERY, sky_step())
 		_bake_n = fposmod(_bake_n + 1.0, 1000.0)
 		sm.set_shader_parameter("bake", _bake_n)
 	env.fog_light_color = m.fog_color
@@ -1006,7 +1040,7 @@ var aurora_clock := -1.0
 
 # 산의 그늘과 벽에 남는 볕 (#39, mountain_shade.gd): 해가 낮아질수록 먼 벽에 산의 그늘을 넣는다. 마당의 직사광은 해가 산등성이에
 # 닿으면 꺼지지만 벽의 위쪽에는 해가 지평선에 닿을 때까지 볕이 남으므로, 마당에서 빠진 만큼의 볕을 먼 벽에 따로 더한다.
-const SHADE_STEP := 0.10 # 해가 이만큼(도) 움직이면 그늘을 다시 셈한다
+const SHADE_STEP := 0.20 # 해가 이만큼(도) 움직이면 그늘을 다시 셈한다
 var shade_tex: ImageTexture
 var _shade_dir := Vector3.ZERO
 var _shade_job := -1

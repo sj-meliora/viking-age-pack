@@ -5,6 +5,7 @@ extends Control
 
 const THIN := preload("res://assets/font/IBMPlexSansKR-Light.ttf")
 const SHOW := 4.2   # 날짜가 떠 있는 시간(초)
+const GAP := 265.0  # 달과 달의 사이
 const DIP := 0.35   # 계절이 바뀔 때 어두워지고 밝아지는 시간(초)
 
 var main
@@ -70,52 +71,56 @@ func _process(dt: float) -> void:
 	_was_a = _a
 	queue_redraw()
 
-func _say(font: Font, t: String, c: Vector2, f: int, col: Color) -> void:
-	var w := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, f).x
-	var at := Vector2(c.x - w * 0.5, c.y)
-	draw_string_outline(font, at + Vector2(0, 1), t, HORIZONTAL_ALIGNMENT_LEFT, -1, f, 9, Color(Look.INK, 0.20 * col.a))
-	draw_string_outline(font, at + Vector2(0, 1), t, HORIZONTAL_ALIGNMENT_LEFT, -1, f, 4, Color(Look.INK, 0.30 * col.a))
-	draw_string(font, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, f, col)
+# 가운데를 맞춰 쓴다. 글자의 크기가 부드럽게 바뀔 때 크기마다 글자를 새로 굽지 않도록, 8의 배수로 구운 것을 줄여 그린다
+static func say(to: CanvasItem, font: Font, t: String, c: Vector2, f: float, col: Color) -> void:
+	var n := ceili(f / 8.0) * 8
+	var k := f / n
+	var w := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, n).x
+	to.draw_set_transform(Vector2(c.x - w * 0.5 * k, c.y), 0.0, Vector2(k, k))
+	to.draw_string_outline(font, Vector2(0, 1), t, HORIZONTAL_ALIGNMENT_LEFT, -1, n, 9, Color(Look.INK, 0.20 * col.a))
+	to.draw_string_outline(font, Vector2(0, 1), t, HORIZONTAL_ALIGNMENT_LEFT, -1, n, 4, Color(Look.INK, 0.30 * col.a))
+	to.draw_string(font, Vector2.ZERO, t, HORIZONTAL_ALIGNMENT_LEFT, -1, n, col)
+	to.draw_set_transform(Vector2.ZERO)
 
 func _draw() -> void:
 	var mid := size.x * 0.5
 	var med := get_theme_default_font()
 	if _cap < SHOW:
 		var a := smoothstep(0.0, 0.7, _cap) * (1.0 - smoothstep(SHOW - 0.9, SHOW, _cap))
-		_say(_wide, Calendar.date_text(cal.day), Vector2(mid, size.y * 0.23), 50, Color(1, 1, 1, a))
-		_say(med, cal.year_text(), Vector2(mid, size.y * 0.23 + 42.0), 24, Color(0.96, 0.90, 0.75, a))
+		say(self, _wide, Calendar.date_text(cal.day), Vector2(mid, size.y * 0.23), 50, Color(1, 1, 1, a))
+		say(self, med, cal.year_text(), Vector2(mid, size.y * 0.23 + 42.0), 24, Color(0.96, 0.90, 0.75, a))
 	if not _row.is_empty() and _row.kind == "day" and _a > 0.0:
 		draw_texture_rect(_shade, Rect2(0, 0, size.x, size.y * 0.5), false, Color(1, 1, 1, _a))
-		_strip(med, size.y * 0.235, _row.done, _a)
+		strip(self, med, _row, size.y * 0.235, _row.done, _a)
 	elif not _row.is_empty() and _row.kind != "day" and _row.black > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, _row.black))
-		_strip(med, size.y * 0.5, _row.slide, _row.black)
+		strip(self, med, _row, size.y * 0.5, _row.slide, _row.black)
 	if _dip < DIP * 3.0:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, smoothstep(0.0, DIP, _dip) * (1.0 - smoothstep(DIP * 1.5, DIP * 3.0, _dip))))
 
 # 앞뒤의 날이나 달 사이로 지금이 지나간다. 가운데가 가장 크다
-func _strip(med: Font, y: float, pos: float, alpha: float) -> void:
-	var mid := size.x * 0.5
-	var month: bool = _row.kind != "day"
-	var first := Calendar.month_day(_row.day).x - 1
-	var gap := 265.0 if month else 360.0
+static func strip(to: Control, med: Font, row: Dictionary, y: float, pos: float, alpha: float) -> void:
+	var mid := to.size.x * 0.5
+	var month: bool = row.kind != "day"
+	var first := Calendar.month_day(row.day).x - 1
+	var gap := GAP if month else 360.0
 	var big := 96.0 if month else 78.0
 	for k in range(floori(pos) - 2, floori(pos) + 4):
 		var d := absf(k - pos)
-		if d > 2.4: continue
+		if d > 2.4 or (month and (k < 0 or k > MonthPick.FAR)): continue
 		var s := lerpf(big, big * 0.46, minf(d, 1.0)) if d <= 1.0 else lerpf(big * 0.46, big * 0.30, minf(d - 1.0, 1.0))
 		var a := lerpf(1.0, 0.5, minf(d, 1.0)) if d <= 1.0 else lerpf(0.5, 0.0, clampf((d - 1.0) / 1.4, 0.0, 1.0))
-		var t := "%d월" % (posmod(first + k, 12) + 1) if month else Calendar.date_text(Calendar.shift(_row.year, _row.day, k)[1])
-		_say(THIN, t, Vector2(mid + (k - pos) * gap, y - (big - s) * 0.22), int(s), Color(1, 1, 1, a * alpha))
+		var t := "%d월" % (posmod(first + k, 12) + 1) if month else Calendar.date_text(Calendar.shift(row.year, row.day, k)[1])
+		say(to, THIN, t, Vector2(mid + (k - pos) * gap, y - (big - s) * 0.22), s, Color(1, 1, 1, a * alpha))
 	# 해와 계절은 가운데에 온 것을 따른다
 	var near := roundi(pos)
-	var year: int = _row.year
+	var year: int = row.year
 	var season := ""
 	if month:
 		year += (first + near) / 12
 		season = Calendar.SEASON_OF[posmod(first + near, 12)]
 	else:
-		var at := Calendar.shift(year, _row.day, near)
+		var at := Calendar.shift(year, row.day, near)
 		year = at[0]
 		season = Calendar.season_of(at[1])
-	_say(med, "%d년 %s" % [year, Calendar.NAME[season]], Vector2(mid, y + 46.0), 24, Color(0.96, 0.90, 0.75, alpha))
+	say(to, med, "%d년 %s" % [year, Calendar.NAME[season]], Vector2(mid, y + 46.0), 24, Color(0.96, 0.90, 0.75, alpha))

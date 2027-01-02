@@ -33,7 +33,10 @@ for i in $(seq 1 90); do
 	fi
 done
 adb logcat -d | grep -o "SPINNER_BLOCK.*"
-for i in 1 2 3 4 5 6; do adb exec-out screencap -p > "$OUT/ring$i.png"; done
+# 여섯 장을 쉬지 않고 찍으면 1.3초 안에 끝난다. 막 켜진 에뮬레이터가 그때 잠깐 멈추면 모두 같은 그림이 되어, 잘 도는 고리도 실패로 나왔다(2027-01-02에 두 번).
+# 고리를 띄워 두는 25초 안에서 간격을 벌려 찍는다
+sleep 1
+for i in 1 2 3 4 5 6; do adb exec-out screencap -p > "$OUT/ring$i.png"; sleep 1.3; done
 echo "찍은 뒤의 앱: $(adb shell pidof "$PKG" | tr -d '\r')  맨 앞: $(adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" | tr -d '\r')"
 adb logcat -d | grep -c "SPINNER_END" | sed 's/^/찍는 동안 끝난 횟수(0이어야 함): /'
 python3 "$(dirname "$0")/check_ring.py" "$OUT"/ring?.png | tee "$OUT/ring.txt"
@@ -61,6 +64,35 @@ grep -o "DEVICE_TEST .*" "$OUT/logcat.txt" | head -1 | sed 's/^DEVICE_TEST //' >
 adb shell content query --uri content://media/external/images/media --projection _display_name:relative_path:_size:mime_type > "$OUT/mediastore.txt" 2>&1
 adb shell ls -la /sdcard/Pictures/HeroWalk /sdcard/Download > "$OUT/ls.txt" 2>&1
 adb pull /sdcard/Pictures/HeroWalk "$OUT/pictures" > /dev/null 2>&1
+# 앱을 벗어난 뒤에도 뒤에서 도는지 (사용자가 "게임을 껐는데도 뒤늦게 폰이 뜨거워져"라고 했다): 앱이 쓴 CPU를 앞에 있을 때, 홈으로 나갔을 때,
+# 끝냈을 때 잰다. 한 초에 100이면 코어 하나를 다 쓴 것이다
+cpu() { # $1초 동안 앱의 모든 스레드가 쓴 CPU(%)
+	local p a b
+	p=$(adb shell pidof "$PKG" | tr -d '\r')
+	[ -z "$p" ] && { echo "꺼짐"; return; }
+	a=$(adb shell cat "/proc/$p/stat" | awk '{print $14+$15}')
+	sleep "$1"
+	b=$(adb shell cat "/proc/$p/stat" | awk '{print $14+$15}')
+	[ -z "$b" ] && { echo "꺼짐"; return; }
+	echo $(((b - a) / $1))
+}
+adb root > /dev/null 2>&1; sleep 3
+{
+	echo "LEFT front $(cpu 8)"
+	adb shell input keyevent KEYCODE_HOME
+	sleep 6
+	echo "LEFT home $(cpu 15)"
+	P=$(adb shell pidof "$PKG" | tr -d '\r')
+	[ -n "$P" ] && adb shell top -H -b -n 1 -d 3 -p "$P" | sed -n 1,16p
+	adb shell dumpsys media.audio_flinger 2>/dev/null | grep -ciE "standby: no" | sed 's/^/LEFT 깨어 있는 소리 장치 /'
+	adb shell dumpsys power 2>/dev/null | grep -i "wake_lock" | grep -i "herowalk" | sed 's/^/LEFT 잡고 있는 것 /'
+	sleep 20
+	echo "LEFT home-later $(cpu 10)"
+	adb shell am start -W -n "$ACT" > /dev/null # 두 번째로 앞에 오면 devicetest.gd가 스스로 끝낸다
+	sleep 12
+	echo "LEFT quit $(cpu 5)"
+} | tee "$OUT/left.txt"
+adb logcat -d | grep -E "QUIT_TEST|Force quitting|Unable to exit" | tail -5
 adb shell am force-stop "$PKG"
 # 결과물(artifact)을 내려받지 못하는 곳에서도 읽을 수 있게, 중요한 것은 작업 기록에도 찍는다.
 PIDS=$(grep -o "Start proc [0-9]*:$PKG" "$OUT/logcat.txt" | grep -o "[0-9]*" | sort -u | tr '\n' '|' | sed 's/|$//')
