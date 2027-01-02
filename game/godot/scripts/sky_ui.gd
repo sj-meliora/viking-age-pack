@@ -16,8 +16,8 @@ const DARK := Color(0.055, 0.067, 0.086)
 const LIT := Color(1.0, 0.80, 0.33)
 const EMPTY := Color(0.17, 0.22, 0.29)
 # 오전에는 테두리가 밝다 (사용자가 정함, 2027-01-02). 밝은 칸 사이에서도 눈에 띄게 지금 시각의 칸은 더 짙은 주황을 띤다
-const EMPTY_AM := Color(0.70, 0.83, 0.92)
-const LIT_AM := Color(1.0, 0.63, 0.10)
+const EMPTY_AM := Color(0.93, 0.90, 0.82) # 날짜 창과 같은 상아색. 하늘색은 사용자가 별로라고 해서 바꾸었다
+const LIT_AM := Color(0.95, 0.55, 0.08)
 
 var main
 var date := ""
