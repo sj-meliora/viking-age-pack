@@ -8,6 +8,11 @@ const AUTO_LOW := 0.64
 const AUTO_HIGH := 0.84 # 이보다 길면 내린다 (30장에서 28 ms, 40장에서 21 ms)
 # 자동 화질은 해상도를 바꿀 때마다 물결과 먼 숲의 잔무늬가 한 번에 바뀌어 화면이 떨린다(#27). 그래서 드물게만 바꾼다.
 # (Claude가 정한 결정)
+# "시원하게"(처음 값, 사용자가 정함 2027-01-02: 폰이 뜨거워서 해상도의 기준을 낮추었다): 한 장의 시간의 54%보다 길면 내리고, 40%보다 짧을 때만 올린다
+# (30장에서 18 ms와 13 ms). S24+는 위의 기준에서 65%까지 올라가 한 장에 26 ms를 썼다 (0.1.259). 위의 기준은 설정의 "선명하게"다
+const COOL_LOW := 0.40
+const COOL_HIGH := 0.54
+var auto_cool := true
 const AUTO_START := 0.5 # 처음 켤 때의 배율. 예전에는 1.0에서 시작해 켜자마자 10초 동안 매초 해상도를 낮췄다.
 const AUTO_DOWN_S := 2 # 이만큼 잇달아 무거우면 낮춘다(초)
 const AUTO_UP_S := 6 # 이만큼 잇달아 가벼우면 올린다(초). 올리는 것은 주인공이 움직일 때만 한다.
@@ -180,6 +185,7 @@ func _ready() -> void:
 	vc.load(SETTINGS_PATH)
 	var pick := int(vc.get_value("view", PACE_KEY, Pace.ORDER[0]))
 	pace_cap = float(vc.get_value("view", "cap", 0.0))
+	auto_cool = bool(vc.get_value("view", "cool", true))
 	_set_smooth(pick if pick in Pace.ORDER else Pace.ORDER[0], false)
 	if pace_fps == 30 and pace_pick == 40: pace_try = 0
 	screen_hz = Pace.screen()
@@ -766,7 +772,17 @@ func _check_pace() -> void:
 	if Settings.level == "auto": _auto_start(render_scale * sqrt(float(was) / pace_fps))
 
 func _scale_key() -> String:
-	return "scale" if pace_fps <= 30 else ("scale%d" % pace_fps) + ("sea" if sea != null and sea.on else "")
+	var k := "scale" if pace_fps <= 30 else ("scale%d" % pace_fps) + ("sea" if sea != null and sea.on else "")
+	return k + "cool" if auto_cool else k
+
+# 설정의 "화질": 시원하게와 선명하게
+func set_cool(v: bool) -> void:
+	auto_cool = v
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("view", "cool", v)
+	cfg.save(SETTINGS_PATH)
+	if Settings.level == "auto": _auto_start()
 
 # 자동 화질: 지난번에 자리 잡은 배율에서 시작한다. 처음 켤 때는 가장 낮은 배율에서 시작해 천천히 올린다. 새로 고른 장수에는
 # 30장에서 자리 잡은 배율을 한 장의 시간에 맞춰 낮춰 쓴다
@@ -774,7 +790,7 @@ func _scale_key() -> String:
 func _auto_start(guess := 0.0) -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS_PATH)
-	var base := float(cfg.get_value("auto", "scale", AUTO_START))
+	var base := AUTO_START if auto_cool else float(cfg.get_value("auto", "scale", AUTO_START))
 	if pace_fps > 30: base = floorf(base * sqrt(30.0 / pace_fps) * 20.0 + 0.5) / 20.0
 	if guess > 0.0: base = floorf(guess * 20.0 + 0.001) / 20.0
 	render_scale = clampf(float(cfg.get_value("auto", _scale_key(), base)), 0.5, 1.0)
@@ -1023,8 +1039,8 @@ func _update_auto(dt: float) -> void:
 	if Settings.level != "auto" or (bench and bench.probing): return
 	var fps := Engine.get_frames_per_second()
 	var goal := float(pace_fps if pace_fps > 0 else 30)
-	var heavy := gpu_ms > AUTO_HIGH * 1000.0 / goal if gpu_ms > 0.0 else fps < goal * 0.9 # GPU 시간을 잴 수 없는 기기에서는 fps를 본다
-	var light := gpu_ms > 0.0 and gpu_ms < AUTO_LOW * 1000.0 / goal and fps >= goal * 0.96
+	var heavy := gpu_ms > (COOL_HIGH if auto_cool else AUTO_HIGH) * 1000.0 / goal if gpu_ms > 0.0 else fps < goal * 0.9 # GPU 시간을 잴 수 없는 기기에서는 fps를 본다
+	var light := gpu_ms > 0.0 and gpu_ms < (COOL_LOW if auto_cool else AUTO_LOW) * 1000.0 / goal and fps >= goal * 0.96
 	auto_heavy = auto_heavy + 1 if heavy else 0
 	auto_light = auto_light + 1 if light else 0
 	if auto_hold < (4.0 if gpu_ms > 950.0 / goal else AUTO_HOLD_S): return # 한 장의 시간을 넘길 만큼 무거우면 기다리지 않고 낮춘다

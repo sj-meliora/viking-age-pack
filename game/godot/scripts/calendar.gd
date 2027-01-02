@@ -14,8 +14,7 @@ const SEASON_OF := ["winter", "winter", "winter", "spring", "spring", "summer", 
 const NAME := {"summer": "여름", "autumn": "가을", "winter": "겨울", "spring": "봄"}
 const SHOW := {"summer": 232, "autumn": 278, "winter": 10, "spring": 121} # 디버그의 계절 버튼이 옮겨 가는 날
 const DAY_S := 4.5    # 다음 날까지 감는 시간(초)
-const CARD_S := 3.2   # 먼 날로 건너뛰는 시간(초). 몇 달이든 같다
-const CARD_IN := 0.45 # 어두워지는 시간
+const CARD_S := 2.0   # 먼 날로 건너뛰는 시간(초). 몇 달이든 같다. 고르는 화면(month_pick.gd)이 먼저 어두워진 뒤에 시작한다
 const CARD_OUT := 0.8 # 밝아지는 시간
 
 var main
@@ -72,23 +71,20 @@ static func date_text(d: int) -> String:
 func year_text(y := year, d := day) -> String:
 	return "%d년 %s" % [y, NAME[season_of(d)]]
 
-# 다음 달 첫날까지의 날수
-func to_month() -> int:
+# k달 뒤의 첫날까지의 날수
+func to_month(k := 1) -> int:
 	var q := month_day(day)
-	return MONTHS[q.x - 1] - q.y + 1
+	var n := 1 - q.y
+	for i in k: n += MONTHS[(q.x - 1 + i) % 12]
+	return n
 
 func _sun() -> Dictionary:
 	return Daylight.sun_at(world.clock, world.season, world.late_rot(world.season))
 
-# 지금의 때를 말로. 시와 분은 적지 않는다
-func part() -> String:
-	var s := _sun()
-	var c := world.clock
-	if s.alt < -3.0: return "깊은 밤" if c > 21.5 or c < 2.5 else ("새벽" if c < 12.0 else "밤")
-	if s.alt < Daylight.LOW: return "해 뜰 녘" if s.am else "해 질 녘"
-	if absf(c - 12.0) < 1.5: return "한낮"
-	if s.am: return "아침"
-	return "늦은 오후" if s.p < 1.15 else "오후"
+# 지금의 시각 (사용자가 정함, 2027-01-02: "늦은 오후 라고 하지 말고 시간을 쓰자"). 한 시간이 1분이라 분은 적지 않는다
+func hour_text() -> String:
+	var h := int(world.clock) % 24
+	return "%s %d시" % ["오전" if h < 12 else "오후", (h + 11) % 12 + 1]
 
 # 놀이를 시작한다: 세계를 적어 둔 날짜와 시각으로 맞춘다
 func begin() -> void:
@@ -148,18 +144,19 @@ func _dress() -> void:
 func can_skip() -> bool:
 	return on and wind.is_empty() and world.time_name == "flow" and world._flow_to == "" and not main.sea.on and not main.ride.busy() and not main.talk.busy() and not main.use.sleeping()
 
-# 다음 날은 해가 지고 뜨는 것을 지켜본다. 다음 달처럼 먼 날은 어두운 화면에서 달의 이름만 넘기고 바로 그날 아침으로 간다.
+# 다음 날은 해가 지고 뜨는 것을 지켜본다. 먼 날은 어두운 화면에 고른 달을 남긴 채 바로 그달 첫날의 아침으로 간다. months: 몇 달 뒤인지.
 # 몇 달을 건너뛰어도 걸리는 시간과 그리는 일은 같다 (사용자가 정함, 2027-01-01)
-func skip(kind: String) -> void:
+func skip(kind: String, months := 1) -> void:
 	if not can_skip(): return
-	var n := 1 if kind == "day" else to_month()
+	var n := 1 if kind == "day" else to_month(months)
 	var to := after(n)
 	var s := season_of(to[1])
-	wind = {"kind": kind, "n": n, "t": 0.0, "year": year, "day": day, "to": to, "done": 0.0, "slide": 0.0, "black": 0.0, "crossed": false,
+	wind = {"kind": kind, "n": n, "t": 0.0, "year": year, "day": day, "to": to, "done": 0.0, "slide": float(months), "black": 0.0 if kind == "day" else 1.0, "crossed": false,
 		"c0": world.clock, "end": Daylight.clock_of("morning", s, world.late_rot(s))}
 	world.wind = kind == "day"
 	main.input.asleep = true
 	main.dates.wind(true)
+	if kind != "day": main.dates._process(0.0) # 고르는 화면이 걷힌 첫 장부터 어둡다
 
 func _wind(dt: float) -> void:
 	wind.t += dt
@@ -181,11 +178,8 @@ func _wind_day() -> void:
 
 func _wind_card() -> void:
 	var t: float = wind.t
-	wind.black = smoothstep(0.0, CARD_IN, t) * (1.0 - smoothstep(CARD_S - CARD_OUT, CARD_S, t))
-	var a := Calendar.month_day(wind.day).x + 12 * int(wind.year)
-	var b := Calendar.month_day(wind.to[1]).x + 12 * int(wind.to[0])
-	wind.slide = smoothstep(CARD_IN + 0.25, CARD_S - CARD_OUT - 0.35, t) * (b - a)
-	if t > CARD_IN + 0.1 and not wind.crossed: # 다 어두워진 뒤에 옮긴다. 눈을 까는 무거운 장이 보이지 않는다
+	wind.black = 1.0 - smoothstep(CARD_S - CARD_OUT, CARD_S, t)
+	if t > 0.1 and not wind.crossed: # 다 어두워진 뒤에 옮긴다. 눈을 까는 무거운 장이 보이지 않는다
 		wind.crossed = true
 		_arrive()
 	if t >= CARD_S: _finish()

@@ -1,11 +1,11 @@
 class_name Minimap
 extends Control
-# 미니맵 (#91, #92). 농장에서는 숨기고 원해와 대도시, 약탈지에서는 보인다. 북쪽이 위인 것이 기본이고 설정에서 바꾼다 (사용자가 정함, 2026-12-28).
+# 미니맵 (#91, #92). 어디서나 보인다 (사용자가 정함, 2027-01-02: 농장에서도 켠다. 폰에서 잰 GPU의 몫은 농장 0.2 ms다). 북쪽이 위인 것이 기본이고 설정에서 바꾼다.
 # 지도 그림은 pipeline/terrain/minimap.py와 bake_offshore.py가 게임의 땅에서 굽는다. (모양과 수치는 Claude가 정한 결정이다)
 # 누르면 화면 가운데에 확대 지도가 펼쳐진다 (map_sheet.gd). 크기는 사용자가 폰에서 18 mm가 너무 작다고 해서 23 mm로 키웠다.
 # 새 맵을 만들면 SHOW에 한 줄, _chart()에 그림과 범위를 더한다.
 
-const SHOW := {"farm": false, "sea": true, "town": true, "raid": true} # "자동"일 때 맵마다 보이는가
+const SHOW := {"farm": true, "sea": true, "town": true, "raid": true} # "자동"일 때 맵마다 보이는가
 const REACH := {"farm": 48.0, "sea": 420.0}  # 가운데에서 가장자리까지의 거리(m)
 const MM := 23.0         # 지름(mm)
 const EDGE := 18.0
@@ -66,7 +66,7 @@ func wanted() -> bool:
 	return pick.show == "on" or (pick.show == "auto" and bool(SHOW.get(place(), true)))
 
 func _away() -> bool:
-	return main.talk.busy() or maxf(main.use.dark, main.ride.dark) > 0.3 \
+	return main.talk.busy() or (main.dates != null and main.dates.busy()) or maxf(main.use.dark, main.ride.dark) > 0.3 \
 		or main.sheet.visible or (place() == "sea" and main.ride.phase != "go")
 
 func step(dt: float) -> void:

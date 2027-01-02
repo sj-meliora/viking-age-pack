@@ -4188,7 +4188,7 @@ func _bench() -> void:
 			_save(out.path_join("sea.png"))
 	var want: bool = main.minimap.pick.show != "off"
 	var seen: bool = map["원해"] == want and map["섬 근처"] == want and map["눈보라"] == want and map["원해의 물"] == want and not map["미니맵"] and not main.minimap.hold
-	if main.minimap.pick.show == "auto": seen = seen and not map["처음 화면"] and not map["집 안"] and not map["전체"]
+	if main.minimap.pick.show == "auto": seen = seen and map["처음 화면"] and map["집 안"]
 	print("재는 동안의 미니맵 ", map, ": ", "통과" if seen else "실패")
 	if args.has("pace"):
 		var goals: Array = r[0].segments.map(func(x): return x.goal)
@@ -4695,10 +4695,12 @@ func _mapui() -> void:
 	mm.pick = {"show": "auto", "up": "north", "side": "left"}
 	main.set_debug(false)
 	for i in 20: _step(dt, IDLE)
-	if mm.visible: bad.append("농장에서 숨지 않음")
+	if not mm.visible: bad.append("농장에서 보이지 않음")
+	mm.pick.show = "off"
+	for i in 20: _step(dt, IDLE)
+	if mm.visible: bad.append("숨기기인데 보임")
 	mm.pick.show = "on"
 	for i in 20: _step(dt, IDLE)
-	if not mm.visible: bad.append("늘 보기인데 보이지 않음")
 	# 자리
 	var pad: PlayerInput = main.input
 	for side in ["left", "right"]:
@@ -5227,7 +5229,12 @@ func _calendar() -> void:
 	if Calendar.date_text(226) != "8월 14일" or Calendar.date_text(1) != "1월 1일" or Calendar.date_text(365) != "12월 31일" or Calendar.date_text(59) != "2월 28일": bad.append("달력의 셈")
 	if Calendar.shift(845, 365, 1) != [846, 1] or Calendar.shift(845, 226, 365) != [846, 226]: bad.append("해를 넘기는 셈")
 	cal.begin()
-	if w.season != "summer" or w.time_name != "flow" or cal.part() != "늦은 오후": bad.append("시작이 8월의 늦은 오후가 아님: %s %s" % [w.season, cal.part()])
+	if w.season != "summer" or w.time_name != "flow" or not cal.hour_text() in ["오후 3시", "오후 4시", "오후 5시"]: bad.append("시작이 8월의 늦은 오후가 아님: %s %s" % [w.season, cal.hour_text()])
+	for q in [[0.2, "오전 12시"], [5.9, "오전 5시"], [12.0, "오후 12시"], [23.9, "오후 11시"]]:
+		var c0 := w.clock
+		w.clock = q[0]
+		if cal.hour_text() != q[1]: bad.append("시각의 글: %s" % cal.hour_text())
+		w.clock = c0
 	# 하루: 열 배 빠르게 흘려 해가 뜨고 지는 방위를 잰다
 	w.flow_speed = World.FLOW_HOURS * 10.0
 	var rise := []
@@ -5245,6 +5252,24 @@ func _calendar() -> void:
 		cap0 = main.dates._cap
 		before = s
 	w.flow_speed = World.FLOW_HOURS
+	# 하루(24분)를 제 빠르기로 흘려, 빛을 다시 정한 횟수와 한 번에 바뀌는 밝기를 잰다. 띄엄띄엄 정해도 툭 튀지 않아야 한다
+	var n0 := w.redone
+	var b0: float = w._bake_n
+	var bakes := 0
+	var jump := [0.0, 0.0]
+	var lum := w.exposure_out * (w.sun.light_energy + 0.4 * w.day_k)
+	w.set_clock(0.5)
+	for i in 1440 * 5:
+		w._pass_wait = 30.0 # 구름이 지나는 동안은 빼고 센다
+		w._tick_time(0.2)
+		if w._bake_n != b0: bakes += 1
+		b0 = w._bake_n
+		var l := w.exposure_out * (w.sun.light_energy + 0.4 * w.day_k)
+		if i > 5 and absf(l / lum - 1.0) > jump[0]: jump = [absf(l / lum - 1.0), w._alt_now]
+		lum = l
+	print("  하루에 빛을 다시 정한 횟수 %d, 하늘빛을 구운 횟수 %d, 한 번에 가장 크게 바뀐 밝기 %.1f%% (해의 높이 %.1f도)" % [w.redone - n0, bakes, jump[0] * 100.0, jump[1]])
+	if jump[0] > 0.06: bad.append("빛이 한 번에 %.1f%% 튐" % (jump[0] * 100.0))
+	cal._put(8.0)
 	print("  해가 뜬 방위 %s, 진 방위 %s, 날짜가 뜬 횟수 %d, 날짜 %s" % [rise, fall, caps, Calendar.date_text(cal.day)])
 	if rise.size() != 1 or fall.size() != 1 or caps != 1 or cal.day != 227: bad.append("하루가 한 번 지나지 않음")
 	elif absf(rise[0] - 90.0) > 12.0 or absf(fall[0] - 262.0) > 12.0: bad.append("해가 동쪽에서 떠 서쪽으로 지지 않음")
@@ -5280,14 +5305,14 @@ func _calendar() -> void:
 			main.step(dt)
 			main.dates._process(dt)
 		r["date"] = "%d %s" % [cal.year, Calendar.date_text(cal.day)]
-		r["part"] = cal.part()
+		r["part"] = cal.hour_text()
 		r["season"] = w.season
 		return r
 	var got := []
 	got.append(run.call("day"))
 	for i in 6: got.append(run.call("month"))
 	for g in got: print("  ", g)
-	if got[0].date != "845 8월 16일" or got[0].part != "아침": bad.append("다음 날: %s" % got[0])
+	if got[0].date != "845 8월 16일" or not got[0].part.begins_with("오전"): bad.append("다음 날: %s" % got[0])
 	if got[1].date != "845 9월 1일" or got[1].season != "autumn": bad.append("다음 달: %s" % got[1])
 	if got[2].date != "845 10월 1일" or got[3].season != "winter" or got[5].date != "846 1월 1일": bad.append("해를 넘기기: %s %s" % [got[2], got[5]])
 	if got[0].rise != 1: bad.append("다음 날로 가는 동안 해가 %d번 뜸" % got[0].rise)
@@ -5321,7 +5346,81 @@ func _calendar() -> void:
 		if p.on: p.close()
 	while not cal.wind.is_empty(): main.step(dt)
 	for i in 60: main.dates._process(dt)
+	# 몇 달 뒤: 손가락으로 달을 골라 건너뛴다. 밀기, 옆의 달 누르기, 빈 곳 눌러 돌아가기
+	var mp: MonthPick = p.pick
+	var finger := func(a: Vector2, b: Vector2, steps: int) -> void:
+		for q in [true, false]:
+			var e := InputEventScreenTouch.new()
+			e.position = a if q else b
+			e.pressed = q
+			if not q:
+				var last := a
+				for i in steps:
+					var d := InputEventScreenDrag.new()
+					d.position = a.lerp(b, float(i + 1) / steps)
+					d.relative = d.position - last
+					last = d.position
+					get_viewport().push_input(d, true)
+					await get_tree().create_timer(0.016).timeout
+				if steps > 0: await get_tree().create_timer(0.12).timeout # 멈추었다가 뗀다
+			get_viewport().push_input(e, true)
+			await get_tree().process_frame
+	var settle := func() -> void:
+		for i in 90: if mp.visible: mp._process(1.0 / 30.0)
+	var d0 := cal.day
+	var mid := p.size * 0.5
+	p.open()
+	for i in 3: await get_tree().process_frame
+	await finger.call(p.skips.month.get_global_rect().get_center(), p.skips.month.get_global_rect().get_center(), 0)
+	if not mp.visible: bad.append("몇 달 뒤를 눌러도 달의 줄이 뜨지 않음")
+	await finger.call(mid + Vector2(300, 0), mid + Vector2(300 - DateUI.GAP * 2.0 - MonthPick.SLIP, 0), 20)
+	settle.call()
+	if mp.picked() != 3: bad.append("두 칸 밀었는데 %d달 뒤" % mp.picked())
+	await finger.call(mid + Vector2(-500, 0), mid + Vector2(500, 0), 8)
+	settle.call()
+	if mp.picked() != 1 or mp.pos != 1.0: bad.append("끝에서 돌아오지 않음: %s" % mp.pos)
+	await finger.call(mid + Vector2(DateUI.GAP, 0), mid + Vector2(DateUI.GAP, 0), 0)
+	settle.call()
+	if mp.picked() != 2: bad.append("옆의 달을 눌렀는데 %d달 뒤" % mp.picked())
+	await finger.call(Vector2(60, p.size.y - 40), Vector2(60, p.size.y - 40), 0)
+	if mp.visible or not p.on or cal.day != d0: bad.append("빈 곳을 눌러 돌아가지 못함")
+	mp.open()
+	for i in 2: # 밀기만으로 두 계절 넘게 간다 (한 번에 세 달 반씩)
+		await finger.call(mid + Vector2(480, 0), mid + Vector2(480 - DateUI.GAP * 3.5 - MonthPick.SLIP, 0), 16)
+		settle.call()
+	var far := mp.picked()
+	var want: String = Calendar.SEASON_OF[posmod(Calendar.month_day(cal.day).x - 1 + far, 12)]
+	print("  두 번 밀어 고른 달 %d달 뒤, %s → %s" % [far, w.season, want])
+	if far < 7: bad.append("두 번 밀었는데 %d달 뒤" % far)
+	await finger.call(mp.go.get_global_rect().get_center(), mp.go.get_global_rect().get_center(), 0)
+	settle.call()
+	if p.on or cal.wind.is_empty() or main.dates._row.get("black", 0.0) < 1.0: bad.append("고른 뒤 어두운 화면으로 이어지지 않음")
+	while not cal.wind.is_empty(): main.step(dt)
+	if w.season != want or Calendar.month_day(cal.day).y != 1: bad.append("두 계절 넘게 건너뛰기: %s %s" % [w.season, Calendar.date_text(cal.day)])
+	for i in 60: main.dates._process(dt)
+	# 놀이 화면의 날짜와 날씨: 농장과 원해, 해와 궂은 날
+	var sk: SkyUI = p.sky
+	w.set_season("winter")
+	for m in ["sun", "cloud"]:
+		w.set_clock(12.0)
+		w.apply_mood(m)
+		sk.look()
+		var md := Calendar.month_day(cal.day)
+		if sk.kind != ("sun" if m == "sun" else "snow") or sk.date != "%d.%d" % [md.x, md.y] or sk.hour != 12 or absf(sk.u - 0.5) > 0.01: bad.append("문자판: %s %s %s %s" % [sk.kind, sk.date, sk.hour, sk.u])
+	w.apply_mood("sun")
+	for q in [["summer", 0.5, true], ["summer", 7.0, false], ["summer", 19.0, false], ["winter", 19.0, true]]:
+		w.set_season(q[0])
+		w.set_clock(q[1])
+		sk.look()
+		print("  문자판 %s %.1f시: %s, 지나온 길 %.2f, 해가 지는 때 %.1f시" % [q[0], q[1], sk.kind, sk.u, 12.0 + sk._half])
+		if sk.night != q[2] or sk.hour != int(q[1]): bad.append("문자판의 낮밤 %s" % [q])
+	w.set_season("summer")
+	w.set_clock(12.0)
 	_to_sea()
+	w.apply_mood("cloud")
+	sk.look()
+	if sk.kind != "rain": bad.append("원해의 날씨 %s" % sk.kind)
+	w.apply_mood("sun")
 	if cal.can_skip(): bad.append("바다에서 감을 수 있음")
 	main.ride.cancel()
 	cal.leave()
@@ -5343,6 +5442,15 @@ func _datefilm() -> void:
 		for i in 4: await RenderingServer.frame_post_draw
 		_save(out.path_join(n + ".png"))
 		RenderingServer.render_loop_enabled = false
+	if args.has("offshore"): # --offshore=1: 원해의 미니맵과 문자판
+		_to_sea()
+		for i in 60: main.step(dt)
+		main.world.apply_mood("cloud")
+		for i in 90: main.step(dt)
+		main.pause_ui.sky.look()
+		await shot.call("sea")
+		RenderingServer.render_loop_enabled = true
+		return
 	# 해가 뜰 때 동쪽을 본다
 	_set_cam(-PI * 0.5 + PI + float(args.get("yaw", "0.0")), 0.10, 4.6)
 	main.cam.yaw = PI * 1.5
@@ -5365,9 +5473,30 @@ func _datefilm() -> void:
 	_set_cam(main.world.terrain.start.cam_yaw, 0.14, 4.2)
 	for i in 10: main.step(dt)
 	RenderingServer.render_loop_enabled = true
+	for q in [["sky-map", "summer", 16.0, "sun"], ["sky-sun", "summer", 16.0, "sun"], ["sky-snow", "winter", 12.0, "cloud"], ["sky-night", "summer", 23.0, "sun"], ["sky-dusk", "summer", 19.6, "sun"], ["sky-morn", "summer", 7.5, "sun"], ["sky-early", "summer", 2.0, "sun"]]:
+		if main.world.season != q[1]: main.world.set_season(q[1])
+		main.world.set_clock(q[2])
+		main.cal._last = q[2] # 시각을 되돌린 것을 날이 바뀐 것으로 세지 않는다
+		main.world.apply_mood(q[3])
+		main.minimap.pick.show = "on" if q[0] == "sky-map" else "off"
+		for i in 12: main.step(dt)
+		main.pause_ui.sky.look()
+		for i in 6: await RenderingServer.frame_post_draw
+		_save(out.path_join(q[0] + ".png"))
 	main.pause_ui.open()
 	for i in 14: await RenderingServer.frame_post_draw
 	_save(out.path_join("pause.png"))
+	var mp: MonthPick = main.pause_ui.pick
+	main.pause_ui._nudge = 99.0
+	for i in 2: await RenderingServer.frame_post_draw
+	_save(out.path_join("nudge.png"))
+	mp.open()
+	for q in [["pick1", 1.0], ["pick2", 2.5], ["pick3", 8.0]]:
+		for i in 12: await RenderingServer.frame_post_draw
+		mp.pos = q[1]
+		mp.goal = q[1]
+		for i in 3: await RenderingServer.frame_post_draw
+		_save(out.path_join(q[0] + ".png"))
 	main.pause_ui.close()
 	if args.has("still"): return # --still=1: 일시정지까지만
 	RenderingServer.render_loop_enabled = false
@@ -5615,6 +5744,13 @@ func _title() -> void:
 	t.btn_set.pressed.emit()
 	if not main.settings_ui.panel.is_visible_in_tree(): bad.append("설정이 열리지 않음")
 	# 프레임: 처음 값은 30이고, 설정과 디버그의 버튼이 같은 값을 보인다
+	var ql: Button = main.settings_ui.picks["화질"]
+	var cool0: bool = main.auto_cool
+	var key0: String = main._scale_key()
+	ql.pressed.emit()
+	if main.auto_cool == cool0 or main._scale_key() == key0: print("::error::설정의 화질이 먹지 않음")
+	ql.pressed.emit()
+	if main.auto_cool != cool0 or (cool0 and main.render_scale > 0.9): print("::error::설정의 화질이 돌아오지 않음")
 	var fr: Button = main.settings_ui.picks["프레임"]
 	var said := []
 	for k in 4:
