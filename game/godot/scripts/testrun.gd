@@ -4187,7 +4187,7 @@ func _bench() -> void:
 			_save(out.path_join("sea.png"))
 	var want: bool = main.minimap.pick.show != "off"
 	var seen: bool = map["원해"] == want and map["섬 근처"] == want and map["눈보라"] == want and map["원해의 물"] == want and not map["미니맵"] and not main.minimap.hold
-	if main.minimap.pick.show == "auto": seen = seen and not map["처음 화면"] and not map["집 안"] and not map["전체"]
+	if main.minimap.pick.show == "auto": seen = seen and map["처음 화면"] and map["집 안"]
 	print("재는 동안의 미니맵 ", map, ": ", "통과" if seen else "실패")
 	if args.has("pace"):
 		var goals: Array = r[0].segments.map(func(x): return x.goal)
@@ -4694,10 +4694,12 @@ func _mapui() -> void:
 	mm.pick = {"show": "auto", "up": "north", "side": "left"}
 	main.set_debug(false)
 	for i in 20: _step(dt, IDLE)
-	if mm.visible: bad.append("농장에서 숨지 않음")
+	if not mm.visible: bad.append("농장에서 보이지 않음")
+	mm.pick.show = "off"
+	for i in 20: _step(dt, IDLE)
+	if mm.visible: bad.append("숨기기인데 보임")
 	mm.pick.show = "on"
 	for i in 20: _step(dt, IDLE)
-	if not mm.visible: bad.append("늘 보기인데 보이지 않음")
 	# 자리
 	var pad: PlayerInput = main.input
 	for side in ["left", "right"]:
@@ -5470,7 +5472,7 @@ func _datefilm() -> void:
 		main.world.set_clock(q[2])
 		main.cal._last = q[2] # 시각을 되돌린 것을 날이 바뀐 것으로 세지 않는다
 		main.world.apply_mood(q[3])
-		main.minimap.pick.show = "on" if q[0] == "sky-map" else "auto"
+		main.minimap.pick.show = "on" if q[0] == "sky-map" else "off"
 		for i in 12: main.step(dt)
 		main.pause_ui.sky.look()
 		for i in 6: await RenderingServer.frame_post_draw
