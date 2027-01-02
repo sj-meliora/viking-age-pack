@@ -53,7 +53,7 @@ def textures(out):
     tex = []
     for f in ("skin.png", "hair.png", "cloth.png", "limb.png"):
         if not os.path.exists(os.path.join(out, f)):
-            continue
+            tex.append(np.zeros((2, 2, 4), np.float32)); continue       # 자리만 채운다: 재질의 번호와 그림의 차례가 어긋나지 않게
         a = np.asarray(Image.open(os.path.join(out, f)).convert("RGBA"), np.float32) / 255
         tex.append(np.dstack([lin(a[..., :3]), a[..., 3] if f == "hair.png" else np.ones(a.shape[:2])]))
     return tex

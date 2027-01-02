@@ -40,3 +40,7 @@ game/godot/data/trees.json
 
 # 실제 피요르드의 높이 타일과 측정 결과 (pipeline/terrain/glacial/fetch_dem.py가 내려받는다. 재는 데에만 쓴다)
 pipeline/terrain/glacial/dem/
+
+# 몸 스크립트가 도는 동안만 쓰는 임시 설정
+pipeline/body/.plain-*.json
+pipeline/body/.try-*.json

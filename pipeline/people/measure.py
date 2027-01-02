@@ -20,7 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 
 
-def silhouette(path, skip, thr=22.0):
+def silhouette(path, skip, thr=22.0, floor=None):
     a = np.asarray(Image.open(path).convert("RGB")).astype(float)
     h, w = a.shape[:2]
     yy, xx = np.mgrid[0:h, 0:w]
@@ -34,7 +34,11 @@ def silhouette(path, skip, thr=22.0):
     for c in range(3):
         k = np.linalg.lstsq(X[m][::50], a[..., c][m][::50], rcond=None)[0]
         d = np.maximum(d, np.abs(a[..., c] - X @ k))
-    M = nd.binary_fill_holes(nd.binary_closing(d > thr, iterations=3))
+    P = d > thr
+    if floor:                                                 # 바닥의 그늘: 이 높이 아래에서 색이 없고 밝은 화소는 사람이 아니다. 두 발을 그늘이 이어서 다리 사이가 메워지지 않게 한다
+        low = np.zeros((h, w), bool); low[int(floor[0] * h):] = True
+        P &= ~(low & ((a.max(2) - a.min(2)) < floor[1]) & (a.mean(2) > floor[2]))
+    M = nd.binary_fill_holes(nd.binary_closing(P, iterations=3))
     lab, n = nd.label(M)
     M = lab == 1 + np.argmax(nd.sum(M, lab, range(1, n + 1)))
     return nd.binary_opening(M, iterations=2)
@@ -51,7 +55,7 @@ def main():
     for view, name in cfg["images"].items():
         if view not in ("front", "left", "back"):
             continue
-        m = silhouette(os.path.join(ROOT, name), (0.32, 0.44) if view != "left" else None)
+        m = silhouette(os.path.join(ROOT, name), (0.32, 0.44) if view != "left" else None, floor=cfg.get("fit", {}).get("floor"))
         if view != "left":
             s = signed(m)
             m = (s + s[:, ::-1]) / 2 > 0

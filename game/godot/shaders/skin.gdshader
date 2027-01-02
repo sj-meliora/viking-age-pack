@@ -44,6 +44,8 @@ uniform vec4 veil = vec4(0.0);                        // 비스듬히 보면 각
 uniform float iris_turn = 0.0;                        // 비스듬히 볼 때 눈동자를 줄이는 몫. 원본 영상은 고개를 돌리면 눈동자를 실제보다 작게 그렸다
 uniform vec4 eye_ball = vec4(0.0);                   // 눈동자를 공 위에 그린다: 그림의 가로와 세로 반지름, 공의 반지름, 정점 색의 x에 적은 깊이의 눈금(mm). 0이면 그림을 밀어서 움직인다
 uniform float glint_soft = 0.35;                      // 맺힌 빛의 가장자리가 흐려지기 시작하는 자리. 작을수록 부드럽다
+uniform float gloss = 1.0;                            // 살이 해와 하늘을 비추는 정도
+uniform float gloss_sun = 0.0;                        // 1이면 해가 카메라의 맞은편에 있을 때 살이 햇빛을 비추지 않는다. 0이면 portrait가 앞으로 돌려 놓은 빛으로 셈해서, 해를 등진 턱 밑과 어깨 위가 빛난다
 uniform float dull = 0.0;                             // 입안처럼 어두운 살이 하늘을 비추지 않게 한다. 위를 보는 입술 안쪽이 잿빛 띠로 떠 보였다
 uniform float eye_dim = 0.0;                        // 옆에서 볼 때 눈알을 어둡게 하는 정도. 눈꺼풀과 속눈썹이 흰자를 가려 그늘지는 몫이다
 uniform vec2 eye_side = vec2(0.12, 0.78);           // 눈알을 다 어둡게 하는 방향과 그대로 두는 방향 (카메라 쪽이 얼굴 앞과 이루는 각의 코사인)
@@ -51,6 +53,7 @@ uniform float wide = 0.0;                             // 앞빛이 옆과 아래
 uniform float soft_key = 0.7;                       // 앞빛에서 스스로 가린 그늘을 옅게 하는 정도
 uniform float ao = 0.45;                            // 스스로 가린 몫이 하늘빛을 줄이는 정도
 uniform vec4 eye_rect = vec4(0.0);                  // 그림에서 눈알의 자리 (왼쪽 위, 크기). 0이면 눈이 없다
+uniform float eye_up = 0.0;                         // 눈동자의 기본 높이. 위 눈꺼풀이 눈동자의 위를 덮게 시선을 이만큼(공의 반지름에 대한 비) 올려 둔다
 uniform vec2 gaze = vec2(0.0);                      // 눈동자를 옮긴 만큼 (눈알의 반지름에 대한 비)
 uniform vec4 lid_top = vec4(0.08, -0.36, 0.41, 0.42); // 뜬 눈의 위 가장자리: 가장 높은 곳의 x, 그 높이, 안쪽과 바깥쪽으로 내려오는 정도
 uniform vec4 lid_low = vec4(0.05, 0.50, 0.09, 0.25);
@@ -58,10 +61,17 @@ uniform vec4 lid_low = vec4(0.05, 0.50, 0.09, 0.25);
 uniform vec3 lid_dark = vec3(0.80, 0.50, 0.32);     // 위 눈꺼풀의 선, 그 밑에 지는 그늘, 아래 가장자리의 그늘
 uniform vec2 corner = vec2(1.0);                    // 눈머리와 눈꼬리가 짙은 정도
 uniform vec4 caruncle = vec4(0.0);                 // 눈머리의 붉은 살: 흰자에 곱하는 색과 세기. 비스듬히 볼 때 드러나는 눈알의 안쪽을 덮는다
+// 눈에 비치는 창. 각막과 흰자를 공으로 보고 카메라 쪽 시선을 튕겨서, 그 방향에 창이 있으면 빛난다. 정면이 아니어도 눈이 젖어 보인다
+uniform vec4 lamp = vec4(0.0);                      // 정면에서 볼 때 창이 있는 쪽(도, 화면의 오른쪽), 높이(도), 크기(도), 세기. 세기가 0이면 glint를 쓴다
+uniform vec4 lamp_way = vec4(0.0, 0.3, 0.5, 0.0);   // 카메라가 옆으로 도는 각의 이만큼 창도 옮겨 간다, 흰자에서의 세기, 가장자리가 흐려지기 시작하는 자리, 흰자에 퍼지는 옅은 빛
+uniform vec4 lamp_two = vec4(0.0);                  // 약한 창 하나 더: 옆(도), 높이(도), 크기(도), 세기. 인물의 왼쪽으로 돌면 첫 창이 눈동자를 벗어나 눈이 비어 보여서, lamp_when의 각도부터 보인다
+uniform vec2 lamp_when = vec2(22.0, 36.0);
+uniform vec3 cornea = vec3(5.6, 7.8, 0.47);         // 각막의 공: 눈알의 가운데에서 앞으로 나온 거리(mm), 반지름(mm), 눈동자의 반지름(눈알의 그림 안에서의 비)
 uniform vec4 glint = vec4(0.0);                     // 눈동자에 맺힌 빛: 눈동자의 가운데에서 옆, 아래, 반지름, 세기. 0이면 옛 방식의 옅은 점
 uniform float eye_lod = 0.0;                        // 멀리서 눈동자를 흐리게 읽는 한계. 0이면 늘 가장 큰 그림을 읽어서 눈동자가 거칠게 깨진다
 uniform float soft = 0.24;                          // 그림에 이미 든 그늘(눈썹 밑, 코 옆)을 옅게 하는 정도. 게임의 빛과 겹쳐 두 번 어두워진다
 uniform float eye_tone = 1.0;
+uniform float hair_sheen = 1.0;                    // 살에 그린 머리카락(이마의 머리선)에 맺히는 해의 반사. 매끈한 살처럼 셈하면 해를 등질 때 허옇게 뜬다
 uniform vec3 eye_deep = vec3(0.0);                  // 눈에서 가장 어두운 자리의 바탕색. 사진의 눈동자와 속눈썹 밑은 새까맣지 않다. 새까맣게 두면 눈빛이 세 보인다
 uniform float eye_fill = 1.0;
 
@@ -82,10 +92,39 @@ float aside(mat4 inv_view) {
 vec2 rolled(vec2 q, float deep, vec3 eye) {
 	vec3 p = vec3(q.x * eye_ball.x, -q.y * eye_ball.y, deep);
 	float b = dot(p, eye);
-	vec3 n = normalize(p - eye * (b - sqrt(max(b * b - dot(p, p) + eye_ball.z * eye_ball.z, 0.0))));
-	vec2 a = -asin(clamp(gaze, -0.9, 0.9));
+	vec3 o = p - eye * b;                              // 시선에서 가운데까지의 자리. 눈알의 앞은 공보다 튀어나와서, 완전한 옆에서는 시선이 공을 비껴가 동공이 세로줄로 늘어난다. 공의 가장자리 안쪽으로 모은다
+	float h = length(o);
+	float r = eye_ball.z * 0.883;
+	o *= h > r ? (r + (h - r) * 0.56) / h : 1.0;
+	vec3 n = normalize(o + eye * sqrt(max(eye_ball.z * eye_ball.z - dot(o, o), 0.0)));
+	vec2 a = -asin(clamp(gaze - vec2(0.0, eye_up), -0.9, 0.9));
 	n = vec3(n.x * cos(a.x) + n.z * sin(a.x), -n.y, n.z * cos(a.x) - n.x * sin(a.x));
 	return vec2(n.x, n.y * cos(a.y) + n.z * sin(a.y)) * eye_ball.z / eye_ball.xy + (n.z < 0.0 ? 0.9 : 0.0);
+}
+
+// 창이 비치는 정도. q와 deep은 rolled와 같고, eye는 카메라 쪽, side와 top은 화면의 오른쪽과 위(모두 고개를 돌리기 전의 방향). 앞의 값은 각막, 뒤의 값은 흰자
+vec3 window(vec2 q, float deep, vec3 eye, vec3 side, vec3 top, vec3 lit) {
+	vec3 p = vec3(q.x * eye_ball.x, -q.y * eye_ball.y, deep);
+	vec2 a = asin(clamp(gaze - vec2(0.0, eye_up), -0.9, 0.9));
+	vec3 mid = vec3(sin(a.x), -sin(a.y), 1.0) * cornea.x;
+	float yaw = atan(eye.x, eye.z);
+	vec2 l = radians(lit.xy) + vec2(yaw * lamp_way.x, 0.0);
+	vec3 way = normalize(side * sin(l.x) * cos(l.y) + top * sin(l.y) + eye * cos(l.x) * cos(l.y));
+	vec3 r = normalize(cross(top, way)), u = cross(way, r);
+	vec3 o = vec3(0.0);
+	for (int i = 0; i < 2; i++) {
+		vec3 c = i == 0 ? mid : vec3(0.0);
+		float rad = i == 0 ? cornea.y : eye_ball.z;
+		vec3 d = p - c;
+		float b = dot(d, eye);
+		vec3 n = (d - eye * (b - sqrt(max(b * b - dot(d, d) + rad * rad, 0.0)))) / rad;
+		vec3 m = 2.0 * dot(n, eye) * n - eye;
+		vec2 h = abs(vec2(dot(m, r), dot(m, u))) / max(sin(radians(lit.z)), 1e-3);
+		float far = pow(h.x * h.x * h.x + h.y * h.y * h.y, 0.3333);
+		o[i] = dot(m, way) > 0.0 ? 1.0 - smoothstep(lamp_way.z, 1.0, far) : 0.0;
+		if (i == 1) o.z = pow(clamp(0.5 + 0.5 * dot(m, way), 0.0, 1.0), 4.0);
+	}
+	return o;
 }
 
 // 카메라가 얼굴의 앞에 있는 정도. 정면이 1, 옆이 0
@@ -143,7 +182,14 @@ void fragment() {
 		c = sqrt(c * c + eye_deep * eye_deep) * eye_tone;
 		vec2 g = (q - vec2(-0.08, top + 0.17)) / vec2(0.07, 0.05);
 		vec2 h = abs(q - gaze - glint.xy) / max(glint.z, 1e-3);
-		c += glint.w > 0.0 ? glint.w * (1.0 - glint_side * aside(INV_VIEW_MATRIX)) * (1.0 - away) * vec3(0.90, 0.97, 1.0) * (1.0 - smoothstep(glint_soft, 1.0, pow(h.x * h.x * h.x + h.y * h.y * h.y, 0.3333))) * smoothstep(0.02, 0.08, up) : vec3(0.26 * exp(-dot(g, g)));
+		if (lamp.w > 0.0) {
+			vec3 look_at = to_rest * (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz, look_side = to_rest * INV_VIEW_MATRIX[0].xyz, look_top = to_rest * INV_VIEW_MATRIX[1].xyz;
+			float deep = (abs(v_open.x) - 0.1) / 0.9 * eye_ball.w;
+			vec3 g3 = window(q, deep, look_at, look_side, look_top, lamp.xyz);
+			if (lamp_two.w > 0.0) g3.x += lamp_two.w * smoothstep(lamp_when.x, lamp_when.y, degrees(atan(look_at.x, look_at.z))) * window(q, deep, look_at, look_side, look_top, lamp_two.xyz).x;
+			float iris = 1.0 - smoothstep(cornea.z * 0.94, cornea.z * 1.06, disc);
+			c += lamp.w * vec3(0.90, 0.97, 1.0) * (g3.x * iris + g3.y * lamp_way.y * (1.0 - iris)) * smoothstep(0.0, 0.05, up) + lamp_way.w * vec3(0.85, 0.95, 1.0) * g3.z * (1.0 - iris) * smoothstep(0.02, 0.3, up);
+		} else c += glint.w > 0.0 ? glint.w * (1.0 - glint_side * aside(INV_VIEW_MATRIX)) * (1.0 - away) * vec3(0.90, 0.97, 1.0) * (1.0 - smoothstep(glint_soft, 1.0, pow(h.x * h.x * h.x + h.y * h.y * h.y, 0.3333))) * smoothstep(0.02, 0.08, up) : vec3(0.26 * exp(-dot(g, g)));
 		ROUGHNESS = 0.5;
 		SPECULAR = 0.05;                              // 하늘을 비추게 두면 흰자가 뿌옇게 뜬다
 		v_f0 = 0.0;
@@ -157,6 +203,7 @@ void fragment() {
 		SPECULAR = mix(0.30, 0.18, hair);
 		v_f0 = mix(0.024, 0.008, hair);
 		float shine = mix(1.0, max(smoothstep(0.03, 0.12, l), hair), dull);
+		shine *= mix(gloss, 1.0, hair);
 		SPECULAR *= shine;
 		v_f0 *= max(shine, 0.01);                      // 0은 눈알이라는 표시라서 피한다
 	}
@@ -165,7 +212,7 @@ void fragment() {
 	float down = clamp(-(INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y, 0.0, 1.0);
 	if (!eye) c *= mix(vec3(1.0), under_tint, down * (1.0 - hair) * smoothstep(under_from, under_from + 0.02, UV.x));
 	if (eye) c *= 1.0 - eye_dim * (1.0 - smoothstep(eye_side.x, eye_side.y, ahead(INV_VIEW_MATRIX)));
-	if (!eye && fall.x > 0.0) c *= exp2(-fall.x * fall_tint * max(fall.y - NORMAL.x * v_side, 0.0) * (1.0 - 0.5 * hair) * mix(1.0, fall_neck.y, smoothstep(fall_neck.x, fall_neck.x + 0.05, UV.x)) * (1.0 - v_ear));
+	if (!eye && fall.x > 0.0) c *= exp2(-fall.x * fall_tint * max(fall.y - NORMAL.x * v_side, 0.0) * (1.0 - 0.5 * hair) * mix(1.0, fall_neck.y, smoothstep(fall_neck.x, fall_neck.x + 0.05, UV.x) * (1.0 - UV2.x)) * (1.0 - v_ear));
 	if (!eye) c *= turned(UV, to_rest * INV_VIEW_MATRIX[2].xyz);
 	ALBEDO = c;
 	EMISSION = c * mix(fill_color, vec3(0.93, 0.90, 0.89), v_dip) * fill * (eye ? eye_fill : 1.0 + lift * dip + under * down);
@@ -206,5 +253,6 @@ void light() {
 	float d = nh * ag, k = ag / max(1.0 - nh * nh + d * d, 1e-7);
 	float V = 0.5 / max(mix(2.0 * n * nv, n + nv, ag), 1e-5);
 	float f = 1.0 - lh;
-	SPECULAR_LIGHT += LIGHT_COLOR * (n * k * k / PI * V * (v_f0 + (1.0 - v_f0) * f * f * f * f * f)) * SPECULAR_AMOUNT * a * o * step(0.001, v_f0);
+	float away = gloss_sun * (1.0 - v_hair) * smoothstep(0.4, 0.8, -dot(LIGHT, VIEW));
+	SPECULAR_LIGHT += LIGHT_COLOR * (n * k * k / PI * V * (v_f0 + max(mix(gloss, 1.0, v_hair) - v_f0, 0.0) * f * f * f * f * f)) * SPECULAR_AMOUNT * a * o * (1.0 - away) * step(0.001, v_f0) * mix(1.0, hair_sheen, v_hair);
 }

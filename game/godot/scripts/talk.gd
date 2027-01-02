@@ -68,6 +68,7 @@ const HEAR := 0.35         # 주인공의 말이 끝나기 이만큼 앞에서 �
 
 # 카메라: 자리, 보는 점, 화각과 그 빠르기
 var cam_on := false
+var gap := HERO_GAP    # 지금 지키는 간격. 등 뒤가 막혀 주인공에게 붙어 있던 카메라가 첫 장면에 튀지 않게, 있던 간격에서 HERO_GAP까지 천천히 벌린다
 var pos := Vector3.ZERO
 var pos_v := Vector3.ZERO
 var eye := Vector3.ZERO
@@ -171,6 +172,7 @@ func start(q: Dictionary) -> void:
 	home_yaw = _open_yaw(stand)
 	if not cam_on:
 		pos = c
+		gap = minf(HERO_GAP, (Vector2(c.x, c.z) - h).length())
 		eye = c - main.camera.global_basis.z * 3.0
 		fov = main.camera.fov
 	pos_v = Vector3.ZERO
@@ -255,6 +257,10 @@ func step(dt: float, stick: Dictionary) -> bool:
 	if p.state == "walk": _halt()
 	p.left = maxf(p.left, 1.0)
 	p.wait = 0.0
+	# 걷던 사람은 말을 건 뒤에도 반걸음쯤 나아가며 멈춘다. 그동안 방향이 어긋나면 그때부터 돌아선다
+	if not turning and absf(_off_yaw()) > 0.6:
+		turning = true
+		(p.ap as AnimationPlayer).play("walk", 0.25)
 	if turning:
 		var a := _off_yaw()
 		p.yaw = wrapf(p.yaw + clampf(a * 4.0, -TURN, TURN) * dt, -PI, PI)
@@ -382,8 +388,8 @@ func _clear_hero() -> void:
 	if pos.y > hero.position.y + 2.05: return
 	var h := Vector2(hero.position.x, hero.position.z)
 	var d := Vector2(pos.x, pos.z) - h
-	if d.length() >= HERO_GAP: return
-	d = (d.normalized() if d.length() > 0.01 else Vector2(1, 0)) * HERO_GAP + h
+	if d.length() >= gap: return
+	d = (d.normalized() if d.length() > 0.01 else Vector2(1, 0)) * gap + h
 	pos.x = d.x
 	pos.z = d.y
 
@@ -407,6 +413,7 @@ func aim(dt: float, look: Dictionary) -> void:
 		a = _glide(fov, fov_v, s[2], dt)
 		fov = a[0]
 		fov_v = a[1]
+		gap = move_toward(gap, HERO_GAP, dt * 0.6)
 		_clear_hero()
 		# 평소의 카메라도 같은 쪽 뒤에 두어, 끝났을 때 조금만 물러나면 되게 한다
 		main.cam.yaw += angle_difference(main.cam.yaw, home_yaw) * (1.0 - exp(-dt * 3.0))
