@@ -9,8 +9,9 @@ extends Control
 
 const IN := 32.0      # 하늘의 반지름. 미니맵의 지름이 240일 때의 값이다
 const RING := 11.0    # 열두 칸의 두께
-const AT := Vector2(198.0, 192.0) # 미니맵이 있을 때, 그 왼쪽 위 모서리에서 잰 가운데
-const ALONE := 40.0  # 미니맵이 없을 때, 구석에서 잰 가운데
+const SIZE := 0.86   # 사용자가 "살짝 더 줄이자"고 해서 줄인 배율 (2027-01-02)
+const AT := Vector2(201.0, 198.0) # 미니맵이 있을 때, 그 왼쪽 위 모서리에서 잰 가운데
+const ALONE := 35.0  # 미니맵이 없을 때, 구석에서 잰 가운데
 const EVERY := 0.5    # 다시 살피는 간격(초). 바뀌었을 때만 다시 그린다
 const IVORY := Color(0.957, 0.945, 0.910)
 const DARK := Color(0.055, 0.067, 0.086)
@@ -39,10 +40,11 @@ func setup(m) -> void:
 func _place() -> void:
 	var mm: Minimap = main.minimap
 	mm._layout()
-	scale = Vector2.ONE * mm.size.x / 240.0
+	var k := mm.size.x / 240.0
+	scale = Vector2.ONE * k * SIZE
 	var at := AT
 	if not mm.wanted(): at = Vector2(ALONE if mm.pick.side == "left" else 240.0 - ALONE, ALONE)
-	position = mm.position + at * scale - (get_parent() as Control).position
+	position = mm.position + at * k - (get_parent() as Control).position
 
 # 농장의 흐린 겨울에는 눈이 내리고, 원해의 궂은 날은 계절마다 다르다 (sea_weather.gd)
 static func weather(w: World, at_sea: bool, dark: bool) -> String:
@@ -105,11 +107,11 @@ func _draw() -> void:
 	_ring()
 	# 날짜의 창
 	var f := get_theme_default_font()
-	var box := Rect2(-27.0, IN + RING - 1.0, 54.0, 23.0)
+	var box := Rect2(-29.0, IN + RING - 1.0, 58.0, 25.0) # 문자판을 줄여도 날짜는 읽히게 글자를 덜 줄인다
 	_plate(box.grow(2.4), DARK, 8.0)
 	_plate(box, IVORY, 6.0)
-	var w := f.get_string_size(date, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-	draw_string(f, Vector2(-w * 0.5, box.position.y + 18.0), date, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.10, 0.11, 0.14))
+	var w := f.get_string_size(date, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
+	draw_string(f, Vector2(-w * 0.5, box.position.y + 19.5), date, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.10, 0.11, 0.14))
 
 func _plate(r: Rect2, col: Color, round: float) -> void:
 	var s := StyleBoxFlat.new()
