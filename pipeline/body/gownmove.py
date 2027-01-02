@@ -5,7 +5,7 @@
 - 치마의 점을 이은 선의 길이를 지키는 천으로 보고, 동작의 한 주기를 여러 번 되풀이해 걷게 하면서 다리에 밀리고, 바람을 받고, 추처럼 흔들리게 계산한다. 마지막 주기를 처음과 이어지게 다듬어서 쓴다.
 - 치마의 모양은 사용자가 정한 것이라, 가만히 있을 때 중력과 비기는 모양으로 둔다. 그래서 중력은 그 모양에서 벗어난 만큼을 되돌리는 힘(중력 ÷ 허리에서 내려온 길이)으로만 들어간다.
 - 계산한 점의 자리를 치마를 두르는 뼈(columns x rows)의 움직임으로 옮긴다. numba(pip install numba)가 필요하다. 게임의 코드는 고치지 않는다. 두 동작의 클립에 뼈의 회전과 이동을 더하기만 한다.
-설정: gown.move {columns, rows 뼈를 둘 높이(위에서 아래로, 맨 위는 골반과 이어지는 높이), steps 한 장을 나누는 수, solve 한 걸음에 선을 맞추는 횟수, cycles 되풀이할 주기, hang 이 높이(m)부터 아래는 골반의 기울기를 따르지 않고 곧게 드리운다, turn 골반이 좌우로 도는 것을 드리운 천이 따르는 몫, wind 바람에 끌리는 세기(1/초), drag 흔들림이 잦아드는 세기(1/초), bend 접히는 것에 버티는 몫, clear 다리와 띄울 거리(m) [발목, 무릎, 허벅지]. 게임은 발을 땅에 붙이느라 무릎을 동작보다 더 굽혀서 무릎에 여유를 둔다, sew 속치마의 윗줄을 꿰매는 자리(겉치마의 밑단에서 안으로, 위로 몇 m), trail 뒤로 뻗은 발목에 더 두는 여유(m. 골반에서 0, 발목에서 모두), hand 손과 띄울 거리(m), speed 걷는 속도(m/초), breeze 서 있을 때의 바람(m/초^2), mend 비친 곳을 다시 미는 횟수, tie 이웃한 뼈를 묶는 세기}
+설정: gown.move {columns, rows 뼈를 둘 높이(위에서 아래로, 맨 위는 골반과 이어지는 높이), steps 한 장을 나누는 수, solve 한 걸음에 선을 맞추는 횟수, cycles 되풀이할 주기, hang 이 높이(m)부터 아래는 골반의 기울기를 따르지 않고 곧게 드리운다, turn 골반이 좌우로 도는 것을 드리운 천이 따르는 몫, wind 바람에 끌리는 세기(1/초), drag 흔들림이 잦아드는 세기(1/초), bend 접히는 것에 버티는 몫, clear 다리와 띄울 거리(m) [발목, 무릎, 허벅지]. 게임은 발을 땅에 붙이느라 무릎을 동작보다 더 굽혀서 무릎에 여유를 둔다, slim 이 높이(m) 위의 다리는 허리띠 밑의 치마를 부풀리지 않는다, sew 속치마의 윗줄을 꿰매는 자리(겉치마의 밑단에서 안으로, 위로 몇 m), trail 뒤로 뻗은 발목에 더 두는 여유(m. 골반에서 0, 발목에서 모두), hand 손과 띄울 거리(m), speed 걷는 속도(m/초), breeze 서 있을 때의 바람(m/초^2), mend 비친 곳을 다시 미는 횟수, tie 이웃한 뼈를 묶는 세기}
 """
 import copy, json, os, sys
 import numpy as np
@@ -136,6 +136,9 @@ def main(cfg, glb, folder, body, dst, check=None):
     piv = np.array(piv); g = copy.deepcopy(gl.g); gl.g, new = g, {}; clips = {}; save = {}
     for name in ("walk", "idle"):
         times, P = gl.sample(name); P = P[:, gl.joints]; n = len(times) - (1 if name == "walk" or np.abs(P[0, hip] - P[-1, hip]).max() < 1e-4 else 0); H = (P[:, hip] @ gl.ibm[hip])[:n]; LEG = np.stack([(P[:n, j] @ gl.ibm[j]) @ np.r_[x, 1] for j, x in zip(bj, bc)], 1)[..., :3]; size = br + np.where(arm, O["hand"], np.interp(bc[:, 1], [.2, .5, .8], O["clear"]))
+        if name == "walk":                                                                                            # 허벅지의 공이 허리띠 밑의 치마를 정한 모양보다 부풀리지 않게, 서 있을 때 천에 닿지 않는 크기로 줄인다
+            P0 = gl.sample("idle")[1][0][gl.joints]; X0 = V @ (P0[hip] @ gl.ibm[hip])[:3, :3].T + (P0[hip] @ gl.ibm[hip])[:3, 3]; C1 = np.stack([(P0[j] @ gl.ibm[j]) @ np.r_[x, 1] for j, x in zip(bj, bc)])[:, :3]; room = np.linalg.norm(X0[:, None] - C1[None], axis=2).min(0) - .002
+            high = ~arm & (bc[:, 1] > O["slim"]); print("줄인 공 %d개, 가장 많이 %.1f cm" % ((high & (size > room)).sum(), (size - room)[high].max() * 100)); size = np.where(high, np.minimum(size, room), size)
         if name == "walk":                                                                                            # 게임은 디딘 발을 땅에 붙이느라 뒤로 뻗은 다리를 동작보다 더 뒤에 둔다. 그만큼(trail, m) 뒤에도 공을 둔다
             leg = np.nonzero(~arm)[0]; hy = LEG[:, leg, 1].max(); rel = LEG[:, leg, 2] - P[:n, hip, 2, 3][:, None]; back = np.clip((hy - LEG[:, leg, 1]) / (hy - .1), 0, 1) * np.clip((-rel - .04) / .16, 0, 1); far = LEG[:, leg][:, None].repeat(2, 1); far[:, 0, :, 2] -= .5 * O["trail"] * back; far[:, 1, :, 2] -= O["trail"] * back; LEG = np.concatenate([LEG, far.reshape(n, -1, 3)], 1); size = np.r_[size, size[leg], size[leg]]; rr = np.r_[br, br[leg], br[leg]]; lim = np.r_[arm, arm[leg], arm[leg]]
         else: rr, lim = br, arm

@@ -210,7 +210,7 @@ def bump(h, px):
 
 
 def shade(V, N, T, D):
-    """점마다 천끼리 가린 정도(0 막힘 ~ 1 트임). 팔은 넣지 않는다"""
+    """점마다 천끼리 가린 정도(0 막힘 ~ 1 트임). 팔은 넣지 않는다. 겨드랑이 둘레는 부르는 쪽에서 pit [가장 낮은 값, 가운데에서 이보다 바깥(m), 이보다 위(m)] 밑으로 내려가지 않게 한다(팔을 내린 모양에서 잰 겨드랑이의 그늘이, 팔을 흔들 때 검은 자국으로 드러난다)"""
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
     O = D["shade"]; tree = BVHTree.FromPolygons([tuple(v) for v in V], [tuple(map(int, t)) for t in T]); m = O["rays"]; i = np.arange(m) + .5; ph = np.pi * (1 + 5 ** .5) * i; ct = np.sqrt(1 - i / m); d = np.stack([np.sqrt(1 - ct ** 2) * np.cos(ph), np.sqrt(1 - ct ** 2) * np.sin(ph), ct], 1); out = np.ones(len(V)); up = np.abs(N[:, 1]) < .9; a = np.where(up[:, None], [0, 1., 0], [1., 0, 0]); a = np.cross(a, N); a /= np.maximum(np.linalg.norm(a, axis=1, keepdims=True), 1e-9); b = np.cross(N, a)
@@ -251,7 +251,7 @@ def main(cfg, gown, tiles, dst):
         V, T = np.array(V), np.array(T); fn = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]); T = T if (fn @ nrm).mean() > 0 else T[:, ::-1]; n = normals(V, T); M["T"] = np.concatenate([M["T"], T + len(M["V"])]); uv = (np.array(UV) * [jw, jh] + [jx, jy]) / N_
         for k, v in (("V", V), ("P", V), ("N", n), ("UV", uv), ("part", np.full(len(V), 6)), ("al", np.full(len(V), -1.)), ("wv", np.zeros((len(V), 2)))): M[k] = np.concatenate([M[k], v])
     f = pan[0]; nl = f["rims"][1]; a = f["L"]["V"][nl[0]]; cf = f["rims"][0]; line = f["L"]["V"][cf]; line = line[line[:, 1].argsort()]; y = a[1] - D["neck_band"] / 2; zc = np.interp(y, line[:, 1], line[:, 2]); za = np.interp([y - .02, y + .02], line[:, 1], line[:, 2]); up = np.array([0, .04, za[1] - za[0]]); up /= np.linalg.norm(up); nrm = np.cross([1., 0, 0], up); medal("brooch", np.array([0, y, zc]), nrm, up, J["rise"][0]); b = R[mb // 2, 0]; medal("clasp", np.array([0, (R[0, 0, 1] + R[-1, 0, 1]) / 2, R[:, 0, 2].max()]), np.array([0, 0, 1.]), np.array([0, 1., 0]), J["rise"][1])
-    O = D["shade"]; sh = shade(M["V"], M["N"], M["T"], D); M["ao"] = sh; I = np.zeros((N_, N_)); W = np.zeros((N_, N_)); from bodypaint import texels
+    O = D["shade"]; sh = shade(M["V"], M["N"], M["T"], D); pit = O.get("pit", [0, 9, 9]); sh = np.where((M["part"] == 1) & (np.abs(M["V"][:, 0]) > pit[1]) & (M["V"][:, 1] > pit[2]), np.maximum(sh, pit[0]), sh); M["ao"] = sh; I = np.zeros((N_, N_)); W = np.zeros((N_, N_)); from bodypaint import texels
     left = (M["V"][M["T"]][:, :, 0].mean(1) > 0) | (M["part"][M["T"][:, 0]] == 6); (r, c), k, w = texels(M["UV"], M["T"][left], N_); I[r, c] = (sh[M["T"][left][k]] * w).sum(1); W[r, c] = 1; I = nd.gaussian_filter(I * W, 3) / np.maximum(nd.gaussian_filter(W, 3), 1e-6); ao = np.where(nd.gaussian_filter(W, 3) > 1e-3, I, 1); ao = 1 - O["share"] * (1 - np.clip((ao - O["range"][0]) / (O["range"][1] - O["range"][0]), 0, 1)); atlas.c *= (ao ** O["power"])[..., None]
     far = nd.distance_transform_edt(~cover, return_indices=True)[1]; take = lambda a: a[far[0], far[1]]; C = (srgb(np.clip(take(atlas.c), 0, 1)) * 255).round().astype(np.uint8); Image.fromarray(C).save(dst + "/lady-cloth.png"); Image.fromarray(((take(normal) * .5 + .5) * 255).round().astype(np.uint8)).save(dst + "/lady-cloth-n.png"); Image.fromarray((np.stack([np.ones((N_, N_)), take(atlas.r), take(atlas.m)], -1) * 255).round().clip(0, 255).astype(np.uint8)).save(dst + "/lady-cloth-orm.png")
     np.savez(dst + "/mesh.npz", **{k: v for k, v in M.items()}); print("드레스의 메시: 점 %d, 삼각형 %d (부위 %s)" % (len(M["V"]), len(M["T"]), {int(k): int((M["part"][M["T"][:, 0]] == k).sum()) for k in np.unique(M["part"])}))
