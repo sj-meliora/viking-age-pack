@@ -1,15 +1,16 @@
 class_name SkyUI
 extends Control
-# 미니맵의 왼쪽 위에 얹은 작은 문자판 (#103, 사용자가 정함, 2027-01-02: "손목시계의 퍼페추얼 캘린더마냥"). 날짜와 시각과 날씨를 함께 보인다.
+# 미니맵의 오른쪽 아래에 얹은 작은 문자판 (#103, 사용자가 정함, 2027-01-02: "손목시계의 퍼페추얼 캘린더마냥"). 날짜와 시각과 날씨를 함께 보인다.
 # - 해와 달: 낮에는 해, 밤에는 달이 왼쪽에서 떠서 오른쪽으로 진다. 궂은 날에는 구름과 비, 눈이 든다.
 # - 시각: 테두리가 열두 칸이고 지금 시각의 칸만 노랗다. 위가 12시다. 오전(0~11시)에는 테두리가 밝고 오후에는 어둡다.
-# - 날짜: 테두리 밑의 창. 미니맵을 숨기는 농장에서는 이 문자판만 같은 자리에 남는다.
+# - 날짜: 테두리 밑의 창. 미니맵을 숨기는 농장에서는 이 문자판만 미니맵이 있던 구석에 남는다.
 # 사진과 일시정지 버튼들(pause_ui.gd의 bar)에 딸려 있어서 메인 화면과 사진에서는 함께 사라진다. 시안은 game/design/ui_dial4.cjs다.
 # (크기와 색은 Claude가 정한 결정이다)
 
 const IN := 32.0      # 하늘의 반지름. 미니맵의 지름이 240일 때의 값이다
 const RING := 11.0    # 열두 칸의 두께
-const AT := Vector2(40.0, 40.0) # 미니맵의 왼쪽 위 모서리에서 잰 가운데
+const AT := Vector2(198.0, 192.0) # 미니맵이 있을 때, 그 왼쪽 위 모서리에서 잰 가운데
+const ALONE := 40.0  # 미니맵이 없을 때, 구석에서 잰 가운데
 const EVERY := 0.5    # 다시 살피는 간격(초). 바뀌었을 때만 다시 그린다
 const IVORY := Color(0.957, 0.945, 0.910)
 const DARK := Color(0.055, 0.067, 0.086)
@@ -39,7 +40,9 @@ func _place() -> void:
 	var mm: Minimap = main.minimap
 	mm._layout()
 	scale = Vector2.ONE * mm.size.x / 240.0
-	position = mm.position + AT * scale - (get_parent() as Control).position
+	var at := AT
+	if not mm.wanted(): at = Vector2(ALONE if mm.pick.side == "left" else 240.0 - ALONE, ALONE)
+	position = mm.position + at * scale - (get_parent() as Control).position
 
 # 농장의 흐린 겨울에는 눈이 내리고, 원해의 궂은 날은 계절마다 다르다 (sea_weather.gd)
 static func weather(w: World, at_sea: bool, dark: bool) -> String:
