@@ -2,7 +2,7 @@ class_name SkyUI
 extends Control
 # 미니맵의 왼쪽 위에 얹은 작은 문자판 (#103, 사용자가 정함, 2027-01-02: "손목시계의 퍼페추얼 캘린더마냥"). 날짜와 시각과 날씨를 함께 보인다.
 # - 해와 달: 낮에는 해, 밤에는 달이 왼쪽에서 떠서 오른쪽으로 진다. 궂은 날에는 구름과 비, 눈이 든다.
-# - 시각: 테두리가 열두 칸이고 지금 시각의 칸만 노랗다. 위가 12시다. 오전과 오후는 해와 달, 그 자리가 말해 준다.
+# - 시각: 테두리가 열두 칸이고 지금 시각의 칸만 노랗다. 위가 12시다. 오전(0~11시)에는 테두리가 밝고 오후에는 어둡다.
 # - 날짜: 테두리 밑의 창. 미니맵을 숨기는 농장에서는 이 문자판만 같은 자리에 남는다.
 # 사진과 일시정지 버튼들(pause_ui.gd의 bar)에 딸려 있어서 메인 화면과 사진에서는 함께 사라진다. 시안은 game/design/ui_dial4.cjs다.
 # (크기와 색은 Claude가 정한 결정이다)
@@ -15,6 +15,9 @@ const IVORY := Color(0.957, 0.945, 0.910)
 const DARK := Color(0.055, 0.067, 0.086)
 const LIT := Color(1.0, 0.80, 0.33)
 const EMPTY := Color(0.17, 0.22, 0.29)
+# 오전에는 테두리가 밝다 (사용자가 정함, 2027-01-02). 밝은 칸 사이에서도 눈에 띄게 지금 시각의 칸은 더 짙은 주황을 띤다
+const EMPTY_AM := Color(0.70, 0.83, 0.92)
+const LIT_AM := Color(1.0, 0.63, 0.10)
 
 var main
 var date := ""
@@ -118,7 +121,7 @@ func _ring() -> void:
 	for i in 12:
 		var from := (i * 30.0 - 90.0 + 2.2) * PI / 180.0
 		var on := i == hour % 12
-		draw_arc(Vector2.ZERO, r, from, from + deg_to_rad(25.6), 10, LIT if on else EMPTY, RING - 2.5, true)
+		draw_arc(Vector2.ZERO, r, from, from + deg_to_rad(25.6), 10, (LIT_AM if on else EMPTY_AM) if hour < 12 else (LIT if on else EMPTY), RING - 2.5, true)
 	draw_arc(Vector2.ZERO, IN, 0.0, TAU, 64, IVORY, 1.4, true)
 	draw_arc(Vector2.ZERO, IN + RING + 1.2, 0.0, TAU, 72, IVORY, 2.2, true)
 
