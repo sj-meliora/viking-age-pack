@@ -2490,10 +2490,11 @@ func _flock() -> void:
 		main.ride.at = o + (o - other).normalized() * float(k[0])
 		main.world.birds_awake = k[1]
 		b.notes = []
-		for i in 3600: b._gulls(1.0 / 30.0)
-		cries.append(b.notes.size())
-	print("2분 동안 우는 소리: 50 m에서 %d번, 300 m에서 %d번, 650 m에서 %d번, 밤에 50 m에서 %d번" % cries)
-	if cries[0] < 30 or cries[0] > 80 or cries[1] >= cries[0] or cries[1] < 15 or cries[2] > 0 or cries[3] > 0: bad.append("우는 소리")
+		# 우는 때가 무작위라서 2분만 세면 가까운 쪽과 먼 쪽의 횟수가 드물게 뒤집힌다. 한 시간을 세고 2분의 횟수로 나눈다
+		for i in 108000: b._gulls(1.0 / 30.0)
+		cries.append(b.notes.size() / 30.0)
+	print("2분 동안 우는 소리: 50 m에서 %.1f번, 300 m에서 %.1f번, 650 m에서 %.1f번, 밤에 50 m에서 %.1f번" % cries)
+	if cries[0] < 30 or cries[0] > 80 or cries[1] > 0.85 * cries[0] or cries[1] < 15 or cries[2] > 0 or cries[3] > 0: bad.append("우는 소리")
 	print("새 떼 시험: ", "통과" if bad.is_empty() else "::error::실패 " + ", ".join(bad))
 	main.get_tree().quit(0 if bad.is_empty() else 1)
 
