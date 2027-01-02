@@ -5,7 +5,7 @@
 - 치마의 점을 이은 선의 길이를 지키는 천으로 보고, 동작의 한 주기를 여러 번 되풀이해 걷게 하면서 다리에 밀리고, 바람을 받고, 추처럼 흔들리게 계산한다. 마지막 주기를 처음과 이어지게 다듬어서 쓴다.
 - 치마의 모양은 사용자가 정한 것이라, 가만히 있을 때 중력과 비기는 모양으로 둔다. 그래서 중력은 그 모양에서 벗어난 만큼을 되돌리는 힘(중력 ÷ 허리에서 내려온 길이)으로만 들어간다.
 - 계산한 점의 자리를 치마를 두르는 뼈(columns x rows)의 움직임으로 옮긴다. numba(pip install numba)가 필요하다. 게임의 코드는 고치지 않는다. 두 동작의 클립에 뼈의 회전과 이동을 더하기만 한다.
-설정: gown.move {columns, rows 뼈를 둘 높이(위에서 아래로, 맨 위는 골반과 이어지는 높이), steps 한 장을 나누는 수, solve 한 걸음에 선을 맞추는 횟수, cycles 되풀이할 주기, hang 이 높이(m)부터 아래는 골반의 기울기를 따르지 않고 곧게 드리운다, turn 골반이 좌우로 도는 것을 드리운 천이 따르는 몫, wind 바람에 끌리는 세기(1/초), drag 흔들림이 잦아드는 세기(1/초), bend 접히는 것에 버티는 몫, clear 다리와 띄울 거리(m) [발목, 무릎, 허벅지]. 게임은 발을 땅에 붙이느라 무릎을 동작보다 더 굽혀서 무릎에 여유를 둔다, hand 손과 띄울 거리(m), speed 걷는 속도(m/초), breeze 서 있을 때의 바람(m/초^2), mend 비친 곳을 다시 미는 횟수, tie 이웃한 뼈를 묶는 세기}
+설정: gown.move {columns, rows 뼈를 둘 높이(위에서 아래로, 맨 위는 골반과 이어지는 높이), steps 한 장을 나누는 수, solve 한 걸음에 선을 맞추는 횟수, cycles 되풀이할 주기, hang 이 높이(m)부터 아래는 골반의 기울기를 따르지 않고 곧게 드리운다, turn 골반이 좌우로 도는 것을 드리운 천이 따르는 몫, wind 바람에 끌리는 세기(1/초), drag 흔들림이 잦아드는 세기(1/초), bend 접히는 것에 버티는 몫, clear 다리와 띄울 거리(m) [발목, 무릎, 허벅지]. 게임은 발을 땅에 붙이느라 무릎을 동작보다 더 굽혀서 무릎에 여유를 둔다, double 이 높이(m) 아래의 겉치마는 양면으로 보이게 한다, lap 속치마를 안으로 들이는 거리(m) [높이들, 거리들], trail 뒤로 뻗은 발목에 더 두는 여유(m. 골반에서 0, 발목에서 모두), hand 손과 띄울 거리(m), speed 걷는 속도(m/초), breeze 서 있을 때의 바람(m/초^2), mend 비친 곳을 다시 미는 횟수, tie 이웃한 뼈를 묶는 세기}
 """
 import copy, json, os, sys
 import numpy as np
@@ -136,11 +136,14 @@ def main(cfg, glb, folder, body, dst, check=None):
     piv = np.array(piv); g = copy.deepcopy(gl.g); gl.g, new = g, {}; clips = {}; save = {}
     for name in ("walk", "idle"):
         times, P = gl.sample(name); P = P[:, gl.joints]; n = len(times) - (1 if name == "walk" or np.abs(P[0, hip] - P[-1, hip]).max() < 1e-4 else 0); H = (P[:, hip] @ gl.ibm[hip])[:n]; LEG = np.stack([(P[:n, j] @ gl.ibm[j]) @ np.r_[x, 1] for j, x in zip(bj, bc)], 1)[..., :3]; size = br + np.where(arm, O["hand"], np.interp(bc[:, 1], [.2, .5, .8], O["clear"]))
+        if name == "walk":                                                                                            # 게임은 디딘 발을 땅에 붙이느라 뒤로 뻗은 다리를 동작보다 더 뒤에 둔다. 그만큼(trail, m) 뒤에도 공을 둔다
+            leg = np.nonzero(~arm)[0]; hy = LEG[:, leg, 1].max(); rel = LEG[:, leg, 2] - P[:n, hip, 2, 3][:, None]; back = np.clip((hy - LEG[:, leg, 1]) / (hy - .1), 0, 1) * np.clip((-rel - .04) / .16, 0, 1); far = LEG[:, leg][:, None].repeat(2, 1); far[:, 0, :, 2] -= .5 * O["trail"] * back; far[:, 1, :, 2] -= O["trail"] * back; LEG = np.concatenate([LEG, far.reshape(n, -1, 3)], 1); size = np.r_[size, size[leg], size[leg]]; rr = np.r_[br, br[leg], br[leg]]; lim = np.r_[arm, arm[leg], arm[leg]]
+        else: rr, lim = br, arm
         if name == "idle": X = V @ H[0, :3, :3].T + H[0, :3, 3]; size = np.minimum(size, np.linalg.norm(X[:, None] - LEG[0][None], axis=2).min(0) - .002)          # 서 있을 때에는 정한 모양을 그대로 둔다. 공이 그 모양을 밀지 않게 줄인다
-        bare = np.minimum(br, size); F, gap = run(O, V, E, B, rows[0], size, H, LEG, O["speed"] if name == "walk" else 0., 0. if name == "walk" else O["breeze"], O["cycles"] if name == "walk" else 3)
+        bare = np.minimum(rr, size); F, gap = run(O, V, E, B, rows[0], size, H, LEG, O["speed"] if name == "walk" else 0., 0. if name == "walk" else O["breeze"], O["cycles"] if name == "walk" else 3)
         s = slice(None) if name == "walk" else slice(0, n, O["idle_skip"]); Hi = np.linalg.inv(H[s]); CC = np.einsum("fij,fkj->fki", Hi[:, :3, :3], LEG[s]) + Hi[:, None, :3, 3]; aim = F[s].copy(); q, x, e = fit(W, V, aim, piv, c, O["tie"])
         for _ in range(O["mend"]): aim += 1.5 * poke(placed(W, V, q, x, piv), CC, bare + (.004 if name == "walk" else 0))[2]; q, x, e = fit(W, V, aim, piv, c, O["tie"])          # 뼈로 옮기면서 다리가 비친 곳은 천을 더 밀고 다시 맞춘다
-        clips[name] = (np.arange(n)[s] / 30., times[-1], q, x); save[name] = F; low = V[:, 1] < .3; [print("  %s 천을 뚫은 깊이 %.1f mm, 뚫린 점 %.2f%%" % ((nm,) + (lambda a: (a[0] * 1000, a[1] * 100))(poke(placed(W, V, q, x, piv), CC[:, u], bare[u])))) for nm, u in (("다리가", ~arm), ("손과 아래팔이", arm))]; print("%s: 밑단이 움직인 폭 %.1f cm(앞뒤), %.1f cm(옆), 주기 사이의 차이 %.1f mm, 뼈로 옮긴 오차 평균 %.1f mm, 95%% %.1f mm" % (name, np.ptp(F[:, low, 2], 0).mean() * 100, np.ptp(F[:, low, 0], 0).mean() * 100, gap * 1000, e.mean() * 1000, np.percentile(e, 95) * 1000))
+        clips[name] = (np.arange(n)[s] / 30., times[-1], q, x); save[name] = F; low = V[:, 1] < .3; [print("  %s 천을 뚫은 깊이 %.1f mm, 뚫린 점 %.2f%%" % ((nm,) + (lambda a: (a[0] * 1000, a[1] * 100))(poke(placed(W, V, q, x, piv), CC[:, u], bare[u])))) for nm, u in (("다리가", ~lim), ("손과 아래팔이", lim))]; print("%s: 밑단이 움직인 폭 %.1f cm(앞뒤), %.1f cm(옆), 주기 사이의 차이 %.1f mm, 뼈로 옮긴 오차 평균 %.1f mm, 95%% %.1f mm" % (name, np.ptp(F[:, low, 2], 0).mean() * 100, np.ptp(F[:, low, 0], 0).mean() * 100, gap * 1000, e.mean() * 1000, np.percentile(e, 95) * 1000))
     # 뼈를 더한다
     sk = g["skins"][0]; root = sk["joints"][hip]; base = len(sk["joints"]); I = gl.ibm[hip]
     for b in range(1, len(piv)):
@@ -157,6 +160,10 @@ def main(cfg, glb, folder, body, dst, check=None):
     # 천의 무게
     q = next(p for m in g["meshes"] for p in m["primitives"] if g["materials"][p["material"]]["name"] == "cloth"); at = q["attributes"]; pos = read(g, gl.b, at["POSITION"]).astype(float); j, w = read(g, gl.b, at["JOINTS_0"]).astype(int), read(g, gl.b, at["WEIGHTS_0"]).astype(float); assert np.abs(pos - V0).max() < 1e-4
     W2 = frame(O, V0[skirt]); o = np.argsort(-W2, 1)[:, :4]; ww = np.take_along_axis(W2, o, 1); ww /= ww.sum(1, keepdims=True); was = (w[skirt] * (j[skirt] == hip)).sum(1); print("골반만 따르던 치마의 점 %d / %d" % ((was > .99).sum(), len(was))); ok = np.nonzero(skirt)[0][was > .99]; o, ww = o[was > .99], ww[was > .99]; j[ok] = np.where(o == 0, hip, base + o - 1); w[ok] = ww; new[at["JOINTS_0"]] = j.astype(np.uint8); new[at["WEIGHTS_0"]] = w.astype(np.float32)
+    # 겉치마 뒤에 겹친 속치마를 더 안으로 들인다. 주름이 접히면 1 cm 안쪽의 천이 겉으로 비친다
+    lap = part == 4; d = pos[lap][:, [0, 2]] - [0, O["center"]]; d /= np.linalg.norm(d, axis=1, keepdims=True); pos[np.ix_(np.nonzero(lap)[0], [0, 2])] -= d * np.interp(pos[lap][:, 1], *O["lap"])[:, None]; new[at["POSITION"]] = pos.astype(np.float32)
+    # 걸을 때 주름의 옆면이 뒤집히면 안쪽이 검게 뚫려 보인다. 겉치마의 삼각형을 뒤집어 한 벌 더 넣어서 어느 쪽에서도 천이 보이게 한다
+    tri = read(g, gl.b, q["indices"]).reshape(-1, 3).astype(int); both = tri[((part[tri] == 0) & (V0[tri][:, :, 1] < O["double"])).all(1)]; new[q["indices"]] = np.r_[tri, both[:, ::-1]].reshape(-1, 1).astype({5125: np.uint32, 5123: np.uint16}[g["accessors"][q["indices"]]["componentType"]]); print("양면으로 만든 삼각형", len(both))
     os.makedirs(os.path.dirname(os.path.abspath(dst)), exist_ok=True); write(g, gl.b, new, dst); print("저장", dst, "뼈 %d개 → %d개, %.1f MB" % (base, len(sk["joints"]), os.path.getsize(dst) / 1e6))
     if check: np.savez_compressed(check, V=V, T=t, balls=bc, r=br, j=bj, **save)
 

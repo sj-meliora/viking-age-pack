@@ -1,5 +1,5 @@
 {
- "note": "새 드레스의 설정(모양은 사용자가 01-02에 정함, 무늬는 01-02 오후에 정함, 허리띠의 모양은 시험판). lady.json에 gown으로 넣어 gown.py, gowntile.py, gowntex.py, gownshoe.py, gownglb.py를 차례로 돌린다",
+ "note": "새 드레스의 설정(모양은 사용자가 01-02에 정함, 무늬는 01-02 오후에 정함, 허리띠의 모양은 시험판). lady.json에 gown으로 넣어 gown.py, gowntile.py, gowntex.py, gownshoe.py, gownglb.py, gownmove.py를 차례로 돌린다",
  "gown": {
   "grid": 0.004,
   "close": 0.05,
@@ -1083,7 +1083,7 @@
     0.02,
     0.02
    ],
-   "legs": 0.45,
+   "legs": 0.34,
    "hips": [
     1.0,
     1.075
@@ -1135,6 +1135,59 @@
    "share": 0.042,
    "to": 1.09,
    "fade": 0.08
+  },
+  "move": {
+   "note": "걸을 때와 서 있을 때의 치마(gownmove.py). 값은 Claude가 정했다",
+   "columns": 16,
+   "rows": [
+    0.99,
+    0.74,
+    0.55,
+    0.38,
+    0.23,
+    0.09
+   ],
+   "steps": 16,
+   "solve": 3,
+   "cycles": 7,
+   "wind": 0.5,
+   "drag": 5.0,
+   "bend": 0.3,
+   "clear": [
+    0.04,
+    0.036,
+    0.004
+   ],
+   "speed": 1.206,
+   "breeze": 0.12,
+   "idle_skip": 6,
+   "hang": 0.7,
+   "turn": 0.35,
+   "mend": 4,
+   "tie": 0.006,
+   "hand": 0.003,
+   "trail": 0.08,
+   "lap": [
+    [
+     0.075,
+     0.088,
+     0.117,
+     0.175
+    ],
+    [
+     0,
+     0.003,
+     0.012,
+     0.016
+    ]
+   ],
+   "double": 0.75
+  }
+ },
+ "game": {
+  "note": "드레스를 게임에 넣을 때 lady-day.json의 step에서 바꿀 값. 디딘 발을 붙잡는 한도를 줄여서, 출발하거나 돌 때 다리가 치마보다 뒤로 뻗지 않게 한다. 밀리는 발은 치마에 가린다. Claude가 정했다",
+  "step": {
+   "hold": 0.07
   }
  }
 }
