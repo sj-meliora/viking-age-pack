@@ -705,6 +705,11 @@ sources:
 사용자가 영주의 아내를 다른 세션에 맡기고, 원래의 세션은 다른 일을 하기로 했다("영주 부인 관련 작업은 다른 세션에서 하고 너는 다른 작업을 해야겠어. 너무 시간이 많이 걸려").
 
 - **지금의 기준 (01-02에 고침):** 게임의 모델은 수영복 모델을 마감한 판(01-02 아침의 사전 릴리즈)이다. 아래의 0.1.102는 이 쪽을 쓴 12-26의 기준이다.
+- **드레스를 게임에 넣는 차례 (01-02 오후, 사용자의 승인을 받은 뒤에 한다):**
+  1. 귀를 고친 그림 두 장(`pipeline/results/lady/work/body-next/`의 `lady-skin.png`, `lady-hair.png`)을 `pipeline/results/lady/`에 넣고, 같은 폴더의 `next-settings.json`을 `pipeline/body/lady.json`에 더한다.
+  2. `work/gown/lady-gown.glb`를 `lady-swim.glb`로, `work/gown/lady-gown-limb.png`(귀를 고친 살에서 수영복의 목 끈 자리를 살로 메운 그림)를 `lady-swim-limb.png`로, `work/gown/lady-cloth*.png`를 `lady-cloth*.png`로 넣는다. 게임은 `lady-swim.glb`가 있으면 그것을 보이므로 코드는 고치지 않는다.
+  3. `lady-day.json`의 `step.hold`를 0.07로 바꾸고, `work/gown/gown-trial.json`의 `gown`을 `lady.json`에 더한다.
+  4. 수영복 모델로 되돌릴 일에 대비해, 지금의 `lady-swim.glb`와 `lady-swim-limb.png`, 옛 옷의 `lady-cloth*.png`는 `work/` 아래에 남긴다. 옛 옷의 모델(`lady-day.glb`)은 천의 그림을 새 드레스와 같은 이름으로 쓰므로, 드레스를 넣으면 옛 옷은 게임에 그대로 띄울 수 없다.
 - **12-26의 기준:** 게임의 모델은 0.1.102다. 고칠 때마다 0.1.102와 같은 각도, 같은 크기로 놓고, 사용자가 낫다고 하지 않으면 바꾸지 않는다. 한 번에 한 가지만 고쳐서 보여 준다.
 - **시작하는 파일:** [`pipeline/results/lady/work/`](../../pipeline/results/lady/work)의 `rig/`(뼈대까지 끝난 작업 폴더)와 `head/`(영상의 크기로 만든 머리). `rig/`에서 `export.py`를 돌리면 모델과 텍스처가 게임의 0.1.102와 바이트까지 같게 나온다(12-26에 확인). 셰이더의 값과 각도의 지도는 이어서 `bench/look.py`와 `turn/angle.py`로 넣는다. 게임의 지난 판은 새 릴리즈를 만들 때 지워지므로, 견줄 0.1.102는 커밋 `755867f`에서 꺼낸다. 옷에 가려진 몸의 점은 뺐다. 옷을 다시 만들 때에는 `fit.py`부터 몸을 다시 맞춘다.
 - **새 컨테이너에서 준비하기 (12-26 오후, 이어받은 세션):** `sh pipeline/people/turn/bench/setup.sh <스크래치 폴더>` 하나로 꾸러미와 Godot, 시험용 작업 트리, 두 영상의 장, 0.1.102의 재생산(바이트 비교), 네 각도의 찍기, 나란히 보는 판(`base102.jpg`)까지 만든다. 4코어에서 내보내기 4분, 찍기 10분쯤이다. 찍기는 590초의 제한에 겨우 맞아서, 옮길 때 1200초로 늘린다.
